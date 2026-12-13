@@ -68,6 +68,34 @@ final class PlaybackWaysOutTests: XCTestCase {
         }
     }
 
+    /// Test Desk on 5917961: on an iPhone SE at accessibility3 to 5 the end line cut "Mark complete" to "Mark comp…" in
+    /// 212 pt. VoiceOver reads the whole label either way, so only the frame can see the cut: the button must be as wide
+    /// as its words on one line, or tall enough to hold them on two.
+    func testMarkCompleteReadsWholeOnTheEndLineAtLargeText() async throws {
+        for phone in Self.phones {
+            for typeSize: DynamicTypeSize in [.accessibility3, .accessibility4, .accessibility5] {
+                let name = "\(phone.name) \(typeSize)"
+                let mounted = try mount(makeModel(phase: .itemPlayback, session: true), size: phone.size, typeSize: typeSize)
+                defer { mounted.close() }
+                let mark = try await mounted.waitForNode("Mark complete in \(name)") { $0.identifier == "playback.markComplete.button" }
+                // The end line stops growing at accessibility3, so that is the size its words are drawn at.
+                let oneLine = UIHostingController(rootView: Label("Mark complete", systemImage: "checkmark.circle")
+                    .minimumTapTarget()
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .environment(\.dynamicTypeSize, .accessibility3))
+                    .sizeThatFits(in: CGSize(width: 2_000, height: 2_000))
+                print("PlaybackWaysOut Mark complete \(name): frame \(mark.frame.size), one line needs \(oneLine)")
+                let fitsOnOneLine = mark.frame.width + 0.5 >= oneLine.width * 0.8 // the line's 0.8 scale floor
+                let wraps = mark.frame.height >= oneLine.height * 1.4
+                XCTAssertTrue(fitsOnOneLine || wraps,
+                              "\(name): Mark complete is \(mark.frame.size), its words need \(oneLine) on one line, so they are cut")
+                XCTAssertLessThanOrEqual(mark.frame.maxX, mounted.window.bounds.maxX + 0.5, "\(name): Mark complete runs off the window")
+            }
+        }
+    }
+
     /// Mid-item, Now draws Share only at the top right, Export only in the ⋯, and nothing under the transport.
     func testMidItemShareIsAtTheTopRightAndNothingSitsUnderTheTransport() async throws {
         for phone in Self.phones {

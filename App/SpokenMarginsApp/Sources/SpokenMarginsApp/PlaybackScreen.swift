@@ -1111,13 +1111,24 @@ struct PlaybackScreen: View {
     /// The end line under Add a Margin on Now (#6166): "Mark complete", then Export and Share, which the owner asked to
     /// "come with it". Words at the standard sizes, where all three fit an iPhone SE; above them Export and Share are
     /// 44 pt icons (VoiceOver still says "Export" and "Share Margins") and the line stops growing at accessibility3, the
-    /// cap the old row under play had (#5501). Fixed layouts, not ViewThatFits: the bounded dock measures its rows.
+    /// cap the old row under play had (#5501); there "Mark complete" may wrap to two lines rather than be cut. Fixed
+    /// layouts, not ViewThatFits: the bounded dock measures its rows.
     @ViewBuilder
     private func nowEndLineView(_ line: PlayerNowControls.EndLine) -> some View {
         if !line.isEmpty {
             let words = dynamicTypeSize <= .large
             HStack(spacing: words ? 20 : 14) {
-                if line.markComplete { PlaybackMarkCompleteButton(presence: .offered) }
+                if line.markComplete {
+                    // At accessibility sizes "Mark complete" may take two lines: on an iPhone SE at accessibility3 to 5
+                    // the 212 pt beside the two icons cut it to "Mark comp…" even at the 0.8 scale floor (Test Desk on
+                    // 5917961). Its own line limit wins over the line's one; it is laid out first so the icons keep
+                    // their 44 pt and the words wrap rather than shrink.
+                    PlaybackMarkCompleteButton(presence: .offered)
+                        .lineLimit(words ? 1 : 2)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .layoutPriority(1)
+                }
                 if line.export { playbackExportButton(words: words) }
                 if line.share { playbackShareButton(words: words, onEndLine: true) }
             }
