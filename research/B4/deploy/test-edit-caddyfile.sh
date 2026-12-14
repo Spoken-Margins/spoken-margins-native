@@ -173,9 +173,12 @@ if problems:
 PY
 }
 csp_check "${here}/caddy-web.caddy" yes "${repo}/Design/ink-journeys/index.html"
-mapfile -t site_pages < <(find "${repo}/Site" -name '*.html' | sort)
+site_pages=()
+while IFS= read -r page; do site_pages+=("${page}"); done < <(find "${repo}/Site" -name '*.html' | sort)
 csp_check "${here}/caddy-site.caddy" no "${site_pages[@]}"
-grep -A1 '^		handle {$' "${here}/caddy-site.caddy" | grep -q 'Content-Security-Policy\|# The static pages' ||
+# The static pages' handle is the one that serves /srv/www/spokenmargins.
+awk '/^\t\thandle \{$/ { on = 1; body = "" } on { body = body $0 "\n" } on && /^\t\t\}$/ { on = 0; if (body ~ /root \* \/srv\/www\/spokenmargins\n/) print body }' \
+  "${here}/caddy-site.caddy" | grep -q '^			header Content-Security-Policy ' ||
   die "caddy-site.caddy: the site's policy must sit in the static pages' handle, not on smserver's /l/ and /c/ pages"
 ok "Content-Security-Policy: web host at site level, site's static pages; no eval, no inline script but by hash, no framing"
 
