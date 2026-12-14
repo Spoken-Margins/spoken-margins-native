@@ -5,7 +5,10 @@ import type { PacketRead } from '../ports.ts';
 import { appParent, episode as fixtureEpisode, voiceMargins } from '../../packet/fixtures.ts';
 import { readPacket } from '../../packet/read.ts';
 import { writePacket } from '../../packet/write.ts';
-import { UNNAMED_SENDER, findEpisode, importSummary, isSharedHolderTitle, landingOffer, packetShowFor, placeByPercent, placeImport, previewMargins, sharedShowFor, unnamedAuthorFor } from './import.ts';
+import { readFileSync } from 'node:fs';
+import { demuxAac, muxM4a } from '../../packet/m4a.ts';
+import { learnVoiceKeys } from './voice-key.ts';
+import { UNNAMED_SENDER, clipsToCompare, findEpisode, importSummary, isSharedHolderTitle, landingOffer, packetShowFor, placeByPercent, placeImport, previewMargins, sharedShowFor, unnamedAuthorFor } from './import.ts';
 
 const show: Show = { id: 'feed:https://feeds.test/show.rss', kind: 'podcast', title: 'Show', feedUrl: 'https://feeds.test/show.rss', followedAt: 'T0' };
 const mine: Episode = {
@@ -113,6 +116,7 @@ test('a voice Margin without words, backed up and opened again, is not added twi
   const own: Margin = { ...voice, text: undefined };
   const packet = await readPacket((await writePacket(fixtureEpisode, [own])).bytes);
   assert.ok(packet.margins[0]?.text?.startsWith('Voice Margin at 2:05'), 'the packet carries placeholder words');
+  await learnVoiceKeys(clipsToCompare(packet, [fixtureEpisode], [own]));
   const again = placeImport(packet, [], [fixtureEpisode], 'NOW', [own]);
   assert.deepEqual(again.margins, []);
   assert.equal(again.duplicates, 1);
@@ -389,4 +393,102 @@ test('#4426: a new file from an unfollowed "Shared by" sender revives the holder
   assert.equal(landed.show, undefined, 'a friend’s file never follows a feed for the listener');
   assert.equal(landed.episode.id, mine.id);
   assert.equal(landed.newEpisode, false);
+});
+
+// #6184: a voice Margin without words travels with placeholder words built from its moment, the item and the day, so two
+// people's clips in the same second read the same. Who sent it and what the clip says tell them apart.
+const clipBytes = (name: string): Uint8Array => new Uint8Array(readFileSync(new URL(`../../../../Contracts/fixtures/web-packets/audio/${name}`, import.meta.url)));
+// The two clip fixtures hold the same frames, so a second person's clip is the first's frames in reverse order: real AAC, another sound.
+const clipFiles = (): Record<string, Uint8Array> => {
+  const apple = clipBytes('voice-apple.m4a');
+  const track = demuxAac(apple);
+  return { ada: apple, ben: muxM4a({ ...track, frames: [...track.frames].reverse() }) };
+};
+const clip = (who: 'ada' | 'ben'): Margin['voice'] => ({ blob: new Blob([clipFiles()[who] as BlobPart], { type: 'audio/mp4' }), mimeType: 'audio/mp4', durationSeconds: 2.9 });
+const wordless = (id: string, at: number, voice: Margin['voice'], extra: Partial<Margin> = {}): Margin =>
+  ({ id, episodeId: fixtureEpisode.id, atSeconds: at, createdAt: '2026-10-30T12:00:00Z', voice, ...extra });
+const packetFrom = async (margins: Margin[], sender?: string, packageId = 'pkg'): Promise<PacketRead> =>
+  readPacket((await writePacket(fixtureEpisode, margins, { ...(sender && { sender }), packageId, createdAt: new Date('2026-10-30T12:00:00.000Z') })).bytes);
+
+test('two senders’ voice Margins in the same second, without words, are both kept, whichever arrives first (#6184)', async () => {
+  const fromAda = await packetFrom([wordless('a', 45, clip('ada'))], 'Ada', 'pkg-ada');
+  const fromBen = await packetFrom([wordless('b', 45.2, clip('ben'))], 'Ben', 'pkg-ben');
+  assert.equal(fromAda.margins[0]?.text, fromBen.margins[0]?.text, 'both carry the same placeholder words');
+  for (const [first, second] of [[fromAda, fromBen], [fromBen, fromAda]] as const) {
+    await learnVoiceKeys([...first.margins, ...second.margins]);
+    const stored = placeImport(first, [], [fixtureEpisode], 'NOW', [], { unnamedAuthor: UNNAMED_SENDER }).margins;
+    const placed = placeImport(second, [], [fixtureEpisode], 'NOW', stored, { unnamedAuthor: UNNAMED_SENDER });
+    assert.equal(placed.margins.length, 1, `${second.sender} after ${first.sender}`);
+    assert.equal(placed.duplicates, 0);
+    assert.equal(placed.held[0]?.author, second.sender);
+    assert.doesNotMatch(importSummary(placed, second.sender), /already here/);
+  }
+});
+
+test('a friend’s wordless voice Margin in the same second as the listener’s own is kept when the clips differ (#6184)', async () => {
+  const own = wordless('own-1', 45, clip('ada'));
+  // Two packets with no sender name: neither name tells them apart, only the clip does.
+  const friend = await packetFrom([wordless('f', 45.2, clip('ben'))]);
+  await learnVoiceKeys(clipsToCompare(friend, [fixtureEpisode], [own]));
+  const placed = placeImport(friend, [], [fixtureEpisode], 'NOW', [own], { unnamedAuthor: unnamedAuthorFor('file') });
+  assert.equal(placed.margins.length, 1);
+  assert.equal(placed.margins[0]?.author, UNNAMED_SENDER);
+  // The same clip back, unsigned or under another name (the listener's own, carried in a friend's packet), is already here.
+  const back = await packetFrom([{ ...own, id: 'again' }], 'Sam');
+  await learnVoiceKeys(clipsToCompare(back, [fixtureEpisode], [own]));
+  assert.equal(placeImport(back, [], [fixtureEpisode], 'NOW', [own], { unnamedAuthor: unnamedAuthorFor('link') }).duplicates, 1);
+});
+
+test('a clip not yet compared is kept rather than dropped as already here (#6184)', async () => {
+  const own = wordless('own-2', 45, clip('ada'));
+  const friend = await packetFrom([wordless('f', 45, clip('ben'))]);
+  assert.equal(placeImport(friend, [], [fixtureEpisode], 'NOW', [own], { unnamedAuthor: UNNAMED_SENDER }).margins.length, 1);
+});
+
+test('the same packet opened twice adds nothing, by its own Margin ids, clips learned or not (#6184)', async () => {
+  const packet = await packetFrom([wordless('a', 45, clip('ada')), wordless('b', 45.2, clip('ben'))], 'Ada');
+  const first = placeImport(packet, [], [fixtureEpisode], 'NOW', [], { unnamedAuthor: UNNAMED_SENDER });
+  assert.equal(first.margins.length, 2);
+  const again = placeImport(packet, [], [fixtureEpisode], 'NOW', first.margins, { unnamedAuthor: UNNAMED_SENDER });
+  assert.deepEqual(again.margins, []);
+  assert.equal(again.duplicates, 2);
+  assert.equal(importSummary(again, 'Ada'), `Every Margin in this file is already here, on “${fixtureEpisode.title}”.`);
+});
+
+test('a reply under each of two senders’ same-second Margins stays under its own parent (#6184)', async () => {
+  // Ada's packet A brought her wordless voice Margin X; Ben's packet B carries his own wordless X in the same second
+  // (the same placeholder words) and his reply Z to it.
+  const words = 'Voice Margin at 0:45 in “Episode 1”, recorded 30 Oct 2026';
+  const storedX: Margin = { id: 'packet:A:x', episodeId: mine.id, atSeconds: 45, createdAt: 'T', text: words, author: 'Ada', voice: clip('ada') };
+  const packetB = read({ title: 'T', guid: 'g-1' }, {
+    sender: 'Ben',
+    margins: [
+      { id: 'packet:B:x', episodeId: 'packet:B', atSeconds: 45.2, createdAt: 'T', text: words, author: 'Ben', voice: clip('ben') },
+      { id: 'packet:B:z', episodeId: 'packet:B', atSeconds: 50, createdAt: 'T', text: 'Z', author: 'Ben', replyToId: 'packet:B:x' },
+    ],
+  });
+  for (const learned of [false, true]) {
+    if (learned) await learnVoiceKeys([storedX, ...packetB.margins]);
+    const placed = placeImport(packetB, [show], [mine], 'NOW', [storedX], { unnamedAuthor: UNNAMED_SENDER });
+    assert.deepEqual(placed.margins.map((m) => [m.id, m.replyToId]), [['packet:B:x', undefined], ['packet:B:z', 'packet:B:x']], `learned: ${learned}`);
+  }
+  // Under one sender name the clip decides: Ada's X again is already here, and a reply to it hangs under the stored copy.
+  const packetA2 = read({ title: 'T', guid: 'g-1' }, {
+    sender: 'Ada',
+    margins: [
+      { id: 'packet:A2:x', episodeId: 'packet:A2', atSeconds: 45.2, createdAt: 'T', text: words, author: 'Ada', voice: clip('ada') },
+      { id: 'packet:A2:z', episodeId: 'packet:A2', atSeconds: 50, createdAt: 'T', text: 'Z', author: 'Ada', replyToId: 'packet:A2:x' },
+    ],
+  });
+  await learnVoiceKeys(packetA2.margins);
+  const again = placeImport(packetA2, [show], [mine], 'NOW', [storedX], { unnamedAuthor: UNNAMED_SENDER });
+  assert.deepEqual(again.margins.map((m) => [m.id, m.replyToId]), [['packet:A2:z', 'packet:A:x']]);
+});
+
+test('a written Margin from another named sender with the same words in the same second is kept (#6184)', () => {
+  const here: Margin = { id: 'packet:A:x', episodeId: mine.id, atSeconds: 190, createdAt: 'T', text: 'Yes!', author: 'Ada' };
+  const fromBen = read({ title: 'T', guid: 'g-1' }, { sender: 'Ben', margins: [{ ...margin('x', 190.3), text: 'Yes!', author: 'Ben' }] });
+  assert.equal(placeImport(fromBen, [show], [mine], 'NOW', [here]).margins.length, 1);
+  const fromAda = read({ title: 'T', guid: 'g-1' }, { sender: 'Ada', margins: [{ ...margin('x', 190.3), text: 'Yes!', author: 'Ada' }] });
+  assert.equal(placeImport(fromAda, [show], [mine], 'NOW', [here]).duplicates, 1);
 });

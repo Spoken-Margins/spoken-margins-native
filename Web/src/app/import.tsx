@@ -6,7 +6,8 @@
 import { useCallback, useRef, type ReactNode } from 'react';
 import { useData } from './data.tsx';
 import { packetsToOpen } from './logic/backup.ts';
-import { importSummary, placeImport, unnamedAuthorFor, type Arrival, type Landing, type PlacedImport } from './logic/import.ts';
+import { clipsToCompare, importSummary, placeImport, unnamedAuthorFor, type Arrival, type Landing, type PlacedImport } from './logic/import.ts';
+import { learnVoiceKeys } from './logic/voice-key.ts';
 import { kindNoun, opensListenCard } from './logic/arrival-card.ts';
 import type { PacketRead } from './ports.ts';
 import { packetPickerAccept, packetRoute } from './logic/native-packets.ts';
@@ -56,6 +57,8 @@ function useLandPacket(
         onListen(read);
         return;
       }
+      // The clips are compared before anything is placed, so a friend's voice Margin is never taken for one already here (#6184).
+      await learnVoiceKeys(clipsToCompare(read, dataRef.current.episodes, dataRef.current.margins));
       const current = dataRef.current;
       const placed = placeImport(read, current.shows, current.episodes, undefined, current.margins, { unnamedAuthor: unnamedAuthorFor(arrival), backup: arrival === 'backup' });
       onPlaced?.(placed.episode.id, read, placed);
