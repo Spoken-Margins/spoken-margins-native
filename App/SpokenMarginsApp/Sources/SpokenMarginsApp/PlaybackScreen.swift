@@ -104,6 +104,8 @@ struct PlaybackScreen: View {
     @State private var isFindInTextPresented = false
     @State private var sourceTextTarget: PlaybackTextReaderTarget?
     @State private var isPlaybackOptionsPresented = false
+    /// The "Reading voice" row, loaded by the options column, which is always there (`ListeningOptionsVoiceRow`).
+    @State private var readingVoiceRow: PublisherAudioAttribution.VoiceRow?
     @State private var pendingOptionsDestination: OptionsDestination?
     /// Settings › About › Labs: "Find the good parts with your AI" (#5475).
     @AppStorage(GoodPartsLabs.defaultsKey) private var goodPartsLabsOn = false
@@ -692,7 +694,7 @@ struct PlaybackScreen: View {
                             fraction: model.renderedFractionForPlayback,
                             isNativeAudio: model.selectedItem.isNativeAudio
                         )
-                        ListeningOptionsVoiceRow()
+                        ListeningOptionsVoiceRow(row: $readingVoiceRow)
                         onDeviceSpeechGenerationControl
                         reflectionOptions
                         if GoodPartsLabs.offers(labsOn: goodPartsLabsOn, item: model.selectedItem) {
@@ -702,6 +704,7 @@ struct PlaybackScreen: View {
                         if model.firstSessionShows(.conversationPanel) { conversation }
                         sessionActionDock
                     }
+                    .task(id: model.snapshot.publisherAudioSource) { readingVoiceRow = await ListeningOptionsVoiceRow.load(model: model) }
                     .background(AppColors.listeningBackground)
                     .navigationTitle("Listening options")
                     .navigationBarTitleDisplayMode(.inline)
