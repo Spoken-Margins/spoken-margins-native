@@ -28,6 +28,7 @@ import lane_conditions
 import lane_sim
 import sm_build_cache
 import sessionkit_pass
+from simulator_arch import simulator_arch_settings
 import slow_tier
 import swift_scan_tests
 import lane_sim_pool
@@ -2477,13 +2478,15 @@ class Run:
         identity = input_identity()
         toolchain = capture(['xcodebuild', '-version']) + '\n' + platform.machine() + '\nSDK ' + capture(['xcrun', '--sdk', 'iphonesimulator', '--show-sdk-version'])
         optimized = optimization_settings()
+        # Only the slice the simulator runs: a generic destination also compiled every package for x86_64 (#6176).
+        arch = simulator_arch_settings()
         cache_key = hashlib.sha256(('all-test-plans-v1' + identity + toolchain + runtime + scheme + ' '.join(optimized)
-                                    ).encode()).hexdigest()
+                                    + ' '.join(arch)).encode()).hexdigest()
         derived = ROOT / '.build/verification' / (f'{scheme}-optimized' if optimized else scheme)
         derived.mkdir(parents=True, exist_ok=True)
         stamp = derived / 'scheme.build.json'
         base = ['xcodebuild', '-configuration', 'Debug', '-project', 'SpokenMarginsNative.xcodeproj', '-scheme', scheme,
-                '-destination', 'generic/platform=iOS Simulator', '-derivedDataPath', str(derived), *optimized]
+                '-destination', 'generic/platform=iOS Simulator', '-derivedDataPath', str(derived), *optimized, *arch]
         self.manifest.update(input_sha256=identity, toolchain=toolchain, build_key=cache_key)
         try:
             reused = not rebuild and json.loads(stamp.read_text()).get('key') == cache_key
