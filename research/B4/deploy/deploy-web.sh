@@ -59,8 +59,8 @@ echo "== build Web/ at ${commit} (relay ${relay_origin})"
 # Everything the build reads from outside Web/ comes along: the share-link page's opener from the server's tree (only
 # its .mjs files are read), the Margins control center cases that vite.config.ts reads, and the owner-approved ink
 # animations the friend's "See what it does" imports as they are (#5802, Web/src/app/screens/AnswerOffer.tsx).
-# scripts/deploy_check.py lists the same folders, and test_deploy_check.py fails if vite.config.ts reads a file not
-# listed here. deploy-web.yml's push paths list all but Design/ink-journeys (#6065, an owner's tap).
+# scripts/deploy_check.py and deploy-web.yml's push paths list the same folders; test_deploy_check.py fails if
+# vite.config.ts reads a file not listed here, or if the push paths leave out one deploy_check.py lists (#6065).
 sources=(Web research/B4/server/internal/links Contracts/fixtures/margins-control-center Design/ink-journeys)
 git -C "${repo}" archive HEAD "${sources[@]}" | tar -x -C "${stage}"
 if ! (cd "${stage}/Web" && npm ci --no-audit --no-fund --loglevel=error &&
