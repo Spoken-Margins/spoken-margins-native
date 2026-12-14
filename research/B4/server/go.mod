@@ -2,4 +2,4 @@ module spokenmargins.dev/bridge
 
 go 1.24
 
-toolchain go1.27.3
+toolchain go1.27.5
