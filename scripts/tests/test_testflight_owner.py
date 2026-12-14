@@ -472,8 +472,10 @@ class FakeGitHub:
 
     def __init__(self, tags, commits, prs, issues):
         self.tags, self.commits, self.prs, self.issues = tags, commits, prs, issues
+        self.paths = []
 
     def __call__(self, path):
+        self.paths.append(path)
         if '/git/matching-refs/tags/owner-testflight' in path:
             page = int(re.search(r'[?&]page=(\d+)', path).group(1))
             rows = [{'ref': f'refs/tags/owner-testflight/0.1-build-38.{n}', 'object': {'type': 'commit', 'sha': 'OLD'}}
@@ -497,6 +499,8 @@ class FakeGitHub:
             title, body, _ = self.prs[int(match.group(1))]
             return {'title': title, 'body': body}
         match = re.search(r'/issues/(\d+)$', path)
+        if match and int(match.group(1)) not in self.issues:
+            raise to.Failure(f'gh api {path} failed: gh: Not Found (HTTP 404)')
         if match:
             title, labels = self.issues[int(match.group(1))]
             return {'title': title, 'labels': [{'name': n} for n in labels]}
@@ -558,6 +562,27 @@ class WhatToTestTests(unittest.TestCase):
         self.assertNotIn('Arrival buttons are cut', text[phone:])  # no phone-check label
         self.assertIn('1 other change was behind the scenes', text)
         self.assertNotIn('Lane: faster sweep', text)
+
+    def test_reads_only_the_two_tags_it_uses(self):
+        github = notes_github()
+        to.build_notes('39.2', None, github, 'o/r')
+        self.assertEqual(len([p for p in github.paths if '/git/tags/' in p]), 2)
+
+    def test_linked_issues_table(self):
+        rows = {'Closes #5': [5], 'closes: #5': [5], 'Fixes #5, #6 and #7': [5, 6, 7], 'Part of #5\nCloses #6': [5, 6],
+                '> Closes #9\nPart of #5': [5], 'Mentions #5': [], 'Closes #12': [], '': []}
+        for body, expected in rows.items():
+            github = notes_github()
+            github.prs[12] = ('T', body, [])
+            self.assertEqual(to.pr_change(github, 'o/r', 12)['issues'], expected, body)
+
+    def test_one_change_reads_in_the_singular_and_a_deleted_issue_is_left_out(self):
+        github = notes_github()
+        github.commits = ['Merge pull request #11 from o/a']
+        github.prs[11] = ('Never cut the card buttons', 'Closes #5707\nPart of #404', ['App/A.swift'])
+        text, _ = to.build_notes('39.2', None, github, 'o/r')
+        self.assertIn('1 change was merged.', text)
+        self.assertIn('- Never cut the card buttons (#5707)', text)
 
     def test_a_branch_commit_naming_an_issue_is_not_a_pr(self):
         github = notes_github()

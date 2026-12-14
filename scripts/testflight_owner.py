@@ -407,7 +407,8 @@ def wait(args, asc=None, sleep=time.sleep, clock=time.monotonic):
 # localization's whatsNew), so each owner build gets one: what changed since his last owner build, the changes he
 # could notice first, then the phone checks owed on them. He listens to text, so it is plain sentences, no tables.
 NOTES_LIMIT = 4000  # App Store Connect's limit on whatsNew
-LINKED_RE = re.compile(r'\b(?:closes|closed|fixes|fixed|resolves|resolved|part of)\s+#(\d+)', re.I)
+LINKED_RE = re.compile(r'\b(?:closes|closed|fixes|fixed|resolves|resolved|part of):?\s+((?:#\d+(?:\s*,\s*|\s+and\s+)?)+)',
+                       re.I)
 MERGE_RE = re.compile(r'^Merge pull request #(\d+) from ')
 PHONE_HEADING = '\nPlease check these on your phone:'
 OURS_RE = re.compile(r'^Build \d+(?:\.\d+)?, from main at ')
@@ -425,7 +426,8 @@ def gh_api(path):
 
 
 def owner_tags(gh, repo):
-    """[(build, commit)] of every owner upload tag, by build number."""
+    """[(build, ref object)] of every owner upload tag, by build number. The commit is read only for the tags used
+    (tag_commit), so the reads don't grow with every upload."""
     found, refs, page = [], [], 1
     while True:  # 30 a page by default and two uploads a day: read every page (#6250 review)
         rows = gh(f'repos/{repo}/git/matching-refs/tags/{TAG_PREFIX.rstrip("/")}?per_page=100&page={page}') or []
@@ -435,13 +437,15 @@ def owner_tags(gh, repo):
         page += 1
     for ref in refs:
         match = TAG_RE.match(ref['ref'][len('refs/tags/'):])
-        if not match or build_key(match.group(2)) is None:
-            continue
-        target = ref['object']
-        if target.get('type') == 'tag':  # annotated: the tag object points at the commit
-            target = gh(f'repos/{repo}/git/tags/{target["sha"]}')['object']
-        found.append((match.group(2), target['sha']))
+        if match and build_key(match.group(2)) is not None:
+            found.append((match.group(2), ref['object']))
     return sorted(found, key=lambda pair: build_key(pair[0]))
+
+
+def tag_commit(gh, repo, target):
+    if target.get('type') == 'tag':  # annotated: the tag object points at the commit
+        target = gh(f'repos/{repo}/git/tags/{target["sha"]}')['object']
+    return target['sha']
 
 
 def merged_prs(gh, repo, since, sha):
@@ -472,16 +476,25 @@ def pr_change(gh, repo, number):
             break
         page += 1
     issues = []
-    for found in LINKED_RE.findall(pr.get('body') or ''):
-        if int(found) != number and int(found) not in issues:
-            issues.append(int(found))
+    # Quoted lines ("> Closes #N" from another PR) are not this PR's links.
+    body = '\n'.join(line for line in (pr.get('body') or '').splitlines() if not line.lstrip().startswith('>'))
+    for group_text in LINKED_RE.findall(body):
+        for found in re.findall(r'#(\d+)', group_text):
+            if int(found) != number and int(found) not in issues:
+                issues.append(int(found))
     return {'number': number, 'title': pr.get('title') or f'PR {number}', 'app': touches_app(files),
             'issues': issues}
 
 
 def issue_info(gh, repo, number, cache):
     if number not in cache:
-        row = gh(f'repos/{repo}/issues/{number}') or {}
+        try:
+            row = gh(f'repos/{repo}/issues/{number}') or {}
+        except Failure as error:  # a deleted issue: leave it out rather than send no notes
+            if 'HTTP 404' not in str(error):
+                raise
+            cache[number] = None
+            return None
         labels = {label['name'] for label in row.get('labels', [])}
         cache[number] = None if 'pull_request' in row or labels & SKIP_LINKED_LABELS else {
             'number': number, 'title': row.get('title') or '', 'labels': labels}
@@ -508,7 +521,7 @@ def compose_notes(build, sha, previous, changes, issues):
             if issue['labels'] & PHONE_CHECK_LABELS and issue['number'] not in seen:
                 seen.add(issue['number'])
                 phone.append(f'{issue["title"]} (#{issue["number"]})')
-    parts = [head, f'Since your last build, {previous}, {len(changes)} changes were merged.']
+    parts = [head, f'Since your last build, {previous}, {len(changes)} {"change was" if len(changes) == 1 else "changes were"} merged.']
     if noticed:
         parts.append('\nWhat changed in the app:')
         parts += [f'- {line}' for line in noticed]
@@ -546,13 +559,14 @@ def build_notes(build, sha, gh, repo):
     """(text, the commit it describes) for BUILD; SHA is its commit, or None to read it from its tag."""
     tags = owner_tags(gh, repo)
     if sha is None:
-        sha = next((commit for name, commit in tags if name == build), None)
-        if sha is None:
+        target = next((obj for name, obj in tags if name == build), None)
+        if target is None:
             raise Failure(f'no {TAG_PREFIX} tag names Build {build}, so its commit is unknown; pass --sha')
+        sha = tag_commit(gh, repo, target)
     earlier = [(name, commit) for name, commit in tags if build_key(name) < build_key(build)]
     if not earlier:
         return compose_notes(build, sha, None, [], {}), sha
-    previous, since = earlier[-1]
+    previous, since = earlier[-1][0], tag_commit(gh, repo, earlier[-1][1])
     changes = [pr_change(gh, repo, n) for n in merged_prs(gh, repo, since, sha)]
     cache = {}
     issues = {n: issue_info(gh, repo, n, cache) for change in changes for n in change['issues']}
