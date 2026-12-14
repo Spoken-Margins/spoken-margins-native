@@ -499,6 +499,8 @@ class FakeGitHub:
             title, body, _ = self.prs[int(match.group(1))]
             return {'title': title, 'body': body}
         match = re.search(r'/issues/(\d+)$', path)
+        if match and int(match.group(1)) == 410:  # GitHub's answer for a deleted issue in a readable repo
+            raise to.Failure(f'gh api {path} failed: gh: This issue was deleted (HTTP 410)')
         if match and int(match.group(1)) not in self.issues:
             raise to.Failure(f'gh api {path} failed: gh: Not Found (HTTP 404)')
         if match:
@@ -579,7 +581,7 @@ class WhatToTestTests(unittest.TestCase):
     def test_one_change_reads_in_the_singular_and_a_deleted_issue_is_left_out(self):
         github = notes_github()
         github.commits = ['Merge pull request #11 from o/a']
-        github.prs[11] = ('Never cut the card buttons', 'Closes #5707\nPart of #404', ['App/A.swift'])
+        github.prs[11] = ('Never cut the card buttons', 'Closes #5707\nPart of #404\nPart of #410', ['App/A.swift'])
         text, _ = to.build_notes('39.2', None, github, 'o/r')
         self.assertIn('1 change was merged.', text)
         self.assertIn('- Never cut the card buttons (#5707)', text)
