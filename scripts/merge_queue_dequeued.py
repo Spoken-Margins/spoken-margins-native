@@ -94,6 +94,11 @@ SETUP_STEPS = frozenset({
 SETUP_STEP_PREFIXES = ('Run actions/', 'Post Run actions/')
 # `actions/setup-*` reads a version from the PR's files, so it is a plan step.
 PLAN_STEP_PREFIXES = ('Run actions/setup-',)
+# Steps that only pass on the verdict of jobs the same run already reported (#6080): hosted-web's `web` job is red when
+# a half of the Playwright suite is. Its failure is never judged itself; the halves' own failed steps are. A gate with
+# no other failed job in view (a half cancelled, or past the listing's first 100 check runs) is the PR's: a real test
+# failure must never read as a runner fault.
+GATE_STEPS = frozenset({'Both halves passed'})
 # Steps that can fail for the PR's reasons or the network's. They count as outside the PR only when the failing step's
 # log ends in a network error from a host outside GitHub (EXTERNAL_HOSTS): `tools` inside the Mac plan failed on
 # 2026-11-21 because download.onnxruntime.ai served a bad certificate (#4795), and that shows only in the step's log.
@@ -282,8 +287,11 @@ def failed_checks(github, sha):
 
 
 def step_kind(name):
-    """'setup' (never the PR's), 'plan' (the PR's unless its log shows an outside network error) or 'test'."""
+    """'setup' (never the PR's), 'plan' (the PR's unless its log shows an outside network error), 'gate' (the verdict
+    of other jobs in the run, GATE_STEPS) or 'test'."""
     name = name or ''
+    if name in GATE_STEPS:
+        return 'gate'
     if name in PLAN_STEPS or name.startswith(PLAN_STEP_PREFIXES):
         return 'plan'
     return 'setup' if name in SETUP_STEPS or name.startswith(SETUP_STEP_PREFIXES) else 'test'
@@ -311,9 +319,10 @@ def job_id_of(check):
 
 def failed_outside_pr(github, checks):
     """True when every failed job failed in a setup step, or in a plan step whose log ends in a network error from an
-    outside host (#4940). A failed test step, a step this file does not know, or a read that failed is the PR's: the
+    outside host (#4940). A job that failed in a gate step is judged by the other failed jobs (#6080). A failed test step, a step this file does not know, or a read that failed is the PR's: the
     status quo, `needs-fix` at once. Returns (outside, [(check name, step name)])."""
     seen = []
+    gates = 0
     if not checks:
         return False, seen
     try:
@@ -328,9 +337,14 @@ def failed_outside_pr(github, checks):
             step = min(failed, key=lambda step: step.get('number') or 0).get('name') or ''
             seen.append((check.get('name', '?'), step))
             kind = step_kind(step)
+            if kind == 'gate':
+                gates += 1
+                continue
             if kind == 'test' or (kind == 'plan' and not outside_network_error(github.log_tail(job_id))):
                 return False, seen
     except (ReadFailed, AttributeError):
+        return False, seen
+    if gates == len(checks):
         return False, seen
     return True, seen
 

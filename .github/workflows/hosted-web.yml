@@ -86,9 +86,19 @@ jobs:
             echo "web=false" | tee -a "$GITHUB_OUTPUT"
           fi
 
-  web:
+  # The suite runs in two halves on two Macs at once (#6080). On one Mac it took 23 to 25 minutes of its 25-minute stop
+  # (`--global-timeout` below), so two 45-second retries ran it out: #6066's run 48405278687 and #6076's run
+  # 48437984094 went red at `Timed out waiting 1500s` with every test that ran passing. Playwright's `--shard` splits
+  # the test files by count; on run 49360480269 (283 passed in 24.2 minutes) the first half is the `phone` project
+  # (about 13 minutes of tests) and the second the rest (about 10), so each half has 10 or more minutes of room.
+  # The required check is the `web` job below, which passes only when both halves pass.
+  #
+  # Cost and catch: one more hosted Mac per web PR and merge group for its setup and builds (about 3 minutes); the
+  # wall time drops from about 26 minutes to about 16. Catches the false red of #6066 and #6076. Waste signal: no
+  # half reaches 15 minutes of tests for two weeks, when one Mac would do again.
+  web-shard:
     # Same-repo PRs only, as in every other workflow. Always true for workflow_dispatch.
-    name: 'hosted web: build and Playwright'
+    name: 'hosted web: Playwright ${{ matrix.shard }} of 2'
     needs: changes
     # When `changes` does not succeed (a checkout or runner fault), run anyway: a skipped job reports success, and
     # `changes` is not a required check, so skipping would let a web change merge untested (#4937).
@@ -98,6 +108,11 @@ jobs:
     # The image the other hosted Mac jobs use (hosted-app-macos.yml), with Google Chrome installed.
     runs-on: xcode-27
     timeout-minutes: 30
+    strategy:
+      # Both halves always finish, so a red one still lets the other report its own failures.
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - name: Start the clock
         run: echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
@@ -163,18 +178,20 @@ jobs:
       # --global-timeout stops the run at 25 minutes, leaving the job's last 5 for setup and the report: a run that
       # hangs still prints each failure's error and keeps its report, where the job's own timeout would cancel it
       # silently (#3254). It was 14 until the suite grew past it: the autoplay specs (#4472) wait out real lead-ins.
+      # Each half runs its own web servers and CSP check (e2e/csp-setup.ts).
       - name: Playwright suite
         if: steps.present.outputs.present == 'true'
         working-directory: Web
         env:
           CI: 'true'
+          SHARD: ${{ matrix.shard }}
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/artifacts/web-ci/results.json
         run: |
           mkdir -p "$GITHUB_WORKSPACE/artifacts/web-ci"
           config=$(ls e2e/playwright.config.* playwright.config.* 2>/dev/null | head -n 1 || true)
           [ -n "$config" ] || { echo "No Playwright config under Web/ (looked for e2e/playwright.config.* and playwright.config.*)." >&2; exit 1; }
           echo "Playwright config: $config"
-          npx playwright test -c "$config" --retries=1 --global-timeout=1500000 --reporter=list,json,html
+          npx playwright test -c "$config" --shard="$SHARD/2" --retries=1 --global-timeout=1500000 --reporter=list,json,html
       # A test that failed and then passed is a pass, but each one is evidence (#2176 tallies them, and three in a
       # week get an issue). The JSON reporter marks them `flaky`.
       - name: List tests that passed on retry
@@ -211,10 +228,11 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: hosted-web-playwright-report
+          name: hosted-web-playwright-report-${{ matrix.shard }}
           path: |
             artifacts/web-ci/
             artifacts/web-2982/
+            artifacts/web-e2e/
             Web/playwright-report/
             Web/e2e/playwright-report/
             Web/test-results/
@@ -222,6 +240,31 @@ jobs:
           retention-days: 7
       - name: Report time
         if: always()
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
           seconds=$(( $(date +%s) - STARTED ))
-          echo "hosted web took ${seconds}s on ${ImageOS:-$RUNNER_OS}." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "hosted web half ${SHARD} took ${seconds}s on ${ImageOS:-$RUNNER_OS}." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  web:
+    # The required check (#3535, #4693): "hosted web: build and Playwright" is green only when both halves passed. It
+    # runs on the same condition as the halves, so when they are skipped (no web change) it is skipped too, which
+    # reports success. It never reads `needs.web-shard.result == 'success'` in its `if`: a skipped required check
+    # passes, so a half that failed would let the PR merge (S2 in scripts/ci_harness.py).
+    # merge_queue_dequeued.py knows its one step as a gate: a red here is read from the halves' own failed steps, so a
+    # half that failed in setup is still re-run as a runner fault (#4940, #5057).
+    name: 'hosted web: build and Playwright'
+    needs: [changes, web-shard]
+    # always(), not !cancelled(): a run cancelled while the halves ran must leave this check red, never skipped.
+    if: >-
+      always() && (needs.changes.result != 'success' || needs.changes.outputs.web == 'true') &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Both halves passed
+        env:
+          HALVES: ${{ needs.web-shard.result }}
+        run: |
+          echo "Both halves of the Playwright suite: $HALVES." | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$HALVES" = success ] || { echo "::error::A half of the Playwright suite did not pass ($HALVES); its own job has the failures and report." >&2; exit 1; }

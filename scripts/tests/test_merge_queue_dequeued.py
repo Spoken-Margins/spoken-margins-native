@@ -462,6 +462,31 @@ class SetupFailureTests(unittest.TestCase):
         self.assertIn(('issues/7/labels', {'labels': ['needs-fix']}), github.posts)
         self.assertEqual(github.deletes, ['issues/7/labels/automerge'])
 
+    GATE = [('Set up job', 'success'), ('Both halves passed', 'failure')]
+    WEB_SETUP = [('Set up job', 'success'), ('Install Playwright browsers', 'skipped'), ('Speech model cache', 'failure')]
+    WEB_TEST = [('Set up job', 'success'), ('Playwright suite', 'failure')]
+
+    def test_the_web_gate_is_judged_by_its_halves_setup(self):
+        # #6080: "hosted web: build and Playwright" is red only because a half is; a half that failed in setup is
+        # still a runner fault, not the PR's.
+        github = self.github({'hosted web: build and Playwright': self.GATE, 'hosted web: Playwright 2 of 2': self.WEB_SETUP})
+        self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told: setup retry')
+
+    def test_the_web_gate_is_judged_by_its_halves_test(self):
+        github = self.github({'hosted web: build and Playwright': self.GATE, 'hosted web: Playwright 1 of 2': self.WEB_TEST})
+        self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told')
+        self.assertIn(('issues/7/labels', {'labels': ['needs-fix']}), github.posts)
+
+    def test_a_gate_alone_is_the_prs_failure(self):
+        # Its failed half is not in view (cancelled, or past the first 100 check runs): never read as a runner fault.
+        github = self.github({'hosted web: build and Playwright': self.GATE})
+        self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told')
+        self.assertIn(('issues/7/labels', {'labels': ['needs-fix']}), github.posts)
+
+    def test_a_test_step_named_like_no_gate_is_still_the_prs(self):
+        self.assertEqual(mq.step_kind('Both halves passed'), 'gate')
+        self.assertEqual(mq.step_kind('Both halves passed?'), 'test')
+
     def test_a_failed_test_step_is_a_failure_at_once(self):
         github = self.github({'hosted fast: Mac rest': self.TEST})
         self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told')
@@ -645,7 +670,7 @@ class StepTableTests(unittest.TestCase):
     """Every step of the workflows that run in a merge group has a decision here, so a new step is never classified by
     accident (#4940). `uses:` steps appear in the Actions API as `Run <action>@<ref>`."""
 
-    SETUP, PLAN, TEST = 'setup', 'plan', 'test'
+    SETUP, PLAN, TEST, GATE = 'setup', 'plan', 'test', 'gate'
     KINDS = {
         'Start the clock': SETUP, 'Merge the base in (dispatch with a base)': TEST,
         'Read the Go toolchain from go.mod': TEST, 'Caddy and smserver for the Caddyfile tests': PLAN,
@@ -665,6 +690,7 @@ class StepTableTests(unittest.TestCase):
         'Is there a web app to test yet?': TEST, 'Install packages': PLAN, 'Build': TEST,
         'Install Playwright browsers': PLAN, 'Speech model cache': SETUP, 'Playwright suite': TEST,
         'List tests that passed on retry': TEST, 'Keep the Playwright report': TEST, 'Check the merge rules': TEST,
+        'Both halves passed': GATE,
     }
 
     def steps(self):

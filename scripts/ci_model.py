@@ -584,7 +584,7 @@ DEFECT_CATCHERS = {  # (workflow, job) -> defects that make it fail (A15)
     ('hosted-portable.yml', 'mac-rest'): {'sessionkit_compile_error', 'sessionkit_test_failure'},
     ('hosted-portable.yml', 'sessionkit'): {'sessionkit_compile_error', 'sessionkit_test_failure'},
     ('hosted-portable.yml', 'app-compile'): {'app_compile_error'},
-    ('hosted-web.yml', 'web'): {'web_failure'},
+    ('hosted-web.yml', 'web-shard'): {'web_failure'},  # a half of the suite; the gate `web` follows it (#6080)
     ('hosted-app-macos.yml', 'app'): {'app_compile_error', 'sessionkit_compile_error'},
     ('main-t3.yml', 't3'): {'app_compile_error', 'sessionkit_compile_error', 'app_test_failure'},
 }
@@ -1120,6 +1120,19 @@ def b_web_changes(world, run, job, ctx, cause):
     return 'success', {'web': 'true' if any(pattern.search(p) for p in changed_paths(world, ctx)) else 'false'}
 
 
+def b_web_gate(world, run, job, ctx, cause):
+    """hosted-web's required check passes only when both halves of the Playwright suite did (#6080). A red gate names
+    its one step, `Both halves passed`, which the notifier and rerun-cancelled read as a gate (merge_queue_dequeued
+    GATE_STEPS) and judge by the halves' own failed steps."""
+    halves = (ctx.get('needs') or {}).get('web-shard', {}).get('result')
+    if halves == 'success':
+        return 'success', {}
+    row = (run.get('rows') or {}).get(job['id'])
+    if row is not None:
+        row['failed_step'] = 'Both halves passed'
+    return 'failure', {}
+
+
 class FakePolicyGitHub:
     """merge_policy.GitHub against the simulated world: the PR's labels and its trusted comments."""
 
@@ -1377,6 +1390,7 @@ BEHAVIOURS = {
     ('main-t3.yml', 'decide'): b_main_t3_decide,
     ('hosted-portable.yml', 'scope'): b_scope,
     ('hosted-web.yml', 'changes'): b_web_changes,
+    ('hosted-web.yml', 'web'): b_web_gate,
     ('merge-policy.yml', 'policy'): b_merge_policy,
     ('merge-queue-label-bridge.yml', 'bridge'): b_bridge,
     ('merge-queue-dequeued.yml', 'dequeued'): b_dequeued,

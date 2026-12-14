@@ -137,7 +137,8 @@ DURATIONS = {
     ('hosted-portable.yml', 'mac-rest'): 30,
     ('hosted-portable.yml', 'app-compile'): 15,
     ('hosted-web.yml', 'changes'): 0.3,
-    ('hosted-web.yml', 'web'): 12,
+    ('hosted-web.yml', 'web-shard'): 16,
+    ('hosted-web.yml', 'web'): 0.2,
     ('merge-policy.yml', 'policy'): 0.4,
     ('merge-queue-label-bridge.yml', 'bridge'): 0.2,
     ('merge-queue-dequeued.yml', 'dequeued'): 0.3,
@@ -158,7 +159,7 @@ EXTERNAL_DOWNLOADS = {
     ('hosted-portable.yml', 'mac-rest'): 'download.onnxruntime.ai (SwiftPM binary targets), Homebrew casks, Git LFS',
     ('hosted-portable.yml', 'app-compile'): 'download.onnxruntime.ai (SwiftPM binary targets), Git LFS',
     ('hosted-portable.yml', 'portable'): 'PyPI, github.com (Caddy), Docker Hub (swift image)',
-    ('hosted-web.yml', 'web'): 'Playwright CDN, Hugging Face (speech model)',
+    ('hosted-web.yml', 'web-shard'): 'Playwright CDN, Hugging Face (speech model)',
     ('main-t3.yml', 't3'): 'download.onnxruntime.ai, Homebrew (xcodegen), Git LFS',
     ('hosted-app-macos.yml', 'app'): 'download.onnxruntime.ai, Homebrew casks, Git LFS',
 }
