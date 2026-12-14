@@ -1,5 +1,8 @@
 www.spokenmargins.com {
 	# managed-by: spokenmargins-server (research/B4/deploy/deploy.sh)
+	# Browsers that have been here once stay on https for a year (#6194). No
+	# includeSubDomains or preload: see caddy-site.caddy.
+	header Strict-Transport-Security "max-age=31536000"
 	# www is only a doorway to the bare domain (#3062); the path is kept.
 	redir https://spokenmargins.com{uri} permanent
 }
