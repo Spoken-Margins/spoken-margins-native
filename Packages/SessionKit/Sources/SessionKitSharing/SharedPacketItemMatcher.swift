@@ -35,6 +35,13 @@ public enum SharedPacketItemMatcher {
                 return candidate.identity.episodeGUID == guid
             }
             if sameGUID.count == 1 { return sameGUID[0].item.id }
+            // The same episode added from its feed (page address) and by its audio link (audio address) both hold the
+            // packet's file (#6291): the row at the packet's own address is the one it landed on before.
+            let sameAddress = candidates.filter { candidate in
+                guard let address = SharedItemIdentityBuilder.normalizedSharingURL(packetItem.canonicalURL) else { return false }
+                return SharedItemIdentityBuilder.normalizedSharingURL(candidate.identity.canonicalURL) == address
+            }
+            if sameAddress.count == 1 { return sameAddress[0].item.id }
             let sameFile = candidates.filter { PodcastEnclosureIdentity.sameFile(packetItem.enclosureURL, $0.identity.enclosureURL) }
             if sameFile.count == 1 { return sameFile[0].item.id }
         }
