@@ -704,7 +704,11 @@ struct PlaybackScreen: View {
                         if model.firstSessionShows(.conversationPanel) { conversation }
                         sessionActionDock
                     }
-                    .task(id: model.snapshot.publisherAudioSource) { readingVoiceRow = await ListeningOptionsVoiceRow.load(model: model) }
+                    // Cleared first: the row is kept here, past the sheet, and must never show another item's voice while it loads.
+                    .task(id: model.snapshot.publisherAudioSource) {
+                        readingVoiceRow = nil
+                        readingVoiceRow = await ListeningOptionsVoiceRow.load(model: model)
+                    }
                     .background(AppColors.listeningBackground)
                     .navigationTitle("Listening options")
                     .navigationBarTitleDisplayMode(.inline)

@@ -17,8 +17,20 @@ final class ListenBackWeekCardAppearTests: XCTestCase {
     private var week: ListenBackWeek?
     private var model: Gate1AppModel?
 
+    /// The week's history and files live in the host's Application Support, not the test's folder: start and end clean.
+    private func clearListenBackFolder() throws {
+        let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        try? FileManager.default.removeItem(at: ListenBackItem.folder(applicationSupport: support))
+    }
+
+    override func setUp() async throws {
+        try await super.setUp()
+        try clearListenBackFolder()
+    }
+
     override func tearDown() async throws {
         if let week, let model { week.stopPreparing(model: model) }
+        try clearListenBackFolder()
         model?.pause()
         mounted?.isHidden = true
         mounted?.rootViewController = nil
