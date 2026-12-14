@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 import UIKit
 import SessionKit
