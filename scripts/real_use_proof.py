@@ -181,12 +181,18 @@ def _kit_senders() -> list[str]:
 KIT_SENDERS = _kit_senders()
 
 
+def _blank(match: re.Match) -> str:
+    """Words taken out of a line are blanked to as many spaces, never shortened: the NEGATION scan reads distances, so a
+    shorter line would let a "not" before the words reach a fixture word after them (#6261 audit on aa9c9c3)."""
+    return ' ' * len(match.group(0))
+
+
 def _without_kit_packet(value: str) -> str:
     if not KIT_PACKET.search(value):
         return value
     for sender in KIT_SENDERS:
-        value = re.sub(r'["“]?' + re.escape(sender) + r'["”]?', ' ', value, flags=re.I)
-    return KIT_PACKET.sub(' ', value)
+        value = re.sub(r'["“]?' + re.escape(sender) + r'["”]?', _blank, value, flags=re.I)
+    return KIT_PACKET.sub(_blank, value)
 
 
 # The app's own words can hold a fixture word: the first-run coach's button is "Try it on a sample page" (#6247, from
@@ -248,7 +254,8 @@ _APP_LABELS: Optional[frozenset] = None
 
 def app_labels(root: Path = ROOT) -> frozenset:
     """Every string literal in the app's and the web listener's own sources (tests left out) whose only fixture word is
-    "sample" and that reads as shown text (a space, or a capital first letter), as `_label_key` keys. Read once per process."""
+    "sample" and that reads as shown text (a capital first letter; lower-case strings such as the web listener's
+    "sample runs past the file" are error and parser words, not labels), as `_label_key` keys. Read once per process."""
     global _APP_LABELS
     if _APP_LABELS is not None and root == ROOT:
         return _APP_LABELS
@@ -274,7 +281,7 @@ def app_labels(root: Path = ROOT) -> frozenset:
                 if '\\(' in literal or words != {'sample'} or LOADS_SAMPLE.search(literal) or OFFERS_SAMPLE.search(literal):
                     continue
                 literal = literal.strip()
-                if len(literal) <= 120 and (' ' in literal or literal[:1].isupper()):
+                if len(literal) <= 120 and literal[:1].isupper():
                     found.add(_label_key(literal))
     labels = frozenset(found)
     if root == ROOT:
@@ -284,8 +291,17 @@ def app_labels(root: Path = ROOT) -> frozenset:
 
 def _drop_app_labels(value: str, labels: frozenset) -> str:
     def drop(match: re.Match) -> str:
-        return ' ' if _label_key(match.group(0)[1:-1]) in labels else match.group(0)
+        return _blank(match) if _label_key(match.group(0)[1:-1]) in labels else match.group(0)
     return QUOTED.sub(drop, value)
+
+
+# A file under one of this repository's own folders (docs/journeys.md, Contracts/fixtures/…) is not a listener's file;
+# the sharing-test-kit packets are the one exception, and KIT_PACKET passes them on its own.
+REPO_PATH = re.compile(r'\b(?:docs|Contracts|scripts|App|Packages|Web|Site|Design|ops|TestPlans|artifacts)/[\w./-]*', re.I)
+
+
+def _names_real_file(value: str) -> bool:
+    return bool(KIT_PACKET.search(value) or REAL_FILE.search(REPO_PATH.sub(_blank, value)))
 
 
 def _names_real_link(value: str) -> bool:
@@ -306,7 +322,7 @@ def _names_real_input(value: str, labels: frozenset = frozenset()) -> bool:
     """A real link, a real file or a named screen, read with the app's labels (in any quotes) and every double-quoted
     phrase taken out, so neither a label nor a quoted phrase supplies it. A link or file in a code span counts."""
     rest = DOUBLE_QUOTED.sub(' ', _drop_app_labels(value, labels))
-    return bool(_names_real_link(rest) or REAL_FILE.search(rest) or _names_screen(rest))
+    return bool(_names_real_link(rest) or _names_real_file(rest) or _names_screen(rest))
 
 
 def _fixture_problem(value: str, labels: Optional[frozenset] = None) -> bool:

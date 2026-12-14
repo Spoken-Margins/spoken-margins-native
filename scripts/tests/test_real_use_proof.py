@@ -657,6 +657,14 @@ class AppLabelTests(unittest.TestCase):
             'label with an IPv6 host': ('"Try it on a sample page" opened http://[fe80::1]:8080/', True),
             'label with a code-span localhost link': ('"Try it on a sample page" opened `http://localhost:5173/`', True),
             'a negated screen': ('"Try it on a sample page", not on any screen', True),
+            # a negation before a dropped label never reaches a fixture word after it (audit on aa9c9c3)
+            'instead of the label, a sample page': (f'Instead of "Try it on a sample page", I used a sample page I wrote, at {self.WIKI}', True),
+            'rather than the label, a sample feed': (f'Rather than "Try it on a sample page", a sample feed at {self.WIKI}', True),
+            'not the label but a sample page': (f'Not the coach\'s "Try it on a sample page" but a sample page I wrote at {self.WIKI}', True),
+            'without the label, a sample': (f'Without "Try it on a sample page", a sample at {self.WIKI}', True),
+            # a repository doc is not a listener's file
+            'label beside a repo doc': ('Tapped "Try it on a sample page" (J7, docs/journeys.md)', True),
+            'label beside a contracts fixture path': ('"Try it on a sample page" then Contracts/fixtures/web-packets/a.spokenmargins', True),
             'code-span sample file': ('"Try it on a sample page" opened `sample.mp3`', True),
             # a quoted phrase that is not the app's text still counts
             'quoted sample, not an app label': (f'"a sample page I wrote" served at {self.WIKI}', True),
@@ -715,6 +723,15 @@ class AppLabelTests(unittest.TestCase):
             labels = proof.app_labels(Path(empty))
         self.assertEqual(labels, frozenset())
         self.assertTrue(proof._fixture_problem(f'"Try it on a sample page" opened {self.WIKI}', labels))
+
+    def test_a_negation_before_a_kit_packet_never_reaches_past_it(self):
+        self.assertTrue(proof._fixture_problem('Not kit-1-episode-a.spokenmargins, a sample feed', frozenset()))
+        self.assertFalse(proof._fixture_problem('kit-1-episode-a.spokenmargins, not a sample feed', frozenset()))
+
+    def test_lower_case_parser_words_are_not_labels(self):
+        labels = proof.app_labels()
+        self.assertNotIn('sample runs past the file', labels)   # Web/src/packet/m4a.ts error text
+        self.assertNotIn('no sample description', labels)
 
     def test_the_kit_rule_and_the_label_rule_together(self):
         real = 'kit-1-episode-a.spokenmargins from docs/sharing-test-kit, after "Try it on a sample page"'
