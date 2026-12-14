@@ -194,8 +194,9 @@ def _without_kit_packet(value: str) -> str:
 # taken out before the fixture words are looked for, but only when:
 #   - its only fixture word is "sample", the one such word the app's labels use. Source strings that hold "synthetic",
 #     "fixture", "fake" and the rest name test data ("A friend (synthetic)", "Web fixture"), so those never pass; and
-#   - the line still names a real link or a real file. Some labels load built-in data ("Reset Library and Load
-#     Sample"), so a label alone never stands for a real input.
+#   - it is not a label that brings the app's built-in sample in ("Reset Library and Load Sample", "Add Sample
+#     Source", "Sample added"): those name the sample as the input, so they still count; and
+#   - the line still names a real link or a real file, so a label alone never stands for a real input.
 # Any other fixture word, quoted or not, still counts (#5709).
 ROOT = Path(__file__).resolve().parent.parent
 APP_TEXT_DIRS = ('App', 'Packages', 'Web/src')
@@ -204,6 +205,7 @@ STRING_LITERAL = {
     'swift': re.compile(r'"((?:[^"\\\n]|\\.)*)"'),
     'ts': re.compile(r'"((?:[^"\\\n]|\\.)*)"|\'((?:[^\'\\\n]|\\.)*)\'|>([^<>{}\n]+)<'),
 }
+LOADS_SAMPLE = re.compile(r'\b(?:loads?|loaded|loading|add|adds|added|adding|reset|seed|seeds|seeded)\b', re.I)
 REAL_LINK = re.compile(r'\bhttps?://(?!(?:www\.)?(?:localhost|127\.0\.0\.1|example\.(?:com|org|net))\b)[\w.-]+\.[a-z]{2,}', re.I)
 REAL_FILE = re.compile(
     r'\b[\w()\[\] .,\'-]*\w\.(?:mp3|m4a|m4b|aac|wav|mp4|mov|pdf|epub|html?|docx?|txt|md|vtt|srt|rtf|spokenmargins|zip)\b', re.I)
@@ -245,7 +247,7 @@ def app_labels(root: Path = ROOT) -> frozenset:
             for match in STRING_LITERAL[kind].finditer(text):
                 literal = next((g for g in match.groups() if g), '')
                 words = {m.group(0).casefold() for m in FIXTURE.finditer(literal)}
-                if '\\(' in literal or words != {'sample'}:
+                if '\\(' in literal or words != {'sample'} or LOADS_SAMPLE.search(literal):
                     continue
                 literal = literal.strip()
                 if len(literal) <= 120 and (' ' in literal or literal[:1].isupper()):
