@@ -9,11 +9,14 @@
 import { readZip, writeZip, type ZipInput } from '../../packet/zip.ts';
 import type { Episode, Margin, Show } from '../../shared/model.ts';
 import type { PacketWritten } from '../ports.ts';
+import { UNNAMED_SENDER } from './import.ts';
+import { canStar } from './star.ts';
 
 export const MARGINS_PER_PACKET = 50;
 const PACKET_EXTENSION = '.spokenmargins';
 
-export type WritePacket = (episode: Episode, margins: readonly Margin[], show?: Show) => Promise<PacketWritten>;
+/** `sender` signs the packet: none for the listener's own Margins, the friend's name for a friend's (#6183). */
+export type WritePacket = (episode: Episode, margins: readonly Margin[], show?: Show, sender?: string) => Promise<PacketWritten>;
 
 export interface BackupFile {
   name: string;
@@ -76,19 +79,24 @@ export async function buildBackup(
   for (const [episodeId, margins] of byEpisode) {
     const episode = episodes.get(episodeId) as Episode;
     const show = shows.get(episode.showId);
-    const sorted = [...margins].sort((a, b) => a.atSeconds - b.atSeconds);
     let written = 0;
-    for (let i = 0; i < sorted.length; i += MARGINS_PER_PACKET) {
-      const chunk = sorted.slice(i, i + MARGINS_PER_PACKET);
-      try {
-        const packet = await write(episode, chunk, show);
-        packets.push({ path: uniqueName(packet.fileName, taken), data: packet.bytes, deflate: false });
-        written += packet.included.length;
-        // The writer leaves out a written Margin with no words by its own (Swift) rules; never let that pass quietly.
-        const missed = chunk.length - packet.included.length;
-        if (missed > 0) result.failed.push({ title: episode.title, margins: missed, error: new Error(packet.notice ?? 'Left out of the file.') });
-      } catch (error) {
-        result.failed.push({ title: episode.title, margins: chunk.length, error });
+    // A packet has one sender for all its Margins and no author per Margin, so each author gets packets of their own
+    // (#6183): the listener's own unsigned, first, and each friend's signed with the friend's name. Restoring then
+    // reads a friend's Margins back as the friend's, and the iPhone app opens them as that friend's.
+    for (const [sender, authored] of byAuthor(margins)) {
+      const sorted = [...authored].sort((a, b) => a.atSeconds - b.atSeconds);
+      for (let i = 0; i < sorted.length; i += MARGINS_PER_PACKET) {
+        const chunk = sorted.slice(i, i + MARGINS_PER_PACKET);
+        try {
+          const packet = await write(episode, chunk, show, sender);
+          packets.push({ path: uniqueName(packet.fileName, taken), data: packet.bytes, deflate: false });
+          written += packet.included.length;
+          // The writer leaves out a written Margin with no words by its own (Swift) rules; never let that pass quietly.
+          const missed = chunk.length - packet.included.length;
+          if (missed > 0) result.failed.push({ title: episode.title, margins: missed, error: new Error(packet.notice ?? 'Left out of the file.') });
+        } catch (error) {
+          result.failed.push({ title: episode.title, margins: chunk.length, error });
+        }
       }
     }
     if (written) {
@@ -103,6 +111,22 @@ export async function buildBackup(
     result.file = { name: backupFileName(now), bytes: await writeZip(packets), mimeType: 'application/zip' };
   }
   return result;
+}
+
+/**
+ * An episode's Margins by who made them: the listener's own (no author) under `undefined`, first, then each friend's under
+ * the friend's name, in the order they first appear. A friend's Margins are never folded in with the listener's own.
+ */
+export function byAuthor(margins: readonly Margin[]): Array<[string | undefined, Margin[]]> {
+  const groups = new Map<string | undefined, Margin[]>([[undefined, []]]);
+  for (const margin of margins) {
+    // The same test Share uses (`canStar`): a Margin with any author is a friend's; one with a blank name is "Your friend".
+    const author = canStar(margin) ? undefined : margin.author?.trim() || UNNAMED_SENDER;
+    const list = groups.get(author) ?? [];
+    list.push(margin);
+    groups.set(author, list);
+  }
+  return [...groups].filter(([, list]) => list.length > 0);
 }
 
 const count = (n: number, one: string, many: string): string => (n === 1 ? `1 ${one}` : `${n} ${many}`);
