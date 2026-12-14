@@ -6,11 +6,56 @@
 #
 # Kept to CI and deploy files only (owner, 2026-11-22, #4915 round 3): once the ruleset requires code-owner review,
 # every line here is an Approve he must give. scripts/tests/test_codeowners.py fails if a path the merge rules hold
-# for the owner (scripts/lane_merge_rules.py OWNER_TAP_FILES and OWNER_TAP_PREFIXES) is left out.
+# for the owner (scripts/owner_tap_paths.py OWNER_TAP_FILES and OWNER_TAP_PREFIXES) is left out.
 
-# CI: workflows, this file, and the merge rules the merge-policy check runs.
+# CI: workflows, this file, the merge rules, and the scripts the workflows run to build, test, ship or deploy
+# (scripts/owner_tap_paths.py; owner, 2026-12-10, #6113). test_codeowners.py keeps this block equal to that list.
 /.github/                       @uncomposed
-/scripts/lane_merge_rules.py    @uncomposed
+/scripts/ci-*                   @uncomposed
+/scripts/lane_*                 @uncomposed
+/scripts/lane-*                 @uncomposed
+/scripts/build29-db-reader/     @uncomposed
+/ops/bandwidth/bandwidth_check.py @uncomposed
+/ops/bandwidth/sm-bandwidth.service @uncomposed
+/ops/bandwidth/sm-bandwidth.timer @uncomposed
+/ops/dial/dial_gate.py          @uncomposed
+/ops/dial/sm-dial-gate.service  @uncomposed
+/ops/dial/sm-dial-gate.timer    @uncomposed
+/ops/dispatch-backstop/sm-dispatch-backstop.service @uncomposed
+/ops/dispatch-backstop/sm-dispatch-backstop.timer @uncomposed
+/ops/dispatch-backstop/sm_dispatch_backstop.py @uncomposed
+/ops/testdesk/sm_integration_run.py @uncomposed
+/ops/voice-catalog/sm-voice-catalog.service @uncomposed
+/ops/voice-catalog/sm-voice-catalog.timer @uncomposed
+/scripts/TestFlightOwnerUploadOptions.plist @uncomposed
+/scripts/TestFlightUploadOptions.plist @uncomposed
+/scripts/bootstrap-python-tools.sh @uncomposed
+/scripts/branch_t3.py           @uncomposed
+/scripts/check-build29-database.sh @uncomposed
+/scripts/deploy-spoken-margins-site.sh @uncomposed
+/scripts/deploy-ssh-setup.sh    @uncomposed
+/scripts/deploy_check.py        @uncomposed
+/scripts/freeze-shipped-reader.sh @uncomposed
+/scripts/hosted_t3_check.py     @uncomposed
+/scripts/linux_core_tests.py    @uncomposed
+/scripts/main_slow.py           @uncomposed
+/scripts/main_t3.py             @uncomposed
+/scripts/main_t3_bisect.py      @uncomposed
+/scripts/main_t3_gate.py        @uncomposed
+/scripts/owner_tap_paths.py     @uncomposed
+/scripts/phone_build_settings.py @uncomposed
+/scripts/queue_guards.py        @uncomposed
+/scripts/release_gate.py        @uncomposed
+/scripts/release_launch.py      @uncomposed
+/scripts/run-sessionkit-linux-tests.sh @uncomposed
+/scripts/test-scope.py          @uncomposed
+/scripts/testflight_owner.py    @uncomposed
+/scripts/testflight_testers.py  @uncomposed
+/scripts/testflight_upload.py   @uncomposed
+/scripts/verify-bundle.py       @uncomposed
+/scripts/verify-tests.py        @uncomposed
+/scripts/voice_catalog.py       @uncomposed
+/scripts/voice_catalog_tools.py @uncomposed
 # Keeps fork PRs off the self-hosted Macs.
 /ops/runner-guard/              @uncomposed
 # Deploys to the server.

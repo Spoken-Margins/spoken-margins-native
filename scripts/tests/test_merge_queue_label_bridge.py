@@ -377,7 +377,7 @@ class OwnerApprovalTests(unittest.TestCase):
         github = FakeGitHub({1: approved(1, auto=False, paths=('scripts/lane_merge_rules.py',)),
                              2: approved(2, auto=False, paths=('Web/src/foo.ts', '.github/CODEOWNERS')),
                              3: approved(3, auto=False, paths=('Web/src/foo.ts',)),
-                             4: approved(4, auto=False, paths=('scripts/lane_merge_rules_test.py', 'x/.github/y')),
+                             4: approved(4, auto=False, paths=('scripts/tests/test_lane_merge_rules.py', 'x/.github/y')),
                              5: approved(5, auto=False, paths=())})
         self.assertEqual((run(github, '--sweep')[0], github.merged), (0, [1, 2]))
 
@@ -388,8 +388,10 @@ class OwnerApprovalTests(unittest.TestCase):
 
     def test_the_tap_paths_match_lane_merge_rules(self):
         import lane_merge_rules
-        self.assertEqual(owner_review_tap.OWNER_TAP_FILES, lane_merge_rules.OWNER_TAP_FILES)
-        self.assertEqual(owner_review_tap.OWNER_TAP_PREFIXES, lane_merge_rules.OWNER_TAP_PREFIXES)
+        # One list (scripts/owner_tap_paths.py, #6113): the review tap and the merge rules read the same function.
+        for path in ('.github/x.yml', 'scripts/verify-tests.py', 'scripts/merge_policy.py', 'Web/src/foo.ts'):
+            self.assertEqual(owner_review_tap.touches_tap_paths([path]), bool(lane_merge_rules.owner_tap_paths(
+                {'files': [{'path': path}]})), path)
 
     def test_the_query_asks_for_the_owners_reviews_and_the_head(self):
         self.assertIn('headRefOid', bridge.PR_FIELDS)
@@ -767,7 +769,8 @@ class WorkflowTests(unittest.TestCase):
         checkout = self.workflow['jobs']['bridge']['steps'][0]
         self.assertEqual(checkout['with']['ref'], 'main')
         self.assertEqual(checkout['with']['sparse-checkout'].split(),
-                         ['scripts/merge_queue_label_bridge.py', 'scripts/owner_review_tap.py'])
+                         ['scripts/merge_queue_label_bridge.py', 'scripts/owner_review_tap.py',
+                          'scripts/owner_tap_paths.py'])
         self.assertFalse(checkout['with']['persist-credentials'])
         self.assertNotIn('github.head_ref', self.text)
         self.assertNotIn('pull_request.head.ref', self.text)

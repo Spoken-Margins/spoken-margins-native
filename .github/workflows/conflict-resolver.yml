@@ -74,6 +74,7 @@ jobs:
             scripts/conflict_resolver.py
             scripts/lane_conflicts.py
             scripts/comment_trust.py
+            scripts/owner_tap_paths.py
           sparse-checkout-cone-mode: false
       - name: Install Claude Code
         run: |

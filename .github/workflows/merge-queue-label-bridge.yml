@@ -103,6 +103,7 @@ jobs:
           sparse-checkout: |
             scripts/merge_queue_label_bridge.py
             scripts/owner_review_tap.py
+            scripts/owner_tap_paths.py
           sparse-checkout-cone-mode: false
       - name: Act as the spoken-margins-agent App
         id: app-token
