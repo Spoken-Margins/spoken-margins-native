@@ -105,7 +105,7 @@ class Coverage(unittest.TestCase):
 
     def test_tests_and_ordinary_code_are_not_held(self):
         for path in ('scripts/tests/test_lane_sim.py', 'scripts/tests/test_owner_tap_paths.py',
-                     'App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel.swift', 'docs/decisions.md',
+                     'Web/src/foo.ts', 'docs/decisions.md',
                      'scripts/sm_sweep.py', 'x/.github/y', 'docs/scripts/verify-tests.py', ''):
             self.assertFalse(tap.is_owner_tap(path), path)
 
@@ -124,7 +124,7 @@ class Readers(unittest.TestCase):
     """Every script that decides or shows the tap reads this one list."""
 
     SAMPLE = ('.github/workflows/main-t3.yml', 'scripts/verify-tests.py', 'scripts/release_launch.py',
-              'scripts/lane_sim.py', 'scripts/merge_policy.py', 'scripts/tests/test_lane_sim.py', 'App/x.swift',
+              'scripts/lane_sim.py', 'scripts/merge_policy.py', 'scripts/tests/test_lane_sim.py', 'Web/src/foo.ts',
               'ops/server-deploy/sm_deploy.py')
 
     def expected(self):
@@ -140,7 +140,7 @@ class Readers(unittest.TestCase):
         review = load('owner_review_tap_for_tap_test', SCRIPTS / 'owner_review_tap.py')
         self.assertEqual(alert.owner_tap_paths([{'filename': p} for p in self.SAMPLE]), sorted(self.expected()))
         self.assertTrue(review.touches_tap_paths(['scripts/verify-tests.py']))
-        self.assertFalse(review.touches_tap_paths(['scripts/merge_policy.py', 'App/x.swift']))
+        self.assertFalse(review.touches_tap_paths(['scripts/merge_policy.py', 'Web/src/foo.ts']))
 
     def test_the_audit_and_the_away_check(self):
         audit = load('sm_codex_audit_for_tap_test', ROOT / 'ops/codex/sm_codex_audit.py')

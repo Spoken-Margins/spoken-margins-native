@@ -389,7 +389,7 @@ class OwnerApprovalTests(unittest.TestCase):
     def test_the_tap_paths_match_lane_merge_rules(self):
         import lane_merge_rules
         # One list (scripts/owner_tap_paths.py, #6113): the review tap and the merge rules read the same function.
-        for path in ('.github/x.yml', 'scripts/verify-tests.py', 'scripts/merge_policy.py', 'App/x.swift'):
+        for path in ('.github/x.yml', 'scripts/verify-tests.py', 'scripts/merge_policy.py', 'Web/src/foo.ts'):
             self.assertEqual(owner_review_tap.touches_tap_paths([path]), bool(lane_merge_rules.owner_tap_paths(
                 {'files': [{'path': path}]})), path)
 
