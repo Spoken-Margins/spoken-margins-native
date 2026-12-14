@@ -60,11 +60,11 @@ function looksLikeSecret(value: string, allowsWordSlug = false): boolean {
 }
 
 // An article's address words in a path segment, such as `analyzing-sb-27-keeping-human-control` (#6277): three or
-// more parts split by `-` or `_`, each a word of at most 20 letters or a number of at most 8 digits. The same rule as
+// more parts split by `-` or `_`, each all letters or all digits. The same rule as
 // ShareableLinkPolicy.swift's isWordSlug; query values and anchors don't get it.
 function isWordSlug(value: string): boolean {
   const parts = value.split(/[-_]/).filter((part) => part.length > 0);
-  return parts.length >= 3 && parts.every((part) => /^[A-Za-z]{1,20}$/.test(part) || /^[0-9]{1,8}$/.test(part));
+  return parts.length >= 3 && parts.every((part) => /^[A-Za-z]+$/.test(part) || /^[0-9]+$/.test(part));
 }
 
 const stem = (segment: string): string => segment.split('.')[0] ?? segment;

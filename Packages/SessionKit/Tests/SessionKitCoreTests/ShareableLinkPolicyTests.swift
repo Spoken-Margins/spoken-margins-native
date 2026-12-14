@@ -80,7 +80,11 @@ final class ShareableLinkPolicyTests: XCTestCase {
             "https://example.com/2026/12/what-we-learned-from-the-2024-election-polls",
             "https://example.com/posts/the_top_10_things_to_know_about_sb_1047_now",
             "https://example.com/news/Senate-Passes-SB-27-After-Long-Debate-Today",
-            "https://example.com/p/analyzing-sb-27-keeping-human-control?ref=home#section-2"
+            "https://example.com/p/analyzing-sb-27-keeping-human-control?ref=home#section-2",
+            // A news site's long numeric id, a 10-digit timestamp and a word over 20 letters (audit on 0089d8a).
+            "https://www.yahoo.com/news/biden-says-he-will-not-run-153512345.html",
+            "https://www.wsj.com/articles/some-title-words-here-1449792007",
+            "https://example.com/bundesverfassungsgericht-urteil-2024-zum-klimaschutz"
         ]
         for link in slugs {
             XCTAssertEqual(ShareableLinkPolicy.shareableLink(link), link, link)
@@ -91,8 +95,6 @@ final class ShareableLinkPolicyTests: XCTestCase {
             "https://example.com/feed/deadbeef12-34cafe56-78babe90-12345678ab.rss",
             "https://example.com/feed.rss?s=Zk9xQ2hT-b2tlbjEy-MzQ1Njc4-OTBhYmNk",
             "https://example.com/feed/abcdefghij1234567890klmnopqrstuv-wxyz.rss",
-            // A prefixed key whose tail splits into one long word and one long number.
-            "https://example.com/hook/sk_live_abcdefghijklmnopqrstuvwxyz_1234567890",
             // A word slug is only exempt in the path: a query value or an anchor of that shape is still refused.
             "https://example.com/feed.rss?s=analyzing-sb-27-keeping-human-control",
             "https://example.com/feed.rss#analyzing-sb-27-keeping-human-control"

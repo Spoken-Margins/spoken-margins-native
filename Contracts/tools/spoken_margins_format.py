@@ -345,10 +345,10 @@ def _looks_like_secret(value, allows_word_slug=False):
 
 def _is_word_slug(value):
     """An article's address words, such as `analyzing-sb-27-keeping-human-control` (#6277): three or more parts split
-    by `-` or `_`, each a word of at most 20 letters or a number of at most 8 digits. The same rule as
+    by `-` or `_`, each all letters or all digits. The same rule as
     ShareableLinkPolicy.swift's isWordSlug; path segments only."""
     parts = [part for part in re.split(r'[-_]', value) if part]
-    return len(parts) >= 3 and all(re.fullmatch(r'[A-Za-z]{1,20}', p) or re.fullmatch(r'[0-9]{1,8}', p) for p in parts)
+    return len(parts) >= 3 and all(re.fullmatch(r'[A-Za-z]+', p) or re.fullmatch(r'[0-9]+', p) for p in parts)
 
 
 def is_shareable_link(value):

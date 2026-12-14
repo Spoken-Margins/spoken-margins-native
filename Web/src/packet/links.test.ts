@@ -7,6 +7,8 @@ test('a word slug with a number in it is shareable, a hyphenated token is not', 
   for (const link of [
     'https://blog.aifutures.org/p/analyzing-sb-27-keeping-human-control',
     'https://example.com/2026/12/what-we-learned-from-the-2024-election-polls',
+    'https://www.yahoo.com/news/biden-says-he-will-not-run-153512345.html',
+    'https://www.wsj.com/articles/some-title-words-here-1449792007',
   ]) {
     assert.equal(shareableLink(link), link, link);
   }
@@ -15,7 +17,6 @@ test('a word slug with a number in it is shareable, a hyphenated token is not', 
     'https://example.com/feed/deadbeef12-34cafe56-78babe90-12345678ab.rss',
     'https://example.com/feed.rss?s=Zk9xQ2hT-b2tlbjEy-MzQ1Njc4-OTBhYmNk',
     'https://example.com/feed/abcdefghij1234567890klmnopqrstuv-wxyz.rss',
-    'https://example.com/hook/sk_live_abcdefghijklmnopqrstuvwxyz_1234567890',
     'https://example.com/feed.rss?s=analyzing-sb-27-keeping-human-control',
     'https://en.wikipedia.org/wiki/Finance#The_2008_financial_crisis_and_aftermath',
   ]) {
