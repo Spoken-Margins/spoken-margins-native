@@ -244,3 +244,62 @@ private final class PlacementRecord: @unchecked Sendable {
 
     var placements: [String: Placement] = [:]
 }
+
+/// #6145: at the largest text size the first-run article sheet cut "Save pages from Safari" to "Save pa…" and its "An
+/// article" title at the top, and the Save from Safari coach's step numbers spilled out of their circles. The sheet
+/// was a fixed 376 pt high, so its content was squeezed; the circles were a fixed 26 pt. These render the pieces the
+/// app draws, 343 pt wide, not screenshots of the screens.
+@MainActor
+final class FirstRunArticleSheetFitTests: XCTestCase {
+    private static let width: CGFloat = 343
+
+    /// Offered one line's height, as a squeezed sheet would, the button keeps its whole title: more than one line at
+    /// AX5, where "Save pages from Safari" is wider than the sheet. At the default size it is one line, as before.
+    func testTheSaveFromSafariButtonKeepsItsWholeTitleWhenOfferedOneLine() {
+        let oneLineButton = Button("Back", systemImage: "safari") {}
+            .font(.body.weight(.semibold))
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+        let size = DynamicTypeSize.accessibility5
+        let oneLine = height(of: oneLineButton, size: size)
+        XCTAssertGreaterThan(oneLine, 0, "the one-line button did not render")
+        let whole = height(of: OfferedHeight(height: oneLine) { FirstRunSaveFromSafariButton {} }, size: size)
+        XCTAssertGreaterThan(
+            whole, oneLine * 1.5,
+            "\(size): offered one line (\(oneLine) pt), \"\(SaveFromSafariCoach.title)\" took \(whole) pt, so its title was cut to one line"
+        )
+
+        let defaultOneLine = height(of: oneLineButton, size: .large)
+        let defaultButton = height(of: FirstRunSaveFromSafariButton {}, size: .large)
+        XCTAssertEqual(defaultButton, defaultOneLine, accuracy: 2, "default size: the button is no longer one line")
+    }
+
+    /// At the accessibility sizes the sheet opens full height; below them it keeps today's 376 pt and full height.
+    func testTheArticleSheetOpensFullHeightAtTheAccessibilitySizes() {
+        for size in [DynamicTypeSize.accessibility1, .accessibility3, .accessibility5] {
+            XCTAssertEqual(FirstRunArticleSheet.detents(for: size), [.large], "\(size): the sheet still opens 376 pt high")
+        }
+        for size in [DynamicTypeSize.large, .xxxLarge] {
+            XCTAssertEqual(FirstRunArticleSheet.detents(for: size), [.height(376), .large], "\(size): the ordinary sheet changed")
+        }
+    }
+
+    /// A step's circle is at least as high as its number at every size, so the number stays inside it; at the
+    /// default size it is the 26 pt circle it was.
+    func testAStepNumberStaysInsideItsCircle() {
+        for size in [DynamicTypeSize.large, .xxxLarge, .accessibility3, .accessibility5] {
+            let circle = height(of: SaveFromSafariStepNumber(number: 3, isLit: false), size: size)
+            let number = height(of: Text("3").font(.subheadline.weight(.semibold)), size: size)
+            XCTAssertGreaterThan(number, 0, "\(size): the number did not render")
+            XCTAssertGreaterThanOrEqual(circle, number, "\(size): the circle is \(circle) pt, the number \(number) pt, so it spills out")
+        }
+        XCTAssertEqual(height(of: SaveFromSafariStepNumber(number: 3, isLit: false), size: .large), 26, accuracy: 0.5)
+    }
+
+    private func height(of view: some View, size: DynamicTypeSize) -> CGFloat {
+        let renderer = ImageRenderer(content: view.environment(\.dynamicTypeSize, size))
+        renderer.proposedSize = ProposedViewSize(width: Self.width, height: nil)
+        renderer.scale = 2
+        return renderer.uiImage?.size.height ?? 0
+    }
+}

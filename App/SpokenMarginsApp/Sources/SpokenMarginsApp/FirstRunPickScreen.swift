@@ -394,8 +394,41 @@ struct FirstRunArticleSheet: View {
     @State private var showsSaveFromSafari = false
     /// Play it on the coach: the article sheet closes once the coach has gone, and the pick plays it (#5837).
     @State private var playAfterCoach: String?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// The sheet's heights. At the accessibility sizes its content is taller than 376 pt, and the fixed height squeezed
+    /// it: the title was cut at the top and "Save pages from Safari" read "Save pa…" (#6145). There it opens full
+    /// height, as the music-mix and destination sheets do, and its content scrolls if it is taller still.
+    static func detents(for size: DynamicTypeSize) -> Set<PresentationDetent> {
+        size.isAccessibilitySize ? [.large] : [.height(376), .large]
+    }
 
     var body: some View {
+        // A scroll view offers the content all the height it asks for, so nothing in it is squeezed (#6145).
+        ScrollView {
+            content
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(AppColors.bone.ignoresSafeArea())
+        .presentationDetents(Self.detents(for: dynamicTypeSize))
+        .presentationDragIndicator(.visible)
+        // A link shared from Safari while the sheet is up arrives the usual way; the sheet makes room for it. The share
+        // drain doesn't set `sourceLinkImportState`, so the coach's practice share leaves this sheet up under it (#5837).
+        .onChange(of: model.sourceLinkImportState) { _, state in if state == "success" { dismiss() } }
+        .trackedSheet(isPresented: $showsSaveFromSafari, onDismiss: {
+            guard let itemId = playAfterCoach else { return }
+            playAfterCoach = nil
+            itemToPlay = itemId
+            dismiss()
+        }) {
+            SaveFromSafariSheet { playAfterCoach = $0 }
+                .environmentObject(model)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("firstRun.article.sheet")
+    }
+
+    private var content: some View {
         VStack(spacing: 16) {
             HStack {
                 Color.clear.frame(width: TapTarget.minimum, height: TapTarget.minimum)
@@ -403,6 +436,8 @@ struct FirstRunArticleSheet: View {
                 Text("An article")
                     .font(.headline)
                     .foregroundStyle(AppColors.text)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 Button { dismiss() } label: { TapTargetIcon(systemName: "xmark") }
@@ -445,37 +480,13 @@ struct FirstRunArticleSheet: View {
             }
             // The grey line became a button to the coach (#5837); once a share from Safari has arrived it is not needed.
             if !model.isOnboardingStepComplete(.savedFromShareSheet) {
-                Button(SaveFromSafariCoach.title, systemImage: "safari") { showsSaveFromSafari = true }
-                    .font(.body.weight(.semibold))
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.capsule)
-                    .controlSize(.large)
-                    .tint(AppColors.evergreen)
-                    .frame(maxWidth: .infinity)
+                FirstRunSaveFromSafariButton { showsSaveFromSafari = true }
                     .padding(.top, -6) // 10 pt under Paste
-                    .accessibilityIdentifier("firstRun.article.safari")
             }
-            Spacer(minLength: 0)
         }
         .padding(.horizontal, 20)
         .padding(.top, 8)
-        .background(AppColors.bone.ignoresSafeArea())
-        .presentationDetents([.height(376), .large])
-        .presentationDragIndicator(.visible)
-        // A link shared from Safari while the sheet is up arrives the usual way; the sheet makes room for it. The share
-        // drain doesn't set `sourceLinkImportState`, so the coach's practice share leaves this sheet up under it (#5837).
-        .onChange(of: model.sourceLinkImportState) { _, state in if state == "success" { dismiss() } }
-        .trackedSheet(isPresented: $showsSaveFromSafari, onDismiss: {
-            guard let itemId = playAfterCoach else { return }
-            playAfterCoach = nil
-            itemToPlay = itemId
-            dismiss()
-        }) {
-            SaveFromSafariSheet { playAfterCoach = $0 }
-                .environmentObject(model)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("firstRun.article.sheet")
+        .padding(.bottom, 16)
     }
 
     private func paste(_ content: String?) {
@@ -515,6 +526,33 @@ struct FirstRunArticleSheet: View {
         case .intake:
             problem = ("That wasn't a link", "Copy the page's address, then paste again.")
         }
+    }
+}
+
+/// The article sheet's door to the Save from Safari coach (#5837). Its title wraps rather than shortening: at the
+/// largest text sizes "Save pages from Safari" is wider than the sheet, and a one-line label read "Save pa…" (#6145).
+struct FirstRunSaveFromSafariButton: View {
+    let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        Button(action: action) {
+            Label {
+                Text(SaveFromSafariCoach.title)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "safari")
+            }
+        }
+        .font(.body.weight(.semibold))
+        .buttonStyle(.bordered)
+        // A capsule round two or three lines of text bulges at the ends; a rounded rectangle holds them (#6145).
+        .buttonBorderShape(dynamicTypeSize.isAccessibilitySize ? .roundedRectangle(radius: 14) : .capsule)
+        .controlSize(.large)
+        .tint(AppColors.evergreen)
+        .frame(maxWidth: .infinity)
+        .accessibilityIdentifier("firstRun.article.safari")
     }
 }
 
