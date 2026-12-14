@@ -645,13 +645,17 @@ struct PlaybackScreen: View {
                         Button { isFindInTextPresented = true } label: {
                             Label(FindInTextPresentation.buttonLabel, systemImage: "magnifyingglass")
                         }
+                        // Lime like its neighbours: with no glass behind it (#6022) the default tint would sit on the dark plate.
+                        .tint(AppColors.listeningAccent)
                         .accessibilityIdentifier("playback.findInText.button")
                     }
+                    .onDarkPlate()
                 }
                 // Timeline and Margins draw the compact dock, so Share and the row's other controls are here (#5803).
                 // By pane, not by dock, so they stay while the Timeline editor hides the dock and the bar never shifts.
                 if selectedPane != .now, activeSplit == nil {
                     ToolbarItemGroup(placement: .topBarTrailing) { paneTopRightButtons }
+                        .onDarkPlate()
                 }
             }
             .trackedSheet(isPresented: $isFindInTextPresented) {

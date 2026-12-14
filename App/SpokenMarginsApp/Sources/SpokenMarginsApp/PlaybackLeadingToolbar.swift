@@ -23,6 +23,7 @@ struct PlaybackLeadingToolbar<LibraryExit: View>: ToolbarContent {
             ToolbarItem(placement: .topBarLeading) {
                 libraryExit()
             }
+            .onDarkPlate()
         case .returnToNow:
             ToolbarItem(placement: .topBarLeading) {
                 Button(action: returnToNow) {
@@ -31,6 +32,7 @@ struct PlaybackLeadingToolbar<LibraryExit: View>: ToolbarContent {
                 .tint(AppColors.listeningAccent)
                 .accessibilityIdentifier("timeline.nowPlaying.button")
             }
+            .onDarkPlate()
         }
     }
 }

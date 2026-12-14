@@ -190,6 +190,7 @@ struct LiveSessionView: View, Equatable {
                                        : "Leaves this screen. The session keeps running.")
                     .accessibilityIdentifier("liveSession.back.button")
                 }
+                .onDarkPlate(isRunningScreen)
                 // Return is a new line in a field, so Done closes the keyboard whichever field has it: the setup and
                 // session fields are not tied to one focus state, so it resigns the first responder directly (#3547).
                 ToolbarItemGroup(placement: .keyboard) {
