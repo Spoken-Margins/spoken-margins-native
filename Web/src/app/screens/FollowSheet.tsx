@@ -1,11 +1,11 @@
-// The Follow sheet: search Apple for a show or an episode, or follow a feed by its link (#5510). Everything it does needs
-// the network, so it loads when the listener opens it, outside the offline shell (#6248; Following.tsx loads it and
-// says so when it can't).
+// The Follow sheet's contents: search Apple for a show or an episode, or follow a feed by its link (#5510). Everything it
+// does needs the network, so it loads when the listener opens the sheet, outside the offline shell (#6248). The sheet
+// itself (the dialog, its heading and Close) is Following.tsx's FollowSheetFrame, which is open from the tap, so Escape
+// and Close work while this part is still loading, and says so when it can't load.
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
-import { useRestoreFocus } from '../focus.ts';
 import { useData } from '../data.tsx';
 import { minutes, shortDate } from '../format.ts';
-import { CloseIcon, PlayIcon } from '../icons.tsx';
+import { PlayIcon } from '../icons.tsx';
 import { followedShows } from '../logic/follow-state.ts';
 import { plainError } from '../logic/messages.ts';
 import { searchEpisodeOpen, searchSections, type SearchSectionKey } from '../logic/search-episode.ts';
@@ -19,7 +19,8 @@ function looksLikeUrl(text: string): boolean {
   return /^https?:\/\//i.test(text) || /^[\w-]+(\.[\w-]+)+\/?\S*$/.test(text);
 }
 
-export function FollowSheet({ onClose, onPlay, initialQuery }: { onClose: () => void; onPlay: () => void; initialQuery?: string }) {
+/** Everything under the sheet's heading. It draws inside FollowSheetFrame's open dialog. */
+export function FollowSheetBody({ onClose, onPlay, initialQuery }: { onClose: () => void; onPlay: () => void; initialQuery?: string }) {
   const data = useData();
   const player = usePlayer();
   const [query, setQuery] = useState(initialQuery ?? '');
@@ -30,16 +31,8 @@ export function FollowSheet({ onClose, onPlay, initialQuery }: { onClose: () => 
   const [searching, setSearching] = useState(false);
   const { busy: following, problem, setProblem, followFeed } = useFollowFeed(onClose);
   const busy = following || searching;
-  const dialog = useRef<HTMLDialogElement>(null);
   const headings = useRef(new Map<SearchSectionKey, HTMLHeadingElement>());
   const [focusSection, setFocusSection] = useState<SearchSectionKey>();
-  useRestoreFocus('#following-title');
-
-  useEffect(() => {
-    const d = dialog.current;
-    if (d && !d.open) d.showModal();
-  }, []);
-
   useEffect(() => {
     if (!focusSection) return;
     headings.current.get(focusSection)?.focus({ preventScroll: true });
@@ -114,13 +107,7 @@ export function FollowSheet({ onClose, onPlay, initialQuery }: { onClose: () => 
     setFocusSection(key);
   };
   return (
-    <dialog ref={dialog} className="sheet" aria-labelledby="follow-title" onCancel={onClose}>
-      <header className="sheet-header">
-        <h2 id="follow-title">Find a show or episode</h2>
-        <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>
-          <CloseIcon />
-        </button>
-      </header>
+    <>
       <form className="follow-form" onSubmit={(event) => void submit(event)}>
         <label htmlFor="follow-query">Name of a show or episode, or a feed link</label>
         <div className="follow-input">
@@ -201,7 +188,7 @@ export function FollowSheet({ onClose, onPlay, initialQuery }: { onClose: () => 
       <p className="muted" data-testid="follow-private-feed-hint">
         Or type a show’s feed link. For a paid show, such as one on Patreon, copy your private RSS link from the creator’s page.
       </p>
-    </dialog>
+    </>
   );
 }
 

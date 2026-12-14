@@ -135,3 +135,29 @@ test('the Follow sheet, which loads when it opens (#6248), says it is offline wh
   await page.getByRole('button', { name: 'Follow a show' }).first().click();
   await expect(sheet.getByLabel('Name of a show or episode, or a feed link')).toBeVisible();
 });
+
+test('the Follow sheet is open from the tap: Escape while it loads closes it, and it does not open by itself later (#6248)', async ({ page }) => {
+  await page.goto('./#following');
+  // Hold the sheet's contents until the listener has already pressed Escape, as a slow network or a slow phone does.
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let asked = false;
+  await page.route('**/assets/online/FollowSheet-*.js', async (route) => {
+    asked = true;
+    await held;
+    await route.continue();
+  });
+  const opener = page.getByRole('button', { name: 'Follow a show' }).first();
+  await opener.click();
+  const sheet = page.getByRole('dialog', { name: 'Find a show or episode' });
+  await expect(sheet).toBeVisible();
+  await expect.poll(() => asked).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect.poll(() => opener.evaluate((el) => el === document.activeElement)).toBe(true);
+  release();
+  await page.waitForLoadState('networkidle');
+  await expect(sheet).toHaveCount(0);
+  await opener.click();
+  await expect(sheet.getByLabel('Name of a show or episode, or a feed link')).toBeVisible();
+});

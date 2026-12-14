@@ -599,17 +599,23 @@ function QuickAdd() {
 const loadFollowSheet = () => import('./FollowSheet.tsx');
 
 /**
- * The Follow sheet loads when it opens, outside the offline shell (#6248): searching and following both need the network.
- * Offline it says so, with the same heading and Close, and the next open tries again.
+ * The Follow sheet's contents load when it opens, outside the offline shell (#6248): searching and following both need
+ * the network. The sheet itself opens at once, from the shell, so Escape and Close work while the contents load; before,
+ * nothing was drawn until they arrived, and an Escape in that time was lost and the sheet then opened anyway (the hosted
+ * focus-return failure on #6263). Offline it says so, and the next open tries again.
  */
 function FollowSheetOnDemand(props: { onClose: () => void; onPlay: () => void; initialQuery?: string }) {
   const sheet = useOnDemand(loadFollowSheet);
-  if (sheet.status === 'ready') return <sheet.module.FollowSheet {...props} />;
-  if (sheet.status === 'failed') return <FollowSheetOffline onClose={props.onClose} />;
-  return null;
+  return (
+    <FollowSheetFrame onClose={props.onClose} loading={sheet.status === 'loading'}>
+      {sheet.status === 'ready' && <sheet.module.FollowSheetBody {...props} />}
+      {sheet.status === 'failed' && <ProblemLine problem={MESSAGES.offline} />}
+    </FollowSheetFrame>
+  );
 }
 
-function FollowSheetOffline({ onClose }: { onClose: () => void }) {
+/** The sheet's one dialog, heading and Close, from the tap until it closes, whatever its contents are doing. */
+function FollowSheetFrame({ onClose, loading, children }: { onClose: () => void; loading: boolean; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useRestoreFocus('#following-title');
   useEffect(() => {
@@ -617,14 +623,14 @@ function FollowSheetOffline({ onClose }: { onClose: () => void }) {
     if (d && !d.open) d.showModal();
   }, []);
   return (
-    <dialog ref={dialog} className="sheet" aria-labelledby="follow-title" onCancel={onClose}>
+    <dialog ref={dialog} className="sheet" aria-labelledby="follow-title" aria-busy={loading} onCancel={onClose}>
       <header className="sheet-header">
         <h2 id="follow-title">Find a show or episode</h2>
         <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>
           <CloseIcon />
         </button>
       </header>
-      <ProblemLine problem={MESSAGES.offline} />
+      {children}
     </dialog>
   );
 }
