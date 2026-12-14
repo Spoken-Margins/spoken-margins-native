@@ -175,12 +175,10 @@ struct SettingsScreen: View, Equatable {
             .navigationBarTitleDisplayMode(.inline) // the same header as Library, Following and Margins (#4019)
             .onAppear {
                 guard !isEdgeSwipePreview else { return }  // a swipe's preview starts no refresh (#106)
-                model.refreshSpeechVoiceOptions()
-                model.refreshImportInbox()
-                // The Inbox no longer opens itself (#4781): "See why" asks for its page, and the row shows the count.
-                takeSettingsPageRequest()
-                if supertonicNotice.takeVoicesRequest() { path = SettingsNavigation.path(current: path, request: .voices) }
+                settingsDidShow()
             }
+            // Under an edge swipe this is the Settings the swipe lands on (#6276): it refreshes at the landing.
+            .onChange(of: isEdgeSwipePreview) { _, isPreview in if !isPreview { settingsDidShow() } }
             // "See why" can land while Settings is already showing; it arrives through the feed (#1254, #4781).
             .onCompatibleChange(of: inputs.requestedSettingsPage) { requested in
                 guard requested != nil, !isEdgeSwipePreview else { return }  // a swipe's preview must not use it up
@@ -762,6 +760,14 @@ struct SettingsScreen: View, Equatable {
     }
 
     /// Shows the page "See why" asked for, once. The request is cleared as it is read.
+    private func settingsDidShow() {
+        model.refreshSpeechVoiceOptions()
+        model.refreshImportInbox()
+        // The Inbox no longer opens itself (#4781): "See why" asks for its page, and the row shows the count.
+        takeSettingsPageRequest()
+        if supertonicNotice.takeVoicesRequest() { path = SettingsNavigation.path(current: path, request: .voices) }
+    }
+
     private func takeSettingsPageRequest() {
         path = SettingsNavigation.path(current: path, request: model.takeSettingsPageRequest())
     }

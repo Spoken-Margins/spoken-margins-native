@@ -8,12 +8,19 @@ import UIKit
 /// element that is gone. Each of those screens posts it once, when it appears, so VoiceOver lands on the new
 /// screen's first element. It does nothing when VoiceOver is off.
 private struct ScreenChangeAnnouncement: ViewModifier {
+    /// The Library drawn under an edge swipe appears before it is the screen; it posts when the swipe lands (#6276).
+    @Environment(\.isEdgeSwipePreview) private var isEdgeSwipePreview
+
     func body(content: Content) -> some View {
-        content.onAppear {
-            #if canImport(UIKit)
-            UIAccessibility.post(notification: .screenChanged, argument: nil)
-            #endif
-        }
+        content
+            .onAppear { if !isEdgeSwipePreview { post() } }
+            .onChange(of: isEdgeSwipePreview) { _, isPreview in if !isPreview { post() } }
+    }
+
+    private func post() {
+        #if canImport(UIKit)
+        UIAccessibility.post(notification: .screenChanged, argument: nil)
+        #endif
     }
 }
 
