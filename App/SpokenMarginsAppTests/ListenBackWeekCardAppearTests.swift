@@ -4,12 +4,13 @@ import SwiftUI
 import XCTest
 @testable import SpokenMarginsApp
 
-/// The Margins tab's "Your week" card comes for real Margins, with no UI-test seed (#5630).
+/// The Margins tab's "Your week" card comes for real Margins, with no UI-test seed (#5630, #6258).
 ///
 /// The Test Desk wrote three Margins on two days on main aba10ad and the card never came, even after a relaunch (issue
-/// comment 7688732419): `ListenBackWeekCard` hung its only `refresh` calls on a `Group` whose one child was the hidden
-/// card, so they never ran. These tests mount the real card in a window, the way the tab draws it, with a fresh
-/// `ListenBackWeek`, and wait for the card to leave `.hidden`.
+/// comment 7688732419). The card's `refresh` watchers were hung on its own row, first a `Group` around the hidden card,
+/// then (#6256) a 0 pt first row. The tab's rows sit in a `LazyVStack`, and on main-t3 (068d9cc) a 0 pt row there never
+/// appeared, so neither ran. These tests mount the real Margins tab with a fresh `ListenBackWeek` and wait for the card
+/// to leave `.hidden`; `refresh` now hangs on the tab's scroll view (`ListenBackWeekRefresh`).
 @MainActor
 final class ListenBackWeekCardAppearTests: XCTestCase {
     private var mounted: UIWindow?
@@ -41,32 +42,26 @@ final class ListenBackWeekCardAppearTests: XCTestCase {
         try await super.tearDown()
     }
 
-    /// The SwiftUI fact behind the bug, so a later reader can see it fail or pass on its own: a watcher on a `Group` whose
-    /// only child is a false `if` is given to no view, while the same watcher on a stack with a child that is always there
-    /// runs. The always-there one is waited on first, so the other had the same chance to run.
-    func testAWatcherOnAGroupWhoseOnlyChildIsHiddenNeverRuns() async throws {
+    /// The layout fact the fix rests on: when every row of a scroll view's `LazyVStack` is 0 pt, as the Margins tab's
+    /// first row is while the week's card is hidden, a watcher on the scroll view itself still runs.
+    func testAWatcherOnTheScrollViewRunsWhenEveryLazyRowIsEmpty() async throws {
         let seen = Seen()
-        try mount(AnyView(VStack(spacing: 0) {
-            Group {
-                if seen.never { Text("hidden") }
-            }
-            .onAppear { seen.onGroup = true }
-            VStack(spacing: 0) {
+        try mount(AnyView(ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 Color.clear.frame(height: 0)
                 if seen.never { Text("hidden") }
             }
-            .onAppear { seen.onStack = true }
-        }))
-        try await pollUntil { seen.onStack }
-        XCTAssertTrue(seen.onStack, "the always-there stack's onAppear runs")
-        XCTAssertFalse(seen.onGroup, "if this now runs, SwiftUI changed: the scan in scripts/tests can be relaxed")
+        }
+        .onAppear { seen.onScroll = true }))
+        try await pollUntil { seen.onScroll }
+        XCTAssertTrue(seen.onScroll, "the scroll view's onAppear runs though its lazy rows are 0 pt")
     }
 
     /// The Desk's path, after a relaunch: the tab opens on Margins that already make a week.
     func testTheCardComesWhenTheTabOpensOnAWeekOfMargins() async throws {
         let (model, week) = try await makeModel()
         try await addWeek(model)
-        try mount(AnyView(ListenBackWeekCard(week: week).environmentObject(model)))
+        try mount(AnyView(ExperienceMarginsScreen(model: model, week: week).environmentObject(model)))
         try await pollUntil { week.card != .hidden }
         XCTAssertNotEqual(week.card, .hidden, "3 Margins on 2 days: the card shows")
     }
@@ -74,7 +69,7 @@ final class ListenBackWeekCardAppearTests: XCTestCase {
     /// The Desk's path, first time: the tab is open with no Margins, then three are written across two days.
     func testTheCardComesWhenMarginsAreWrittenWhileTheTabIsOpen() async throws {
         let (model, week) = try await makeModel()
-        try mount(AnyView(ListenBackWeekCard(week: week).environmentObject(model)))
+        try mount(AnyView(ExperienceMarginsScreen(model: model, week: week).environmentObject(model)))
         XCTAssertEqual(week.card, .hidden, "no Margins yet")
         try await addWeek(model)
         try await pollUntil { week.card != .hidden }
@@ -85,8 +80,7 @@ final class ListenBackWeekCardAppearTests: XCTestCase {
 
     private final class Seen {
         let never = false
-        var onGroup = false
-        var onStack = false
+        var onScroll = false
     }
 
     private func makeModel() async throws -> (Gate1AppModel, ListenBackWeek) {
@@ -130,7 +124,7 @@ final class ListenBackWeekCardAppearTests: XCTestCase {
         previousKeyWindow = scene.windows.first { $0.isKeyWindow }
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
-        window.rootViewController = UIHostingController(rootView: ScrollView { LazyVStack(alignment: .leading, spacing: 0) { view } })
+        window.rootViewController = UIHostingController(rootView: view)
         window.makeKeyAndVisible()
         mounted = window
     }

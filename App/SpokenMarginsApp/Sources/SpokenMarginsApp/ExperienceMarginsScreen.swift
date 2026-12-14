@@ -22,6 +22,8 @@ struct ExperienceMarginsScreen: View, Equatable {
     }
 
     let model: Gate1AppModel
+    /// The "Your week" card's state (#5630); a test passes its own.
+    let week: ListenBackWeek
     @StateObject private var feed: ScreenInputsFeed<Inputs>
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -46,8 +48,9 @@ struct ExperienceMarginsScreen: View, Equatable {
     /// The first read of the Margin rows has finished, so an empty Shared list is empty and not still loading (#4105).
     @State private var rowsLoaded = false
 
-    init(model: Gate1AppModel) {
+    init(model: Gate1AppModel, week: ListenBackWeek = .shared) {
         self.model = model
+        self.week = week
         _feed = StateObject(wrappedValue: ScreenInputsFeed(model: model, read: Inputs.init))
     }
 
@@ -136,7 +139,7 @@ struct ExperienceMarginsScreen: View, Equatable {
                     // A re-ask after Not now, when the listener typed in the search field below (#4715).
                     SpeechAskCardInList(surface: .margins)
                     // The week's Listen Back (#5630). Searching hides it; it ignores scope and chips.
-                    if inputs.query.text.isEmpty { ListenBackWeekCard() }
+                    if inputs.query.text.isEmpty { ListenBackWeekCard(week: week) }
                     AppSearchField("Search your notes or a title", text: model.screenBinding(\.marginCollectionQuery.text), identifier: "margins.search.field")
                         .padding(.bottom, 12)
                     scopeRow(inputs)
@@ -151,6 +154,8 @@ struct ExperienceMarginsScreen: View, Equatable {
                 .frame(maxWidth: .infinity)
             }
             .background(AppColors.bone)
+            // The week card's refresh, on the scroll view: its own row is 0 pt while hidden and never appears (#6258).
+            .modifier(ListenBackWeekRefresh(model: model, week: week))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("margins.screen")
             // Typing in the search is reaching for text: a listener who said Not now is asked once more (#4715).

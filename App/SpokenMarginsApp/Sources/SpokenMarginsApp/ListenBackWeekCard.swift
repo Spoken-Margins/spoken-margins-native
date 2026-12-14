@@ -1,6 +1,26 @@
 import SessionKit
 import SwiftUI
 
+/// Works out the "Your week" card for the screen that holds it: when the screen appears and when the Margins change.
+///
+/// Hung on the Margins tab's scroll view, never on the card's own row. The tab's rows sit in a `LazyVStack`, and a lazy
+/// stack never makes a 0 pt row appear, so watchers on the hidden card, first on a `Group` around it and then (#6256) on an
+/// empty 0 pt first row, never ran: the card stayed hidden for real Margins (Test Desk proof on aba10ad) and in
+/// `ListenBackWeekCardAppearTests` on main-t3 (#6258). A modifier, not the screen's body, so the screen's `.equatable()`
+/// redraw rule is kept: only this observes the model.
+struct ListenBackWeekRefresh: ViewModifier {
+    @ObservedObject var model: Gate1AppModel
+    let week: ListenBackWeek
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { week.refresh(model: model) }
+            .onChange(of: model.marginRows.count) { _, _ in week.refresh(model: model) }
+            // Hiding a sender changes no own Margin, so the card watches friends' Margins too (audit on 2e6bc4c).
+            .onChange(of: model.sharedMarginRows.map(ListenBackWeek.friendKey)) { _, _ in week.refresh(model: model) }
+    }
+}
+
 /// "Listen back · Your week" (#5630): the first row of the Margins tab, above the search field, once the listener has 3
 /// or more Margins on 2 or more days in the last week. ▶ plays a short episode of the week's standout Margins in the
 /// ordinary Now Playing. Every state keeps the covers and one line, so the card's height never changes.
@@ -17,28 +37,19 @@ struct ListenBackWeekCard: View {
     }
 
     var body: some View {
-        // The watchers below hang on a stack with a child that is always there. On a `Group` whose only child was the
-        // `if`, SwiftUI gave them to no view while the card was hidden, which is how every week starts, so `refresh` never
-        // ran and the card never came (#5630, Test Desk proof on aba10ad). The empty row is 0 pt in the Margins tab's
-        // 0-spaced stack. `scripts/tests/test_swiftui_watchers_on_conditional.py` keeps the pattern out.
-        VStack(spacing: 0) {
-            Color.clear.frame(height: 0).accessibilityHidden(true)
-            if week.card != .hidden {
-                card
-                    .padding(.bottom, 12)
-                    .opacity(risen || reduceMotion ? 1 : 0)
-                    .offset(y: risen || reduceMotion ? 0 : 8)
-                    .onAppear {
-                        guard !risen else { return }
-                        withMotion(.easeOut(duration: 0.45)) { risen = true }
-                    }
-            }
+        // No watchers here: the card is drawn only once `refresh` has made it, and while hidden this view is 0 pt, which a
+        // lazy stack never makes appear. The screen that holds the card runs `refresh` (`ListenBackWeekRefresh`, #6258).
+        if week.card != .hidden {
+            card
+                .padding(.bottom, 12)
+                .opacity(risen || reduceMotion ? 1 : 0)
+                .offset(y: risen || reduceMotion ? 0 : 8)
+                .onAppear {
+                    guard !risen else { return }
+                    withMotion(.easeOut(duration: 0.45)) { risen = true }
+                }
+                .task { await itemArtwork.loadIfNeeded() } // the covers' pictures, when the Library hasn't read them yet
         }
-        .onAppear { week.refresh(model: model) }
-        .task { await itemArtwork.loadIfNeeded() } // the covers' pictures, when the Library hasn't read them yet
-        .onChange(of: model.marginRows.count) { _, _ in week.refresh(model: model) }
-        // Hiding a sender changes no own Margin, so the card watches friends' Margins too (audit on 2e6bc4c).
-        .onChange(of: model.sharedMarginRows.map(ListenBackWeek.friendKey)) { _, _ in week.refresh(model: model) }
     }
 
     private var card: some View {
