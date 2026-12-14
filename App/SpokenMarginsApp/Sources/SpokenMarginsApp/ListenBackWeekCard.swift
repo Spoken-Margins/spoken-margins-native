@@ -6,14 +6,23 @@ import SwiftUI
 /// ordinary Now Playing. Every state keeps the covers and one line, so the card's height never changes.
 struct ListenBackWeekCard: View {
     @EnvironmentObject private var model: Gate1AppModel
-    @ObservedObject private var week = ListenBackWeek.shared
+    @ObservedObject private var week: ListenBackWeek
     @ObservedObject private var itemArtwork = ItemArtworkModel.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var risen = false
 
+    init(week: ListenBackWeek = .shared) {
+        self.week = week
+    }
+
     var body: some View {
-        Group {
+        // The watchers below hang on a stack with a child that is always there. On a `Group` whose only child was the
+        // `if`, SwiftUI gave them to no view while the card was hidden, which is how every week starts, so `refresh` never
+        // ran and the card never came (#5630, Test Desk proof on aba10ad). The empty row is 0 pt in the Margins tab's
+        // 0-spaced stack. `scripts/tests/test_swiftui_watchers_on_conditional.py` keeps the pattern out.
+        VStack(spacing: 0) {
+            Color.clear.frame(height: 0).accessibilityHidden(true)
             if week.card != .hidden {
                 card
                     .padding(.bottom, 12)
