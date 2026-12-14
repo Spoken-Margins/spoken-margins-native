@@ -81,7 +81,7 @@ The working plan is the United States first. Next come Canada, Australia, New Ze
 
 **What we already do.** Design passes check the largest text size (AX5), and a colour contrast guard runs in the tests. Applies: now. Status: done for each design pass, as a standing practice. To check: `ops/claude/design-pass-brief.md` and `ExperienceColorContrastGuardTests`.
 
-**Apple's Accessibility Nutrition Labels.** The labels are voluntary today; Apple says they will be required for new apps and updates later ([App Store Connect Help](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/overview-of-accessibility-nutrition-labels)). Applies: at the App Store release. Status: agent work (#6195) prepares an answer for each label against Apple's criteria; entering them is the owner's step, listed on #173. To check: #6195.
+**Apple's Accessibility Nutrition Labels.** The labels are voluntary today; Apple says they will be required for new apps and updates later ([App Store Connect Help](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/overview-of-accessibility-nutrition-labels)). Applies: at the App Store release. Status: draft answers written (#6195): Audio Descriptions is not claimed (no video), and the other eight stay unknown until a Test Desk pass over the common tasks (#6267); entering them is the owner's step, listed on #173. To check: `docs/launch/app-store-submission.md`, section 8.
 
 **The web pages: WCAG 2.2, level AA.** The share page, the web listener and the site should meet [WCAG 2.2](https://www.w3.org/TR/WCAG22/) level AA, the usual target, and the site has no accessibility statement yet. Applies: before the public release. Status: agent work (#6198). To check: #6198.
 
@@ -96,6 +96,6 @@ The working plan is the United States first. Next come Canada, Australia, New Ze
 
 ## Sources
 
-Issues: #173 (legal setup and owner steps), #1728, #1729, #2235, #2239, #2842, #2846, #3867, #4897, #5634 (this register), #6186, #6194, #6195, #6196, #6197, #6198.
+Issues: #173 (legal setup and owner steps), #1728, #1729, #2235, #2239, #2842, #2846, #3867, #4897, #5634 (this register), #6186, #6194, #6195, #6196, #6197, #6198, #6267.
 
 Repository pages: [attorney-questions.md](attorney-questions.md) (questions 1 to 6 and decisions D1 to D21), [cybertipline-runbook.md](cybertipline-runbook.md), [content-policy-draft.md](content-policy-draft.md), [privacy-policy-draft.md](privacy-policy-draft.md), [app-store-submission.md](../launch/app-store-submission.md), `Site/copyright/index.html`, `ops/claude/design-pass-brief.md`.
