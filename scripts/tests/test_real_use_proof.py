@@ -610,3 +610,64 @@ class SharingTestKitPacketTests(unittest.TestCase):
 
     def test_a_lookalike_synthetic_sender_beside_a_kit_packet_still_counts(self):
         self.assertTrue(proof._fixture_problem('kit-1-episode-a.spokenmargins and "Zed (synthetic test)"'))
+
+
+class AppLabelTests(unittest.TestCase):
+    """#6247: the app's own button "Try it on a sample page" in a Real input is not a sample input (from #6145's proof).
+    Only a quoted string the app shows, whose one fixture word is "sample", on a line that names a real link or file."""
+
+    LABELS = frozenset({'try it on a sample page', 'add sample source', 'yours, or a sample'})
+    WIKI = 'https://en.wikipedia.org/wiki/Marginalia'
+
+    def test_table(self):
+        rows = {
+            # quoted app label + a real link or file: real input
+            'coach button, straight quotes': (f'Tapped "Try it on a sample page", which opened {self.WIKI} in Safari', False),
+            'coach button, curly quotes': (f'The coach’s “Try it on a sample page.” page, {self.WIKI}', False),
+            'coach button, code span': (f'`Try it on a sample page` opened {self.WIKI}', False),
+            'label case and spacing differ': (f'"try it on a  SAMPLE page" opened {self.WIKI}', False),
+            'Sample as a capitalised label, real file': ('"Add Sample Source" left alone; Ep 279 PC20-279.mp3 from my Files', False),
+            'label with its own comma': (f'Picked "Yours, or a sample" then pasted {self.WIKI}', False),
+            # the label alone, or with no real link or file: not shown to be real
+            'label with no link or file': ('Tapped "Try it on a sample page"', True),
+            'label with only a screen': ('"Add Sample Source" on the Settings screen', True),
+            'label with an example.com link': ('"Try it on a sample page" opened https://example.com/page', True),
+            'label with a localhost link': ('"Try it on a sample page" opened http://localhost:5173/', True),
+            # a quoted phrase that is not the app's text still counts
+            'quoted sample, not an app label': (f'"a sample page I wrote" served at {self.WIKI}', True),
+            'unquoted sample beside a real link': (f'The coach\'s sample page is {self.WIKI}', True),
+            'app label plus another sample word': (f'"Try it on a sample page" and a sample feed, {self.WIKI}', True),
+            'app label plus a fixture folder': (f'"Try it on a sample page" from the fixture folder, {self.WIKI}', True),
+        }
+        for word in ('mock', 'fake', 'test data', 'stub', 'fixture', 'synthetic'):
+            rows[f'{word} quoted'] = (f'"a {word} page" at {self.WIKI}', True)
+            rows[f'{word} unquoted'] = (f'a {word} page at {self.WIKI}', True)
+            rows[f'{word} beside the app label'] = (f'"Try it on a sample page", then a {word} page, {self.WIKI}', True)
+            rows[f'{word} negated'] = (f'not a {word}: {self.WIKI}', False)
+        for name, (real, bad) in rows.items():
+            with self.subTest(name):
+                self.assertEqual(proof._fixture_problem(real, self.LABELS), bad, real)
+
+    def test_only_sample_labels_are_read_from_the_sources(self):
+        labels = proof.app_labels()
+        self.assertIn('try it on a sample page', labels)   # SaveFromSafariCoach.tryIt
+        for key in labels:
+            self.assertEqual({m.group(0).casefold() for m in proof.FIXTURE.finditer(key)}, {'sample'}, key)
+        self.assertNotIn('a friend (synthetic)', labels)   # a test sender name in the web listener's sources
+
+    def test_the_real_sources_let_the_6145_proof_through(self):
+        real = f'The first-run coach\'s "Try it on a sample page" button, which opened {self.WIKI} through the iOS share sheet'
+        self.assertFalse(proof._fixture_problem(real))
+        self.assertTrue(proof._fixture_problem('The first-run coach\'s "Try it on a sample page" button'))
+
+    def test_a_tree_with_no_sources_keeps_the_strict_reading(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as empty:
+            labels = proof.app_labels(Path(empty))
+        self.assertEqual(labels, frozenset())
+        self.assertTrue(proof._fixture_problem(f'"Try it on a sample page" opened {self.WIKI}', labels))
+
+    def test_the_kit_rule_and_the_label_rule_together(self):
+        real = 'kit-1-episode-a.spokenmargins from docs/sharing-test-kit, after "Try it on a sample page"'
+        self.assertFalse(proof._fixture_problem(real, self.LABELS))   # the kit packet is the real file
+        self.assertTrue(proof._fixture_problem(real + ' and "a mock episode"', self.LABELS))
