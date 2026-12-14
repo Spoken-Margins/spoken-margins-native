@@ -46,6 +46,7 @@ Apple counts data as "collected" when it leaves the device and the developer or 
 | 21 | **The user downloads an extra voice** in Settings | `huggingface.co` (the model files), `raw.githubusercontent.com` (licence texts), straight from the publishers; no signed catalog is fetched (`catalogURL` is nil) | Nothing beyond the request | `A/VoiceDownloadsModel.swift` (`catalogURL`); `App/SpokenMarginsApp/Resources/VoiceCatalog/catalog-snapshot.json` |
 | 22 | **Share as Link's sender check**, same builds and consent as row 13 (#1728, #4137) | `POST /api/v1/attest/challenge` and `/api/v1/attest/register` on the owner's server; Apple's App Attest and DeviceCheck services | An App Attest key attestation, and, when the server asks, a short-lived DeviceCheck token the server passes to Apple to read or set this iPhone's two bits. The server keeps no device identifier | `SK/SessionKit/AppAttestClient.swift`; `A/DeviceCheckTokenProvider.swift`; `A/ShareLinkSender.swift` (`ShareLinkAttestation`, `makeClient`) |
 | 23 | **Book clubs**, only in a build with `SM_CLUB_CREATION` on (Debug and the owner's phone builds; off in Release, `project.yml`) (#1799) | `/api/v1/clubs/...` on the owner's server | Posts and the club header, each sealed on the phone with a key that stays in the invite link's `#` part; the server keeps the sealed bytes, the club id, proof hashes and day-precision dates, and deletes a club idle 90 days | `SK/SessionKit/ClubClient.swift`, `ClubSealing.swift`; `A/ClubCoordinator.swift`; `docs/design/club-mailbox.md` section 3 |
+| 24 | **The user opens an item's Timeline** that has pictures or a YouTube embed (#2032, #4411; never at import or in the background) | The picture's own address; `i.ytimg.com` for a YouTube video's still | Nothing beyond the request; no cookies, a download that stops at 16 MB, kept in Caches | `A/SourcePictureView.swift` (`previewImageURL`); `SK/SessionKit/SourcePictureLoader.swift` (`maximumBytes`, no cookies) |
 
 Also checked, and nothing leaves the device:
 
@@ -97,7 +98,7 @@ The draft label above describes the app. The public privacy policy (`Site/privac
 - automatic feed refresh, transcript fetches and Wi-Fi downloads (rows 3, 5, 6);
 - a recipient's device fetching the source URLs in a packet someone sent them (row 4);
 - Readwise and Raindrop (row 9). The policy now covers the optional Readwise sync of Margin text; check it matches row 12 when #455 lands.
-- Zotero, Google Doc links, voice downloads, the share-link sender check and book clubs (rows 18 to 23), and the removal of community maps (row 17): the policy covers each since #6186 (2026-12-14).
+- Zotero, Google Doc links, voice downloads, the share-link sender check, book clubs and Timeline pictures (rows 18 to 24), and the removal of community maps (row 17): the policy covers each since #6186 (2026-12-14).
 
 It also says there is "no developer-operated … backend", but rows 1 and 2 use one. Updating the policy is #455's job; this list is its input.
 
