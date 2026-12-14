@@ -44,17 +44,24 @@
 // Run: node e2e/link-stub-server.ts (Node 24 strips the types). Port 4174, or SM_LINK_STUB_PORT.
 import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { readFileSync, statSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { keyFromFragment, PART } from '../src/packet/share-link.ts';
 import { sealPart } from '../src/cli/link-sealing.ts';
 import { withLayer } from '../src/packet/resign.ts';
+import { REPORT_PATH, VIOLATIONS_FILE } from './csp.ts';
 
 const web = fileURLToPath(new URL('../', import.meta.url));
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const dist = join(web, 'dist-link-stub');
 const port = Number(process.env.SM_LINK_STUB_PORT ?? 4174);
+/** The web host's Content-Security-Policy headers, as playwright.config.ts passes them (e2e/csp.ts, #6272); sent with every page and file. */
+const csp: Record<string, string> = {
+  ...(process.env.SM_E2E_CSP ? { 'content-security-policy': process.env.SM_E2E_CSP } : {}),
+  ...(process.env.SM_E2E_CSP_REPORT_ONLY ? { 'content-security-policy-report-only': process.env.SM_E2E_CSP_REPORT_ONLY } : {}),
+};
 
 const vector = JSON.parse(readFileSync(join(repo, 'research/B4/contracts/fixtures/share-link-sealing-vector.json'), 'utf8'));
 const b64 = (value: string): Uint8Array => Uint8Array.from(Buffer.from(value, 'base64'));
@@ -350,7 +357,7 @@ const TYPES: Record<string, string> = {
 function page(res: ServerResponse, atLink: boolean): void {
   let html = readFileSync(join(dist, 'index.html'), 'utf8');
   if (atLink) html = html.replace('<head>', '<head>\n    <base href="/" />');
-  res.writeHead(200, { 'content-type': TYPES['.html'], 'cache-control': 'no-store' });
+  res.writeHead(200, { 'content-type': TYPES['.html'], 'cache-control': 'no-store', ...csp });
   res.end(html);
 }
 
@@ -362,7 +369,7 @@ function file(res: ServerResponse, path: string): boolean {
   } catch {
     return false;
   }
-  res.writeHead(200, { 'content-type': TYPES[extname(full)] ?? 'application/octet-stream' });
+  res.writeHead(200, { 'content-type': TYPES[extname(full)] ?? 'application/octet-stream', ...csp });
   res.end(readFileSync(full));
   return true;
 }
@@ -378,6 +385,7 @@ createServer(async (req, res) => {
   // A post into a reply box (#4675), the one write a browser may make. Creating a club or a box is not here: 405.
   const boxRoute = /^\/api\/v1\/clubs\/([0-9a-f]{32})\/posts$/.exec(url.pathname);
   if (boxRoute) return postToBox(req, res, boxRoute[1]);
+  if (url.pathname === REPORT_PATH && req.method === 'POST') return recordViolation(req, res);
   if (req.method !== 'GET') return json(res, 405, { error: 'method' });
   const peek = /^\/__stub\/(box|reply)\/([A-Za-z0-9_-]{1,64})$/.exec(url.pathname);
   if (peek && peek[1] === 'box') {
@@ -404,3 +412,19 @@ createServer(async (req, res) => {
   if (file(res, url.pathname)) return;
   json(res, 404, { error: 'not_found' });
 }).listen(port, '127.0.0.1', () => console.log(`link stub on http://127.0.0.1:${port}/`));
+
+/** A page's Content-Security-Policy violation report (report-uri): one line per report, for csp-setup.ts to read. */
+async function recordViolation(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  let line = Buffer.from(await body(req)).toString('utf8');
+  try {
+    const report = (JSON.parse(line) as { 'csp-report'?: Record<string, unknown> })['csp-report'] ?? {};
+    const keep = ['document-uri', 'effective-directive', 'violated-directive', 'blocked-uri', 'source-file', 'line-number', 'script-sample'];
+    line = JSON.stringify(Object.fromEntries(keep.filter((key) => key in report).map((key) => [key, report[key]])));
+  } catch {
+    line = JSON.stringify({ unparsed: line.slice(0, 500) });
+  }
+  mkdirSync(dirname(VIOLATIONS_FILE), { recursive: true });
+  appendFileSync(VIOLATIONS_FILE, `${line}\n`);
+  res.writeHead(204);
+  res.end();
+}

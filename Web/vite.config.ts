@@ -55,6 +55,13 @@ function serviceWorker(): Plugin {
   };
 }
 
+/** The Content-Security-Policy headers the Playwright web servers send (Web/e2e/csp.ts), or none. */
+function e2eCsp(): Record<string, string> | undefined {
+  const { SM_E2E_CSP: enforce, SM_E2E_CSP_REPORT_ONLY: reportOnly } = process.env;
+  if (!enforce) return undefined;
+  return { 'Content-Security-Policy': enforce, ...(reportOnly ? { 'Content-Security-Policy-Report-Only': reportOnly } : {}) };
+}
+
 export default defineConfig({
   base: './',
   // e2eSilence() adds nothing unless VITE_E2E_SILENT=1, which only the Playwright web servers set (#3375).
@@ -76,7 +83,9 @@ export default defineConfig({
     format: 'es',
     rolldownOptions: { output: { entryFileNames: `${OPT_IN_DIR}[name]-[hash].js`, chunkFileNames: `${OPT_IN_DIR}[name]-[hash].js` } },
   },
-  preview: { port: 4173, strictPort: true },
+  // The Playwright web servers set SM_E2E_CSP to the web host's Content-Security-Policy (Web/e2e/csp.ts, #6272), so every
+  // journey runs under it. Unset, as in a deploy build, preview sends none.
+  preview: { port: 4173, strictPort: true, headers: e2eCsp() },
   // The friend's "See what it does" (#5802) plays the owner-approved ink animations as they are, imported `?raw` from
   // Design/ink-journeys/, which sits outside this folder: the dev server may serve that one folder too.
   server: { fs: { allow: [searchForWorkspaceRoot(process.cwd()), fileURLToPath(new URL('../Design/ink-journeys/', import.meta.url))] } },

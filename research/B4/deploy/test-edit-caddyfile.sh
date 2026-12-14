@@ -130,6 +130,58 @@ done
   die "HSTS must not carry includeSubDomains or preload"
 ok "every managed site block sends Strict-Transport-Security, host only"
 
+# Content-Security-Policy (#6272). The web app's host sends one at site level,
+# so the share-link page and every asset carry it; the site sends one on its
+# static pages. Neither allows eval or inline script except by hash, both
+# forbid framing, and every inline script the policy must let run (the ink
+# animations the web app frames, the site's inline scripts) has its hash in
+# it, so changing one without the policy fails here, not in a listener's
+# browser. Web/e2e/csp.ts runs every web journey under the web host's line.
+repo="$(cd "${here}/../../.." && pwd)"
+csp_check() { # <caddy file> <need site level: yes|no> <html files with inline scripts that must run...>
+  python3 - "$@" <<'PY' || die "Content-Security-Policy in $(basename "$1")"
+import base64, hashlib, re, sys
+caddy, site_level, pages = sys.argv[1], sys.argv[2] == "yes", sys.argv[3:]
+text = open(caddy, encoding="utf-8").read()
+lines = re.findall(r'^(\t+)header Content-Security-Policy "([^"]+)"$', text, re.M)
+if len(lines) != 1:
+    sys.exit(f"want one Content-Security-Policy line, found {len(lines)}")
+tabs, policy = lines[0]
+if site_level and tabs != "\t":
+    sys.exit("the policy must be at site level (one tab), so a nested handle can't hide it")
+directives = {d.split()[0]: d.split()[1:] for d in (part.strip() for part in policy.split(";")) if d}
+problems = []
+if directives.get("frame-ancestors") != ["'none'"]:
+    problems.append("frame-ancestors must be 'none'")
+if "'unsafe-eval'" in policy:
+    problems.append("no 'unsafe-eval'")
+script = directives.get("script-src") or directives.get("default-src") or []
+if "'unsafe-inline'" in script or "*" in script or "https:" in script or "data:" in script:
+    problems.append(f"script-src must not allow inline, any host or data: ({' '.join(script)})")
+if directives.get("object-src") != ["'none'"]:
+    problems.append("object-src must be 'none'")
+for page in pages:
+    html = open(page, encoding="utf-8").read()
+    for attrs, body in re.findall(r"<script(\s[^>]*)?>(.*?)</script>", html, re.S):
+        if attrs and "src=" in attrs:
+            continue
+        digest = "'sha256-" + base64.b64encode(hashlib.sha256(body.encode()).digest()).decode() + "'"
+        if digest not in script:
+            problems.append(f"inline script in {page} needs {digest} in script-src")
+if problems:
+    sys.exit("; ".join(problems))
+PY
+}
+csp_check "${here}/caddy-web.caddy" yes "${repo}/Design/ink-journeys/index.html"
+site_pages=()
+while IFS= read -r page; do site_pages+=("${page}"); done < <(find "${repo}/Site" -name '*.html' | sort)
+csp_check "${here}/caddy-site.caddy" no "${site_pages[@]}"
+# The static pages' handle is the one that serves /srv/www/spokenmargins.
+awk '/^\t\thandle \{$/ { on = 1; body = "" } on { body = body $0 "\n" } on && /^\t\t\}$/ { on = 0; if (body ~ /root \* \/srv\/www\/spokenmargins\n/) print body }' \
+  "${here}/caddy-site.caddy" | grep -q '^			header Content-Security-Policy ' ||
+  die "caddy-site.caddy: the site's policy must sit in the static pages' handle, not on smserver's /l/ and /c/ pages"
+ok "Content-Security-Policy: web host at site level, site's static pages; no eval, no inline script but by hash, no framing"
+
 # A deployed pre-move Caddyfile (old site and old web blocks written by the
 # previous script) migrates in place: the old blocks become the legacy ones.
 cat >"${work}/premove" <<'OLD'
@@ -226,6 +278,16 @@ if [[ -n "${CADDY:-}" && -n "${SMSERVER:-}" ]]; then
     hsts_on "${url}"
   done
   ! curl -sI http://127.0.0.1:18445/ | grep -qi '^strict-transport-security' || die "a site block the script doesn't manage gained HSTS"
+  # The policies served (#6272): the web app's page, a share link's page and an
+  # asset; the site's pages; never the site's /l/ (smserver sends its own).
+  csp_of() { curl -sI "$1" | tr -d '\r' | grep -ic '^content-security-policy:.*frame-ancestors '"'"'none'"'"'' || true; }
+  for url in http://127.0.0.1:18446/ http://127.0.0.1:18446/l/abc http://127.0.0.1:18446/assets/index-abc123.js http://127.0.0.1:18443/; do
+    [[ "$(csp_of "${url}")" == 1 ]] || die "want one Content-Security-Policy with frame-ancestors 'none' on ${url}"
+  done
+  [[ "$(curl -sI http://127.0.0.1:18446/l/abc | tr -d '\r' | grep -i '^content-security-policy:')" == \
+    "$(curl -sI http://127.0.0.1:18446/ | tr -d '\r' | grep -i '^content-security-policy:')" ]] || die "a share link's page must get the same policy as the app"
+  curl -sI http://127.0.0.1:18446/l/abc | grep -qi '^referrer-policy: no-referrer' || die "a share link's page lost Referrer-Policy: no-referrer"
+  [[ "$(csp_of http://127.0.0.1:18443/l/8badf00d8badf00d8badf00d8badf00d)" == 0 ]] || die "the site's policy must not cover smserver's /l/ pages"
   [[ "$(curl -s http://127.0.0.1:18446/)" == "web index" ]] || die "web app not served"
   curl -sI http://127.0.0.1:18446/sw.js | grep -qi '^cache-control: no-cache' || die "sw.js must be no-cache"
   curl -sI http://127.0.0.1:18446/assets/index-abc123.js | grep -qi '^cache-control: public, max-age=31536000, immutable' || die "hashed assets must be immutable"
