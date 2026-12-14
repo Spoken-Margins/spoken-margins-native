@@ -425,6 +425,12 @@ struct PlaybackScreen: View {
             switch selectedPane {
             case .now:
                 AnyView(nowPane(proxy: proxy))
+                    // Each item gets its own Now scroll view, starting at the top (#6288). Without this, an item that
+                    // took over while the player stayed open (the queue moving on at the end of a long article, Next,
+                    // a Margin in another item) kept the last item's scroll offset: deep in the article's text, far
+                    // below the short podcast page, so Now showed only the dark green background and no title.
+                    // A text item still opens at its lit sentence, as on first open.
+                    .id(model.selectedItem.id)
 
             case .timeline:
                 ExperienceTimelineRailScreen(
