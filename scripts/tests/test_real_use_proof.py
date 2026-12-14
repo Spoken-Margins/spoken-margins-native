@@ -616,7 +616,7 @@ class AppLabelTests(unittest.TestCase):
     """#6247: the app's own button "Try it on a sample page" in a Real input is not a sample input (from #6145's proof).
     Only a quoted string the app shows, whose one fixture word is "sample", on a line that names a real link or file."""
 
-    LABELS = frozenset({'try it on a sample page', 'yours, or a sample'})
+    LABELS = frozenset({'try it on a sample page', 'pick a sample voice'})
     WIKI = 'https://en.wikipedia.org/wiki/Marginalia'
 
     def test_table(self):
@@ -626,11 +626,22 @@ class AppLabelTests(unittest.TestCase):
             'coach button, curly quotes': (f'The coach’s “Try it on a sample page.” page, {self.WIKI}', False),
             'coach button, code span': (f'`Try it on a sample page` opened {self.WIKI}', False),
             'label case and spacing differ': (f'"try it on a  SAMPLE page" opened {self.WIKI}', False),
-            'Sample capitalised in a label, real file': ('"Yours, or a Sample" picked; Ep 279 PC20-279.mp3 from my Files', False),
-            'label with its own comma': (f'Picked "Yours, or a sample" then pasted {self.WIKI}', False),
+            'Sample capitalised in a label, real file': ('"Pick a Sample Voice" tapped; Ep 279 PC20-279.mp3 from my Files', False),
+            # #6247 Done when 1: a label next to the real screen it was used on
+            'label in the coach on an iPhone': ('Tapped "Try it on a sample page" in the first-run Save pages from Safari coach on my iPhone', False),
+            'label on the share sheet': ('"Try it on a sample page", then Spoken Margins on the iOS share sheet', False),
+            'label on a named screen': ('"Pick a sample voice" on the Settings screen', False),
             # the label alone, or with no real link or file: not shown to be real
             'label with no link or file': ('Tapped "Try it on a sample page"', True),
-            'label with only a screen': ('"Yours, or a sample" on the first-run screen', True),
+            'screen word only inside quotes': ('"Try it on a sample page" and "the Library screen"', True),
+            'screenshot is not a screen': ('"Try it on a sample page", see the screenshot', True),
+            'tabular, sheets and iPhoneish lookalikes': ('"Try it on a sample page" tabular sheets-free iPhoneish', True),
+            'a sample screen': ('"Try it on a sample page" on a sample screen', True),
+            'a mock screen': ('"Try it on a sample page" on a mock screen', True),
+            'label with an example subdomain': ('"Try it on a sample page" opened https://news.example.com/a', True),
+            'label with a .test host': ('"Try it on a sample page" opened https://site.test/a', True),
+            'label with a .local host': ('"Try it on a sample page" opened http://mac.local:8080/a', True),
+            'link only inside quotes': ('"Try it on a sample page" "https://en.wikipedia.org/wiki/Marginalia"', True),
             'label with an example.com link': ('"Try it on a sample page" opened https://example.com/page', True),
             'label with a localhost link': ('"Try it on a sample page" opened http://localhost:5173/', True),
             # a quoted phrase that is not the app's text still counts
@@ -651,7 +662,7 @@ class AppLabelTests(unittest.TestCase):
     def test_only_sample_labels_are_read_from_the_sources(self):
         labels = proof.app_labels()
         self.assertIn('try it on a sample page', labels)   # SaveFromSafariCoach.tryIt
-        for loads_the_sample in ('reset library and load sample', 'add sample source', 'sample added'):
+        for loads_the_sample in ('reset library and load sample', 'add sample source', 'sample added', 'yours, or a sample'):
             self.assertNotIn(loads_the_sample, labels)   # the built-in sample is the input: still a sample
         self.assertTrue(proof._fixture_problem(f'Tapped "Reset Library and Load Sample", then opened {self.WIKI}'))
         for key in labels:
@@ -661,7 +672,21 @@ class AppLabelTests(unittest.TestCase):
     def test_the_real_sources_let_the_6145_proof_through(self):
         real = f'The first-run coach\'s "Try it on a sample page" button, which opened {self.WIKI} through the iOS share sheet'
         self.assertFalse(proof._fixture_problem(real))
-        self.assertTrue(proof._fixture_problem('The first-run coach\'s "Try it on a sample page" button'))
+        self.assertTrue(proof._fixture_problem('The "Try it on a sample page" button'))
+
+    def test_labels_come_from_code_not_comments_or_build_folders(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tree:
+            root = Path(tree)
+            (root / 'App').mkdir()
+            (root / 'App' / 'View.swift').write_text(
+                'Text("Try it on a sample page")\n/// Shows "A doc comment sample"\n/* "Block sample text" */\n', encoding='utf-8')
+            (root / 'Web' / 'src').mkdir(parents=True)
+            (root / 'Web' / 'src' / 'a.ts').write_text("// it's a sample comment's words\nconst x = 'Web sample label';\n", encoding='utf-8')
+            (root / 'Packages' / 'P' / '.build' / 'checkouts' / 'dep').mkdir(parents=True)
+            (root / 'Packages' / 'P' / '.build' / 'checkouts' / 'dep' / 'D.swift').write_text('let a = "Third party sample text"', encoding='utf-8')
+            labels = proof.app_labels(root)
+        self.assertEqual(labels, frozenset({'try it on a sample page', 'web sample label'}))
 
     def test_a_tree_with_no_sources_keeps_the_strict_reading(self):
         import tempfile
