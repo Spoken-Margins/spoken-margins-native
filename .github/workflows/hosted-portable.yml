@@ -21,9 +21,13 @@
 # skipped. They agree with scripts/ci_model.py's snapshot.
 # - LANE_HOSTED_FAST, `on` since the repository went public (#1023, #1389). Off, a same-repo PR runs none of the test
 #   jobs here (only owner-tap-alert); merge groups and dispatches don't read it.
-# - LANE_HOSTED_MAC_REST, `on` since 2026-11-01 (#2459, #2596). On, the `mac-rest` job runs SessionKit's build and
-#   SessionKitCoreTests (`--plan fast-hosted-sessionkit`), then `--plan fast-mac-rest`, on one hosted Mac, and records
-#   both under its one check name; the `sessionkit` job then never runs. Off, `sessionkit` would run in every merge
+# - LANE_HOSTED_MAC_REST, `on` since 2026-11-01 (#2459, #2596). On, the `mac-rest` job is the one Mac job and the
+#   `sessionkit` job never runs. What `mac-rest` does depends on the event (#5281): in a merge group it only builds
+#   (`--plan mac-build`: SessionKit and every test target compiled with the Mac's Swift, the shipped-build guard
+#   classes, and the shipped build's packet and database checks when the diff reaches them; no other tests, no
+#   BlackHole). On a dispatch (or a PR, were MERGE_QUEUE_MAC unset) it runs SessionKit's build and SessionKitCoreTests
+#   (`--plan fast-hosted-sessionkit`), installs BlackHole, then runs `--plan fast-mac-rest`, and records both under
+#   its one check name. The Mac tests the merge queue leaves out run on `main` in main-slow.yml (`--plan main-mac`). Off, `sessionkit` would run in every merge
 #   group and dispatch (and on PRs), and `mac-rest` would still run in merge groups and dispatches (its `if:` reads
 #   the variable only for a PR), so a group would hold two Mac jobs.
 # - MERGE_QUEUE_MAC, `queue-only` since the queue switch-over. The Mac job runs in merge groups and on a dispatch,
@@ -32,9 +36,10 @@
 # The `scope` job and the app build read none of them beyond LANE_HOSTED_FAST's PR guard; the app build runs only in
 # merge groups and on a dispatch.
 #
-# `mac-rest` runs on an `xcode-27` hosted Mac with the BlackHole virtual audio output installed: what the Linux job
-# can't run (SessionKitTests and SessionKitTraceTests, which need a sound output, the shipped-build compatibility
-# checks, and the runner and ops tests that drive Apple tools).
+# `mac-rest` runs on an `xcode-27` hosted Mac. Its test plans (a dispatch only, since #5281) hold what the Linux job
+# can't run: SessionKitTests and SessionKitTraceTests, which need a sound output (BlackHole is installed for them),
+# the shipped-build compatibility checks, and the runner and ops tests that drive Apple tools. In the merge queue those
+# tests are not run; main-slow.yml runs them on `main`.
 #
 # On a PASS each job records what it tested as a notice annotation (`lane-hosted-tested`): the merge commit's tree and
 # its two parents (the base, then the PR's head). The retired lane runner read it to skip re-testing a tree; nothing
@@ -378,7 +383,8 @@ jobs:
   sessionkit:
     name: 'hosted fast: SessionKit core'
     needs: [scope, guards]
-    # Not with LANE_HOSTED_MAC_REST `on`: the mac-rest job below runs these tests then (#2596).
+    # Not with LANE_HOSTED_MAC_REST `on`: the mac-rest job below is then the Mac job (#2596); it runs these tests on a
+    # dispatch, and only builds in a merge group (#5281).
     if: >-
       !cancelled() &&
       needs.scope.result != 'skipped' && needs.scope.outputs.mac != 'false' && vars.LANE_HOSTED_MAC_REST != 'on' && (github.event_name != 'pull_request' ||
@@ -539,7 +545,7 @@ jobs:
   mac-rest:
     # #2459: --plan fast-mac-rest, which the retired lane's automerge job used to run on the owner's build Mac (about 8
     # minutes a PR, behind a queue of up to 21 jobs on 2026-10-22). Runs while LANE_HOSTED_MAC_REST is `on` (it is,
-    # since 2026-11-01; see the header). Before that switch (2026-10-22), on this image (macOS 27; run 39831658469) 996
+    # since 2026-11-01; see the header); in a merge group it only builds (#5281, the `Mac build` step below). Before that switch (2026-10-22), on this image (macOS 27; run 39831658469) 996
     # of 998 tests passed, but two depend on the OS: SystemNarrationRateTests heard Samantha at 0.5x as 0.63x (its rate
     # table was measured on macOS 26), and RealSpeechTranscriberTests skipped, with no en_US SpeechTranscriber model.
     # macos-26 has no Xcode 27, and Xcode 26.6 does not compile SessionKit's tests (run 39836269608). #2469 tracks it.

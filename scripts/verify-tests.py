@@ -933,9 +933,11 @@ PR_QUICK_LEFT_OUT = {
 }
 PORTABLE_OPS_LEFT_OUT = {'ops/disk': 'measures macOS volumes, Time Machine snapshots and the Mac-only caches'}
 # --plan fast-hosted-sessionkit and --plan fast-mac-rest (#1389): the fast plan split three ways once the repo is
-# public. hosted-portable.yml runs fast-portable on hosted Linux, and its `mac-rest` job runs fast-hosted-sessionkit
-# (SessionKit's build and SessionKitCoreTests) and then fast-mac-rest on one GitHub-hosted Mac with BlackHole as its
-# sound output, in each merge group (#2596, #4693; the header there says which repository variables choose this).
+# public. hosted-portable.yml runs fast-portable on hosted Linux in every PR push and merge group. Its `mac-rest` job
+# runs fast-hosted-sessionkit (SessionKit's build and SessionKitCoreTests) and then fast-mac-rest on one GitHub-hosted
+# Mac with BlackHole as its sound output only on a dispatch: in a merge group it runs --plan mac-build instead, and
+# main-slow.yml runs these Mac tests on main in --plan main-mac (#5281; the workflow's header says which repository
+# variables choose this).
 # fast-mac-rest is the runner and ops tests that drive Apple tools or measure the Mac, and the SessionKitTests and
 # SessionKitTraceTests targets, whose real-time AVFoundation tests need a sound output (PORTABLE_LEFT_OUT 'package').
 # The lane Mac that once ran fast-mac-rest after the two hosted PASSes is retired (#4769, #5866).
@@ -2098,7 +2100,8 @@ class Run:
     def hosted_sessionkit(self):
         """SessionKit's build and SessionKitCoreTests on a GitHub-hosted Mac (#1389), for hosted-portable.yml.
         SessionKitTests and SessionKitTraceTests need a sound output and are left to --plan fast-mac-rest, which the
-        same hosted job runs next with BlackHole installed (the skip note's "lane Mac" is that job since #5866)."""
+        same hosted job runs next with BlackHole installed on a dispatch, and --plan main-mac runs on main (#5281);
+        the skip note's "lane Mac" means those runs since the lane retired (#5866)."""
         core = {f'SessionKitCoreTests/{test}' for test in swift_tests(ROOT / 'Packages/SessionKit/Tests/SessionKitCoreTests')}
         if not core:
             raise RuntimeError('fast-hosted-sessionkit found no SessionKitCoreTests to run')
