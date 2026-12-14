@@ -56,7 +56,7 @@ extension Gate1AppModel {
         // title and the Timeline name (#4773, `chapterRowChapterCount`).
         return NextChapterSummaryRule.chapterRowChapterCount(
             isTextReading: isTextReadingSnapshot, textChapterCount: selectedItem.chapters.count,
-            mediaChapters: selectedItem.mediaChapters, scenes: selectedItem.listeningMapScenes)
+            mediaChapters: playingMediaChapters, scenes: selectedItem.listeningMapScenes)
     }
 
     /// What the chapter row draws right of the title: forward Skim when it can be pressed, else Next chapter, else a
@@ -116,7 +116,7 @@ extension Gate1AppModel {
         case .jump:
             if let chapter = textChapter { jumpToChapter(chapter) }
             else if let chapter = mediaChapter {
-                if selectedItem.mediaChapters.isEmpty { jumpToListeningMapScene(chapter) }
+                if playingMediaChapters.isEmpty { jumpToListeningMapScene(chapter) }
                 else { jumpToMediaChapter(chapter) }
             }
         }

@@ -5049,6 +5049,14 @@ public final class SessionEngine {
         currentSession?.itemId == itemId && publisherPlayback[itemId] != nil
     }
 
+    /// The article's chapters placed in its publisher's recording while the current session plays that recording, else
+    /// empty (#6278). The item itself has no media chapters, so the app's chapter row, Next chapter and Skim read these.
+    /// Their ids are the article's own chapter ids, so `jumpToChapter(chapterId:)` finds each one in the recording.
+    public func publisherRecordingChapters(itemId: String) -> [MediaTimelineChapter] {
+        guard let session = currentSession, session.itemId == itemId, isPlayingPublisherAudio(session) else { return [] }
+        return publisherPlayback[itemId]?.timeline.chapters ?? []
+    }
+
     /// The source of the publisher recording the current session plays, or nil while the app's voice reads (#4640).
     /// The one place `SessionSnapshot.publisherAudioSource` is derived from.
     private func currentPublisherAudioSource() -> String? {

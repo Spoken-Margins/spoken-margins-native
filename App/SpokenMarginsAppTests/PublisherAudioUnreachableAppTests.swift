@@ -93,6 +93,53 @@ final class PublisherAudioUnreachableAppTests: XCTestCase {
         XCTAssertNotNil(try startupProtection(withRecording: false), "on-device speech renders on the phone, so its start is protected")
         XCTAssertNil(try startupProtection(withRecording: true), "the publisher's recording plays; nothing renders on the phone")
     }
+
+    /// #6278 (Build 38.4, found on the owner's phone): an article that plays its publisher's recording kept its 15 s and
+    /// 60 s buttons but lost the chapter row's arrows, while the Timeline still listed its chapters. The row counted only
+    /// the item's own media chapters or scenes once the target was the recording, and an article has neither.
+    func testAnArticleOnItsPublishersRecordingKeepsTheChapterArrowsAndNextChapterGoesToTheNextChapter() throws {
+        let sentences = ["The harbour shelters fishing boats.", "Gulls circle the old pier at dawn.", "Night fog rolls in from the sea."]
+        let text = sentences.joined(separator: " ")
+        let second = sentences[0].count + 1
+        let third = second + sentences[1].count + 1
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
+        model.resetAndSeed()
+        model.ttsVoiceSelection = .lily
+        model.acceptCurrentTermsAndEnableOnDeviceVoice()
+        let store = try XCTUnwrap(model.store)
+        try store.saveItem(Item(id: "item-post", title: "A harbour", mediaType: "text", text: text,
+                                externalReference: "https://example.com/harbour", status: "ready"))
+        try store.saveListeningMap(ListeningMap(id: "map-post", itemId: "item-post", overview: "", chapters: [
+            Chapter(id: "c1", title: "Harbour", startChar: 0, endChar: second, percent: 0),
+            Chapter(id: "c2", title: "Fog", startChar: third, endChar: text.count, percent: 66)
+        ]))
+        var cursor = 0
+        let segments = sentences.enumerated().map { index, sentence -> MediaTimelineSegment in
+            defer { cursor += sentence.count + 1 }
+            let startMs = 1_000 + index * 4_000
+            return MediaTimelineSegment(id: "publisher-audio-\(index + 1)", startMs: startMs, endMs: startMs + 3_000,
+                                        startChar: cursor, endChar: cursor + sentence.count, text: sentence)
+        }
+        try store.savePublisherAudio(PublisherAudio(
+            itemId: "item-post", audioURL: "https://publisher.example/post/voiceover.mp3", durationMs: 13_000,
+            detectedFrom: "feed_enclosure", textMap: TranscriptTimeline(segments: segments, chapters: [], durationMs: 13_000),
+            textMapStatus: "aligned(3 of 3 sentences)"))
+
+        model.startItem(id: "item-post")
+
+        XCTAssertEqual(model.snapshot.targetType, TargetType.transcriptBackedMedia.rawValue, "plays the publisher's recording")
+        XCTAssertNotNil(model.snapshot.publisherAudioSource)
+        XCTAssertEqual(model.selectedItem.chapters.map(\.id), ["c1", "c2"], "the Timeline's chapters")
+        XCTAssertTrue(model.selectedItem.mediaChapters.isEmpty, "the article has no media chapters of its own")
+        XCTAssertTrue(model.showsSkimRow, "the chapter row keeps its arrows on the publisher's voice")
+        XCTAssertEqual(model.nextPlaybackMediaChapter?.id, "c2")
+        XCTAssertTrue(model.canJumpToNextChapter)
+
+        model.nextChapterFromChapterRow()
+
+        XCTAssertEqual(model.engine?.currentSession?.position.mediaTimeMs, 9_000, "the third sentence, where Fog starts in the recording")
+        XCTAssertEqual(model.snapshot.targetType, TargetType.transcriptBackedMedia.rawValue, "still the publisher's recording")
+    }
 }
 
 private final class UnreachableSpeechSpy: AudioPlaybackClient {
