@@ -8,7 +8,7 @@ import type { Landing } from './logic/import.ts';
 import type { ParsedLink } from './logic/share-link.ts';
 import { PlayerProvider, usePlayer } from './player.tsx';
 import { FeedRefreshProvider } from './refresh.tsx';
-import { Arrival } from './screens/Arrival.tsx';
+import { ArrivalOnDemand } from './screens/ArrivalOnDemand.tsx';
 import { ArrivalListen } from './screens/ArrivalListen.tsx';
 import { showIphoneStep } from './logic/arrival-card.ts';
 import type { PacketRead } from './ports.ts';
@@ -189,7 +189,7 @@ function Shell({ launchLink }: { launchLink: ParsedLink }) {
         {tab === 'settings' && <Settings />}
       </main>
       {!nowPlayingShown && !arriving && !listening && <MiniPlayer onOpen={openPlayer} />}
-      {arriving && <Arrival link={launchLink} onDone={arrived} />}
+      {arriving && <ArrivalOnDemand link={launchLink} onDone={arrived} />}
       {listening && !arriving && (
         <ArrivalListen
           key={listening.contentDigest}

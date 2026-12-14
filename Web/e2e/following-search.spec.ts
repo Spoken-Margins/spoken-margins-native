@@ -122,3 +122,16 @@ test('Following search still filters offline', async ({ page, context }) => {
   await search.fill('zzzz');
   await expect(page.getByRole('button', { name: 'Search all podcasts for “zzzz”' })).toBeVisible();
 });
+
+test('the Follow sheet, which loads when it opens (#6248), says it is offline when it can’t load, and loads at the next open', async ({ page }) => {
+  await page.goto('./#following');
+  await page.route('**/assets/online/FollowSheet-*.js', (route) => route.abort());
+  await page.getByRole('button', { name: 'Follow a show' }).first().click();
+  const sheet = page.getByRole('dialog', { name: 'Find a show or episode' });
+  await expect(sheet.getByRole('alert')).toHaveText(/No connection\. Check you’re online, then try again\./);
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(sheet).toHaveCount(0);
+  await page.unroute('**/assets/online/FollowSheet-*.js');
+  await page.getByRole('button', { name: 'Follow a show' }).first().click();
+  await expect(sheet.getByLabel('Name of a show or episode, or a feed link')).toBeVisible();
+});
