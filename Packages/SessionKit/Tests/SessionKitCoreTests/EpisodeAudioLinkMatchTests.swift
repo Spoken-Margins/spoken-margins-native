@@ -121,4 +121,49 @@ final class EpisodeAudioLinkMatchTests: XCTestCase {
         )
         XCTAssertTrue(ImportedItemResolver.canRepresentSameWork(packet, linkedFile))
     }
+
+    // MARK: Audit on 052a06f: the Library holds the episode twice
+
+    /// The recipient's own copy from Find a Podcast, with no GUID (a feed with none, or one ShareableLinkPolicy drops).
+    private func feedCopyWithoutGUID() -> Item {
+        var item = feedEpisode()
+        item.episodeGUID = nil
+        return item
+    }
+
+    func testAPacketFromTheFeedLandsOnTheFeedCopyWhenBothCopiesAreHeld() {
+        let feedCopy = feedCopyWithoutGUID()
+        let linkCopy = audioLinkItem(audio)
+        let packet = SharedItemIdentityBuilder.exportIdentity(for: feedCopyWithoutGUID(), draftEditionDigests: [nil])
+        XCTAssertNil(packet.episodeGUID)
+        XCTAssertEqual(SharedPacketItemMatcher.matchingItemId(for: packet, among: [feedCopy, linkCopy]), feedCopy.id)
+        XCTAssertEqual(SharedPacketItemMatcher.matchingItemId(for: packet, among: [linkCopy, feedCopy]), feedCopy.id)
+    }
+
+    func testAPacketFromAnAudioLinkCopyLandsOnTheLinkCopyWhenBothCopiesAreHeld() {
+        let feedCopy = feedCopyWithoutGUID()
+        let linkCopy = audioLinkItem(audio)
+        let packet = SharedItemIdentityBuilder.exportIdentity(for: audioLinkItem(audio), draftEditionDigests: [nil])
+        XCTAssertEqual(packet.canonicalURL, audio)
+        XCTAssertEqual(SharedPacketItemMatcher.matchingItemId(for: packet, among: [feedCopy, linkCopy]), linkCopy.id)
+        XCTAssertEqual(SharedPacketItemMatcher.matchingItemId(for: packet, among: [linkCopy, feedCopy]), linkCopy.id)
+    }
+
+    func testAPacketWithAGUIDStillLandsOnTheFeedCopyWithThatGUID() {
+        let feedCopy = feedEpisode()
+        let linkCopy = audioLinkItem(audio)
+        XCTAssertEqual(SharedPacketItemMatcher.matchingItemId(for: packet, among: [linkCopy, feedCopy]), feedCopy.id)
+    }
+
+    func testEpisodesOfAShowThatServesOneFileAreApartByTheirDays() {
+        let live = "https://radio.example.com/live.mp3"
+        func episode(_ day: String?) -> SharedItemIdentity {
+            SharedItemIdentity(itemType: .podcast, canonicalURL: "https://radio.example.com/show", title: "Show",
+                               enclosureURL: live, publishedAt: day)
+        }
+        let monday = "Mon, 14 Dec 2026 09:00:00 GMT", tuesday = "Tue, 15 Dec 2026 09:00:00 GMT"
+        XCTAssertFalse(ImportedItemResolver.sameEpisodeFile(episode(monday), episode(tuesday)))
+        XCTAssertTrue(ImportedItemResolver.sameEpisodeFile(episode(monday), episode("Mon, 14 Dec 2026 18:00:00 GMT")))
+        XCTAssertTrue(ImportedItemResolver.sameEpisodeFile(episode(monday), episode(nil)), "an audio-link copy has no day")
+    }
 }

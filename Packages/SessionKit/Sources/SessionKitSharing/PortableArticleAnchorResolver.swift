@@ -497,13 +497,19 @@ public enum ImportedItemResolver {
     /// GUID nor the page could match them (#6291). The same audio file (after redirect prefixes and tracking queries
     /// come off, `PodcastEnclosureIdentity`, and only a link that names one file) of a podcast packet, with lengths that agree, is the same episode. Only
     /// when the two GUIDs can't be compared: two GUIDs that disagree keep the episodes apart, as before. A packet that
-    /// is not a podcast never matches this way, so an article, PDF or EPUB never lands on audio (#755).
+    /// is not a podcast never matches this way, so an article, PDF or EPUB never lands on audio (#755). When the Library
+    /// holds the episode twice (from its feed and by its audio link), both match, and `SharedPacketItemMatcher` picks
+    /// the one at the packet's own address.
     static func sameEpisodeFile(_ packageItem: SharedItemIdentity, _ localItem: SharedItemIdentity) -> Bool {
         guard packageItem.itemType == .podcast,
               localItem.itemType == .podcast || localItem.itemType == .other,
               isBlank(packageItem.episodeGUID) || isBlank(localItem.episodeGUID),
               PodcastEnclosureIdentity.namesOneFile(packageItem.enclosureURL),
               PodcastEnclosureIdentity.sameFile(packageItem.enclosureURL, localItem.enclosureURL) else { return false }
+        // A show that points every episode at one file (a live stream's `live.mp3`) would make all of them one file:
+        // two publish days that are both known and differ are two episodes.
+        if publishDay(packageItem.publishedAt) != nil, publishDay(localItem.publishedAt) != nil,
+           !publishDaysMatch(packageItem, localItem) { return false }
         return guidDurationsAreCompatible(packageItem.durationMs, localItem.durationMs)
     }
 
