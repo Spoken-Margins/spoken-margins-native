@@ -490,8 +490,8 @@ def issue_info(gh, repo, number, cache):
     if number not in cache:
         try:
             row = gh(f'repos/{repo}/issues/{number}') or {}
-        except Failure as error:  # a deleted issue: leave it out rather than send no notes
-            if 'HTTP 404' not in str(error):
+        except Failure as error:  # a deleted (410) or missing (404) issue: leave it out rather than send no notes
+            if 'HTTP 404' not in str(error) and 'HTTP 410' not in str(error):
                 raise
             cache[number] = None
             return None
