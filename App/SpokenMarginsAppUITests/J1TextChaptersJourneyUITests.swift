@@ -53,8 +53,13 @@ final class J1TextChaptersJourneyUITests: XCTestCase {
             settling.isInverted = true
             _ = XCTWaiter().wait(for: [settling], timeout: 1.5)
             pausedPosition = element("playback.progress.label").label
-            let options = element("playback.options.button")
-            XCTAssertTrue(options.waitForExistence(timeout: 5), "The More control is missing")
+            // More is the ⋯ at the top right since #6166; Listening options is its last item.
+            pausePlaybackIfPlaying() // paused above; named so the menu scan sees it (#5884)
+            let more = element("playback.paneMenu.button")
+            XCTAssertTrue(more.waitForExistence(timeout: 5), "The ⋯ at the top right is missing")
+            more.tap()
+            let options = app.buttons["playback.paneMenu.options"]
+            XCTAssertTrue(options.waitForExistence(timeout: 5), "The ⋯ has no Listening options")
             options.tap()
             let text = app.buttons["playback.sourceText.button"]
             XCTAssertTrue(text.waitForExistence(timeout: 5), "More has no Text button for the article")
@@ -114,6 +119,18 @@ final class J1TextChaptersJourneyUITests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    /// Pauses the seeded article before a menu opens, so it can't run out mid-menu (#5884).
+    private func pausePlaybackIfPlaying() {
+        let playPause = element("playback.play.button")
+        guard playPause.waitForExistence(timeout: 8) else { return }
+        _ = XCTWaiter().wait(for: [XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@ OR label == %@", "Play", "Pause"), object: playPause
+        )], timeout: 20)
+        if playPause.label == "Pause" {
+            playPause.tap()
+        }
     }
 
     private func element(_ identifier: String) -> XCUIElement {

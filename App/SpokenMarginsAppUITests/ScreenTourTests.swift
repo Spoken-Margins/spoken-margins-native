@@ -129,13 +129,15 @@ final class ScreenTourTests: XCTestCase {
         pausePlaybackIfPlaying()
         capture("03-player-text", "Now Playing for an article, paused")
 
-        // Export is on the player's own row since #5601, and its Back returns to the player.
-        scrollTo("playback.export.button").tap()
+        // Mid-item Export is the ⋯'s item since #6166, and its Back returns to the player.
+        element("playback.paneMenu.button").tap()
+        XCTAssertTrue(app.buttons["playback.paneMenu.export"].waitForExistence(timeout: 5), "The ⋯ has no Export")
+        app.buttons["playback.paneMenu.export"].tap()
         XCTAssertTrue(element("export.screen").waitForExistence(timeout: 5), "Export did not appear")
         capture("04-share-export", "Export from the player")
         app.buttons["export.home.button"].tap()
         XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 5), "Export's Back did not return to the player")
-        element("playback.home.button").tap()
+        element("playback.exit.button").tap()
         XCTAssertTrue(element("library.screen").waitForExistence(timeout: 5))
 
         tapRoot("Margins")

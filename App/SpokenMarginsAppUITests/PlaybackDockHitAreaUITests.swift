@@ -98,12 +98,17 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
             assertScrubberTakesTapsOffItsTrack()
         }
 
-        XCTContext.runActivity(named: "More opens from each edge") { _ in
-            let more = element("playback.options.button")
-            XCTAssertTrue(more.waitForExistence(timeout: 5), "More is missing")
+        XCTContext.runActivity(named: "The ⋯ opens from each edge") { _ in
+            // More is the ⋯ at the top right since #6166: a menu, whose Listening options opens the sheet.
+            pausePlaybackIfPlaying()
+            let more = element("playback.paneMenu.button")
+            XCTAssertTrue(more.waitForExistence(timeout: 5), "The ⋯ is missing")
             for point in edgePoints(of: more) {
                 tap(point)
-                XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5), "A tap at \(point) did not open More")
+                let options = app.buttons["playback.paneMenu.options"]
+                XCTAssertTrue(options.waitForExistence(timeout: 5), "A tap at \(point) did not open the ⋯")
+                options.tap()
+                XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5), "Listening options did not open")
                 app.buttons["Done"].tap()
                 XCTAssertTrue(waitFor(app.buttons["Done"], "exists == false"), "More did not close")
             }
@@ -111,7 +116,7 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
 
         XCTContext.runActivity(named: "Library opens from each edge") { _ in
             for index in 0..<4 {
-                let library = app.buttons["playback.home.button"]
+                let library = app.buttons["playback.exit.button"]
                 XCTAssertTrue(library.waitForExistence(timeout: 5), "Library is missing")
                 let point = edgePoints(of: library)[index]
                 tap(point)
@@ -306,6 +311,18 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
     private var currentSentence: XCUIElement {
         app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND value == %@",
                                         "playback.now.passage.sentence.", "Current sentence")).firstMatch
+    }
+
+    /// Pauses the seeded article before a menu opens, so it can't run out mid-menu (#5884).
+    private func pausePlaybackIfPlaying() {
+        let playPause = element("playback.play.button")
+        guard playPause.waitForExistence(timeout: 8) else { return }
+        _ = XCTWaiter().wait(for: [XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@ OR label == %@", "Play", "Pause"), object: playPause
+        )], timeout: 20)
+        if playPause.label == "Pause" {
+            playPause.tap()
+        }
     }
 
     private func element(_ identifier: String) -> XCUIElement {
