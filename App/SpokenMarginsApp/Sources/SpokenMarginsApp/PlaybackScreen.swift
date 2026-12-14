@@ -2588,13 +2588,20 @@ struct PlaybackScreen: View {
             sourceHeaderEntries = [.sourceItem]
         }
         let mediaDurationMs = max(1, interjectionMediaDurationMs ?? 1)
-        let importedEntries = model.selectedItem.importedCommentaryLayers
+        let item = model.selectedItem
+        let sourceLength = item.timelineSource.characterCount > 0 ? item.timelineSource.characterCount : item.text.count
+        let importedEntries = item.importedCommentaryLayers
             .filter { $0.deletedAt == nil }
             .flatMap { layer in
-                (model.selectedItem.importedCommentaryInterjections[layer.id] ?? []).map { margin in
-                    let percent = margin.resolution.localMediaTimeMs.map {
-                        max(0, min(100, Int((Double($0) / Double(mediaDurationMs) * 100).rounded())))
-                    } ?? margin.anchorEvidence.roughPercent ?? 100
+                (item.importedCommentaryInterjections[layer.id] ?? []).map { margin in
+                    // A stop an AI list placed by quote has a place in the text and no time (#6191).
+                    let percent = SharedMarginTimelinePlace.place(
+                        mediaTimeMs: margin.resolution.localMediaTimeMs,
+                        startChar: margin.resolution.localStartChar,
+                        roughPercent: margin.anchorEvidence.roughPercent,
+                        durationMs: interjectionMediaDurationMs,
+                        sourceLength: sourceLength
+                    ).position
                     return PlaybackTimelineEntry.importedCommentary(layer, margin, percent)
                 }
             }
