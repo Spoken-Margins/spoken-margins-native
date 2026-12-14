@@ -226,6 +226,8 @@ private struct EdgeSwipeUnderlayModifier: ViewModifier {
             .onGeometryChange(for: Bool.self) { $0.size.width > 0 } action: { laidOut in
                 if isPreview, laidOut, !state.underlayLaidOut { state.underlayLaidOut = true }
             }
+            // A layer drawn again later in the same drag has its own first layout to wait for.
+            .onDisappear { state.underlayLaidOut = false }
             .offset(x: reduceMotion ? 0 : -width * 0.25 * CGFloat(1 - revealed))
             .overlay {
                 if isPreview { Color.black.opacity(0.22 * (1 - revealed)).ignoresSafeArea().allowsHitTesting(false) }
