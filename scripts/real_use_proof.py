@@ -209,10 +209,10 @@ STRING_LITERAL = {
 }
 LOADS_SAMPLE = re.compile(r'\b(?:loads?|loaded|loading|add|adds|added|adding|reset|seed|seeds|seeded)\b', re.I)
 OFFERS_SAMPLE = re.compile(r'\bsample\W*$', re.I)
-# A host that is never a listener's: this machine, the reserved example domains and their subdomains, and the
-# reserved .test, .local, .invalid, .localhost and .example names.
+# A host that is never a listener's: this machine, a bare IP address (a LAN or dev server such as 192.168.1.20:5173),
+# the reserved example domains and their subdomains, and the reserved .test, .local, .invalid, .localhost and .example names.
 NOT_REAL_HOST = re.compile(
-    r'^(?:localhost|127(?:\.\d+){3}|\[::1\]|(?:[\w-]+\.)*example\.(?:com|org|net)|[\w.-]+\.(?:test|local|invalid|localhost|example))(?::\d+)?$',
+    r'^(?:localhost|\d+(?:\.\d+){3}|\[[\da-f:.]*\]|(?:[\w-]+\.)*example\.(?:com|org|net)|[\w.-]+\.(?:test|local|invalid|localhost|example))(?::\d+)?$',
     re.I)
 LINK = re.compile(r'\bhttps?://([\w.:\[\]-]+)', re.I)
 REAL_SCREEN = re.compile(r'\b(?:screen|sheet|tab|coach|Safari|iPhone|iPad|simulator)\b', re.I)
@@ -221,7 +221,9 @@ REAL_FILE = re.compile(
 
 
 LINE_COMMENT = re.compile(r'^[ \t]*(?://|\*|/\*).*$', re.M)
-BLOCK_COMMENT = re.compile(r'/\*.*?\*/', re.S)
+# A block comment starts a line or follows a space or punctuation, so "audio/*" inside a string is not one (it would
+# otherwise swallow everything up to the next "*/").
+BLOCK_COMMENT = re.compile(r'(?:^|(?<=[\s;,{}()]))/\*.*?\*/', re.S | re.M)
 
 
 def _without_comments(source: str) -> str:
@@ -289,10 +291,21 @@ def _names_real_link(value: str) -> bool:
     return any('.' in m.group(1) and not NOT_REAL_HOST.match(m.group(1).rstrip('.')) for m in LINK.finditer(value))
 
 
-def _names_real_input(value: str) -> bool:
-    """A real link, a real file or a named screen, read outside every quote, so a quoted phrase never supplies it."""
-    unquoted = QUOTED.sub(' ', value)
-    return bool(_names_real_link(unquoted) or REAL_FILE.search(unquoted) or REAL_SCREEN.search(unquoted))
+# A phrase in straight or curly double quotes is read as words someone wrote or the app shows, never as the real input.
+# A `code span` is how a proof writes a link or a file name, so it stays (#6247 audit on 9f70554).
+DOUBLE_QUOTED = re.compile(r'"[^"\n]*"|\u201c[^\u201d\n]*\u201d')
+
+
+def _names_screen(value: str) -> bool:
+    """A screen word that is not negated ("not on any screen" names none)."""
+    return any(not NEGATION.search(value[:m.start()]) for m in REAL_SCREEN.finditer(value))
+
+
+def _names_real_input(value: str, labels: frozenset = frozenset()) -> bool:
+    """A real link, a real file or a named screen, read with the app's labels (in any quotes) and every double-quoted
+    phrase taken out, so neither a label nor a quoted phrase supplies it. A link or file in a code span counts."""
+    rest = DOUBLE_QUOTED.sub(' ', _drop_app_labels(value, labels))
+    return bool(_names_real_link(rest) or REAL_FILE.search(rest) or _names_screen(rest))
 
 
 def _fixture_problem(value: str, labels: Optional[frozenset] = None) -> bool:
@@ -300,7 +313,7 @@ def _fixture_problem(value: str, labels: Optional[frozenset] = None) -> bool:
         labels = app_labels() if labels is None else labels
         # Whether the line names a real link or file is read before the kit's own words come out (a kit packet is a
         # real file), and with the app's labels already out, so a label never stands for the real input it lacks.
-        if labels and _names_real_input(value):
+        if labels and _names_real_input(value, labels):
             value = _drop_app_labels(value, labels)
     value = _without_kit_packet(value)
     for match in FIXTURE.finditer(value):

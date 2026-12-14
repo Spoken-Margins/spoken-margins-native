@@ -631,6 +631,11 @@ class AppLabelTests(unittest.TestCase):
             'label in the coach on an iPhone': ('Tapped "Try it on a sample page" in the first-run Save pages from Safari coach on my iPhone', False),
             'label on the share sheet': ('"Try it on a sample page", then Spoken Margins on the iOS share sheet', False),
             'label on a named screen': ('"Pick a sample voice" on the Settings screen', False),
+            # a link, file or kit packet in a code span beside the label (audit on 9f70554)
+            'label, code-span link': (f'Tapped "Try it on a sample page", which opened `{self.WIKI}`', False),
+            'label, code-span file': ('"Pick a sample voice" tapped; `PC20-279.mp3` from my Files', False),
+            'code-span kit packet, label': ('`docs/sharing-test-kit/kit-1-episode-a.spokenmargins` imported after "Try it on a sample page"', False),
+            'code-span label, code-span link': (f'`Try it on a sample page` opened `{self.WIKI}`', False),
             # the label alone, or with no real link or file: not shown to be real
             'label with no link or file': ('Tapped "Try it on a sample page"', True),
             'screen word only inside quotes': ('"Try it on a sample page" and "the Library screen"', True),
@@ -644,6 +649,12 @@ class AppLabelTests(unittest.TestCase):
             'link only inside quotes': ('"Try it on a sample page" "https://en.wikipedia.org/wiki/Marginalia"', True),
             'label with an example.com link': ('"Try it on a sample page" opened https://example.com/page', True),
             'label with a localhost link': ('"Try it on a sample page" opened http://localhost:5173/', True),
+            'label with a LAN dev server': ('"Try it on a sample page" opened http://192.168.1.20:5173/', True),
+            'label with a private IP': ('"Try it on a sample page" opened http://10.0.0.2/', True),
+            'label with an IPv6 host': ('"Try it on a sample page" opened http://[fe80::1]:8080/', True),
+            'label with a code-span localhost link': ('"Try it on a sample page" opened `http://localhost:5173/`', True),
+            'a negated screen': ('"Try it on a sample page", not on any screen', True),
+            'code-span sample file': ('"Try it on a sample page" opened `sample.mp3`', True),
             # a quoted phrase that is not the app's text still counts
             'quoted sample, not an app label': (f'"a sample page I wrote" served at {self.WIKI}', True),
             'unquoted sample beside a real link': (f'The coach\'s sample page is {self.WIKI}', True),
@@ -687,6 +698,13 @@ class AppLabelTests(unittest.TestCase):
             (root / 'Packages' / 'P' / '.build' / 'checkouts' / 'dep' / 'D.swift').write_text('let a = "Third party sample text"', encoding='utf-8')
             labels = proof.app_labels(root)
         self.assertEqual(labels, frozenset({'try it on a sample page', 'web sample label'}))
+
+    def test_a_glob_in_a_string_is_not_a_block_comment(self):
+        source = 'let types = ["audio/*", "image/*"]\nText("Try it on a sample page")\n/* real */ let b = "*/"\n'
+        kept = proof._without_comments(source)
+        self.assertIn('Try it on a sample page', kept)
+        self.assertIn('"audio/*"', kept)
+        self.assertNotIn('real', kept.replace('Try it on a sample page', ''))
 
     def test_a_tree_with_no_sources_keeps_the_strict_reading(self):
         import tempfile
