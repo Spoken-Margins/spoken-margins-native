@@ -30,6 +30,14 @@ spokenmargins.com {
 			reverse_proxy 127.0.0.1:@PORT@
 		}
 		handle {
+			# The static pages (Site/) may run only their own scripts and the
+			# quiz page's one inline fallback (by hash), and no other site may
+			# frame them (#6272). connect-src is open to https because the
+			# quiz's "Check links" asks each link the listener pasted; the
+			# voices page takes its stylesheet from the old host. /l/ and /c/
+			# above get smserver's own stricter policy. test-edit-caddyfile.sh
+			# fails if an inline script in Site/ has no hash here.
+			header Content-Security-Policy "default-src 'self'; script-src 'self' 'sha256-+7vx4NvLKPCTy8b3PclHbDNrITvmFMfQ9v+hlNW6aA0='; style-src 'self' 'unsafe-inline' https://spokenmargins.proximitytoprogress.com; img-src 'self' data:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 			root * /srv/www/spokenmargins
 			# Apple fetches this extensionless file and wants application/json (#488).
 			@aasa path /.well-known/apple-app-site-association

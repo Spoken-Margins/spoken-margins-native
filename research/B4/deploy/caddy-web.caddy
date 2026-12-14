@@ -22,6 +22,24 @@ app.spokenmargins.com {
 		X-Content-Type-Options nosniff
 		-Server
 	}
+	# What a page of this host may load and run (#6272): scripts only from
+	# here (no inline script, no eval; WebAssembly for the on-device model),
+	# and no other site may frame it. A share link's page decrypts a friend's
+	# Margins here with the key in its # part, so an injected script must not
+	# run at all. connect-src, media-src and img-src stay open to any https
+	# host, because the listener plays and reads podcasts, feeds, pages and
+	# artwork from wherever their publisher keeps them; that is why script-src
+	# carries the weight. blob: is there because the on-device model's
+	# library (transformers.js) loads its WebAssembly runtime as a blob URL it
+	# makes from our own file; a blob URL can only be made by a script that
+	# already runs here, so it opens nothing to a page injection. The one hash
+	# is the inline script of the ink animations ("See what it does",
+	# Design/ink-journeys/index.html), which runs in a sandboxed srcdoc frame
+	# that inherits this policy. Styles may be
+	# inline: React sets style attributes and that page carries a <style>.
+	# Web/e2e runs every journey under this exact line (Web/e2e/csp.ts), and
+	# test-edit-caddyfile.sh fails if the ink script changes without its hash.
+	header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob: 'sha256-1aXScHOH6qeG968YG3wtDiXv2ZmCEG2P4G9C+nmscJc='; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: data: blob:; connect-src 'self' https:; worker-src 'self'; font-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
 	# A share link's page (#2168): /l/<id> is the app again, as link.html (the same page with a base tag, since the
 	# build's URLs are relative). The key is in the address's # part and never reaches this server. The id is not
