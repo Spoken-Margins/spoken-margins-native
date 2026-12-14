@@ -14,7 +14,8 @@ import { showIphoneStep } from '../logic/arrival-card.ts';
 import { isMigrated, libraryEpisodes } from '../logic/library-membership.ts';
 import { capacitorBridge } from '../../sources/native-http.ts';
 import { ArrivalListen } from './ArrivalListen.tsx';
-import { placeImport, previewMargins, unnamedAuthorFor } from '../logic/import.ts';
+import { clipsToCompare, placeImport, previewMargins, unnamedAuthorFor } from '../logic/import.ts';
+import { learnVoiceKeys } from '../logic/voice-key.ts';
 import { settleAppleEpisode } from '../logic/apple-arrival.ts';
 import { playability, webAddress, withOwnedAudio, type VoiceLookup } from '../logic/playability.ts';
 import { messageForFailure, messageForOpenedSettled, playCheckHandler, reportPlayCheck, type PlayCheckMessage } from '../play-check.ts';
@@ -227,6 +228,20 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
       live = false;
     };
   }, [state.status]);
+  // The packet's voice clips and the ones stored on its episode are learned as soon as the packet is read, so the preview
+  // and the store (which can't wait: it runs in the friend's tap) tell a friend's clip from one already here (#6184).
+  const [, setClipsLearned] = useState(0);
+  const readyRead = state.status === 'ready' ? state.read : undefined;
+  useEffect(() => {
+    if (!readyRead) return;
+    let live = true;
+    void learnVoiceKeys(clipsToCompare(readyRead, data.episodes, data.margins)).then(() => {
+      if (live) setClipsLearned((n) => n + 1);
+    });
+    return () => {
+      live = false;
+    };
+  }, [readyRead, data.episodes, data.margins]);
   const [tapped, setTapped] = useState(false);
   const [toldNot, setToldNot] = useState(false);
   const sendOpened = useMemo(() => {

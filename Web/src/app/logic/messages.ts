@@ -6,7 +6,7 @@ import { NotAacError } from '../../packet/m4a.ts';
 import { RecordingUnavailableError } from '../../packet/record.ts';
 import { FeedParseError } from '../../sources/feed.ts';
 import { PaidPostNoVoice, PostPageReadRefused, ReadHttpError, ReadTooLarge, RelayNotConfigured, RelayUnreachable } from '../../sources/read.ts';
-import { SearchError } from '../../sources/search.ts';
+import { SearchError } from '../../sources/search-error.ts';
 
 export const MESSAGES = Object.freeze({
   feedGone: 'Nothing is at that feed address any more. Check the address, or search for the show by name.',

@@ -16,7 +16,8 @@ const OPT_IN_DIR = 'assets/opt-in/';
 /**
  * Build files that need the network to do anything, so the offline shell leaves them out and the service worker fetches
  * them as any other request: the landmark scan of a streamed podcast (#6017, src/app/landmark-runtime.ts), and the ink
- * animations a friend opens from the app card (#5802, src/app/screens/AnswerOffer.tsx).
+ * animations a friend opens from the app card (#5802, src/app/screens/AnswerOffer.tsx), and podcast search, feed reading and
+ * voice lookups (#6248, src/app/online-sources.ts).
  */
 const ONLINE_DIR = 'assets/online/';
 
@@ -65,7 +66,7 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         // The ink animations behind "See what it does" (#5802) load when a friend opens them, so they stay out of the shell too.
-        chunkFileNames: (chunk) => (chunk.name === 'landmark-runtime' || chunk.name === 'ink-journeys' ? `${ONLINE_DIR}[name]-[hash].js` : 'assets/[name]-[hash].js'),
+        chunkFileNames: (chunk) => (chunk.name === 'landmark-runtime' || chunk.name === 'ink-journeys' || chunk.name === 'online-sources' ? `${ONLINE_DIR}[name]-[hash].js` : 'assets/[name]-[hash].js'),
       },
     },
   },
