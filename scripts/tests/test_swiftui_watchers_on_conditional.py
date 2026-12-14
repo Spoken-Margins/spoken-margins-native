@@ -21,12 +21,7 @@ WATCHERS = re.compile(r"^\.(onAppear|onDisappear|task|onChange|onReceive)\b")
 GROUP = re.compile(r"\bGroup\s*\{")
 
 # Found with this scan and not yet changed, each with its issue. Remove a line when its screen is fixed.
-NOT_YET = {
-    "ArrivalFollowCard.swift": "#6255",
-    "OlderNotesViews.swift": "#6255",
-    "PinnedMarginCardView.swift": "#6255",
-    "TimelineClipPicture.swift": "#6255",
-}
+NOT_YET: dict[str, str] = {}
 
 
 def _strip(source: str) -> str:

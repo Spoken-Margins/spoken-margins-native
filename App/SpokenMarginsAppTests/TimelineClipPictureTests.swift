@@ -130,4 +130,37 @@ final class TimelineClipPictureTests: XCTestCase {
         XCTAssertEqual(selection.source.itemId, "paper-a")
         XCTAssertNotEqual(selection, TimelineClipSelection(entry: entry, source: b))
     }
+
+    /// The row's picture comes once the row is drawn (#6255). Its `.task` used to hang on a `Group` whose only child was
+    /// the hidden picture, so it never ran and no Timeline row ever showed its table or figure. The row's card reads it now.
+    func testADrawnRowShowsItsSavedPicture() async throws {
+        let clips = try source(clips: ["float-p1-1": jpeg(width: 300, height: 100)], floatIds: ["float-p1-1"])
+        let entry = try tableRow(floatId: "float-p1-1")
+        let clip = try XCTUnwrap(TimelineRowClip(entry: entry, in: clips))
+        let plain = try mount(TimelineRailRow(entry: entry, isCurrent: false, isFirst: true, isLast: true, action: {}))
+        let pictured = try mount(TimelineRailRow(entry: entry, isCurrent: false, isFirst: true, isLast: true, clip: clip, action: {}))
+
+        try await pollUntil { self.height(pictured) > self.height(plain) + 40 }
+        XCTAssertGreaterThan(height(pictured), height(plain) + 40, "the 300 × 100 table is drawn in its row, under the label")
+    }
+
+    private func height(_ controller: UIViewController) -> CGFloat {
+        controller.view.sizeThatFits(CGSize(width: 393, height: CGFloat.greatestFiniteMagnitude)).height
+    }
+
+    private func mount(_ row: TimelineRailRow) throws -> UIViewController {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        let controller = UIHostingController(rootView: row)
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        addTeardownBlock { @MainActor in
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        return controller
+    }
 }

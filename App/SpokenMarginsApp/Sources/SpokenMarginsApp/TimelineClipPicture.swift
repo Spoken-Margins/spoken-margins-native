@@ -110,36 +110,34 @@ extension TimelineSourceContent.Entry {
 }
 
 /// A table's or figure's picture in its Timeline row: under the row's label, above its text, scaled to fit and never
-/// stretched (#3895). It reads the file when the row is drawn and shows nothing until then or if the file is gone, so
-/// the row is its text exactly as it was before a picture existed. Tapping it opens the viewer; tapping the rest of the
-/// row does what it always did.
+/// stretched (#3895). The row reads the file when it is drawn (`load`) and shows nothing until then or if the file is
+/// gone, so the row is its text exactly as it was before a picture existed. Tapping it opens the viewer; tapping the rest
+/// of the row does what it always did.
+///
+/// The row holds the picture, not this view: a `.task` here, on a `Group` whose only child was the hidden picture, never
+/// ran, so the picture never came (#6255).
 struct TimelineClipPicture: View {
     let clip: TimelineRowClip
+    let image: UIImage
     let open: () -> Void
-    @State private var image: UIImage?
+
+    /// The row's picture, read off the main thread by `TimelineClipSource`; nil when the file is gone.
+    static func load(_ clip: TimelineRowClip) async -> UIImage? {
+        await clip.source.rowImage(forFloat: clip.floatId)
+    }
 
     var body: some View {
-        Group {
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxHeight: TimelineClipPresentation.rowMaximumHeight)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(AppColors.border) }
-                    .contentShape(Rectangle())
-                    .onTapGesture(perform: open)
-                    .accessibilityHidden(true) // the row reads the picture's label; the action opens it
-                    .accessibilityIdentifier("timeline.clip.\(clip.floatId)")
-            }
-        }
-        .padding(.top, image == nil ? 0 : 4)
-        // Keyed by item, folder version and float, so a row that now belongs to another item, or whose file was
-        // replaced by a re-import, drops what it had and reads again; it never keeps another picture's pixels.
-        .task(id: clip.key) {
-            image = nil
-            image = await clip.source.rowImage(forFloat: clip.floatId)
-        }
+        Image(uiImage: image)
+            .resizable()
+            .scaledToFit()
+            .frame(maxHeight: TimelineClipPresentation.rowMaximumHeight)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(AppColors.border) }
+            .contentShape(Rectangle())
+            .onTapGesture(perform: open)
+            .accessibilityHidden(true) // the row reads the picture's label; the action opens it
+            .accessibilityIdentifier("timeline.clip.\(clip.floatId)")
+            .padding(.top, 4)
     }
 }
 

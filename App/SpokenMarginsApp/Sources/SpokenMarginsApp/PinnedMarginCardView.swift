@@ -17,15 +17,18 @@ struct PinnedMarginCardView: View {
     /// Nothing while the slot is free: the card exists for the whole of a friend's listen, and only then.
     var body: some View {
         let _ = playbackTick
-        Group {
+        // A 0-spacing stack, not a `Group`: it is there while the slot is free, so the first card's VoiceOver line below is
+        // said. A `Group`'s watchers go to its children, and with no card it has none (#6255). The stack around this one
+        // has 0 spacing too, so an empty slot still takes no room.
+        VStack(spacing: 0) {
             // The voice's own clock runs while the episode is paused, so no playback tick moves this: refresh twice a second.
             if model.pinnedMarginCard != nil {
                 TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                     if let card = model.pinnedMarginCard { content(card) }
                 }
+                .followsPlaybackClock(model.playbackClock, tick: $playbackTick) // only while a card is up, as before
             }
         }
-        .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
         // Sending or cancelling leaves the caught-up card up; only Dismiss or moving on puts it away (#4785).
         .trackedSheet(item: $caughtUpShare) { PlainTextShareSheet(text: $0.text) }
         // A Margin that waits for a tap, or could not play, appears at the top of Now while VoiceOver's focus is elsewhere:

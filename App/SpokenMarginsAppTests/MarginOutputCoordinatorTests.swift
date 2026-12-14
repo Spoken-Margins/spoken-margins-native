@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 import SessionKit
 import SessionKitPersistence
@@ -336,6 +337,48 @@ final class MarginOutputCoordinatorTests: XCTestCase {
         }
         XCTAssertTrue(coordinator.destinations.isEmpty, "no old destination beside the grown one")
         XCTAssertNil(coordinator.addDestination(folder: vault))
+    }
+
+    /// A switched notes folder's page asks for its older notes' count, so "Rename N Notes" can come (#6255). The count was
+    /// asked for by a `.task` on a `Group` whose children were all hidden until it came, so it never was; the Destination
+    /// row, which is always on the page, asks now. The count is the test's own: the renamer's is `OlderNotesRenamerTests`.
+    func testAGrownFolderPageAsksForItsOlderNotes() async throws {
+        let f = try Fixture()
+        let vault = try f.folder("Vault")
+        let grown = GrownNotesDestination(
+            name: "Vault", bookmark: try f.bookmark(vault), notesSubfolder: "Spoken Margins", linksNotes: false
+        )
+        try GrownNotesDestinationStore(fileURL: f.root.appendingPathComponent("destinations.json").appendingPathExtension("grown-notes.json"))
+            .save([grown])
+        let coordinator = try f.makeCoordinator([])
+        defer { coordinator.stop() }
+        try await pollUntil { coordinator.grownRows.first?.needsAccess == false }
+
+        let asked = AskedForCount()
+        let page = Form {
+            GrownNotesDestinationSections(coordinator: coordinator, id: grown.id, countOlderNotes: {
+                asked.value = true
+                return OlderNotesCount(renamable: 3)
+            })
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        window.rootViewController = UIHostingController(rootView: page)
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+
+        try await pollUntil { asked.value }
+        XCTAssertTrue(asked.value, "the page asked how many older notes can be renamed")
+    }
+
+    private final class AskedForCount {
+        var value = false
     }
 
     /// #5550: on first run the Test Desk saw the note in the folder as soon as it was picked, before Done. This drives
