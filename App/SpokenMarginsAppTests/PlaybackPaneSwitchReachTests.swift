@@ -561,7 +561,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
 
     // MARK: - Assertion
 
-    /// #5753: with an item queued the dock draws a Next line under the icon row, which the cases above never had. On an
+    /// #5753: with an item queued Now draws Next beside skip forward (#6166), which the cases above never had. On an
     /// iPhone SE at accessibility5 the switch and play/pause must still be in view with it.
     func testPaneSwitchIsOnScreenAndTappableWithAnItemQueuedOnAnIPhoneSEAtAccessibility5() async throws {
         defer { PlayQueueController.update(makeModel()) { $0.clear() } }
@@ -792,7 +792,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         return model
     }
 
-    /// The long article with a second item queued, so the dock draws its Next line (#5753).
+    /// The long article with a second item queued, so Now draws its Next (#5753).
     private func makeQueuedArticleModel() -> Gate1AppModel {
         let model = makeArticleModel()
         let queuedId = "reach-queued"
