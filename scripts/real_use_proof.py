@@ -189,7 +189,90 @@ def _without_kit_packet(value: str) -> str:
     return KIT_PACKET.sub(' ', value)
 
 
-def _fixture_problem(value: str) -> bool:
+# The app's own words can hold a fixture word: the first-run coach's button is "Try it on a sample page" (#6247, from
+# #6145's proof). A quoted phrase that is, word for word, a string in the app's or the web listener's own sources is
+# taken out before the fixture words are looked for, but only when:
+#   - its only fixture word is "sample", the one such word the app's labels use. Source strings that hold "synthetic",
+#     "fixture", "fake" and the rest name test data ("A friend (synthetic)", "Web fixture"), so those never pass; and
+#   - the line still names a real link or a real file. Some labels load built-in data ("Reset Library and Load
+#     Sample"), so a label alone never stands for a real input.
+# Any other fixture word, quoted or not, still counts (#5709).
+ROOT = Path(__file__).resolve().parent.parent
+APP_TEXT_DIRS = ('App', 'Packages', 'Web/src')
+APP_TEXT_SUFFIXES = {'.swift': 'swift', '.ts': 'ts', '.tsx': 'ts'}
+STRING_LITERAL = {
+    'swift': re.compile(r'"((?:[^"\\\n]|\\.)*)"'),
+    'ts': re.compile(r'"((?:[^"\\\n]|\\.)*)"|\'((?:[^\'\\\n]|\\.)*)\'|>([^<>{}\n]+)<'),
+}
+REAL_LINK = re.compile(r'\bhttps?://(?!(?:www\.)?(?:localhost|127\.0\.0\.1|example\.(?:com|org|net))\b)[\w.-]+\.[a-z]{2,}', re.I)
+REAL_FILE = re.compile(
+    r'\b[\w()\[\] .,\'-]*\w\.(?:mp3|m4a|m4b|aac|wav|mp4|mov|pdf|epub|html?|docx?|txt|md|vtt|srt|rtf|spokenmargins|zip)\b', re.I)
+
+
+def _label_key(text: str) -> str:
+    return ' '.join(text.split()).strip(' .!?:;,…').casefold()
+
+
+def _is_test_path(path: Path) -> bool:
+    return (any(part.endswith('Tests') or part in ('tests', 'test', '__tests__', 'fixtures') for part in path.parts)
+            or '.test.' in path.name or '.spec.' in path.name)
+
+
+_APP_LABELS: Optional[frozenset] = None
+
+
+def app_labels(root: Path = ROOT) -> frozenset:
+    """Every string literal in the app's and the web listener's own sources (tests left out) whose only fixture word is
+    "sample" and that reads as shown text (a space, or a capital first letter), as `_label_key` keys. Read once per process."""
+    global _APP_LABELS
+    if _APP_LABELS is not None and root == ROOT:
+        return _APP_LABELS
+    found = set()
+    for top in APP_TEXT_DIRS:
+        base = root / top
+        if not base.is_dir():
+            continue
+        for path in base.rglob('*'):
+            kind = APP_TEXT_SUFFIXES.get(path.suffix)
+            if not kind or _is_test_path(path.relative_to(root)) or 'node_modules' in path.parts:
+                continue
+            try:
+                text = path.read_text(encoding='utf-8')
+            except (OSError, UnicodeDecodeError):
+                continue
+            if not FIXTURE.search(text):
+                continue
+            for match in STRING_LITERAL[kind].finditer(text):
+                literal = next((g for g in match.groups() if g), '')
+                words = {m.group(0).casefold() for m in FIXTURE.finditer(literal)}
+                if '\\(' in literal or words != {'sample'}:
+                    continue
+                literal = literal.strip()
+                if len(literal) <= 120 and (' ' in literal or literal[:1].isupper()):
+                    found.add(_label_key(literal))
+    labels = frozenset(found)
+    if root == ROOT:
+        _APP_LABELS = labels
+    return labels
+
+
+def _drop_app_labels(value: str, labels: frozenset) -> str:
+    def drop(match: re.Match) -> str:
+        return ' ' if _label_key(match.group(0)[1:-1]) in labels else match.group(0)
+    return QUOTED.sub(drop, value)
+
+
+def _names_real_input(value: str) -> bool:
+    return bool(REAL_LINK.search(value) or REAL_FILE.search(value))
+
+
+def _fixture_problem(value: str, labels: Optional[frozenset] = None) -> bool:
+    if FIXTURE.search(value):
+        labels = app_labels() if labels is None else labels
+        # Whether the line names a real link or file is read before the kit's own words come out (a kit packet is a
+        # real file), and with the app's labels already out, so a label never stands for the real input it lacks.
+        if labels and _names_real_input(_drop_app_labels(value, labels)):
+            value = _drop_app_labels(value, labels)
     value = _without_kit_packet(value)
     for match in FIXTURE.finditer(value):
         if not NEGATION.search(value[:match.start()]):
