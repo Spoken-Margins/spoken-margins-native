@@ -76,7 +76,7 @@ class Handoff(unittest.TestCase):
 
 class Protected(unittest.TestCase):
     def test_owner_tap_and_compatibility_paths_are_protected(self):
-        paths = ['.github/workflows/x.yml', 'scripts/lane-runner.py',
+        paths = ['.github/workflows/x.yml', 'scripts/verify-tests.py',
                  'Packages/SessionKit/Sources/SessionKitPersistence/Store.swift',
                  'Packages/SessionKit/Sources/SessionKitSharing/Packet.swift',
                  'Packages/SessionKit/Tests/SessionKitPersistenceTests/StoreTests.swift', 'App/X.swift',

@@ -26,7 +26,7 @@ REF = re.compile(r'(?<![\w/.-])(?:\./)?((?:scripts|ops)/[A-Za-z0-9_./-]*[A-Za-z0
 TRAILING_COMMENT = re.compile(r'\s#\s.*$')
 # Scripts that read the list and are checked out on their own by some workflow.
 READERS = ('scripts/owner_tap_alert.py', 'scripts/owner_review_tap.py', 'scripts/lane_merge_rules.py',
-           'scripts/sm_status.py')
+           'scripts/sm_status.py', 'scripts/conflict_resolver.py')
 
 
 def referenced(text: str) -> set[str]:
