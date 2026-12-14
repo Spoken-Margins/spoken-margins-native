@@ -24,7 +24,7 @@ extension Gate1AppModel {
         let armedChapter: String?
         if case .armed(.endOfChapter, _, let chapterId) = sleepTimerState { armedChapter = chapterId } else { armedChapter = nil }
         return SleepTimerPolicy.chapterTimeLeft(
-            chapters: selectedItem.mediaChapters, currentMediaTimeMs: snapshot.currentMediaTimeMs, chapterId: armedChapter,
+            chapters: playingMediaChapters, currentMediaTimeMs: snapshot.currentMediaTimeMs, chapterId: armedChapter,
             rate: mediaPlaybackRate)
     }
 
@@ -49,7 +49,7 @@ extension Gate1AppModel {
     }
 
     var canUseEndOfChapterSleepTimer: Bool {
-        SleepTimerPolicy.endOfChapterTarget(chapters: selectedItem.mediaChapters, currentMediaTimeMs: snapshot.currentMediaTimeMs) != nil
+        SleepTimerPolicy.endOfChapterTarget(chapters: playingMediaChapters, currentMediaTimeMs: snapshot.currentMediaTimeMs) != nil
     }
 
     /// End of Item is offered while an item is loaded and hasn't finished, chapters or not (#5736).
@@ -82,7 +82,7 @@ extension Gate1AppModel {
     }
 
     func armSleepTimer(_ mode: SleepTimerMode) {
-        guard let state = SleepTimerPolicy.arm(mode, now: Date(), chapters: selectedItem.mediaChapters, currentMediaTimeMs: snapshot.currentMediaTimeMs) else { return }
+        guard let state = SleepTimerPolicy.arm(mode, now: Date(), chapters: playingMediaChapters, currentMediaTimeMs: snapshot.currentMediaTimeMs) else { return }
         sleepTimerState = state
         startSleepTimerTicker()
         reconcileSleepTimer(now: Date())
@@ -153,7 +153,7 @@ extension Gate1AppModel {
         if let mode = SleepTimerPolicy.reconcile(
             state: &sleepTimerState, remainingSeconds: &sleepTimerRemainingSeconds,
             now: now, isRecording: snapshot.isRecording,
-            currentMediaTimeMs: snapshot.currentMediaTimeMs, chapters: selectedItem.mediaChapters
+            currentMediaTimeMs: snapshot.currentMediaTimeMs, chapters: playingMediaChapters
         ) {
             if snapshot.status.isPlaybackActive { pause() }
             releaseOwnMarginReturn()
@@ -163,7 +163,7 @@ extension Gate1AppModel {
             // Only what the listener hears is warned and faded: a paused source or a recording is left alone.
             let heard = snapshot.status.isPlaybackActive && !snapshot.isRecording
             let phase = heard
-                ? SleepTimerPolicy.phase(state: sleepTimerState, now: now, currentMediaTimeMs: snapshot.currentMediaTimeMs, chapters: selectedItem.mediaChapters)
+                ? SleepTimerPolicy.phase(state: sleepTimerState, now: now, currentMediaTimeMs: snapshot.currentMediaTimeMs, chapters: playingMediaChapters)
                 : .running
             applySleepTimerEffects(sleepTimerFade.tracker.apply(phase))
         }

@@ -387,6 +387,54 @@ final class PublisherAudioPlaybackTests: XCTestCase {
         XCTAssertNil(try repository.loadItem(id: "item-post").media)
     }
 
+    /// #6278: once the article plays its publisher's recording, the app's chapter row, Next chapter and Skim read the
+    /// chapters from here. With none, the arrows vanished on the voice switch while the Timeline still listed them.
+    func testTheRecordingsChaptersAreThereForTheChapterControlsOnlyWhileItPlays() throws {
+        let repository = repository(map: map())
+        let second = sentences[0].count + 1
+        let third = second + sentences[1].count + 1
+        try repository.saveListeningMap(ListeningMap(id: "map", itemId: "item-post", overview: "", chapters: [
+            Chapter(id: "c1", title: "Harbour", startChar: 0, endChar: second, percent: 0),
+            Chapter(id: "c2", title: "Fog", startChar: third, endChar: text.count, percent: 66)
+        ]))
+        let audio = FakePublisherAudioClient()
+        let engine = SessionEngine(profile: profile(), repository: repository, audio: audio)
+        XCTAssertEqual(engine.publisherRecordingChapters(itemId: "item-post"), [], "nothing before the article plays")
+
+        let started = try engine.startSession(itemId: "item-post")
+        XCTAssertEqual(started.targetType, TargetType.transcriptBackedMedia.rawValue)
+        let chapters = engine.publisherRecordingChapters(itemId: "item-post")
+        XCTAssertEqual(chapters.map(\.id), ["c1", "c2"], "the article's own chapter ids, so a jump finds them")
+        XCTAssertEqual(chapters.map(\.startMs), [1_000, 9_000], "placed in the recording")
+        XCTAssertEqual(engine.publisherRecordingChapters(itemId: "another-item"), [])
+
+        // What the app's chapter row makes of it: the item has no media chapters or scenes of its own.
+        let playing = PlayingMediaChapters.chapters(itemMediaChapters: [], recordingChapters: chapters)
+        let count = NextChapterSummaryRule.chapterRowChapterCount(
+            isTextReading: false, textChapterCount: 2, mediaChapters: playing, scenes: [])
+        XCTAssertTrue(NextChapterSummaryRule.showsChapterRow(isSkimSource: true, hasSkimAffordance: false, chapterCount: count),
+                      "the arrows stay when the voice switches to the recording")
+
+        let jumped = try engine.jumpToChapter(chapterId: chapters[1].id)
+        XCTAssertEqual(jumped.targetType, TargetType.transcriptBackedMedia.rawValue)
+        XCTAssertEqual(engine.currentSession?.position.mediaTimeMs, 9_000, "Next chapter lands on the chapter in the recording")
+
+        try repository.savePublisherAudioChoice(appVoice())
+        _ = try engine.replanVoice(itemId: "item-post", retryNow: false)
+        XCTAssertEqual(engine.publisherRecordingChapters(itemId: "item-post"), [],
+                       "with the app's voice the article's text chapters are the row's again")
+    }
+
+    func testTheRecordingsChapterTimesWinOverTheItemsOwnAndScenesComeLast() {
+        let own = [MediaTimelineChapter(id: "c1", title: "One", startMs: 5_000, transcriptSegmentId: "n1")]
+        let recording = [MediaTimelineChapter(id: "c1", title: "One", startMs: 7_000, transcriptSegmentId: "p1")]
+        let scenes = [MediaTimelineChapter(id: "s1", title: "Scene", startMs: 2_000, transcriptSegmentId: "s1")]
+        XCTAssertEqual(PlayingMediaChapters.chapters(itemMediaChapters: own, recordingChapters: recording), recording)
+        XCTAssertEqual(PlayingMediaChapters.chapters(itemMediaChapters: own, recordingChapters: []), own)
+        XCTAssertEqual(PlayingMediaChapters.chaptersOrScenes(itemMediaChapters: [], recordingChapters: [], scenes: scenes), scenes)
+        XCTAssertEqual(PlayingMediaChapters.chaptersOrScenes(itemMediaChapters: [], recordingChapters: recording, scenes: scenes), recording)
+    }
+
     func testAChapterNothingMatchesInAMediaSessionSaysSo() throws {
         let audio = FakePublisherAudioClient()
         let engine = SessionEngine(profile: profile(), repository: repository(map: map()), audio: audio)

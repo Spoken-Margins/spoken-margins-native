@@ -18,8 +18,26 @@ extension Gate1AppModel {
               snapshot.targetType == TargetType.transcriptBackedMedia.rawValue
                 || snapshot.targetType == TargetType.browserOwnedMedia.rawValue,
               let position = snapshot.currentMediaTimeMs else { return nil }
-        let chapters = selectedItem.mediaChapters.isEmpty ? selectedItem.listeningMapScenes : selectedItem.mediaChapters
-        return chapters.sorted { $0.startMs < $1.startMs }.first { $0.startMs > position }
+        return playingMediaChaptersOrScenes.sorted { $0.startMs < $1.startMs }.first { $0.startMs > position }
+    }
+
+    /// The open item's time-placed chapters as its media target plays them (#6278): the chapters placed in the publisher's
+    /// recording while an article plays it, else the item's own media chapters. The voice playing never hides them.
+    var playingMediaChapters: [MediaTimelineChapter] {
+        PlayingMediaChapters.chapters(itemMediaChapters: selectedItem.mediaChapters, recordingChapters: publisherRecordingChapters)
+    }
+
+    /// `playingMediaChapters`, else the Listening Map's scenes: what Next chapter and Skim go through on a media target.
+    var playingMediaChaptersOrScenes: [MediaTimelineChapter] {
+        PlayingMediaChapters.chaptersOrScenes(
+            itemMediaChapters: selectedItem.mediaChapters, recordingChapters: publisherRecordingChapters,
+            scenes: selectedItem.listeningMapScenes)
+    }
+
+    /// Empty unless the open item is the one playing its publisher's recording now (`snapshot.publisherAudioSource`).
+    private var publisherRecordingChapters: [MediaTimelineChapter] {
+        guard snapshot.publisherAudioSource != nil, snapshot.itemId == selectedItem.id else { return [] }
+        return engine?.publisherRecordingChapters(itemId: selectedItem.id) ?? []
     }
 
     func jumpToChapter(_ chapter: Chapter, fromTimeline: Bool = false) {

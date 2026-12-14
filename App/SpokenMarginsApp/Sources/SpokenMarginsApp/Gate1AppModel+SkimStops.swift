@@ -25,7 +25,7 @@ extension Gate1AppModel {
         guard allowsAutomaticMargin(itemId: itemId) else {
             return SkimStopRouting.stops(
                 textChapters: selectedItem.chapters,
-                mediaChapters: selectedItem.mediaChapters.isEmpty ? selectedItem.listeningMapScenes : selectedItem.mediaChapters,
+                mediaChapters: playingMediaChaptersOrScenes,
                 ownMargins: [], sharedMargins: [], silentSharedMargins: stopLayerStops, silentOwnMargins: [], unit: unit,
                 prefersMarginStops: prefersStops)
         }
@@ -47,7 +47,7 @@ extension Gate1AppModel {
         }.map(\.interjection)
         return SkimStopRouting.stops(
             textChapters: selectedItem.chapters,
-            mediaChapters: selectedItem.mediaChapters.isEmpty ? selectedItem.listeningMapScenes : selectedItem.mediaChapters,
+            mediaChapters: playingMediaChaptersOrScenes,
             ownMargins: own, sharedMargins: shared, silentSharedMargins: silent,
             // The listener's own written Margins are silent stops too: a Mark, a Siri note, a live-session note (#4938).
             silentOwnMargins: ownWrittenSkimMargins(itemId: itemId), unit: unit, prefersMarginStops: prefersStops)
@@ -127,7 +127,7 @@ extension Gate1AppModel {
     private func goToSkimChapter(id: String) {
         if let chapter = selectedItem.chapters.first(where: { $0.id == id }), isTextReadingSnapshot {
             jumpToChapter(chapter)
-        } else if let chapter = selectedItem.mediaChapters.first(where: { $0.id == id }) {
+        } else if let chapter = playingMediaChapters.first(where: { $0.id == id }) {
             jumpToMediaChapter(chapter)
         } else if let scene = selectedItem.listeningMapScenes.first(where: { $0.id == id }) {
             jumpToListeningMapScene(scene)
