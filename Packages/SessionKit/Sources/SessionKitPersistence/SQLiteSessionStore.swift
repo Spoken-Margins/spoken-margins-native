@@ -942,6 +942,8 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
             if interjection.firstHeardAt == nil { interjection.firstHeardAt = stored?.firstHeardAt }
             // The same for the listener's read-aloud choice: a copy loaded before they made it must not undo it (#3427).
             if interjection.listenerReadAloud == nil { interjection.listenerReadAloud = stored?.listenerReadAloud }
+            // And for the words this phone wrote out from the voice (#6155): a copy loaded before they landed keeps them.
+            if interjection.localTranscript == nil { interjection.localTranscript = stored?.localTranscript }
             interjection.keepNewerSenderReadAloud(from: stored)
             interjection.keepNewerSenderLeadIn(from: stored)
             var aliases = stored?.alsoSharedAs ?? []
@@ -967,6 +969,24 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
             ) else { return }
             if interjection.firstHeardAt == nil {
                 interjection.firstHeardAt = date
+                try saveImportedCommentaryInterjection(interjection)
+            }
+            result = interjection
+        }
+        return result
+    }
+
+    /// Stores the words this phone wrote out from a friend's voice Margin that arrived without words (#6155), and
+    /// returns the stored Margin, or nil when it is gone. Words already stored stay: the first answer wins.
+    public func saveImportedCommentaryLocalTranscript(id: String, words: String) throws -> ImportedCommentaryInterjection? {
+        var result: ImportedCommentaryInterjection?
+        try withTransaction {
+            guard var interjection: ImportedCommentaryInterjection = try loadOptional(
+                kind: "imported_commentary_interjection",
+                id: id
+            ) else { return }
+            if interjection.localTranscript == nil {
+                interjection.localTranscript = words.trimmingCharacters(in: .whitespacesAndNewlines)
                 try saveImportedCommentaryInterjection(interjection)
             }
             result = interjection
@@ -2117,6 +2137,20 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
                        OR (kind = 'item' AND id = ?);
                     """, prepareError: "prepare_delete_item", stepError: "step_delete_item", ids: [id, id])
             }
+        }
+    }
+
+    /// Deletes an item the app generated for itself, for good: the previous week's Listen Back episode, with its sessions
+    /// and media rows (#5630). It refuses any other kind of item, and any item that holds a Margin, so it can never take
+    /// a listener's own item or Margin. No Recently Deleted: the episode is the app's own. The caller removes its files.
+    /// Returns whether it deleted.
+    @discardableResult
+    public func purgeGeneratedItem(id: String) throws -> Bool {
+        try withConnectionLock {
+            guard let item = try loadItemSummary(id: id), ListenBackItem.isListenBack(mediaType: item.mediaType),
+                  try loadInterjections(itemId: id).isEmpty else { return false }
+            try deleteItem(id: id)
+            return true
         }
     }
 

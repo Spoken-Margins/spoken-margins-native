@@ -335,7 +335,12 @@ final class AppColorContrastCoverageTests: XCTestCase {
         "LiveSessionLineUpPicture.swift",
         // The Margins tab's rows and Next Margin pill sit on the playback screen; the arrival preview is drawn on the
         // same always-dark listening background (#3216).
-        "MarginsTabRowView.swift", "MarginsThreadListView.swift", "NextMarginPill.swift", "MarginsArrivalPreviewView.swift"
+        "MarginsTabRowView.swift", "MarginsThreadListView.swift", "NextMarginPill.swift", "MarginsArrivalPreviewView.swift",
+        // The arrival preview's two button looks, shared with the pinned Margin card on Now (#5707).
+        "ListeningButtonStyles.swift",
+        // The week's Listen Back draws the player's Now pane on the same always-dark surface (#5630; light-mode FAIL on
+        // be6922b when it used the app's ink).
+        "ListenBackNowView.swift",
     ]
 
     func testWatchColoursStayOnTheAlwaysDarkPlaybackSurface() throws {

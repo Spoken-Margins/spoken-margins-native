@@ -54,6 +54,8 @@ final class SharedMarginAudioGuardTests: XCTestCase {
                    reason: "making level-matched copies of the listener's own recordings ahead of time"),
             Excuse(file: app + "Gate1AppModel+MarginLeveling.swift", line: "guard let path = margin.audioPath, let url = resolvedApplicationSupportAssetURL(for: path) else { continue }",
                    reason: "making level-matched copies of friends' recordings ahead of time; neither offers nor plays them, and a reading is leveled when it plays"),
+            Excuse(file: app + "Gate1AppModel+FriendMarginWords.swift", line: "guard let stored = margin.audioPath, let path = resolve(stored) else {",
+                   reason: "writing out the words of a friend's voice Margin that arrived without any (#6155); it neither plays, offers nor hides the Margin"),
             Excuse(file: app + "Gate1AppModel+MarginExport.swift", line: "guard margin.captureKind != .written, let path = margin.audioPath,",
                    reason: "taking the listener's own Margin out (Export this Margin, #3211): the menu is on `MarginRow`, never on a friend's Margin"),
             Excuse(file: app + "Gate1AppModel+TrashUndo.swift", line: "recordingPaths: recordings.compactMap(\\.audioPath) + quarantinedRecordings, store: store",
@@ -99,6 +101,12 @@ final class SharedMarginAudioGuardTests: XCTestCase {
                    reason: fromWatch + " on a run"),
             Excuse(file: app + "WatchMarginReceiver.swift", line: "if let audioPath = placement.audioPath {", reason: fromWatch),
             Excuse(file: app + "WatchMarginReceiver.swift", line: "guard let text = await transcribe(margin.audioPath) else { continue }", reason: fromWatch),
+            Excuse(file: app + "ListenBackWeek.swift", line: "audioPath: draft.audioPath, text: draft.displayText, now: Date())",
+                   reason: "a thought the listener records while hearing the week (#5630): their own recording, moved onto the source"),
+            Excuse(file: app + "ListenBackWeek.swift", line: "if margin.captureKind == .written || margin.audioPath == nil {",
+                   reason: "the week's own Margins come from `marginRows`, the listener's private rows (#5630); friends' replies go through `WrittenMarginReadings.audio`"),
+            Excuse(file: app + "ListenBackWeek.swift", line: "if let path = margin.audioPath, let url = model.resolvedInterjectionAudioURL(for: path) {",
+                   reason: "the listener's own recording joined into the week's episode (#5630); friends' replies go through `WrittenMarginReadings.audio`"),
         ]
     }()
 

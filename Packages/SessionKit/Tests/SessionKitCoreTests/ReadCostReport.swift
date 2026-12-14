@@ -130,6 +130,7 @@ struct ReadCostReport {
             ("loadWatchPackageRequests(itemId:)", { _ = try store.loadWatchPackageRequests(itemId: mapped) }),
             ("loadTranscriptTimeline(id:)", { _ = try store.loadTranscriptTimeline(id: "timeline-1") }),
             ("loadTranscriptTimelineChapters(mapped)", { _ = try store.loadTranscriptTimelineChapters(itemId: mapped) }),
+            ("notebookHeadings(mapped)", { _ = try store.notebookHeadings(itemId: mapped) }),   // the Margins tab's reading view (#5630)
             ("loadTranscriptTimes(article)", { _ = try store.loadTranscriptTimes(itemId: article) }),
             ("resolveSourceAnchorContexts(mapped)", { _ = try store.resolveSourceAnchorContexts(itemId: mapped, mediaTimesMs: [60_000, 1_800_000, 3_600_000]) }),
             ("loadEditionFingerprintSpine(mapped)", { _ = try store.loadEditionFingerprintSpine(itemId: mapped) }),

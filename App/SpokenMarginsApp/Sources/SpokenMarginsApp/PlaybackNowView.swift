@@ -78,7 +78,7 @@ struct PlaybackNowView: View {
                         star: .ownMargin(row.interjection, place: .now, model: model),
                         showDetails: { selectedMargin = row }, play: { MarginMomentTap.start(row, model: model) })
                 } else if let row = shared.first(where: { $0.id == entry.id }), entry.origin == .shared {
-                    PlaybackMarginRowView(title: row.interjection.approvedTranscript,
+                    PlaybackMarginRowView(title: row.interjection.shownTranscript,
                         detail: SilentMarginWords.detail("\(row.collectionLabel) · \(entry.isApproximate && row.layer.itemIdentity.itemType != .podcast ? SharedMarginPlacementWording.approximate : row.positionDescription)", goesTo: row.goesToFromList),
                         countdown: entry.countdown, isShared: true, identifier: "playback.now.margin.\(row.id)",
                         canPlay: row.canPlayFromNearbyList || row.goesToFromList,

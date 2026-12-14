@@ -55,6 +55,8 @@ struct PlaybackScreen: View {
     @State private var pinnedTopHeight: CGFloat = 0
     /// The height the panes, the cards over them and the dock share under the navigation bar (#5483).
     @State private var paneAreaHeight: CGFloat = 0
+    /// The upright dock as drawn, the pane switch included: what it takes of `paneAreaHeight` (#5707).
+    @State private var dockHeight: CGFloat = 0
     /// The window around the screen, measured: whether the player splits on a phone held on its side (#5490).
     @State private var splitWindow = PlaybackSplitWindow.unknown
     /// The window the split is decided from: the host's, known in the first frame (#6098), else the measured one.
@@ -291,6 +293,10 @@ struct PlaybackScreen: View {
     private func nowScrollView(proxy: ScrollViewProxy) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                // The week's Listen Back (#5630) draws its own Now: the Margin being heard, not the text and Nearby Margins.
+                if ListenBackItem.isListenBack(itemId: model.selectedItem.id) {
+                    ListenBackNowView()
+                } else {
                 if model.snapshot.phase == .finished {
                     Text("Finished").font(.headline).foregroundStyle(AppColors.listeningAccent)
                     ArrivalFollowCard()
@@ -340,6 +346,7 @@ struct PlaybackScreen: View {
                             fallbackChapterId: model.currentChapter?.id
                         )
                     }
+                }
                 }
             }
             .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 22)
@@ -391,6 +398,22 @@ struct PlaybackScreen: View {
             // counts: scrolling to the bottom of Now must not change the tab (#4816).
             if timelinePull.tracker.overscrollChanged(distance) { openTimeline() }
         }
+    }
+
+    /// The tallest a friend's card's words and buttons may be, measured from the player as drawn; nil until it is.
+    /// - In the landscape split, 75% of the pane (#5490 Design): its height less the switch row's at its bottom and the
+    ///   gap level with Back at its top (#5803).
+    /// - Upright, the room above the dock (#5707). The card sits in the pane's top safe-area inset, which is offered the
+    ///   pane's whole height, the dock's part included; on an iPhone SE at xxxLarge the dock covered the run-up card's
+    ///   countdown and detail line. Capped here, the card's words scroll instead.
+    private var pinnedCardCap: CGFloat? {
+        guard paneAreaHeight > 0 else { return nil }
+        if activeSplit != nil {
+            return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(
+                paneContent: Double(paneAreaHeight - splitSwitchRowHeight) - PlayerSplitLayout.switchTop(barBottom: 0)))
+        }
+        let dock = timelineDock.hidesDock ? 0 : dockHeight
+        return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: Double(paneAreaHeight - dock)))
     }
 
     /// The Now, Timeline or Margins pane, with Next Margin over it and the cards pinned above it: the same in the stacked
@@ -485,17 +508,11 @@ struct PlaybackScreen: View {
                             // The pane's content fades as it scrolls under the switch row at the bottom of the split
                             // (#5490 Design, #5803). The stacked layout keeps the system's own choice.
                             .scrollEdgeEffectStyle(activeSplit == nil ? .automatic : .soft, for: .bottom)
-                            // A friend's card takes at most 75% of the split's pane (#5490 Design); nil elsewhere.
-                            // Measured from the pane as drawn: its height less the switch row's at its bottom and the
-                            // gap level with Back at its top (#5803).
                             // On its side the column names the item, so the Margins pane leaves its title out (#5623).
                             // Held per key from the first confirmed plan, so the pane's title line never comes back
                             // while the listener reads (#5623 Design, audit on 81b9ff5).
                             .environment(\.marginsPaneColumnNamesItem, marginsPaneTitleInColumn)
-                            .environment(\.pinnedCardSplitCap, activeSplit == nil || paneAreaHeight <= 0 ? nil
-                                : CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(
-                                    paneContent: Double(paneAreaHeight - splitSwitchRowHeight)
-                                        - PlayerSplitLayout.switchTop(barBottom: 0))))
+                            .environment(\.pinnedCardCap, pinnedCardCap)
                             // In the split the content starts level with Back, where the switch was before #5803.
                             .safeAreaInset(edge: .top, spacing: 0) {
                                 if activeSplit != nil {
@@ -507,6 +524,7 @@ struct PlaybackScreen: View {
                                     AnyView(splitSwitchRow(split))
                                 } else if !timelineDock.hidesDock {
                                     AnyView(playbackControls)
+                                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 }
                                 }
                             }
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paneAreaHeight = $0 }
@@ -558,6 +576,10 @@ struct PlaybackScreen: View {
                     }
                 }
                 .onDisappear { model.playbackOpening.screenClosed() }
+                // The week's Share opened its source's sheet (#5630); once it closes, the player shows the week again.
+                .onChange(of: model.isSharingInterjectionsPresented) { _, shown in
+                    if !shown { ListenBackWeek.shared.shareSheetClosed(model: model) }
+                }
                 // "Go to this moment in the source" lands on Now for a written Margin too (#3961); a spoken one is also covered
                 // above, and both set the same pane. The first value is never acted on, so a later open never jumps panes.
                 .onChange(of: model.showNowRequests) { _, _ in
@@ -624,8 +646,11 @@ struct PlaybackScreen: View {
                         Button { isFindInTextPresented = true } label: {
                             Label(FindInTextPresentation.buttonLabel, systemImage: "magnifyingglass")
                         }
+                        // Lime like its neighbours: with no glass behind it (#6022) the default tint would sit on the dark plate.
+                        .tint(AppColors.listeningAccent)
                         .accessibilityIdentifier("playback.findInText.button")
                     }
+                    .onDarkPlate()
                 }
                 // Share and ⋯ at the top right of every pane (#5803; Now since #6166, the owner: "bring the share button
                 // and 3 dots to the Now tab"). By pane, not by dock, so they stay while the Timeline editor hides the dock
@@ -634,6 +659,7 @@ struct PlaybackScreen: View {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         if selectedPane == .now { nowTopRightButtons } else { paneTopRightButtons }
                     }
+                    .onDarkPlate()
                 }
             }
             .trackedSheet(isPresented: $isFindInTextPresented) {
@@ -2376,7 +2402,9 @@ struct PlaybackScreen: View {
     /// building threads, since this redraws on every clock tick. The pane reads the loaded list once it is in, so the two
     /// can differ for a moment while one of them refreshes (a packet just landed); they settle on the same rows.
     private var friendMargins: FriendMargins {
-        MarginsTabList.friendMargins(item: model.selectedItem, hiddenSenders: model.hiddenSenders.current)
+        // The week's Listen Back (#5630): the Margins tab counts the source now playing, as it does on that source.
+        if let source = ListenBackWeek.shared.friendMargins(model: model) { return source }
+        return MarginsTabList.friendMargins(item: model.selectedItem, hiddenSenders: model.hiddenSenders.current)
     }
 
     private var activeImportedMargins: [ImportedCommentaryInterjection] {
@@ -2503,7 +2531,7 @@ struct PlaybackScreen: View {
                             TimelineRow(
                                 percent: margin.resolution.localMediaTimeMs.map(formatPlaybackTime) ?? "SHR",
                                 title: "Shared Margin · \(SharedPacketArrival.senderName(layer.displayLabel) ?? "a friend")",
-                                subtitle: margin.approvedTranscript
+                                subtitle: margin.shownTranscript
                             )
                         }
                         .buttonStyle(.plain)

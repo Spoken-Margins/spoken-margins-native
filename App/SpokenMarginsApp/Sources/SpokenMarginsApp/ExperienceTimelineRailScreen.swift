@@ -518,7 +518,7 @@ struct ExperienceTimelineRailScreen: View {
                 result.append(TimelineRailEntry(
                     id: "shared.\(row.id)", position: position, rank: 1,
                     provenance: .sharedMargin,
-                    title: TimelineTextPresentation.excerpt(margin.approvedTranscript, characterLimit: TimelineTextPresentation.marginCharacterLimit),
+                    title: TimelineTextPresentation.excerpt(margin.shownTranscript, characterLimit: TimelineTextPresentation.marginCharacterLimit),
                     detail: "From \(row.collectionLabel) · \(row.positionDescription)",
                     action: .sharedMargin(row),
                     isNew: row.isNew,

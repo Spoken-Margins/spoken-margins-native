@@ -18,16 +18,19 @@ struct OnDeviceVoicePicture: View {
 
     enum Step: CaseIterable { case page, voice, sound }
 
+    /// Ease to the next step, then hold it long enough to see.
+    static let stepAnimation = Animation.easeInOut(duration: 0.45).delay(0.75)
+    static let stepDuration = Duration.milliseconds(1200)
+
     var body: some View {
         Group {
             if reduceMotion {
                 scene(lit: nil)
             } else {
-                PhaseAnimator(Step.allCases) { step in
+                // Not PhaseAnimator: it animated the sheet's own first layout into the picture's position, so the
+                // picture sat on the paragraph for a second (#5991). Only each step's brightness and size animate.
+                LoopingPhases(Step.allCases, duration: { _ in Self.stepDuration }) { step in
                     scene(lit: step)
-                } animation: { _ in
-                    // Ease to the next step, then hold it long enough to see.
-                    .easeInOut(duration: 0.45).delay(0.75)
                 }
             }
         }
@@ -103,13 +106,16 @@ struct OnDeviceVoicePicture: View {
         let isLit = lit == nil || lit == step
         return symbol()
             .frame(minWidth: 30)
-            .scaleEffect(isLit && lit != nil ? 1.14 : 1)
-            .opacity(isLit ? 1 : 0.4)
+            .phaseStep(Self.stepAnimation) { lighting in
+                lighting
+                    .scaleEffect(isLit && lit != nil ? 1.14 : 1)
+                    .opacity(isLit ? 1 : 0.4)
+            }
     }
 
     private func arrow(towards step: Step, lit: Step?) -> some View {
         Image(systemName: "chevron.right")
             .font(.system(size: 12, weight: .bold))
-            .opacity(lit == nil || lit == step ? 1 : 0.4)
+            .phaseStep(Self.stepAnimation) { $0.opacity(lit == nil || lit == step ? 1 : 0.4) }
     }
 }

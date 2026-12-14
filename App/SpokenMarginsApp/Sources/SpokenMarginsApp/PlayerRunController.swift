@@ -31,8 +31,9 @@ enum PlayerRunController {
         // The Watch moves the position on by itself, so only a change it could not predict is sent (#3494).
         // A spoken note's file goes with the board, so a Watch Margin carries the clock its place is on (#4779). Only a
         // note has two clocks; other items send none and keep the board small.
+        ListenBackWeek.shared.observe(snapshot: snapshot) // the week's paused place and its end (#5630)
         let item = model.engine?.currentItem
-        let noteFile = item.flatMap { SpokenNoteItem.isSpokenNote(mediaType: $0.mediaType) ? $0.media?.url : nil }
+        let noteFile = item.flatMap { ListenBackItem.isNativeGeneratedAudio(mediaType: $0.mediaType) ? $0.media?.url : nil }
         let next = WatchNowPlayingFeed.nowPlaying(from: snapshot, at: time, mediaFile: noteFile)
         if WatchNowPlayingFeed.shouldPublish(previous: publishedNowPlaying, next: next) {
             publishedNowPlaying = next
@@ -67,6 +68,13 @@ enum PlayerRunController {
     /// Writes a placement onto its item. True when it is there; false leaves nothing written.
     static func fileOntoPlayerItem(_ placement: LiveSessionFileWorker.PlayerPlacement) -> Bool {
         guard let model, let store = model.store else { return false }
+        // Taken while the week's Listen Back played: a thought on the source of the Margin being heard (#5630).
+        let redirect: (Interjection) -> Interjection? = { [weak model] draft in
+            MainActor.assumeIsolated {
+                guard let model else { return nil }
+                return ListenBackWeek.shared.placedThought(for: draft, model: model)
+            }
+        }
         let saved: Interjection
         do {
             if let audioPath = placement.audioPath {
@@ -74,14 +82,16 @@ enum PlayerRunController {
                     audioPath: audioPath, atMediaTimeMs: placement.positionMs, markedAt: placement.markedAt,
                     itemId: placement.itemId, repository: store, readAloudPlace: readAloudPlace(for: placement),
                     playedOnMediaURL: placement.playingThen?.playingMediaURL, // the file it was taken on (#4779)
-                    playedFromRun: placement.playingThen?.source == .playerRun
+                    playedFromRun: placement.playingThen?.source == .playerRun,
+                    redirect: redirect
                 )
             } else {
                 // A Lock Screen Mark: a written Margin with words that say what it is (#3203).
                 saved = try PlayerItemMargin.placeMark(
                     atMediaTimeMs: placement.positionMs, markedAt: placement.markedAt, itemId: placement.itemId, repository: store,
                     playedOnMediaURL: placement.playingThen?.playingMediaURL,
-                    playedFromRun: placement.playingThen?.source == .playerRun
+                    playedFromRun: placement.playingThen?.source == .playerRun,
+                    redirect: redirect
                 )
             }
         } catch {

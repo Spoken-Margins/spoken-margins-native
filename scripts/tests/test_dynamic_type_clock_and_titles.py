@@ -40,9 +40,11 @@ class SessionClockAndTitleDynamicTypeTests(unittest.TestCase):
         # Now names the item, so the pane draws the title only below accessibility sizes. Since #5623 it is also left out
         # on its side when the split's column names the item. SessionKit's MarginsPaneHeader decides both.
         text = _read("PlaybackMarginsView.swift")
-        before_title = text[:text.index("Text(model.selectedItem.title)")]
+        before_title = text[:text.index("Text(paneTitle)")]
         self.assertTrue(before_title.rstrip().endswith("if header.showsTitle {"))
         self.assertIn("isAccessibilitySize: dynamicTypeSize.isAccessibilitySize", text)
+        # The week's Listen Back names the source now playing instead of the week (#5630).
+        self.assertIn("let paneTitle = weekRow?.itemTitle ?? model.selectedItem.title", text)
         header = (ROOT / "Packages/SessionKit/Sources/SessionKit/MarginsPaneHeader.swift").read_text()
         self.assertIn("showsTitle: !columnNamesItem && !isAccessibilitySize", header)
 

@@ -52,6 +52,7 @@ enum UITestingLaunchSeedWriter {
         }
         if case let .offlinePodcast(_, durationSeconds) = seed, UITestingHooks.seedsMarginsTab {
             try writeMarginsTabFixture(into: store, durationSeconds: durationSeconds)
+            if UITestingHooks.seedsListenBackWeek { try writeListenBackWeek(into: store) }
         }
         return item
     }
@@ -79,6 +80,16 @@ enum UITestingLaunchSeedWriter {
             _ = try store.importCommentaryLayer(
                 layer, interjections: MarginsTabUITestSeed.friendMargins(layerId: layer.id, createdAt: now, audioPath: audioPath))
         }
+    }
+
+    /// The week for the "Your week" card (#5630): an article with written Margins on earlier days, beside the podcast's
+    /// Margins made today, so the week has two sources. Written Margins need no recordings.
+    private static func writeListenBackWeek(into store: SQLiteSessionStore) throws {
+        let now = Date()
+        try store.saveItem(ListenBackUITestSeed.article(now: now))
+        try store.saveListeningMap(ListenBackUITestSeed.map())
+        try store.saveSession(ListenBackUITestSeed.session(now: now))
+        for margin in ListenBackUITestSeed.margins(now: now) { try store.saveInterjection(margin) }
     }
 
     /// A co-op relaunch (#474): adds one friend's layer, with a voice, to the podcast the first launch seeded, as

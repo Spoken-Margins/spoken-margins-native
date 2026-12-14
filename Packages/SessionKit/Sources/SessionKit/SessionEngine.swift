@@ -96,6 +96,9 @@ public final class SessionEngine {
     private var storedMarginFinish: StoredMarginFinish?
     private struct StoredMarginFinish {
         var interjection: Interjection
+        /// The session the Margin was recorded in. Not `interjection.sessionId`: a thought redirected from the week
+        /// (#5630) is stored on its source's session, and the retry and Cancel guards ask about the recording one.
+        var capturingSessionId: String
         var capturesPostResumeEvidence: Bool
         var evidenceHandled = false
         var transcriptionScheduled = false
@@ -224,7 +227,7 @@ public final class SessionEngine {
         }
         // A spoken note is the listener's own audio, never text to read aloud: until its Play has made its audio ready (#3662)
         // there is nothing to start.
-        if SpokenNoteItem.isSpokenNote(mediaType: item.mediaType), item.media?.url == nil {
+        if ListenBackItem.isNativeGeneratedAudio(mediaType: item.mediaType), item.media?.url == nil {
             throw SessionKitError.invalidCommandForState("This note isn't ready to play yet. Open it and tap Play.")
         }
         currentItem = item
@@ -2118,6 +2121,12 @@ public final class SessionEngine {
         }
     }
 
+    /// Set while a generated episode plays whose Margins belong elsewhere: the week (#5630), where a thought is saved on
+    /// the source at the Margin being heard. Given a voice or written Margin as it would be saved on the playing item,
+    /// it returns the Margin to save instead (`ListenBackThought.make`), or nil to save it as it is. The redirected
+    /// Margin gets no podcast anchor evidence. Transcription runs on it as on any voice Margin.
+    public var marginRedirect: ((Interjection) -> Interjection?)?
+
     @discardableResult
     public func saveWrittenInterjection(captureId: String, text: String) throws -> SessionSnapshot {
         playbackRequestedAt = now(); defer { playbackRequestedAt = nil } // the resume's first audio counts from here (#357)
@@ -2154,7 +2163,7 @@ public final class SessionEngine {
             captureKind: .written,
             replyTo: capture.replyTo
         )
-        try repository.saveInterjection(interjection)
+        try repository.saveInterjection(marginRedirect?(interjection) ?? interjection)
         return closeWrittenCapture(capture, session: session)
     }
 
@@ -2173,7 +2182,7 @@ public final class SessionEngine {
               !audioRef.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw SessionKitError.invalidCommandForState("saveSpokenInterjection")
         }
-        let interjection = Interjection(
+        let made = Interjection(
             id: "ij-voice-\(capture.id)",
             itemId: capture.itemId,
             sessionId: capture.sessionId,
@@ -2192,6 +2201,9 @@ public final class SessionEngine {
             anchorContextStatus: Interjection.contextStatus(for: capture.anchor),
             replyTo: capture.replyTo
         )
+        // A voice made on the week's Listen Back (the Add Voice Margin Shortcut) is a thought on its source (#5630), as
+        // a written or recorded Margin's Save stores it.
+        let interjection = marginRedirect?(made) ?? made
         try repository.saveInterjection(interjection)
         lastSavedSpokenInterjection = interjection
         // Scheduling words is a request, not part of the save: the Margin is already durable, so a failure here must
@@ -2579,7 +2591,7 @@ public final class SessionEngine {
               let targetId = recordingTargetId else {
             throw SessionKitError.invalidCommandForState("finishInterjection")
         }
-        if let pending = storedMarginFinish, pending.interjection.sessionId == session.id {
+        if let pending = storedMarginFinish, pending.capturingSessionId == session.id {
             // The Margin was stored by an earlier Save whose later steps failed (#1121).
             return try finishStoredMargin(session, anchor: anchor, targetType: targetType, resumesSource: resumesSource)
         }
@@ -2605,7 +2617,10 @@ public final class SessionEngine {
             return snapshot
         }
         let item = try? repository.loadItem(id: session.itemId)
-        let shouldCapturePostResumePodcastEvidence = targetType == .item
+        // A thought saved while hearing the week goes to its source with no evidence of its own (#5630). The app installs
+        // the redirect on every engine, so it is the week item, not the redirect's presence, that turns evidence off.
+        let onTheWeek = ListenBackItem.isListenBack(itemId: session.itemId)
+        let shouldCapturePostResumePodcastEvidence = !onTheWeek && targetType == .item
             && anchor.mediaTimeMs != nil
             && item.map(Self.isNativeAudioSource) == true
         // The id is picked as the Margin is stored, past every id the session holds, live or set aside (#6182).
@@ -2636,14 +2651,23 @@ public final class SessionEngine {
                 : nil,
             replyTo: recordingReplyTo
         )
-        let interjection = try MainThreadOperationLabels.shared.scoped("finish.store") {
-            try NewMarginId.store(unsaved, in: repository)
+        // A thought redirected to the week's source (#5630) carries its own unique id; a Margin kept here gets its id as
+        // it is stored, past every id the session holds, live or set aside (#6182).
+        let interjection: Interjection
+        if let redirected = marginRedirect?(unsaved) {
+            try MainThreadOperationLabels.shared.scoped("finish.store") { try repository.saveInterjection(redirected) }
+            interjection = redirected
+        } else {
+            interjection = try MainThreadOperationLabels.shared.scoped("finish.store") {
+                try NewMarginId.store(unsaved, in: repository)
+            }
         }
         removeRecordingDraft()
         closedRecordingRef = nil // owned by a Margin now; a later failure must not store it again
         lastMediaPercentageRepair = nil
         storedMarginFinish = StoredMarginFinish(
             interjection: interjection,
+            capturingSessionId: session.id,
             capturesPostResumeEvidence: shouldCapturePostResumePodcastEvidence
         )
         return try MainThreadOperationLabels.shared.scoped("finish.resume") {
@@ -2741,7 +2765,7 @@ public final class SessionEngine {
             throw SessionKitError.invalidCommandForState("cancelInterjection")
         }
         // The Margin is in the Library already (#1121). A Cancel now would tell the listener it was not saved.
-        if let pending = storedMarginFinish, pending.interjection.sessionId == session.id { throw SessionKitError.invalidCommandForState(Self.marginAlreadyStored) }
+        if let pending = storedMarginFinish, pending.capturingSessionId == session.id { throw SessionKitError.invalidCommandForState(Self.marginAlreadyStored) }
         captureResume.takeOverTapPause() // a Cancel that finds the tap's pause still pending resumes below like any other
         removeRecordingDraft() // first: a kill between the two leaves a file nobody recovers, so a Cancel stays cancelled
         try recorder.cancelRecording()
@@ -6383,7 +6407,7 @@ public final class SessionEngine {
             targetId: session.currentTargetId,
             title: item.title,
             subtitle: subtitle.isEmpty ? nil : subtitle,
-            sourceURL: SpokenNoteItem.isSpokenNote(mediaType: item.mediaType) ? nil : item.media?.url ?? item.externalReference,
+            sourceURL: ListenBackItem.isNativeGeneratedAudio(mediaType: item.mediaType) ? nil : item.media?.url ?? item.externalReference,
             // Native media IDs name library assets; they need not be playable URLs.
             playbackURL: pinnedMediaTransport?.playbackURL,
             artworkURL: nil,

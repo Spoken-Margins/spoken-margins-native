@@ -234,7 +234,8 @@ extension Gate1AppModel {
         }
     }
 
-    private func showSharedMarginHeard(_ heard: ImportedCommentaryInterjection) {
+    /// Also shows a Margin whose words this phone wrote out (#6155): any stored copy of a shared Margin.
+    func showSharedMarginHeard(_ heard: ImportedCommentaryInterjection) {
         // A reading that started before the listener turned reading off carries the older copy; their choice stays (#3427).
         var heard = heard
         if heard.listenerReadAloud == nil {

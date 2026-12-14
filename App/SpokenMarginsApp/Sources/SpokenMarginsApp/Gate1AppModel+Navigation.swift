@@ -138,6 +138,8 @@ extension Gate1AppModel {
     /// The player's Export (#5601): the same Export screen, whose leading button then reads Back and returns to the
     /// player instead of Home.
     func openExport(returningToPlayback: Bool) {
+        // The week's Listen Back (#5630): Export opens the source of the Margin being heard.
+        if returningToPlayback, ListenBackWeek.shared.openExport(model: self) { return }
         openExport(sessionId: nil)
         if screen == .export { exportReturnsToPlayback = returningToPlayback }
     }
