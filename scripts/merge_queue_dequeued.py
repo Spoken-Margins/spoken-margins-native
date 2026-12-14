@@ -96,8 +96,7 @@ SETUP_STEP_PREFIXES = ('Run actions/', 'Post Run actions/')
 PLAN_STEP_PREFIXES = ('Run actions/setup-',)
 # Steps that only pass on the verdict of jobs the same run already reported (#6080): hosted-web's `web` job is red when
 # a half of the Playwright suite is. Its failure is never judged itself; the halves' own failed steps are. A gate with
-# no other failed job in view (a half cancelled, or past the listing's first 100 check runs) is the PR's: a real test
-# failure must never read as a runner fault.
+# no other failed job in view is a runner fault only when its run's jobs show a half cancelled and none failed.
 GATE_STEPS = frozenset({'Both halves passed'})
 # Steps that can fail for the PR's reasons or the network's. They count as outside the PR only when the failing step's
 # log ends in a network error from a host outside GitHub (EXTERNAL_HOSTS): `tools` inside the Mac plan failed on
@@ -137,6 +136,7 @@ TEST_FAILURE = re.compile(
 LOG_TIMESTAMP = re.compile(r'^\ufeff?\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z ?')
 LOG_TAIL_LINES = 80
 JOB_IN_URL = re.compile(r'/job/(\d+)(?:/|$)')
+RUN_IN_URL = re.compile(r'/actions/runs/(\d+)(?:/|$)')
 
 ENTRIES_QUERY = '''query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
@@ -319,10 +319,12 @@ def job_id_of(check):
 
 def failed_outside_pr(github, checks):
     """True when every failed job failed in a setup step, or in a plan step whose log ends in a network error from an
-    outside host (#4940). A job that failed in a gate step is judged by the other failed jobs (#6080). A failed test step, a step this file does not know, or a read that failed is the PR's: the
-    status quo, `needs-fix` at once. Returns (outside, [(check name, step name)])."""
+    outside host (#4940). A failed test step, a step this file does not know, or a read that failed is the PR's: the
+    status quo, `needs-fix` at once. A job that failed in a gate step (GATE_STEPS, #6080) is judged by the other failed
+    jobs; when only gates failed, by its own run's jobs (gate_was_cancelled). Returns (outside, [(check name, step
+    name)])."""
     seen = []
-    gates = 0
+    gates = []
     if not checks:
         return False, seen
     try:
@@ -338,15 +340,28 @@ def failed_outside_pr(github, checks):
             seen.append((check.get('name', '?'), step))
             kind = step_kind(step)
             if kind == 'gate':
-                gates += 1
+                gates.append(check)
                 continue
             if kind == 'test' or (kind == 'plan' and not outside_network_error(github.log_tail(job_id))):
                 return False, seen
+        if len(gates) == len(checks) and not all(gate_was_cancelled(github, gate) for gate in gates):
+            return False, seen
     except (ReadFailed, AttributeError):
         return False, seen
-    if gates == len(checks):
-        return False, seen
     return True, seen
+
+
+def gate_was_cancelled(github, gate):
+    """Whether a red gate's own run lost a job to a cancel and no job of it failed: a half that hung to its time limit
+    or never got a Mac. Read from the run's jobs, not the commit's check-run listing, whose first page of 100 may not
+    hold the failed half (review of #6294); a failed half the listing missed is found here and makes it the PR's."""
+    match = RUN_IN_URL.search(str(gate.get('details_url') or gate.get('html_url') or ''))
+    if not match:
+        return False
+    jobs = github.get(f'actions/runs/{match.group(1)}/jobs?per_page=100').get('jobs') or []
+    others = [job for job in jobs if job.get('name') != gate.get('name')]
+    return (any(job.get('conclusion') == 'cancelled' for job in others)
+            and not any(job.get('conclusion') in FAILED for job in others))
 
 
 BOT = 'github-actions[bot]'

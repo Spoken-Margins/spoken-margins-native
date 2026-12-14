@@ -714,6 +714,8 @@ class FakeRerunGitHub:
 
     def get(self, path):
         w = self.w
+        if path.startswith('actions/runs/') and '/jobs' in path:
+            return self.jobs.get(path)
         if path.startswith('actions/runs/'):
             r = w.runs[int(path.split('/')[2]) - 1]
             attempt = max([r.get('attempt', 1)] + [o.get('attempt', 1) for o in w.runs if o.get('rerun_of') == r['id']])

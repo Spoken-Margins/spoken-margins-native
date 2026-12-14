@@ -483,6 +483,25 @@ class SetupFailureTests(unittest.TestCase):
         self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told')
         self.assertIn(('issues/7/labels', {'labels': ['needs-fix']}), github.posts)
 
+    def gate_run(self, halves):
+        """A gate alone on the head, whose run (#9) holds the halves with these conclusions."""
+        github = self.github({'hosted web: build and Playwright': self.GATE})
+        for check in github.gets[f'commits/{LIVE}/check-runs']['check_runs']:
+            check['details_url'] = check['html_url'] = 'https://github.com/o/r/actions/runs/9/job/100'
+        github.gets['actions/runs/9/jobs'] = {'jobs': [{'name': 'hosted web: build and Playwright', 'conclusion': 'failure'}] + [
+            {'name': f'hosted web: Playwright {n} of 2', 'conclusion': c} for n, c in enumerate(halves, start=1)]}
+        return github
+
+    def test_a_gate_whose_half_was_cancelled_is_a_runner_fault(self):
+        # A half that never got a Mac or hung to its time limit (PR #6294's dispatch run 49384648429).
+        self.assertEqual(mq.notify(self.gate_run(['cancelled', 'success']), event(), out=io.StringIO()), 'told: setup retry')
+
+    def test_a_gate_whose_half_failed_off_the_listing_is_the_prs(self):
+        for halves in (['cancelled', 'failure'], ['success', 'failure'], ['success', 'success']):
+            github = self.gate_run(halves)
+            self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told', halves)
+            self.assertIn(('issues/7/labels', {'labels': ['needs-fix']}), github.posts)
+
     def test_a_test_step_named_like_no_gate_is_still_the_prs(self):
         self.assertEqual(mq.step_kind('Both halves passed'), 'gate')
         self.assertEqual(mq.step_kind('Both halves passed?'), 'test')
