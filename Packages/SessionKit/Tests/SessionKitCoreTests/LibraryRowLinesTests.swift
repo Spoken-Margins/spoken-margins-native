@@ -31,6 +31,29 @@ final class LibraryRowLinesTests: XCTestCase {
         LibraryRowLines(row: row, playbackSpeed: speed, isExported: exported)
     }
 
+    // MARK: Back from the player (#6276)
+
+    func testAPodcastBackFromThePlayerKeepsItsTimeLeftFromTheLivePlace() {
+        // The last read saved 1:00:00 into a 2 h file; the session has played on to 1:51:00, 92%.
+        var row = audio(percent: 50, placeMs: 3_600_000)
+        row.takeLivePlace(progressPercent: 92, mediaTimeMs: 6_660_000)
+        XCTAssertEqual(lines(row).progress, "9 min")
+        XCTAssertEqual(row.continuationProgressPercent, 92)
+    }
+
+    func testAPodcastWithNoLivePlaceDropsTheStaleOneAndShowsThePercent() {
+        var row = audio(percent: 50, placeMs: 3_600_000)
+        row.takeLivePlace(progressPercent: 92, mediaTimeMs: nil)
+        XCTAssertEqual(lines(row).progress, "92%")
+    }
+
+    func testTextBackFromThePlayerTakesThePercentAndIgnoresTheAudioTime() {
+        var row = text(percent: 10)
+        row.takeLivePlace(progressPercent: 52, mediaTimeMs: 999_000)
+        XCTAssertNil(row.continuationMediaTimeMs)
+        XCTAssertEqual(lines(row).progress, "12 min")
+    }
+
     // MARK: Progress words
 
     func testTextInProgressSaysAboutHowMuchIsLeftAndFollowsTheSpeed() {
