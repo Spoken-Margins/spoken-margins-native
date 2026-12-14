@@ -616,7 +616,7 @@ class AppLabelTests(unittest.TestCase):
     """#6247: the app's own button "Try it on a sample page" in a Real input is not a sample input (from #6145's proof).
     Only a quoted string the app shows, whose one fixture word is "sample", on a line that names a real link or file."""
 
-    LABELS = frozenset({'try it on a sample page', 'add sample source', 'yours, or a sample'})
+    LABELS = frozenset({'try it on a sample page', 'yours, or a sample'})
     WIKI = 'https://en.wikipedia.org/wiki/Marginalia'
 
     def test_table(self):
@@ -626,11 +626,11 @@ class AppLabelTests(unittest.TestCase):
             'coach button, curly quotes': (f'The coach’s “Try it on a sample page.” page, {self.WIKI}', False),
             'coach button, code span': (f'`Try it on a sample page` opened {self.WIKI}', False),
             'label case and spacing differ': (f'"try it on a  SAMPLE page" opened {self.WIKI}', False),
-            'Sample as a capitalised label, real file': ('"Add Sample Source" left alone; Ep 279 PC20-279.mp3 from my Files', False),
+            'Sample capitalised in a label, real file': ('"Yours, or a Sample" picked; Ep 279 PC20-279.mp3 from my Files', False),
             'label with its own comma': (f'Picked "Yours, or a sample" then pasted {self.WIKI}', False),
             # the label alone, or with no real link or file: not shown to be real
             'label with no link or file': ('Tapped "Try it on a sample page"', True),
-            'label with only a screen': ('"Add Sample Source" on the Settings screen', True),
+            'label with only a screen': ('"Yours, or a sample" on the first-run screen', True),
             'label with an example.com link': ('"Try it on a sample page" opened https://example.com/page', True),
             'label with a localhost link': ('"Try it on a sample page" opened http://localhost:5173/', True),
             # a quoted phrase that is not the app's text still counts
@@ -651,6 +651,9 @@ class AppLabelTests(unittest.TestCase):
     def test_only_sample_labels_are_read_from_the_sources(self):
         labels = proof.app_labels()
         self.assertIn('try it on a sample page', labels)   # SaveFromSafariCoach.tryIt
+        for loads_the_sample in ('reset library and load sample', 'add sample source', 'sample added'):
+            self.assertNotIn(loads_the_sample, labels)   # the built-in sample is the input: still a sample
+        self.assertTrue(proof._fixture_problem(f'Tapped "Reset Library and Load Sample", then opened {self.WIKI}'))
         for key in labels:
             self.assertEqual({m.group(0).casefold() for m in proof.FIXTURE.finditer(key)}, {'sample'}, key)
         self.assertNotIn('a friend (synthetic)', labels)   # a test sender name in the web listener's sources
