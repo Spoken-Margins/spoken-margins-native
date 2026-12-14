@@ -21,6 +21,8 @@ final class HearItLandAppTests: XCTestCase {
     private var originalOutcomeCue: MarginOutcomeCuePlaying!
     private var originalSpeech: SpeechAskController!
     private var speechDefaultsSuite: String!
+    /// Every model a test built, so `tearDown` can wait for the work each one left running (#6144).
+    private var models: [Gate1AppModel] = []
 
     private final class SilentOutcomeCue: MarginOutcomeCuePlaying {
         func play(_ cue: MarginOutcomeCue) -> String { "skipped:test" }
@@ -61,7 +63,20 @@ final class HearItLandAppTests: XCTestCase {
             askSystem: {})
     }
 
-    override func tearDownWithError() throws {
+    /// A save's transcription, and the source window after it, run on past the test's last line. Unit tests keep iOS's
+    /// speech prompt closed (#5398), so each fails with `speech_recognition_not_yet_asked` and reports to whichever
+    /// `SpeechAskController.shared` is installed when it lands (`noteTranscriptionWaitsForAnswer` → `marginIsWaiting`, or
+    /// `noteSourceWindowHeld`). Landing in the next test's fresh controller before that test's own save, it armed the card
+    /// with no playback to wait for, so the card was already up when the next test looked (#6144: three first-run failures
+    /// of `testASecondSave…`, each straight after `testACancelled…`, the class's shortest test). Wait here, with this test's
+    /// controller still installed, until that work has landed; the report is made in the same main-actor turn that marks
+    /// the job finished. The wait and the hand-back are one teardown, so no ordering of XCTest's teardowns can undo it.
+    override func tearDown() async throws {
+        for model in models {
+            try await pollUntil { model.speechAskWorkHasLanded }
+            XCTAssertTrue(model.speechAskWorkHasLanded, "a save's transcription still runs after the test: \(model.transcriptionWorkInFlight)")
+        }
+        models = []
         HearItLandState.shared.reset()
         SpeechAskController.shared = originalSpeech
         UserDefaults.standard.removePersistentDomain(forName: speechDefaultsSuite)
@@ -75,7 +90,7 @@ final class HearItLandAppTests: XCTestCase {
         for (value, key) in restored {
             if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
         }
-        try super.tearDownWithError()
+        try await super.tearDown()
     }
 
     /// A fresh-install model with the seeded item open and a spoken Margin recording on it. `sourcePaused` pauses the
@@ -83,6 +98,7 @@ final class HearItLandAppTests: XCTestCase {
     private func recordingModel(sourcePaused: Bool = false, heardFirstMargin: Bool = false) throws -> Gate1AppModel {
         let voice = try silentVoice()
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), recordingClient: FileRecordingClient(fileURL: voice))
+        models.append(model)
         model.captureWatcher = MarginCaptureWatcher(autoPoll: false, readyCue: SilentReadyCue())
         model.resetAndSeed()
         model.resetOnboardingProgressForTesting()
@@ -241,4 +257,17 @@ final class HearItLandAppTests: XCTestCase {
         XCTAssertEqual(model.hearItLandRun(forMomentTarget: moment.target.marginId), .moment)
         XCTAssertEqual(SpeechAskController.shared.cardSurface, .now, "and the card that waited for the playback shows")
     }
+}
+
+@MainActor
+private extension Gate1AppModel {
+    /// The save's transcription jobs still running: each is "scheduled" until it completes or fails
+    /// (`scheduleTranscription(for:)`), and a source-window job is in `pendingSourceContextInterjectionIds` until it ends.
+    var transcriptionWorkInFlight: [String] {
+        diagnostics.filter { $0.key.hasPrefix("interjectionTranscription:") && $0.value == "scheduled" }.map(\.key).sorted()
+            + pendingSourceContextInterjectionIds.sorted()
+    }
+
+    /// Nothing the save started can still report to the speech ask.
+    var speechAskWorkHasLanded: Bool { transcriptionWorkInFlight.isEmpty }
 }
