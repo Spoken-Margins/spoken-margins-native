@@ -8,7 +8,8 @@ row that it was hung on.
 
 This scan finds every `Group { ... }` in the app whose top-level content is only `if` statements with no final `else`,
 and fails when such a group carries a watcher modifier in its chain. Put the watcher on a view that is always there
-instead: a stack with an empty first row (`ListenBackWeekCard`) or the parent (`ListeningOptionsVoiceRow`).
+instead: the parent (`ListeningOptionsVoiceRow`) or the screen's scroll view (`ListenBackWeekRefresh`). Not an empty 0 pt
+row: in a `LazyVStack` a 0 pt row never appeared, so the week card's first fix (#6256) failed on main-t3 too (#6258).
 """
 import re
 import unittest
