@@ -1,0 +1,70 @@
+# Weekly check of shipped dependencies for known vulnerabilities (#6273, from the MASVS assessment #6197, CODE-3).
+#
+# scripts/dep_vuln_watch.py runs `npm audit --omit=dev` over the web listener (Web/) and over the packages compiled
+# into the app's page-reading scripts (the repository root, limited to what BundledJavaScript-NOTICES.txt lists), and
+# `govulncheck` over the server (research/B4/server). A finding in shipped code opens one issue labelled `ready` and
+# `area: groundwork`, or comments on the open one when the findings changed; a clean run with no issue open posts
+# nothing. The app's Swift packages are checked against GitHub's advisory database by package-watch.yml.
+#
+# Cost and catch: one hosted Linux run of about 3 to 5 minutes a week (a Go toolchain download, a govulncheck build
+# and two lockfile-only npm audits), about 20 Actions minutes a month, no tokens, no owner clicks unless it finds
+# something. Its first by-hand run, on 2026-12-14, found seven vulnerabilities the server calls in Go 1.27.3's
+# standard library (net/http, mime/multipart, encoding/json; fixed in 1.27.4 and 1.27.5) that nothing had flagged.
+# Earlier, the xmldom alerts fixed in #2433 and #2533 were found only because Dependabot alerts happened to be seen.
+# Waste signal: a year of runs with no finding in shipped code, or findings that are always in build tools only;
+# then drop to monthly or retire it.
+name: dep-vuln-watch
+
+on:
+  schedule:
+    # Wednesdays 13:47 UTC. A jittered minute, apart from package-watch's Monday run and the phone-build windows.
+    - cron: '47 13 * * 3'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: dep-vuln-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+      # go.mod's `toolchain` line names the exact patch release the server builds with; setup-go v5's go-version-file
+      # reads only the `go` line, so read the toolchain line here, as hosted-web.yml does.
+      - name: Read the Go toolchain from go.mod
+        id: gotool
+        run: |
+          v=$(sed -n 's/^toolchain go//p' research/B4/server/go.mod)
+          [ -n "$v" ] || { echo "no toolchain line in go.mod" >&2; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: ${{ steps.gotool.outputs.version }}
+          cache: false  # research/B4/server has no outside modules
+      # govulncheck type-checks the standard library, so it must be built with and run under the same toolchain the
+      # server names; with another one it fails to load packages (seen in a cloud session on 2026-12-14).
+      - name: Install govulncheck
+        env:
+          GOTOOLCHAIN: local
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+      - name: Scan and file
+        env:
+          GOTOOLCHAIN: local
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          # --issue exits 0 once the report is filed, so a red step means the filing itself failed.
+          python3 scripts/dep_vuln_watch.py --issue \
+            --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
