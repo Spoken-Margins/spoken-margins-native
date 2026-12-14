@@ -4,7 +4,7 @@
 
 Read with [privacy-policy-draft.md](privacy-policy-draft.md) and [terms-draft.md](terms-draft.md).
 
-The list was cut from 20 questions to 6 on 2026-10-16. A question stays only if the answer turns on legal judgment we can't get from the statute, Apple's rules or a fee table. The rest are decisions, recorded below as defaults the owner can veto by number, or engineering work, filed as issues. The questions were revised on 2026-10-20, when Cole made the decisions D15 to D21 (updated the same day). Counsel bills per question, so keep each ask brief and raise a follow-up only if an answer is one we don't like (Cole, 2026-11-05).
+The list was cut from 20 questions to 6 on 2026-10-16; a one-line seventh, export compliance, was added on 2026-12-14 (#6196). A question stays only if the answer turns on legal judgment we can't get from the statute, Apple's rules or a fee table. The rest are decisions, recorded below as defaults the owner can veto by number, or engineering work, filed as issues. The questions were revised on 2026-10-20, when Cole made the decisions D15 to D21 (updated the same day). Counsel bills per question, so keep each ask brief and raise a follow-up only if an answer is one we don't like (Cole, 2026-11-05).
 
 ## Questions for counsel
 
@@ -30,6 +30,7 @@ In priority order. The first two are where the real exposure is.
    - **Identity details (section 3.1).** Identity details given to Apple must stay current and true. Which events during the LLC move (formation, name, address, a change of agent) have to be reported to Apple, and when?
    - **Corporate ownership (section 14.8).** Apple may ask for corporate ownership, including anyone holding 25% or more. As the only member that is me, but what should the operating agreement or a later investor or contributor do to keep this answerable?
    - **No sharing the account (section 2.1).** Each person uses their own Apple Account, and the developer account is not shared. If a contractor, a tester manager or a second maintainer ever needs access, what is the compliant way to give it (App Store Connect roles under the LLC's account)?
+7. **Export compliance, one line (#6196).** The app declares no non-exempt encryption (`ITSAppUsesNonExemptEncryption: false`). It seals share links, replies and book-club posts on the phone with AES-256-GCM, but only through Apple's CryptoKit, which Apple's table counts as "encryption limited to that within the Apple operating system". We read the app as mass-market 5D992.c with no year-end self-classification report, since 15 CFR 740.17(e)(3) reports cover components and hardware 'executable software', not a finished consumer app. Is that right, and does choosing to seal user content (rather than only using HTTPS) change it, here or for France? No follow-up unless the answer is no. The reasoning, with Apple's pages and the code, is in [app-store-submission.md](../launch/app-store-submission.md), section 3.
 
 ## Decided without counsel
 
