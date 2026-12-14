@@ -36,10 +36,11 @@
 # The `scope` job and the app build read none of them beyond LANE_HOSTED_FAST's PR guard; the app build runs only in
 # merge groups and on a dispatch.
 #
-# `mac-rest` runs on an `xcode-27` hosted Mac. Its test plans (a dispatch only, since #5281) hold what the Linux job
-# can't run: SessionKitTests and SessionKitTraceTests, which need a sound output (BlackHole is installed for them),
-# the shipped-build compatibility checks, and the runner and ops tests that drive Apple tools. In the merge queue those
-# tests are not run; main-slow.yml runs them on `main`.
+# `mac-rest` runs on an `xcode-27` hosted Mac. Its full test plans (a dispatch only, since #5281) hold what the Linux
+# job can't run: SessionKitTests and SessionKitTraceTests, which need a sound output (BlackHole is installed for them),
+# the shipped-build compatibility checks, and the runner and ops tests that drive Apple tools. In the merge queue the
+# shipped-build guards, and the packet and database checks when the diff reaches them, still run under
+# `--plan mac-build`; the other tests are not run there, and main-slow.yml runs them on `main`.
 #
 # On a PASS each job records what it tested as a notice annotation (`lane-hosted-tested`): the merge commit's tree and
 # its two parents (the base, then the PR's head). The retired lane runner read it to skip re-testing a tree; nothing
