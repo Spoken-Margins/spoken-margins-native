@@ -18,6 +18,9 @@ Commands (the workflow runs them in this order):
   export-check  The export options are the upload's, marked internal-only (Apple then refuses external testing).
   wait   After the upload: waits until App Store Connect has processed the build, adds it to the group of one if
          automatic distribution did not, and checks it is in no other group.
+  notes  After `wait`: sets the build's What to Test (#6250), the merged PRs since the last owner build, the changes
+         the owner could notice first, then the phone checks owed on them; reads it back. A hand start with
+         `notes_for` runs it alone on a build already uploaded.
   tag    As the App: the annotated tag owner-testflight/<version>-build-<build>. The prefix keeps these uploads out of
          testflight-testers-request (which reads testflight/ tags only), so the owner is never asked to give one to
          other testers.
@@ -397,6 +400,197 @@ def wait(args, asc=None, sleep=time.sleep, clock=time.monotonic):
     return 0
 
 
+# ---- What to Test (#6250) ---------------------------------------------------------------------------------------
+
+# The owner, 2026-12-14: "Where do I see the release notes for the test flight builds? All I see is the app
+# description. Nothing specific to test." TestFlight shows a build's notes as "What to Test" (its beta build
+# localization's whatsNew), so each owner build gets one: what changed since his last owner build, the changes he
+# could notice first, then the phone checks owed on them. He listens to text, so it is plain sentences, no tables.
+NOTES_LIMIT = 4000  # App Store Connect's limit on whatsNew
+LINKED_RE = re.compile(r'\b(?:closes|closed|fixes|fixed|resolves|resolved|part of)\s+#(\d+)', re.I)
+MERGE_RE = re.compile(r'^Merge pull request #(\d+) from ')
+PHONE_HEADING = '\nPlease check these on your phone:'
+OURS_RE = re.compile(r'^Build \d+(?:\.\d+)?, from main at ')
+TITLE_ISSUE_RE = re.compile(r'\s*\(#\d+\)\s*$')
+PHONE_CHECK_LABELS = {'needs-owner', 'status: needs-human-validation'}
+SKIP_LINKED_LABELS = {'tracker'}
+
+
+def gh_api(path):
+    """GET from GitHub through `gh api` (GH_TOKEN in the job)."""
+    done = subprocess.run(['gh', 'api', path], capture_output=True, text=True, timeout=60)
+    if done.returncode:
+        raise Failure(f'gh api {path.split("?")[0]} failed: {done.stderr.strip()[:200]}')
+    return json.loads(done.stdout) if done.stdout.strip() else None
+
+
+def owner_tags(gh, repo):
+    """[(build, commit)] of every owner upload tag, by build number."""
+    found, refs, page = [], [], 1
+    while True:  # 30 a page by default and two uploads a day: read every page (#6250 review)
+        rows = gh(f'repos/{repo}/git/matching-refs/tags/{TAG_PREFIX.rstrip("/")}?per_page=100&page={page}') or []
+        refs += rows
+        if len(rows) < 100:
+            break
+        page += 1
+    for ref in refs:
+        match = TAG_RE.match(ref['ref'][len('refs/tags/'):])
+        if not match or build_key(match.group(2)) is None:
+            continue
+        target = ref['object']
+        if target.get('type') == 'tag':  # annotated: the tag object points at the commit
+            target = gh(f'repos/{repo}/git/tags/{target["sha"]}')['object']
+        found.append((match.group(2), target['sha']))
+    return sorted(found, key=lambda pair: build_key(pair[0]))
+
+
+def merged_prs(gh, repo, since, sha):
+    """PR numbers merged into main after SINCE up to SHA, oldest first, from GitHub's merge commits. Branch commits end
+    in "(#<issue>)", an issue number, so only "Merge pull request #N from" counts."""
+    numbers, page = [], 1
+    while True:
+        reply = gh(f'repos/{repo}/compare/{since}...{sha}?per_page=100&page={page}') or {}
+        commits = reply.get('commits') or []
+        for commit in commits:
+            first = (commit.get('commit', {}).get('message') or '').splitlines()[:1]
+            match = first and MERGE_RE.match(first[0])
+            if match and int(match.group(1)) not in numbers:
+                numbers.append(int(match.group(1)))
+        if len(commits) < 100:
+            return numbers
+        page += 1
+
+
+def pr_change(gh, repo, number):
+    """One merged PR: what it says, whether it changed app code, and the issues it names."""
+    pr = gh(f'repos/{repo}/pulls/{number}')
+    files, page = [], 1
+    while True:
+        rows = gh(f'repos/{repo}/pulls/{number}/files?per_page=100&page={page}') or []
+        files += [row['filename'] for row in rows]
+        if len(rows) < 100:
+            break
+        page += 1
+    issues = []
+    for found in LINKED_RE.findall(pr.get('body') or ''):
+        if int(found) != number and int(found) not in issues:
+            issues.append(int(found))
+    return {'number': number, 'title': pr.get('title') or f'PR {number}', 'app': touches_app(files),
+            'issues': issues}
+
+
+def issue_info(gh, repo, number, cache):
+    if number not in cache:
+        row = gh(f'repos/{repo}/issues/{number}') or {}
+        labels = {label['name'] for label in row.get('labels', [])}
+        cache[number] = None if 'pull_request' in row or labels & SKIP_LINKED_LABELS else {
+            'number': number, 'title': row.get('title') or '', 'labels': labels}
+    return cache[number]
+
+
+def compose_notes(build, sha, previous, changes, issues):
+    """The What to Test text. CHANGES are pr_change rows; ISSUES maps an issue number to issue_info (or None)."""
+    head = f'Build {build}, from main at {sha[:7]}.'
+    if previous is None:
+        return head + ' This is the first owner build, so there is no earlier build to compare with.'
+    noticed, quiet, phone, seen = [], 0, [], set()
+    for change in changes:
+        named = [issues.get(n) for n in change['issues']]
+        named = [i for i in named if i]
+        if not change['app']:
+            quiet += 1
+            continue
+        # The PR's title says what changed; an issue's title often says what was wrong ("buttons are cut").
+        title = TITLE_ISSUE_RE.sub('', change['title']).strip()
+        refs = ', '.join(f'#{i["number"]}' for i in named) or f'PR {change["number"]}'
+        noticed.append(f'{title} ({refs})')
+        for issue in named:
+            if issue['labels'] & PHONE_CHECK_LABELS and issue['number'] not in seen:
+                seen.add(issue['number'])
+                phone.append(f'{issue["title"]} (#{issue["number"]})')
+    parts = [head, f'Since your last build, {previous}, {len(changes)} changes were merged.']
+    if noticed:
+        parts.append('\nWhat changed in the app:')
+        parts += [f'- {line}' for line in noticed]
+    else:
+        parts.append('Nothing in the app changed that you should notice.')
+    if phone:
+        parts.append(PHONE_HEADING)
+        parts += [f'- {line}' for line in phone]
+    if quiet:
+        parts.append(f'\n{quiet} other {"change was" if quiet == 1 else "changes were"} behind the scenes '
+                     '(tests, tooling, the website or the server).')
+    return fit(parts)
+
+
+def fit(parts):
+    """Joins PARTS, dropping list lines until the text fits NOTES_LIMIT, and says how many it dropped. The app changes
+    go first, from the end, so the phone checks stay longest; the text is cut outright if no list line is left."""
+    text = '\n'.join(parts)
+    dropped = 0
+    phone = parts.index(PHONE_HEADING) if PHONE_HEADING in parts else len(parts)
+    while len(text) > NOTES_LIMIT:
+        lines = [i for i, p in enumerate(parts) if p.startswith('- ')]
+        if not lines:
+            return text[:NOTES_LIMIT]
+        before = [i for i in lines if i < phone]
+        drop = max(before or lines)
+        parts = parts[:drop] + parts[drop + 1:]
+        phone -= drop < phone
+        dropped += 1
+        text = '\n'.join(parts) + f'\n\nAnd {dropped} more, left out to fit.'
+    return text
+
+
+def build_notes(build, sha, gh, repo):
+    """(text, the commit it describes) for BUILD; SHA is its commit, or None to read it from its tag."""
+    tags = owner_tags(gh, repo)
+    if sha is None:
+        sha = next((commit for name, commit in tags if name == build), None)
+        if sha is None:
+            raise Failure(f'no {TAG_PREFIX} tag names Build {build}, so its commit is unknown; pass --sha')
+    earlier = [(name, commit) for name, commit in tags if build_key(name) < build_key(build)]
+    if not earlier:
+        return compose_notes(build, sha, None, [], {}), sha
+    previous, since = earlier[-1]
+    changes = [pr_change(gh, repo, n) for n in merged_prs(gh, repo, since, sha)]
+    cache = {}
+    issues = {n: issue_info(gh, repo, n, cache) for change in changes for n in change['issues']}
+    return compose_notes(build, sha, previous, changes, issues), sha
+
+
+def set_notes(asc, app, build, text, sleep=time.sleep):
+    """Writes TEXT as the build's en-US What to Test and reads it back. Leaves text someone else wrote alone."""
+    row = testers.one_build(asc.get, app, build)
+    loc, current = testers.what_to_test(asc.get, row['id'])
+    if current and not OURS_RE.match(current):
+        print(f'::warning::Build {build} already has What to Test that this job did not write; left as it is.')
+        return False
+    if current == text.strip():
+        return True
+    if loc:
+        asc.send('PATCH', f'/v1/betaBuildLocalizations/{loc}',
+                 {'data': {'type': 'betaBuildLocalizations', 'id': loc, 'attributes': {'whatsNew': text}}})
+    else:
+        asc.send('POST', '/v1/betaBuildLocalizations',
+                 {'data': {'type': 'betaBuildLocalizations', 'attributes': {'locale': testers.LOCALE, 'whatsNew': text},
+                           'relationships': {'build': {'data': {'type': 'builds', 'id': row['id']}}}}})
+    if not read_back(lambda: testers.what_to_test(asc.get, row['id'])[1] == text.strip(), sleep):
+        raise Failure(f'App Store Connect does not read back the What to Test just set on Build {build}')
+    return True
+
+
+def notes(args, asc=None, gh=gh_api, sleep=time.sleep):
+    repo = os.environ.get('GITHUB_REPOSITORY') or sm_live.REPO
+    text, sha = build_notes(args.build, args.sha, gh, repo)
+    asc = asc or testers.Asc()
+    app = upload.app_id(asc.get)
+    if set_notes(asc, app, args.build, text, sleep=sleep):
+        summary(f'Build {args.build} ({sha[:9]}) has its What to Test, read back from App Store Connect:')
+        summary(text)
+    return 0
+
+
 def archive_problems(plist, build, sha):
     """An owner build is the phone build (the phone build file in Config/: SMPhoneBuild, share links and clubs on), so the
     owner's phone loses nothing it had from the Desktop install. Only the internal-only export, which Apple refuses to
@@ -495,8 +689,12 @@ def main(argv=None):
     t.add_argument('--build', type=owner_build, required=True)
     t.add_argument('--version', required=True)
     t.add_argument('--message-file', required=True)
+    n = sub.add_parser('notes')
+    n.add_argument('--build', type=owner_build, required=True)
+    n.add_argument('--sha', type=full_sha, help="the build's commit; read from its tag when left out")
     args = parser.parse_args(argv)
-    commands = {'plan': plan, 'group': group, 'wait': wait, 'archive': archive, 'export-check': export_check, 'tag': tag}
+    commands = {'plan': plan, 'group': group, 'wait': wait, 'archive': archive, 'export-check': export_check, 'tag': tag,
+                'notes': notes}
     try:
         return commands[args.command](args)
     except (Failure, testers.Failure, upload.Failure, deploy_check.Failure, sm_live.ReadError) as error:

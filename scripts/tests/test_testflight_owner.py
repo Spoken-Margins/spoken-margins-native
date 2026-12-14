@@ -466,6 +466,168 @@ class ArchiveAndExportTests(unittest.TestCase):
         self.assertTrue(to.export_options_problems({**owner, 'method': 'release-testing'}, upload))
 
 
+
+class FakeGitHub:
+    """GitHub's REST answers for What to Test: owner tags, one compare, PRs with files, issues."""
+
+    def __init__(self, tags, commits, prs, issues):
+        self.tags, self.commits, self.prs, self.issues = tags, commits, prs, issues
+
+    def __call__(self, path):
+        if '/git/matching-refs/tags/owner-testflight' in path:
+            page = int(re.search(r'[?&]page=(\d+)', path).group(1))
+            rows = [{'ref': f'refs/tags/owner-testflight/0.1-build-38.{n}', 'object': {'type': 'commit', 'sha': 'OLD'}}
+                    for n in range(1, 101)]  # a full first page of older builds, as after 50 days
+            if page == 2:
+                return [{'ref': f'refs/tags/owner-testflight/0.1-build-{b}', 'object': {'type': 'tag', 'sha': f'T{b}'}}
+                    for b in self.tags]
+            return rows if page == 1 else []
+        match = re.search(r'/git/tags/T(.+)$', path)
+        if match:
+            return {'object': {'type': 'commit', 'sha': self.tags[match.group(1)]}}
+        if '/compare/' in path:
+            page = int(re.search(r'[?&]page=(\d+)', path).group(1))
+            return {'commits': [{'commit': {'message': m}} for m in self.commits] if page == 1 else []}
+        match = re.search(r'/pulls/(\d+)/files', path)
+        if match:
+            page = int(re.search(r'[?&]page=(\d+)', path).group(1))
+            return [{'filename': f} for f in self.prs[int(match.group(1))][2]] if page == 1 else []
+        match = re.search(r'/pulls/(\d+)$', path)
+        if match:
+            title, body, _ = self.prs[int(match.group(1))]
+            return {'title': title, 'body': body}
+        match = re.search(r'/issues/(\d+)$', path)
+        if match:
+            title, labels = self.issues[int(match.group(1))]
+            return {'title': title, 'labels': [{'name': n} for n in labels]}
+        raise AssertionError(path)
+
+
+def notes_github():
+    return FakeGitHub(
+        tags={'39.1': LAST, '39.2': GREEN},
+        commits=['Merge pull request #11 from o/a\n\nx', 'Fix the card (#5707)', 'Merge pull request #12 from o/b',
+                 'Merge pull request #13 from o/c'],
+        prs={11: ('Never cut the card buttons (#5707)', 'Closes #5707', ['App/SpokenMarginsApp/Sources/A.swift']),
+             12: ('Lane: faster sweep', 'Part of #900', ['scripts/sm_sweep.py']),
+             13: ("Write out a friend's voice Margin", 'Part of #6155\nCloses #3216',
+                  ['Packages/SessionKit/Sources/SessionKit/B.swift', 'App/SpokenMarginsAppTests/BTests.swift'])},
+        issues={5707: ('Arrival buttons are cut', {'bug'}), 900: ('Lane', set()),
+                6155: ("A friend's voice Margin has no words", {'needs-owner'}), 3216: ('Sharing loop', {'tracker'})})
+
+
+class NotesAsc(FakeAsc):
+    """FakeAsc with the build's beta localization: TEXT is its whatsNew, LOC its id (None: no localization yet)."""
+
+    def __init__(self, text='', loc='L1', sticks=True):
+        super().__init__([OURS], versions=['39', '39.1', '39.2'])
+        self.text, self.loc, self.sticks = text, loc, sticks
+
+    def get(self, path):
+        if path.endswith('/betaBuildLocalizations?limit=50'):
+            if self.loc is None:
+                return {'data': []}
+            return {'data': [{'id': self.loc, 'attributes': {'locale': 'en-US', 'whatsNew': self.text}}]}
+        return super().get(path)
+
+    def send(self, method, path, payload):
+        self.sent.append((method, path, payload))
+        if self.sticks:
+            self.text = payload['data']['attributes']['whatsNew']
+            self.loc = self.loc or 'L2'
+
+
+class WhatToTestTests(unittest.TestCase):
+    """#6250, owner 2026-12-14: "All I see is the app description. Nothing specific to test." """
+
+    def text(self):
+        text, sha = to.build_notes('39.2', None, notes_github(), 'o/r')
+        self.assertEqual(sha, GREEN)
+        return text
+
+    def test_app_changes_come_first_by_their_pr_title_then_phone_checks_then_a_count(self):
+        text = self.text()
+        self.assertTrue(text.startswith(f'Build 39.2, from main at {GREEN[:7]}.'))
+        self.assertIn('Since your last build, 39.1, 3 changes were merged.', text)
+        app = text.index('What changed in the app:')
+        self.assertLess(app, text.index('- Never cut the card buttons (#5707)'))
+        self.assertIn("- Write out a friend's voice Margin (#6155)", text)  # the tracker is left out
+        phone = text.index('Please check these on your phone:')
+        self.assertLess(text.index("- Write out a friend's voice Margin (#6155)"), phone)
+        self.assertIn("- A friend's voice Margin has no words (#6155)", text[phone:])
+        self.assertNotIn('Arrival buttons are cut', text[phone:])  # no phone-check label
+        self.assertIn('1 other change was behind the scenes', text)
+        self.assertNotIn('Lane: faster sweep', text)
+
+    def test_a_branch_commit_naming_an_issue_is_not_a_pr(self):
+        github = notes_github()
+        self.assertEqual(to.merged_prs(github, 'o/r', LAST, GREEN), [11, 12, 13])
+
+    def test_nothing_noticeable_and_the_first_build_say_so(self):
+        github = notes_github()
+        github.prs = {k: v for k, v in github.prs.items() if k == 12}
+        github.commits = ['Merge pull request #12 from o/b']
+        text, _ = to.build_notes('39.2', None, github, 'o/r')
+        self.assertIn('Nothing in the app changed that you should notice.', text)
+        first, _ = to.build_notes('38.1', None, github, 'o/r')
+        self.assertIn('first owner build', first)
+
+    def test_an_untagged_build_needs_its_commit(self):
+        with self.assertRaisesRegex(to.Failure, 'pass --sha'):
+            to.build_notes('39.3', None, notes_github(), 'o/r')
+        text, sha = to.build_notes('39.3', TIP, notes_github(), 'o/r')
+        self.assertEqual(sha, TIP)
+        self.assertIn('Since your last build, 39.2,', text)
+
+    def test_a_long_list_is_cut_to_apples_limit_and_says_how_many_were_left_out(self):
+        parts = ['Build 39.2, from main at abc.', 'What changed in the app:'] + [f'- change {i} ' + 'x' * 80
+                                                                              for i in range(80)]
+        text = to.fit(parts)
+        self.assertLessEqual(len(text), to.NOTES_LIMIT)
+        self.assertRegex(text, r'And \d+ more, left out to fit\.$')
+        self.assertIn('- change 0 ', text)
+
+    def test_phone_checks_outlast_app_changes_when_cut_and_an_overlong_head_is_cut_outright(self):
+        parts = (['Build 39.2, from main at abc.', 'What changed in the app:'] +
+                 [f'- change {i} ' + 'x' * 80 for i in range(60)] + [to.PHONE_HEADING, '- check the club'])
+        text = to.fit(parts)
+        self.assertLessEqual(len(text), to.NOTES_LIMIT)
+        self.assertIn('- check the club', text)
+        self.assertLessEqual(len(to.fit(['y' * 5000])), to.NOTES_LIMIT)
+
+    def test_replaces_notes_this_job_wrote_for_another_build(self):
+        asc = NotesAsc(text='Build 39.1, from main at ccccccc.\nOld notes.')
+        quiet(to.notes, SimpleNamespace(build='39.2', sha=None), asc=asc, gh=notes_github(), sleep=lambda s: None)
+        self.assertTrue(asc.text.startswith('Build 39.2,'))
+
+    def test_sets_and_reads_back_the_text(self):
+        asc = NotesAsc()
+        result, out = quiet(to.notes, SimpleNamespace(build='39.2', sha=None), asc=asc, gh=notes_github(),
+                            sleep=lambda s: None)
+        self.assertEqual(result, 0)
+        self.assertEqual(asc.sent[0][:2], ('PATCH', '/v1/betaBuildLocalizations/L1'))
+        self.assertTrue(asc.text.startswith('Build 39.2,'))
+        self.assertIn('read back', out)
+
+    def test_posts_a_localization_when_the_build_has_none(self):
+        asc = NotesAsc(loc=None)
+        quiet(to.notes, SimpleNamespace(build='39.2', sha=None), asc=asc, gh=notes_github(), sleep=lambda s: None)
+        method, path, payload = asc.sent[0]
+        self.assertEqual((method, path), ('POST', '/v1/betaBuildLocalizations'))
+        self.assertEqual(payload['data']['relationships']['build']['data']['id'], 'B39.2')
+
+    def test_fails_when_app_store_connect_does_not_read_it_back(self):
+        with self.assertRaisesRegex(to.Failure, 'does not read back'):
+            quiet(to.notes, SimpleNamespace(build='39.2', sha=None), asc=NotesAsc(sticks=False), gh=notes_github(),
+                  sleep=lambda s: None)
+
+    def test_leaves_text_someone_else_wrote(self):
+        asc = NotesAsc(text='Try the new club screen.')
+        quiet(to.notes, SimpleNamespace(build='39.2', sha=None), asc=asc, gh=notes_github(), sleep=lambda s: None)
+        self.assertEqual(asc.sent, [])
+        self.assertEqual(asc.text, 'Try the new club screen.')
+
+
 class WorkflowTests(unittest.TestCase):
     PATH = ROOT / '.github/workflows/testflight-owner.yml'
 
@@ -493,6 +655,15 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('"CURRENT_PROJECT_VERSION=$BUILD"', self.text)
         self.assertIn('-exportOptionsPlist scripts/TestFlightOwnerUploadOptions.plist', self.text)
         self.assertNotIn('scripts/TestFlightUploadOptions.plist', self.text)
+
+    def test_every_upload_sets_what_to_test_and_a_hand_start_can_set_it_alone(self):
+        wait = [step.get('run', '') for step in self.flow['jobs']['wait']['steps']]
+        self.assertIn('testflight_owner.py notes --build "$BUILD" --sha "$SHA"', wait[-1])
+        self.assertIn('wait --build', wait[-2])  # the build is his before any GitHub read
+        self.assertIn("inputs.notes_for == ''", self.flow['jobs']['plan']['if'])
+        self.assertIn("inputs.notes_for != ''", self.flow['jobs']['notes']['if'])
+        self.assertIn('BUILD: ${{ inputs.notes_for }}', self.text)  # never pasted into the script itself
+        self.assertNotIn('--build ${{', self.text)
 
     def test_the_tag_prefix_is_not_one_testflight_testers_request_reads(self):
         request = (ROOT / '.github/workflows/testflight-testers-request.yml').read_text()

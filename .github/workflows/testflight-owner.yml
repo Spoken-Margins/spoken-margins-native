@@ -23,6 +23,9 @@
 #      internal-only, as testflight-upload.yml does it.
 #   4. `wait` (environment `phone-build`): until App Store Connect has processed it; adds it to the group of one if
 #      automatic distribution did not, and fails if it is in any other group.
+#   4b. `notes`, the wait job's last step: the build's What to Test (#6250), from the PRs merged since the last owner
+#      build, the changes he could notice first, then the phone checks owed; read back. A hand start with `notes_for`
+#      (an owner build such as 38.5) uploads nothing and only sets that build's notes.
 #   5. `tag` (environment `agent-identity`, beside `wait`): owner-testflight/<version>-build-<n> as the App. Not testflight/, so
 #      testflight-testers-request never asks the owner to give an owner build to other testers.
 #
@@ -38,7 +41,9 @@
 # Cost and catch: about 15 to 25 hosted macOS minutes per upload (as testflight-upload), at most two a day and none
 # when no app code changed; four short Linux jobs, the wait capped at 45 minutes. No tap. It catches the case the
 # Desktop install misses: the Mac asleep or away from the phone, so no new build reaches him. Waste signal: he keeps
-# installing from the Desktop anyway, or owner builds go uninstalled for a week.
+# installing from the Desktop anyway, or owner builds go uninstalled for a week. What to Test (#6250) adds seconds
+# to `wait`: about 10 to 40 GitHub reads and three App Store Connect calls per upload. It catches builds arriving with
+# "nothing specific to test" (owner, 2026-12-14). Waste signal: he says he never reads them, or they read wrong twice.
 name: testflight-owner
 
 on:
@@ -49,6 +54,11 @@ on:
         required: false
         type: boolean
         default: false
+      notes_for:
+        description: 'Upload nothing; only set What to Test on this owner build already uploaded (such as 38.5)'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -62,7 +72,7 @@ env:
 
 jobs:
   plan:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.notes_for == ''
     runs-on: ubuntu-latest
     environment: phone-build
     timeout-minutes: 10
@@ -267,6 +277,10 @@ jobs:
     runs-on: ubuntu-latest
     environment: phone-build
     timeout-minutes: 50
+    permissions:
+      contents: read
+      pull-requests: read  # the merged PRs, for What to Test
+      issues: read  # their issues' titles and labels
     steps:
       - name: Check the ref
         run: '[ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::main only"; exit 1; }'
@@ -281,6 +295,16 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: python3 scripts/testflight_owner.py wait --build "$BUILD" --group "$GROUP" --timeout 2700
+      # After the build is his, so a GitHub read that fails never keeps it from him; the run still goes red.
+      - name: What to Test, from the PRs merged since his last build
+        env:
+          BUILD: ${{ needs.plan.outputs.build }}
+          SHA: ${{ needs.plan.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: python3 scripts/testflight_owner.py notes --build "$BUILD" --sha "$SHA"
 
   # Right after the upload, beside `wait`: the tag is what the next plan reads as the last owner upload, so a wait
   # that times out must not lead the next run to upload the same commit again.
@@ -313,3 +337,28 @@ jobs:
           printf '%s\n' "$MESSAGE" > "$RUNNER_TEMP/tag-message.txt"
           python3 scripts/testflight_owner.py tag --build "$BUILD" --version "$VERSION" --sha "$SHA" \
             --message-file "$RUNNER_TEMP/tag-message.txt"
+
+  # A hand start with notes_for: What to Test on a build already uploaded, and nothing else (#6250).
+  notes:
+    if: github.ref == 'refs/heads/main' && inputs.notes_for != ''
+    runs-on: ubuntu-latest
+    environment: phone-build
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    steps:
+      - name: Check the ref
+        run: '[ "$GITHUB_REF" = "refs/heads/main" ] || { echo "::error::main only"; exit 1; }'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: What to Test on the named build
+        env:
+          BUILD: ${{ inputs.notes_for }}
+          GH_TOKEN: ${{ github.token }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: python3 scripts/testflight_owner.py notes --build "$BUILD"
