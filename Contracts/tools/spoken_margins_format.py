@@ -327,7 +327,7 @@ CREDENTIAL_QUERY_FRAGMENTS = ('token', 'auth', 'key', 'secret', 'sig', 'hash', '
 PUBLIC_HEX_IDENTIFIER_FEED_HOSTS = ('rss.amperwave.net',)
 
 
-def _looks_like_secret(value):
+def _looks_like_secret(value, allows_word_slug=False):
     trimmed = value.strip('=')
     if len(trimmed) < 32:
         return False
@@ -338,7 +338,17 @@ def _looks_like_secret(value):
         pass
     if not re.fullmatch(r'[A-Za-z0-9_-]+', trimmed):
         return False
+    if allows_word_slug and _is_word_slug(trimmed):
+        return False
     return any(c.isalpha() for c in trimmed) and any(c.isdigit() for c in trimmed)
+
+
+def _is_word_slug(value):
+    """An article's address words, such as `analyzing-sb-27-keeping-human-control` (#6277): three or more parts split
+    by `-` or `_`, each a word of at most 20 letters or a number of at most 8 digits. The same rule as
+    ShareableLinkPolicy.swift's isWordSlug; path segments only."""
+    parts = [part for part in re.split(r'[-_]', value) if part]
+    return len(parts) >= 3 and all(re.fullmatch(r'[A-Za-z]{1,20}', p) or re.fullmatch(r'[0-9]{1,8}', p) for p in parts)
 
 
 def is_shareable_link(value):
@@ -356,7 +366,7 @@ def is_shareable_link(value):
             return False
         if allows_hex and re.fullmatch(r'[0-9a-fA-F]{32}', stem):
             continue
-        if _looks_like_secret(stem):
+        if _looks_like_secret(stem, allows_word_slug=True):
             return False
     for name, item_value in urllib.parse.parse_qsl(parts.query, keep_blank_values=True):
         if any(fragment in name.lower() for fragment in CREDENTIAL_QUERY_FRAGMENTS):

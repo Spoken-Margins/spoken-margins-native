@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { shareableLink } from './links.ts';
+
+// #6277: the same rule as ShareableLinkPolicyTests.testWordSlugsWithNumbersAreShareableButHyphenatedTokensAreNot.
+test('a word slug with a number in it is shareable, a hyphenated token is not', () => {
+  for (const link of [
+    'https://blog.aifutures.org/p/analyzing-sb-27-keeping-human-control',
+    'https://example.com/2026/12/what-we-learned-from-the-2024-election-polls',
+  ]) {
+    assert.equal(shareableLink(link), link, link);
+  }
+  for (const link of [
+    'https://example.com/feed/aB3xQ9-zK2mP7-vL4nR8-tY6wE1-uI5oA0.rss',
+    'https://example.com/feed/deadbeef12-34cafe56-78babe90-12345678ab.rss',
+    'https://example.com/feed.rss?s=Zk9xQ2hT-b2tlbjEy-MzQ1Njc4-OTBhYmNk',
+    'https://example.com/feed/abcdefghij1234567890klmnopqrstuv-wxyz.rss',
+    'https://example.com/hook/sk_live_abcdefghijklmnopqrstuvwxyz_1234567890',
+    'https://example.com/feed.rss?s=analyzing-sb-27-keeping-human-control',
+    'https://en.wikipedia.org/wiki/Finance#The_2008_financial_crisis_and_aftermath',
+  ]) {
+    assert.equal(shareableLink(link), undefined, link);
+  }
+});

@@ -1428,10 +1428,28 @@ struct ExperienceItemDetailScreen: View {
             VStack(alignment: .leading, spacing: 12) {
                 if !model.selectedItem.externalReference.isEmpty {
                     LabeledContent("Source reference") {
-                        Text(model.selectedItem.externalReference)
-                            .font(.caption)
-                            .foregroundStyle(AppColors.secondaryText)
-                            .textSelection(.enabled)
+                        // A public web address opens in the browser, the same check as Open Original Source (#6277);
+                        // a file path, a label or a link that may hold a secret stays plain text.
+                        if let source = model.selectedItem.originalSourceURL {
+                            Link(destination: source) {
+                                Text(model.selectedItem.externalReference)
+                                    .font(.caption)
+                                    .underline()
+                                    .multilineTextAlignment(.trailing)
+                            }
+                            .tint(AppColors.evergreen)
+                            // The visible address stays the label, so Voice Control can say it; the hint says where it goes.
+                            .accessibilityHint("Opens the source page in Safari")
+                            .accessibilityIdentifier("item.externalReference.link")
+                            .contextMenu {
+                                Button("Copy Link", systemImage: "doc.on.doc") { UIPasteboard.general.url = source }
+                            }
+                        } else {
+                            Text(model.selectedItem.externalReference)
+                                .font(.caption)
+                                .foregroundStyle(AppColors.secondaryText)
+                                .textSelection(.enabled)
+                        }
                     }
                     .accessibilityIdentifier("item.externalReference")
                 }

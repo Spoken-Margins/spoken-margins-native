@@ -88,7 +88,7 @@ public enum ShareableLinkPolicy {
             return parts.contains { part in
                 let partStem = stem(of: part)
                 if allowsHexIdentifiers, isHyphenlessUUID(partStem) { return false }
-                return looksLikeSecret(partStem)
+                return looksLikeSecret(partStem, allowsWordSlug: true)
             }
         }
         let wholeStem = stem(of: decoded[...])
@@ -186,14 +186,32 @@ public enum ShareableLinkPolicy {
     ///
     /// A `%` that is left after decoding is a stray one (`%zz`, a trailing `%`) or a literal percent
     /// sign. It is dropped first, so a bad escape beside a token cannot keep the token from being seen (#945).
-    private static func looksLikeSecret(_ value: String) -> Bool {
+    private static func looksLikeSecret(_ value: String, allowsWordSlug: Bool = false) -> Bool {
         let trimmed = value
             .replacingOccurrences(of: "%", with: "")
             .trimmingCharacters(in: CharacterSet(charactersIn: "="))
         guard trimmed.count >= 32, UUID(uuidString: trimmed) == nil else { return false }
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
         guard trimmed.unicodeScalars.allSatisfy(allowed.contains) else { return false }
+        if allowsWordSlug, isWordSlug(trimmed) { return false }
         return trimmed.contains(where: \.isLetter) && trimmed.contains(where: \.isNumber)
+    }
+
+    /// An article's address words in a path segment, such as `analyzing-sb-27-keeping-human-control` (#6277): three
+    /// or more parts split by `-` or `_`, each a word of at most 20 letters or a number of at most 8 digits. A long slug
+    /// with a bill number or a year in it was read as a token, so the listener's own article lost its "Open Original
+    /// Source" link and packets lost its address. A random token almost never splits that way: its parts mix letters
+    /// and digits (`aB3x-9Qz…`), and the length caps refuse a prefixed key's long tail (`sk_live_<26 letters>_<10 digits>`).
+    /// Only path segments get this: a query value or an anchor stays under the plain shape rule, since a neutral
+    /// name (`?s=`, `#…`) can carry anything. A word-style invite token in a path (`correct-horse-battery-8472`) is
+    /// the accepted miss.
+    private static func isWordSlug(_ value: String) -> Bool {
+        let parts = value.split(whereSeparator: { $0 == "-" || $0 == "_" }).map(String.init)
+        guard parts.count >= 3 else { return false }
+        return parts.allSatisfy { part in
+            (part.count <= 20 && part.unicodeScalars.allSatisfy { CharacterSet.letters.contains($0) })
+                || (part.count <= 8 && part.unicodeScalars.allSatisfy { CharacterSet.decimalDigits.contains($0) })
+        }
     }
 
     private static func isHyphenlessUUID(_ value: String) -> Bool {
