@@ -25,7 +25,7 @@ const KEY: string = vector.keyFragment;
 const LINK = `${STUB}/l/vectorvoice01#${KEY}`;
 const EPISODE = 'Episode 1 (example episode)';
 
-/** The Site/ pages, by path. A new page joins this list. */
+/** The Site/ pages, by path. A new page joins this list: Site/accessibility/ says the scan covers every page. */
 const SITE_PAGES = ['/', '/accessibility/', '/privacy/', '/terms/', '/support/', '/content-policy/', '/copyright/', '/friends/', '/join/', '/voices/', '/quiz/'];
 
 type Violation = { id: string; impact: string | null; help: string; helpUrl: string; tags: string[]; nodes: { target: string[]; failureSummary?: string }[] };

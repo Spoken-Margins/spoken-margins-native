@@ -94,10 +94,10 @@ class QuizHtmlTests(unittest.TestCase):
 
     def test_the_footer_links_the_open_data_and_the_site_policies(self):
         # The copyright and content-policy links are on every static footer (test_designated_agent_links,
-        # test_share_link_policy_pages), a departure from the Design's footer that the PR names.
+        # test_share_link_policy_pages), a departure from the Design's footer that the PR names; the accessibility statement too (#6198).
         footer = re.search(r"<footer>(.*?)</footer>", html(), re.S).group(1)
         self.assertEqual(re.findall(r'href="([^"]+)"', footer),
-                         [GITHUB_JSON, "/privacy/", "/copyright/", "/content-policy/"])
+                         [GITHUB_JSON, "/privacy/", "/copyright/", "/content-policy/", "/accessibility/"])
 
     def test_the_empty_live_regions_stay_rendered_so_a_screen_reader_announces_them(self):
         style = re.search(r"<style>(.*?)</style>", html(), re.S).group(1)
