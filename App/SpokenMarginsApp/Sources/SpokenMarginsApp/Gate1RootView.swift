@@ -12,6 +12,7 @@ struct Gate1RootView: View {
     @State private var navigation = AppNavigationState()
     @State private var keyboardIsPresented = false
     @StateObject private var supertonicNotice = SupertonicDownloadNotice()
+    @State private var swipeBack = EdgeSwipeBackState()
 
     /// The tabs and the Timeline place their own mini player.
     private var showsRootMiniPlayer: Bool {
@@ -24,44 +25,25 @@ struct Gate1RootView: View {
         model.shouldShowMiniPlayer || model.launchResumePreview != nil
     }
 
+    /// Library is the listener's screen: the tabs, with no recording or written Margin over them.
+    private var homeIsScreen: Bool {
+        model.screen == .home && model.writtenMarginDraft == nil && !model.snapshot.isRecording && !model.isRequestingRecordingPermission
+    }
+
     var body: some View {
-        MiniPlayerDock(showsMiniPlayer: showsRootMiniPlayer) {
-            if model.writtenMarginDraft != nil {
-                ExperienceWrittenMarginScreen()
-            } else if model.snapshot.isRecording || model.isRequestingRecordingPermission {
-                ExperienceRecordingView()
-            } else {
-                switch model.screen {
-                case .home:
-                    ExperienceRootTabs(navigation: $navigation, supertonicNotice: supertonicNotice, showsMiniPlayer: !keyboardIsPresented && tabsShowMiniPlayer).announcesScreenChange()
-                case .item:
-                    ExperienceItemDetailScreen(backTitle: navigation.selectedRoot.itemBackTitle)
-                case .playback:
-                    PlaybackScreenHost()
-                case .timeline:
-                    ExperienceTimelineRailScreen().announcesScreenChange()
-                        .motionTransition(.move(edge: .bottom).combined(with: .opacity))
-                case .offlineStorage:
-                    ExperienceStorageScreen().announcesScreenChange()
-                case .export:
-                    ExportScreen().announcesScreenChange()
-                case .batchExport:
-                    BatchExportScreen().announcesScreenChange()
-                }
+        // One Library under a swipe back and after it lands (#106, #6276); the playing row reads its live place.
+        EdgeSwipeBackLayers(
+            state: swipeBack, homeIsScreen: homeIsScreen, canSwipe: !model.recordingNavigationIsLocked && model.screen != .home,
+            canCommit: { !model.recordingNavigationIsLocked }, goHome: model.openHome, swipeStarted: model.notePlayingRowPlace
+        ) { isPreview in
+            MiniPlayerDock(showsMiniPlayer: false) {
+                ExperienceRootTabs(navigation: isPreview ? .constant(navigation.edgeSwipePreview) : $navigation, supertonicNotice: supertonicNotice, showsMiniPlayer: !keyboardIsPresented && tabsShowMiniPlayer).announcesScreenChange()
             }
+        } screen: {
+            MiniPlayerDock(showsMiniPlayer: showsRootMiniPlayer) { RootScreenContent(itemBackTitle: navigation.selectedRoot.itemBackTitle) }
         }
         .background(AppColors.background.ignoresSafeArea())
         .modifier(AppFeedbackPresentation())
-        .edgeSwipeBack(
-            enabled: !model.recordingNavigationIsLocked && model.screen != .home,
-            canCommit: { !model.recordingNavigationIsLocked },
-            action: model.openHome
-        ) {
-            // What openHome lands on, so the swipe reveals the tab it will arrive at.
-            MiniPlayerDock(showsMiniPlayer: false) {
-                ExperienceRootTabs(navigation: .constant(navigation.edgeSwipePreview), supertonicNotice: supertonicNotice, showsMiniPlayer: !keyboardIsPresented && tabsShowMiniPlayer)
-            }
-        }
         .onAppear {
             LaunchRecorder.shared?.markRootAppeared()
             // The Library read runs off the main thread (#3752); the first-run opening is set up once the Library is in.

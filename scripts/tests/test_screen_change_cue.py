@@ -1,5 +1,8 @@
 """Every screen `Gate1RootView` swaps in place tells VoiceOver the screen changed (#1914).
 
+The swapped screens are in `RootScreenContent.swift` since #6276; Library is the tabs' layer under them, drawn in
+`Gate1RootView.swift`, which announces itself when it becomes the screen.
+
 The root view replaces whole screens instead of pushing them, so iOS sends VoiceOver no "screen changed" cue and
 focus can stay on an element that is gone. `announcesScreenChange()` posts it. Home, Timeline, Settings (now a tab, #1254), Offline
 Storage, Export and Batch Export had no cue until #1914. A new case in the `switch model.screen` without one would
@@ -15,6 +18,7 @@ CUE = ".announcesScreenChange()"
 
 # Screens that post the cue themselves, so the root view doesn't add a second one.
 SELF_ANNOUNCING = {
+    "home": "Gate1RootView.swift",
     "item": "ExperienceItemDetailScreen.swift",
     "playback": "PlaybackScreen.swift",
 }
@@ -23,8 +27,8 @@ LINE_COMMENT = re.compile(r"//[^\n]*")
 
 
 def _screen_cases() -> dict[str, str]:
-    """The body of each `case .name:` inside Gate1RootView's `switch model.screen`."""
-    text = LINE_COMMENT.sub("", (SOURCES / "Gate1RootView.swift").read_text())
+    """The body of each `case .name:` inside the root view's `switch model.screen` (RootScreenContent, #6276)."""
+    text = LINE_COMMENT.sub("", (SOURCES / "RootScreenContent.swift").read_text())
     start = text.index("switch model.screen {")
     depth = 0
     end = None

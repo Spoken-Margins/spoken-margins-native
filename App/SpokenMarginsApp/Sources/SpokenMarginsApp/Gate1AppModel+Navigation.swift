@@ -28,14 +28,7 @@ extension Gate1AppModel {
         // `stillWantsOpen` can't see it: a tap's item still reading must not land on the tab the listener chose (#2505).
         backgroundRefresh.dropOpen()
         screen = .home
-        // Reflect the known source position without loading every saved item.
-        if let index = libraryItems.firstIndex(where: { $0.id == snapshot.itemId }), snapshot.sessionId != nil {
-            libraryItems[index].hasContinuationSession = true
-            libraryItems[index].continuationProgressPercent = snapshot.sourceProgressPercent
-            // The saved place came from the last Library read and is older than this percent; the row says "43%" until
-            // the read after this one fills it in, never "N min left" from a stale place (#4062).
-            libraryItems[index].continuationMediaTimeMs = nil
-        }
+        notePlayingRowPlace()
         navigationRefreshTask?.cancel()
         guard let store else { return }
         let revision = libraryPresentationRevision
@@ -54,6 +47,20 @@ extension Gate1AppModel {
                 self?.diagnostics["homeLibraryRefreshError"] = SafeErrorText.describe(error)
             }
         }
+    }
+
+    /// Reflect the known source position on the playing item's row without loading every saved item: when Library
+    /// comes back, and when a swipe back starts to draw it (#6276), so the row reads the same under the swipe, when it
+    /// lands and after the read that follows. Changes nothing when the row already says it.
+    func notePlayingRowPlace() {
+        guard snapshot.sessionId != nil,
+              let index = libraryItems.firstIndex(where: { $0.id == snapshot.itemId }) else { return }
+        var row = libraryItems[index]
+        // The clock has the newest tick; the snapshot's media time moves only with a whole percent (#2074).
+        LibraryRowLivePlace.apply(
+            to: &row, progressPercent: snapshot.sourceProgressPercent,
+            mediaTimeMs: playbackClock.position.mediaTimeMs ?? snapshot.currentMediaTimeMs)
+        if row != libraryItems[index] { libraryItems[index] = row }
     }
 
     func openMargins() {

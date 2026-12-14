@@ -14,7 +14,6 @@ struct LibraryCollectionScreen: View {
     @EnvironmentObject private var model: Gate1AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.isEdgeSwipePreview) private var isEdgeSwipePreview
     /// The collection's Following part, when it holds shows too (#4343).
     @ObservedObject private var listsState = FollowListsState.shared
 
@@ -111,7 +110,7 @@ struct LibraryCollectionScreen: View {
             Text(ItemCollectionEditing.Wording.deleteBody(alsoInFollowing: followingPart != nil))
         }
         // A cold launch lands on the Library, and Following may never have been built: read its parts here (#4343).
-        .task { if !isEdgeSwipePreview { await model.reloadFollowLists() } }
+        .taskAsScreen { await model.reloadFollowLists() }
         .newMarginsOffer($pendingNewMarginsOffer)
         .libraryItemRowFlows(rowFlows, model: model)
         .onChange(of: entryIDs) { _, ids in selection.keepOnly(ids) }

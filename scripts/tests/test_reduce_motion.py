@@ -81,7 +81,7 @@ class ReduceMotionTests(unittest.TestCase):
         self.assertIn("withMotion {", text)
 
     def test_the_timeline_slide_becomes_a_fade(self):
-        text = _read("Gate1RootView.swift")
+        text = _read("RootScreenContent.swift")  # the root view's swapped screens (#6276)
         self.assertIn(".motionTransition(.move(edge: .bottom)", text)
         self.assertNotIn(".transition(.move(edge: .bottom)", text)
 

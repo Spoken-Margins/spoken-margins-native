@@ -173,8 +173,7 @@ struct SettingsScreen: View, Equatable {
             .accessibilityIdentifier("settings.screen")
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline) // the same header as Library, Following and Margins (#4019)
-            .onAppear {
-                guard !isEdgeSwipePreview else { return }  // a swipe's preview starts no refresh (#106)
+            .onAppearAsScreen {  // a swipe's preview starts no refresh (#106); it runs when the swipe lands (#6276)
                 model.refreshSpeechVoiceOptions()
                 model.refreshImportInbox()
                 // The Inbox no longer opens itself (#4781): "See why" asks for its page, and the row shows the count.
