@@ -155,8 +155,11 @@ test('the Follow sheet is open from the tap: Escape while it loads closes it, an
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
   await expect.poll(() => opener.evaluate((el) => el === document.activeElement)).toBe(true);
+  const arrived = page.waitForResponse(/\/assets\/online\/FollowSheet-.*\.js$/);
   release();
-  await page.waitForLoadState('networkidle');
+  await arrived;
+  // The late contents have arrived and run; the closed sheet stays closed.
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await expect(sheet).toHaveCount(0);
   await opener.click();
   await expect(sheet.getByLabel('Name of a show or episode, or a feed link')).toBeVisible();
