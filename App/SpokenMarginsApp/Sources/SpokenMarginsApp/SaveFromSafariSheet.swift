@@ -408,6 +408,23 @@ struct PopoverAnchorView: UIViewRepresentable {
 }
 #endif
 
+/// A step's number in its circle. The circle grows with the text: a fixed 26 pt circle let the number spill out of
+/// it at the largest text sizes (#6145).
+struct SaveFromSafariStepNumber: View {
+    let number: Int
+    let isLit: Bool
+    @ScaledMetric(relativeTo: .subheadline) private var side: CGFloat = 26
+
+    var body: some View {
+        Text("\(number)")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(isLit ? AppColors.onEvergreen : AppColors.evergreen)
+            .frame(width: side, height: side)
+            .background(isLit ? AppColors.evergreen : Color.clear, in: Circle())
+            .overlay { Circle().stroke(AppColors.evergreen, lineWidth: 1.5) }
+    }
+}
+
 /// One numbered step. A tap shows its scene in the picture and holds it.
 private struct SaveFromSafariStepRow: View {
     let number: Int
@@ -419,12 +436,7 @@ private struct SaveFromSafariStepRow: View {
     var body: some View {
         Button(action: action) {
             HStack(alignment: .top, spacing: 12) {
-                Text("\(number)")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(isLit ? AppColors.onEvergreen : AppColors.evergreen)
-                    .frame(width: 26, height: 26)
-                    .background(isLit ? AppColors.evergreen : Color.clear, in: Circle())
-                    .overlay { Circle().stroke(AppColors.evergreen, lineWidth: 1.5) }
+                SaveFromSafariStepNumber(number: number, isLit: isLit)
                 Text(text)
                     .font(.callout)
                     .foregroundStyle(AppColors.text)
