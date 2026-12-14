@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Tell the owner's phone when a PR into next waits only for his merge tap (#2047).
 
-No agent merges a PR touching `scripts/lane_merge_rules.py` or anything under `.github/` (owner rule
-2026-10-09, `owner_tap_paths` in scripts/lane_merge_rules.py); the owner merges those himself. Nothing told him when
+No agent merges a PR touching `.github/`, the merge rules or a script the CI runs (owner rules 2026-10-09 and
+2026-12-10, the list in scripts/owner_tap_paths.py); the owner merges those himself. Nothing told him when
 one was ready: every agent comment is posted under his own account, and GitHub never notifies anyone of their
 own activity. On 2026-10-18 #1964, #1966, #2038 and #1885 sat waiting only for his tap.
 
@@ -77,15 +77,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import comment_trust  # noqa: E402
+import owner_tap_paths as owner_tap_list  # noqa: E402  (checked out with this file, #6113)
 try:  # the workflows check out a few files; one that predates this module still runs, on the label alone
     import owner_review_tap  # noqa: E402
 except ImportError:  # pragma: no cover
     owner_review_tap = None
 
-# The owner-tap paths (scripts/lane_merge_rules.py OWNER_TAP_FILES, OWNER_TAP_PREFIXES). A test keeps them equal.
+# The owner-tap paths: scripts/owner_tap_paths.py, the one list (#6113).
 OWNER_LOGIN = 'uncomposed'  # who to @mention; the repo's owner is the org after #2169
-OWNER_TAP_FILES = {'scripts/lane_merge_rules.py'}
-OWNER_TAP_PREFIXES = ('.github/',)
+OWNER_TAP_FILES = owner_tap_list.OWNER_TAP_FILES
+OWNER_TAP_PREFIXES = owner_tap_list.OWNER_TAP_PREFIXES
 # The audit formats (scripts/lane_merge_rules.py AUDITS, AUDIT_SHA, CLEAN_AUDIT). A test keeps them equal.
 AUDITS = ('**Codex audit (Astra)', '## Codex audit', '**Claude audit on `')
 AUDIT_SHA = re.compile(r'`([0-9a-f]{7,40})`')
@@ -114,7 +115,7 @@ OWNER_TAP_LABEL = 'owner-tap'  # the owner's own tap (merge_policy.py reads it);
 MERGEABLE_TRIES = 4  # GitHub works `mergeable` out on the first read after a push; ask again a few times (#4939)
 MERGEABLE_WAIT = 5  # seconds between those reads
 TAP_LABEL = 'needs-owner-tap'  # persistent: this PR waits only for the owner's merge tap
-TAP_LABEL_DESCRIPTION = "Waits only for the owner's merge tap (.github or merge-rules change)"
+TAP_LABEL_DESCRIPTION = "Waits only for the owner's merge tap (.github, merge-rules or CI script change)"
 TAP_LABEL_COLOR = '0075ca'  # blue
 ALREADY_ALERTED = 'already alerted on'
 # The check that runs scripts/tests/test_workflow_files.py on every PR (workflow-files.yml, #2596) and what that test
@@ -137,7 +138,7 @@ def owner_tap_paths(files: list[dict]) -> list[str]:
     paths = set()
     for f in files:
         paths.update(p for p in (f.get('filename'), f.get('previous_filename')) if p)
-    return sorted(p for p in paths if p in OWNER_TAP_FILES or p.startswith(OWNER_TAP_PREFIXES))
+    return sorted(p for p in paths if owner_tap_list.is_owner_tap(p))
 
 
 def is_audit(body: str) -> bool:

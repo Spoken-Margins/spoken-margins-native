@@ -1284,7 +1284,8 @@ class OwnerTapAlertDispatch(unittest.TestCase):
             ([{"filename": "scripts/lane_merge_rules.py"}], True),
             ([{"filename": "docs/x.yml", "previous_filename": ".github/x.yml"}], True),
             ([{"path": ".github/ISSUE_TEMPLATE/bug.yml"}], True),
-            ([{"filename": "scripts/lane_slots.py"}], False),
+            ([{"filename": "scripts/lane_slots.py"}], True),  # the lane scripts are his tap too (#6113)
+            ([{"filename": "scripts/merge_policy.py"}], False),
             ([{"filename": "App/x.swift"}], False),
             ([], False),
             (None, False),
@@ -1298,8 +1299,9 @@ class OwnerTapAlertDispatch(unittest.TestCase):
             "lane_merge_rules_for_tap", Path(__file__).resolve().parents[2] / "scripts" / "lane_merge_rules.py")
         lane = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(lane)
-        self.assertEqual(A.OWNER_TAP_FILES, lane.OWNER_TAP_FILES)
-        self.assertEqual(A.OWNER_TAP_PREFIXES, lane.OWNER_TAP_PREFIXES)
+        for path in (".github/x.yml", "scripts/verify-tests.py", "scripts/merge_policy.py", "App/x.swift"):
+            self.assertEqual(A.touches_owner_tap([{"filename": path}]), bool(lane.owner_tap_paths(
+                {"files": [{"path": path}]})), path)
 
     def test_request_removes_then_adds_the_label(self):
         with patch.object(A, "run", return_value=SimpleNamespace(returncode=0, stderr="")) as ran:

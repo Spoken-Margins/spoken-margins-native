@@ -121,7 +121,10 @@ class OwnerItemTests(unittest.TestCase):
     def test_owner_merge_paths(self):
         self.assertTrue(a.touches_owner_paths([{'path': 'scripts/lane_merge_rules.py'}]))
         self.assertTrue(a.touches_owner_paths([{'path': '.github/workflows/ci.yml'}]))
-        self.assertFalse(a.touches_owner_paths([{'path': 'scripts/lane-runner-tests.py'}]))
+        # Owner, 2026-12-10 (#6113): the lane and CI scripts and the scripts the workflows run are his tap too.
+        self.assertTrue(a.touches_owner_paths([{'path': 'scripts/lane-runner-tests.py'}]))
+        self.assertTrue(a.touches_owner_paths([{'path': 'scripts/verify-tests.py'}]))
+        self.assertFalse(a.touches_owner_paths([{'path': 'scripts/tests/test_lane_sim.py'}]))
         self.assertFalse(a.touches_owner_paths([{'path': 'docs/.github-notes.md'}]))
 
 

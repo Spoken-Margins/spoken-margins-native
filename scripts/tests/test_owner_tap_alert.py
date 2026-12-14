@@ -204,7 +204,7 @@ class AlertBody(unittest.TestCase):
 
 class SameRulesAsTheMergeRules(unittest.TestCase):
     def test_constants_match_the_merge_rules(self):
-        self.assertEqual(alert.OWNER_TAP_FILES, lane.OWNER_TAP_FILES)
+        self.assertEqual(alert.OWNER_TAP_FILES, lane.OWNER_TAP_FILES)  # both scripts/owner_tap_paths.py (#6113)
         self.assertEqual(alert.OWNER_TAP_PREFIXES, lane.OWNER_TAP_PREFIXES)
         self.assertEqual(alert.AUDITS, lane.AUDITS)
         self.assertEqual(alert.AUDIT_SHA.pattern, lane.AUDIT_SHA.pattern)
@@ -339,9 +339,10 @@ class CheckPr(unittest.TestCase):
 
     def test_one_pr_is_checked_without_scripts_trunk(self):
         # #2270: the check failed with "No module named 'trunk'" before it looked at the PR, though a single PR
-        # needs no trunk. Run the script from a folder that holds only it and its comment_trust import.
+        # needs no trunk. Run the script from a folder that holds only it and its comment_trust and owner-tap list
+        # imports (owner_tap_paths.py, #6113: the workflows check it out with this file).
         with tempfile.TemporaryDirectory() as folder:
-            for name in ('owner_tap_alert.py', 'comment_trust.py'):
+            for name in ('owner_tap_alert.py', 'comment_trust.py', 'owner_tap_paths.py'):
                 (Path(folder) / name).write_text((SCRIPTS / name).read_text())
             loader = (f"import sys; sys.path.insert(0, {folder!r}); import owner_tap_alert as a; "
                       "a.GitHubApi = lambda repo: (_ for _ in ()).throw(RuntimeError('reached the API'))\n"

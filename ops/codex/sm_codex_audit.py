@@ -103,6 +103,7 @@ import design_queue  # #3866: what counts as an issue's Design comment (one defi
 import owner_tap_alert
 from lane_audit_policy import PERSISTENCE_PATTERNS, NEVER_RISKY_RE
 import lane_inherited_holds as inherited
+import owner_tap_paths as owner_tap_list  # the one owner-tap list (#6113)
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -1328,19 +1329,17 @@ def build_prompt(batch: list[dict], blocks: list[str], base_sha: str) -> str:
     return "\n".join(head + blocks + tail)
 
 
-# PRs only the owner merges (scripts/lane_merge_rules.py OWNER_TAP_FILES, OWNER_TAP_PREFIXES). After an audit on
+# PRs only the owner merges (scripts/owner_tap_paths.py, the one list). After an audit on
 # one, the owner-tap alert checks it at once (#2047): the audit is often the last thing such a PR waits for. This
 # script posts as the owner, whose comment notifies nobody and starts no workflow, and GitHub refuses a
 # workflow_dispatch of owner-tap-alert.yml until main carries it (#1492). So it removes and re-adds the
 # `owner-tap-check` label; the labeled run of .github/workflows/owner-tap-alert.yml posts the alert as the bot.
-OWNER_TAP_FILES = {"scripts/lane_merge_rules.py"}
-OWNER_TAP_PREFIXES = (".github/",)
 OWNER_TAP_LABEL = "owner-tap-check"
 
 
 def touches_owner_tap(files: list[dict] | None) -> bool:
     paths = {p for f in files or [] for p in (f.get("filename") or f.get("path"), f.get("previous_filename")) if p}
-    return any(p in OWNER_TAP_FILES or p.startswith(OWNER_TAP_PREFIXES) for p in paths)
+    return any(owner_tap_list.is_owner_tap(p) for p in paths)
 
 
 MERGE_POLICY_WORKFLOW = "merge-policy.yml"

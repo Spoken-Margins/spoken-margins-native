@@ -128,7 +128,7 @@ class BlockerTests(unittest.TestCase):
 
     def test_a_lane_change_needs_a_clean_audit_of_its_head(self):
         lane_scope = lambda paths, diffs: scope_of(paths, diffs, lane_paths=paths)  # noqa: E731
-        repo = Repo({'scripts/lane_slots.py': 'x\n'})
+        repo = Repo({'scripts/merge_policy.py': 'x\n'})
         self.addCleanup(repo.close)
         cases = (([], 'has no Codex or Claude audit comment yet'),
                  ([audit('0' * 40)], 'the audit is on `0000000`'),
@@ -305,7 +305,10 @@ class BlockerTests(unittest.TestCase):
     def test_the_real_rules_load_from_this_checkout(self):
         # The default classify and owner-tap rules are test-scope.py's and lane_merge_rules.py's, not copies.
         self.assertTrue(callable(policy.scope_policy().classify))
-        self.assertEqual(policy.rules().OWNER_TAP_FILES, {'scripts/lane_merge_rules.py'})
+        self.assertIn('scripts/lane_merge_rules.py', policy.rules().OWNER_TAP_FILES)
+        self.assertEqual(policy.rules().owner_tap_paths(scope_of(['scripts/verify-tests.py', 'scripts/lane_sim.py',
+                                                                  'scripts/tests/test_lane_sim.py'], {})),
+                         ['scripts/lane_sim.py', 'scripts/verify-tests.py'])
         self.assertEqual(policy.rules().owner_tap_paths(scope_of(['.github/a.yml', 'b.py'], {})), ['.github/a.yml'])
 
 
@@ -878,7 +881,7 @@ class VerdictTests(unittest.TestCase):
     def test_the_wait_words_are_what_the_rules_say(self):
         # is_waiting reads the rules' own words, so a reworded reason can't turn a wait into a failure silently.
         rules = policy.rules()
-        repo = Repo({'scripts/lane_slots.py': 'x\n'})
+        repo = Repo({'scripts/merge_policy.py': 'x\n'})
         self.addCleanup(repo.close)
         lane = lambda paths, diffs: scope_of(paths, diffs, lane_paths=paths)  # noqa: E731
         cases = (([], True), ([audit('0' * 40)], True), ([audit(repo.head, 'One blocking finding: x')], False))

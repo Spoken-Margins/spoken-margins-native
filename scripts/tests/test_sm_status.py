@@ -643,10 +643,10 @@ class LaneFormatsStayInStep(unittest.TestCase):
         cls.rules = (SCRIPTS / 'lane_merge_rules.py').read_text()  # moved out of the runner (#4769)
 
     def test_the_owner_tap_paths_match_the_runners(self):
-        self.assertIn("OWNER_TAP_FILES = {'scripts/lane_merge_rules.py'}", self.rules)
-        self.assertIn("OWNER_TAP_PREFIXES = ('.github/',)", self.rules)
-        self.assertEqual(status.OWNER_TAP_FILES, {'scripts/lane_merge_rules.py'})
-        self.assertEqual(status.OWNER_TAP_PREFIXES, ('.github/',))
+        # Both read scripts/owner_tap_paths.py (#6113), so a snapshot shows the paths merge policy holds.
+        self.assertIn('import owner_tap_paths', self.rules)
+        self.assertEqual(status.owner_tap_list.owner_tap_paths(['scripts/verify-tests.py', 'App/x.swift']),
+                         ['scripts/verify-tests.py'])
 
     def test_the_audited_kinds_match_the_runners(self):
         runner = re.search(r"AUDITED = \{(.*?)\}", self.rules).group(1)

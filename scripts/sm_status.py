@@ -64,6 +64,7 @@ import comment_trust  # noqa: E402  (#1822: who may be believed)
 import merge_audit  # noqa: E402  (the lane's report and audit formats live there; reused so they can't drift)
 from runner_report_id import RUNNER_ID  # noqa: E402  (#3951: the same runner-id rule desk-batch.py uses)
 from trunk import trunk_branch  # noqa: E402  (#1492: the branch whose PRs it lists)
+import owner_tap_paths as owner_tap_list  # noqa: E402  (#6113: the one owner-tap list)
 
 REPO = os.environ.get('SM_STATUS_REPO', 'Spoken-Margins/spoken-margins-native')
 OPS_REPO = os.environ.get('SM_OPS_REPO', 'Spoken-Margins/ops-private')   # every merge there is the owner's tap (#5696)
@@ -84,10 +85,8 @@ CLOSING = re.compile(r'\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+#(\d+)
 BRANCH_ISSUE = re.compile(r'^ws/(\d+)-')
 
 SHOWN_LABELS = ('automerge', 'needs-mac', 'lane:queued', 'lane:running', 'merge-audit', 'priority')
-# Mirrors lane_merge_rules.py AUDITED, OWNER_TAP_FILES and OWNER_TAP_PREFIXES; a test keeps them equal.
+# Mirrors lane_merge_rules.py AUDITED; a test keeps them equal. The owner-tap paths are scripts/owner_tap_paths.py.
 AUDITED_CATEGORIES = {'audio': 'audio', 'persistence': 'persistence', 'packet': 'packets'}
-OWNER_TAP_FILES = {'scripts/lane_merge_rules.py'}
-OWNER_TAP_PREFIXES = ('.github/',)
 FAILING = {'failure', 'timed_out', 'startup_failure', 'action_required'}
 NO_VERDICT = {'skipped', 'neutral', 'cancelled', 'stale', None, ''}
 RED, LOOK = 'red', 'look'
@@ -415,7 +414,7 @@ def scope_of(paths: list[str], classify=None) -> dict:
     kinds = sorted({AUDITED_CATEGORIES[f['category']] for f in result['files'] if f['category'] in AUDITED_CATEGORIES})
     if result.get('lane_paths'):
         kinds.append('the lane')
-    taps = sorted(p for p in paths if p in OWNER_TAP_FILES or p.startswith(OWNER_TAP_PREFIXES))
+    taps = owner_tap_list.owner_tap_paths(paths)
     return {'known': True, 'tier': result['tier'], 'audit_kinds': kinds,
             'owner_tap': taps}
 

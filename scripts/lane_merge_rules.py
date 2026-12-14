@@ -2,9 +2,8 @@
 
 scripts/merge_policy.py (the merge queue's required check) and scripts/ci_model.py import them from here, so there is
 one copy. Moved out of scripts/lane-runner.py (#4769) when the per-PR lane was retired. Like lane-runner.py before it,
-this file is on the owner-tap list (OWNER_TAP_FILES): a PR changing it merges only with the owner's tap, because a bad
-rule here could wave later PRs through. owner_tap_alert.py, sm_status.py, ops/codex/sm_codex_audit.py and
-ops/away/away_check.py keep copies of that list, and tests keep them equal.
+this file is on the owner-tap list (scripts/owner_tap_paths.py): a PR changing it merges only with the owner's tap,
+because a bad rule here could wave later PRs through. Every script that decides or shows the tap reads that one list.
 
 Stdlib only, Python 3.9-compatible: it runs under /usr/bin/python3.
 """
@@ -104,13 +103,29 @@ def audit_blocker(comments: list[dict], head: str) -> str | None:
     return None
 
 
-# Owner rule 2026-10-09 (#1203, #1210): arming and merging a PR that touches the runner itself or anything under
-# .github/ is the owner's tap. The runner can't test itself, and a bad runner or workflow change could wave later
-# PRs through, so a clean audit doesn't let the runner merge these. Other lane paths still merge on an audit.
-OWNER_TAP_FILES = {'scripts/lane_merge_rules.py'}
+# Owner rule 2026-10-09 (#1203, #1210), widened 2026-12-10 (#6113): arming and merging a PR that touches .github/,
+# these rules or a script the CI runs is the owner's tap. A bad workflow, rule or gate script could wave later PRs
+# through, so a clean audit doesn't merge these. The list is scripts/owner_tap_paths.py, one copy for every reader.
+# Imported when first used, like lane_audit_policy, so a copy of this file loaded from outside scripts/ still loads
+# (#1659); the caller puts scripts/ on sys.path. OWNER_TAP_FILES and OWNER_TAP_PREFIXES resolve through __getattr__.
+def _owner_tap_list():
+    try:
+        import owner_tap_paths
+    except ImportError:  # loaded by path from scripts/ with scripts/ not on sys.path (a test, ci_model)
+        import importlib.util
+        import sys
+        here = Path(__file__).resolve().with_name('owner_tap_paths.py')
+        spec = importlib.util.spec_from_file_location('owner_tap_paths', here)
+        owner_tap_paths = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(owner_tap_paths)
+        sys.modules['owner_tap_paths'] = owner_tap_paths
+    return owner_tap_paths
 
 
-OWNER_TAP_PREFIXES = ('.github/',)
+def __getattr__(name: str):
+    if name in ('OWNER_TAP_FILES', 'OWNER_TAP_PREFIXES'):
+        return getattr(_owner_tap_list(), name)
+    raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
 
 
 def scope_paths(scope: dict) -> list[str]:
@@ -120,7 +135,7 @@ def scope_paths(scope: dict) -> list[str]:
 
 def owner_tap_paths(scope: dict) -> list[str]:
     """The PR's changed paths only the owner merges, whatever an audit says (OWNER_TAP_FILES, OWNER_TAP_PREFIXES)."""
-    return [p for p in scope_paths(scope) if p in OWNER_TAP_FILES or p.startswith(OWNER_TAP_PREFIXES)]
+    return [p for p in scope_paths(scope) if _owner_tap_list().is_owner_tap(p)]
 
 
 INHERITED_HOLD = 'it inherits a blocking audit finding'  # lane_inherited_holds.INHERITED: a test keeps them equal
