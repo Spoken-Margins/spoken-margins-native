@@ -2597,7 +2597,8 @@ struct PlaybackScreen: View {
                     // A stop an AI list placed by quote has a place in the text and no time (#6191).
                     let percent = SharedMarginTimelinePlace.place(
                         mediaTimeMs: margin.resolution.localMediaTimeMs,
-                        startChar: margin.resolution.localStartChar,
+                        // Only a sure place in an article's or PDF's own text; a podcast's offset may be in its transcript.
+                        startChar: margin.resolution.isAmbiguous || item.isNativeAudio ? nil : margin.resolution.localStartChar,
                         roughPercent: margin.anchorEvidence.roughPercent,
                         durationMs: interjectionMediaDurationMs,
                         sourceLength: sourceLength
