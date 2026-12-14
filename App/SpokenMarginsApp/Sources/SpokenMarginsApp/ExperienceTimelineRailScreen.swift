@@ -512,9 +512,16 @@ struct ExperienceTimelineRailScreen: View {
             for margin in item.importedCommentaryInterjections[layer.id, default: []] {
                 let row = SharedMarginRow(interjection: margin, layer: layer, itemTitle: item.title, placement: item.sharedMarginPlacement)
                 // A Margin being placed again stays at its old position until the pass writes the new one (#872).
-                let position = (margin.resolution.localMediaTimeMs ?? row.placementStatus.previousMediaTimeMs).map {
-                    max(0, min(100, Int((Double($0) / Double(duration) * 100).rounded())))
-                } ?? margin.anchorEvidence.roughPercent ?? 100
+                // A stop an AI list placed by quote has a place in the text and no time (#6191).
+                let place = SharedMarginTimelinePlace.place(
+                    mediaTimeMs: margin.resolution.localMediaTimeMs ?? row.placementStatus.previousMediaTimeMs,
+                    // Only a sure place in an article's or PDF's own text; a podcast's offset may be in its transcript.
+                    startChar: margin.resolution.isAmbiguous || item.isNativeAudio ? nil : margin.resolution.localStartChar,
+                    roughPercent: margin.anchorEvidence.roughPercent,
+                    durationMs: knownDuration,
+                    sourceLength: sourceLength
+                )
+                let position = place.position
                 result.append(TimelineRailEntry(
                     id: "shared.\(row.id)", position: position, rank: 1,
                     provenance: .sharedMargin,
@@ -522,7 +529,7 @@ struct ExperienceTimelineRailScreen: View {
                     detail: "From \(row.collectionLabel) · \(row.positionDescription)",
                     action: .sharedMargin(row),
                     isNew: row.isNew,
-                    precisePosition: TimelineRailSortKey.percent(position: margin.resolution.localMediaTimeMs ?? row.placementStatus.previousMediaTimeMs, length: knownDuration),
+                    precisePosition: place.precisePosition,
                     reference: .imported(margin.id),
                     // Only a Margin placed at a time shows one; a rough percent stays a percent (#3862).
                     positionLabel: TimelinePositionLabel.label(kind: kind, startMs: margin.resolution.localMediaTimeMs, percent: position)

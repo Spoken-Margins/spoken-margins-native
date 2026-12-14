@@ -45,7 +45,7 @@ To check: that review note and the four issues.
 
 **Age rating.** Answer Apple's age rating questions honestly, so parental controls work (guideline 2.3.6). Applies: at the App Store release. Status: owner step. D11 takes at least 13+, and the questionnaire draft in app-store-submission.md leaves profanity and mature themes to the owner, because some starter podcasts are explicit. To check: that draft.
 
-**Export compliance.** Every upload declares whether the app uses encryption that isn't exempt. The app says it doesn't (`ITSAppUsesNonExemptEncryption: false` in `project.yml`), but it also seals shared content itself with CryptoKit. Applies: now, on every upload. Status: agent work (#6196), which checks the answer against Apple's current pages and every use of encryption in the app. To check: #6196.
+**Export compliance.** Every upload declares whether the app uses encryption that isn't exempt. The app says it doesn't (`ITSAppUsesNonExemptEncryption: false` in `project.yml`). Checked 2026-12-14 (#6196): the app encrypts only through Apple's own frameworks (HTTPS, and CryptoKit to seal shared content), its other cryptography is signatures and hashes, and a finished mass-market app owes no year-end self-classification report, so `false` stays. Applies: now, on every upload, and again when Privacy Pass tokens (the one algorithm the app implements itself) are wired in. Status: done by agent reading; counsel confirms in one line (attorney question 7). To check: app-store-submission.md, section 3, "Export compliance".
 
 **Apple's developer agreement.** The agreement has the developer promise it holds the rights to what goes to Apple's software, and its indemnity covers user content. The team moved to the LLC; #173's status comment dates that 2026-12-04. Applies: now. Status: owner step for counsel (questions 1 and 6). To check: those questions.
 
@@ -81,7 +81,7 @@ The working plan is the United States first. Next come Canada, Australia, New Ze
 
 **What we already do.** Design passes check the largest text size (AX5), and a colour contrast guard runs in the tests. Applies: now. Status: done for each design pass, as a standing practice. To check: `ops/claude/design-pass-brief.md` and `ExperienceColorContrastGuardTests`.
 
-**Apple's Accessibility Nutrition Labels.** The labels are voluntary today; Apple says they will be required for new apps and updates later ([App Store Connect Help](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/overview-of-accessibility-nutrition-labels)). Applies: at the App Store release. Status: agent work (#6195) prepares an answer for each label against Apple's criteria; entering them is the owner's step, listed on #173. To check: #6195.
+**Apple's Accessibility Nutrition Labels.** The labels are voluntary today; Apple says they will be required for new apps and updates later ([App Store Connect Help](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/overview-of-accessibility-nutrition-labels)). Applies: at the App Store release. Status: draft answers written (#6195): Audio Descriptions is not claimed (no video), and the other eight stay unknown until a Test Desk pass over the common tasks (#6267); entering them is the owner's step, listed on #173. To check: `docs/launch/app-store-submission.md`, section 8.
 
 **The web pages: WCAG 2.2, level AA.** The share page, the web listener and the site should meet [WCAG 2.2](https://www.w3.org/TR/WCAG22/) level AA, the usual target, and the site has no accessibility statement yet. Applies: before the public release. Status: agent work (#6198). To check: #6198.
 
@@ -96,6 +96,6 @@ The working plan is the United States first. Next come Canada, Australia, New Ze
 
 ## Sources
 
-Issues: #173 (legal setup and owner steps), #1728, #1729, #2235, #2239, #2842, #2846, #3867, #4897, #5634 (this register), #6186, #6194, #6195, #6196, #6197, #6198.
+Issues: #173 (legal setup and owner steps), #1728, #1729, #2235, #2239, #2842, #2846, #3867, #4897, #5634 (this register), #6186, #6194, #6195, #6196, #6197, #6198, #6267.
 
 Repository pages: [attorney-questions.md](attorney-questions.md) (questions 1 to 6 and decisions D1 to D21), [cybertipline-runbook.md](cybertipline-runbook.md), [content-policy-draft.md](content-policy-draft.md), [privacy-policy-draft.md](privacy-policy-draft.md), [app-store-submission.md](../launch/app-store-submission.md), `Site/copyright/index.html`, `ops/claude/design-pass-brief.md`.

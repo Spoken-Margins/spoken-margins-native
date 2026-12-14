@@ -168,17 +168,18 @@ test('a backup opens as its packets from every way in, named or not; a packet or
   assert.deepEqual(await packetsToOpen(junk, undefined), [{ name: undefined, bytes: junk, fromBackup: false }]);
 });
 
-test('a backup never carries the name typed for sharing: it is written with the three arguments, no sender (#4107)', async () => {
-  // The same wiring as services.ts: a fourth argument would become the packet's sender, as it does for Share.
-  const argumentCounts: number[] = [];
-  const wired = async (...args: Parameters<WritePacket> | [...Parameters<WritePacket>, string]) => {
-    argumentCounts.push(args.length);
-    const [ep, margins, sh, sender] = args as [Episode, Margin[], typeof show | undefined, string | undefined];
+test('a backup never carries the name typed for sharing: the listener\'s own Margins are written with no sender (#4107)', async () => {
+  // The same wiring as services.ts: the fourth argument becomes the packet's sender, as it does for Share. Only a friend's
+  // Margins are signed, with the friend's name (#6183); the listener's own never are.
+  const senders: Array<string | undefined> = [];
+  const wired = async (...args: Parameters<WritePacket>) => {
+    const [ep, margins, sh, sender] = args;
+    senders.push(sender);
     const written = await writePacket(ep, margins, { ...(sh && { show: sh }), ...(sender && { sender }) });
     return { bytes: written.bytes, fileName: written.fileName, mimeType: written.mimeType, contentDigest: written.contentDigest, included: written.included };
   };
-  const result = await buildBackup({ episodes: [episode], shows: [show], margins: writtenMargins() }, wired as WritePacket);
-  assert.deepEqual(argumentCounts, [3]);
+  const result = await buildBackup({ episodes: [episode], shows: [show], margins: writtenMargins() }, wired);
+  assert.deepEqual(senders, [undefined]);
   assert.equal((await readPacket((await packetsInBackup(result.file!.bytes))[0]!.bytes)).sender, undefined);
 });
 

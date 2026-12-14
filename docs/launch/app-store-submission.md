@@ -14,7 +14,7 @@ Re-check the citations if the network code changes before submission.
 
 ### Short answer
 
-- **Does the app collect data?** Draft answer: **Yes, one type: "Other User Content", linked to the user, not used for tracking.** The reason is the optional Readwise sync (row 12): when a listener turns on "Send Margins to Readwise", Margin text and the passage around it go from the phone to their own Readwise account. Over-declaring is safe; under-declaring is the compliance risk (owner's walkthrough on #175, 2026-10-17). Whether that sync is "collection" at all is attorney question 7 ([attorney-questions.md](../legal/attorney-questions.md)). Nothing else is collected on the condition in Q1, which is now met: the owner's server keeps no logs that tie an IP address to a request beyond serving it.
+- **Does the app collect data?** Draft answer: **Yes, one type: "Other User Content", linked to the user, not used for tracking.** The reason is the optional Readwise and Zotero syncs (rows 12 and 19): when a listener turns on "Send Margins to Readwise" or "Send Margins to Zotero", Margin text and the passage around it go from the phone to their own account there. Over-declaring is safe; under-declaring is the compliance risk (owner's walkthrough on #175, 2026-10-17). Whether that sync is "collection" at all is attorney question 7 ([attorney-questions.md](../legal/attorney-questions.md)). Nothing else is collected on the condition in Q1, which is now met: the owner's server keeps no logs that tie an IP address to a request beyond serving it.
 - **Tracking:** No. The app has no ad or analytics SDK and never calls App Tracking Transparency, AdServices, `ASIdentifierManager` or `identifierForVendor`. The only packages are onnxruntime 1.24.2 and ZIPFoundation 0.9.21.
 
 ### What leaves the device
@@ -40,6 +40,13 @@ Apple counts data as "collected" when it leaves the device and the developer or 
 | 15 | **Typing at least 2 letters in the podcast search box** | `itunes.apple.com/search` (Apple's public podcast search) | The typed words as `term`, plus the request itself | `SK/SessionKit/ITunesSearchSourceResolver.swift` (`https://itunes.apple.com/search`); `SK/SessionKit/PodcastNameSearch.swift` (`minimumQueryLength = 2`); `A/CatalogDrawer.swift` |
 | 16 | **Opening, playing or sharing a LessWrong or EA Forum post** | `api.type3.audio/narration/find`, then the narration streams from `dl.type3.audio` | The post's address. The app may read the recording once to line it up with the text, then deletes that copy | `SK/SessionKitFeeds/TypeIIIAudioNarration.swift` (`findEndpoint`); `A/SharedLinkVoiceover.swift`; `A/PublisherAudioTextMapper.swift` |
 | 17 | **Removed from the app (#5359, 2026-11-25).** Builds up to 37 had two opt-in Settings switches, "Help make listening maps" and "Look up community maps"; later builds have neither and never call the maps server | None from builds after #5359. Builds 36 and 37 can still reach `/api/v1/maps/transcripts` and `/api/v1/maps/` while the server answers | Nothing from builds after #5359 | `SK/SessionKit/CommunityMapUpload.swift` and `SK/SessionKit/CommunityMapFetch.swift` are kept with no app caller; `scripts/tests/test_server_contact_consent.py` guards that |
+| 18 | **The listener connects Zotero** (Settings › Zotero, user ID and API key) or follows a public Zotero group collection; the lists are read when Following opens or is pulled, and a paper's PDF is fetched when the listener adds it (#4341) | `api.zotero.org` (items, deleted items); the PDF from Zotero's file storage or an open copy the entry names (`arxiv.org`, PubMed Central's `pmc-oa-opendata.s3.amazonaws.com`, the `doi.org` target) | The user's own API key, only to `api.zotero.org` (a redirect off that host drops it). It is kept in the Keychain (service `com.spokenmargins.zotero`) | `A/PaperSourcesState.swift` (Keychain store, cookie-less session); `SK/SessionKitFeeds/ZoteroConnection.swift`, `ZoteroPaperReader.swift`, `ArxivPaperLink.swift`, `PubMedPaperReader.swift` |
+| 19 | **Off by default.** The listener turns on "Send Margins to Zotero" and answers the first-send question; then one pass, and one a minute while the app is active, including Margins that already exist (#4342) | `POST` and `PATCH` `api.zotero.org/users/<id>/items` | Child notes on the user's own Zotero entries: the Margin's words, the passage around it, the PDF page, spoken or written, the date, and a `Spoken Margins ref`; tagged "Spoken Margins". No audio. Turning it off or disconnecting leaves the notes in Zotero | `SK/SessionKitFeeds/ZoteroNotes/ZoteroNotesAPI.swift` (`base`, `createNotes`, `updateNote`), `ZoteroNoteBody.swift`; `A/ZoteroNoteSync.swift` |
+| 20 | **The user adds a Google Doc link**, in the app or from the share sheet (#2998) | `docs.google.com/document/d/<id>/export?format=docx`; redirects followed only to `docs.google.com` and `*.googleusercontent.com` | The link. No cookies or sign-in, so a private Doc fails | `SK/SessionKit/GoogleDocLink.swift`; `A/GoogleDocImport.swift`; `App/SpokenMarginsShareExtension/Sources/SourceLinkShareViewController.swift` (`GoogleDocExportFetcher.fetch`) |
+| 21 | **The user downloads an extra voice** in Settings | `huggingface.co` (the model files), `raw.githubusercontent.com` (licence texts), straight from the publishers; no signed catalog is fetched (`catalogURL` is nil) | Nothing beyond the request | `A/VoiceDownloadsModel.swift` (`catalogURL`); `App/SpokenMarginsApp/Resources/VoiceCatalog/catalog-snapshot.json` |
+| 22 | **Share as Link's sender check**, same builds and consent as row 13 (#1728, #4137) | `POST /api/v1/attest/challenge` and `/api/v1/attest/register` on the owner's server; Apple's App Attest and DeviceCheck services | An App Attest key attestation, and, when the server asks, a short-lived DeviceCheck token the server passes to Apple to read or set this iPhone's two bits. The server keeps no device identifier | `SK/SessionKit/AppAttestClient.swift`; `A/DeviceCheckTokenProvider.swift`; `A/ShareLinkSender.swift` (`ShareLinkAttestation`, `makeClient`) |
+| 23 | **Book clubs**, only in a build with `SM_CLUB_CREATION` on (Debug and the owner's phone builds; off in Release, `project.yml`) (#1799) | `/api/v1/clubs/...` on the owner's server | Posts and the club header, each sealed on the phone with a key that stays in the invite link's `#` part; the server keeps the sealed bytes, the club id, proof hashes and day-precision dates, and deletes a club idle 90 days | `SK/SessionKit/ClubClient.swift`, `ClubSealing.swift`; `A/ClubCoordinator.swift`; `docs/design/club-mailbox.md` section 3 |
+| 24 | **The user opens an item's Timeline** that has pictures or a YouTube embed (#2032, #4411; never at import or in the background) | The picture's own address; `i.ytimg.com` for a YouTube video's still | Nothing beyond the request; no cookies, a download that stops at 16 MB, kept in Caches | `A/SourcePictureView.swift` (`previewImageURL`); `SK/SessionKit/SourcePictureLoader.swift` (`maximumBytes`, no cookies) |
 
 Also checked, and nothing leaves the device:
 
@@ -47,13 +54,13 @@ Also checked, and nothing leaves the device:
 - **Microphone recordings** (Margins) stay in local files. They leave only when the user exports a packet through the share sheet (`A/SharingExperience.swift:868`, `A/ExportScreen.swift:116`, `:204`).
 - **Packets** hold the Margins' audio and text, the source URLs, fingerprints, a random sender code made on the phone (one per phone) and an optional sender label the user types (`A/SharingExperience.swift:79`, `:287`). A packet sent as a file goes only where the listener sends it. A packet is uploaded only by **Share as Link**, sealed, after the listener agrees (row 13); the entitlements hold only the app group.
 - **ShazamKit** matches against a catalog built on the device (`SK/SessionKitAudio/PodcastAnchorEvidence.swift:285`, `:354`), never Shazam's servers.
-- **Share, Safari and widget extensions** make no network calls. The Live Activity has no push (`pushType: nil`).
+- **Safari and widget extensions** make no network calls. The **Share extension** makes one: it fetches a Google Doc's export when a Google Doc link is shared to it (row 20). The Live Activity has no push (`pushType: nil`).
 - **Not present anywhere:** analytics, crash reporting SDKs, MetricKit upload, remote push, CloudKit or iCloud, Sign in with Apple, location, contacts, photos, health, StoreKit.
 - **Both are called now** (this replaces "never called today"): the server-config fetch (`SK/SessionKit/BridgeManifestStore.swift`, run by `A/BridgeService.swift`; row 14) and the podcast name search (`SK/SessionKit/ITunesSearchSourceResolver.swift`, created in `A/CatalogDrawer.swift`; row 15). Re-check this page when a new request is wired up; `scripts/tests/test_server_contact_consent.py` lists every file that reaches the owner's server.
 
 ### Answer per data type
 
-Every answer below is **Not collected** except one: **User content: other** is declared as collected, linked to the user, not used for tracking, because of the Readwise sync (row 12). That is the conservative reading; the other answers make "Linked to identity" and "Used for tracking" moot. The reason column says why.
+Every answer below is **Not collected** except one: **User content: other** is declared as collected, linked to the user, not used for tracking, because of the Readwise and Zotero syncs (rows 12 and 19). That is the conservative reading; the other answers make "Linked to identity" and "Used for tracking" moot. The reason column says why.
 
 | Apple data type | Answer | Why |
 |---|---|---|
@@ -64,7 +71,7 @@ Every answer below is **Not collected** except one: **User content: other** is d
 | Sensitive info | Not collected | — |
 | Contacts | Not collected | — |
 | User content: audio | Not collected (pending the lawyer, redline B6) | Recordings stay on the device and are shared as a file the user sends. In a build with link creation on, **Share as Link** uploads them sealed (row 13); whether that counts as "collected" is the open question in B6 |
-| User content: other (Margin text, notes) | **Collected: "Other User Content", linked to the user, not used for tracking** | Only if the listener turns on "Send Margins to Readwise": Margin text and the passage around it go to their Readwise account (row 12). Everyone else's Margin text stays on the device and is shared only as a file the user sends. Nothing goes to OpenAI: that client is removed (row 10). Share links (row 13) and the community-map upload (row 17) also send Margin text or transcripts to the owner's server; see redline B6 for how those might change this answer |
+| User content: other (Margin text, notes) | **Collected: "Other User Content", linked to the user, not used for tracking** | Only if the listener turns on "Send Margins to Readwise" or "Send Margins to Zotero": Margin text and the passage around it go to their own Readwise or Zotero account (rows 12 and 19). Everyone else's Margin text stays on the device and is shared only as a file the user sends. Nothing goes to OpenAI: that client is removed (row 10). Share links (row 13) and the community-map upload (row 17) also send Margin text or transcripts to the owner's server; see redline B6 for how those might change this answer |
 | User content: emails or texts, photos or videos, gameplay, customer support | Not collected | Support is by email from the user's own mail app |
 | Browsing history | Not collected | Article and feed URLs go only to the site itself (rows 3, 7) |
 | Search history | Not collected | Episode titles (row 4) and words typed in the podcast search box (row 15) go to Apple's iTunes Search to answer the request. The app keeps no search history of its own |
@@ -73,7 +80,7 @@ Every answer below is **Not collected** except one: **User content: other** is d
 | Usage data: product interaction, advertising, other | Not collected | Playback events are logged on the device only (`M:628`). Diagnostics go out only when the user copies them into an email (`A/SettingsScreen.swift:351`) |
 | Diagnostics: crash, performance, other | Not collected | No crash SDK. Crash logs reach the developer only through Apple's own opt-in sharing (Xcode Organizer). Check Apple's current guidance on declaring that at submission (#175, "Crash reporting through Xcode Organizer") |
 | Surroundings, body | Not collected | — |
-| Other data | Not collected | Readwise and Raindrop tokens go only to the user's own account at that service (row 9). The Margin text sent to Readwise is under "User content: other" above |
+| Other data | Not collected | Readwise, Raindrop and Zotero keys go only to the user's own account at that service (rows 9 and 18). The Margin text sent to Readwise or Zotero is under "User content: other" above |
 
 ### Mismatches with the privacy manifests
 
@@ -90,7 +97,8 @@ The draft label above describes the app. The public privacy policy (`Site/privac
 - the launch-time fetches from the developer's own server (rows 1 and 2);
 - automatic feed refresh, transcript fetches and Wi-Fi downloads (rows 3, 5, 6);
 - a recipient's device fetching the source URLs in a packet someone sent them (row 4);
-- Readwise and Raindrop (row 9). The policy now covers the optional Readwise sync of Margin text (`Site/privacy/index.html:12-13`); check it matches row 12 when #455 lands.
+- Readwise and Raindrop (row 9). The policy now covers the optional Readwise sync of Margin text; check it matches row 12 when #455 lands.
+- Zotero, Google Doc links, voice downloads, the share-link sender check, book clubs and Timeline pictures (rows 18 to 24), and the removal of community maps (row 17): the policy covers each since #6186 (2026-12-14).
 
 It also says there is "no developer-operated … backend", but rows 1 and 2 use one. Updating the policy is #455's job; this list is its input.
 
@@ -188,7 +196,15 @@ My pick is option 1, as a small follow-up. Users can still add any feed they lik
 
 **Support URL, DRAFT:** `https://spokenmargins.com/support/` (`Site/support/index.html`; the app links it at `A/SettingsScreen.swift:340`). **Privacy policy URL, DRAFT:** `https://spokenmargins.proximitytoprogress.com/privacy/`. **Support contact:** [SUPPORT CONTACT — TO FILL]. Check both URLs are live before submitting.
 
-**Export compliance:** `ITSAppUsesNonExemptEncryption: false` (`project.yml:116`). The app uses only HTTPS and Apple's own encryption.
+**Export compliance (checked 2026-12-14, #6196):** keep `ITSAppUsesNonExemptEncryption: false` (`project.yml:281`). This is an agent's reading of Apple's pages and the EAR, not legal advice; the one open point is question 7 in [attorney-questions.md](../legal/attorney-questions.md).
+
+- **Why `false`.** Apple's key means the app "either uses no encryption, or only uses encryption that's exempt" ([ITSAppUsesNonExemptEncryption](https://developer.apple.com/documentation/bundleresources/information-property-list/itsappusesnonexemptencryption)), and its documentation table asks for nothing when an app "uses encryption limited to that within the Apple operating system" ([Export compliance documentation](https://developer.apple.com/help/app-store-connect/reference/export-compliance-documentation-for-encryption/)). Every place the app encrypts data to keep it secret goes through Apple's own frameworks: HTTPS through `URLSession`, and AES-256-GCM through CryptoKit to seal share links, replies and book-club posts on the phone (`SK/SessionKit/ShareLinkSealing.swift:116`, `SK/SessionKit/ClubSealing.swift:127`, `SK/SessionKit/ReplyBox.swift:84,113`). Keychain items (`A/KeychainStore.swift:18`) and file protection (`SK/SessionKit/LinkListHandoffFolder.swift:57`) are the operating system's own.
+- **The app's other cryptography is not for secrecy.** HMAC-SHA-256 for share-link open tokens and podcast map fingerprints (`SK/SessionKit/ShareLinkOpenedToken.swift:19`, `SK/SessionKit/EpisodeMapModels.swift:221`), Curve25519 signature checks on the voice catalog (`SK/SessionKit/VoiceModelCatalogVerifier.swift:139`), App Attest and SHA-256 hashes are authentication, signatures and integrity, which the EAR leaves out of "cryptography for data confidentiality" (Category 5 Part 2, 5A002.a Technical Note 1).
+- **The one algorithm the app implements itself** is blind RSA for Privacy Pass tokens (`SK/SessionKit/PrivacyPassToken.swift`, `SK/SessionKit/BlindRSAInteger.swift`, RFC 9474), because CryptoKit has no RSA. It is a signature scheme, and nothing in the app calls it yet (`PrivacyPassToken.swift:18`). Check this answer again the day it is wired in.
+- **No third-party cryptography.** The linked packages are ML and speech code plus ZIPFoundation (`project.yml` packages, `Packages/SessionKit/Package.swift`), and none is a crypto library. swift-crypto is linked only in the Linux test build. Their compiled binaries were not inspected.
+- **No year-end self-classification report.** Apple warns that an app with exempt encryption "might" owe one ([Complying with encryption export regulations](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations)). Under 15 CFR 740.17(e)(3) (eCFR, 2026-12-01), that report covers mass-market encryption *components* and 'executable software' taken from hardware components, plus non-mass-market items. A complete consumer app sold on the App Store meets the mass-market note (Note 3 to Category 5 Part 2) and is 5D992.c, with no report.
+- **France.** A French declaration is needed only for "an industry standard algorithm, not provided within the Apple operating system" (Apple's table above). The app has none in use today; Privacy Pass would need a look when it ships.
+- **Not read:** the wording of App Store Connect's own encryption questions, which sits behind sign-in. Apple's public pages above are what this rests on.
 
 ## 4. Developer-only UI in a Release build
 
@@ -306,3 +322,73 @@ Added 2026-10-31 from the Apple Developer Program License Agreement and TestFlig
 9. **Safari web extension (Attachment 7, 3.3.7E). Checked 2026-10-31.** `App/SpokenMarginsBrowserTextExtension/Resources/manifest.json` asks for `activeTab`, `nativeMessaging` and `scripting` only: no `tabs`, `history`, `webNavigation` or host permissions. It runs when the listener taps it and sends the selected or readable text to the app. Keep one purpose; a new permission needs a note here.
 10. **Public statements about Apple (9.4, 2.6). Action.** Say nothing about our relationship with Apple (no "partner", "approved by", "works with Apple" claims) in the site, listing or README. Apple names and logos (App Store badge, "Made for iPhone") follow Apple's guidelines. Search `Site/` and `README.md` for these before launch.
 11. **Accessibility changes by listeners (3.3.4(A)(viii)). Read 2026-11-05; no app change.** Listeners may use Apple's tools to make subtitles, translations and summaries of content in the app. The owner's call is to hold nothing for this; counsel gets the one line under question 1 of [attorney-questions.md](../legal/attorney-questions.md).
+
+## 8. Accessibility Nutrition Labels (#6195)
+
+Added 2026-12-14 at `main` `02dc04c`. **Nothing here has been entered in App Store Connect.** Entering the answers is the owner's step (#173).
+
+**What this chapter needs from the owner: nothing yet.** Today no label can honestly be claimed, because no session has run Apple's checks on the app's common tasks; the follow-up issue (#6267) runs them on a test simulator and fills in the answers below. The labels are voluntary today, and Apple says they will be required for new apps and updates later ([overview](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/overview-of-accessibility-nutrition-labels), read 2026-12-14).
+
+### How Apple decides
+
+A label may be claimed only when a listener can finish every common task of the app with that feature on. Apple's common tasks are the app's main purpose (what the listing and screenshots promise), the first launch and onboarding, login, purchases and settings. For Spoken Margins that means adding an item (a link, a page from Safari, a file, a podcast), listening to it, recording and hearing a Margin, sharing Margins and opening a friend's, the first-run flow and Settings. The app has no login and no purchase today (no StoreKit; section 7, point 4), so those two don't apply. Answers are given per device: the app runs on iPhone and iPad, and has a Watch app, which needs its own answers.
+
+Each answer below is one of three words. **Supported** means a check on a test simulator or device passed for every common task. **Not yet** means a check failed, or the app lacks the feature, and names the issue that fixes it. **Unknown** means only tests or code point the way, which is not enough to claim it: "the code says, not seen". No answer here rests on reading code alone.
+
+### VoiceOver
+
+Apple's criteria ([page](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/voiceover-evaluation-criteria)): every element can be reached and used with VoiceOver alone; controls have short, accurate labels with their state spoken; reading order is logical, with no skips or loops; a sheet takes focus; long-presses and drags have a VoiceOver action instead.
+
+Answer: **unknown.** The evidence points the right way. Xcode's accessibility audit runs over the article, recording, sharing and add-item screens and fails on any unnamed control or too-small tap target (`App/SpokenMarginsAppUITests/VoiceOverAuditUITests.swift`), but it runs only when a phone build is cut, and it does not drive VoiceOver. Its own header says the by-ear pass is still owed. Unit tests cover the playback bar, Margin rows, row labels, Live Activity and VoiceOver announcements (`PlaybackBarAccessibilityTests`, `MarginRowAccessibilityTests`, `RowAccessibilityLabelTests`, `VoiceOverAnnouncementsTests`), and rows offer VoiceOver actions in place of long-press (#1917). The gap: nobody has walked the common tasks with VoiceOver on. A missed announcement on a friend's pinned Margin card is open as #6255.
+
+### Voice Control
+
+Apple's criteria ([page](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/voice-control-evaluation-criteria)): every tappable element works with "Show numbers" and "Show names", and its spoken name matches its visible text; swipes and long-presses have a spoken alternative; recording can be started and stopped by voice; text fields take dictation and editing.
+
+Answer: **unknown.** Voice Control names come from the same labels as VoiceOver, and the record button, Filter, Sort and a few others carry extra spoken names (`accessibilityInputLabels`, guarded by `MarginRecordNamesTests`). A Margin can be ended by saying "stop margin" (#3940). The gap: nobody has tried "Show names" across the common tasks, and swipe-only actions (the edge swipe back to the Library, scrubbing) have not been tried by voice.
+
+### Larger Text
+
+Apple's criteria ([page](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/larger-text-evaluation-criteria)): body text grows to at least 200% of the default (Dynamic Type passes 200% at AX3 and 300% at AX5) without overlap or severe truncation; text that is cut short is available in full elsewhere; Zoom doesn't count. On the Watch the bar is "larger than 140%".
+
+Answer: **unknown, closest to supported.** This is the most tested of the nine. Every design pass checks the largest size, AX5, and asks that the main action stays reachable with nothing cut short (`ops/claude/design-pass-brief.md`). Layout tests render the dock, play queue, footnote card, Next Margin pill, share sheet, clubs and live sessions at large sizes (`AdaptiveStackFitTests`, `PlaybackDockLayoutTests`, `ClubScreenLargeTextTests` and others), and the Test Desk has looked at many screens at AX5 for their pull requests (#5803, #5957, #5968, #5790). The player's icon line stops growing at AX3 on purpose and offers the Large Content Viewer instead. The gap: no single pass has covered every common task at AX3 and AX5, and the Watch app has not been checked.
+
+### Dark Interface
+
+Apple's criteria ([page](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/dark-interface-evaluation-criteria)): the app is dark by default, or the listener can keep it dark (system Dark Mode counts); no bright flashes; contrast holds in dark mode, also with Increase Contrast on.
+
+Answer: **unknown, closest to supported.** The app follows the system's Dark Mode and doesn't force light anywhere (the code says, not seen); the player's Listening options sheet and sleep timer are drawn dark in both themes. Every colour pair is measured in light and dark by the contrast tests (below), and the screen tours capture each screen in both appearances. The gap: no pass of every common task in dark mode, looking for white flashes (web pages loading, sheets, the share extension).
+
+### Differentiate Without Color Alone
+
+Apple's criteria ([page](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/differentiate-without-color-alone-evaluation-criteria)): no common task relies on colour alone; test with the Grayscale colour filter; shape, order, icons or words carry the meaning, by default rather than behind a setting.
+
+Answer: **unknown.** It is a standing project rule, since the owner is red-green colourblind, and code follows it in places (the selection circle changes shape, unread club posts are spoken as "new", the share sender's icon is never the only cue). The app also honours the system's Differentiate Without Color setting (`AccessibilityPreferences.swift`, tested in `AccessibilityFixProofTests`). The gap: nobody has walked the common tasks with the Grayscale filter on.
+
+### Sufficient Contrast
+
+Apple's criteria ([page](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/sufficient-contrast-evaluation-criteria)): text at 4.5 to 1 against its background; controls and state indicators at 3 to 1; checked in light and dark, and with Bold Text, Increase Contrast and Reduce Transparency on.
+
+Answer: **unknown, closest to supported.** A host test measures every registered colour pair in light and dark, text pairs at 4.5 to 1 and other pairs at 3 to 1 (`Packages/SessionKit/Tests/SessionKitCoreTests/ExperienceColorContrastTests.swift`), with more for the Watch plates, Live Activity, the share extension and the Settings tiles. The only pairs below their floor are the faint default borders and input fills, kept faint on purpose; with Increase Contrast on, the borders reach 3 to 1 (#1922). The gap: the test checks the design's colours, not what is drawn on glass and blur, and nobody has looked at the common tasks with Increase Contrast and Reduce Transparency on.
+
+### Reduced Motion
+
+Apple's criteria ([page](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/reduced-motion-evaluation-criteria)): with Reduce Motion on, no parallax, animated blur, spinning or multi-speed motion; moving pictures stop or get a stop control; motion that carries meaning is replaced by a fade or colour change rather than removed.
+
+Answer: **unknown.** Nearly 30 files read the Reduce Motion setting, the design brief asks for a still form of every animation, and two source scans guard it (`scripts/tests/test_reduce_motion.py`, `scripts/tests/test_no_phase_animator.py`). The gap: nobody has walked the common tasks with Reduce Motion on.
+
+### Captions
+
+Apple's criteria ([page](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/captions-evaluation-criteria)): time-synchronized text for video, or a good transcript of audio-only content such as podcasts; listeners can tell which media has text; if captioned content is rare, don't claim it.
+
+Answer: **unknown.** The app plays no video. Articles, PDFs and transcripts are read aloud from text the listener can see, with the sentence being read highlighted (J1 in `docs/journeys.md`), and voice Margins are written out as words. Podcasts show a transcript only when the show publishes one, and many don't. Whether that counts as "rare" is the open question: the most likely honest answer is to claim Captions only if a check shows that text is on screen for every item the app voices itself, and that podcasts without a transcript are plainly marked as such. Apple's page does not say how an app that mostly reads text aloud should answer.
+
+### Audio Descriptions
+
+Apple's criteria ([page](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/audio-descriptions-evaluation-criteria)): spoken descriptions of on-screen events in video and other time-based visual content; don't claim it if little or no described content exists.
+
+Answer: **don't claim it.** The app has no video and no time-based visual content (no `AVPlayerViewController`, `VideoPlayer` or `AVPlayerLayer` in the app). Leave the label unselected. Re-check if onboarding ever gets a video.
+
+### What would change these answers
+
+The check that settles the unknowns is #6267: one Test Desk pass over the common tasks on a test simulator, per feature, with captures. Each failure it finds becomes its own issue and turns that answer into **not yet**; each full pass turns it into **supported**. Re-run the pass before each App Store submission, because Apple asks for the labels to be re-checked with every update.

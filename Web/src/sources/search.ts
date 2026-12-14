@@ -12,12 +12,8 @@ export interface SearchOptions {
   limit?: number;
 }
 
-export class SearchError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'SearchError';
-  }
-}
+export { SearchError } from './search-error.ts';
+import { SearchError } from './search-error.ts';
 
 interface ItunesResult {
   kind?: unknown;

@@ -4,6 +4,7 @@
 import type { DataApi } from './data.tsx';
 import { placeByPercent } from './logic/import.ts';
 import type { PlacedImport } from './logic/import.ts';
+import { learnVoiceKeys } from './logic/voice-key.ts';
 import type { Episode } from '../shared/model.ts';
 
 /**
@@ -19,6 +20,8 @@ export function placeMarginsOnAudio(
   return async (episode, data) => {
     // A packet whose episode wasn't stored has said so already; no Margin goes in for an episode that isn't there.
     if (!(await saved.then(() => true, () => false))) return;
+    // Clips are compared by what they say, learned before the sync match (#6184).
+    await learnVoiceKeys([...placed.pending.map((p) => p.margin), ...data.margins.filter((m) => m.episodeId === episode.id)]);
     for (const margin of placeByPercent(placed.pending, episode, data.margins)) await data.addMargin(margin);
   };
 }

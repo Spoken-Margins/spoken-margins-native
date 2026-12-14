@@ -1,5 +1,8 @@
 app.spokenmargins.com {
 	# managed-by: spokenmargins-web (research/B4/deploy/deploy.sh)
+	# Browsers that have been here once stay on https for a year (#6194). No
+	# includeSubDomains or preload: see caddy-site.caddy.
+	header Strict-Transport-Security "max-age=31536000"
 	# The web app (Web/, a static Vite PWA, #3020), copied here by
 	# deploy-web.sh. Its own host, because the feed relay and the share-link
 	# reads answer only a listed Origin other than their own host. No log

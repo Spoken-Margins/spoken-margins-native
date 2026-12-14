@@ -104,6 +104,8 @@ struct PlaybackScreen: View {
     @State private var isFindInTextPresented = false
     @State private var sourceTextTarget: PlaybackTextReaderTarget?
     @State private var isPlaybackOptionsPresented = false
+    /// The "Reading voice" row, loaded by the options column, which is always there (`ListeningOptionsVoiceRow`).
+    @State private var readingVoiceRow: PublisherAudioAttribution.VoiceRow?
     @State private var pendingOptionsDestination: OptionsDestination?
     /// Settings › About › Labs: "Find the good parts with your AI" (#5475).
     @AppStorage(GoodPartsLabs.defaultsKey) private var goodPartsLabsOn = false
@@ -692,7 +694,7 @@ struct PlaybackScreen: View {
                             fraction: model.renderedFractionForPlayback,
                             isNativeAudio: model.selectedItem.isNativeAudio
                         )
-                        ListeningOptionsVoiceRow()
+                        ListeningOptionsVoiceRow(row: $readingVoiceRow)
                         onDeviceSpeechGenerationControl
                         reflectionOptions
                         if GoodPartsLabs.offers(labsOn: goodPartsLabsOn, item: model.selectedItem) {
@@ -701,6 +703,11 @@ struct PlaybackScreen: View {
                         // The chatbot paste panel waits for the first session to end (#5873).
                         if model.firstSessionShows(.conversationPanel) { conversation }
                         sessionActionDock
+                    }
+                    // Cleared first: the row is kept here, past the sheet, and must never show another item's voice while it loads.
+                    .task(id: model.snapshot.publisherAudioSource) {
+                        readingVoiceRow = nil
+                        readingVoiceRow = await ListeningOptionsVoiceRow.load(model: model)
                     }
                     .background(AppColors.listeningBackground)
                     .navigationTitle("Listening options")
@@ -2581,13 +2588,21 @@ struct PlaybackScreen: View {
             sourceHeaderEntries = [.sourceItem]
         }
         let mediaDurationMs = max(1, interjectionMediaDurationMs ?? 1)
-        let importedEntries = model.selectedItem.importedCommentaryLayers
+        let item = model.selectedItem
+        let sourceLength = item.timelineSource.characterCount > 0 ? item.timelineSource.characterCount : item.text.count
+        let importedEntries = item.importedCommentaryLayers
             .filter { $0.deletedAt == nil }
             .flatMap { layer in
-                (model.selectedItem.importedCommentaryInterjections[layer.id] ?? []).map { margin in
-                    let percent = margin.resolution.localMediaTimeMs.map {
-                        max(0, min(100, Int((Double($0) / Double(mediaDurationMs) * 100).rounded())))
-                    } ?? margin.anchorEvidence.roughPercent ?? 100
+                (item.importedCommentaryInterjections[layer.id] ?? []).map { margin in
+                    // A stop an AI list placed by quote has a place in the text and no time (#6191).
+                    let percent = SharedMarginTimelinePlace.place(
+                        mediaTimeMs: margin.resolution.localMediaTimeMs,
+                        // Only a sure place in an article's or PDF's own text; a podcast's offset may be in its transcript.
+                        startChar: margin.resolution.isAmbiguous || item.isNativeAudio ? nil : margin.resolution.localStartChar,
+                        roughPercent: margin.anchorEvidence.roughPercent,
+                        durationMs: interjectionMediaDurationMs,
+                        sourceLength: sourceLength
+                    ).position
                     return PlaybackTimelineEntry.importedCommentary(layer, margin, percent)
                 }
             }

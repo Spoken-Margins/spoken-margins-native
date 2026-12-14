@@ -13,7 +13,7 @@ import { landingOffer, type Landing } from '../logic/import.ts';
 import { marginRows, nextMargin, opensOnMarginsTab, playQueue, startFor, unheardCount, type NextMargin, type Row } from '../logic/margins-control-center.ts';
 import { nextSpeed, timelineFraction, timelinePosts } from '../logic/library.ts';
 import {
-  allPicked, candidateLabel, currentPicks, pickedFromList, pickedMargins, preselected, nowCard, replyBackOffer, savedFileNextStep, shareCaption, selectAllLabel, selectAllTap,
+  allPicked, candidateLabel, currentPicks, marginsToShare, preselected, nowCard, replyBackOffer, savedFileNextStep, shareCaption, selectAllLabel, selectAllTap,
   starredPicks, starredShareList, whyNotShared,
 } from '../logic/reply-back.ts';
 import { plainError } from '../logic/messages.ts';
@@ -825,13 +825,14 @@ function ShareMargins({
   // A Margin already sent back through a link starts unticked; a later one starts ticked as usual (#4675).
   const starting = box && listed ? withoutSent(firstPicks, listed) : firstPicks;
   const picked = currentPicks(listed ?? [], changed, starting);
-  const toWrite = offer ? pickedMargins(offer, picked) : starredList ? pickedFromList(starredList, picked) : margins;
+  // Only the listener's own Margins are ever written (#6183): with no list, a friend's are left out, never signed as theirs.
+  const toWrite = marginsToShare(margins, offer, starredList, picked);
   const replyIds = new Set((offer?.replies ?? []).map((m) => m.id));
   // The sender's phone keeps an answer only when each reply in it answers a Margin from this link's packet (#4675,
   // ReplyBoxRecord.check): a reply to another link's or file's Margins goes only as a file, never through the box.
   const forBox = box ? splitForLink(toWrite, box.packetDigest) : undefined;
   // Greyed buttons say why (#3784), and point at the sentence so a screen reader reads it too.
-  const whyNot = box && toWrite.length === 0 && listed && everythingSent(listed) ? REPLY_SEND_WORDS.allSent : whyNotShared(listed, toWrite.length);
+  const whyNot = box && toWrite.length === 0 && listed && everythingSent(listed) ? REPLY_SEND_WORDS.allSent : whyNotShared(listed, toWrite.length, margins);
   // Nothing ticked, or more ticked than the writer takes (#4093): the buttons are greyed, and the sentence says why.
   const blocked = whyNot !== undefined;
   // What to do with a saved file, kept on the panel: a toast is gone in six seconds.

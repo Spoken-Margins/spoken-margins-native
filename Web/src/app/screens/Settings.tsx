@@ -121,7 +121,7 @@ function BackupSection() {
   const backUp = async () => {
     setBusy(true);
     try {
-      const result = await buildBackup(data, (episode, margins, show) => services.packets.writePacket(episode, margins, show));
+      const result = await buildBackup(data, (episode, margins, show, sender) => services.packets.writePacket(episode, margins, show, sender));
       if (result.file) {
         // Through the Android app's share sheet there; a closed sheet saved nothing, so it neither says so nor counts.
         const file = new File([result.file.bytes as BlobPart], result.file.name, { type: result.file.mimeType });

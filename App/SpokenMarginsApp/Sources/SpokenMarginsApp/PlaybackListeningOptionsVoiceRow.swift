@@ -6,8 +6,16 @@ import SwiftUI
 /// `PublisherAudioAttribution`, so the button's text, never its icon or a colour, carries the meaning.
 struct ListeningOptionsVoiceRow: View {
     @EnvironmentObject private var model: Gate1AppModel
-    @State private var row: PublisherAudioAttribution.VoiceRow?
+    /// Loaded by the column around it (`ListeningOptionsVoiceRow.load`), whose view is always there: a `.task` on this
+    /// row's own `Group`, whose only child was the `if` below, never ran while the row was hidden, which is how it
+    /// starts, so the row never came (the same fault as the week card, #5630).
+    @Binding var row: PublisherAudioAttribution.VoiceRow?
     @State private var switching = false
+
+    /// The row for the item in the player: nil for an item without the publisher's audio and a ready map.
+    static func load(model: Gate1AppModel) async -> PublisherAudioAttribution.VoiceRow? {
+        await model.publisherAudioVoiceRow(itemId: model.selectedItem.id)
+    }
 
     var body: some View {
         Group {
@@ -43,11 +51,10 @@ struct ListeningOptionsVoiceRow: View {
                 .accessibilityIdentifier("playback.readingVoice")
             }
         }
-        .task(id: model.snapshot.publisherAudioSource) { await reload() }
     }
 
     private func reload() async {
-        row = await model.publisherAudioVoiceRow(itemId: model.selectedItem.id)
+        row = await Self.load(model: model)
     }
 
     private func tap(_ button: PublisherAudioAttribution.VoiceRowButton) async {

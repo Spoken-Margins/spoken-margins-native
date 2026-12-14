@@ -9,6 +9,7 @@ import { sharedWords } from '../../packet/write.ts';
 import { appleEpisodeRef } from '../../sources/apple.ts';
 import { samePage } from '../../sources/substack.ts';
 import type { PacketRead } from '../ports.ts';
+import { voiceKey } from './voice-key.ts';
 
 export interface PlacedImport {
   /** The episode the Margins belong to: the listener's own, or a new one from the packet. */
@@ -37,12 +38,33 @@ export interface PlacedImport {
 }
 
 /**
- * The same Margin: same episode, the same moment to the half second, and the same words. With the episode's title,
- * a voice Margin here without words matches its own copy from a packet, which carries placeholder words (#3025).
+ * The same Margin (#6184). By identity first: the packet's own id for it, which a re-import of the same packet carries,
+ * or one the listener's Margin went out under (`sharedAs`). Otherwise the same episode, the same moment to the half
+ * second, the same words, no two different senders, and for two voice Margins the same clip. With the episode's title,
+ * a voice Margin here without words matches its own copy from a packet, which carries placeholder words (#3025), so
+ * those words say nothing about who spoke: the clip does. A Margin with no author on either side may match a signed one,
+ * since the listener's own Margin comes back in a friend's packet under the friend's name, and an older backup kept a
+ * friend's Margins unsigned. Two clips are compared by `voiceKey`, learned ahead with `learnVoiceKeys`; a clip not yet
+ * learned is not a match, so a Margin that can't be told apart is kept rather than dropped as "already here".
  */
 export function sameMargin(a: Margin, b: Margin, episodeTitle?: string): boolean {
+  if (a.episodeId !== b.episodeId) return false;
+  if (a.id === b.id || a.sharedAs?.includes(b.id) || b.sharedAs?.includes(a.id)) return true;
   const words = (m: Margin): string => (episodeTitle === undefined ? (m.text ?? '').trim() : sharedWords(m, episodeTitle));
-  return a.episodeId === b.episodeId && Math.abs(a.atSeconds - b.atSeconds) < 0.5 && words(a) === words(b);
+  return Math.abs(a.atSeconds - b.atSeconds) < 0.5 && words(a) === words(b) && sameSender(a, b) && sameClip(a, b);
+}
+
+function sameSender(a: Margin, b: Margin): boolean {
+  const left = a.author?.trim();
+  const right = b.author?.trim();
+  return !left || !right || left === right;
+}
+
+function sameClip(a: Margin, b: Margin): boolean {
+  if (!a.voice || !b.voice) return true;
+  if (a.voice.blob === b.voice.blob) return true;
+  const left = voiceKey(a.voice.blob);
+  return left !== undefined && left === voiceKey(b.voice.blob);
 }
 
 /** The author stored on a packet's Margins when the sender gave no name. */
@@ -90,6 +112,16 @@ export function packetShowFor(show: Show | undefined, episode: Episode): Show | 
   if (!show?.id.startsWith(SHARED_SHOW_PREFIX)) return show;
   const title = episode.showTitle?.trim();
   return title ? { ...show, title } : undefined;
+}
+
+/**
+ * The Margins whose voice clips an import of this packet compares (#6184): the packet's own, and the ones stored on the
+ * listener's copy of its episode. `learnVoiceKeys` them before `placeImport`, so `sameMargin` can tell two clips apart.
+ */
+export function clipsToCompare(read: PacketRead, episodes: readonly Episode[], margins: readonly Margin[]): Margin[] {
+  const own = findEpisode(read, episodes);
+  const stored = own ? margins.filter((m) => m.episodeId === own.id) : [];
+  return [...read.margins, ...read.percentMargins.map((p) => p.margin), ...stored];
 }
 
 /** The listener's own copy of the packet's episode: by guid, then audio address, then page. */
