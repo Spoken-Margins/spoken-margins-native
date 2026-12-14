@@ -2,6 +2,28 @@ import SwiftUI
 import UIKit
 import SessionKit
 
+/// Where an edge swipe back stands, shared by the screen that moves (`edgeSwipeBack`) and the Library drawn under it
+/// (`edgeSwipeUnderlay`). The root view owns it and draws the real Library tabs underneath, the same view that stays
+/// when the swipe lands: a separate preview copy was thrown away at the landing and the tabs built again, so the
+/// Library went blank and resized a second time (#6276).
+@MainActor @Observable
+final class EdgeSwipeBackState {
+    var tracker = EdgeSwipeBackTracker()
+    /// The whole screen's width. The commit rule measures against this, not against the 32 pt strip.
+    var width: CGFloat = 0
+    /// The moving screen's opacity: only Reduce Motion changes it, to cross-fade instead of slide.
+    var fade = 1.0
+    /// Bumped by every reset, so a finished animation from an earlier swipe can't reset a newer one.
+    var generation = 0
+
+    /// 0 to 1: how much of Library shows through, from the drag, or from the fade under Reduce Motion.
+    func revealed(reduceMotion: Bool) -> Double {
+        reduceMotion ? 1 - fade : EdgeSwipeBackRule.progress(horizontal: tracker.offset, containerWidth: Double(width))
+    }
+
+    func showsUnderlay(reduceMotion: Bool) -> Bool { reduceMotion ? fade < 1 : tracker.showsUnderlay }
+}
+
 /// The edge swipe back to Library (#106): the screen slides with the finger and Library is drawn
 /// underneath, dimmed. Nothing is navigated until a release commits (`EdgeSwipeBackRule`); a cancelled
 /// drag springs back and leaves the screen, the selected item and playback untouched.
@@ -11,49 +33,26 @@ import SessionKit
 /// alone (`EdgePanGesture`), not a view over the strip: a view over the strip took every tap there and left
 /// the leading 6 pt of the Now button dead (#2917). The recognizer is not part of what moves, so the finger
 /// keeps it.
-private struct EdgeSwipeBackModifier<Underlay: View>: ViewModifier {
+private struct EdgeSwipeBackModifier: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let swipe: EdgeSwipeBackState
     let enabled: Bool
     /// Asked again when the screen has finished moving, in case a Margin started recording meanwhile.
     let canCommit: () -> Bool
     let action: () -> Void
-    let underlay: () -> Underlay
 
-    @State private var tracker = EdgeSwipeBackTracker()
-    /// The whole screen's width. The commit rule measures against this, not against the 32 pt strip.
-    @State private var width: CGFloat = 0
-    /// The moving screen's opacity: only Reduce Motion changes it, to cross-fade instead of slide.
-    @State private var fade = 1.0
-    /// Bumped by every reset, so a finished animation from an earlier swipe can't reset a newer one.
-    @State private var generation = 0
-
-    /// 0 to 1: how much of Library shows through, from the drag, or from the fade under Reduce Motion.
-    private var revealed: Double {
-        reduceMotion ? 1 - fade : EdgeSwipeBackRule.progress(horizontal: tracker.offset, containerWidth: Double(width))
+    private var tracker: EdgeSwipeBackTracker {
+        get { swipe.tracker }
+        nonmutating set { swipe.tracker = newValue }
     }
-
-    private var showsUnderlay: Bool { reduceMotion ? fade < 1 : tracker.showsUnderlay }
+    private var width: CGFloat { swipe.width }
+    private var revealed: Double { swipe.revealed(reduceMotion: reduceMotion) }
 
     func body(content: Content) -> some View {
         content
-            .opacity(fade)
+            .opacity(swipe.fade)
             .offset(x: tracker.offset)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .background {
-                if showsUnderlay {
-                    ZStack {
-                        // The status-bar and home-indicator bands the moving screen uncovers.
-                        AppColors.background.ignoresSafeArea()
-                        underlay()
-                            .environment(\.isEdgeSwipePreview, true)
-                            .offset(x: reduceMotion ? 0 : -width * 0.25 * CGFloat(1 - revealed))
-                    }
-                    .overlay { Color.black.opacity(0.22 * (1 - revealed)).ignoresSafeArea() }
-                    .transition(.identity)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                }
-            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { swipe.width = $0 }
             .gesture(EdgePanGesture(enabled: enabled, stripWidth: Self.stripWidth, topClearance: Self.topClearance) { handle($0) })
             .onChange(of: enabled) { _, isEnabled in
                 if !isEnabled { resetImmediately() }
@@ -99,15 +98,15 @@ private struct EdgeSwipeBackModifier<Underlay: View>: ViewModifier {
             let remaining = 1 - revealed
             withAnimation(.easeOut(duration: 0.12 + 0.18 * remaining)) {
                 tracker.settle(.commit, containerWidth: containerWidth)
-            } completion: { [generation] in
+            } completion: { [generation = swipe.generation] in
                 complete(generation)
             }
         case (.commit, true):
-            withAnimation(.easeInOut(duration: 0.18)) { fade = 0 } completion: { [generation] in complete(generation) }
+            withAnimation(.easeInOut(duration: 0.18)) { swipe.fade = 0 } completion: { [generation = swipe.generation] in complete(generation) }
         case (.cancel, false) where tracker.offset > 0:
             withAnimation(.spring(duration: 0.3, bounce: 0)) {
                 tracker.settle(.cancel, containerWidth: containerWidth)
-            } completion: { [generation] in
+            } completion: { [generation = swipe.generation] in
                 resetImmediately(ifGeneration: generation)
             }
         case (.cancel, _):
@@ -118,13 +117,13 @@ private struct EdgeSwipeBackModifier<Underlay: View>: ViewModifier {
     /// The screen has left the display: go to Library, with the moving screen put back first so the next
     /// screen doesn't appear already pushed off to the side.
     private func complete(_ startedIn: Int) {
-        guard startedIn == generation, tracker.phase == .settling else { return }
+        guard startedIn == swipe.generation, tracker.phase == .settling else { return }
         guard canCommit() else {
             // A Margin started recording while the screen was moving away: stay where we were.
             withAnimation(.spring(duration: 0.3, bounce: 0)) {
                 tracker.settle(.cancel, containerWidth: Double(width))
-                fade = 1
-            } completion: { [generation] in
+                swipe.fade = 1
+            } completion: { [generation = swipe.generation] in
                 resetImmediately(ifGeneration: generation)
             }
             return
@@ -134,13 +133,13 @@ private struct EdgeSwipeBackModifier<Underlay: View>: ViewModifier {
     }
 
     private func resetImmediately(ifGeneration expected: Int? = nil) {
-        if let expected, expected != generation { return }
-        generation += 1
+        if let expected, expected != swipe.generation { return }
+        swipe.generation += 1
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
             tracker.reset()
-            fade = 1
+            swipe.fade = 1
         }
     }
 }
@@ -227,16 +226,46 @@ private struct EdgePanGesture: UIGestureRecognizerRepresentable {
     }
 }
 
+/// The Library under a swipe: pushed a quarter width to the left and dimmed until the swipe reveals it, never
+/// interactive or read by VoiceOver, and marked `isEdgeSwipePreview` so it starts no fetch. When the swipe lands the
+/// same view becomes the Library, with nothing rebuilt (#6276).
+private struct EdgeSwipeUnderlayModifier: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let swipe: EdgeSwipeBackState
+    let isUnderlay: Bool
+
+    func body(content: Content) -> some View {
+        let revealed = isUnderlay ? swipe.revealed(reduceMotion: reduceMotion) : 1
+        let width = swipe.width
+        content
+            .environment(\.isEdgeSwipePreview, isUnderlay)
+            // A quick flick starts the slide's animation before the Library's first layout; without this its tab view
+            // and list took their first size inside that animation and grew from narrow (#6276).
+            .transaction { if isUnderlay { $0.animation = nil } }
+            .offset(x: reduceMotion ? 0 : -width * 0.25 * CGFloat(1 - revealed))
+            .overlay {
+                if isUnderlay { Color.black.opacity(0.22 * (1 - revealed)).ignoresSafeArea().allowsHitTesting(false) }
+            }
+            .allowsHitTesting(!isUnderlay)
+            .accessibilityHidden(isUnderlay)
+    }
+}
+
 extension View {
-    /// Swipe in from the leading edge to go back to Library. `underlay` draws what the moving screen
-    /// reveals; it is built only while a swipe is under way and is never interactive or read by VoiceOver.
-    func edgeSwipeBack<Underlay: View>(
+    /// Swipe in from the leading edge to go back to Library. The root view draws the Library underneath with
+    /// `edgeSwipeUnderlay`, from the same `swipe`.
+    func edgeSwipeBack(
+        _ swipe: EdgeSwipeBackState,
         enabled: Bool,
         canCommit: @escaping () -> Bool,
-        action: @escaping () -> Void,
-        @ViewBuilder underlay: @escaping () -> Underlay
+        action: @escaping () -> Void
     ) -> some View {
-        modifier(EdgeSwipeBackModifier(enabled: enabled, canCommit: canCommit, action: action, underlay: underlay))
+        modifier(EdgeSwipeBackModifier(swipe: swipe, enabled: enabled, canCommit: canCommit, action: action))
+    }
+
+    /// The Library tabs, drawn under a swipe while `isUnderlay`, and as themselves once it lands.
+    func edgeSwipeUnderlay(_ swipe: EdgeSwipeBackState, isUnderlay: Bool) -> some View {
+        modifier(EdgeSwipeUnderlayModifier(swipe: swipe, isUnderlay: isUnderlay))
     }
 }
 

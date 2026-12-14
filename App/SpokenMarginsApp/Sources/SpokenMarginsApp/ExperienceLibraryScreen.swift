@@ -300,20 +300,22 @@ struct ExperienceLibraryScreen: View {
         // Following's "In your Library" line opens this collection's screen here (#4343). Not in the swipe's preview copy.
         .onReceive(CollectionLinkRouter.shared.$pending) { target in openLinkedCollection(target) }
         .onAppear { openLinkedCollection(CollectionLinkRouter.shared.pending) }
+        // Under an edge swipe this is the Library the swipe lands on (#6276): what the preview skipped runs at the landing.
+        .onChange(of: isEdgeSwipePreview) { _, isPreview in if !isPreview { openLinkedCollection(CollectionLinkRouter.shared.pending) } }
         // A collection row's rename and delete need Following's parts on a cold launch, so their words and the pair are
         // right before Following was ever built (#4343).
-        .task { if !isEdgeSwipePreview { await model.reloadFollowLists() } }
+        .task(id: isEdgeSwipePreview) { if !isEdgeSwipePreview { await model.reloadFollowLists() } }
         .newMarginsOffer($pendingNewMarginsOffer)
-        .task { if !isEdgeSwipePreview { await clipboardLink.refresh() } } // the swipe's preview reads nothing (#106)
+        .task(id: isEdgeSwipePreview) { if !isEdgeSwipePreview { await clipboardLink.refresh() } } // the swipe's preview reads nothing (#106)
         // Which items are saved episodes of followed shows, so Following's collections hold them here (#5583): read when
         // the Library appears and again when its items or the followed shows change.
-        .task(id: FollowingMembersKey(
+        .task(id: isEdgeSwipePreview ? nil : FollowingMembersKey(
             itemIDs: model.libraryItems.map(\.id), followed: model.feedSubscriptions.map(\.id),
             lists: followLists.hasRead ? followLists.lists.map(\.id) : nil)) {
             if !isEdgeSwipePreview { await model.refreshFollowingCollectionMembers() }
         }
         // Pictures of items from followed feeds: recorded off the main thread, and again whenever the Library's items change (#3864).
-        .task(id: model.libraryItems.map(\.id)) { if !isEdgeSwipePreview { await itemArtwork.refresh(using: model.followedSourceCoordinator) } }
+        .task(id: isEdgeSwipePreview ? nil : model.libraryItems.map(\.id)) { if !isEdgeSwipePreview { await itemArtwork.refresh(using: model.followedSourceCoordinator) } }
         .onCompatibleChange(of: scenePhase) { phase in
             if phase == .active { Task { await clipboardLink.refresh() } }
         }

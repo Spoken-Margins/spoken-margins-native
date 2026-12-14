@@ -303,7 +303,9 @@ struct ExperienceSourcesScreen: View, Equatable {
             // preview copy of the tabs.
             .onReceive(CollectionLinkRouter.shared.$pending) { target in openLinkedList(target) }
             .onAppear { openLinkedList(CollectionLinkRouter.shared.pending) }
-            .task {
+            // Under an edge swipe this is the screen the swipe lands on (#6276): what the preview skipped runs then.
+            .onChange(of: isEdgeSwipePreview) { _, isPreview in if !isPreview { openLinkedList(CollectionLinkRouter.shared.pending) } }
+            .task(id: isEdgeSwipePreview) {
                 guard !isEdgeSwipePreview else { return }
                 await model.reloadFollowLists()
                 await model.reloadListLinks()
@@ -386,7 +388,7 @@ struct ExperienceSourcesScreen: View, Equatable {
                 ClubScreen(model: model, clubId: clubId)
                     .miniPlayerKeepOut()
             }
-            .task { if !isEdgeSwipePreview { clubs.loadRecordsIfNeeded() } }
+            .task(id: isEdgeSwipePreview) { if !isEdgeSwipePreview { clubs.loadRecordsIfNeeded() } }
             .navigationDestination(item: $openPapers) { sourceID in
                 FollowedPapersScreen(sourceID: sourceID)
                     .miniPlayerKeepOut()
@@ -395,11 +397,11 @@ struct ExperienceSourcesScreen: View, Equatable {
                 QuickFolderFilesScreen(artwork: artwork, folderID: folderID)
                     .miniPlayerKeepOut()
             }
-            .task { if !isEdgeSwipePreview { model.refreshQuickAddFeed(force: false, trigger: .tabAppear) } } // the swipe's preview fetches nothing (#106)
+            .task(id: isEdgeSwipePreview) { if !isEdgeSwipePreview { model.refreshQuickAddFeed(force: false, trigger: .tabAppear) } } // the swipe's preview fetches nothing (#106)
             // Reading lists are read on the same open as the shows, at most every 30 minutes unless pulled (#4341).
-            .task { if !isEdgeSwipePreview { await papers.refresh(model: model, pulled: false) } }
+            .task(id: isEdgeSwipePreview) { if !isEdgeSwipePreview { await papers.refresh(model: model, pulled: false) } }
             // The catalog gives followed shows their artwork (#773).
-            .task { if !isEdgeSwipePreview { await catalogDrawer.loadSnapshot() } }
+            .task(id: isEdgeSwipePreview) { if !isEdgeSwipePreview { await catalogDrawer.loadSnapshot() } }
             .background { FollowingShowRowsReload(model: model) }
             // Re-read the artwork when the shows, the catalog or a refresh changes it (#773).
             .task(id: ArtworkKey(

@@ -111,7 +111,7 @@ struct LibraryCollectionScreen: View {
             Text(ItemCollectionEditing.Wording.deleteBody(alsoInFollowing: followingPart != nil))
         }
         // A cold launch lands on the Library, and Following may never have been built: read its parts here (#4343).
-        .task { if !isEdgeSwipePreview { await model.reloadFollowLists() } }
+        .task(id: isEdgeSwipePreview) { if !isEdgeSwipePreview { await model.reloadFollowLists() } }
         .newMarginsOffer($pendingNewMarginsOffer)
         .libraryItemRowFlows(rowFlows, model: model)
         .onChange(of: entryIDs) { _, ids in selection.keepOnly(ids) }
