@@ -30,21 +30,61 @@ final class WatchersOnHiddenContentTests: XCTestCase {
     /// The podcast arrival's "Follow <show>?" card: its offer is asked for by the "Finished" line above it, which is
     /// always there, so the card comes. On the old `Group` around the hidden card the offer was never asked for.
     func testTheArrivalFollowCardComesWhenTheItemOffersAShow() async throws {
+        try await showTheArrivalFollowCard(size: .large)
+    }
+
+    /// The same at the largest text size: Follow and Not now stack and keep their words whole.
+    func testTheArrivalFollowCardComesAtTheLargestTextSize() async throws {
+        try await showTheArrivalFollowCard(size: .accessibility5)
+    }
+
+    /// Mounts "Finished" alone and with the card offered, waits for the card, and keeps a picture of both
+    /// (`arrival-follow-<size>-none` and `-offered`) in the test's result, so the Test Desk can look at the real card's
+    /// rows without a share link (#6286): no upload-free path reaches a followable arrival today (see #6255).
+    private func showTheArrivalFollowCard(size: DynamicTypeSize) async throws {
         let model = try await makeModel()
         let asked = Flag()
         let show = SourceIdentity(id: "show", kind: .podcastFeed, canonicalURL: "https://example.com/feed.xml",
                                   host: "example.com", title: "A Show")
         let evidence = SourceCandidateEvidence(id: "show-candidate", source: show, evidenceURL: "https://example.com/feed.xml",
                                                relation: "podcast_feed", confidence: 1)
-        let none = try mount(AnyView(ArrivalFollowCard(offer: { nil }).environmentObject(model)))
-        let offered = try mount(AnyView(ArrivalFollowCard(offer: {
+        let none = try mount(AnyView(page(ArrivalFollowCard(offer: { nil }), size: size).environmentObject(model)))
+        let offered = try mount(AnyView(page(ArrivalFollowCard(offer: {
             asked.value = true
             return evidence
-        }).environmentObject(model)))
+        }), size: size).environmentObject(model)))
 
         try await pollUntil { asked.value && self.height(offered) > self.height(none) + 60 }
         XCTAssertTrue(asked.value, "the card's offer was asked for while the card was hidden")
         XCTAssertGreaterThan(height(offered), height(none) + 60, "\"Follow A Show?\" is drawn under \"Finished\"")
+        keepPicture(of: none, named: "arrival-follow-\(size)-none")
+        keepPicture(of: offered, named: "arrival-follow-\(size)-offered")
+    }
+
+    /// The card as the Now page holds it: in a 20-spacing stack, under a line above it, with the page's padding.
+    private func page(_ card: ArrivalFollowCard, size: DynamicTypeSize) -> some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text("The line above")
+            card
+            Text("The line below")
+        }
+        .padding(22)
+        .frame(width: 393, alignment: .leading)
+        .background(AppColors.listeningBackground)
+        .dynamicTypeSize(size)
+    }
+
+    private func keepPicture(of controller: UIViewController, named name: String) {
+        let size = controller.view.sizeThatFits(CGSize(width: 393, height: CGFloat.greatestFiniteMagnitude))
+        controller.view.frame = CGRect(origin: .zero, size: size)
+        controller.view.layoutIfNeeded()
+        let picture = UIGraphicsImageRenderer(bounds: controller.view.bounds).image { _ in
+            controller.view.drawHierarchy(in: controller.view.bounds, afterScreenUpdates: true)
+        }
+        let attachment = XCTAttachment(image: picture)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     /// A friend's pinned Margin card: the VoiceOver line hangs on a 0-spacing stack that is there while the slot is free,
