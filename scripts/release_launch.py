@@ -60,6 +60,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import branch_t3 as B  # noqa: E402
 import main_t3 as T  # noqa: E402
 import main_t3_gate as G  # noqa: E402
+from simulator_arch import simulator_arch_settings  # noqa: E402
 
 ROOT = T.ROOT
 CONTEXT = G.LAUNCH_CONTEXT
@@ -163,12 +164,16 @@ def release_app(root: Path) -> Path | None:
     return app if app.is_dir() else None
 
 
-def release_build_command(root: Path, environ=None) -> list:
-    """Step 1's xcodebuild: the app's Release configuration for the simulator, with the restored package folder."""
+def release_build_command(root: Path, environ=None, machine: str | None = None) -> list:
+    """Step 1's xcodebuild: the app's Release configuration for the simulator, with the restored package folder.
+
+    Only the slice the simulator runs (the phone's arm64): a generic destination also compiled every package and the
+    watch targets for x86_64, which nothing launches (#6176). The app's own target already left x86_64 out."""
     spm = (os.environ if environ is None else environ).get('SM_SPM_DIR', '').strip()
     return (['xcodebuild', '-configuration', 'Release', '-project', 'SpokenMarginsNative.xcodeproj', '-scheme',
              'SpokenMarginsApp', '-destination', 'generic/platform=iOS Simulator', '-derivedDataPath',
-             str(root / RELEASE_DERIVED)] + (['-clonedSourcePackagesDirPath', spm] if spm else []) + ['build'])
+             str(root / RELEASE_DERIVED)] + (['-clonedSourcePackagesDirPath', spm] if spm else [])
+            + simulator_arch_settings(machine) + ['build'])
 
 
 def new_crash_reports(folder: Path, since: float) -> list:

@@ -204,12 +204,18 @@ class FilesTests(unittest.TestCase):
             self.assertEqual(R.new_crash_reports(reports, time.time() - 60), ['SpokenMarginsApp-new.ips'])
 
     def test_the_release_build_is_the_real_release_configuration(self):
-        command = R.release_build_command(Path('/r'), {'SM_SPM_DIR': '/spm'})
+        command = R.release_build_command(Path('/r'), {'SM_SPM_DIR': '/spm'}, machine='arm64')
         self.assertEqual(command[command.index('-configuration') + 1], 'Release')
         self.assertIn('generic/platform=iOS Simulator', command)
-        self.assertEqual(command[-3:], ['-clonedSourcePackagesDirPath', '/spm', 'build'])
-        self.assertNotIn('-clonedSourcePackagesDirPath', R.release_build_command(Path('/r'), {}))
+        self.assertEqual(command[-4:], ['-clonedSourcePackagesDirPath', '/spm', 'ARCHS=arm64', 'build'])
+        self.assertNotIn('-clonedSourcePackagesDirPath', R.release_build_command(Path('/r'), {}, machine='arm64'))
         self.assertFalse([c for c in command if c.startswith(('SWIFT_', 'ENABLE_', 'GCC_'))], 'no setting changed')
+
+    def test_the_release_build_compiles_only_the_slice_the_simulator_runs(self):
+        # #6176: a generic simulator destination also compiled every package and the watch targets for x86_64.
+        self.assertIn('ARCHS=arm64', R.release_build_command(Path('/r'), {}, machine='arm64'))
+        self.assertFalse([c for c in R.release_build_command(Path('/r'), {}, machine='x86_64')
+                          if c.startswith('ARCHS=')], 'an Intel Mac keeps Xcode\'s own choice')
 
 
 class VerifyTestsOptimizationTests(unittest.TestCase):

@@ -121,6 +121,7 @@ class VerificationTests(unittest.TestCase):
             with patch.object(verification, 'ROOT', root), \
                     patch.object(verification, 'input_identity', return_value='inputs') as identity, \
                     patch.object(verification, 'capture', return_value='toolchain'), \
+                    patch.object(verification, 'simulator_arch_settings', return_value=['ARCHS=arm64']), \
                     patch.object(verification.Run, 'simulator', return_value=(device, False)), \
                     patch.object(verification, 'refuse_unsafe'), \
                     patch.object(verification, 'refuse_borrowed'), \
@@ -138,6 +139,7 @@ class VerificationTests(unittest.TestCase):
                 self.assertEqual(len(builds), 2)  # one for both plans, one after the source changed
                 self.assertTrue(all('-testPlan' not in args for args in builds))
                 self.assertTrue(all('generic/platform=iOS Simulator' in args for args in builds))
+                self.assertTrue(all('ARCHS=arm64' in args for args in builds))  # #6176: no x86_64 package slices
                 tests = [args for name, args in commands if name == 'xcode-tests']
                 self.assertEqual([args[args.index('-testPlan') + 1] for args in tests],
                                  ['AppBehavior', 'AudioAdapters', 'AppBehavior'])
