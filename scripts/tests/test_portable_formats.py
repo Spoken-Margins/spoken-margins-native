@@ -1160,6 +1160,12 @@ class LinkTests(unittest.TestCase):
             'https://example.com/premium/feed.xml': False,
             'https://example.com/feed/a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8': False,
             'https://rss.amperwave.net/a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6/feed': True,
+            # #6277: a word slug with a number in it is not a token; a hyphenated token still is.
+            'https://blog.aifutures.org/p/analyzing-sb-27-keeping-human-control': True,
+            'https://www.yahoo.com/news/biden-says-he-will-not-run-153512345.html': True,
+            'https://www.wsj.com/articles/some-title-words-here-1449792007': True,
+            'https://example.com/feed/aB3xQ9-zK2mP7-vL4nR8-tY6wE1-uI5oA0.rss': False,
+            'https://example.com/feed.rss?s=analyzing-sb-27-keeping-human-control': False,
         }
         for value, expected in table.items():
             with self.subTest(value):

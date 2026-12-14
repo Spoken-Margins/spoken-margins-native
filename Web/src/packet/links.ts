@@ -51,11 +51,20 @@ function fullyDecoded(value: string): string {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function looksLikeSecret(value: string): boolean {
+function looksLikeSecret(value: string, allowsWordSlug = false): boolean {
   const trimmed = value.replace(/%/g, '').replace(/^=+|=+$/g, '');
   if ([...trimmed].length < 32 || UUID.test(trimmed)) return false;
   if (!/^[A-Za-z0-9_-]+$/.test(trimmed)) return false;
+  if (allowsWordSlug && isWordSlug(trimmed)) return false;
   return /[A-Za-z]/.test(trimmed) && /[0-9]/.test(trimmed);
+}
+
+// An article's address words in a path segment, such as `analyzing-sb-27-keeping-human-control` (#6277): three or
+// more parts split by `-` or `_`, each all letters or all digits. The same rule as
+// ShareableLinkPolicy.swift's isWordSlug; query values and anchors don't get it.
+function isWordSlug(value: string): boolean {
+  const parts = value.split(/[-_]/).filter((part) => part.length > 0);
+  return parts.length >= 3 && parts.every((part) => /^[A-Za-z]+$/.test(part) || /^[0-9]+$/.test(part));
 }
 
 const stem = (segment: string): string => segment.split('.')[0] ?? segment;
@@ -69,7 +78,7 @@ function pathSegmentHoldsCredential(segment: string, allowsHex: boolean): boolea
     return parts.some((part) => {
       const partStem = stem(part);
       if (allowsHex && isHyphenlessUUID(partStem)) return false;
-      return looksLikeSecret(partStem);
+      return looksLikeSecret(partStem, true);
     });
   }
   const whole = stem(decoded);

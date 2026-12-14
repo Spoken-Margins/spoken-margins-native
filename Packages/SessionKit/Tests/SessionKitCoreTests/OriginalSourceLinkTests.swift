@@ -16,6 +16,9 @@ final class OriginalSourceLinkTests: XCTestCase {
         XCTAssertEqual(url("https://example.com/a%20b?page=2#section-2"), "https://example.com/a%20b?page=2#section-2")
         XCTAssertEqual(url("https://www.e-flux.com/architecture/artificial-labor/140680/promethean-labors-and-domestic-realism"),
                        "https://www.e-flux.com/architecture/artificial-labor/140680/promethean-labors-and-domestic-realism")
+        // Cole's article, 2026-12-14 (#6277): a slug with a bill number in it is not a secret.
+        XCTAssertEqual(url("https://blog.aifutures.org/p/analyzing-sb-27-keeping-human-control"),
+                       "https://blog.aifutures.org/p/analyzing-sb-27-keeping-human-control")
     }
 
     func testNothingIsOfferedWithoutAPublicWebAddress() {
