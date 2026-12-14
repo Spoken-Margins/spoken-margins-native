@@ -18,7 +18,9 @@ export default defineConfig({
   reporter: [['list']],
   timeout: 90_000,
   // axe is injected as a script; the pages set no CSP today, but a later one must not hide them from the scan.
-  use: { serviceWorkers: 'block', bypassCSP: true },
+  // A share link plays its episode here, so Chromium is muted as in every other config (#3375), and the web build
+  // carries the silence script (VITE_E2E_SILENT below).
+  use: { serviceWorkers: 'block', bypassCSP: true, launchOptions: { args: ['--mute-audio'] } },
   projects: [
     { name: 'phone', use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 }, hasTouch: true } },
     { name: 'laptop', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },
