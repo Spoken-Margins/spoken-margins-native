@@ -1,46 +1,54 @@
-# Hosted portable checks (#1847, #1389): the fast plan's Python and Node steps on a GitHub-hosted ubuntu runner,
-# so the Mac doesn't spend a slot on them. `scripts/verify-tests.py --plan fast-portable` runs the runner tests
-# (without the ones that drive Apple tools), the ops tests (without ops/disk), the contract and surface
-# validators, the test inventory, the browser-extraction and share-link suites, and the research suites. It
-# prints each step it leaves out and a host test fails if a fast-plan step is in neither list. The same job builds
-# SessionKit's Linux targets and runs SessionKitCoreTests in the swift image (#3529), so a red test frees the Mac early.
-# A PR push runs the same whole plan and the Linux SessionKitCoreTests as the merge group (#5281, 2026-11-24, ending
-# the 2026-11-20 quick tier; see the "Portable fast plan" step), so a PR reaches the queue having passed them.
-# The second job, `sessionkit`, runs `--plan fast-hosted-sessionkit` on a GitHub-hosted Mac: SessionKit's build and
-# SessionKitCoreTests. The third, `mac-rest` (#2459), runs `--plan fast-mac-rest` on another GitHub-hosted Mac with
-# the BlackHole virtual audio output installed: what neither of the others runs (SessionKitTests and
-# SessionKitTraceTests, which need a sound output, the shipped-build compatibility checks, and the runner and ops
-# tests that drive Apple tools). With all three passed on the merge commit, the lane's automerge job runs on hosted
-# Linux, tests nothing itself and merges, so merging takes no Mac. On a PR it runs only with the repository variable
-# LANE_HOSTED_MAC_REST `on` as well (a rollout guard like LANE_HOSTED_FAST); unset, the automerge job waits on hosted
-# Linux for the two jobs above, then hands the run to the build Mac, which runs fast-mac-rest there. A dispatch always runs it, so it can be proved before the switch goes on.
+# Hosted portable checks (#1847, #1389): the fast plan's host tests on GitHub-hosted machines, so nothing runs on the
+# owner's Mac. The `portable` job runs `scripts/verify-tests.py --plan fast-portable` on hosted Linux: the runner tests
+# (without the ones that drive Apple tools), the ops tests (without ops/disk), the contract and surface validators, the
+# test inventory, the browser-extraction and share-link suites, and the research suites. It prints each step it leaves
+# out and a host test fails if a fast-plan step is in neither list. The same job builds SessionKit's Linux targets and
+# runs SessionKitCoreTests in the swift image (#3529). A PR push runs the same whole plan and the Linux
+# SessionKitCoreTests as the merge group (#5281, 2026-11-24, ending the 2026-11-20 quick tier; see the "Portable fast
+# plan" step), so a PR reaches the queue having passed them.
 #
-# Per PR, only once the lane takes hosted results (#1389): the pull_request trigger is here, but both jobs are
-# skipped, and cost nothing, until the repository variable LANE_HOSTED_FAST is `on`. The private repo's free
-# minutes ran out on 2026-10-07 (#1023); once the repo is public, standard hosted runners are free and the lead
-# sets the variable (`gh variable set LANE_HOSTED_FAST --body on`). The same variable tells the lane runner
-# (lane.yml) to accept these two PASSes on the merge commit it would push and run only `--plan fast-mac-rest` on
-# the Mac. Unset or anything else, the lane runs the whole --plan fast on the Mac as before.
-# On a PASS each job records what it tested as a notice annotation (`lane-hosted-tested`): the merge commit's tree
-# and its two parents (the base, then the PR's head). The runner reads it from the check run and matches the tree
-# against its own merge (lane-runner.py hosted_fast_checks).
+# What reads these checks today (#5866). The merge queue (#4693, since 2026-11-20) and nothing else: the "protect
+# main" ruleset requires `hosted fast: scope`, `hosted fast: portable`, `hosted fast: Mac rest` and `hosted app: build
+# (no tests)` from this workflow (scripts/ci_model.py SNAPSHOT, scripts/required_checks.py), and the `automerge` label
+# puts a PR in the queue (merge-queue-label-bridge.yml). The per-PR lane that used to read them (lane.yml and
+# scripts/lane-runner.py on the owner's Mac) is retired and deleted (#4769); docs/archive/ keeps its description. A
+# skipped job reports success, so a required check whose job is skipped on a PR passes there and is earned in the
+# merge group.
 #
-# Scope (#2596): the two Mac jobs wait for the `scope` job (hosted Linux, about 20 seconds), which asks
-# the base branch's scripts/test-scope.py mac_checks_required whether the diff reaches a Swift input. If every changed path is one the
-# Mac checks can ignore (docs, ops, most scripts, non-Swift tooling), both Mac jobs are skipped and cost no hosted-Mac
-# minute; lane-runner.py asks the same function and then merges on the portable check alone. A skipped job is not a
-# pass: its check run ends `skipped`, which the runner never reads as one. Unknown paths, a dispatch without a base
-# and any trouble reading the diff all say `mac=true`.
+# The repository variables that gate the jobs. Values read on 2026-12-14 from the jobs that ran, not from `gh variable
+# list` (a cloud session's proxy refuses actions/variables): on PR runs 49341764485 and 49355797521, `scope` and
+# `portable` ran and both Mac jobs were skipped; in merge group 49346001633, `Mac rest` ran and `SessionKit core` was
+# skipped. They agree with scripts/ci_model.py's snapshot.
+# - LANE_HOSTED_FAST, `on` since the repository went public (#1023, #1389). Off, a same-repo PR runs none of the test
+#   jobs here (only owner-tap-alert); merge groups and dispatches don't read it.
+# - LANE_HOSTED_MAC_REST, `on` since 2026-11-01 (#2459, #2596). On, the `mac-rest` job runs SessionKit's build and
+#   SessionKitCoreTests (`--plan fast-hosted-sessionkit`), then `--plan fast-mac-rest`, on one hosted Mac, and records
+#   both under its one check name; the `sessionkit` job then never runs. Off, `sessionkit` would run in every merge
+#   group and dispatch (and on PRs), and `mac-rest` would still run in merge groups and dispatches (its `if:` reads
+#   the variable only for a PR), so a group would hold two Mac jobs.
+# - MERGE_QUEUE_MAC, `queue-only` since the queue switch-over. The Mac job runs in merge groups and on a dispatch,
+#   never on a PR push: one hosted-Mac run per merge instead of one per push. For an early Mac run on a PR, dispatch
+#   this workflow on its branch.
+# The `scope` job and the app build read none of them beyond LANE_HOSTED_FAST's PR guard; the app build runs only in
+# merge groups and on a dispatch.
 #
-# One Mac job (#2596): with LANE_HOSTED_MAC_REST `on`, `mac-rest` runs SessionKit's build and SessionKitCoreTests
-# (`--plan fast-hosted-sessionkit`) and then `--plan fast-mac-rest` on the same hosted Mac, and records one notice,
-# for both plans (`plan=fast-hosted-sessionkit+fast-mac-rest`), under its stable check name. The `sessionkit` job above then does not run (a second machine
-# start, checkout, cache restore and SessionKit build for about the same tests), and the runner requires only the
-# portable check and "hosted fast: Mac rest". With the variable off, `sessionkit` runs alone as before.
+# `mac-rest` runs on an `xcode-27` hosted Mac with the BlackHole virtual audio output installed: what the Linux job
+# can't run (SessionKitTests and SessionKitTraceTests, which need a sound output, the shipped-build compatibility
+# checks, and the runner and ops tests that drive Apple tools).
 #
-# When the Linux job fails, the `stop-macs-on-red` job cancels the run, so the Mac jobs of the merged layout (`scope`,
-# then `mac-rest`, or `sessionkit` with the variable off) stop or leave the queue (#2596): a PR the cheap job
-# already fails has no use for a hosted-Mac slot, and the org has five of them.
+# On a PASS each job records what it tested as a notice annotation (`lane-hosted-tested`): the merge commit's tree and
+# its two parents (the base, then the PR's head). The retired lane runner read it to skip re-testing a tree; nothing
+# reads it now. It stays because removing a step is a behaviour change, and costs one echo.
+#
+# Scope (#2596): the Mac jobs wait for the `scope` job (hosted Linux, about 20 seconds), which asks the base branch's
+# scripts/test-scope.py mac_checks_required whether the diff reaches a Swift input, and whether it reaches an app build
+# input or is docs-only. If every changed path is one the Mac checks can ignore (docs, ops, most scripts, non-Swift
+# tooling), the Mac jobs are skipped and cost no hosted-Mac minute. Unknown paths, a dispatch without a base and any
+# trouble reading the diff all say `mac=true`.
+#
+# When the Linux job fails, the `stop-macs-on-red` job cancels the run, so the Mac jobs (`scope`, then `mac-rest`, or
+# `sessionkit` with LANE_HOSTED_MAC_REST off) stop or leave the queue (#2596): a group the cheap job already fails has
+# no use for a hosted-Mac slot, and the org has five of them.
 #
 # Guards first (merge groups only): the Mac jobs also wait for `guards`, about 2 minutes of hosted Linux running the
 # repository's rule tests (scripts/queue_guards.py), and `stop-on-guard-red` cancels the run when one of those tests
@@ -62,10 +70,10 @@ on:
   workflow_dispatch:
     inputs:
       base:
-        # #2459: the hosted automerge job dispatches this on a PR's branch when the PR's own checks tested an older
-        # base that has since moved in ways that matter (lane-runner.py hosted_rest_checks). Each job then tests the
-        # dispatched commit merged onto the base's tip, with the base as parent 1 as in GitHub's merge commit, and
-        # records it as for a PR. Empty: test the dispatched commit as it is, and record nothing.
+        # #2459: test the dispatched commit merged onto the base's tip, with the base as parent 1 as in GitHub's merge
+        # commit, and record it as for a PR. The retired lane's hosted automerge job dispatched this when a PR's own
+        # checks tested an older base (lane-runner.py hosted_rest_checks, deleted in #4769); today only a person or a
+        # session does. Empty: test the dispatched commit as it is, and record nothing.
         description: 'Test the commit merged onto this base branch (e.g. main) and record it for the lane'
         required: false
         type: string
@@ -92,7 +100,7 @@ jobs:
   portable:
     # Same-repo PRs only: a fork's PR would run its own code (here on a GitHub machine with no secrets, but the
     # same guard as every other job keeps the rule in one place). Always true for workflow_dispatch.
-    # And, for a PR, only once the lane takes hosted results (LANE_HOSTED_FAST, above).
+    # And, for a PR, only while LANE_HOSTED_FAST is `on` (above).
     name: 'hosted fast: portable'
     # Waits for `scope` (about 20 seconds) only to learn whether the change is docs-only. A merge group always runs:
     # the queue merges every entry ahead of a green head on that head's result (HEADGREEN grouping), so a skip here
@@ -200,7 +208,7 @@ jobs:
       # #2681: SessionKit also builds on Linux (the daily Substack canary runs on it), but no per-PR check compiled it
       # there, so #2671's Foundation-only `.bySentences` broke the Linux build on main unnoticed. #3529: and it runs
       # SessionKitCoreTests here, in the same swift image and dependency cache as hosted-sessionkit-linux.yml, so a red
-      # test fails this check, which the lane reads, and stop-macs-on-red frees the PR's hosted-Mac slot. The Mac jobs
+      # test fails this check, which the merge queue requires, and stop-macs-on-red frees the PR's hosted-Mac slot. The Mac jobs
       # keep their own run of these tests. scripts/linux_core_tests.py reruns a failed run once (owner, 2026-10-24),
       # and the linux-retry-tally job below tallies a pass on the rerun on #2176.
       # After the portable plan, not before: the two fail about equally often (17 and 17 of the last 60 failed runs on
@@ -250,9 +258,10 @@ jobs:
 
   scope:
     # #2596: one cheap Linux job decides whether the Mac jobs below have anything to test. Runs the base branch's copy
-    # of test-scope.py, the one lane-runner.py's hosted_check_set reads, with no credentials and no write token; its
-    # only output is `mac`. #3501: with the PR's copy the two could disagree (a PR changing the rule, or a branch older
-    # than a change to it), and the runner then required a check this job kept skipping.
+    # of test-scope.py, with no credentials and no write token; its outputs say whether the Mac jobs and the app build
+    # have anything to test. #3501: the base's copy, not the PR's, because the retired lane runner read the base's copy
+    # and the two disagreed (a PR changing the rule, or a branch older than a change to it); one rule, read from one
+    # place, still keeps a PR from changing the rule that judges it.
     name: 'hosted fast: scope'
     if: >-
       github.event_name != 'pull_request' ||
@@ -528,21 +537,20 @@ jobs:
           echo "hosted app compile took ${seconds}s." | tee -a "$GITHUB_STEP_SUMMARY"
 
   mac-rest:
-    # #2459: --plan fast-mac-rest, which the lane's automerge job used to run on the owner's build Mac (about 8 minutes
-    # a PR, behind a queue of up to 21 jobs on 2026-10-22). Same PRs and paths as the two jobs above, once
-    # LANE_HOSTED_MAC_REST is `on` too; lane.yml then routes the automerge job to hosted Linux.
-    # Not yet on (2026-10-22): on this image (macOS 27; run 39831658469) 996 of 998 tests passed, but two depend on the
-    # OS: SystemNarrationRateTests heard Samantha at 0.5x as 0.63x (its rate table was measured on macOS 26, the lane
-    # Mac's), and RealSpeechTranscriberTests skipped, with no en_US SpeechTranscriber model. macos-26 matches the lane
-    # Mac's OS but has no Xcode 27, and Xcode 26.6 does not compile SessionKit's tests (run 39836269608). #2469 tracks it.
+    # #2459: --plan fast-mac-rest, which the retired lane's automerge job used to run on the owner's build Mac (about 8
+    # minutes a PR, behind a queue of up to 21 jobs on 2026-10-22). Runs while LANE_HOSTED_MAC_REST is `on` (it is,
+    # since 2026-11-01; see the header). Before that switch (2026-10-22), on this image (macOS 27; run 39831658469) 996
+    # of 998 tests passed, but two depend on the OS: SystemNarrationRateTests heard Samantha at 0.5x as 0.63x (its rate
+    # table was measured on macOS 26), and RealSpeechTranscriberTests skipped, with no en_US SpeechTranscriber model.
+    # macos-26 has no Xcode 27, and Xcode 26.6 does not compile SessionKit's tests (run 39836269608). #2469 tracks it.
     name: 'hosted fast: Mac rest'
     needs: [scope, guards]
     # Merge queue (#4693): with the repository variable MERGE_QUEUE_MAC set to `queue-only`, this job runs in the
     # merge queue and on a dispatch, never on a PR push. On a PR it is then skipped, which reports success, so the
     # one required check name passes on the PR and is earned in the queue: one Mac run per merge instead of one per
     # push. For an early Mac run on a PR, dispatch this workflow on its branch (`gh workflow run hosted-portable.yml
-    # --ref <branch>`). Unset (today), PRs run it as before, because the lane still merges on it. The variable goes
-    # on in the same hour the ruleset starts requiring the queue.
+    # --ref <branch>`). The variable is `queue-only` since the queue switch-over (2026-11-20); unset, PRs would run it on
+    # every push.
     if: >-
       !cancelled() &&
       needs.scope.result != 'skipped' && needs.scope.outputs.mac != 'false' && (github.event_name != 'pull_request' ||
@@ -645,8 +653,8 @@ jobs:
           sleep 5
           SwitchAudioSource -t output -s "BlackHole 2ch"
           SwitchAudioSource -t output -c | sed 's/^/Default output: /' | tee -a "$GITHUB_STEP_SUMMARY"
-      # What the lane's own run gets (lane-runner.py changed_paths_for_tests): every path the PR changes against its
-      # merge base with the base, both sides of a rename. A dispatch without a base runs every step.
+      # Every path the PR or merge group changes against its merge base with the base, both sides of a rename (what the
+      # retired lane runner's changed_paths_for_tests passed). A dispatch without a base runs every step.
       - name: Changed files
         env:
           QUEUE_TRUNK: ${{ github.event.merge_group.base_ref }}
@@ -711,8 +719,8 @@ jobs:
     # #2596: the org's hosted-Mac pool is five jobs wide. In the 24 h to 2026-10-24, 22 Mac jobs of this workflow kept
     # running (or sat queued) for 398 Mac-minutes after the Linux job of the same run had failed, and the author's
     # next push cancelled them: 9% of the day's Mac minutes, which were other PRs' queue wait. When `portable` ends
-    # red this job cancels the run. The failed check keeps its `failure` conclusion, which is what the lane runner
-    # reads (hosted_fast_records); the Mac checks end `cancelled`. No PR code runs here: the only step is `gh run
+    # red this job cancels the run. The failed check keeps its `failure` conclusion, which the merge queue reads; the
+    # Mac checks end `cancelled`. No PR code runs here: the only step is `gh run
     # cancel`, with a token that may write to Actions and nothing else.
     name: stop-macs-on-red
     needs: portable
@@ -798,8 +806,9 @@ jobs:
     # When the jobs above finish, tell the owner's phone if this PR now waits only for his merge tap (#2047, #2442):
     # scripts/owner_tap_alert.py posts one github-actions[bot] comment that @mentions him, once per head, when the
     # PR touches .github/ or scripts/lane-runner.py and is ready. It moved here from linux-t1.yml (retired, #2442),
-    # whose one VPS runner held it in a queue for an hour or more. With LANE_HOSTED_FAST off the two jobs above are
-    # skipped and this runs at once; another workflow's alert job or the owner-tap-check label then decides. It runs
+    # whose one VPS runner held it in a queue for an hour or more. On a PR push the Mac jobs above are skipped
+    # (MERGE_QUEUE_MAC, see the header), so it runs once the Linux jobs end; owner-tap-alert.yml's own triggers (a
+    # label, ready for review, reopened) are the other way in. It runs
     # on its own GitHub-hosted machine, apart from the jobs that run PR code. The script comes from the PR's base with
     # no credentials kept, never from the PR; it and linux-retry-tally are the only jobs here whose token may comment. A
     # base that doesn't have the script yet skips quietly. Pull requests from this repository only. It waits for
