@@ -2556,7 +2556,8 @@ body:not(:has(.mini-player)) .toasts {
 }
 
 .mc-filter button[aria-pressed='true'] {
-  background: rgb(255 255 255 / 0.4);
+  /* 0.25, not 0.4: white words on 0.4 measured 3.4:1, under WCAG's 4.5:1 (#6198). The check marks the chosen one. */
+  background: rgb(255 255 255 / 0.25);
 }
 
 .mc-filter .icon,
