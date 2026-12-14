@@ -1,5 +1,11 @@
 spokenmargins.com {
 	# managed-by: spokenmargins-server (research/B4/deploy/deploy.sh)
+	# Browsers that have been here once refuse plain http for this host for a
+	# year (#6194). Host only: no includeSubDomains, because the box serves
+	# other subdomains not all checked for https, and no preload, which is
+	# hard to undo and the owner's call. Every site block here sends it, on
+	# every answer; test-edit-caddyfile.sh fails if one doesn't.
+	header Strict-Transport-Security "max-age=31536000"
 	encode gzip
 
 	# The kill switch and the bridge manifest are static, identical for every

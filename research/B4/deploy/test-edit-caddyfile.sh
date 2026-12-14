@@ -116,6 +116,20 @@ edit "${work}/web-old" "${work}/web-new" || die "managed web block refused"
 cmp -s "${work}/c1" "${work}/web-new" || { diff -u "${work}/c1" "${work}/web-new"; die "managed web block not replaced in place"; }
 ok "managed blocks: new hosts added once, old hosts keep machine paths and redirect the rest, rerun replaces in place"
 
+# HSTS (#6194): every site block this script writes tells browsers to stay on
+# https for a year, host only. includeSubDomains would bind the box's other
+# subdomains and preload is the owner's call, so neither may appear.
+hsts='header Strict-Transport-Security "max-age=31536000"'
+for name in spokenmargins.com www.spokenmargins.com app.spokenmargins.com \
+  spokenmargins.proximitytoprogress.com app.spokenmargins.proximitytoprogress.com; do
+  # One tab: at site level, so a nested handle can't hide it from some answers.
+  [[ "$(block "${name}" "${work}/c1" | grep -cxF -e "$(printf '\t')${hsts}")" == 1 ]] ||
+    die "${name} block must send ${hsts} once, at site level"
+done
+! grep -qiE 'includeSubDomains|preload' <(grep -i 'Strict-Transport-Security' "${work}/c1") ||
+  die "HSTS must not carry includeSubDomains or preload"
+ok "every managed site block sends Strict-Transport-Security, host only"
+
 # A deployed pre-move Caddyfile (old site and old web blocks written by the
 # previous script) migrates in place: the old blocks become the legacy ones.
 cat >"${work}/premove" <<'OLD'
@@ -203,6 +217,15 @@ if [[ -n "${CADDY:-}" && -n "${SMSERVER:-}" ]]; then
   [[ "$(code http://127.0.0.1:18447/l/8badf00d8badf00d8badf00d8badf00d)" == 502 ]] || die "old host must proxy /l/, not redirect it"
   curl -sI http://127.0.0.1:18448/privacy/ | grep -qi '^location: https://spokenmargins.com/privacy/' || die "www must 301 with the path kept"
   curl -sI http://127.0.0.1:18449/x?y=1 | grep -qi '^location: https://app.spokenmargins.com/x?y=1' || die "old web host must 301 with path and query"
+  # HSTS on every served host and kind of answer: a page, a proxied route
+  # with smserver down, the share-link page and each redirect (#6194).
+  hsts_on() { curl -sI "$1" | tr -d '\r' | grep -qix 'strict-transport-security: max-age=31536000' || die "no HSTS header on $1"; }
+  for url in http://127.0.0.1:18443/ http://127.0.0.1:18443/api/v1/config.json http://127.0.0.1:18443/l/8badf00d8badf00d8badf00d8badf00d \
+    http://127.0.0.1:18446/ http://127.0.0.1:18446/l/abc http://127.0.0.1:18446/assets/index-abc123.js \
+    http://127.0.0.1:18447/privacy/ http://127.0.0.1:18447/api/v1/config.json http://127.0.0.1:18448/privacy/ http://127.0.0.1:18449/x; do
+    hsts_on "${url}"
+  done
+  ! curl -sI http://127.0.0.1:18445/ | grep -qi '^strict-transport-security' || die "a site block the script doesn't manage gained HSTS"
   [[ "$(curl -s http://127.0.0.1:18446/)" == "web index" ]] || die "web app not served"
   curl -sI http://127.0.0.1:18446/sw.js | grep -qi '^cache-control: no-cache' || die "sw.js must be no-cache"
   curl -sI http://127.0.0.1:18446/assets/index-abc123.js | grep -qi '^cache-control: public, max-age=31536000, immutable' || die "hashed assets must be immutable"
