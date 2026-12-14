@@ -196,7 +196,9 @@ def _without_kit_packet(value: str) -> str:
 #     "fixture", "fake" and the rest name test data ("A friend (synthetic)", "Web fixture"), so those never pass; and
 #   - it is not a label that brings the app's built-in sample in ("Reset Library and Load Sample", "Add Sample
 #     Source", "Sample added"): those name the sample as the input, so they still count; and
-#   - the line still names a real link or a real file, so a label alone never stands for a real input.
+#   - it is not a label that offers the sample itself, with "sample" as its last word ("Yours, or a sample"); and
+#   - outside its quotes the line still names a real link, a real file or the screen it was used on (the share sheet,
+#     the coach, Safari, a test iPhone), so a label alone never stands for a real input.
 # Any other fixture word, quoted or not, still counts (#5709).
 ROOT = Path(__file__).resolve().parent.parent
 APP_TEXT_DIRS = ('App', 'Packages', 'Web/src')
@@ -206,9 +208,27 @@ STRING_LITERAL = {
     'ts': re.compile(r'"((?:[^"\\\n]|\\.)*)"|\'((?:[^\'\\\n]|\\.)*)\'|>([^<>{}\n]+)<'),
 }
 LOADS_SAMPLE = re.compile(r'\b(?:loads?|loaded|loading|add|adds|added|adding|reset|seed|seeds|seeded)\b', re.I)
-REAL_LINK = re.compile(r'\bhttps?://(?!(?:www\.)?(?:localhost|127\.0\.0\.1|example\.(?:com|org|net))\b)[\w.-]+\.[a-z]{2,}', re.I)
+OFFERS_SAMPLE = re.compile(r'\bsample\W*$', re.I)
+# A host that is never a listener's: this machine, the reserved example domains and their subdomains, and the
+# reserved .test, .local, .invalid, .localhost and .example names.
+NOT_REAL_HOST = re.compile(
+    r'^(?:localhost|127(?:\.\d+){3}|\[::1\]|(?:[\w-]+\.)*example\.(?:com|org|net)|[\w.-]+\.(?:test|local|invalid|localhost|example))(?::\d+)?$',
+    re.I)
+LINK = re.compile(r'\bhttps?://([\w.:\[\]-]+)', re.I)
+REAL_SCREEN = re.compile(r'\b(?:screen|sheet|tab|coach|Safari|iPhone|iPad|simulator)\b', re.I)
 REAL_FILE = re.compile(
     r'\b[\w()\[\] .,\'-]*\w\.(?:mp3|m4a|m4b|aac|wav|mp4|mov|pdf|epub|html?|docx?|txt|md|vtt|srt|rtf|spokenmargins|zip)\b', re.I)
+
+
+LINE_COMMENT = re.compile(r'^[ \t]*(?://|\*|/\*).*$', re.M)
+BLOCK_COMMENT = re.compile(r'/\*.*?\*/', re.S)
+
+
+def _without_comments(source: str) -> str:
+    """Swift or TypeScript source with its block comments and whole-line comments out (doc comments included), so a
+    label is read only from code. A comment after code on the same line stays: telling it from a "//" inside a string
+    needs a tokenizer."""
+    return LINE_COMMENT.sub('', BLOCK_COMMENT.sub('', source))
 
 
 def _label_key(text: str) -> str:
@@ -236,7 +256,7 @@ def app_labels(root: Path = ROOT) -> frozenset:
             continue
         for path in base.rglob('*'):
             kind = APP_TEXT_SUFFIXES.get(path.suffix)
-            if not kind or _is_test_path(path.relative_to(root)) or 'node_modules' in path.parts:
+            if not kind or _is_test_path(path.relative_to(root)) or {'node_modules', '.build', 'checkouts'} & set(path.parts):
                 continue
             try:
                 text = path.read_text(encoding='utf-8')
@@ -244,10 +264,11 @@ def app_labels(root: Path = ROOT) -> frozenset:
                 continue
             if not FIXTURE.search(text):
                 continue
+            text = _without_comments(text)
             for match in STRING_LITERAL[kind].finditer(text):
                 literal = next((g for g in match.groups() if g), '')
                 words = {m.group(0).casefold() for m in FIXTURE.finditer(literal)}
-                if '\\(' in literal or words != {'sample'} or LOADS_SAMPLE.search(literal):
+                if '\\(' in literal or words != {'sample'} or LOADS_SAMPLE.search(literal) or OFFERS_SAMPLE.search(literal):
                     continue
                 literal = literal.strip()
                 if len(literal) <= 120 and (' ' in literal or literal[:1].isupper()):
@@ -264,8 +285,14 @@ def _drop_app_labels(value: str, labels: frozenset) -> str:
     return QUOTED.sub(drop, value)
 
 
+def _names_real_link(value: str) -> bool:
+    return any('.' in m.group(1) and not NOT_REAL_HOST.match(m.group(1).rstrip('.')) for m in LINK.finditer(value))
+
+
 def _names_real_input(value: str) -> bool:
-    return bool(REAL_LINK.search(value) or REAL_FILE.search(value))
+    """A real link, a real file or a named screen, read outside every quote, so a quoted phrase never supplies it."""
+    unquoted = QUOTED.sub(' ', value)
+    return bool(_names_real_link(unquoted) or REAL_FILE.search(unquoted) or REAL_SCREEN.search(unquoted))
 
 
 def _fixture_problem(value: str, labels: Optional[frozenset] = None) -> bool:
@@ -273,7 +300,7 @@ def _fixture_problem(value: str, labels: Optional[frozenset] = None) -> bool:
         labels = app_labels() if labels is None else labels
         # Whether the line names a real link or file is read before the kit's own words come out (a kit packet is a
         # real file), and with the app's labels already out, so a label never stands for the real input it lacks.
-        if labels and _names_real_input(_drop_app_labels(value, labels)):
+        if labels and _names_real_input(value):
             value = _drop_app_labels(value, labels)
     value = _without_kit_packet(value)
     for match in FIXTURE.finditer(value):
