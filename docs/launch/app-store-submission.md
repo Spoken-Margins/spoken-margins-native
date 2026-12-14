@@ -314,3 +314,73 @@ Added 2026-10-31 from the Apple Developer Program License Agreement and TestFlig
 9. **Safari web extension (Attachment 7, 3.3.7E). Checked 2026-10-31.** `App/SpokenMarginsBrowserTextExtension/Resources/manifest.json` asks for `activeTab`, `nativeMessaging` and `scripting` only: no `tabs`, `history`, `webNavigation` or host permissions. It runs when the listener taps it and sends the selected or readable text to the app. Keep one purpose; a new permission needs a note here.
 10. **Public statements about Apple (9.4, 2.6). Action.** Say nothing about our relationship with Apple (no "partner", "approved by", "works with Apple" claims) in the site, listing or README. Apple names and logos (App Store badge, "Made for iPhone") follow Apple's guidelines. Search `Site/` and `README.md` for these before launch.
 11. **Accessibility changes by listeners (3.3.4(A)(viii)). Read 2026-11-05; no app change.** Listeners may use Apple's tools to make subtitles, translations and summaries of content in the app. The owner's call is to hold nothing for this; counsel gets the one line under question 1 of [attorney-questions.md](../legal/attorney-questions.md).
+
+## 8. Accessibility Nutrition Labels (#6195)
+
+Added 2026-12-14 at `main` `02dc04c`. **Nothing here has been entered in App Store Connect.** Entering the answers is the owner's step (#173).
+
+**What this chapter needs from the owner: nothing yet.** Today no label can honestly be claimed, because no session has run Apple's checks on the app's common tasks; the follow-up issue (#6267) runs them on a test simulator and fills in the answers below. The labels are voluntary today, and Apple says they will be required for new apps and updates later ([overview](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/overview-of-accessibility-nutrition-labels), read 2026-12-14).
+
+### How Apple decides
+
+A label may be claimed only when a listener can finish every common task of the app with that feature on. Apple's common tasks are the app's main purpose (what the listing and screenshots promise), the first launch and onboarding, login, purchases and settings. For Spoken Margins that means adding an item (a link, a page from Safari, a file, a podcast), listening to it, recording and hearing a Margin, sharing Margins and opening a friend's, the first-run flow and Settings. The app has no login and no purchase today (no StoreKit; section 7, point 4), so those two don't apply. Answers are given per device: the app runs on iPhone and iPad, and has a Watch app, which needs its own answers.
+
+Each answer below is one of three words. **Supported** means a check on a test simulator or device passed for every common task. **Not yet** means a check failed, or the app lacks the feature, and names the issue that fixes it. **Unknown** means only tests or code point the way, which is not enough to claim it: "the code says, not seen". No answer here rests on reading code alone.
+
+### VoiceOver
+
+Apple's criteria ([page](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/voiceover-evaluation-criteria)): every element can be reached and used with VoiceOver alone; controls have short, accurate labels with their state spoken; reading order is logical, with no skips or loops; a sheet takes focus; long-presses and drags have a VoiceOver action instead.
+
+Answer: **unknown.** The evidence points the right way. Xcode's accessibility audit runs over the article, recording, sharing and add-item screens and fails on any unnamed control or too-small tap target (`App/SpokenMarginsAppUITests/VoiceOverAuditUITests.swift`), but it runs only when a phone build is cut, and it does not drive VoiceOver. Its own header says the by-ear pass is still owed. Unit tests cover the playback bar, Margin rows, row labels, Live Activity and VoiceOver announcements (`PlaybackBarAccessibilityTests`, `MarginRowAccessibilityTests`, `RowAccessibilityLabelTests`, `VoiceOverAnnouncementsTests`), and rows offer VoiceOver actions in place of long-press (#1917). The gap: nobody has walked the common tasks with VoiceOver on. A missed announcement on a friend's pinned Margin card is open as #6255.
+
+### Voice Control
+
+Apple's criteria ([page](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/voice-control-evaluation-criteria)): every tappable element works with "Show numbers" and "Show names", and its spoken name matches its visible text; swipes and long-presses have a spoken alternative; recording can be started and stopped by voice; text fields take dictation and editing.
+
+Answer: **unknown.** Voice Control names come from the same labels as VoiceOver, and the record button, Filter, Sort and a few others carry extra spoken names (`accessibilityInputLabels`, guarded by `MarginRecordNamesTests`). A Margin can be ended by saying "stop margin" (#3940). The gap: nobody has tried "Show names" across the common tasks, and swipe-only actions (the edge swipe back to the Library, scrubbing) have not been tried by voice.
+
+### Larger Text
+
+Apple's criteria ([page](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/larger-text-evaluation-criteria)): body text grows to at least 200% of the default (Dynamic Type passes 200% at AX3 and 300% at AX5) without overlap or severe truncation; text that is cut short is available in full elsewhere; Zoom doesn't count. On the Watch the bar is "larger than 140%".
+
+Answer: **unknown, closest to supported.** This is the most tested of the nine. Every design pass checks the largest size, AX5, and asks that the main action stays reachable with nothing cut short (`ops/claude/design-pass-brief.md`). Layout tests render the dock, play queue, footnote card, Next Margin pill, share sheet, clubs and live sessions at large sizes (`AdaptiveStackFitTests`, `PlaybackDockLayoutTests`, `ClubScreenLargeTextTests` and others), and the Test Desk has looked at many screens at AX5 for their pull requests (#5803, #5957, #5968, #5790). The player's icon line stops growing at AX3 on purpose and offers the Large Content Viewer instead. The gap: no single pass has covered every common task at AX3 and AX5, and the Watch app has not been checked.
+
+### Dark Interface
+
+Apple's criteria ([page](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/dark-interface-evaluation-criteria)): the app is dark by default, or the listener can keep it dark (system Dark Mode counts); no bright flashes; contrast holds in dark mode, also with Increase Contrast on.
+
+Answer: **unknown, closest to supported.** The app follows the system's Dark Mode and doesn't force light anywhere (the code says, not seen); the player's Listening options sheet and sleep timer are drawn dark in both themes. Every colour pair is measured in light and dark by the contrast tests (below), and the screen tours capture each screen in both appearances. The gap: no pass of every common task in dark mode, looking for white flashes (web pages loading, sheets, the share extension).
+
+### Differentiate Without Color Alone
+
+Apple's criteria ([page](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/differentiate-without-color-alone-evaluation-criteria)): no common task relies on colour alone; test with the Grayscale colour filter; shape, order, icons or words carry the meaning, by default rather than behind a setting.
+
+Answer: **unknown.** It is a standing project rule, since the owner is red-green colourblind, and code follows it in places (the selection circle changes shape, unread club posts are spoken as "new", the share sender's icon is never the only cue). The app also honours the system's Differentiate Without Color setting (`AccessibilityPreferences.swift`, tested in `AccessibilityFixProofTests`). The gap: nobody has walked the common tasks with the Grayscale filter on.
+
+### Sufficient Contrast
+
+Apple's criteria ([page](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/sufficient-contrast-evaluation-criteria)): text at 4.5 to 1 against its background; controls and state indicators at 3 to 1; checked in light and dark, and with Bold Text, Increase Contrast and Reduce Transparency on.
+
+Answer: **unknown, closest to supported.** A host test measures every registered colour pair in light and dark, text pairs at 4.5 to 1 and other pairs at 3 to 1 (`Packages/SessionKit/Tests/SessionKitCoreTests/ExperienceColorContrastTests.swift`), with more for the Watch plates, Live Activity, the share extension and the Settings tiles. The only pairs below their floor are the faint default borders and input fills, kept faint on purpose; with Increase Contrast on, the borders reach 3 to 1 (#1922). The gap: the test checks the design's colours, not what is drawn on glass and blur, and nobody has looked at the common tasks with Increase Contrast and Reduce Transparency on.
+
+### Reduced Motion
+
+Apple's criteria ([page](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/reduced-motion-evaluation-criteria)): with Reduce Motion on, no parallax, animated blur, spinning or multi-speed motion; moving pictures stop or get a stop control; motion that carries meaning is replaced by a fade or colour change rather than removed.
+
+Answer: **unknown.** Nearly 30 files read the Reduce Motion setting, the design brief asks for a still form of every animation, and two source scans guard it (`scripts/tests/test_reduce_motion.py`, `scripts/tests/test_no_phase_animator.py`). The gap: nobody has walked the common tasks with Reduce Motion on.
+
+### Captions
+
+Apple's criteria ([page](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/captions-evaluation-criteria)): time-synchronized text for video, or a good transcript of audio-only content such as podcasts; listeners can tell which media has text; if captioned content is rare, don't claim it.
+
+Answer: **unknown.** The app plays no video. Articles, PDFs and transcripts are read aloud from text the listener can see, with the sentence being read highlighted (J1 in `docs/journeys.md`), and voice Margins are written out as words. Podcasts show a transcript only when the show publishes one, and many don't. Whether that counts as "rare" is the open question: the most likely honest answer is to claim Captions only if a check shows that text is on screen for every item the app voices itself, and that podcasts without a transcript are plainly marked as such. Apple's page does not say how an app that mostly reads text aloud should answer.
+
+### Audio Descriptions
+
+Apple's criteria ([page](https://developer.apple.com/help/app-store-connect/manage-app-accessibility/audio-descriptions-evaluation-criteria)): spoken descriptions of on-screen events in video and other time-based visual content; don't claim it if little or no described content exists.
+
+Answer: **don't claim it.** The app has no video and no time-based visual content (no `AVPlayerViewController`, `VideoPlayer` or `AVPlayerLayer` in the app). Leave the label unselected. Re-check if onboarding ever gets a video.
+
+### What would change these answers
+
+The check that settles the unknowns is #6267: one Test Desk pass over the common tasks on a test simulator, per feature, with captures. Each failure it finds becomes its own issue and turns that answer into **not yet**; each full pass turns it into **supported**. Re-run the pass before each App Store submission, because Apple asks for the labels to be re-checked with every update.
