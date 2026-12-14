@@ -210,9 +210,10 @@ STRING_LITERAL = {
 LOADS_SAMPLE = re.compile(r'\b(?:loads?|loaded|loading|add|adds|added|adding|reset|seed|seeds|seeded)\b', re.I)
 OFFERS_SAMPLE = re.compile(r'\bsample\W*$', re.I)
 # A host that is never a listener's: this machine, a bare IP address (a LAN or dev server such as 192.168.1.20:5173),
-# the reserved example domains and their subdomains, and the reserved .test, .local, .invalid, .localhost and .example names.
+# the reserved example domains and their subdomains, and the reserved .test, .local, .invalid,
+# .localhost, .example, .lan, .internal and .home.arpa names.
 NOT_REAL_HOST = re.compile(
-    r'^(?:localhost|\d+(?:\.\d+){3}|\[[\da-f:.]*\]|(?:[\w-]+\.)*example\.(?:com|org|net)|[\w.-]+\.(?:test|local|invalid|localhost|example))(?::\d+)?$',
+    r'^(?:localhost|[\d.]+|\[[\da-f:.]*\]|(?:[\w-]+\.)*example\.(?:com|org|net)|[\w.-]+\.(?:test|local|invalid|localhost|example|lan|internal|home\.arpa))(?::\d+)?$',
     re.I)
 LINK = re.compile(r'\bhttps?://([\w.:\[\]-]+)', re.I)
 REAL_SCREEN = re.compile(r'\b(?:screen|sheet|tab|coach|Safari|iPhone|iPad|simulator)\b', re.I)
