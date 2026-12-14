@@ -2038,7 +2038,7 @@ final class Gate1AppModel: ObservableObject {
             id: selectedItem.id,
             title: selectedItem.title,
             chapters: selectedItem.chapters,
-            mediaChapters: selectedItem.mediaChapters,
+            mediaChapters: playingMediaChapters,
             listeningMapScenes: selectedItem.listeningMapScenes,
             turns: selectedItem.turns,
             sessionItemId: session?.itemId,

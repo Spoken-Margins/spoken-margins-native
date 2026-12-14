@@ -132,6 +132,9 @@ final class PublisherAudioUnreachableAppTests: XCTestCase {
         XCTAssertEqual(model.selectedItem.chapters.map(\.id), ["c1", "c2"], "the Timeline's chapters")
         XCTAssertTrue(model.selectedItem.mediaChapters.isEmpty, "the article has no media chapters of its own")
         XCTAssertTrue(model.showsSkimRow, "the chapter row keeps its arrows on the publisher's voice")
+        // From the first chapter's place in the recording (the start can read 0 ms, before c1's 1 s), so the next is c2.
+        model.jumpToChapter(model.selectedItem.chapters[0])
+        XCTAssertEqual(model.engine?.currentSession?.position.mediaTimeMs, 1_000, "c1's place in the recording")
         XCTAssertEqual(model.nextPlaybackMediaChapter?.id, "c2")
         XCTAssertTrue(model.canJumpToNextChapter)
 

@@ -2373,7 +2373,7 @@ struct PlaybackScreen: View {
         return PlaybackBarContent.media(
             durationMs: mediaDurationMs,
             chapterStartsMs: PlaybackBarContent.chapterStartsMs(
-                mediaChapters: model.selectedItem.mediaChapters,
+                mediaChapters: model.playingMediaChapters, // the recording's chapters on a publisher's voice (#6278)
                 scenes: model.selectedItem.listeningMapScenes
             ),
             // A written-over text's missing passages have no mark; a moved one's mark is at its new place (#5523).
