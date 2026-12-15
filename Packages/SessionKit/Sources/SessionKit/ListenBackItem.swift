@@ -126,6 +126,30 @@ public enum ListenBackItem {
         return FileManager.default.fileExists(atPath: file.path) ? file : nil
     }
 
+    /// Removes the week's earlier renders from `folder`, keeping the file named `keeping`.
+    ///
+    /// Compares file names, never whole URLs: a phone lists its folders under `/private/var/…` while Application Support
+    /// is named `/var/…`, so comparing URLs took the file just made for an earlier one and deleted it, and the week
+    /// opened with no audio (#6308).
+    public static func removeEarlierRenders(in folder: URL, keeping fileName: String, fileManager: FileManager = .default) {
+        guard let listed = try? fileManager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return }
+        for file in earlierRenders(listed: listed, in: folder, keeping: fileName) { try? fileManager.removeItem(at: file) }
+    }
+
+    /// The week files of a listing of `folder` that are not `fileName`, by name: the listing may spell the folder
+    /// differently from `folder` itself.
+    public static func earlierRenders(listed: [URL], in folder: URL, keeping fileName: String) -> [URL] {
+        listed.filter { $0.lastPathComponent.hasPrefix("week-") && $0.lastPathComponent != fileName }
+    }
+
+    /// Whether the week `itemId` has its rendered file in `folder`. A week whose file is gone can't play, so it is made
+    /// again instead of opening a player with nothing to play (#6308).
+    public static func hasRenderedFile(itemId: String, in folder: URL, fileManager: FileManager = .default) -> Bool {
+        guard isListenBack(itemId: itemId), let names = try? fileManager.contentsOfDirectory(atPath: folder.path) else { return false }
+        let prefix = "week-" + itemId.dropFirst(idPrefix.count) + "-"
+        return names.contains { $0.hasPrefix(prefix) && $0.hasSuffix(".m4a") }
+    }
+
     private static func dayStamp(_ date: Date, calendar: Calendar) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)

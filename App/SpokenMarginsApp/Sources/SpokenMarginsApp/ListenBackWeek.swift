@@ -91,7 +91,15 @@ final class ListenBackWeek: ObservableObject {
         }
         if prepareTask != nil { return } // being made: Ready, or "Getting it ready…" after a tap
         if let episode {
-            switch verdict(for: episode, model: model) {
+            var freshness = verdict(for: episode, model: model)
+            // A week whose file is gone can't play (#6308): remake it, unless an unasked remake just failed (the failed card's
+            // tap tries again), so a remake that keeps failing doesn't run on every refresh. A heard week keeps its card and
+            // is remade by Play again, since a remake leaves out the Margins heard and may find nothing left to make.
+            if freshness == .fresh, episode.heardAt == nil, !isPlayingNow(model), !hasRenderedFile(episode) {
+                if case .failed = card { return }
+                freshness = .remakeBeforePlaying
+            }
+            switch freshness {
             case .fresh:
                 updateCovers(episode, model: model)
                 card = state(for: episode, model: model)
@@ -150,10 +158,17 @@ final class ListenBackWeek: ObservableObject {
                 card = .preparing
                 return
             }
-            guard let episode, verdict(for: episode, model: model) == .fresh else { return prepare(model: model, requested: true) }
+            guard let episode, verdict(for: episode, model: model) == .fresh, hasRenderedFile(episode) else {
+                return prepare(model: model, requested: true)
+            }
             model.startNewSession(id: episode.itemId)
         case .paused, .playing:
             guard let episode else { return }
+            // Its file gone (#6308): made again, as a stale week is.
+            if !isPlayingNow(model), !model.recordingNavigationIsLocked, !hasRenderedFile(episode) {
+                if isLoadedInPlayer(model) { model.dismissMiniPlayer() }
+                return prepare(model: model, requested: true)
+            }
             // Re-check before resuming: a Margin deleted or edited, or a sender hidden, since the card was drawn makes
             // the paused week stale, and its file would still play what was taken out (Design; audit on 2e6bc4c).
             if !isPlayingNow(model), !model.recordingNavigationIsLocked, verdict(for: episode, model: model) != .fresh {
@@ -163,6 +178,11 @@ final class ListenBackWeek: ObservableObject {
             start(episode, model: model)
         case .heard:
             guard let episode else { return }
+            if !hasRenderedFile(episode) { // #6308
+                guard !model.recordingNavigationIsLocked else { return }
+                if isLoadedInPlayer(model) { model.dismissMiniPlayer() }
+                return prepare(model: model, requested: true)
+            }
             // Play again starts at the top, and is a listen like the first: paused, the card reads "Paused · Margin k" and
             // resumes there (audit on bf1e0e2). Its Margins stay in the heard set.
             history.episode?.heardAt = nil
@@ -205,6 +225,13 @@ final class ListenBackWeek: ObservableObject {
         let at = episode.heardAt == nil ? (episode.pausedAtMs ?? 0) : 0
         pendingSeekMs = nil
         if case .startNew? = model.startItem(id: episode.itemId), at > 0 { pendingSeekMs = at }
+    }
+
+    /// Whether the week's rendered file is on the phone (#6308). True when the folder can't be named, so a lookup that
+    /// fails never remakes a week that plays.
+    private func hasRenderedFile(_ episode: ListenBackHistory.Episode) -> Bool {
+        guard let folder = Self.folder() else { return true }
+        return ListenBackItem.hasRenderedFile(itemId: episode.itemId, in: folder)
     }
 
     /// The week is the item in the player, playing or paused there.
@@ -749,10 +776,8 @@ final class ListenBackWeek: ObservableObject {
             try? FileManager.default.removeItem(at: output)
             return .failed("Stopped partway")
         }
-        // Earlier renders' files, now unused.
-        if let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) {
-            for file in files where file.lastPathComponent.hasPrefix("week-") && file != output { try? FileManager.default.removeItem(at: file) }
-        }
+        // Earlier renders' files, now unused. By name: a URL comparison deleted the new file on a phone (#6308).
+        ListenBackItem.removeEarlierRenders(in: folder, keeping: output.lastPathComponent)
         var history = previous
         let starts = Dictionary(rendered.timeline.chapters.map { ($0.id, $0.startMs) }, uniquingKeysWith: { first, _ in first })
         history.episode = .init(
