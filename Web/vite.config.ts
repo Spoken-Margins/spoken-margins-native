@@ -16,10 +16,13 @@ const OPT_IN_DIR = 'assets/opt-in/';
 /**
  * Build files that need the network to do anything, so the offline shell leaves them out and the service worker fetches
  * them as any other request: the landmark scan of a streamed podcast (#6017, src/app/landmark-runtime.ts), and the ink
- * animations a friend opens from the app card (#5802, src/app/screens/AnswerOffer.tsx), and podcast search, feed reading and
- * voice lookups (#6248, src/app/online-sources.ts).
+ * animations a friend opens from the app card (#5802, src/app/screens/AnswerOffer.tsx), podcast search, feed reading and
+ * voice lookups (#6248, src/app/online-sources.ts), and the share-link page and the Follow sheet (#6248,
+ * src/app/screens/Arrival.tsx and FollowSheet.tsx, loaded through src/app/on-demand.ts, which says "offline" when it can't).
  */
 const ONLINE_DIR = 'assets/online/';
+/** The on-demand chunks, by the name the bundler gives them (the entry file's name). */
+const ONLINE_CHUNKS = new Set(['landmark-runtime', 'ink-journeys', 'online-sources', 'Arrival', 'FollowSheet']);
 
 /**
  * The Margins tab's constants and control labels, from the cases file SessionKit also runs (part of #3216), so the web
@@ -73,7 +76,7 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         // The ink animations behind "See what it does" (#5802) load when a friend opens them, so they stay out of the shell too.
-        chunkFileNames: (chunk) => (chunk.name === 'landmark-runtime' || chunk.name === 'ink-journeys' || chunk.name === 'online-sources' ? `${ONLINE_DIR}[name]-[hash].js` : 'assets/[name]-[hash].js'),
+        chunkFileNames: (chunk) => (ONLINE_CHUNKS.has(chunk.name) ? `${ONLINE_DIR}[name]-[hash].js` : 'assets/[name]-[hash].js'),
       },
     },
   },

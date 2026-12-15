@@ -702,6 +702,13 @@ test('a link that can’t open says what happened and one thing to do, in the sa
   await expect(failed.getByRole('heading')).toContainText('You’re offline.');
   await expect(failed.getByRole('link', { name: 'Get help' })).toHaveCount(0);
   await page.unroute(`${STUB}/l/vectorvoice01/packet`);
+  // The link page itself loads on demand, outside the offline shell (#6248): a page that can't fetch it says the same.
+  await page.route('**/assets/online/Arrival-*.js', (route) => route.abort());
+  await page.goto(LINK);
+  await expect(failed.getByRole('heading')).toContainText('You’re offline.');
+  await expect(failed).toContainText('Reconnect, then open the link again.');
+  await expect(failed.getByRole('button')).toHaveCount(0);
+  await page.unroute('**/assets/online/Arrival-*.js');
   // A newer packet is a version gap: sending it again gives the same result, so the page never says so (#5266).
   await page.goto(`${STUB}/l/vectornewer01#${KEY}`);
   await expect(failed).toContainText('Open your friend’s link again, so this page loads its newest version.');

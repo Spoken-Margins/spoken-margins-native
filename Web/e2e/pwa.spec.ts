@@ -84,8 +84,13 @@ function startWorker(page: Page, url: string): Promise<string> {
 
 test('the offline precache leaves out the transcription worker, which is kept only once it has been loaded', async ({ page, context, request }, info) => {
   const { shell, optIn } = await precacheLists(request);
+  // What a listener downloads: the test builds' page also carries the silence script (e2e/silence, #3375), which no
+  // shipped page has, so it is not counted (#6248).
   let bytes = 0;
-  for (const path of shell) bytes += (await (await request.get(path)).body()).length;
+  for (const path of shell) {
+    const body = await (await request.get(path)).body();
+    bytes += path === './' ? Buffer.byteLength(body.toString('utf8').replace(/<script id="sm-e2e-silent">[\s\S]*?<\/script>/, '')) : body.length;
+  }
   info.annotations.push({ type: 'precache', description: `${shell.length} files, ${bytes} bytes` });
   console.log(`precache: ${shell.length} files, ${(bytes / 1e6).toFixed(2)} MB; opt-in: ${optIn.join(', ')}`);
   expect(shell.filter((path) => /worker|ort-wasm/.test(path))).toEqual([]);
@@ -97,7 +102,8 @@ test('the offline precache leaves out the transcription worker, which is kept on
   // wave, the file instead, the answered card) to about 0.620 MB, and later work to about 0.6297 MB, so the app icons were losslessly recompressed
   // (#6183: 642 bytes back, the same pixels) when keeping a friend's Margins the friend's needed about 450. Search, feed
   // reading and voice lookups then moved out of the shell (#6248, src/app/online-sources.ts), taking it to about 0.627 MB
-  // with #6184's clip matching in. 0.63 MB still fails long before a worker gets in.
+  // with #6184's clip matching in. The share-link page and the Follow sheet then loaded on demand (#6248, src/app/on-demand.ts),
+  // and the test builds' silence script stopped counting, taking it to about 0.599 MB. 0.63 MB still fails long before a worker gets in.
   expect(bytes).toBeLessThan(630_000);
   expect(optIn).toHaveLength(1);
   expect(optIn[0]).toMatch(/^\.\/assets\/opt-in\/worker-[\w-]+\.js$/);
