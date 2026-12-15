@@ -143,7 +143,10 @@ final class InterruptionBackgroundHoldTests: XCTestCase {
         XCTAssertEqual(rig.activations, 1)
         XCTAssertFalse(hold.isHolding)
         XCTAssertEqual(hold.outcome, .otherAudioStopped)
-        XCTAssertEqual(rig.ledger.events.last?.fields, ["outcome": "other_audio_stopped", "heldMs": "5500"])
+        XCTAssertEqual(
+            rig.ledger.events.last?.fields,
+            ["outcome": "other_audio_stopped", "heldMs": "5500", "otherAudioMs": "3500"]
+        )
         XCTAssertEqual(rig.ledger.ends, 0, "the background time outlasts the resume until playback starts")
         advance(rig, by: 3)
         XCTAssertEqual(rig.ledger.ends, 1)
@@ -203,7 +206,7 @@ final class InterruptionBackgroundHoldTests: XCTestCase {
         XCTAssertTrue(hold.isHolding, "a real end can still arrive after the watch stops")
         XCTAssertEqual(hold.outcome, .otherAudioStillPlaying)
         XCTAssertEqual(rig.ledger.ends, 0)
-        XCTAssertEqual(rig.ledger.events.map(\.fields), [["outcome": "other_audio_still_playing", "heldMs": "15000"]])
+        XCTAssertEqual(rig.ledger.events.map(\.fields), [["outcome": "other_audio_still_playing", "heldMs": "15000", "otherAudioMs": "14000"]])
         XCTAssertTrue(rig.pending.isEmpty, "the watch stops polling")
     }
 
@@ -223,7 +226,7 @@ final class InterruptionBackgroundHoldTests: XCTestCase {
         XCTAssertTrue(hold.isHolding, "a real end can still arrive")
         XCTAssertTrue(rig.pending.isEmpty)
         XCTAssertEqual(rig.ledger.events.first?.fields, [
-            "outcome": "other_audio_still_playing", "heldMs": "15000"
+            "outcome": "other_audio_still_playing", "heldMs": "15000", "otherAudioMs": "14000"
         ])
         hold.interruptionEnded()
         XCTAssertEqual(rig.ledger.ends, 1)
@@ -261,14 +264,14 @@ final class InterruptionBackgroundHoldTests: XCTestCase {
         XCTAssertEqual(resumes, 0)
         XCTAssertTrue(rig.pending.isEmpty, "activation is not retried during the call")
         XCTAssertEqual(rig.ledger.events.first?.fields, [
-            "outcome": "activation_failed", "heldMs": "2000", "error": "CannotInterruptOthers"
+            "outcome": "activation_failed", "heldMs": "3000", "error": "CannotInterruptOthers", "otherAudioMs": "1000"
         ])
 
         hold.interruptionEnded()
         XCTAssertFalse(hold.isHolding)
         XCTAssertEqual(rig.ledger.ends, 1)
         XCTAssertEqual(hold.outcome, .ended)
-        XCTAssertEqual(rig.ledger.events.last?.fields, ["outcome": "ended", "heldMs": "20500"])
+        XCTAssertEqual(rig.ledger.events.last?.fields, ["outcome": "ended", "heldMs": "21500", "otherAudioMs": "1000"])
         for _ in 0..<10 { advance(rig, by: 0.5) }
         XCTAssertEqual(resumes, 0, "only the player's real-end handler decides whether to resume")
     }
@@ -341,7 +344,8 @@ final class InterruptionBackgroundHoldTests: XCTestCase {
         XCTAssertEqual(hold.outcome, .activationFailed)
         XCTAssertEqual(rig.ledger.events.last?.fields, [
             "outcome": "activation_failed",
-            "heldMs": "2000",
+            "heldMs": "3000",
+            "otherAudioMs": "1000",
             "error": "Session activation failed (CannotInterruptOthers)"
         ])
     }
@@ -424,7 +428,7 @@ final class InterruptionBackgroundHoldTests: XCTestCase {
         rig.audio = .init(isPlaying: false, secondaryShouldBeSilenced: false)
         for _ in 0..<4 { advance(rig, by: 0.5) }
         rig.audio = .init(isPlaying: true, secondaryShouldBeSilenced: false)
-        advance(rig, by: 0.5)
+        for _ in 0..<3 { advance(rig, by: 0.5) }
         rig.audio = .init(isPlaying: false, secondaryShouldBeSilenced: false)
         advance(rig, by: 0.5)
         XCTAssertEqual(resumes, 0, "the settle time starts after the audio was heard, not before")
@@ -480,8 +484,11 @@ final class InterruptionBackgroundHoldTests: XCTestCase {
         XCTAssertEqual(hold.outcome, .ended)
     }
 
-    func testAToneThenSilenceWithoutAnyMicrophoneStillResumesAsBefore() async {
-        // The same sounds with no microphone in the route is an announcement (#1434): it still resumes.
+    func testAToneThenSilenceWithNoMicrophoneInTheRouteIsStillDictationAndNeverResumes() async {
+        // #4412, third time on the owner's phone (TestFlight `d4f4b35`, 2026-12-15): dictating in the Claude app, the
+        // item came back 3 to 5 s in. Dictating into the phone's own microphone puts nothing in a playback session's
+        // route, so the microphone check above can't see it. This test said the opposite until then ("a tone then
+        // silence is an announcement, it resumes"), which is the hole the bug came back through.
         let rig = OtherAudioRig()
         let hold = rig.hold(now: { [unowned self] in self.now })
         var resumes = 0
@@ -490,9 +497,12 @@ final class InterruptionBackgroundHoldTests: XCTestCase {
         rig.audio = .init(isPlaying: true, secondaryShouldBeSilenced: true)
         advance(rig, by: 0.5)
         rig.audio = .init(isPlaying: false, secondaryShouldBeSilenced: false)
-        for _ in 0..<3 { advance(rig, by: 0.5) }
+        for _ in 0..<40 { advance(rig, by: 0.5) }
 
-        XCTAssertEqual(resumes, 1)
+        XCTAssertEqual(rig.activations, 0, "taking the session back would stop the other app's dictation")
+        XCTAssertEqual(resumes, 0)
+        XCTAssertTrue(hold.isHolding, "a real end can still arrive")
+        XCTAssertEqual(rig.ledger.events.last?.fields["otherAudioMs"], "0", "the export shows a blip was all it heard")
         XCTAssertNil(rig.ledger.events.last?.fields["otherMicrophone"])
     }
 
@@ -558,7 +568,8 @@ private final class OtherAudioRig {
                 activate: { [unowned self] in
                     self.activations += 1
                     return self.activationFailure
-                }
+                },
+                pollInterval: 0.5 // each `advance(rig, by: 0.5)` is one poll
             ),
             schedule: { [unowned self] delay, work in
                 self.pending.append((self.clock().addingTimeInterval(delay), work))
@@ -566,10 +577,11 @@ private final class OtherAudioRig {
         )
     }
 
-    /// The other audio is heard for one poll (an announcement, a ring), then goes quiet and stays quiet.
+    /// The other audio is heard for three polls, 1 s from first to last reading (an announcement, a ring), then goes
+    /// quiet and stays quiet.
     func otherAudioPlaysThenStops(advancing advance: () -> Void) {
         audio = .init(isPlaying: true, secondaryShouldBeSilenced: false)
-        advance()
+        for _ in 0..<3 { advance() }
         audio = .init(isPlaying: false, secondaryShouldBeSilenced: false)
     }
 
