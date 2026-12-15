@@ -847,6 +847,7 @@ public actor FollowedSourceCoordinator {
             if item.publisherBlocked { entry.publisherBlocked = true }
             if feedIsPrivate { entry.fromPrivateFeed = true }
             if !item.transcriptLinks.isEmpty { entry.transcriptLinks = item.transcriptLinks } // #6159
+            if let chapters = item.descriptionChapters { entry.descriptionChapters = chapters } // #6304
             // Before anything reads the state (Add every new item takes `.unseen` entries only). An episode the
             // listener already added stays imported.
             if entry.state != .imported, entry.state != .dismissed, isMarkedNotForMe(entry, feedKey: feedKey) {

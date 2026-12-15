@@ -114,7 +114,9 @@ public enum TimestampedDescriptionChapterParser {
         return pieces
     }
 
-    private static func plainTextLines(from html: String) -> [String] {
+    /// Show notes or a page as plain lines: block tags and `<br>` end a line, other tags go, entities are decoded.
+    /// `EpisodePageReader` reads a whole episode page with it (#6304).
+    static func plainTextLines(from html: String) -> [String] {
         var text = html
         text = text.replacingOccurrences(of: #"(?is)<(script|style)\b[^>]*>.*?</\1\s*>"#, with: "", options: .regularExpression)
         for pattern in [#"(?i)<br\b[^>]*>"#, #"(?i)</?(?:p|li|div|h[1-6])\b[^>]*>"#] {
