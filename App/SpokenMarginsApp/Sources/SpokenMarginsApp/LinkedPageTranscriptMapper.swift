@@ -35,6 +35,9 @@ enum LinkedPageTranscriptMapper {
         /// Saves the timeline as the item's transcript, on the main actor.
         var attach: @MainActor (TranscriptTimeline, String) async -> Void
         var report: @MainActor (String) -> Void
+        /// A page's own published transcript, when it carries one (#6304): its words without the show notes and pulled
+        /// quotes around them, which could line up with the wrong stretch of audio. Nil reads the page as before.
+        var pageTranscriptText: @MainActor (URL) async -> String? = { _ in nil }
     }
 
     static func resume(itemId: String, services: Services) {
@@ -86,6 +89,10 @@ enum LinkedPageTranscriptMapper {
         // The pages first: a page that can't be read costs no transcription.
         var texts: [(page: URL, text: String)] = []
         for page in pages {
+            if let transcript = await services.pageTranscriptText(page) {
+                texts.append((page, transcript))
+                continue
+            }
             guard let handoff = try? await services.extractor.extract(url: page) else { continue }
             let text = handoff.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !text.isEmpty { texts.append((page, text)) }

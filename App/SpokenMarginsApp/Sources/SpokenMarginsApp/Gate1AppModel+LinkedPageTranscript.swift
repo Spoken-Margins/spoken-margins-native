@@ -13,7 +13,8 @@ extension Gate1AppModel {
             },
             report: { [weak self] status in
                 self?.diagnostics["linkedPageTranscript"] = "\(itemId): \(status)"
-            }
+            },
+            pageTranscriptText: { await EpisodePageFetch.extras(for: $0)?.transcriptText }
         ))
     }
 }

@@ -160,8 +160,8 @@ extension Gate1AppModel {
             try await StoreReader(store).read { try $0.saveItem(identifiedItem) } // off the main actor (#2509)
             if item.media?.url == result.selectedCandidate?.audioURL,
                try store.listeningMapId(itemId: item.id) == nil, // whether there is one, not the map (#2506)
-               let summary = feedEntry.summary,
-               let chapters = TimestampedDescriptionChapterParser.parse(summary) {
+               // The notes as the feed wrote them first (#6304); an entry stored before keeps the one-line summary.
+               let chapters = feedEntry.descriptionChapters ?? feedEntry.summary.flatMap(TimestampedDescriptionChapterParser.parse) {
                 try await PublisherChaptersAttach.attach(chapters, itemId: item.id, engine: engine, model: self) // store work off main (#2509)
             }
             diagnostics["sourceEntryImport:\(feedEntry.id)"] = "item:\(item.id),subscription:\(feedEntry.subscriptionId),title:feed_entry"

@@ -58,6 +58,11 @@ public struct ParsedFeedItem: Equatable, Sendable {
     /// The item's Podcasting 2.0 `<podcast:transcript>` links, in feed order (#6159). Following keeps them so an episode
     /// added from a followed show gets the same transcript a pasted link does (`RSSFeedParser` in the link resolver).
     public var transcriptLinks: [SourceTranscriptLink] = []
+    /// Chapters listed in the item's show notes (`description`, `itunes:summary`, `content:encoded`), read from the
+    /// text as the feed wrote it, line breaks kept (#6304). `summary` is flattened to one line, and on one line
+    /// "(02:46) Legacy ERP systems (13:43) Automating…" can't be told from prose such as "we met (10:30) and again
+    /// (11:45)", so a list like that was lost for followed episodes (#5715 was the same cause). The richest list wins.
+    public var descriptionChapters: PublisherChapterCollection? = nil
 }
 
 public struct ParsedFeed: Equatable, Sendable {
@@ -342,9 +347,12 @@ private final class XMLFeedDelegate: NSObject, XMLParserDelegate {
                 // Kept as written: display cleanup would turn `episode&lt;42&gt;` into `episode`,
                 // while the direct RSS import keeps `episode<42>`, and the GUIDs must match.
                 item?.guid = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            case "description", "summary": item?.summary = value
+            case "description", "summary":
+                item?.summary = value
+                item?.noteShowNotes(text)
             case "content", "encoded":
                 item?.summary = value
+                item?.noteShowNotes(text)
                 // An empty `media:content` also ends as "content"; it mustn't wipe a body.
                 let content = FeedArticleBodyText.html(text)
                 if !content.isEmpty { item?.content = content }
@@ -393,6 +401,14 @@ private struct ItemBuilder {
     var enclosure: (url: String, type: String?, length: Int?)?
     var blocked = false
     var transcriptLinks: [SourceTranscriptLink] = []
+    var descriptionChapters: PublisherChapterCollection?
+    /// Reads chapters from show notes as written, before `sanitize` puts them on one line (#6304), keeping the
+    /// longest list when the description, summary and full notes differ.
+    mutating func noteShowNotes(_ raw: String) {
+        guard raw.contains(":"), let chapters = TimestampedDescriptionChapterParser.parse(raw),
+              chapters.chapters.count > (descriptionChapters?.chapters.count ?? 0) else { return }
+        descriptionChapters = chapters
+    }
     /// Keeps the first enclosure that isn't a picture (#4640).
     mutating func noteEnclosure(url: String, type: String?, length: String?) {
         guard enclosure == nil, !url.isEmpty, !(type ?? "").lowercased().hasPrefix("image/") else { return }
@@ -426,7 +442,8 @@ private struct ItemBuilder {
             enclosureType: enclosure?.type,
             enclosureLengthBytes: enclosure?.length,
             publisherBlocked: blocked,
-            transcriptLinks: transcriptLinks
+            transcriptLinks: transcriptLinks,
+            descriptionChapters: descriptionChapters
         )
     }
 }

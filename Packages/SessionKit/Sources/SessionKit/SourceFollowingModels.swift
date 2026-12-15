@@ -110,6 +110,10 @@ public struct FeedEntry: Codable, Equatable, Sendable, Identifiable {
     /// bare audio address resolves with none. Nil for entries saved before, until a refresh that finds the feed changed
     /// (a 304 keeps the stored entries); older builds ignore the key.
     public var transcriptLinks: [SourceTranscriptLink]? = nil
+    /// The chapters the episode's show notes list, read from the notes as the feed wrote them (#6304), since `summary`
+    /// is stored on one line. Nil for entries saved before, until a refresh that finds the feed changed; older builds
+    /// ignore the key.
+    public var descriptionChapters: PublisherChapterCollection? = nil
 
     public init(id: String, subscriptionId: String, canonicalURL: String, audioURL: String? = nil, title: String, author: String? = nil, summary: String? = nil, publishedAt: Date? = nil, state: FeedEntryState = .unseen, bodyWordCount: Int? = nil, fullBody: String? = nil, publisherPlatform: String? = nil, publisherNarrationConfirmed: Bool? = nil, publisherNarrationGenerated: Bool? = nil, audioDurationMs: Int? = nil, episodeGUID: String? = nil, firstSeenAt: Date? = nil) {
         self.id = id
