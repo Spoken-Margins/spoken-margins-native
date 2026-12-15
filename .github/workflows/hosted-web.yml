@@ -251,8 +251,9 @@ jobs:
     # runs on the same condition as the halves, so when they are skipped (no web change) it is skipped too, which
     # reports success. It never reads `needs.web-shard.result == 'success'` in its `if`: a skipped required check
     # passes, so a half that failed would let the PR merge (S2 in scripts/ci_harness.py).
-    # merge_queue_dequeued.py knows its one step as a gate: a red here is read from the halves' own failed steps, so a
-    # half that failed in setup is still re-run as a runner fault (#4940, #5057).
+    # merge_queue_dequeued.py knows its one step as a gate: a red here is read from its run's other jobs, so a half
+    # that failed in setup is still re-run as a runner fault (#4940, #5057), and a red here only because a half was
+    # cancelled (hung, or never got a Mac) counts as a cancel, as the one web job's own cancel did before the split.
     name: 'hosted web: build and Playwright'
     needs: [changes, web-shard]
     # always(), not !cancelled(): a run cancelled while the halves ran must leave this check red, never skipped.
