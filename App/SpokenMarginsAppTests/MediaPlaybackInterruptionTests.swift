@@ -215,7 +215,11 @@ final class MediaPlaybackInterruptionTests: XCTestCase {
             pollInterval: 0.02,
             settle: 0.05,
             window: 5,
-            releaseDelay: 0
+            releaseDelay: 0,
+            // Any reading of the announcement counts, so the test waits on reads, not on how long a busy runner's polls
+            // took. How long a sound must last (1 s in the app, so a dictation start tone never counts, #4412) is
+            // InterruptionBackgroundHoldTests' and OtherAppDictationNeverResumesTests' job (#6314).
+            minimumOtherAudio: 0
         ))
         let client = AVPlayerStreamPlaybackClient(
             audioSessionNotificationCenter: notificationCenter,
