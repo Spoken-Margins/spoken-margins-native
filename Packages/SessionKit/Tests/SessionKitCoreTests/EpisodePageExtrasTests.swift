@@ -140,6 +140,29 @@ final class EpisodePageExtrasTests: XCTestCase {
         XCTAssertEqual(extras.chapters?.chapters.map(\.startMs), [0, 1_800_000, 3_540_000])
     }
 
+    /// A long paragraph after the chapter list (a sponsor read, a footer) neither joins the last chapter nor turns
+    /// the list into "speech", and it is not glued onto the transcript's last paragraph either.
+    func testProseAfterAListOrATranscriptStaysOut() throws {
+        let speech = "and then we talked about the thing that matters most to listeners who care about the show, which is whether the people on it say something true, and whether they say it well enough to remember"
+        let footer = "<p><strong>Sponsor</strong></p><p>" + String(repeating: "This episode is brought to you by a company that sells things. ", count: 20) + "</p>"
+        let chapters = (0..<13).map { "<p>(\(String(format: "%02d", $0 * 5)):00) Chapter \($0)</p>" }.joined()
+        let transcript = (0..<12).map { "<p>[\(String(format: "%02d", $0)):00] \(speech)</p>" }.joined()
+        let extras = EpisodePageReader.read(html: chapters + footer + transcript + footer, itemId: "i", durationMs: nil)
+        XCTAssertEqual(extras.chapters?.chapters.count, 13)
+        XCTAssertEqual(extras.chapters?.chapters.last?.title, "Chapter 12")
+        XCTAssertEqual(extras.transcript?.segments.count, 12)
+        XCTAssertFalse(try XCTUnwrap(extras.transcriptText).contains("brought to you"))
+    }
+
+    /// One stamp a few seconds out of order keeps the transcript whole; a big step back starts a new list.
+    func testOneStampOutOfOrderKeepsTheTranscriptWhole() {
+        let speech = "and then we talked about the thing that matters most to listeners who care about the show, which is whether the people on it say something true, and whether they say it well enough to remember"
+        var stamps = (0..<20).map { $0 * 60 }
+        stamps[12] = stamps[11] - 5
+        let html = stamps.map { "<p>[\(String(format: "%02d:%02d", $0 / 60, $0 % 60))] \(speech)</p>" }.joined()
+        XCTAssertEqual(EpisodePageReader.read(html: html, itemId: "i", durationMs: nil).transcript?.segments.count, 20)
+    }
+
     func testAPageOverTheLimitIsNotRead() {
         let big = String(repeating: "<p>[00:01] word word word word word word word word word word word word</p>", count: 80_000)
         XCTAssertGreaterThan(big.utf8.count, EpisodePageReader.maximumPageBytes)

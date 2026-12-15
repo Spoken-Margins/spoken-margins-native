@@ -8,8 +8,8 @@ import SessionKitPersistence
 /// The Cognitive Revolution's feed gives neither a transcript link nor chapter tags, while each episode page lists the
 /// chapters and carries a full timed transcript. The page is read when the listener opens the episode, never in the
 /// background (product rule, 2026-10-21): no cookies, a ten-second limit, and a download that stops at
-/// `EpisodePageReader.maximumPageBytes`. Each page is read once a launch; a failure is not kept, so the next open
-/// tries again.
+/// `EpisodePageReader.maximumPageBytes`; a redirect is followed only to another https page. A page read is kept for
+/// the launch; a failed read is not, so the next open tries again.
 @MainActor
 enum EpisodePageFetch {
     private static var read: [URL: EpisodePageExtras] = [:]
@@ -39,7 +39,8 @@ enum EpisodePageFetch {
         configuration.httpCookieAcceptPolicy = .never
         configuration.httpShouldSetCookies = false
         configuration.timeoutIntervalForRequest = 10
-        let session = URLSession(configuration: configuration)
+        configuration.timeoutIntervalForResource = 20 // the whole read, so a page sent a byte at a time ends too
+        let session = URLSession(configuration: configuration, delegate: HTTPSOnlyRedirects(), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
         var request = URLRequest(url: url)
         request.setValue("SpokenMargins/0.1", forHTTPHeaderField: "User-Agent")
@@ -47,6 +48,7 @@ enum EpisodePageFetch {
         do {
             let (bytes, response) = try await session.bytes(for: request)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  http.url?.scheme?.lowercased() == "https",
                   (http.mimeType ?? "text/html").lowercased().contains("html"),
                   http.expectedContentLength <= Int64(EpisodePageReader.maximumPageBytes) else { return nil }
             var data = Data()
@@ -61,6 +63,14 @@ enum EpisodePageFetch {
         } catch {
             return nil
         }
+    }
+}
+
+/// Follows a redirect only to another https page, so a page read never leaves https on the way.
+private final class HTTPSOnlyRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? {
+        request.url?.scheme?.lowercased() == "https" ? request : nil
     }
 }
 

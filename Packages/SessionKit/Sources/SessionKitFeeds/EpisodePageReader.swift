@@ -66,7 +66,8 @@ public enum EpisodePageReader {
     /// speech (a transcript, or a few timed paragraphs) is never a list.
     static func chapterList(in runs: [Run]) -> PublisherChapterCollection? {
         let lists = runs.compactMap { run -> [PublisherChapter]? in
-            guard run.wordCount < run.segments.count * minimumWordsPerSegment else { return nil }
+            // Judged on the timed lines alone, so prose that follows a list never makes it read as speech.
+            guard run.titleWordCount < run.segments.count * minimumWordsPerSegment else { return nil }
             var seen: Set<Int> = []
             let chapters = run.segments.compactMap { segment -> PublisherChapter? in
                 let title = segment.title
@@ -89,7 +90,11 @@ public enum EpisodePageReader {
 
     struct Run {
         var segments: [Segment] = []
+        /// Whether lines with no time still join the last paragraph: a short heading-like line closes it, so a
+        /// footer or a sponsor read after the list is never glued onto its last entry.
+        var open = true
         var wordCount: Int { segments.reduce(0) { $0 + words(in: $1.text) } }
+        var titleWordCount: Int { segments.reduce(0) { $0 + words(in: $1.title) } }
         var readsAsSpeech: Bool {
             segments.count >= EpisodePageReader.minimumTranscriptSegments
                 && wordCount >= EpisodePageReader.minimumTranscriptWords
@@ -97,28 +102,36 @@ public enum EpisodePageReader {
         }
     }
 
-    /// Groups stamped lines into runs whose times never go back. A line with no time joins the paragraph above it
-    /// (a transcript that puts the time on a line of its own, then the words); a time that goes back starts a new run.
+    /// How far back a time may step inside a long run and still belong to it: an auto-made transcript sometimes has
+    /// one stamp a few seconds out of order. A bigger step back starts a new list (a transcript after the chapters).
+    static let toleratedStepBackMs = 30_000
+
+    /// Groups stamped lines into runs whose times go forward. A line with no time joins the paragraph above it
+    /// (a transcript that puts the time on a line of its own, then the words) until a short heading-like line.
     static func stampedRuns(in lines: [String]) -> [Run] {
         var runs: [Run] = []
         var current: Run?
         for line in lines {
             if let (startMs, rest) = stamp(line) {
-                if var run = current, let last = run.segments.last, startMs >= last.startMs,
-                   run.segments.count < maximumSegments {
-                    run.segments.append(Segment(startMs: startMs, text: rest, title: rest))
+                let segment = Segment(startMs: startMs, text: rest, title: rest)
+                if var run = current, let last = run.segments.last, run.segments.count < maximumSegments,
+                   startMs >= last.startMs
+                    || (run.segments.count >= minimumTranscriptSegments && last.startMs - startMs <= toleratedStepBackMs) {
+                    run.segments.append(segment)
+                    run.open = true
                     current = run
                 } else {
                     if let current { runs.append(current) }
-                    current = Run(segments: [Segment(startMs: startMs, text: rest, title: rest)])
+                    current = Run(segments: [segment])
                 }
-            } else if var run = current, !run.segments.isEmpty {
-                // Words below a time belong to it, until a heading-like short line or the next time.
-                if run.segments[run.segments.count - 1].text.isEmpty || words(in: line) > 4 {
-                    let joined = [run.segments[run.segments.count - 1].text, line].filter { !$0.isEmpty }.joined(separator: " ")
-                    run.segments[run.segments.count - 1].text = joined
-                    current = run
+            } else if var run = current, run.open, !run.segments.isEmpty {
+                if words(in: line) > 4 || run.segments[run.segments.count - 1].text.isEmpty {
+                    let last = run.segments.count - 1
+                    run.segments[last].text = [run.segments[last].text, line].filter { !$0.isEmpty }.joined(separator: " ")
+                } else {
+                    run.open = false
                 }
+                current = run
             }
         }
         if let current { runs.append(current) }
@@ -172,7 +185,8 @@ extension EpisodePageReader {
     /// feed, never a link holding a secret), and only while it still lacks a transcript or chapters.
     public static func pageToRead(for item: LibraryItemSummary, hasChapters: Bool) -> URL? {
         guard item.deletedAt == nil, item.fromPrivateFeed != true,
-              let audio = item.media?.url, !audio.isEmpty,
+              let media = item.media, media.sourceType == .remoteStream || media.sourceType == .nativeMediaFile,
+              let audio = media.url, !audio.isEmpty,
               item.transcriptId == nil || !hasChapters,
               let reference = item.externalReference?.trimmingCharacters(in: .whitespacesAndNewlines),
               reference != audio,
