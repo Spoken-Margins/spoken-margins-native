@@ -24,17 +24,6 @@ import Foundation
 /// end and resume 2.1 s in, twice, stopping his dictation each time (build 39, `eb5bfb1`). So the watch also reads
 /// whether another app holds the microphone (`OtherAudio.otherAppHoldsMicrophone`), and never counts the audio clear
 /// while it does. An announcement that listens for a spoken reply resumes once the reply's microphone closes.
-///
-/// The microphone reading is not enough on its own either. It sees dictation only through a Bluetooth headset's
-/// call profile; dictating into the phone's own microphone leaves nothing in a playback session's route. On the
-/// owner's TestFlight build `d4f4b35` (2026-12-15) the item came back 3 to 5 s into dictation in the Claude app, the
-/// third time this class of bug reached his phone. So a sound counts as "seen" only once it has lasted
-/// `OtherAudioWatch.minimumOtherAudio` (1 s, read every 0.25 s, so any sound of 1.25 s or more counts): a message
-/// announcement reads out for longer than that, while a dictation start tone is a blip. A microphone with no sound
-/// before it never counts as seen either, so the end of a dictation never resumes playback by itself: only iOS's real
-/// end or the listener's Play does. What this still can't tell apart: another app that plays a sound for over a
-/// second and then records with nothing in the route reads exactly like an announcement, and resumes 1 s after its
-/// sound stops. `speech.interruption_hold`'s `otherAudioMs` shows how long the sound was.
 /// A real end, the
 /// listener's own Play, Pause or Stop, or the system taking the time back all stop the watch, and a session that
 /// can't be activated (a phone call) leaves playback paused. A failed activation or watch timeout stops the watch
@@ -91,18 +80,14 @@ public final class InterruptionBackgroundHold {
         public var window: TimeInterval
         /// How long to keep the background time after resuming, so the app isn't suspended before playback starts.
         public var releaseDelay: TimeInterval
-        /// How long another sound must go on, from the first reading that hears it to a later one in the same run,
-        /// before the watch counts it as seen (#4412, owner's phone on `d4f4b35`). A start tone is shorter.
-        public var minimumOtherAudio: TimeInterval
 
         public init(
             probe: @escaping @MainActor () -> OtherAudio,
             activate: @escaping @MainActor () -> String?,
-            pollInterval: TimeInterval = 0.25,
+            pollInterval: TimeInterval = 0.5,
             settle: TimeInterval = 1.0,
             window: TimeInterval = 15,
-            releaseDelay: TimeInterval = 3,
-            minimumOtherAudio: TimeInterval = 1.0
+            releaseDelay: TimeInterval = 3
         ) {
             self.probe = probe
             self.activate = activate
@@ -110,7 +95,6 @@ public final class InterruptionBackgroundHold {
             self.settle = settle
             self.window = window
             self.releaseDelay = releaseDelay
-            self.minimumOtherAudio = minimumOtherAudio
         }
     }
 
@@ -126,13 +110,8 @@ public final class InterruptionBackgroundHold {
     private var holdCount = 0
     private var resume: (@MainActor () -> Void)?
     private var clearSince: Date?
-    /// Whether the watch has seen other audio playing, or the silence hint on, for at least `minimumOtherAudio`
-    /// without a break, since this interruption began.
+    /// Whether the watch has seen other audio playing, or the silence hint on, since this interruption began.
     private var sawOtherAudio = false
-    /// When the current unbroken run of other sound was first read, and the longest run so far.
-    private var otherSoundSince: Date?
-    private var lastOtherSound: Date?
-    private var longestOtherSound: TimeInterval?
     /// Whether the watch has seen another app holding the microphone since this interruption began.
     private var sawOtherMicrophone = false
 
@@ -188,9 +167,6 @@ public final class InterruptionBackgroundHold {
         clearSince = nil
         sawOtherAudio = false
         sawOtherMicrophone = false
-        otherSoundSince = nil
-        lastOtherSound = nil
-        longestOtherSound = nil
         self.resume = resume
         if resume != nil, let watch { scheduleCheck(hold: hold, after: watch.pollInterval) }
     }
@@ -219,18 +195,7 @@ public final class InterruptionBackgroundHold {
             return
         }
         let audio = watch.probe()
-        if audio.isPlaying || audio.secondaryShouldBeSilenced {
-            // A late poll can't join two blips into one run: a gap longer than two polls starts a new one.
-            if let last = lastOtherSound, time.timeIntervalSince(last) > 2 * watch.pollInterval { otherSoundSince = nil }
-            lastOtherSound = time
-            let since = otherSoundSince ?? time
-            otherSoundSince = since
-            longestOtherSound = max(longestOtherSound ?? 0, time.timeIntervalSince(since))
-            if time.timeIntervalSince(since) >= watch.minimumOtherAudio { sawOtherAudio = true }
-        } else {
-            otherSoundSince = nil
-            lastOtherSound = nil
-        }
+        if !audio.isClear { sawOtherAudio = true }
         if audio.otherAppHoldsMicrophone { sawOtherMicrophone = true }
         if audio.isClear, sawOtherAudio {
             let since = clearSince ?? time
@@ -246,8 +211,7 @@ public final class InterruptionBackgroundHold {
                 return
             }
         } else {
-            // Not clear, or clear before a sound of at least `minimumOtherAudio` was heard (see the type's notes):
-            // keep waiting.
+            // Not clear, or clear before any other audio was ever seen (see the type's notes): keep waiting.
             clearSince = nil
         }
         scheduleCheck(hold: hold, after: watch.pollInterval)
@@ -282,9 +246,6 @@ public final class InterruptionBackgroundHold {
         fields["outcome"] = ending.rawValue
         // Only when seen, so an export tells dictation apart from an announcement or another app's audio.
         if sawOtherMicrophone { fields["otherMicrophone"] = "seen" }
-        // The longest unbroken other sound the watch heard: a blip under `minimumOtherAudio` is why it didn't resume.
-        // Only once a sound was read at all; "0" is a blip that a single reading caught.
-        if let longest = longestOtherSound { fields["otherAudioMs"] = String(Int((longest * 1_000).rounded())) }
         fields["heldMs"] = String(max(0, Int((heldSeconds * 1_000).rounded())))
         record(Self.eventKind, fields)
     }
