@@ -87,46 +87,43 @@ final class WatchersOnHiddenContentTests: XCTestCase {
         add(attachment)
     }
 
-    /// A friend's pinned Margin card: the VoiceOver line hangs on a 0-spacing stack that is there while the slot is free,
-    /// so the first card's arrival is seen. The shape `PinnedMarginCardView` uses, inside the 0-spacing pinned stack of a
-    /// scroll view's top inset, as on Now; a real card needs a friend's packet mid-listen, which J5 covers.
-    func testAWatcherOnAnEmptySlotSeesTheFirstCardArrive() async throws {
-        let slot = Slot()
-        let seen = Flag()
-        try mount(AnyView(SlotHost(slot: slot, seen: seen)))
-        try await pollUntil { slot.appeared }
-        slot.card = true
-        try await pollUntil { seen.value }
-        XCTAssertTrue(seen.value, "the slot's onChange ran when its first card came")
+    /// The real `PinnedMarginCardView`: mounted with the slot free, then a friend's Margin waits for a tap, and VoiceOver
+    /// is told. On the old `Group` the `onChange` was hung on nothing while the slot was free, and the card arrived
+    /// already holding its key, so no change was seen and the first card went unsaid.
+    func testTheFirstPinnedCardIsAnnouncedWhenTheSlotWasFree() async throws {
+        let model = try await makeModel()
+        let said = Said()
+        let controller = try mount(AnyView(
+            VStack(spacing: 0) { PinnedMarginCardView(announce: { said.lines.append($0) }) }
+                .environmentObject(model)))
+        controller.view.layoutIfNeeded() // drawn with the slot free before the card comes
+        XCTAssertNil(model.pinnedMarginCard, "the slot starts free")
+        XCTAssertTrue(said.lines.isEmpty)
+
+        let layer = ImportedCommentaryLayer(
+            id: "friend-layer", itemId: model.selectedItem.id, packageDigest: "digest-\(UUID().uuidString)", packageId: "package",
+            itemIdentity: SharedItemIdentity(itemType: .podcast, title: "Source"), displayLabel: "Ben", importedAt: Date(),
+            sourceResolutionStatus: .resolved, isEnabled: true, isMuted: true, revealMode: .companion)
+        let margin = ImportedCommentaryInterjection(
+            id: "friend-margin", layerId: layer.id, packageScopedId: "friend-margin", createdAt: Date(),
+            anchorEvidence: PortableAnchorEvidence(anchorType: .media), approvedTranscript: "Listen to this part.",
+            audioPath: nil, audioDurationMs: nil,
+            resolution: ImportedAnchorResolution(evidenceClass: .acousticVerified, localMediaTimeMs: 1_000, confidence: 1))
+        model.pendingImportedCommentary = ImportedCommentaryPrompt(layer: layer, interjection: margin, index: 1, count: 1)
+        XCTAssertEqual(model.pinnedMarginCard?.stage, .waitingForTap, "precondition: a card that waits for a tap")
+
+        try await pollUntil { !said.lines.isEmpty }
+        XCTAssertFalse(said.lines.isEmpty, "the first card is said to VoiceOver")
     }
 
     // MARK: - Helpers
 
+    private final class Said {
+        var lines: [String] = []
+    }
+
     private final class Flag {
         var value = false
-    }
-
-    private final class Slot: ObservableObject {
-        @Published var card = false
-        var appeared = false
-    }
-
-    private struct SlotHost: View {
-        @ObservedObject var slot: Slot
-        let seen: Flag
-
-        var body: some View {
-            ScrollView { Text("The page") }
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    VStack(spacing: 0) {
-                        VStack(spacing: 0) {
-                            if slot.card { Text("A friend's Margin") }
-                        }
-                        .onAppear { slot.appeared = true }
-                        .onChange(of: slot.card) { _, card in if card { seen.value = true } }
-                    }
-                }
-        }
     }
 
     private func makeModel() async throws -> Gate1AppModel {

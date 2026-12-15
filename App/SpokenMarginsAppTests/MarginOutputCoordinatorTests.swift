@@ -341,8 +341,9 @@ final class MarginOutputCoordinatorTests: XCTestCase {
 
     /// A switched notes folder's page asks for its older notes' count, so "Rename N Notes" can come (#6255). The count was
     /// asked for by a `.task` on a `Group` whose children were all hidden until it came, so it never was; the Destination
-    /// row, which is always on the page, asks now. The count is the test's own: the renamer's is `OlderNotesRenamerTests`.
-    func testAGrownFolderPageAsksForItsOlderNotes() async throws {
+    /// row, which is always on the page, asks now, and the card is drawn. The count is the test's own: the renamer's is
+    /// `OlderNotesRenamerTests`.
+    func testAGrownFolderPageAsksForItsOlderNotesAndShowsTheCard() async throws {
         let f = try Fixture()
         let vault = try f.folder("Vault")
         let grown = GrownNotesDestination(
@@ -355,26 +356,43 @@ final class MarginOutputCoordinatorTests: XCTestCase {
         try await pollUntil { coordinator.grownRows.first?.needsAccess == false }
 
         let asked = AskedForCount()
-        let page = Form {
-            GrownNotesDestinationSections(coordinator: coordinator, id: grown.id, countOlderNotes: {
-                asked.value = true
-                return OlderNotesCount(renamable: 3)
-            })
-        }
+        let none = try mountPage(GrownNotesDestinationSections(coordinator: coordinator, id: grown.id, countOlderNotes: { nil }))
+        let counted = try mountPage(GrownNotesDestinationSections(coordinator: coordinator, id: grown.id, countOlderNotes: {
+            asked.value = true
+            return OlderNotesCount(renamable: 3)
+        }))
+
+        // The card is a section of its own above Destination: the page with it is taller by the card.
+        try await pollUntil { asked.value && self.contentHeight(counted) > self.contentHeight(none) + 60 }
+        XCTAssertTrue(asked.value, "the page asked how many older notes can be renamed")
+        XCTAssertGreaterThan(contentHeight(counted), contentHeight(none) + 60, "\"Rename 3 Notes\" is drawn on the page")
+    }
+
+    /// The folder page in a Form, as `MarginOutputDestinationScreen` holds it, in a window of its own.
+    private func mountPage(_ sections: GrownNotesDestinationSections) throws -> UIViewController {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first { $0.isKeyWindow }
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
-        window.rootViewController = UIHostingController(rootView: page)
+        let controller = UIHostingController(rootView: Form { sections })
+        window.rootViewController = controller
         window.makeKeyAndVisible()
-        defer {
+        addTeardownBlock { @MainActor in
             window.isHidden = true
             window.rootViewController = nil
             previous?.makeKeyAndVisible()
         }
+        return controller
+    }
 
-        try await pollUntil { asked.value }
-        XCTAssertTrue(asked.value, "the page asked how many older notes can be renamed")
+    /// How tall the Form's rows are: the content size of the scroll view SwiftUI draws it with.
+    private func contentHeight(_ controller: UIViewController) -> CGFloat {
+        func scrollView(in view: UIView) -> UIScrollView? {
+            if let scroll = view as? UIScrollView { return scroll }
+            return view.subviews.lazy.compactMap(scrollView(in:)).first
+        }
+        controller.view.layoutIfNeeded()
+        return scrollView(in: controller.view)?.contentSize.height ?? 0
     }
 
     private final class AskedForCount {

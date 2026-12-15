@@ -10,6 +10,8 @@ struct PinnedMarginCardView: View {
     @EnvironmentObject private var model: Gate1AppModel
     @State private var playbackTick = 0 // bumped by each progress tick: the countdown follows the playhead (#2074)
     @State private var caughtUpShare: PlainTextShare? // "Let Cole know" on the caught-up card (#4785)
+    /// Says a line to VoiceOver. A test's own, so it can show the first card is announced (#6255).
+    var announce: (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
 
     private var moment: MarginMomentSequence? { model.marginMoment }
     private var isReview: Bool { moment?.isReview == true }
@@ -38,7 +40,7 @@ struct PinnedMarginCardView: View {
         .onChange(of: announcementKey) { previous, key in
             let guided = model.pendingImportedCommentary.map(model.effectiveRevealMode) == .guided
             if let text = VoiceOverAnnouncements.marginCard(from: previous, to: key, playsByItself: guided) {
-                AccessibilityNotification.Announcement(text).post()
+                announce(text)
             }
         }
     }
