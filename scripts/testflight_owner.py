@@ -630,6 +630,14 @@ def archive(args):
     except release_gate.InputError as error:
         raise Failure(f'could not read the archive: {error}') from error
     problems = archive_problems(plist, args.build, args.sha)
+    # The Siri phrases (#4814): the archive is what reaches the owner's phone, so check its App Shortcuts too.
+    import app_shortcuts_bundle
+    app = Path(args.archive) / 'Products/Applications/SpokenMarginsApp.app'
+    try:
+        shortcuts = app_shortcuts_bundle.source_shortcuts(app_shortcuts_bundle.PROVIDER.read_text())
+    except (OSError, ValueError) as error:
+        raise Failure(f'could not read the Siri phrases from source: {error}') from error
+    problems += [f'Siri phrases: {line}' for line in app_shortcuts_bundle.problems(app, shortcuts)]
     for line in problems:
         print(f'::error::{line}')
     if problems:

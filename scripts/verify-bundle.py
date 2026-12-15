@@ -41,6 +41,10 @@ def main():
     resource = inspect_bundle(args.app)
     subprocess.run(['node', str(ROOT / 'scripts/check-share-preprocessor.cjs'), str(resource)], check=True, timeout=15)
     print('Built app UTI and share-extension metadata: passed')
+    # The Siri phrases (#4814): a build that drops them fails here, not on the owner's phone.
+    import app_shortcuts_bundle
+    if app_shortcuts_bundle.main([str(args.app)]):
+        raise SystemExit(1)
 
 
 if __name__ == '__main__':
