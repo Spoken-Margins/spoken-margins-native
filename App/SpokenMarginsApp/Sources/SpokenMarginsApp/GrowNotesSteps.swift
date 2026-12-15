@@ -782,6 +782,10 @@ struct GrownNotesDestinationSections: View {
     @Environment(\.listRowPresenter) private var presenter
     /// Where the notes folder sits ("My Vault", "iCloud Drive"), read once the page appears.
     @State private var place: String?
+    /// The folder's older `Margin-<digest>.md` notes, for "Rename N Notes" (#5551).
+    @State private var olderNotes: OlderNotesCount?
+    /// Counts them; `OlderNotesSection.load` when nil. A test's own count, so it can show the card appears.
+    var countOlderNotes: (@MainActor () async -> OlderNotesCount?)? = nil
 
     var body: some View {
         if let row = coordinator.grownRows.first(where: { $0.id == id }) {
@@ -791,10 +795,7 @@ struct GrownNotesDestinationSections: View {
                 if row.folderMissing {
                     GrownMissingFolderSection(coordinator: coordinator, id: id, notesFolderName: notesFolderName)
                 } else {
-                    OlderNotesSection(
-                        coordinator: coordinator, id: id,
-                        revision: [id, row.destination.notesSubfolder ?? "", row.destination.vaultName ?? ""].joined(separator: "|")
-                    )
+                    OlderNotesSection(coordinator: coordinator, id: id, count: olderNotes)
                 }
             }
             Section("Destination") {
@@ -810,6 +811,20 @@ struct GrownNotesDestinationSections: View {
                 }
                 .accessibilityElement(children: .combine)
                 .task(id: [notesFolderName, row.folderName].joined(separator: "|")) { place = coordinator.grownNotesPlace(id) }
+                // The older notes are counted here, on a row that is always there, never on their own hidden section (#6255).
+                // Re-counted when the page flips after a switch, the folder's record changes or the folder can be reached again.
+                .task(id: [id, row.destination.notesSubfolder ?? "", row.destination.vaultName ?? "",
+                           "\(row.needsAccess)", "\(row.folderMissing)"].joined(separator: "|")) {
+                    let reachable = !row.needsAccess && !row.folderMissing // the section shows only then
+                    let counted: OlderNotesCount? = if !reachable {
+                        nil
+                    } else if let countOlderNotes {
+                        await countOlderNotes()
+                    } else {
+                        await OlderNotesSection.load(coordinator: coordinator, id: id)
+                    }
+                    withMotion { olderNotes = counted }
+                }
                 Button(row.needsAccess ? "Reselect Folder" : "Change Folder", systemImage: "folder.badge.gearshape") { chooseFolder() }
                 if row.needsAccess { FailureMessageLabel("Needs folder access").font(.footnote) }
             }

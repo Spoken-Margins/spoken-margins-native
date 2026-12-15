@@ -300,8 +300,7 @@ struct PlaybackScreen: View {
                     ListenBackNowView()
                 } else {
                 if model.snapshot.phase == .finished {
-                    Text("Finished").font(.headline).foregroundStyle(AppColors.listeningAccent)
-                    ArrivalFollowCard()
+                    ArrivalFollowCard() // draws the "Finished" line too: its watchers hang on it (#6255)
                 }
                 playbackHeader
                     .playbackMusicLine() // Play over music: the one-time hint, or the chip while mixing (#4677)

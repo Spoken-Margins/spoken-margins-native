@@ -163,6 +163,9 @@ struct TimelineRailRow: View, Equatable {
     var currentLine: String? = nil
     let action: () -> Void
     var openClip: () -> Void = {}
+    /// The clip's picture once read. Read by the card, which is always there: a watcher on the hidden picture never ran
+    /// (#6255). Not part of `==`: it is this row's own state.
+    @State private var clipImage: UIImage?
 
     /// Spelled out because the private environment property keeps the memberwise init private; the size test builds rows.
     init(entry: TimelineRailEntry, isCurrent: Bool, isFirst: Bool, isLast: Bool,
@@ -294,8 +297,8 @@ struct TimelineRailRow: View, Equatable {
                         .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 3)
                 }
             }
-            if let clip {
-                TimelineClipPicture(clip: clip, open: openClip)
+            if let clip, let clipImage {
+                TimelineClipPicture(clip: clip, image: clipImage, open: openClip)
             }
             if let photo {
                 LiveSessionPhotoThumbnail(source: .kept(photo), surface: .page)
@@ -308,6 +311,13 @@ struct TimelineRailRow: View, Equatable {
                     .multilineTextAlignment(.leading)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 4)
             }
+        }
+        // Keyed by item, folder version and float, so a row that now belongs to another item, or whose file was replaced
+        // by a re-import, drops what it had and reads again; it never keeps another picture's pixels.
+        .task(id: clip?.key) {
+            clipImage = nil
+            guard let clip else { return }
+            clipImage = await TimelineClipPicture.load(clip)
         }
     }
 

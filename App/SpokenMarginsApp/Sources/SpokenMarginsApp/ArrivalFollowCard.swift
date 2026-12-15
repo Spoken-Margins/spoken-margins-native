@@ -1,7 +1,7 @@
 import SwiftUI
 import SessionKit
 
-/// "Follow <show>?" at the end of the item a friend's file or link opened on a first launch (#4672, rule 5). The
+/// "Finished", then "Follow <show>?" at the end of the item a friend's file or link opened on a first launch (#4672, rule 5). The
 /// decision of when it shows is `FirstLaunchArrival`; this view only draws it. It looks like `SourceFollowSuggestionCard`
 /// but has no "Don't suggest": it shows once.
 ///
@@ -12,13 +12,19 @@ struct ArrivalFollowCard: View {
     @State private var candidate: SourceCandidateEvidence?
     @State private var tappedFollow = false
     @State private var dismissed = false
+    /// What the card offers; the model's arrival rule when nil. A test's own answer, so it can show the card appears.
+    var offer: (@MainActor () async -> SourceCandidateEvidence?)? = nil
 
     private var isFollowed: Bool {
         tappedFollow && !model.isFollowingSelectedSource && !model.canManuallyFollowSelectedSource
     }
 
     var body: some View {
-        Group {
+        // The "Finished" line is the stack's first row, always there while the item is finished, so the watchers below run.
+        // On a `Group` whose only child was the hidden card they never ran, so the card never came (#6255). Spacing 20 is
+        // the Now page's own, so the page looks as it did: the line, then the card when there is one, and no gap without.
+        VStack(alignment: .leading, spacing: 20) {
+            Text("Finished").font(.headline).foregroundStyle(AppColors.listeningAccent)
             if let candidate, !dismissed {
                 card(for: candidate.displayName)
             }
@@ -26,7 +32,9 @@ struct ArrivalFollowCard: View {
         // Re-asked when the listener's item changes and when discovery lands, never once the card is up.
         .task(id: "\(model.snapshot.itemId ?? "")|\(model.canManuallyFollowSelectedSource)") {
             // The offer is spent inside `arrivalFollowCandidateToOffer`, with no await after its last check.
-            guard candidate == nil, let found = await model.arrivalFollowCandidateToOffer() else { return }
+            guard candidate == nil else { return }
+            let offered = if let offer { await offer() } else { await model.arrivalFollowCandidateToOffer() }
+            guard let found = offered else { return }
             candidate = found
         }
         .onChange(of: model.snapshot.itemId) {
