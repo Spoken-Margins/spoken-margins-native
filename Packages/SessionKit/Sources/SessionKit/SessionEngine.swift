@@ -631,6 +631,17 @@ public final class SessionEngine {
         return snapshot
     }
 
+    /// Whether the media session on `itemId` streams: it plays the item's own address, or another address that is not a
+    /// file on this phone (a pinned copy of the stream). A download that finishes mid-session doesn't change it, since a
+    /// session keeps the edition it started on (#6017). Nil when no media session on the item has chosen its edition yet.
+    public func mediaSessionStreams(itemId: String) -> Bool? {
+        guard let session = currentSession, session.itemId == itemId,
+              let pinned = pinnedMediaTransport,
+              pinned.sessionId == session.id, pinned.targetId == session.currentTargetId else { return nil }
+        guard let playing = pinned.playbackURL else { return true }
+        return URL(string: playing).map { !$0.isFileURL } ?? false
+    }
+
     /// Whether the media session on `itemId` is playing `playbackURL`. A session keeps the edition it started on
     /// (see `updatePlaybackTransport`), so a download that finishes mid-session is not what the listener hears (#914).
     /// Nil when no media session on the item has chosen its edition yet.

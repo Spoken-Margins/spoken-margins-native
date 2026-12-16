@@ -799,9 +799,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const audio = audioRef.current;
       let target = options.episode?.id === id ? options.episode : dataRef.current.episodes.find((e) => e.id === id);
       if (!audio || !target) return 'stopped';
-      // Any later open, of this episode or another, leaves a pin still on its way behind (#6017).
-      const token = ++openToken.current;
       if (id === loadedId.current && audio.src) {
+        // The same episode again (a second tap, a Margin's start): a pin still on its way lands on this load, which it
+        // pins. Dropping it left the copy unpinned for the whole load, so nothing was recorded or placed (#6017).
         // Already loaded: its length is known (or arrives with the metadata), so the Margins are placed all the same.
         placement.current = options.placeMargins ? { id, episode: target, place: options.placeMargins } : undefined;
         placeWhenLengthKnown(audio);
@@ -819,6 +819,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         await starting;
         return 'played';
       }
+      // Another episode leaves a pin still on its way behind (#6017).
+      const token = ++openToken.current;
       save();
       stopClip();
       setArrived(undefined);
