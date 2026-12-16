@@ -586,9 +586,12 @@ final class ListenBackWeek: ObservableObject {
             if margin.captureKind == .written || margin.audioPath == nil {
                 voice = .written(words: words)
             } else {
-                if lookUpFiles, let path = margin.audioPath, let url = model.resolvedInterjectionAudioURL(for: path) {
-                    // The leveled copy when it is ready; the week starts no leveling of its own.
-                    result.ownVoices[id] = Gate1AppModel.leveledMargins.readyCopy(for: url) ?? url
+                // The card's offer touches no file: the recording is found, and its leveled copy hashed, when ▶ makes it.
+                if lookUpFiles {
+                    if let path = margin.audioPath, let url = model.resolvedInterjectionAudioURL(for: path) {
+                        // The leveled copy when it is ready; the week starts no leveling of its own.
+                        result.ownVoices[id] = Gate1AppModel.leveledMargins.readyCopy(for: url) ?? url
+                    }
                 }
                 // Measured off the main thread; until then its words' length stands in, for the card's first count
                 // (a Margin stores no length of its own).
@@ -601,7 +604,7 @@ final class ListenBackWeek: ObservableObject {
                 let parentWords = parent.interjection.approvedTranscript
                 let parentKey = Self.friendKey(parent)
                 result.words[parentKey] = parentWords
-                if !lookUpFiles, parent.interjection.audioDurationMs != nil {
+                if !lookUpFiles, SharedMarginAudio.isRecording(parent.interjection) {
                     leadIn = .friendMargin(senderName: name, marginId: parentKey,
                                            voice: .recorded(durationMs: parent.interjection.audioDurationMs ?? 0, words: parentWords))
                 } else if lookUpFiles, let url = WrittenMarginReadings.audio(for: parent.interjection, in: parent.layer,
@@ -627,7 +630,7 @@ final class ListenBackWeek: ObservableObject {
                 let name = reply.layer.displayLabel ?? "A friend"
                 let replyKey = Self.friendKey(reply)
                 result.words[replyKey] = reply.interjection.approvedTranscript
-                if !lookUpFiles, reply.interjection.audioDurationMs != nil {
+                if !lookUpFiles, SharedMarginAudio.isRecording(reply.interjection) {
                     replies.append(.init(marginId: replyKey, senderName: name,
                                          voice: .recorded(durationMs: reply.interjection.audioDurationMs ?? 0, words: reply.interjection.approvedTranscript)))
                 } else if lookUpFiles, let url = WrittenMarginReadings.audio(for: reply.interjection, in: reply.layer,
