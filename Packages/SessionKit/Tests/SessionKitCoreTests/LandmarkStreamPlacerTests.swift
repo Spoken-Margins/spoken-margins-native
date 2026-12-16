@@ -155,6 +155,16 @@ extension LandmarkStreamPlacerTests {
         let early = await LandmarkClipRecorder.record(atMs: 2_000, totalBytes: 10_000_000, fetch: { _ in [] }, decode: { _ in [] })
         XCTAssertNil(early)
     }
+
+    /// The 12-09 desk run: "Play now" streamed while the download finished within seconds, so the session never pinned,
+    /// and the Margin saved on the stream went out with no clips. A finished download no longer stops the pin while the
+    /// session still streams; a session on the downloaded file, or one nobody can read, keeps the file path.
+    func testAStreamingSessionPinsEvenOnceItsDownloadHasFinished() {
+        XCTAssertTrue(StreamedCopyPinRule.pins(hasDownloadedFile: false, sessionStreamsOriginal: false))
+        XCTAssertTrue(StreamedCopyPinRule.pins(hasDownloadedFile: false, sessionStreamsOriginal: true))
+        XCTAssertTrue(StreamedCopyPinRule.pins(hasDownloadedFile: true, sessionStreamsOriginal: true))
+        XCTAssertFalse(StreamedCopyPinRule.pins(hasDownloadedFile: true, sessionStreamsOriginal: false))
+    }
 }
 
 private final class ByteCounter: @unchecked Sendable {

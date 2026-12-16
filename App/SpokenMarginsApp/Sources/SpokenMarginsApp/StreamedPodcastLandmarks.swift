@@ -15,7 +15,7 @@ import SessionKitPersistence
 final class StreamedPodcastLandmarks {
     struct Dependencies {
         let store: () -> SQLiteSessionStore?
-        /// The episode's downloaded file, when there is one: then nothing here runs.
+        /// The episode's downloaded file, when there is one: then nothing here runs unless the session streams anyway.
         let localFileURL: (String) -> URL?
         let isConstrained: () -> Bool
         let currentSessionId: () -> String?
@@ -24,6 +24,9 @@ final class StreamedPodcastLandmarks {
         let playSessionFrom: (_ itemId: String, _ url: URL) -> Bool
         /// Whether the session on the item plays this file (a downloaded episode the listener is hearing).
         let sessionPlays: (_ itemId: String, _ url: URL) -> Bool
+        /// Whether the session on the item streams (its own address or a pinned copy), even after a download finished
+        /// mid-session. False when the session can't say.
+        let sessionStreams: (_ itemId: String) -> Bool
         let applicationSupportDirectory: () -> URL?
         let refresh: (_ itemId: String) -> Void
         let recordDiagnostic: (_ key: String, _ value: String) -> Void
@@ -75,13 +78,13 @@ final class StreamedPodcastLandmarks {
             }.value
             guard let self, !Task.isCancelled else { return }
             if cleared { self.deps.refresh(itemId) }
-            guard let original, self.deps.localFileURL(itemId) == nil, !self.deps.isConstrained() else { return }
+            guard let original, self.streams(itemId), !self.deps.isConstrained() else { return }
             guard let resolved = await Self.resolve(original) else {
                 self.deps.recordDiagnostic("landmarkStream:\(itemId)", "not_pinned")
                 return
             }
             guard !Task.isCancelled, self.deps.currentSessionId() == sessionId,
-                  self.deps.localFileURL(itemId) == nil else { return }
+                  self.streams(itemId) else { return }
             if resolved.url != original, !self.deps.playSessionFrom(itemId, resolved.url) {
                 self.deps.recordDiagnostic("landmarkStream:\(itemId)", "player_kept_original")
                 return
@@ -90,6 +93,15 @@ final class StreamedPodcastLandmarks {
             self.pinned = copy
             await self.placeFriendMargins(on: copy, store: store)
         }
+    }
+
+    /// Whether this session's landmark work runs on the stream: no downloaded file, or one that finished while the session
+    /// streams the publisher's address ("Play now" streams while it downloads). The session keeps the stream it started
+    /// with, so the Margins saved on it need clips from that copy (`StreamedCopyPinRule`).
+    private func streams(_ itemId: String) -> Bool {
+        StreamedCopyPinRule.pins(
+            hasDownloadedFile: deps.localFileURL(itemId) != nil,
+            sessionStreamsOriginal: deps.sessionStreams(itemId))
     }
 
     private func placeFriendMargins(on copy: PinnedCopy, store: SQLiteSessionStore) async {

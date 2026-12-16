@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { isPodcastAudio, pinCopy, rangeReader, savesData, swapSource, totalFromContentRange, type FetchLike } from './pinned-copy.ts';
+import { mock, test } from 'node:test';
+import { PIN_TIMEOUT_MS, isPodcastAudio, pinCopy, rangeReader, savesData, swapSource, totalFromContentRange, type FetchLike } from './pinned-copy.ts';
 
 const ORIGINAL = 'https://feeds.example.com/episode.mp3';
 const FINAL = 'https://cdn.example.net/copies/abc123/episode.mp3?token=secret';
@@ -56,6 +56,37 @@ test('a host that ignores Range (200) pins the address but gives no total', asyn
 test('no redirect keeps the original address, unpinned, with its total', async () => {
   const pinned = await pinCopy(ORIGINAL, async () => answer(206, ORIGINAL, { 'Content-Range': 'bytes 0-0/1000000' }));
   assert.deepEqual(pinned, { playUrl: ORIGINAL, pinned: false, totalBytes: 1_000_000 });
+});
+
+test('a publisher slower than 2.5 s is still pinned: the original already plays, so the wait is long (#6017)', async () => {
+  // Planet Money's redirect chain plus the length request took over 2.5 s about half the time on a real run, and each
+  // listen that gave up recorded and placed nothing.
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const answers: Array<(response: Response) => void> = [];
+    const pinning = pinCopy(ORIGINAL, (_url, init) => new Promise<Response>((resolve, reject) => {
+      answers.push(resolve);
+      init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+    }));
+    mock.timers.tick(4_000);
+    answers[0](answer(206, FINAL, { 'Content-Range': 'bytes 0-0/48000000' }));
+    assert.deepEqual(await pinning, { playUrl: FINAL, pinned: true, totalBytes: 48_000_000 });
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('a publisher that never answers is given up on at the limit, and the original keeps playing', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const pinning = pinCopy(ORIGINAL, (_url, init) => new Promise<Response>((_, reject) => {
+      init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+    }));
+    mock.timers.tick(PIN_TIMEOUT_MS);
+    assert.deepEqual(await pinning, { playUrl: ORIGINAL, pinned: false });
+  } finally {
+    mock.timers.reset();
+  }
 });
 
 test('a CORS refusal, an error status, a timeout or a strange address plays the original as before', async () => {

@@ -7,8 +7,14 @@
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
-/** How long the player waits for the publisher's answer before it plays the original address as before. */
-export const PIN_TIMEOUT_MS = 2500;
+/**
+ * How long the player waits for the publisher's answer before it gives up and keeps the original address. The original
+ * is already playing (the tap started it), so a late answer only moves the element later; giving up means nothing is
+ * recorded or placed on this load. Planet Money's four tracking hops and the length request took 0.8 to 1.9 s from a
+ * quiet page and more than 2.5 s about half the time while the element loaded the same chain (2026-12-16), so the old
+ * 2.5 s left half the listens unplaced. The app waits 10 s too (`StreamedPodcastLandmarks.resolve`).
+ */
+export const PIN_TIMEOUT_MS = 10_000;
 
 export interface PinnedCopy {
   /** The address the player plays: the final one after redirects, or the original when pinning failed. */
