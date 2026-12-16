@@ -416,6 +416,37 @@ class WaitTests(unittest.TestCase):
         self.assertEqual(len([s for s in asc.sent if s[1].endswith('/relationships/builds')]), 2)
         self.assertEqual(asc.in_group['O'], ['39.1'])
 
+    def test_a_422_cannot_add_internal_group_is_read_again_and_passes_once_the_build_shows_in_the_group(self):
+        # Run 49771386380 (Build 38.9): 422 "Cannot add internal group to a build" failed wait and skipped What to Test.
+        asc = FakeAsc([FRIENDS, INTERNAL, OURS], versions=['39', '39.1'])
+        real_send = asc.send
+        calls = []
+
+        def send(method, path, payload):
+            calls.append(path)
+            if len(calls) < 3:
+                if len(calls) == 2:
+                    asc.in_group.setdefault('O', []).append('39.1')
+                raise to.testers.Failure('App Store Connect answered 422 to POST x: Cannot add internal group to a '
+                                         'build.', status=422)
+            return real_send(method, path, payload)
+        asc.send = send
+        result, _ = quiet(to.wait, SimpleNamespace(build='39.1', group='O', timeout=2700), asc=asc,
+                          sleep=lambda s: None, clock=lambda: 0)
+        self.assertEqual(result, 0)
+        self.assertEqual(len(calls), 2)
+
+    def test_a_422_that_never_clears_still_fails(self):
+        asc = FakeAsc([FRIENDS, INTERNAL, OURS], versions=['39', '39.1'])
+
+        def refuse(method, path, payload):
+            raise to.testers.Failure('App Store Connect answered 422 to POST x: Cannot add internal group to a build.',
+                                     status=422)
+        asc.send = refuse
+        with self.assertRaisesRegex(to.testers.Failure, '422'):
+            quiet(to.wait, SimpleNamespace(build='39.1', group='O', timeout=2700), asc=asc, sleep=lambda s: None,
+                  clock=lambda: 0)
+
     def test_a_404_past_the_ceiling_fails_and_names_the_build(self):
         asc = FakeAsc([FRIENDS, INTERNAL, OURS], versions=['39', '39.1'], build_404s=1000)
         moments = iter(range(0, 100000, 30))
