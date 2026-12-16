@@ -60,6 +60,9 @@ enum WrittenMarginReadings {
         return { text, folder in
             let words = WrittenMarginSpeech.speakable(text)
             guard !words.isEmpty, stage.reads(words) else { return nil }
+            // Asked again for every line: the listener who locks the phone while the week is made hears the rest of its
+            // lines in the iPhone voice, and the on-device model stops running.
+            guard await MainActor.run(body: { appIsInFront }) else { return nil }
             let cancel = RenderCancellation()
             return await withTaskCancellationHandler {
                 await withCheckedContinuation { (done: CheckedContinuation<URL?, Never>) in

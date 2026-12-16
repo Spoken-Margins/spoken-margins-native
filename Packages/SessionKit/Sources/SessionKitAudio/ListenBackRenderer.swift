@@ -115,10 +115,12 @@ public struct ListenBackRenderer: Sendable {
 
         var chosenVoiceFiles: [URL] = []
         let chosenVoiceFolder = workFolder.appendingPathComponent("chosen-voice", isDirectory: true)
-        // The chosen voice's files are only parts of the episode: gone once it is written, stopped or failed.
+        // The spoken lines, in either voice, are only parts of the episode: gone once it is written, stopped or failed.
+        // The tone stays for the next render.
         defer {
             for file in chosenVoiceFiles { try? files.removeItem(at: file) }
             try? files.removeItem(at: chosenVoiceFolder)
+            for index in 0...lineIndex { try? files.removeItem(at: workFolder.appendingPathComponent("line-\(index).caf")) }
         }
         func speak(_ text: String) async -> Bool {
             lineIndex += 1
@@ -196,8 +198,6 @@ public struct ListenBackRenderer: Sendable {
         }
         try? files.removeItem(at: outputURL)
         try files.moveItem(at: temporary, to: outputURL)
-        // The spoken lines are only parts of the episode; the tone stays for the next render.
-        for index in 0...lineIndex { try? files.removeItem(at: workFolder.appendingPathComponent("line-\(index).caf")) }
 
         let durationMs = ms(cursor)
         return Rendered(audioURL: outputURL, durationMs: durationMs,
