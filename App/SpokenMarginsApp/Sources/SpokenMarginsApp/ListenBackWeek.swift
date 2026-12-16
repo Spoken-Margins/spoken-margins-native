@@ -133,18 +133,25 @@ final class ListenBackWeek: ObservableObject {
     /// Ready on the card with the counts the week would have, planned from what the Margins say; ▶ makes it (`play`, whose
     /// `.ready` makes any week that isn't fresh and on the phone). Hidden when there is nothing to make.
     ///
-    /// A paused week keeps "Paused · Margin k of n": ▶ remakes it from its next Margin on (`prepare`'s `resuming`), so the
-    /// card says where it will pick up (audit on f529a08).
+    /// A paused week keeps "Paused · Margin k of n" only while ▶ will really pick it up there: `make` resumes a remake
+    /// only for the same week (`weekStart`, which moves every day) not yet 7 days old. Otherwise ▶ makes a new week from
+    /// its top, so the card offers that week as Ready (audits on f529a08 and c9a17c7).
+    ///
+    /// A failed make keeps its card and its reason ("Needs 40 MB free"); its tap tries again (audit on c9a17c7).
     ///
     /// Runs on every refresh, so it touches no file: the offer is planned from what the Margins say (`lookUpFiles: false`),
     /// and the recordings, leveled copies and episode files are found when ▶ makes the week (audit on f529a08).
     private func offerUnmadeWeek(model: Gate1AppModel) {
-        if let old = history.episode, old.heardAt == nil, (old.pausedAtMs ?? 0) > 0 {
+        if case .failed = card { return }
+        let now = Date()
+        if let old = history.episode, old.heardAt == nil, (old.pausedAtMs ?? 0) > 0,
+           old.weekStart == ListenBackPlanner.window(now: now).start,
+           now.timeIntervalSince(old.madeAt) < ListenBackStaleness.maxAge {
             card = state(for: old, model: model)
             return
         }
         let candidates = inputs(model: model, lookUpFiles: false).candidates
-        let plan = ListenBackPlanner.plan(candidates: candidates, now: Date(), heardMarginIds: history.heardMarginIds)
+        let plan = ListenBackPlanner.plan(candidates: candidates, now: now, heardMarginIds: history.heardMarginIds)
         card = plan.map(Self.readyCard) ?? .hidden
     }
 
