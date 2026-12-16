@@ -108,3 +108,20 @@ final class PausedItemRoutePolicyTests: XCTestCase {
         XCTAssertTrue(PausedItemRoutePolicy.mayTakeRoute(itemIsPlaying: true, otherAudioIsPlaying: false))
     }
 }
+
+/// #6326 audit: a Mix tap on an item with no session, or on another item's session, was undone by the next Play.
+final class MixControlAvailabilityTests: XCTestCase {
+    func testMixIsOfferedOnlyOnTheLoadedItem() {
+        XCTAssertTrue(MixControlAvailability.isOnTheShownItem(sessionId: "s1", sessionItemId: "a", shownItemId: "a"))
+    }
+
+    func testNoSessionYetMeansNoMix() {
+        XCTAssertFalse(MixControlAvailability.isOnTheShownItem(sessionId: nil, sessionItemId: nil, shownItemId: "a"))
+        XCTAssertFalse(MixControlAvailability.isOnTheShownItem(sessionId: nil, sessionItemId: "a", shownItemId: "a"))
+    }
+
+    func testAnotherItemsSessionIsNotTheShownItems() {
+        XCTAssertFalse(MixControlAvailability.isOnTheShownItem(sessionId: "s1", sessionItemId: "a", shownItemId: "b"))
+        XCTAssertFalse(MixControlAvailability.isOnTheShownItem(sessionId: "s1", sessionItemId: nil, shownItemId: "b"))
+    }
+}

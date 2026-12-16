@@ -161,5 +161,30 @@ class TheAppNeverMixesByItself(unittest.TestCase):
                 self.assertRegex(text, r'\bfunc\s+' + name + r'\b', 'rename here too, or the guard reads a stale list')
 
 
+class APausedItemLeavesOtherAudioAlone(unittest.TestCase):
+    """#6326: coming back to the app with an item paused must not stop another app. The compact controls' background
+    activation asks `PausedItemRoutePolicy` before it sets a category or activates the session; deleting that line makes
+    this fail, which the policy's own host test cannot do."""
+
+    def test_the_activation_asks_the_policy_before_taking_the_route(self):
+        text = (ROOT / 'App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate2CompactControlController.swift').read_text(encoding='utf-8')
+        start = text.index('private func activatePlaybackAudioSessionIfNeeded')
+        body = text[start:text.index('func cancelAudioSessionActivation', start)]
+        ask = body.find('PausedItemRoutePolicy.mayTakeRoute(')
+        self.assertGreaterEqual(ask, 0, 'the policy call was removed')
+        for taking in ('ensurePlaybackCategory(', 'setActive(true)'):
+            self.assertLess(ask, body.index(taking), 'the policy must be asked before ' + taking)
+
+    def test_the_policy_is_called_with_the_live_other_audio_reading(self):
+        text = (ROOT / 'App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate2CompactControlController.swift').read_text(encoding='utf-8')
+        self.assertIn('otherAudioIsPlaying: session.isOtherAudioPlaying', text)
+
+    def test_the_player_offers_mix_only_on_the_loaded_item(self):
+        text = (ROOT / 'App/SpokenMarginsApp/Sources/SpokenMarginsApp/PlaybackScreen.swift').read_text(encoding='utf-8')
+        self.assertIn('MixControlAvailability.isOnTheShownItem(', text)
+        self.assertIn('model.snapshot.isRecording || !mixIsOnTheShownItem', text)
+        self.assertIn('model.mixesWithOtherAudio && mixIsOnTheShownItem', text)
+
+
 if __name__ == '__main__':
     unittest.main()

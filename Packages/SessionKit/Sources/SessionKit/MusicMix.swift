@@ -76,3 +76,13 @@ public enum PausedItemRoutePolicy {
         itemIsPlaying || !otherAudioIsPlaying
     }
 }
+
+/// Whether the player's Mix controls apply to the item on screen (#6326, the audit on acb0451). Mix belongs to one
+/// item's session: a new item starts alone and a play start never mixes. So a Mix tap made before the shown item has a
+/// session would be undone by the next Play, which stops the listener's music, and a tap made while another item holds
+/// the session would change that item. Mix is offered only on the item that is loaded.
+public enum MixControlAvailability {
+    public static func isOnTheShownItem(sessionId: String?, sessionItemId: String?, shownItemId: String) -> Bool {
+        sessionId != nil && sessionItemId == shownItemId
+    }
+}

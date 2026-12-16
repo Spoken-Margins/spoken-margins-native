@@ -2147,8 +2147,9 @@ struct PlaybackScreen: View {
                 .expandedHitArea(vertical: 6)
             }
             .toggleStyle(.button)
-            .disabled(model.snapshot.isRecording)
+            .disabled(model.snapshot.isRecording || !mixIsOnTheShownItem)
             .accessibilityLabel("Mix with Other Audio")
+            .accessibilityHint(mixIsOnTheShownItem ? "" : "Press Play first.")
             .accessibilityValue(model.mixesWithOtherAudio ? "On" : "Off")
             .accessibilityIdentifier("playback.mixWithOtherAudio.toggle")
         }
@@ -2209,6 +2210,13 @@ struct PlaybackScreen: View {
         }
     }
 
+    /// Mix belongs to the loaded item's session (#6326): offered only when this item is the one that has it.
+    private var mixIsOnTheShownItem: Bool {
+        MixControlAvailability.isOnTheShownItem(
+            sessionId: model.snapshot.sessionId, sessionItemId: model.snapshot.itemId, shownItemId: model.selectedItem.id
+        )
+    }
+
     private var mixedAudioVolumeSlider: some View {
         VStack(spacing: 4) {
             Slider(
@@ -2260,7 +2268,7 @@ struct PlaybackScreen: View {
 
     @ViewBuilder
     private var mixedAudioControl: some View {
-        if model.showsMixWithOtherAudioOption && model.mixesWithOtherAudio {
+        if model.showsMixWithOtherAudioOption && model.mixesWithOtherAudio && mixIsOnTheShownItem {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Label("Spoken Margins level", systemImage: "speaker.wave.2")
