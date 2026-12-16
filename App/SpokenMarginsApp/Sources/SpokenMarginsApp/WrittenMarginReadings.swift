@@ -47,6 +47,36 @@ enum WrittenMarginReadings {
         return WrittenMarginOnDeviceRendering.stage(for: selection, key: key, listenerCanWait: appIsInFront, model: model)
     }
 
+    /// The weekly Listen Back's spoken lines in the listener's chosen on-device voice (Cole, 2026-12-16: "Phonon, made after
+    /// you tap Play"), or nil when the iPhone voice reads them: the same choice, Terms check and governor as a written
+    /// Margin's reading. Asked when ▶ starts the week, from in-memory facts only. Each line then renders off the main
+    /// thread with no time budget (the listener is already waiting on "Getting it ready…", and a cold model's first
+    /// line can take 15 s); a line the voice can't read, a phone too hot, or a render that fails goes to the iPhone voice.
+    /// Stop on the card cancels the line being made.
+    static func listenBackLineVoice() -> ListenBackRenderer.LineVoice? {
+        // Only while the app is in front: in a pocket or on the Lock Screen nobody can wait for the on-device voice, so
+        // the iPhone voice reads, as for a written Margin (audit on f529a08: a Lock Screen resume of a stale week).
+        guard let stage, stage.listenerCanWait else { return nil }
+        return { text, folder in
+            let words = WrittenMarginSpeech.speakable(text)
+            guard !words.isEmpty, stage.reads(words) else { return nil }
+            // Asked again for every line: the listener who locks the phone while the week is made hears the rest of its
+            // lines in the iPhone voice, and the on-device model stops running.
+            guard await MainActor.run(body: { appIsInFront }) else { return nil }
+            let cancel = RenderCancellation()
+            return await withTaskCancellationHandler {
+                await withCheckedContinuation { (done: CheckedContinuation<URL?, Never>) in
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        guard !cancel.isCancelled, stage.isAllowed() else { return done.resume(returning: nil) }
+                        done.resume(returning: try? stage.render(words, folder, cancel))
+                    }
+                }
+            } onCancel: {
+                cancel.cancel()
+            }
+        }
+    }
+
     private static var appIsInFront: Bool {
         #if canImport(UIKit)
         UIApplication.shared.applicationState == .active

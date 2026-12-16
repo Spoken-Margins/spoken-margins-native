@@ -244,6 +244,17 @@ public struct ListenBackHistory: Codable, Equatable, Sendable {
             return Array(marginIds[(pausedBeforeItsVoice ? index : index + 1)...])
         }
 
+        /// Whether a remake of this week picks up where it was paused, and at which of the remake's Margins: the index in
+        /// `newMarginIds` of the first Margin still to hear. Nil when the remake starts from its top: this week isn't
+        /// paused (or was heard), the remake is another week (`weekStart` moves every day, so a week remade on a later
+        /// day is a new one), or none of the Margins still to hear is in it. The card ("Paused · Margin k of n") and the
+        /// make that ▶ starts both ask this, so the card never promises a pick-up that ▶ won't make (audit on ee9e97a).
+        public func resumeIndex(inRemakeFor weekStart: Date, marginIds newMarginIds: [String]) -> Int? {
+            guard heardAt == nil, let at = pausedAtMs, at > 0, self.weekStart == weekStart else { return nil }
+            let left = Set(remainingMarginIds(pausedAtMs: at))
+            return newMarginIds.firstIndex(where: left.contains)
+        }
+
         /// Where a remade episode picks up: the chapter of its first Margin that was still to hear in the old one. Nil
         /// when none of them is left in it (each was deleted or hidden), so it starts as a new week would.
         public func resumeStartMs(remaining: [String]) -> Int? {
