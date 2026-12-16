@@ -139,14 +139,38 @@ final class PerItemMixChoiceTests: XCTestCase {
         XCTAssertFalse(choice.applies(to: nil))
     }
 
-    func testChoosingAnotherItemReplacesItAndClearingDropsIt() {
+    /// The audit on 4cf87d3: tapping Mix on B while A mixes must leave A's choice as it was.
+    func testChoosingAnotherItemLeavesTheFirstItemsChoiceAlone() {
         var choice = PerItemMixChoice()
         choice.choose(itemId: "a")
         choice.choose(itemId: "b")
+        XCTAssertTrue(choice.applies(to: "a"))
+        XCTAssertTrue(choice.applies(to: "b"))
+        choice.withdraw(itemId: "b")
+        XCTAssertTrue(choice.applies(to: "a"))
+        XCTAssertFalse(choice.applies(to: "b"))
+    }
+
+    func testStartingAnItemKeepsOnlyItsOwnChoice() {
+        var choice = PerItemMixChoice()
+        choice.choose(itemId: "a")
+        choice.choose(itemId: "b")
+        choice.keepOnly("b")
         XCTAssertFalse(choice.applies(to: "a"))
         XCTAssertTrue(choice.applies(to: "b"))
+    }
+
+    func testStartingAnItemThatWasNotChosenDropsEveryChoice() {
+        var choice = PerItemMixChoice()
+        choice.choose(itemId: "a")
+        choice.keepOnly("c")
+        XCTAssertFalse(choice.applies(to: "a"))
+        choice.choose(itemId: "a")
+        choice.keepOnly(nil)
+        XCTAssertFalse(choice.applies(to: "a"))
+        choice.choose(itemId: "a")
         choice.clear()
-        XCTAssertFalse(choice.applies(to: "b"))
+        XCTAssertFalse(choice.applies(to: "a"))
     }
 }
 

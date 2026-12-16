@@ -486,11 +486,13 @@ A listener who likes music under their listening arms mixing in Settings, then t
 2. Settings › Listening: turn on **Show “Mix with Other Audio”**. Go back to the episode.
    - Pass: the player's secondary row shows **Mix**, off.
 3. Tap **Mix** (it shows a checkmark), then Play.
-   - Pass: the episode plays and the music keeps playing under it; Listening options shows the **Spoken Margins level** slider and **Lower Background Audio**, off. The slider changes the voice's level. Mix works the same if tapped after Play.
+   - Pass: the episode plays and the music keeps playing under it; Listening options then shows the **Spoken Margins level** slider and **Lower Background Audio**, off. The slider changes the voice's level. Mix works the same if tapped after Play.
 4. Turn on **Lower Background Audio**.
    - Pass: the music lowers at once; turn it off and the music comes back to its level.
+4b. From the Library, open an episode that is not next in the queue and tap **Mix** on it. Go back to the first episode.
+   - Pass: the first still shows Mix on, with its level slider and Lower Background Audio, and keeps mixing with the music lowered. The other episode shows Mix on without a slider until it plays.
 5. Let the episode end into the next one (or skip to its end).
-   - Pass: the next episode starts alone: the music stops, Mix is off, and the Lock Screen controls are Spoken Margins'. Open the first episode again and press Play: it mixes again, because you chose Mix for that episode.
+   - Pass: the next episode starts alone: the music stops, Mix is off, and the Lock Screen controls are Spoken Margins'. Open the first episode again: Mix is off there too (Mix never carries over to another item).
 6. While the episode plays alone, start the music app with Spoken Margins in the background, and wait 30 s.
    - Pass: the episode pauses and stays paused; it never comes back over the music by itself (#6018). Play in Spoken Margins then resumes it.
 7. Turn the Settings switch off while Mix is on.

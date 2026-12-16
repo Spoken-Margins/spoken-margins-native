@@ -798,11 +798,22 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
         model.applyMusicMixDecision(at: "test_other_again", itemId: "item-other")
         XCTAssertFalse(model.mixesWithOtherAudio)
 
-        // The Settings switch off drops the choice.
+        // The audit on 4cf87d3: a Mix tap on another item leaves the mixing item's state as it was.
         model.chooseMix(true, forItem: "item-pill")
+        XCTAssertTrue(model.mixesWithOtherAudio)
+        model.chooseMix(true, forItem: "item-b")
+        XCTAssertTrue(model.mixesWithOtherAudio, "the item that mixes keeps mixing")
+        XCTAssertTrue(model.mixChoice.applies(to: "item-pill"), "and keeps showing Mix on")
+        XCTAssertTrue(model.mixChoice.applies(to: "item-b"))
+        model.chooseMix(false, forItem: "item-b")
+        XCTAssertTrue(model.mixesWithOtherAudio)
+        XCTAssertTrue(model.mixChoice.applies(to: "item-pill"))
+
+        // The Settings switch off drops every choice.
         model.showsMixWithOtherAudioOption = false
         model.mixWithOtherAudioAvailabilityChanged()
         XCTAssertFalse(model.mixChoice.applies(to: "item-pill"))
+        XCTAssertFalse(model.mixChoice.applies(to: "item-b"))
         XCTAssertFalse(model.mixesWithOtherAudio)
     }
 

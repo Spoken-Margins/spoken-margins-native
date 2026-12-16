@@ -119,10 +119,10 @@ extension Gate1AppModel {
 }
 
 extension Gate1AppModel {
-    /// The player's Mix toggle (#6326): records that the listener wants this item mixed, or not. The choice belongs to the
-    /// item, so a tap before the item starts, while another item plays, or on a finished item all land on that item and
-    /// are applied by its next start (`applyMusicMixDecision`). Only an item that holds the live session changes the
-    /// audio now.
+    /// The player's Mix toggle (#6326): records that the listener wants this item mixed, or not, in `mixChoice`, the one
+    /// place Mix lives; the player reads it back for the item it shows. A tap before the item starts, while another item
+    /// plays, or on a finished item lands on that item, leaves every other item's choice as it was, and is applied by
+    /// the item's next start (`applyMusicMixDecision`). Only the item that holds the live session changes the audio now.
     func chooseMix(_ enabled: Bool, forItem itemId: String) {
         guard !snapshot.isRecording else { return }
         if enabled {
@@ -131,13 +131,13 @@ extension Gate1AppModel {
                 return
             }
             mixChoice.choose(itemId: itemId)
-        } else if mixChoice.applies(to: itemId) {
-            mixChoice.clear()
+        } else {
+            mixChoice.withdraw(itemId: itemId)
         }
         if snapshot.sessionId != nil, snapshot.itemId == itemId, mixesWithOtherAudio != enabled {
             setMixesWithOtherAudio(enabled)
             // A mix that couldn't be applied now isn't the listener's choice any more, so the toggle doesn't claim it.
-            if enabled, !mixesWithOtherAudio { mixChoice.clear() }
+            if enabled, !mixesWithOtherAudio { mixChoice.withdraw(itemId: itemId) }
         }
     }
 
@@ -163,7 +163,8 @@ extension Gate1AppModel {
             resetMixWithOtherAudioForNewSession()
         case .mixed:
             if !mixesWithOtherAudio { setMixesWithOtherAudio(true) }
-            if !mixesWithOtherAudio { mixChoice.clear() }
+            // Only this item's choice survives its start; a mix that couldn't be applied isn't claimed.
+            mixChoice.keepOnly(mixesWithOtherAudio ? itemId : nil)
         case .unchanged:
             break
         }

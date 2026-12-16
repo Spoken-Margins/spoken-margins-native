@@ -215,6 +215,7 @@ class APausedItemLeavesOtherAudioAlone(unittest.TestCase):
         text = (ROOT / 'App/SpokenMarginsApp/Sources/SpokenMarginsApp/PlaybackScreen.swift').read_text(encoding='utf-8')
         self.assertIn('MixControlAvailability.isOnTheShownItem(', text)
         self.assertIn('!(mixIsOnTheShownItem && model.mixesWithOtherAudio)', text)
+        self.assertIn('model.showsMixWithOtherAudioOption && mixIsOnTheShownItem && model.mixesWithOtherAudio', text)
         self.assertIn('model.mixChoice.applies(to: model.selectedItem.id)', text)
 
 

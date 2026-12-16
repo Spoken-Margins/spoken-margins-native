@@ -29,20 +29,28 @@ extension InterruptionBackgroundHold.OtherAudio {
     public var isMusic: Bool { isPlaying && secondaryShouldBeSilenced && !otherAppHoldsMicrophone }
 }
 
-/// The item the listener turned Mix on for (#6326). Mix is a choice about one item, so it is kept with that item's id and
-/// not as a flag on whatever session is open: a tap made before the item starts, while another item holds the session,
-/// or on a finished item that is then replayed, all land on the same item and are applied when that item starts. Starting
-/// any other item drops it, so Mix never carries over (the owner's rule, 2026-09-04, restated 2026-12-08).
+/// The items the listener turned Mix on for (#6326). Mix is the listener's choice about each item, kept by item id in one
+/// place and read by the item the player shows, so choosing it on one item never changes what another item shows: a tap
+/// made before the item starts, while another item plays, or on a finished item that is then replayed, lands on that
+/// item and is applied when it starts. Starting an item keeps only that item's choice (none for an item that wasn't
+/// chosen), so Mix never carries over to the next item (the owner's rule, 2026-09-04, restated 2026-12-08).
 public struct PerItemMixChoice: Equatable, Sendable {
-    public private(set) var itemId: String?
+    public private(set) var itemIds: Set<String> = []
 
     public init() {}
 
-    public func applies(to itemId: String?) -> Bool { itemId != nil && itemId == self.itemId }
+    public func applies(to itemId: String?) -> Bool { itemId.map(itemIds.contains) ?? false }
 
-    public mutating func choose(itemId: String) { self.itemId = itemId }
+    public mutating func choose(itemId: String) { itemIds.insert(itemId) }
 
-    public mutating func clear() { itemId = nil }
+    public mutating func withdraw(itemId: String) { itemIds.remove(itemId) }
+
+    /// An item started: only its own choice survives. `nil` drops them all.
+    public mutating func keepOnly(_ itemId: String?) {
+        itemIds = itemId.map { itemIds.contains($0) ? [$0] : [] } ?? []
+    }
+
+    public mutating func clear() { itemIds = [] }
 }
 
 /// How a play start treats other apps' audio (#4677, #6018, #6326). Runs before the audio starts for an item, and when

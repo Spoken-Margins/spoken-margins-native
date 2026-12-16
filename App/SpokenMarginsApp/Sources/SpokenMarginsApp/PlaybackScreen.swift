@@ -2272,7 +2272,7 @@ struct PlaybackScreen: View {
 
     @ViewBuilder
     private var mixedAudioControl: some View {
-        if model.showsMixWithOtherAudioOption && mixIsChosenForTheShownItem {
+        if model.showsMixWithOtherAudioOption && mixIsOnTheShownItem && model.mixesWithOtherAudio {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Label("Spoken Margins level", systemImage: "speaker.wave.2")
