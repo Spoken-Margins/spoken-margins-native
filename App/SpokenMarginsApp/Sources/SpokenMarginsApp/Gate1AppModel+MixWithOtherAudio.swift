@@ -27,8 +27,9 @@ extension Gate1AppModel {
             showsMixWithOtherAudioOption,
             forKey: Self.showsMixWithOtherAudioOptionKey
         )
-        if !showsMixWithOtherAudioOption, mixesWithOtherAudio {
-            setMixesWithOtherAudio(false)
+        if !showsMixWithOtherAudioOption {
+            mixChoice.clear()
+            if mixesWithOtherAudio { setMixesWithOtherAudio(false) }
         }
         diagnostics["mixWithOtherAudioAvailable"] = showsMixWithOtherAudioOption ? "true" : "false"
     }
@@ -118,21 +119,54 @@ extension Gate1AppModel {
 }
 
 extension Gate1AppModel {
+    /// The player's Mix toggle (#6326): records that the listener wants this item mixed, or not. The choice belongs to the
+    /// item, so a tap before the item starts, while another item plays, or on a finished item all land on that item and
+    /// are applied by its next start (`applyMusicMixDecision`). Only an item that holds the live session changes the
+    /// audio now.
+    func chooseMix(_ enabled: Bool, forItem itemId: String) {
+        guard !snapshot.isRecording else { return }
+        if enabled {
+            guard showsMixWithOtherAudioOption else {
+                reportFailure("Enable Mix with Other Audio in Settings before using it for a listening session.")
+                return
+            }
+            mixChoice.choose(itemId: itemId)
+        } else if mixChoice.applies(to: itemId) {
+            mixChoice.clear()
+        }
+        if snapshot.sessionId != nil, snapshot.itemId == itemId, mixesWithOtherAudio != enabled {
+            setMixesWithOtherAudio(enabled)
+            // A mix that couldn't be applied now isn't the listener's choice any more, so the toggle doesn't claim it.
+            if enabled, !mixesWithOtherAudio { mixChoice.clear() }
+        }
+    }
+
     /// Decides how a play start treats other apps' audio, and sets the model's flags before the audio client is built
-    /// or plays (`configureAudioPlaybackPolicy` copies them in). Runs before a new item's audio starts, from every entry
+    /// or plays (`configureAudioPlaybackPolicy` copies them in). Runs before an item's audio starts, from every entry
     /// point, and when the listener presses Play after a pause. Not on the resume after a Margin: that keeps the mode
-    /// the item had. `newItem` is false for Play on the item already open. It never turns mixing on (#6018): a new item
-    /// plays alone, and Play keeps an item the listener chose to mix mixed. Only their Mix tap (`setMixesWithOtherAudio`)
-    /// mixes.
+    /// the item had. `newItem` is false for Play on the item already open. `itemId` is the item that starts.
+    ///
+    /// The one place a start decides (#6326): an item the listener tapped Mix for mixes, whether it is new, replayed after
+    /// it finished, or resumed; any other item plays alone and drops the choice, so Mix never carries over (#6018).
     @discardableResult
-    func applyMusicMixDecision(at moment: String, newItem: Bool = true) -> MusicMixDecision {
+    func applyMusicMixDecision(at moment: String, newItem: Bool = true, itemId: String?) -> MusicMixDecision {
         let decision = MusicMixDecision.decide(
             isNewItem: newItem,
             alreadyMixing: mixesWithOtherAudio,
+            listenerChoseMixForThisItem: mixChoice.applies(to: itemId),
             isRecording: snapshot.isRecording,
             isFriendMarginPlaying: playingImportedCommentary != nil
         )
-        if decision == .alone { resetMixWithOtherAudioForNewSession() }
+        switch decision {
+        case .alone:
+            mixChoice.clear()
+            resetMixWithOtherAudioForNewSession()
+        case .mixed:
+            if !mixesWithOtherAudio { setMixesWithOtherAudio(true) }
+            if !mixesWithOtherAudio { mixChoice.clear() }
+        case .unchanged:
+            break
+        }
         // Only for a listener who turned the switch on, so everyone else's event log doesn't fill with "alone".
         if showsMixWithOtherAudioOption {
             recordDeveloperDiagnostic(MusicMixDecision.eventKind, ["decision": decision.diagnostic, "at": moment])

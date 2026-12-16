@@ -484,13 +484,13 @@ A listener who likes music under their listening arms mixing in Settings, then t
 1. Start music in the music app, then open Spoken Margins with an episode paused on Now Playing.
    - Pass: the music keeps playing; no Spoken Margins card appears on the Lock Screen or in Control Center (#6326).
 2. Settings › Listening: turn on **Show “Mix with Other Audio”**. Go back to the episode.
-   - Pass: the player's secondary row shows **Mix**, off and greyed until the episode has started.
-3. Tap Play, then tap **Mix** (Mix is greyed until the episode is the one that is playing or loaded, #6326). Start the music again if Play stopped it.
-   - Pass: the episode keeps playing and the music plays under it; Listening options shows the **Spoken Margins level** slider and **Lower Background Audio**, off. The slider changes the voice's level. Before the Play, Mix is greyed with the hint "Press Play first."
+   - Pass: the player's secondary row shows **Mix**, off.
+3. Tap **Mix** (it shows a checkmark), then Play.
+   - Pass: the episode plays and the music keeps playing under it; Listening options shows the **Spoken Margins level** slider and **Lower Background Audio**, off. The slider changes the voice's level. Mix works the same if tapped after Play.
 4. Turn on **Lower Background Audio**.
    - Pass: the music lowers at once; turn it off and the music comes back to its level.
 5. Let the episode end into the next one (or skip to its end).
-   - Pass: the next episode starts alone: the music stops, Mix is off, and the Lock Screen controls are Spoken Margins'.
+   - Pass: the next episode starts alone: the music stops, Mix is off, and the Lock Screen controls are Spoken Margins'. Open the first episode again and press Play: it mixes again, because you chose Mix for that episode.
 6. While the episode plays alone, start the music app with Spoken Margins in the background, and wait 30 s.
    - Pass: the episode pauses and stays paused; it never comes back over the music by itself (#6018). Play in Spoken Margins then resumes it.
 7. Turn the Settings switch off while Mix is on.

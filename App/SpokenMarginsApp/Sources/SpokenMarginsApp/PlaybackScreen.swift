@@ -2136,21 +2136,20 @@ struct PlaybackScreen: View {
 
         if model.showsMixWithOtherAudioOption {
             Toggle(isOn: Binding(
-                get: { model.mixesWithOtherAudio },
-                set: { model.setMixesWithOtherAudio($0) }
+                get: { mixIsChosenForTheShownItem },
+                set: { model.chooseMix($0, forItem: model.selectedItem.id) }
             )) {
                 PlaybackControlLabel(
                     title: "Mix",
-                    systemImage: model.mixesWithOtherAudio ? "checkmark.circle.fill" : "circle"
+                    systemImage: mixIsChosenForTheShownItem ? "checkmark.circle.fill" : "circle"
                 )
                 .frame(minHeight: 32)
                 .expandedHitArea(vertical: 6)
             }
             .toggleStyle(.button)
-            .disabled(model.snapshot.isRecording || !mixIsOnTheShownItem)
+            .disabled(model.snapshot.isRecording)
             .accessibilityLabel("Mix with Other Audio")
-            .accessibilityHint(mixIsOnTheShownItem ? "" : "Press Play first.")
-            .accessibilityValue(model.mixesWithOtherAudio ? "On" : "Off")
+            .accessibilityValue(mixIsChosenForTheShownItem ? "On" : "Off")
             .accessibilityIdentifier("playback.mixWithOtherAudio.toggle")
         }
 
@@ -2210,7 +2209,11 @@ struct PlaybackScreen: View {
         }
     }
 
-    /// Mix belongs to the loaded item's session (#6326): offered only when this item is the one that has it.
+    /// Mix is the listener's choice for one item (#6326), kept by id in the model, so it reads the same before the item
+    /// starts, while another item plays, and after it finishes.
+    private var mixIsChosenForTheShownItem: Bool { model.mixChoice.applies(to: model.selectedItem.id) }
+
+    /// Lowering other apps changes live audio, so it is offered only on the item that is playing mixed (#6326).
     private var mixIsOnTheShownItem: Bool {
         MixControlAvailability.isOnTheShownItem(
             sessionId: model.snapshot.sessionId, sessionItemId: model.snapshot.itemId, shownItemId: model.selectedItem.id
@@ -2261,6 +2264,7 @@ struct PlaybackScreen: View {
         }
         .font(.subheadline.weight(.semibold))
         .tint(AppColors.ochre)
+        .disabled(!(mixIsOnTheShownItem && model.mixesWithOtherAudio))
         .accessibilityIdentifier("playback.lowerBackgroundAudio.toggle")
         .accessibilityHint("Lowers other apps’ audio while Spoken Margins plays. Starts off for each session.")
         .toggleStyle(.button)
@@ -2268,7 +2272,7 @@ struct PlaybackScreen: View {
 
     @ViewBuilder
     private var mixedAudioControl: some View {
-        if model.showsMixWithOtherAudioOption && model.mixesWithOtherAudio && mixIsOnTheShownItem {
+        if model.showsMixWithOtherAudioOption && mixIsChosenForTheShownItem {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Label("Spoken Margins level", systemImage: "speaker.wave.2")

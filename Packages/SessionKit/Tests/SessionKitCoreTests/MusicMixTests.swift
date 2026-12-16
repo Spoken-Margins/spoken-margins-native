@@ -10,9 +10,9 @@ final class MusicMixDecisionTests: XCTestCase {
     private let mapsPrompt = InterruptionBackgroundHold.OtherAudio(isPlaying: true, secondaryShouldBeSilenced: false)
 
     private func decide(
-        newItem: Bool = true, mixing: Bool = false, recording: Bool = false, friend: Bool = false
+        newItem: Bool = true, mixing: Bool = false, chosen: Bool = false, recording: Bool = false, friend: Bool = false
     ) -> MusicMixDecision {
-        MusicMixDecision.decide(isNewItem: newItem, alreadyMixing: mixing,
+        MusicMixDecision.decide(isNewItem: newItem, alreadyMixing: mixing, listenerChoseMixForThisItem: chosen,
                                 isRecording: recording, isFriendMarginPlaying: friend)
     }
 
@@ -22,6 +22,20 @@ final class MusicMixDecisionTests: XCTestCase {
         XCTAssertEqual(decide(), .alone)
         XCTAssertEqual(decide(newItem: false), .alone)
         XCTAssertEqual(decide(newItem: true), .alone)
+    }
+
+    /// #6326: a Mix tap made before the item starts, or on a finished item that is replayed, mixes that item's next start.
+    func testAnItemTheListenerChoseMixForMixesEveryStart() {
+        for newItem in [true, false] {
+            for mixing in [true, false] {
+                XCTAssertEqual(decide(newItem: newItem, mixing: mixing, chosen: true), .mixed)
+            }
+        }
+    }
+
+    func testRecordingAndAFriendsMarginBeatTheChoice() {
+        XCTAssertEqual(decide(chosen: true, recording: true), .unchanged)
+        XCTAssertEqual(decide(chosen: true, friend: true), .unchanged)
     }
 
     func testANewItemStartsAloneEvenAfterTheLastItemMixed() {
@@ -55,6 +69,7 @@ final class MusicMixDecisionTests: XCTestCase {
 
     func testDiagnosticsNameEachDecision() {
         XCTAssertEqual(MusicMixDecision.alone.diagnostic, "alone")
+        XCTAssertEqual(MusicMixDecision.mixed.diagnostic, "mixed")
         XCTAssertEqual(MusicMixDecision.unchanged.diagnostic, "unchanged")
     }
 }
@@ -109,19 +124,36 @@ final class PausedItemRoutePolicyTests: XCTestCase {
     }
 }
 
-/// #6326 audit: a Mix tap on an item with no session, or on another item's session, was undone by the next Play.
+/// #6326 audits: the Mix choice belongs to an item, not to whichever session is open.
+final class PerItemMixChoiceTests: XCTestCase {
+    func testNothingIsChosenAtFirst() {
+        XCTAssertFalse(PerItemMixChoice().applies(to: "a"))
+        XCTAssertFalse(PerItemMixChoice().applies(to: nil))
+    }
+
+    func testTheChoiceAppliesToThatItemOnly() {
+        var choice = PerItemMixChoice()
+        choice.choose(itemId: "a")
+        XCTAssertTrue(choice.applies(to: "a"))
+        XCTAssertFalse(choice.applies(to: "b"))
+        XCTAssertFalse(choice.applies(to: nil))
+    }
+
+    func testChoosingAnotherItemReplacesItAndClearingDropsIt() {
+        var choice = PerItemMixChoice()
+        choice.choose(itemId: "a")
+        choice.choose(itemId: "b")
+        XCTAssertFalse(choice.applies(to: "a"))
+        XCTAssertTrue(choice.applies(to: "b"))
+        choice.clear()
+        XCTAssertFalse(choice.applies(to: "b"))
+    }
+}
+
 final class MixControlAvailabilityTests: XCTestCase {
-    func testMixIsOfferedOnlyOnTheLoadedItem() {
+    func testLoweringIsOfferedOnlyOnTheLoadedItem() {
         XCTAssertTrue(MixControlAvailability.isOnTheShownItem(sessionId: "s1", sessionItemId: "a", shownItemId: "a"))
-    }
-
-    func testNoSessionYetMeansNoMix() {
-        XCTAssertFalse(MixControlAvailability.isOnTheShownItem(sessionId: nil, sessionItemId: nil, shownItemId: "a"))
         XCTAssertFalse(MixControlAvailability.isOnTheShownItem(sessionId: nil, sessionItemId: "a", shownItemId: "a"))
-    }
-
-    func testAnotherItemsSessionIsNotTheShownItems() {
         XCTAssertFalse(MixControlAvailability.isOnTheShownItem(sessionId: "s1", sessionItemId: "a", shownItemId: "b"))
-        XCTAssertFalse(MixControlAvailability.isOnTheShownItem(sessionId: "s1", sessionItemId: nil, shownItemId: "b"))
     }
 }

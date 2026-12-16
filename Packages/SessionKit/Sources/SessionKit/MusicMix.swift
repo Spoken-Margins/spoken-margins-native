@@ -29,13 +29,29 @@ extension InterruptionBackgroundHold.OtherAudio {
     public var isMusic: Bool { isPlaying && secondaryShouldBeSilenced && !otherAppHoldsMicrophone }
 }
 
-/// How a play start treats other apps' audio (#4677, #6018). Runs before the audio starts for a new item, and when the
-/// listener presses Play after any pause. It does not run on the resume after a Margin is recorded or a Margin's voice
-/// plays: that restores the mode the item had.
+/// The item the listener turned Mix on for (#6326). Mix is a choice about one item, so it is kept with that item's id and
+/// not as a flag on whatever session is open: a tap made before the item starts, while another item holds the session,
+/// or on a finished item that is then replayed, all land on the same item and are applied when that item starts. Starting
+/// any other item drops it, so Mix never carries over (the owner's rule, 2026-09-04, restated 2026-12-08).
+public struct PerItemMixChoice: Equatable, Sendable {
+    public private(set) var itemId: String?
+
+    public init() {}
+
+    public func applies(to itemId: String?) -> Bool { itemId != nil && itemId == self.itemId }
+
+    public mutating func choose(itemId: String) { self.itemId = itemId }
+
+    public mutating func clear() { itemId = nil }
+}
+
+/// How a play start treats other apps' audio (#4677, #6018, #6326). Runs before the audio starts for an item, and when
+/// the listener presses Play after any pause. It does not run on the resume after a Margin is recorded or a Margin's
+/// voice plays: that restores the mode the item had.
 ///
-/// A play start never turns mixing on: the owner's rule is a positive control by the listener, per item (2026-09-04,
-/// restated 2026-12-08). Now a new item starts alone, and Play on an item the listener chose to mix keeps it mixed. Only
-/// `Gate1AppModel.setMixesWithOtherAudio` (their Mix tap) starts mixing.
+/// A play start never turns mixing on by itself: the owner's rule is a positive control by the listener, per item
+/// (2026-09-04, restated 2026-12-08). It mixes only an item the listener tapped Mix for (`PerItemMixChoice`); every
+/// other item starts alone. This is the one place a start decides; the Mix tap only records the choice.
 /// `scripts/tests/test_no_automatic_mixing.py` fails if anything else turns mixing on.
 public enum MusicMixDecision: Equatable, Sendable {
     /// The diagnostics event for a play start's decision.
@@ -43,17 +59,21 @@ public enum MusicMixDecision: Equatable, Sendable {
 
     /// Play alone: exclusive, with Now Playing and the remote commands.
     case alone
+    /// Mix: the listener tapped Mix for this item.
+    case mixed
     /// Leave the mode as it is: a Margin is recording (exclusive by rule), a friend's Margin is playing (its own guard
-    /// keeps the mode until Return to Source), or they pressed Play on the item they chose to mix.
+    /// keeps the mode until Return to Source), or this is Play on an item that is already mixing.
     case unchanged
 
     public static func decide(
         isNewItem: Bool,
         alreadyMixing: Bool,
+        listenerChoseMixForThisItem: Bool,
         isRecording: Bool,
         isFriendMarginPlaying: Bool
     ) -> MusicMixDecision {
         if isRecording || isFriendMarginPlaying { return .unchanged }
+        if listenerChoseMixForThisItem { return .mixed }
         if !isNewItem, alreadyMixing { return .unchanged }
         return .alone
     }
@@ -62,6 +82,7 @@ public enum MusicMixDecision: Equatable, Sendable {
     public var diagnostic: String {
         switch self {
         case .alone: "alone"
+        case .mixed: "mixed"
         case .unchanged: "unchanged"
         }
     }
@@ -77,10 +98,9 @@ public enum PausedItemRoutePolicy {
     }
 }
 
-/// Whether the player's Mix controls apply to the item on screen (#6326, the audit on acb0451). Mix belongs to one
-/// item's session: a new item starts alone and a play start never mixes. So a Mix tap made before the shown item has a
-/// session would be undone by the next Play, which stops the listener's music, and a tap made while another item holds
-/// the session would change that item. Mix is offered only on the item that is loaded.
+/// Whether the shown item is the one holding the live session (#6326). Lowering other apps changes the live audio, so
+/// Lower Background Audio is offered only then; the Mix choice itself is kept per item (`PerItemMixChoice`) and needs no
+/// session.
 public enum MixControlAvailability {
     public static func isOnTheShownItem(sessionId: String?, sessionItemId: String?, shownItemId: String) -> Bool {
         sessionId != nil && sessionItemId == shownItemId
