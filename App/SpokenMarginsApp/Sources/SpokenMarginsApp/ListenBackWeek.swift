@@ -132,8 +132,19 @@ final class ListenBackWeek: ObservableObject {
 
     /// Ready on the card with the counts the week would have, planned from what the Margins say; ▶ makes it (`play`, whose
     /// `.ready` makes any week that isn't fresh and on the phone). Hidden when there is nothing to make.
+    ///
+    /// A paused week keeps "Paused · Margin k of n": ▶ remakes it from its next Margin on (`prepare`'s `resuming`), so the
+    /// card says where it will pick up (audit on f529a08).
+    ///
+    /// Runs on every refresh, so it touches no file: the offer is planned from what the Margins say (`lookUpFiles: false`),
+    /// and the recordings, leveled copies and episode files are found when ▶ makes the week (audit on f529a08).
     private func offerUnmadeWeek(model: Gate1AppModel) {
-        let plan = ListenBackPlanner.plan(candidates: inputs(model: model).candidates, now: Date(), heardMarginIds: history.heardMarginIds)
+        if let old = history.episode, old.heardAt == nil, (old.pausedAtMs ?? 0) > 0 {
+            card = state(for: old, model: model)
+            return
+        }
+        let candidates = inputs(model: model, lookUpFiles: false).candidates
+        let plan = ListenBackPlanner.plan(candidates: candidates, now: Date(), heardMarginIds: history.heardMarginIds)
         card = plan.map(Self.readyCard) ?? .hidden
     }
 
@@ -556,7 +567,9 @@ final class ListenBackWeek: ObservableObject {
         let marginMs: Int
     }
 
-    private func inputs(model: Gate1AppModel) -> Inputs {
+    /// `lookUpFiles` false: only what the Margins say, for the card's offer on the main thread (no file is read, hashed or
+    /// checked); a recording counts as recorded, a timed Margin on an item as having its lead-in clip.
+    private func inputs(model: Gate1AppModel, lookUpFiles: Bool = true) -> Inputs {
         let library = Dictionary(model.libraryItems.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let window = ListenBackPlanner.window(now: Date())
         var result = Inputs(candidates: [], leadIns: [:], ownVoices: [:], friendVoices: [:], words: [:])
@@ -573,7 +586,7 @@ final class ListenBackWeek: ObservableObject {
             if margin.captureKind == .written || margin.audioPath == nil {
                 voice = .written(words: words)
             } else {
-                if let path = margin.audioPath, let url = model.resolvedInterjectionAudioURL(for: path) {
+                if lookUpFiles, let path = margin.audioPath, let url = model.resolvedInterjectionAudioURL(for: path) {
                     // The leveled copy when it is ready; the week starts no leveling of its own.
                     result.ownVoices[id] = Gate1AppModel.leveledMargins.readyCopy(for: url) ?? url
                 }
@@ -588,7 +601,10 @@ final class ListenBackWeek: ObservableObject {
                 let parentWords = parent.interjection.approvedTranscript
                 let parentKey = Self.friendKey(parent)
                 result.words[parentKey] = parentWords
-                if let url = WrittenMarginReadings.audio(for: parent.interjection, in: parent.layer,
+                if !lookUpFiles, parent.interjection.audioDurationMs != nil {
+                    leadIn = .friendMargin(senderName: name, marginId: parentKey,
+                                           voice: .recorded(durationMs: parent.interjection.audioDurationMs ?? 0, words: parentWords))
+                } else if lookUpFiles, let url = WrittenMarginReadings.audio(for: parent.interjection, in: parent.layer,
                                                          voiceFile: model.resolvedApplicationSupportAssetURL(for:)).voiceURL {
                     result.friendVoices[parentKey] = url
                     leadIn = .friendMargin(senderName: name, marginId: parentKey,
@@ -596,6 +612,8 @@ final class ListenBackWeek: ObservableObject {
                 } else {
                     leadIn = .friendMargin(senderName: name, marginId: parentKey, voice: .written(words: parentWords))
                 }
+            } else if !lookUpFiles, margin.targetType == .item, margin.anchor.mediaTimeMs != nil {
+                leadIn = .sourceAudio
             } else if margin.targetType == .item, let ms = margin.anchor.mediaTimeMs, let file = model.localEpisodeFile(for: margin.itemId) {
                 result.leadIns[id] = ListenBackFile(url: file, marginMs: ms)
                 leadIn = .sourceAudio
@@ -609,7 +627,10 @@ final class ListenBackWeek: ObservableObject {
                 let name = reply.layer.displayLabel ?? "A friend"
                 let replyKey = Self.friendKey(reply)
                 result.words[replyKey] = reply.interjection.approvedTranscript
-                if let url = WrittenMarginReadings.audio(for: reply.interjection, in: reply.layer,
+                if !lookUpFiles, reply.interjection.audioDurationMs != nil {
+                    replies.append(.init(marginId: replyKey, senderName: name,
+                                         voice: .recorded(durationMs: reply.interjection.audioDurationMs ?? 0, words: reply.interjection.approvedTranscript)))
+                } else if lookUpFiles, let url = WrittenMarginReadings.audio(for: reply.interjection, in: reply.layer,
                                                          voiceFile: model.resolvedApplicationSupportAssetURL(for:)).voiceURL {
                     result.friendVoices[replyKey] = url
                     replies.append(.init(marginId: replyKey, senderName: name,

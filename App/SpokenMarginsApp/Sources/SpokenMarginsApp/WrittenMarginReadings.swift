@@ -54,7 +54,9 @@ enum WrittenMarginReadings {
     /// line can take 15 s); a line the voice can't read, a phone too hot, or a render that fails goes to the iPhone voice.
     /// Stop on the card cancels the line being made.
     static func listenBackLineVoice() -> ListenBackRenderer.LineVoice? {
-        guard let stage else { return nil }
+        // Only while the app is in front: in a pocket or on the Lock Screen nobody can wait for the on-device voice, so
+        // the iPhone voice reads, as for a written Margin (audit on f529a08: a Lock Screen resume of a stale week).
+        guard let stage, stage.listenerCanWait else { return nil }
         return { text, folder in
             let words = WrittenMarginSpeech.speakable(text)
             guard !words.isEmpty, stage.reads(words) else { return nil }
