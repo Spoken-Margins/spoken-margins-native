@@ -55,10 +55,19 @@ public struct ListenBackRenderer: Sendable {
     public static let neededBytes: Int64 = 40 * 1_024 * 1_024
     static let leadInFadeMs = 1_000
 
-    private let voiceIdentifier: String?
+    /// Speaks one line into a file in the listener's chosen voice (Phonon), given the line and a folder for its file; nil
+    /// when that voice can't read it now (not chosen, not downloaded, too hot, another language), and the iPhone voice
+    /// reads the line instead. The renderer owns the file it returns and deletes it once the week is written.
+    public typealias LineVoice = @Sendable (_ text: String, _ folder: URL) async -> URL?
 
-    public init(voiceIdentifier: String? = nil) {
+    private let voiceIdentifier: String?
+    private let lineVoice: LineVoice?
+
+    /// `lineVoice`: the listener's chosen voice for the spoken lines (Cole, 2026-12-16: the week is made after Play, in
+    /// Phonon); nil reads every line in the iPhone voice.
+    public init(voiceIdentifier: String? = nil, lineVoice: LineVoice? = nil) {
         self.voiceIdentifier = voiceIdentifier
+        self.lineVoice = lineVoice
     }
 
     /// Renders `plan` into `outputURL`, using `workFolder` for the spoken lines. Throws `CancellationError` when cancelled
@@ -104,8 +113,22 @@ public struct ListenBackRenderer: Sendable {
             return placed
         }
 
+        var chosenVoiceFiles: [URL] = []
+        let chosenVoiceFolder = workFolder.appendingPathComponent("chosen-voice", isDirectory: true)
+        // The chosen voice's files are only parts of the episode: gone once it is written, stopped or failed.
+        defer {
+            for file in chosenVoiceFiles { try? files.removeItem(at: file) }
+            try? files.removeItem(at: chosenVoiceFolder)
+        }
         func speak(_ text: String) async -> Bool {
             lineIndex += 1
+            if let lineVoice {
+                try? files.createDirectory(at: chosenVoiceFolder, withIntermediateDirectories: true)
+                if let made = await lineVoice(text, chosenVoiceFolder) {
+                    chosenVoiceFiles.append(made)
+                    if await append(made) != nil { return true }
+                }
+            }
             let file = workFolder.appendingPathComponent("line-\(lineIndex).caf")
             guard (try? await voice.render(text: text, voiceIdentifier: voiceIdentifier, matching: tone, to: file, timeout: 20)) != nil else {
                 return false

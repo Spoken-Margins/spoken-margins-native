@@ -88,5 +88,57 @@ final class ListenBackRendererTests: XCTestCase {
         XCTAssertEqual(rendered.timeline.chapters.count, 3)
         XCTAssertGreaterThanOrEqual(rendered.durationMs, 3_000)
     }
+
+    /// Cole, 2026-12-16: the week's spoken lines are read in the listener's chosen voice (Phonon) when it can read them.
+    /// Every line goes to that voice first, its files are in the episode, and none is left behind once the week is written.
+    func testSpokenLinesUseTheChosenVoiceAndItsFilesAreRemoved() async throws {
+        let voice = try sine("v.caf", seconds: 1)
+        let candidates = [candidate("a", daysAgo: 1, position: 1), candidate("b", daysAgo: 2, position: 2),
+                          candidate("c", daysAgo: 3, position: 3)]
+        let plan = try XCTUnwrap(ListenBackPlanner.plan(candidates: candidates, now: Date()))
+        let lineCount = plan.parts.filter { if case .line = $0.segment { return true } else { return false } }.count
+        XCTAssertGreaterThan(lineCount, 0, "the plan has spoken lines to read")
+        let made = LockedURLs()
+        let lineVoice: ListenBackRenderer.LineVoice = { _, folder in
+            let file = folder.appendingPathComponent("chosen-\(UUID().uuidString).caf")
+            let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1)!
+            guard let out = try? AVAudioFile(forWriting: file, settings: format.settings),
+                  let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 22_050) else { return nil }
+            buffer.frameLength = 22_050 // half a second of silence stands in for a line
+            try? out.write(from: buffer)
+            made.append(file)
+            return file
+        }
+        let work = root.appendingPathComponent("work")
+        let rendered = try await ListenBackRenderer(lineVoice: lineVoice).render(
+            plan: plan,
+            sources: .init(leadIn: { _ in nil }, ownVoice: { _ in voice }, friendVoice: { _ in nil }, words: { _ in nil }),
+            workFolder: work, outputURL: root.appendingPathComponent("week.m4a"))
+
+        XCTAssertEqual(made.all.count, lineCount, "every spoken line went to the chosen voice")
+        XCTAssertTrue(made.all.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) }, "its files are removed")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: work.appendingPathComponent("chosen-voice").path))
+        XCTAssertGreaterThanOrEqual(rendered.durationMs, 3_000 + lineCount * 500 - 100)
+    }
+
+    /// A chosen voice that can't read the line now hands it to the iPhone voice, and the week still renders.
+    func testALineTheChosenVoiceCannotReadStillRenders() async throws {
+        let voice = try sine("v.caf", seconds: 1)
+        let candidates = [candidate("a", daysAgo: 1, position: 1), candidate("b", daysAgo: 2, position: 2),
+                          candidate("c", daysAgo: 3, position: 3)]
+        let plan = try XCTUnwrap(ListenBackPlanner.plan(candidates: candidates, now: Date()))
+        let rendered = try await ListenBackRenderer(lineVoice: { _, _ in nil }).render(
+            plan: plan,
+            sources: .init(leadIn: { _ in nil }, ownVoice: { _ in voice }, friendVoice: { _ in nil }, words: { _ in nil }),
+            workFolder: root.appendingPathComponent("work"), outputURL: root.appendingPathComponent("week.m4a"))
+        XCTAssertEqual(rendered.timeline.chapters.count, 3)
+    }
+}
+
+private final class LockedURLs: @unchecked Sendable {
+    private let lock = NSLock()
+    private var urls: [URL] = []
+    func append(_ url: URL) { lock.withLock { urls.append(url) } }
+    var all: [URL] { lock.withLock { urls } }
 }
 #endif

@@ -74,8 +74,9 @@ final class ListenBackWeek: ObservableObject {
 
     // MARK: The card
 
-    /// The Margins tab appeared, or its Margins changed: read the history once, then work out the card and prepare a
-    /// missing or stale episode at utility priority, so ▶ plays at once.
+    /// The Margins tab appeared, or its Margins changed: read the history once, then work out the card. A missing or stale
+    /// episode is not made here: the card offers the week it would make, and ▶ makes it, its lines in the listener's
+    /// chosen voice (Cole, 2026-12-16: "Phonon, made after you tap Play"), so nothing runs the voice model unasked.
     func refresh(model: Gate1AppModel) {
         guard historyLoaded else {
             guard let support = try? model.applicationSupportDirectory() else { return }
@@ -97,9 +98,9 @@ final class ListenBackWeek: ObservableObject {
         if let episode {
             lookForRenderedFile(episode, model: model)
             var freshness = verdict(for: episode, model: model)
-            // A week whose file is gone can't play (#6308): remake it, unless an unasked remake just failed (the failed card's
-            // tap tries again), so a remake that keeps failing doesn't run on every refresh. A heard week keeps its card and
-            // is remade by Play again, since a remake leaves out the Margins heard and may find nothing left to make.
+            // A week whose file is gone can't play (#6308): offered again, to be made on ▶, unless the last make failed (the
+            // failed card's tap tries again). A heard week keeps its card and is remade by Play again, since a remake leaves
+            // out the Margins heard and may find nothing left to make.
             if freshness == .fresh, episode.heardAt == nil, !isPlayingNow(model), !hasRenderedFile(episode) {
                 if case .failed = card { return }
                 freshness = .remakeBeforePlaying
@@ -118,15 +119,22 @@ final class ListenBackWeek: ObservableObject {
                 return
             case .newerWeek, .remakeBeforePlaying:
                 // Paused in the player and stale (audit on 453135c): the old file leaves the player first, so no play
-                // control can resume it, and the remake picks up at its next Margin.
+                // control can resume it, and ▶ remakes it from its next Margin.
                 if isLoadedInPlayer(model) {
-                    // A thought being recorded on it holds the week in the player; the next refresh remakes it.
+                    // A thought being recorded on it holds the week in the player; the next refresh offers the remake.
                     guard !model.recordingNavigationIsLocked else { return }
                     model.dismissMiniPlayer()
                 }
             }
         }
-        prepare(model: model, requested: false)
+        offerUnmadeWeek(model: model)
+    }
+
+    /// Ready on the card with the counts the week would have, planned from what the Margins say; ▶ makes it (`play`, whose
+    /// `.ready` makes any week that isn't fresh and on the phone). Hidden when there is nothing to make.
+    private func offerUnmadeWeek(model: Gate1AppModel) {
+        let plan = ListenBackPlanner.plan(candidates: inputs(model: model).candidates, now: Date(), heardMarginIds: history.heardMarginIds)
+        card = plan.map(Self.readyCard) ?? .hidden
     }
 
     /// A friend's Margin's key in the week: its layer and id, since packet-scoped ids repeat across packets.
@@ -689,9 +697,12 @@ final class ListenBackWeek: ObservableObject {
         } else if let ready = readyWhileMaking {
             card = ready
         }
-        let work = Task.detached(priority: .utility) {
+        // The spoken lines in the listener's chosen voice (Phonon) where it can read them, the iPhone voice otherwise (Cole,
+        // 2026-12-16). Asked now, on the main actor, from what is in memory; the voice itself runs off it, line by line.
+        let lineVoice = WrittenMarginReadings.listenBackLineVoice()
+        let work = Task.detached(priority: requested ? .userInitiated : .utility) {
             await Self.make(inputs: inputs, heard: heard, previous: previous, resuming: resuming, ownMargins: ownMargins,
-                            folder: folder, store: store, now: now)
+                            folder: folder, store: store, now: now, lineVoice: lineVoice)
         }
         renderWork = work
         prepareTask = Task { [weak self, weak model] in
@@ -754,7 +765,7 @@ final class ListenBackWeek: ObservableObject {
     /// Off the main thread: measures the recordings, plans, renders, saves the week's item and replaces the old one.
     private nonisolated static func make(
         inputs: Inputs, heard: Set<String>, previous: ListenBackHistory, resuming: [String]?, ownMargins: [Interjection],
-        folder: URL, store: SQLiteSessionStore, now: Date
+        folder: URL, store: SQLiteSessionStore, now: Date, lineVoice: ListenBackRenderer.LineVoice?
     ) async -> Outcome {
         var candidates = inputs.candidates
         for index in candidates.indices {
@@ -774,7 +785,7 @@ final class ListenBackWeek: ObservableObject {
             words: { inputs.words[$0] })
         let rendered: ListenBackRenderer.Rendered
         do {
-            rendered = try await ListenBackRenderer().render(plan: plan, sources: sources, workFolder: folder.appendingPathComponent("work"),
+            rendered = try await ListenBackRenderer(lineVoice: lineVoice).render(plan: plan, sources: sources, workFolder: folder.appendingPathComponent("work"),
                                                              outputURL: output)
         } catch ListenBackRenderer.Failure.noSpace {
             return .failed("Needs 40 MB free")
