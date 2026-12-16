@@ -168,6 +168,28 @@ final class ListenBackStoreTests: XCTestCase {
         XCTAssertNil(remade.resumeStartMs(remaining: []))
     }
 
+    /// The audits on c9a17c7 and ee9e97a: the card said "Paused · Margin k of n" while ▶ remade the week from its top.
+    /// Card and make now ask one question; it answers nil whenever the remake starts from the top.
+    func testARemakePicksUpOnlyInTheSameWeekWithAMarginStillToHear() {
+        let monday = Date(timeIntervalSince1970: 1_800_000_000)
+        var old = ListenBackHistory.Episode(
+            itemId: "listen-back-2026-12-02", weekStart: monday, weekEnd: monday, madeAt: monday,
+            marginIds: ["s/a", "s/b", "t/c", "t/d"], fingerprints: [:], weekTotal: 4, sourceCount: 2, durationMs: 400_000,
+            chapterStartsMs: [5_000, 100_000, 200_000, 300_000], voiceStartsMs: [10_000, 110_000, 210_000, 310_000])
+        XCTAssertNil(old.resumeIndex(inRemakeFor: monday, marginIds: ["s/a", "s/b", "t/d"]), "not paused: from the top")
+        old.pausedAtMs = 150_000 // b's voice had started: c and d still to hear
+        XCTAssertEqual(old.resumeIndex(inRemakeFor: monday, marginIds: ["s/a", "s/b", "t/d"]), 2, "c deleted: picks up at d, Margin 3")
+        XCTAssertEqual(old.resumeIndex(inRemakeFor: monday, marginIds: ["s/a", "s/b", "t/c", "t/d"]), 2)
+        XCTAssertNil(old.resumeIndex(inRemakeFor: monday.addingTimeInterval(86_400), marginIds: ["s/a", "s/b", "t/d"]),
+                     "remade on a later day: another week, from the top")
+        XCTAssertNil(old.resumeIndex(inRemakeFor: monday, marginIds: ["s/a", "s/b"]), "everything still to hear is gone")
+        old.pausedAtMs = 350_000 // in d's voice: nothing left to hear
+        XCTAssertNil(old.resumeIndex(inRemakeFor: monday, marginIds: ["s/a", "t/c", "t/d"]))
+        old.pausedAtMs = 150_000
+        old.heardAt = monday
+        XCTAssertNil(old.resumeIndex(inRemakeFor: monday, marginIds: ["t/c", "t/d"]), "a heard week plays again from the top")
+    }
+
     /// The audit on bf1e0e2: the Now pane named a lead-in for a Margin that has none. The week keeps which Margins
     /// play bare, and a history saved before it did still reads.
     func testTheWeekKeepsWhichMarginsHaveNoLeadInAndAnOlderHistoryStillReads() throws {

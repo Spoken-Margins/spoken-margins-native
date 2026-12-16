@@ -133,9 +133,10 @@ final class ListenBackWeek: ObservableObject {
     /// Ready on the card with the counts the week would have, planned from what the Margins say; ▶ makes it (`play`, whose
     /// `.ready` makes any week that isn't fresh and on the phone). Hidden when there is nothing to make.
     ///
-    /// A paused week keeps "Paused · Margin k of n" only while ▶ will really pick it up there: `make` resumes a remake
-    /// only for the same week (`weekStart`, which moves every day) not yet 7 days old. Otherwise ▶ makes a new week from
-    /// its top, so the card offers that week as Ready (audits on f529a08 and c9a17c7).
+    /// A paused week reads "Paused · Margin k of n" only when ▶'s remake will pick it up there: the same week (`weekStart`
+    /// moves every day) with a Margin still to hear in it. Card and `make` ask the one `Episode.resumeIndex`, so they
+    /// can't disagree; otherwise ▶ makes the week from its top and the card offers it as Ready (audits on f529a08,
+    /// c9a17c7 and ee9e97a).
     ///
     /// A failed make keeps its card and its reason ("Needs 40 MB free"); its tap tries again (audit on c9a17c7).
     ///
@@ -143,16 +144,18 @@ final class ListenBackWeek: ObservableObject {
     /// and the recordings, leveled copies and episode files are found when ▶ makes the week (audit on f529a08).
     private func offerUnmadeWeek(model: Gate1AppModel) {
         if case .failed = card { return }
-        let now = Date()
-        if let old = history.episode, old.heardAt == nil, (old.pausedAtMs ?? 0) > 0,
-           old.weekStart == ListenBackPlanner.window(now: now).start,
-           now.timeIntervalSince(old.madeAt) < ListenBackStaleness.maxAge {
-            card = state(for: old, model: model)
+        let candidates = inputs(model: model, lookUpFiles: false).candidates
+        guard let plan = ListenBackPlanner.plan(candidates: candidates, now: Date(), heardMarginIds: history.heardMarginIds) else {
+            card = .hidden
             return
         }
-        let candidates = inputs(model: model, lookUpFiles: false).candidates
-        let plan = ListenBackPlanner.plan(candidates: candidates, now: now, heardMarginIds: history.heardMarginIds)
-        card = plan.map(Self.readyCard) ?? .hidden
+        // The same decision `make` takes when ▶ remakes it (`Episode.resumeIndex`): Paused at the Margin it will pick up
+        // at, counted in the week it will make; Ready when it will start from the top.
+        if let index = history.episode?.resumeIndex(inRemakeFor: plan.weekStart, marginIds: plan.marginIds) {
+            card = .paused(number: index + 1, count: plan.marginIds.count)
+            return
+        }
+        card = Self.readyCard(plan)
     }
 
     /// A friend's Margin's key in the week: its layer and id, since packet-scoped ids repeat across packets.
@@ -712,11 +715,6 @@ final class ListenBackWeek: ObservableObject {
         let inputs = inputs(model: model)
         let heard = history.heardMarginIds
         let previous = history
-        // A paused week is remade from its next Margin on (Design).
-        let resuming = history.episode.flatMap { old -> [String]? in
-            guard old.heardAt == nil, let at = old.pausedAtMs, at > 0 else { return nil }
-            return old.remainingMarginIds(pausedAtMs: at)
-        }
         let ownMargins = Self.ownMargins(model)
         let folder = ListenBackItem.folder(applicationSupport: support)
         let now = Date()
@@ -732,7 +730,7 @@ final class ListenBackWeek: ObservableObject {
         // 2026-12-16). Asked now, on the main actor, from what is in memory; the voice itself runs off it, line by line.
         let lineVoice = WrittenMarginReadings.listenBackLineVoice()
         let work = Task.detached(priority: requested ? .userInitiated : .utility) {
-            await Self.make(inputs: inputs, heard: heard, previous: previous, resuming: resuming, ownMargins: ownMargins,
+            await Self.make(inputs: inputs, heard: heard, previous: previous, ownMargins: ownMargins,
                             folder: folder, store: store, now: now, lineVoice: lineVoice)
         }
         renderWork = work
@@ -795,7 +793,7 @@ final class ListenBackWeek: ObservableObject {
 
     /// Off the main thread: measures the recordings, plans, renders, saves the week's item and replaces the old one.
     private nonisolated static func make(
-        inputs: Inputs, heard: Set<String>, previous: ListenBackHistory, resuming: [String]?, ownMargins: [Interjection],
+        inputs: Inputs, heard: Set<String>, previous: ListenBackHistory, ownMargins: [Interjection],
         folder: URL, store: SQLiteSessionStore, now: Date, lineVoice: ListenBackRenderer.LineVoice?
     ) async -> Outcome {
         var candidates = inputs.candidates
@@ -855,11 +853,11 @@ final class ListenBackWeek: ObservableObject {
                 if case .none = stop.candidate.leadIn { return stop.candidate.marginId }
                 return nil
             })
-        // The same week, paused: it picks up at the first Margin that was still to hear, so the card reads
-        // "Paused · Margin k of n" and ▶ resumes there.
-        if let resuming, previous.episode?.weekStart == plan.weekStart, let start = history.episode?.resumeStartMs(remaining: resuming),
-           start > 0 {
-            history.episode?.pausedAtMs = start
+        // A paused week is remade from its next Margin on (Design), by the same decision the card shows
+        // (`Episode.resumeIndex`).
+        if let index = previous.episode?.resumeIndex(inRemakeFor: plan.weekStart, marginIds: plan.marginIds),
+           let starts = history.episode?.chapterStartsMs, index < starts.count, starts[index] > 0 {
+            history.episode?.pausedAtMs = starts[index]
         }
         // Saved by `adopt` on the main actor's serial history queue, not here, so a later pause's write can't be overtaken.
         let byKey = Dictionary(ownMargins.map { (ListenBackItem.marginKey($0), $0) }, uniquingKeysWith: { first, _ in first })
