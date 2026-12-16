@@ -31,10 +31,9 @@ class TapTargetStyleTests(unittest.TestCase):
 
     def test_playback_secondary_controls_expand_their_hit_area(self):
         playback = _strip((APP / "PlaybackScreen.swift").read_text())
-        # Text, Sleep (moon alone or with the time left) and Speed. #4781 dropped the Labeled branches, which
-        # were drawn instead of, never beside, the compact ones, so every control still expands its hit area. #4677
-        # moved Mix out of this row (Play over music is a Settings switch and a chip on Now Playing).
-        self.assertGreaterEqual(playback.count(".expandedHitArea("), 5)
+        # Text, Mix, Sleep (moon alone or with the time left) and Speed. #4781 dropped the Labeled branches, which
+        # were drawn instead of, never beside, the compact ones, so every control still expands its hit area.
+        self.assertGreaterEqual(playback.count(".expandedHitArea("), 6)
 
     def test_live_activity_buttons_expand_their_hit_area(self):
         widget = _strip(WIDGET.read_text())

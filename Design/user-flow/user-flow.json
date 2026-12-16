@@ -3564,7 +3564,7 @@
   },
   {
    "id": "play-over-music",
-   "name": "Play over music",
+   "name": "Mix with Other Audio",
    "job": "choose how it sounds",
    "use_cases": [
     "podcasts",
@@ -3580,11 +3580,11 @@
    "entry": {
     "screen": "SettingsScreen",
     "taps_from_launch": 3,
-    "cite": "SettingsScreen.swift:373"
+    "cite": "SettingsScreen.swift:384"
    },
    "output": {
     "kind": "in_app",
-    "what": "narration mixes over other apps' music",
+    "what": "narration mixes over other apps' audio, for the item the listener turned Mix on for",
     "returns_via": null,
     "terminal": null
    },
@@ -3600,7 +3600,7 @@
     "design_ref": "#4677 Design 2026-12-03"
    },
    "status": "merged-unproven",
-   "notes": "Settings toggle plus a 'Play over your music?' line on Now Playing (every collision while the switch is on, once while it is off) and an 'Over music' chip (PlaybackMusicMix.swift:4). Mixing starts only on the listener's tap for that item; a play start never mixes (#6018). #4677 open (ready).",
+   "notes": "Settings arms it (Show Mix with Other Audio); the player's Mix toggle turns it on for one item, then Listening options shows the level slider and Lower Background Audio. A play start never mixes (#6018). Restored by #6326 after #4677's Play over music hint and chip were removed.",
    "role": "control"
   },
   {

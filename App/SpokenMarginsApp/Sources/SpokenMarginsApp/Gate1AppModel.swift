@@ -385,12 +385,11 @@ final class Gate1AppModel: ObservableObject {
         let rawRate = stored == 0 ? 1.0 : stored
         return SpeechRateRule.quarterStepMultiplier(rawRate)
     }()
-    /// Play over music (#4677): the one remembered switch, under the key "Show Mix" used, so the last build still reads it.
+    /// Settings' "Show “Mix with Other Audio”" (#6326): arms the player's per-item Mix toggle. Off by default.
     @Published var showsMixWithOtherAudioOption = MusicMixPreferences.keepsMusicPlaying(.standard)
     @Published var mixesWithOtherAudio = false
     @Published var lowersBackgroundAudio = false
     @Published var mixedPlaybackVolume = MusicMixPreferences.voiceLevel(.standard, maximum: Gate1AppModel.mixedPlaybackVolumeMaximum)
-    let musicMix = MusicMixRuntime()
     @Published var podcastCacheLimitGB = PodcastCacheLimitGB(
         rawValue: UserDefaults.standard.integer(forKey: "podcastCacheLimitGB")
     )?.rawValue ?? PodcastCacheLimitGB.defaultValue.rawValue
