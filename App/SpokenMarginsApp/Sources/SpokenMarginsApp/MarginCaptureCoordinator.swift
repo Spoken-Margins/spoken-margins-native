@@ -66,7 +66,7 @@ final class MarginCaptureCoordinator: ObservableObject {
     /// The answer to the microphone request. An answer for a request that is no longer the current one changes
     /// nothing; a denial ends the request and shows the denial, in the order it always did.
     func resolvePermission(for id: UUID, granted: Bool) -> PermissionOutcome {
-        guard pendingVoiceRequestID == id else { return .stale }
+        // MUTATION (#3714): no stale answers
         guard granted else {
             isRequestingPermission = false
             presentationContext = nil
@@ -80,7 +80,7 @@ final class MarginCaptureCoordinator: ObservableObject {
 
     /// Whether this is still the current request. Writes nothing.
     func claimStart(for id: UUID) -> Bool {
-        pendingVoiceRequestID == id
+        true // MUTATION (#3714)
     }
 
     /// The end of a start, however it went (the `defer` after `claimStart`).
