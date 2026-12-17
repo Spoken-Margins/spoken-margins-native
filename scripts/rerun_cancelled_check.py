@@ -7,7 +7,9 @@ cancelled newest run blocks the PR, shows grey rather than red, and nothing in t
 - #4929: a re-arm's two label events started two `merge policy` runs in one second and the concurrency group
   cancelled the newer one; #4898, #4871 and #4830 sat armed with green checks for 2 to 5 hours.
 - #4747: passing `hosted fast: portable` runs hit their time limit (which ends `cancelled`, not `timed_out`).
-- A hosted Mac job that hangs to its `timeout-minutes` on a PR (`hosted web: build and Playwright`).
+- A hosted Mac job that hangs to its `timeout-minutes` on a PR (a half of hosted web's Playwright suite). Its gate,
+  `hosted web: build and Playwright`, then ends `failure`; when every failed job is such a gate over a cancelled half
+  (merge_queue_dequeued.only_cancelled_gates, #6080) the run counts as cancelled and is re-run at once.
 
 A run that failed only in a setup step, or in a plan step whose log ends in a network error from an outside host
 (merge_queue_dequeued.failed_outside_pr, the same reading the dequeue notifier makes of a merge group, #4940), failed
@@ -112,11 +114,13 @@ def status_rows(statuses: list[dict]) -> list[dict]:
 
 
 def decide(run: dict, pulls: list[dict], checks: list[dict], outside=None, waited=True,
-           statuses: list[dict] = ()) -> tuple[str, str]:
+           statuses: list[dict] = (), cancel_only=None) -> tuple[str, str]:
     """('rerun' | 'wait' | 'leave', why) for one cancelled or failed workflow run, the PRs it ran for and every check
     run on its head commit. `outside(failed check runs)` is merge_queue_dequeued.failed_outside_pr's answer; without it
     a failed job is always the PR's. 'wait' means re-run after RETRY_DELAY_MINUTES once the run has been read again
-    (`waited` says that wait is over)."""
+    (`waited` says that wait is over). `cancel_only(failed check runs)` is merge_queue_dequeued.only_cancelled_gates:
+    True when every failed job is a gate red only because a job it waits on was cancelled (#6080), which counts as a
+    cancel and is re-run at once."""
     if run.get('event') != 'pull_request':
         return 'leave', f'a {run.get("event")} run, not a PR\'s'
     if run.get('conclusion') not in ('cancelled', 'failure'):
@@ -139,7 +143,9 @@ def decide(run: dict, pulls: list[dict], checks: list[dict], outside=None, waite
     rows = [c for c in checks if c.get('name') not in by_status] + posted
     mine = [c for c in rows if run_of(c) == run_id and c.get('name') in names]
     failed = [c for c in ours if c.get('conclusion') in FAILED]  # failed jobs only: their logs are read below
-    if run.get('conclusion') == 'failure' and not failed:
+    if failed and cancel_only is not None and cancel_only(failed):
+        failed = []   # a gate red only on a cancelled half: a cancel, as the one web job was before the split
+    elif run.get('conclusion') == 'failure' and not failed:
         # The failed job is not in the check-run listing (one page of 100): never read that as a cancel (review).
         return 'leave', 'it failed, but no failed job of it is in the check-run listing'
     if failed:
@@ -183,15 +189,20 @@ def main(argv=None, github=None, out=sys.stdout) -> int:
     def outside(failed):
         return dequeued.failed_outside_pr(github, failed)
 
+    def cancel_only(failed):
+        return dequeued.only_cancelled_gates(github, failed)
+
     try:
         run, pulls, checks, statuses = read()
-        action, why = decide(run, pulls, checks, outside=outside, waited=args.waited, statuses=statuses)
+        action, why = decide(run, pulls, checks, outside=outside, waited=args.waited, statuses=statuses,
+                              cancel_only=cancel_only)
         if action == 'wait':
             print(f'run {args.run_id} ({run.get("name")}): waiting {RETRY_DELAY_MINUTES} minutes: {why}', file=out,
                   flush=True)
             github.wait(RETRY_DELAY_MINUTES)
             run, pulls, checks, statuses = read()
-            action, why = decide(run, pulls, checks, outside=outside, waited=True, statuses=statuses)
+            action, why = decide(run, pulls, checks, outside=outside, waited=True, statuses=statuses,
+                                  cancel_only=cancel_only)
         if action == 'rerun':
             github.rerun(args.run_id)
         print(f'run {args.run_id} ({run.get("name")}): {"re-run" if action == "rerun" else "left alone"}: {why}',

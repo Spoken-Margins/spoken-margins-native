@@ -462,6 +462,67 @@ class SetupFailureTests(unittest.TestCase):
         self.assertIn(('issues/7/labels', {'labels': ['needs-fix']}), github.posts)
         self.assertEqual(github.deletes, ['issues/7/labels/automerge'])
 
+    GATE = [('Set up job', 'success'), ('Both halves passed', 'failure')]
+    WEB_SETUP = [('Set up job', 'success'), ('Install Playwright browsers', 'skipped'), ('Speech model cache', 'failure')]
+    WEB_TEST = [('Set up job', 'success'), ('Playwright suite', 'failure')]
+    GATE_NAME = 'hosted web: build and Playwright'
+
+    def gate_run(self, jobs, halves, armed=True):
+        """Failed checks `jobs` on the head; the gate's run (#9) holds the halves with these conclusions."""
+        github = self.github(jobs)
+        for check in github.gets[f'commits/{LIVE}/check-runs']['check_runs']:
+            check['details_url'] = check['html_url'] = f'https://github.com/o/r/actions/runs/9/job/{check["id"]}'
+        github.gets['actions/runs/9/jobs'] = {'jobs': [{'name': self.GATE_NAME, 'conclusion': 'failure'}] + [
+            {'name': f'hosted web: Playwright {n} of 2', 'conclusion': c} for n, c in enumerate(halves, start=1)]}
+        return github
+
+    def test_the_web_gate_is_judged_by_its_halves_setup(self):
+        # #6080: the gate is red only because a half is; a half that failed in setup is still a runner fault.
+        github = self.gate_run({self.GATE_NAME: self.GATE, 'hosted web: Playwright 2 of 2': self.WEB_SETUP},
+                               ['success', 'failure'])
+        self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told: setup retry')
+
+    def test_the_web_gate_is_judged_by_its_halves_test(self):
+        github = self.gate_run({self.GATE_NAME: self.GATE, 'hosted web: Playwright 1 of 2': self.WEB_TEST},
+                               ['failure', 'success'])
+        self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told')
+        self.assertIn(('issues/7/labels', {'labels': ['needs-fix']}), github.posts)
+
+    def test_a_gate_whose_half_was_cancelled_is_a_cancel(self):
+        # A half that never got a Mac or hung to its time limit (PR #6294's dispatch run 49384648429): the cancel
+        # retry, as when the one web job ended cancelled (audit of #6294, finding 1).
+        github = self.gate_run({self.GATE_NAME: self.GATE}, ['cancelled', 'success'])
+        self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told: retry')
+        self.assertNotIn(('issues/7/labels', {'labels': ['needs-fix']}), github.posts)
+        self.assertNotIn('setup-retry', github.posts[0][1]['body'])
+
+    def test_an_unarmed_pr_whose_half_was_cancelled_is_not_told_to_fix_it(self):
+        github = self.gate_run({self.GATE_NAME: self.GATE}, ['cancelled', 'success'])
+        self.assertEqual(mq.notify(github, event(armed=False), out=io.StringIO()), 'told: retry')
+        self.assertNotIn(('issues/7/labels', {'labels': ['needs-fix']}), github.posts)
+
+    def test_a_gate_whose_half_failed_off_the_listing_is_the_prs(self):
+        for halves in (['cancelled', 'failure'], ['success', 'failure'], ['success', 'success']):
+            github = self.gate_run({self.GATE_NAME: self.GATE}, halves)
+            self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told', halves)
+            self.assertIn(('issues/7/labels', {'labels': ['needs-fix']}), github.posts)
+
+    def test_a_gate_beside_another_setup_failure_still_reads_its_own_run(self):
+        # Audit of #6294, finding 2: an unrelated job failing in setup must not carry a half that failed its tests but
+        # is missing from the listing.
+        github = self.gate_run({self.GATE_NAME: self.GATE, 'hosted fast: Mac rest': self.SETUP}, ['failure', 'success'])
+        self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told')
+        self.assertIn(('issues/7/labels', {'labels': ['needs-fix']}), github.posts)
+
+    def test_a_gate_whose_run_cannot_be_named_is_the_prs(self):
+        github = self.github({self.GATE_NAME: self.GATE})   # its links name no run
+        self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told')
+        self.assertIn(('issues/7/labels', {'labels': ['needs-fix']}), github.posts)
+
+    def test_a_test_step_named_like_no_gate_is_still_the_prs(self):
+        self.assertEqual(mq.step_kind('Both halves passed'), 'gate')
+        self.assertEqual(mq.step_kind('Both halves passed?'), 'test')
+
     def test_a_failed_test_step_is_a_failure_at_once(self):
         github = self.github({'hosted fast: Mac rest': self.TEST})
         self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told')
@@ -645,7 +706,7 @@ class StepTableTests(unittest.TestCase):
     """Every step of the workflows that run in a merge group has a decision here, so a new step is never classified by
     accident (#4940). `uses:` steps appear in the Actions API as `Run <action>@<ref>`."""
 
-    SETUP, PLAN, TEST = 'setup', 'plan', 'test'
+    SETUP, PLAN, TEST, GATE = 'setup', 'plan', 'test', 'gate'
     KINDS = {
         'Start the clock': SETUP, 'Merge the base in (dispatch with a base)': TEST,
         'Read the Go toolchain from go.mod': TEST, 'Caddy and smserver for the Caddyfile tests': PLAN,
@@ -665,6 +726,7 @@ class StepTableTests(unittest.TestCase):
         'Is there a web app to test yet?': TEST, 'Install packages': PLAN, 'Build': TEST,
         'Install Playwright browsers': PLAN, 'Speech model cache': SETUP, 'Playwright suite': TEST,
         'List tests that passed on retry': TEST, 'Keep the Playwright report': TEST, 'Check the merge rules': TEST,
+        'Both halves passed': GATE,
     }
 
     def steps(self):
