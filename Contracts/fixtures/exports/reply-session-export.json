@@ -1,0 +1,68 @@
+{
+  "schemaVersion": "spoken-margins.export.v1",
+  "item": {
+    "id": "item-reply",
+    "title": "A podcast with a question in it",
+    "includedFullText": false,
+    "text": null
+  },
+  "session": {
+    "id": "session-reply",
+    "status": "in_progress",
+    "completionPercent": 30
+  },
+  "listeningMap": null,
+  "turns": [],
+  "timeline": [
+    {
+      "type": "interjection",
+      "interjectionId": "margin-question",
+      "targetType": "item",
+      "targetId": "item-reply",
+      "percent": 10
+    },
+    {
+      "type": "interjection",
+      "interjectionId": "margin-answer",
+      "targetType": "item",
+      "targetId": "item-reply",
+      "percent": 30
+    }
+  ],
+  "interjections": [
+    {
+      "id": "margin-question",
+      "sessionId": "session-reply",
+      "targetType": "item",
+      "targetId": "item-reply",
+      "roughPercent": 10,
+      "anchorBefore": "Before the question.",
+      "anchorAfter": "After the question.",
+      "mediaTimeMs": 12000,
+      "transcriptionStatus": "transcribed",
+      "transcript": "Is this claim right?",
+      "audioPath": null,
+      "captureKind": "written"
+    },
+    {
+      "id": "margin-answer",
+      "sessionId": "session-reply",
+      "targetType": "item",
+      "targetId": "item-reply",
+      "roughPercent": 30,
+      "anchorBefore": "Before the answer.",
+      "anchorAfter": "After the answer.",
+      "mediaTimeMs": 36000,
+      "transcriptionStatus": "transcribed",
+      "transcript": "Checked it later: it holds.",
+      "audioPath": null,
+      "captureKind": "written",
+      "replyTo": {
+        "conversationId": "conversation-1",
+        "parentPackageDigest": "sha256-of-the-packet-it-was-shared-in",
+        "parentPackageScopedId": "m-1",
+        "parentInterjectionId": "margin-question"
+      }
+    }
+  ]
+}
