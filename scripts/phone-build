@@ -63,6 +63,8 @@ What it does:
   lead, then its phone-found ones, and they keep their place however many new changes there are; one with no
   steps written yet is listed under "Important, but no phone steps written yet", never as nothing to test.
   `validate-by-use` fixes don't lead: his ordinary listening checks them.
+  A check that needs a test fixture, a seed, a launch argument, a simulator, a UI test, a lane run or a reading of
+  diagnostics is never handed to him: it is listed under "Owed by an agent or the Test Desk (not yours)" (#6351).
 
 Gates (hourly coalescing, #1329; bugs are fine, crashes the runners would catch are not):
 - One phone build at a time (a lock in ~/SpokenMargins-phone). A second run exits at once.
@@ -269,6 +271,13 @@ LANE_PROCEDURE = re.compile(
     re.I)
 # A crash log he sends from the iPhone's own Settings > Privacy & Security > Analytics is his to send: #2964's
 # Watch check named it and the 13515da plan (2026-11-04) dropped the check as a lane procedure.
+# A check that needs something only the tests have (#6351): the 2026-12-16 plan told the owner to "open the
+# Harbour Lights fixture as a friend" (#3792's check); that fixture lives only in tests, so the check went untested.
+TEST_FIXTURE = re.compile(r'\bfixtures?\b|\bseed(?:s|ed|ing)?\b|\blaunch[ -]arguments?\b|\bUI[ -]?tests?\b'
+                          r'|\bsimulators?\b|\bXCUITest\b', re.I)
+# A repo file or a link the check names comes with the plan (`Contracts/fixtures/two-margins.spokenmargins`), so
+# the word "fixtures" in its path is no test setup.
+SUPPLIED_FILE = re.compile(r'`[^`\n]*[/.][^`\n]*`|https?://\S+')
 PHONE_ANALYTICS = re.compile(r'\bSettings\s*>\s*Privacy\b', re.I)
 PHONE_CRASH_LOGS = re.compile(r'\bcrash logs?\b', re.I)
 # Reading a diagnostics field is the agent's job, not his (#1476: #586); so is judging an export or a log, unless
@@ -813,6 +822,7 @@ def waiting_fixes(issues: list[dict], built: set[int], shown: set[int], named_in
         tier = lead_tier(issue, current is not None and build_number(issue) == current)
         fixes.append({'issue': issue, 'prs': list(prs.values()), 'check': check, 'none': none,
                       'refused': [] if check or none else refused_in(alone), 'held': held_for([issue]),
+                      'owed': not (check or none) and owed_in([alone]),
                       'tier': tier, 'lead': tier <= 1})
     fixes.sort(key=lambda fix: (fix['tier'], fix['issue'].get('createdAt') or ''))
     return fixes
@@ -1002,22 +1012,45 @@ def says_no_check(pr: dict) -> bool:
     return taken_off(pr) or bool(checks) and all(NO_CHECK.match(check) for check in checks)
 
 
+# Why unusable_check refuses a check. Those in OWED_REASONS name work an agent or the Test Desk owes, so the
+# plan lists them under their own heading instead of handing them to the owner (#6351).
+NEEDS_TEST_SETUP = 'it needs a test fixture, seed, launch argument, simulator or UI test, which only the tests have'
+LANE_REASON = 'it names a script, simulator, commit to run at or log file, which the lane and the Test Desk run'
+DIAGNOSTICS_REASON = 'it asks him to read a diagnostics field, which an agent does'
+OWED_REASONS = frozenset({NEEDS_TEST_SETUP, LANE_REASON, DIAGNOSTICS_REASON})
+
+
 def unusable_check(check: str) -> str | None:
     """Why the owner can't use a check in his ten minutes on the phone (#1476), or None when he can.
 
+    A test fixture, seed, launch argument, simulator or UI test, which only the tests have (#6351).
     A lane or agent procedure (a script, a simulator, a commit to run at, a log file), or a reading of
     diagnostics, an export or a log, which an agent judges unless the check says what the result should be.
     Or a pointer to steps written somewhere else.
     """
     if POINTER_ONLY.match(check):
         return 'it points to steps written elsewhere ("the step above"); write the steps in the check itself'
+    if TEST_FIXTURE.search(SUPPLIED_FILE.sub('', check)):
+        return NEEDS_TEST_SETUP
     if LANE_PROCEDURE.search(PHONE_CRASH_LOGS.sub('', check) if PHONE_ANALYTICS.search(check) else check):
-        return 'it names a script, simulator, commit to run at or log file, which the lane and the Test Desk run'
+        return LANE_REASON
     if DIAGNOSTICS_READING.search(check):
-        return 'it asks him to read a diagnostics field, which an agent does'
+        return DIAGNOSTICS_REASON
     if EXPORT_READING.search(check) and not EXPECTED_RESULT.search(check):
         return 'it says to read an export or log but not what it should show: write the expected result, or let an agent judge it'
     return None
+
+
+def owed_check(check: str | None) -> bool:
+    """A check that an agent or the Test Desk owes, not the owner (#6351)."""
+    return bool(check) and not NO_CHECK.match(check) and unusable_check(check) in OWED_REASONS
+
+
+def owed_in(entry: list[dict]) -> bool:
+    """No check the owner can run, and a written check that an agent or the Test Desk owes (#6351)."""
+    if any(map(says_no_check, entry)) or any(map(owner_check, entry)):
+        return False
+    return any(owed_check(check) for pr in entry for check in written_checks(pr))
 
 
 def refused_in(pr: dict) -> list[str]:
@@ -1447,6 +1480,10 @@ def write_plan(folder: Path, sha: str, checks: str, commit_in_app: bool = True) 
     # "repeat what you did" sent him back to the issue for his own steps and content.
     check_of = {id(entry): next((found for found in map(owner_check, entry) if found), None) for entry in entries}
     unchecked = [entry for entry in entries if not check_of[id(entry)]]
+    # A check that needs a test fixture, a simulator or a lane run is owed by an agent or the Test Desk, and is
+    # listed as theirs, not as a change with no check (#6351: #3792's "open the Harbour Lights fixture").
+    owed = [entry for entry in unchecked if owed_in(entry)]
+    unchecked = [entry for entry in unchecked if not any(entry is gone for gone in owed)]
     needs_check = [issue['number'] for entry in unchecked
                    if found_on_phone(entry) and not all(map(says_no_check, entry))
                    for pr in entry for issue in pr['issues'] if FIRST_ON_PHONE & labels(issue)]
@@ -1458,8 +1495,12 @@ def write_plan(folder: Path, sha: str, checks: str, commit_in_app: bool = True) 
     no_steps = [entry for entry in unchecked if not all(map(says_no_check, entry))
                 and leads([issue for pr in entry for issue in pr['issues']])]
     unchecked = [entry for entry in unchecked if not any(entry is lead for lead in no_steps)]
+    owed_new = [who for entry in owed for pr in entry for who in refused_in(pr)]
+    if owed_new:
+        say('a check an agent or the Test Desk owes, so listed under "Owed", not handed to the owner: '
+            + '; '.join(dict.fromkeys(owed_new)))
     refused = [who for entry in [*entries, *([pr] for screen in screens for pr in screen['prs'])]
-               for pr in entry for who in refused_in(pr)]
+               if not any(entry is gone for gone in owed) for pr in entry for who in refused_in(pr)]
     if refused:
         say("a check can't be run on the phone, so it was skipped; rewrite its \"Owner check:\" line: "
             + '; '.join(dict.fromkeys(refused)))
@@ -1480,11 +1521,17 @@ def write_plan(folder: Path, sha: str, checks: str, commit_in_app: bool = True) 
     if unwritten:
         say('waiting on the owner\'s check but no "Owner check:" written, so not in the plan; add one to: '
             + ', '.join(f'#{n}' for n in unwritten))
-    cannot_run = [who for fix in fixes for who in fix['refused']]
+    owed_by_desk = [who for fix in fixes if fix.get('owed') for who in fix['refused']]
+    if owed_by_desk:
+        say("waiting on a check an agent or the Test Desk owes, so listed under \"Owed\", not handed to the owner: "
+            + '; '.join(dict.fromkeys(owed_by_desk)))
+    cannot_run = [who for fix in fixes if not fix.get('owed') for who in fix['refused']]
     if cannot_run:
         say("waiting on the owner's check but it can't be run on the phone, so not in the plan; rewrite its "
             '"Owner check:" line: ' + '; '.join(dict.fromkeys(cannot_run)))
-    no_steps_waiting = [fix for fix in fixes if fix['lead'] and not fix['check'] and not fix['none']]
+    owed_waiting = [fix for fix in fixes if fix.get('owed')]
+    no_steps_waiting = [fix for fix in fixes if fix['lead'] and not fix['check'] and not fix['none']
+                        and not any(fix is gone for gone in owed_waiting)]
     fixes = [fix for fix in fixes if fix['check']]
     named = [n for entry in checkable for n in references(check_of[id(entry)])]
     named += [n for fix in fixes for n in references(fix['check'])]
@@ -1533,7 +1580,7 @@ def write_plan(folder: Path, sha: str, checks: str, commit_in_app: bool = True) 
                   'still wait on yours.', '']
     elif not (screens or budget):
         lines += ['Nothing is ready to check on the phone yet; the changes you might notice are listed below.'
-                  if (waiting or later) and not (unchecked or no_steps) else
+                  if (waiting or later or owed) and not (unchecked or no_steps) else
                   'No phone checks were written for this build; the changes you might notice are listed below.'
                   if unchecked or no_steps else 'Nothing a listener would notice changed. Use the app as usual for ten minutes.', '']
     for index, screen in enumerate(screens, 1):
@@ -1605,6 +1652,14 @@ def write_plan(folder: Path, sha: str, checks: str, commit_in_app: bool = True) 
             query = 'is%3Aissue+label%3A%22' + MERGED_ON_NEXT.replace(':', '%3A').replace(' ', '+') + '%22'
             lines.append(f'- and {len(also_waiting) - ALSO_WAITING} more: '
                          f'[every fix waiting on a check](https://github.com/{REPO}/issues?q={query})')
+        lines.append('')
+    if owed or owed_waiting:
+        lines += ['## Owed by an agent or the Test Desk (not yours)', '',
+                  'Their checks need a test fixture, a simulator or a lane run that your phone does not have. '
+                  'An agent or the Test Desk runs them; nothing here needs you.', '']
+        lines += [bullet for entry in owed for bullet in bullets(entry)]
+        lines += [f'- {fix["issue"]["title"]}{fix_tag(fix)} ({", ".join(fix_links(fix, label=False))})'
+                  for fix in owed_waiting]
         lines.append('')
     if pending is None:
         lines += ["GitHub could not be reached, so earlier fixes still waiting on your check aren't listed.", '']
