@@ -226,6 +226,13 @@ class TheAppNeverMixesByItself(unittest.TestCase):
                 if 'applyMusicMixDecision(at:' in line and 'func ' not in line:
                     self.assertIn('itemId:', line, f'{path.name}: a start must say which item it decides for: {line.strip()}')
 
+    def test_play_on_the_open_session_is_not_a_new_start(self):
+        # The audit on bbf2999: Play from a Library row or the item screen on a paused, mixing item called resumeSession,
+        # which decided as a new item and ended the Mix. The two routes that can land on the open session say so.
+        text = (ROOT / 'App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel.swift').read_text(encoding='utf-8')
+        for moment in ('resume_session', 'open_session'):
+            self.assertIn(f'applyMusicMixDecision(at: "{moment}", newItem: !isTheOpenSession(session)', text, moment)
+
 
 class APausedItemLeavesOtherAudioAlone(unittest.TestCase):
     """#6326: coming back to the app with an item paused must not stop another app. The compact controls' background

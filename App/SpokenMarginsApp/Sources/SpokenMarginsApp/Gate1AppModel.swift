@@ -1612,7 +1612,7 @@ final class Gate1AppModel: ObservableObject {
         endUnfinishedReview()
         noteCatchUp(.otherItemOpened)
         followedPlayIntent.cancel() // the listener moved on: a pending Play now must not take over (#2124)
-        applyMusicMixDecision(at: "open_session", itemId: session.itemId)
+        applyMusicMixDecision(at: "open_session", newItem: !isTheOpenSession(session), itemId: session.itemId) // the open session keeps its Mix choice (#6326)
         sharedMarginOffers.removeAll()
         pendingImportedCommentary = nil
         stopSpeechPreviews()
@@ -1644,7 +1644,7 @@ final class Gate1AppModel: ObservableObject {
         endUnfinishedReview()
         noteCatchUp(.otherItemOpened)
         followedPlayIntent.cancel() // the listener moved on: a pending Play now must not take over (#2124)
-        applyMusicMixDecision(at: "resume_session", itemId: session.itemId)
+        applyMusicMixDecision(at: "resume_session", newItem: !isTheOpenSession(session), itemId: session.itemId) // Play on the open session is not a new start (#6326)
         cancelSleepTimerUnlessCarried(into: session.itemId) // #5736, as in `startNewSession`
         sharedMarginOffers.removeAll()
         pendingImportedCommentary = nil
@@ -1971,6 +1971,12 @@ final class Gate1AppModel: ObservableObject {
 
     var hasActiveSession: Bool {
         snapshot.sessionId != nil
+    }
+
+    /// True when `session` is the one the engine already has open (a Library row or the item screen pressing Play on a
+    /// paused session): that is a resume, never a new start, so its Mix choice stays (#6326).
+    func isTheOpenSession(_ session: Session) -> Bool {
+        snapshot.sessionId == session.id
     }
 
     static func isResumableSession(_ session: Session) -> Bool {

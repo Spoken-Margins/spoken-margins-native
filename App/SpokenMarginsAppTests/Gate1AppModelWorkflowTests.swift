@@ -772,6 +772,20 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
         model.resumePlayback()
         XCTAssertTrue(model.mixesWithOtherAudio, "Play on the item the listener chose to mix keeps it mixed")
 
+        // The audit on bbf2999: Play from a Library row or the item screen resumes the open session. That is not a new
+        // start, so it keeps the Mix the listener chose.
+        if let open = (try? model.requireStore().loadSessions(itemId: "item-pill"))?.first(where: { $0.id == model.snapshot.sessionId }) {
+            model.pause()
+            model.resumeSession(open)
+            XCTAssertTrue(model.mixesWithOtherAudio, "Play from the Library row keeps Mix")
+            XCTAssertTrue(model.mixChoice.applies(to: "item-pill"))
+            model.pause()
+            model.openSession(open)
+            XCTAssertTrue(model.mixChoice.applies(to: "item-pill"), "opening the open session keeps Mix")
+        } else {
+            XCTFail("the playing item has an open session")
+        }
+
         // Another item's waiting tap survives Play on this session (the audit on 2c3b2fa) and a different item's start.
         model.chooseMix(true, forItem: "item-b")
         XCTAssertTrue(model.mixesWithOtherAudio, "the session that mixes keeps mixing")
