@@ -4058,7 +4058,8 @@ public final class SessionEngine {
                         ? notePlacement?.startChar ?? interjection.anchor.startChar
                         : nil,
                     noPlace: interjection.hasPlace ? nil : true,
-                    sourceSegmentId: notePlacement?.segmentId
+                    sourceSegmentId: notePlacement?.segmentId,
+                    replyTo: interjection.replyTo.map(ExportReplyLink.init)
                 )
             }
         )

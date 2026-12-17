@@ -106,7 +106,16 @@
           "captureKind": { "type": ["string", "null"], "enum": ["audio", "written", null] },
           "page": { "type": ["integer", "null"], "minimum": 1 },
           "sourceCharOffset": { "type": ["integer", "null"], "minimum": 0 },
-          "sourceSegmentId": { "type": ["string", "null"] }
+          "sourceSegmentId": { "type": ["string", "null"] },
+          "replyTo": {
+            "type": ["object", "null"],
+            "required": ["conversationId", "parentPackageDigest", "parentPackageScopedId"],
+            "properties": {
+              "conversationId": { "type": "string" },
+              "parentPackageDigest": { "type": "string" },
+              "parentPackageScopedId": { "type": "string" }
+            }
+          }
         }
       }
     }
