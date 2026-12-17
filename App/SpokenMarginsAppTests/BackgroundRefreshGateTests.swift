@@ -68,12 +68,10 @@ final class BackgroundRefreshGateTests: XCTestCase {
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
         model.resetAndSeed()
         let held = HeldReads()
-        model.backgroundItemRead = { load in
+        model.itemReloadReadHold = {
             let call = held.next()
-            let detail = try? load()
             held.started.continuation.yield(())
             for await _ in held.releases[call - 1].stream { break }
-            return detail
         }
         model.importTitle = "First Item"
         model.importText = "One sentence only."
@@ -92,8 +90,7 @@ final class BackgroundRefreshGateTests: XCTestCase {
 
         // The older read has read "First Item" and finishes only now, after the newer item opened, however fast or slow
         // the simulator is. Without the hold it usually finished before the second open, and a reload that published
-        // whatever it read passed anyway (#3714). The second open cancels the held reload, which ends its wait; every
-        // read is let go as well, in case the open started one of its own.
+        // whatever it read passed anyway (#3714). Every read is let go, in case the open started one of its own.
         held.releaseAll()
         await model.settleItemReload()
         XCTAssertEqual(model.selectedItem.id, secondId, "the older read finished after the newer item opened and must be dropped")
