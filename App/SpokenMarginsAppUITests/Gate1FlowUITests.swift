@@ -947,7 +947,9 @@ final class Gate1FlowUITests: XCTestCase {
         XCTAssertFalse(element("playback.sleepTimer.button").exists, "Maximum native Dynamic Type did not activate the accessible control layout")
         let viewport = app.windows.firstMatch.frame
         for id in ["playback.play.button", "playback.interject.button", "playback.exit.button"] {
-            let control = element(id)
+            // The Library is a top-bar item: its Group and its Button share the identifier in one frame, and the Group
+            // isn't hittable, so the Button is asked for by type (#6334).
+            let control = id == "playback.exit.button" ? app.buttons[id].firstMatch : element(id)
             XCTAssertTrue(control.waitForExistence(timeout: 4), id)
             XCTAssertTrue(control.isHittable, "\(id) requires scrolling past content")
             XCTAssertTrue(viewport.contains(control.frame), "\(id) is clipped outside the viewport")
@@ -1063,7 +1065,7 @@ final class Gate1FlowUITests: XCTestCase {
         XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8))
         pausePlaybackIfNeeded()  // so the article can't run out while the Export menu is open (#5884)
         saveWrittenMarginOnPlayback("A Margin to export.") // the Export menu needs one of your own (#5873)
-        scrollToElement("playback.exit.button").tap()
+        scrollToButtonIdentified("playback.exit.button").tap() // the Button, not its Group of the same id (#6333)
         XCTAssertTrue(element("library.screen").waitForExistence(timeout: 4))
         tapRoot("Margins")
         scrollToElement("margins.exportMenu.button").tap()
