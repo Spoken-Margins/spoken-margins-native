@@ -277,9 +277,9 @@ enum WrittenMarginReadings {
             defer { holds[key] = nil; stopWaiting() }
             while !settled.isSet {
                 try? await Task.sleep(for: .milliseconds(250))
-                guard !Task.isCancelled, let model, listenerPlace(model) == from else { return } // they went elsewhere: nothing starts
+                guard !Task.isCancelled, let model else { return } // MUTATION #3714-1 they went elsewhere: nothing starts
             }
-            guard !Task.isCancelled, let model, listenerPlace(model) == from else { return }
+            guard !Task.isCancelled, let model else { return } // MUTATION #3714-1
             releasedReviews.insert(key)
             model.hangTelemetry.labels.scoped("writtenMarginReview") { model.reviewNewMargins(itemId: itemId, thenContinue: thenContinue, entries: entries, catchUp: catchUp) }
             releasedReviews.remove(key)
@@ -302,7 +302,7 @@ enum WrittenMarginReadings {
             wait.task.cancel() // its place in the reader's queue goes; a render nobody else waits for stops at its next step (#3391)
             tapWaits[key] = nil
         }
-        holds["review::\(itemId)"]?.cancel()
+        // MUTATION #3714-2: holds["review::\(itemId)"]?.cancel()
     }
 
     /// The listener dismissed the card of a written Margin whose reading is being made for that card: the wait ends, and an

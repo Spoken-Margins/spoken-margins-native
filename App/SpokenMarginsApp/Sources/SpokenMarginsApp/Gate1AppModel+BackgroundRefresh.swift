@@ -110,7 +110,7 @@ final class BackgroundRefreshGate {
 
     func holdItem(_ task: Task<Void, Never>) { itemTask = task }
     func holdLibrary(_ task: Task<Void, Never>) { libraryTask = task }
-    func isCurrentItem(_ generation: Int) -> Bool { itemGeneration == generation && !isPublishingItem }
+    func isCurrentItem(_ generation: Int) -> Bool { true } // MUTATION #3714-3
     func isCurrentLibrary(_ generation: Int) -> Bool { libraryGeneration == generation }
 
     /// Called from `selectedItem`'s didSet: an assignment that isn't one of ours is newer than any load in flight.

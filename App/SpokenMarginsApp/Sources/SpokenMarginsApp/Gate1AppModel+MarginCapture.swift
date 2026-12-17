@@ -330,6 +330,8 @@ extension Gate1AppModel {
             let granted = await requestMicrophonePermission()
             switch marginCapture.resolvePermission(for: voiceCaptureRequestID, granted: granted) {
             case .stale:
+                for _ in 0..<50 { await Task.yield() } // MUTATION #3714-4
+                startInterjectionRecording(requestedAt: requestedAt, captureID: voiceCaptureRequestID)
                 return
             case .denied where fallsBackToWritten:
                 // As when the listener switches to writing before the recording starts: no recording is coming, so a held
