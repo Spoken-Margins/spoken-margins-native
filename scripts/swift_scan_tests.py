@@ -63,6 +63,8 @@ CONTRACTS = ('checks contracts, fixtures or catalog data, not a rule on the Swif
              'step validates the tree')
 NOT_SCANS = {
     'test_main_t3': PIPELINE,
+    'test_dep_vuln_watch': ('tests the weekly dependency vulnerability watch (#6273); it reads only the bundled '
+                            'JavaScript notices under App/, never Swift source'),
     'test_testflight_owner': ('tests the owner TestFlight upload (#6036); App/ and Packages/ appear in it and in '
                               'testflight_owner.py only as the paths that count as an app change'),
     'test_conflict_resolver': PIPELINE,
