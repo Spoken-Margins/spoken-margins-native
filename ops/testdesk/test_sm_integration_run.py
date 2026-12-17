@@ -2329,3 +2329,41 @@ class ExclusiveSlotTests(unittest.TestCase):
                 with run.exclusive_slot():
                     pass
         self.assertFalse(run.lane_slots.simulator_job_running(), 'the slot ends with the job')
+
+
+class WaitForHostedJourneysTests(unittest.TestCase):
+    """The upload step's wait (#4840): a report ends it, and so does a hosted run that ended without one."""
+
+    def waiter(self, tmp, comments, runs):
+        ops = FakeOps(tmp, [])
+        clock = [1_800_000_000.0]
+        ops.now = lambda: clock[0]
+        ops.report_comments = lambda: comments
+        polls = []
+
+        def sleep(seconds):
+            polls.append(seconds)
+            clock[0] += seconds
+        with patch.object(run, 'journeys_dispatch_run', side_effect=lambda o, since: runs(clock[0])):
+            verdict = run.wait_for_journeys_report(ops, SHA, clock[0], sleep=sleep)
+        return verdict, polls
+
+    def test_a_report_posted_after_the_ask_is_the_verdict(self):
+        after = run.dt.datetime.fromtimestamp(1_800_000_100, run.dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        body = f'```text\nLane report scripted-journeys-{SHA[:7]} \u2014 FAIL\n```\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            verdict, _ = self.waiter(tmp, [{'created_at': after, 'body': body}], lambda now: None)
+        self.assertEqual(verdict, 'FAIL')
+
+    def test_a_run_that_ended_with_no_report_is_inconclusive_within_minutes_not_hours(self):
+        done = {'status': 'completed', 'conclusion': 'failure', 'html_url': 'https://github.com/x/actions/runs/1'}
+        with tempfile.TemporaryDirectory() as tmp, patch('builtins.print'):
+            verdict, polls = self.waiter(tmp, [], lambda now: done)
+        self.assertEqual(verdict, 'INCONCLUSIVE')
+        self.assertLessEqual(len(polls), 3)
+
+    def test_nothing_at_all_gives_up_after_the_job_timeout_plus_a_queue(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            verdict, polls = self.waiter(tmp, [], lambda now: None)
+        self.assertEqual(verdict, 'held')
+        self.assertGreaterEqual(sum(polls), 180 * 60)

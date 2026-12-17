@@ -1983,14 +1983,30 @@ def dispatch_journeys(ops: Ops, sha: str, why: str, again: bool = False) -> None
               '-f', f"inputs[again]={'true' if again else 'false'}"], timeout=60)
 
 
-JOURNEYS_WAIT_SECONDS = 180 * 60   # the hosted job's own timeout, plus a queue
+JOURNEYS_WAIT_SECONDS = (180 + 60) * 60   # the hosted job's 180-minute timeout, plus an hour for a queue
 JOURNEYS_POLL_SECONDS = 60
 
 
+def journeys_dispatch_run(ops: Ops, since: float) -> Optional[dict]:
+    """The newest hosted-journeys run dispatched at or after `since`, as {'status', 'conclusion', 'html_url'}, or
+    None when there is none yet or GitHub can't be read."""
+    after = dt.datetime.fromtimestamp(since - 60, dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    res = ops.run(['gh', 'api', f'repos/{REPO}/actions/workflows/{JOURNEYS_WORKFLOW}/runs'
+                   f'?event=workflow_dispatch&created=%3E%3D{after}&per_page=5',
+                   '--jq', '[.workflow_runs[] | {status, conclusion, html_url}]'], timeout=60)
+    try:
+        runs = json.loads(res.stdout or '[]') if not res.returncode else []
+    except ValueError:
+        runs = []
+    return runs[0] if runs else None
+
+
 def wait_for_journeys_report(ops: Ops, sha: str, since: float, *, sleep: Callable = time.sleep) -> str:
-    """The verdict of the first scripted-journeys report for `sha` posted on #184 after `since`, or 'held' when none
-    came within JOURNEYS_WAIT_SECONDS. Reads GitHub only; nothing runs here."""
+    """The verdict of the first scripted-journeys report for `sha` posted on #184 after `since`. INCONCLUSIVE, with
+    the run named, when the dispatched run finished without posting one (it refused the commit, a runtime install
+    failed, it timed out); 'held' when nothing came within JOURNEYS_WAIT_SECONDS. Reads GitHub only."""
     deadline = ops.now() + JOURNEYS_WAIT_SECONDS
+    finished_at = None
     while True:
         try:
             comments = ops.report_comments()
@@ -2002,6 +2018,13 @@ def wait_for_journeys_report(ops: Ops, sha: str, since: float, *, sleep: Callabl
             found = journey_reported([c['body']])
             if found and found[0][0] == sha[:7] and posted.timestamp() >= since - 60:
                 return found[0][1]
+        run = journeys_dispatch_run(ops, since)
+        if run and run.get('status') == 'completed':
+            finished_at = finished_at or ops.now()
+            if ops.now() - finished_at >= 2 * JOURNEYS_POLL_SECONDS:  # the report is posted before the job ends
+                print(f"the hosted run ended {run.get('conclusion')} with no report on #{REPORT_ISSUE}: "
+                      f"{run.get('html_url')}")
+                return 'INCONCLUSIVE'
         if ops.now() >= deadline:
             return 'held'
         sleep(JOURNEYS_POLL_SECONDS)
