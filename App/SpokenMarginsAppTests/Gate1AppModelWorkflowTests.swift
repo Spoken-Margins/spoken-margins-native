@@ -779,10 +779,11 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
         model.startNewSession(id: "item-pill")
         XCTAssertTrue(model.mixesWithOtherAudio, "replaying the item the listener chose to mix mixes it again")
 
-        // Any other item starts alone and drops the choice.
+        // Any other item starts alone; the first item's choice is still its own.
         model.applyMusicMixDecision(at: "test_other_item", itemId: "item-other")
         XCTAssertFalse(model.mixesWithOtherAudio, "another item starts alone, music or not")
-        XCTAssertFalse(model.mixChoice.applies(to: "item-pill"))
+        XCTAssertTrue(model.mixChoice.applies(to: "item-pill"), "starting another item doesn't undo the first item's choice")
+        XCTAssertFalse(model.mixChoice.applies(to: "item-other"))
         XCTAssertFalse(model.lowersBackgroundAudio)
         XCTAssertEqual(audio.mixingStates.last, false)
         XCTAssertEqual(audio.playbackVolumes.last, 1)
@@ -797,6 +798,7 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
         XCTAssertTrue(model.mixesWithOtherAudio, "that item mixes when it starts")
         model.applyMusicMixDecision(at: "test_other_again", itemId: "item-other")
         XCTAssertFalse(model.mixesWithOtherAudio)
+        XCTAssertTrue(model.mixChoice.applies(to: "item-later"), "an item's choice survives another item starting")
 
         // The audit on 4cf87d3: a Mix tap on another item leaves the mixing item's state as it was.
         model.chooseMix(true, forItem: "item-pill")
@@ -805,6 +807,10 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
         XCTAssertTrue(model.mixesWithOtherAudio, "the item that mixes keeps mixing")
         XCTAssertTrue(model.mixChoice.applies(to: "item-pill"), "and keeps showing Mix on")
         XCTAssertTrue(model.mixChoice.applies(to: "item-b"))
+        // The audit on 2c3b2fa: Play on the open item (the resume path) leaves item-b's pending choice alone.
+        model.applyMusicMixDecision(at: "play", newItem: false, itemId: "item-pill")
+        XCTAssertTrue(model.mixChoice.applies(to: "item-b"), "Play on one item doesn't discard another item's Mix choice")
+        XCTAssertTrue(model.mixesWithOtherAudio)
         model.chooseMix(false, forItem: "item-b")
         XCTAssertTrue(model.mixesWithOtherAudio)
         XCTAssertTrue(model.mixChoice.applies(to: "item-pill"))

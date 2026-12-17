@@ -32,8 +32,10 @@ extension InterruptionBackgroundHold.OtherAudio {
 /// The items the listener turned Mix on for (#6326). Mix is the listener's choice about each item, kept by item id in one
 /// place and read by the item the player shows, so choosing it on one item never changes what another item shows: a tap
 /// made before the item starts, while another item plays, or on a finished item that is then replayed, lands on that
-/// item and is applied when it starts. Starting an item keeps only that item's choice (none for an item that wasn't
-/// chosen), so Mix never carries over to the next item (the owner's rule, 2026-09-04, restated 2026-12-08).
+/// item and is applied whenever that item starts or resumes. Starting or playing any other item changes nothing here: an
+/// item that wasn't chosen starts alone, so Mix never carries over to it (the owner's rule, 2026-09-04, restated
+/// 2026-12-08). A choice ends only when the listener taps Mix off for that item, Settings turns the switch off, or the
+/// app relaunches.
 public struct PerItemMixChoice: Equatable, Sendable {
     public private(set) var itemIds: Set<String> = []
 
@@ -44,11 +46,6 @@ public struct PerItemMixChoice: Equatable, Sendable {
     public mutating func choose(itemId: String) { itemIds.insert(itemId) }
 
     public mutating func withdraw(itemId: String) { itemIds.remove(itemId) }
-
-    /// An item started: only its own choice survives. `nil` drops them all.
-    public mutating func keepOnly(_ itemId: String?) {
-        itemIds = itemId.map { itemIds.contains($0) ? [$0] : [] } ?? []
-    }
 
     public mutating func clear() { itemIds = [] }
 }

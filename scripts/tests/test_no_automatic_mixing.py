@@ -86,12 +86,28 @@ def ui_violations(path, source):
     return found
 
 
+# Where each change to `mixChoice` may happen (#6326). Choosing is the Mix tap; withdrawing is that tap off or a mix that
+# couldn't be applied; clearing is Settings turning the switch off. No route that starts, resumes or opens an item may
+# change another item's choice, so nothing else touches it.
+CHOICE_CALLS = (
+    (re.compile(r'\bmixChoice\.choose\('), {'chooseMix'}),
+    (re.compile(r'\bmixChoice\.withdraw\('), {'chooseMix', 'applyMusicMixDecision'}),
+    (re.compile(r'\bmixChoice\.clear\('), {'mixWithOtherAudioAvailabilityChanged'}),
+    (re.compile(r'\bmixChoice\.keepOnly\('), set()),
+    (re.compile(r'(?<!var )\bmixChoice\s*=(?!=)'), set()),
+)
+
+
 def choice_violations(path, source):
-    """Each (path, line) where the Mix choice is recorded outside `chooseMix`."""
+    """Each (path, line) where the Mix choice changes outside the functions that own that change."""
     found = []
-    for match in CHOOSE.finditer(source):
-        if enclosing_function(source, match.start()) != 'chooseMix':
-            found.append((path, source.count('\n', 0, match.start()) + 1))
+    for pattern, allowed in CHOICE_CALLS:
+        for match in pattern.finditer(source):
+            line_start = source.rfind('\n', 0, match.start()) + 1
+            if source[line_start:match.start()].lstrip().startswith('//'):
+                continue
+            if enclosing_function(source, match.start()) not in allowed:
+                found.append((path, source.count('\n', 0, match.start()) + 1))
     return found
 
 
@@ -123,6 +139,15 @@ class WhatTheScanCounts(unittest.TestCase):
         self.assertEqual(choice_violations('X.swift', 'func chooseMix() {\n    mixChoice.choose(itemId: id)\n}\n'), [])
         bad = 'func resumePlayback() {\n    mixChoice.choose(itemId: id)\n}\n'
         self.assertEqual(choice_violations('X.swift', bad), [('X.swift', 2)])
+
+    def test_a_route_that_starts_or_resumes_an_item_may_not_touch_other_items_choices(self):
+        # #6326 audit on 2c3b2fa: Play after a pause pruned another item's pending Mix choice.
+        for call in ('mixChoice.clear()', 'mixChoice.keepOnly(itemId)', 'mixChoice = PerItemMixChoice()'):
+            bad = 'func resumePlayback() {\n    ' + call + '\n}\n'
+            self.assertEqual(choice_violations('X.swift', bad), [('X.swift', 2)], call)
+        self.assertEqual(choice_violations('X.swift', 'func applyMusicMixDecision() {\n    mixChoice.withdraw(itemId: id)\n}\n'), [])
+        self.assertEqual(choice_violations('X.swift', 'func applyMusicMixDecision() {\n    mixChoice.clear()\n}\n'), [('X.swift', 2)])
+        self.assertEqual(choice_violations('X.swift', 'func mixWithOtherAudioAvailabilityChanged() {\n    mixChoice.clear()\n}\n'), [])
 
     def test_the_model_turning_mixing_on_by_itself_is_caught(self):
         source = 'func resumePlayback() {\n    setMixesWithOtherAudio(true)\n}\n'

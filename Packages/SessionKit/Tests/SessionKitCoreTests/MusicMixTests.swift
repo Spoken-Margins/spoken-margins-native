@@ -151,26 +151,13 @@ final class PerItemMixChoiceTests: XCTestCase {
         XCTAssertFalse(choice.applies(to: "b"))
     }
 
-    func testStartingAnItemKeepsOnlyItsOwnChoice() {
+    func testClearingDropsEveryChoice() {
         var choice = PerItemMixChoice()
         choice.choose(itemId: "a")
         choice.choose(itemId: "b")
-        choice.keepOnly("b")
-        XCTAssertFalse(choice.applies(to: "a"))
-        XCTAssertTrue(choice.applies(to: "b"))
-    }
-
-    func testStartingAnItemThatWasNotChosenDropsEveryChoice() {
-        var choice = PerItemMixChoice()
-        choice.choose(itemId: "a")
-        choice.keepOnly("c")
-        XCTAssertFalse(choice.applies(to: "a"))
-        choice.choose(itemId: "a")
-        choice.keepOnly(nil)
-        XCTAssertFalse(choice.applies(to: "a"))
-        choice.choose(itemId: "a")
         choice.clear()
         XCTAssertFalse(choice.applies(to: "a"))
+        XCTAssertFalse(choice.applies(to: "b"))
     }
 }
 

@@ -147,7 +147,9 @@ extension Gate1AppModel {
     /// the item had. `newItem` is false for Play on the item already open. `itemId` is the item that starts.
     ///
     /// The one place a start decides (#6326): an item the listener tapped Mix for mixes, whether it is new, replayed after
-    /// it finished, or resumed; any other item plays alone and drops the choice, so Mix never carries over (#6018).
+    /// it finished, or resumed; any other item plays alone, so Mix never carries over to it (#6018). Starting, resuming or
+    /// opening an item never changes another item's choice: the choices live in `mixChoice` and end only by the listener's
+    /// tap for that item, Settings turning the switch off, or a relaunch.
     @discardableResult
     func applyMusicMixDecision(at moment: String, newItem: Bool = true, itemId: String?) -> MusicMixDecision {
         let decision = MusicMixDecision.decide(
@@ -159,12 +161,13 @@ extension Gate1AppModel {
         )
         switch decision {
         case .alone:
-            mixChoice.clear()
+            // Plays alone and takes back the Lock Screen controls. Other items' choices are theirs: no route that starts or
+            // resumes this item touches them.
             resetMixWithOtherAudioForNewSession()
         case .mixed:
             if !mixesWithOtherAudio { setMixesWithOtherAudio(true) }
-            // Only this item's choice survives its start; a mix that couldn't be applied isn't claimed.
-            mixChoice.keepOnly(mixesWithOtherAudio ? itemId : nil)
+            // A mix that couldn't be applied isn't claimed for this item; no other item's choice changes.
+            if !mixesWithOtherAudio, let itemId { mixChoice.withdraw(itemId: itemId) }
         case .unchanged:
             break
         }
