@@ -79,9 +79,10 @@ final class BackgroundRefreshGateTests: XCTestCase {
         model.importText = "One sentence only."
         model.importTextItem()
         let firstId = model.selectedItem.id
+        let readsBeforePause = held.count
         model.pause() // reloads "First Item" off the main thread; the test holds that read open
-        try await pollUntil { held.count >= 1 }
-        XCTAssertGreaterThanOrEqual(held.count, 1, "pause must start the item reload this test holds")
+        try await pollUntil { held.count > readsBeforePause }
+        XCTAssertEqual(held.count, readsBeforePause + 1, "pause must start the one item reload this test holds")
 
         model.importTitle = "Second Item"
         model.importText = "Another sentence only."
@@ -91,7 +92,8 @@ final class BackgroundRefreshGateTests: XCTestCase {
 
         // The older read has read "First Item" and finishes only now, after the newer item opened, however fast or slow
         // the simulator is. Without the hold it usually finished before the second open, and a reload that published
-        // whatever it read passed anyway (#3714). Every read is let go, in case the open started one of its own.
+        // whatever it read passed anyway (#3714). The second open cancels the held reload, which ends its wait; every
+        // read is let go as well, in case the open started one of its own.
         held.releaseAll()
         await model.settleItemReload()
         XCTAssertEqual(model.selectedItem.id, secondId, "the older read finished after the newer item opened and must be dropped")
