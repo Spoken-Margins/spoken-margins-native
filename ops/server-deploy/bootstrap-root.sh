@@ -9,8 +9,8 @@
 set -eu
 # Go for smserver builds: must equal research/B4/server/go.mod's toolchain line (a test checks). The sha256 is the
 # one https://go.dev/dl/?mode=json&include=all publishes for go<version>.linux-amd64.tar.gz.
-go_version=1.27.3
-go_sha256=65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40
+go_version=1.27.5
+go_sha256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
 check=0
 if [ "${1:-}" = --check ]; then check=1; shift; fi
 stage=${1:?stage dir}
