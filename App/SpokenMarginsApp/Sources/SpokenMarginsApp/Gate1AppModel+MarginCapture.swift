@@ -595,6 +595,9 @@ extension Gate1AppModel {
             refreshMarginRowsInBackground(forItem: draft.capture.itemId)
             recordLandmarkClipsForNewestMargin() // #6017
             hearItLandAfterWrittenSave(itemId: draft.capture.itemId, atMs: draft.capture.anchor.mediaTimeMs) // card + "first Margin heard" (#4713, #4711)
+            // After the card: it reads "had saved before" first, as the spoken save does (#4713). A written save is a first
+            // Margin too, so the first-Margin prompt and its ring end with it (#6338).
+            recordSavedInterjectionForOnboarding()
             if draft.priorWasPlaying && snapshot.status == .paused {
                 AppHaptics.play(.warning)
                 reportWarning("Margin saved. Playback is paused; tap Play to continue.", savesMargin: true)
