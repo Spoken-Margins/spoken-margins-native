@@ -5493,7 +5493,7 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
         XCTAssertNotNil(gate.continuation)
         model.switchPendingVoiceCaptureToWrittenMargin()
         let draft = try XCTUnwrap(model.writtenMarginDraft)
-        try await gate.finishAndSettle(true)
+        try await gate.finishAndSettle(true, on: model)
         XCTAssertFalse(model.snapshot.isRecording)
         XCTAssertEqual(model.writtenMarginDraft?.captureID, draft.captureID)
         model.cancelWrittenMargin()
@@ -5501,7 +5501,7 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
         for _ in 0..<100 where gate.continuation == nil { await Task.yield() }
         XCTAssertNotNil(gate.continuation)
         model.cancelInterjection()
-        try await gate.finishAndSettle(true)
+        try await gate.finishAndSettle(true, on: model)
         XCTAssertFalse(model.snapshot.isRecording)
         XCTAssertFalse(model.recordingNavigationIsLocked)
         XCTAssertEqual(model.snapshot.status, .paused)
@@ -7461,15 +7461,14 @@ private final class MarginPermissionTestGate {
         continuation = nil
         pending?.resume(returning: granted)
     }
-    /// Answers the pending request and returns only once the answer is back in the app's hands, then gives the app's own
-    /// continuation (the grant handler) a generous run of hops. A fixed handful of yields let a handler that needed a few
-    /// more hops go unseen, and the "late grant changed nothing" checks passed anyway (#3714).
-    func finishAndSettle(_ granted: Bool) async throws {
+    /// Answers the pending request and returns only once the app has handled the answer (`settleMicrophoneAnswer`):
+    /// a recording started, a written Margin opened, or a stale answer dropped. A fixed run of yields let a handler that
+    /// needed more hops go unseen, and the "late grant changed nothing" checks passed anyway (#3714).
+    func finishAndSettle(_ granted: Bool, on model: Gate1AppModel) async throws {
         let before = answersReturned
         finish(granted)
-        for _ in 0..<1_000 where answersReturned == before { await Task.yield() }
+        await model.settleMicrophoneAnswer()
         XCTAssertEqual(answersReturned, before + 1, "the permission answer never reached the app")
-        for _ in 0..<200 { await Task.yield() }
     }
 }
 
