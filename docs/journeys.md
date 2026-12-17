@@ -492,7 +492,7 @@ A listener who likes music under their listening arms mixing in Settings, then t
 4b. From the Library, open an episode that is not next in the queue and tap **Mix** on it. Go back to the first episode, pause it and press Play.
    - Pass: the first still shows Mix on, with its level slider and Lower Background Audio, and keeps mixing with the music lowered, also after the Play. The other episode shows Mix on without a slider until it plays.
 5. Let the first episode end into the next one in the queue (or skip to its end).
-   - Pass: the next episode starts alone: the music stops, Mix is off, and the Lock Screen controls are Spoken Margins'. Mix never carries over to an episode you did not tap it for. The other episode from step 4b still shows Mix on, and pressing Play on it mixes it. So does the first episode, opened again.
+   - Pass: the next episode starts alone: the music stops, Mix is off, and the Lock Screen controls are Spoken Margins'. Mix belongs to the session you tapped it in, so it ended with the first episode's session. Open the first episode again and press Play: it also starts alone, with Mix off, because a replay is a new session. The other episode from step 4b, which you tapped before it started, still shows Mix on, and pressing Play on it mixes that one session only.
 6. While the episode plays alone, start the music app with Spoken Margins in the background, and wait 30 s.
    - Pass: the episode pauses and stays paused; it never comes back over the music by itself (#6018). Play in Spoken Margins then resumes it.
 7. Turn the Settings switch off while Mix is on.

@@ -119,55 +119,69 @@ extension Gate1AppModel {
 }
 
 extension Gate1AppModel {
-    /// The player's Mix toggle (#6326): records that the listener wants this item mixed, or not, in `mixChoice`, the one
-    /// place Mix lives; the player reads it back for the item it shows. A tap before the item starts, while another item
-    /// plays, or on a finished item lands on that item, leaves every other item's choice as it was, and is applied by
-    /// the item's next start (`applyMusicMixDecision`). Only the item that holds the live session changes the audio now.
+    /// The player's Mix toggle (#6326): the listener's choice for one item, kept in `mixChoice`, the one place Mix lives; the
+    /// player reads it back for the item it shows. On the item whose session is open it mixes that session now and the
+    /// choice belongs to it: it survives pause and Play, and ends with the session. On any other item it waits and applies
+    /// to that item's next session only; it leaves every other item's choice as it was.
     func chooseMix(_ enabled: Bool, forItem itemId: String) {
         guard !snapshot.isRecording else { return }
-        if enabled {
-            guard showsMixWithOtherAudioOption else {
-                reportFailure("Enable Mix with Other Audio in Settings before using it for a listening session.")
-                return
-            }
-            mixChoice.choose(itemId: itemId)
-        } else {
+        let isOpenSession = snapshot.sessionId != nil && snapshot.itemId == itemId
+        guard enabled else {
             mixChoice.withdraw(itemId: itemId)
+            if isOpenSession, mixesWithOtherAudio { setMixesWithOtherAudio(false) }
+            return
         }
-        if snapshot.sessionId != nil, snapshot.itemId == itemId, mixesWithOtherAudio != enabled {
-            setMixesWithOtherAudio(enabled)
-            // A mix that couldn't be applied now isn't the listener's choice any more, so the toggle doesn't claim it.
-            if enabled, !mixesWithOtherAudio { mixChoice.withdraw(itemId: itemId) }
+        guard showsMixWithOtherAudioOption else {
+            reportFailure("Enable Mix with Other Audio in Settings before using it for a listening session.")
+            return
         }
+        guard isOpenSession, let sessionId = snapshot.sessionId else {
+            mixChoice.arm(itemId: itemId)
+            return
+        }
+        if !mixesWithOtherAudio { setMixesWithOtherAudio(true) }
+        // A mix that couldn't be applied isn't the listener's choice, so the toggle doesn't claim it.
+        if mixesWithOtherAudio { mixChoice.bindToLive(itemId: itemId, sessionId: sessionId) } else { mixChoice.withdraw(itemId: itemId) }
+    }
+
+    /// Called when the open session changes: a starting item's new session takes its choice, and a session that is no longer
+    /// open ends its.
+    func mixSessionChanged() {
+        var next = mixChoice
+        next.sessionChanged(openItemId: snapshot.itemId, openSessionId: snapshot.sessionId)
+        if next != mixChoice { mixChoice = next }
     }
 
     /// Decides how a play start treats other apps' audio, and sets the model's flags before the audio client is built
     /// or plays (`configureAudioPlaybackPolicy` copies them in). Runs before an item's audio starts, from every entry
     /// point, and when the listener presses Play after a pause. Not on the resume after a Margin: that keeps the mode
-    /// the item had. `newItem` is false for Play on the item already open. `itemId` is the item that starts.
+    /// the item had. `newItem` is true when a new session starts and false for Play on the open session. `itemId` is the
+    /// item that starts.
     ///
-    /// The one place a start decides (#6326): an item the listener tapped Mix for mixes, whether it is new, replayed after
-    /// it finished, or resumed; any other item plays alone, so Mix never carries over to it (#6018). Starting, resuming or
-    /// opening an item never changes another item's choice: the choices live in `mixChoice` and end only by the listener's
-    /// tap for that item, Settings turning the switch off, or a relaunch.
+    /// The one place a start decides (#6326): a session the listener tapped Mix for mixes: a tap made for the item before
+    /// it started, or the open session's own choice on Play after a pause. Any other session starts alone, a replay of a
+    /// finished item included, so Mix never carries over (#6018). Starting or resuming an item never changes another
+    /// item's waiting tap.
     @discardableResult
     func applyMusicMixDecision(at moment: String, newItem: Bool = true, itemId: String?) -> MusicMixDecision {
         let decision = MusicMixDecision.decide(
             isNewItem: newItem,
             alreadyMixing: mixesWithOtherAudio,
-            listenerChoseMixForThisItem: mixChoice.applies(to: itemId),
+            listenerChoseMixForThisItem: mixChoice.choosesMix(for: itemId, isNewSession: newItem),
             isRecording: snapshot.isRecording,
             isFriendMarginPlaying: playingImportedCommentary != nil
         )
         switch decision {
         case .alone:
-            // Plays alone and takes back the Lock Screen controls. Other items' choices are theirs: no route that starts or
-            // resumes this item touches them.
             resetMixWithOtherAudioForNewSession()
+            if newItem { mixChoice.began(itemId: itemId, mixing: false, openSessionId: snapshot.sessionId) }
         case .mixed:
             if !mixesWithOtherAudio { setMixesWithOtherAudio(true) }
-            // A mix that couldn't be applied isn't claimed for this item; no other item's choice changes.
-            if !mixesWithOtherAudio, let itemId { mixChoice.withdraw(itemId: itemId) }
+            if newItem {
+                mixChoice.began(itemId: itemId, mixing: mixesWithOtherAudio, openSessionId: snapshot.sessionId)
+            } else {
+                mixChoice.resumed(itemId: itemId, mixing: mixesWithOtherAudio, openSessionId: snapshot.sessionId)
+            }
         case .unchanged:
             break
         }

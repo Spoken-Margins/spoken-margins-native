@@ -29,25 +29,94 @@ extension InterruptionBackgroundHold.OtherAudio {
     public var isMusic: Bool { isPlaying && secondaryShouldBeSilenced && !otherAppHoldsMicrophone }
 }
 
-/// The items the listener turned Mix on for (#6326). Mix is the listener's choice about each item, kept by item id in one
-/// place and read by the item the player shows, so choosing it on one item never changes what another item shows: a tap
-/// made before the item starts, while another item plays, or on a finished item that is then replayed, lands on that
-/// item and is applied whenever that item starts or resumes. Starting or playing any other item changes nothing here: an
-/// item that wasn't chosen starts alone, so Mix never carries over to it (the owner's rule, 2026-09-04, restated
-/// 2026-12-08). A choice ends only when the listener taps Mix off for that item, Settings turns the switch off, or the
-/// app relaunches.
+/// The listener's Mix choice, kept per item and tied to one play session of that item (#6326). The listener's tap makes
+/// it; a tap before the item's session starts waits (`armed`) and applies to that item's next session only. Once a session
+/// plays mixed the choice belongs to that session (`session`): it survives pause and resume, and ends when that session
+/// ends or any other session starts, so a replay is a new session and starts alone, and Mix never carries over to the next
+/// item or the next time (the owner's rule, 2026-09-04, restated 2026-12-08). Other items' waiting taps are not touched by
+/// a start or a resume of another item.
 public struct PerItemMixChoice: Equatable, Sendable {
-    public private(set) var itemIds: Set<String> = []
+    public enum Phase: Equatable, Sendable {
+        /// Tapped before the item has a session: the item's next session starts mixed.
+        case armed
+        /// That session is starting and its id isn't known yet. `staleSessionId` is the session that was open before it,
+        /// which must not be taken for the new one.
+        case starting(staleSessionId: String?)
+        /// Mixing in this play session.
+        case session(String)
+    }
+
+    public private(set) var phases: [String: Phase] = [:]
 
     public init() {}
 
-    public func applies(to itemId: String?) -> Bool { itemId.map(itemIds.contains) ?? false }
+    /// Mix shows on for this item.
+    public func applies(to itemId: String?) -> Bool { itemId.map { phases[$0] != nil } ?? false }
 
-    public mutating func choose(itemId: String) { itemIds.insert(itemId) }
+    /// Whether a play start for this item mixes: a new session mixes only on a tap made for it, never on the choice of an
+    /// earlier session; Play on the open session keeps what that session chose.
+    public func choosesMix(for itemId: String?, isNewSession: Bool) -> Bool {
+        guard let itemId, let phase = phases[itemId] else { return false }
+        switch phase {
+        case .armed, .starting: return true
+        case .session: return !isNewSession
+        }
+    }
 
-    public mutating func withdraw(itemId: String) { itemIds.remove(itemId) }
+    /// The listener's tap on an item that has no live session: it applies to the item's next session.
+    public mutating func arm(itemId: String) {
+        if phases[itemId] == nil { phases[itemId] = .armed }
+    }
 
-    public mutating func clear() { itemIds = [] }
+    /// The listener's tap on the item whose session is open and now mixing.
+    public mutating func bindToLive(itemId: String, sessionId: String) { phases[itemId] = .session(sessionId) }
+
+    public mutating func withdraw(itemId: String) { phases[itemId] = nil }
+
+    public mutating func clear() { phases = [:] }
+
+    /// A new session is starting for `itemId`. Every earlier session's choice ends. A tap waiting for this item becomes
+    /// this session's choice when it mixes, and is dropped when mixing couldn't be applied.
+    public mutating func began(itemId: String?, mixing: Bool, openSessionId: String?) {
+        for (key, phase) in phases {
+            switch phase {
+            case .session: phases[key] = nil
+            case .starting: if key != itemId { phases[key] = nil } // a start that another item's start replaced
+            case .armed: break
+            }
+        }
+        guard let itemId, let phase = phases[itemId] else { return }
+        switch phase {
+        case .armed: phases[itemId] = mixing ? .starting(staleSessionId: openSessionId) : nil
+        case .starting: if !mixing { phases[itemId] = nil }
+        case .session: phases[itemId] = nil
+        }
+    }
+
+    /// Play on the open session of `itemId`: a waiting tap for it joins this session, and the item's choice stays with it
+    /// when mixing is applied. No other item's choice changes.
+    public mutating func resumed(itemId: String?, mixing: Bool, openSessionId: String?) {
+        guard let itemId, let phase = phases[itemId] else { return }
+        guard mixing else { phases[itemId] = nil; return }
+        switch phase {
+        case .armed, .starting: phases[itemId] = openSessionId.map(Phase.session) ?? .starting(staleSessionId: nil)
+        case .session: break
+        }
+    }
+
+    /// The open session changed. A starting item's new session takes its choice; a session that is no longer open ends its.
+    public mutating func sessionChanged(openItemId: String?, openSessionId: String?) {
+        for (key, phase) in phases {
+            switch phase {
+            case .starting(let stale):
+                if key == openItemId, let openSessionId, openSessionId != stale { phases[key] = .session(openSessionId) }
+            case .session(let id):
+                if id != openSessionId { phases[key] = nil }
+            case .armed:
+                break
+            }
+        }
+    }
 }
 
 /// How a play start treats other apps' audio (#4677, #6018, #6326). Runs before the audio starts for an item, and when
@@ -55,8 +124,8 @@ public struct PerItemMixChoice: Equatable, Sendable {
 /// voice plays: that restores the mode the item had.
 ///
 /// A play start never turns mixing on by itself: the owner's rule is a positive control by the listener, per item
-/// (2026-09-04, restated 2026-12-08). It mixes only an item the listener tapped Mix for (`PerItemMixChoice`); every
-/// other item starts alone. This is the one place a start decides; the Mix tap only records the choice.
+/// (2026-09-04, restated 2026-12-08). It mixes only a session the listener tapped Mix for (`PerItemMixChoice`); every
+/// other session starts alone. This is the one place a start decides; the Mix tap only records the choice.
 /// `scripts/tests/test_no_automatic_mixing.py` fails if anything else turns mixing on.
 public enum MusicMixDecision: Equatable, Sendable {
     /// The diagnostics event for a play start's decision.

@@ -6,10 +6,11 @@ phone (build 39, `35abf02`, 2026-12-08) the item came back over the Claude app r
 the Lock Screen and Control Center controls away. Its call was `self.setMixesWithOtherAudio(true)` inside a closure in
 `watchForMusicTakeover`; this guard fails on that tree.
 
-The rule the scan holds (#6326: the Mix choice is a fact about one item, recorded once and applied in one place): the model
+The rule the scan holds (#6326: the Mix choice is the listener's, per item and tied to one play session, recorded once and applied in one place): the model
 turns mixing on (`setMixesWithOtherAudio(true)` with no receiver, or on `self`) only in `chooseMix`, the listener's Mix tap
-for the live item, and in `applyMusicMixDecision`, which applies a tap recorded for the item that starts (`mixChoice.choose`
-is called only inside `chooseMix`, and `decide` gets `listenerChoseMixForThisItem` from `mixChoice.applies`). An audio
+for the live item, and in `applyMusicMixDecision`, which applies a tap recorded for the session that starts or resumes
+(`mixChoice` changes only in the functions CHOICE_CALLS names, and `decide` gets `listenerChoseMixForThisItem` from
+`mixChoice.choosesMix`). An audio
 client is told to mix (`<client>.setMixesWithOtherAudio(true)`) only inside the model's `setMixesWithOtherAudio` itself,
 and a view reaches mixing only through `model.chooseMix` from the player's Mix toggle in `PlaybackScreen.swift`, never
 through `model.setMixesWithOtherAudio`. A new caller needs a listener's tap behind it; add it here with the reason.
@@ -26,7 +27,7 @@ SOURCE_DIRS = ('App', 'Packages')
 # owner's rule is a positive control per item, and #5762 mixed every play start while music played once the switch was on.
 ALLOWED_MODEL_CALLERS = {
     'chooseMix': 'the listener tapping Mix for the item that is playing now',
-    'applyMusicMixDecision': 'applies a Mix tap already recorded for the item that starts (decide returns .mixed only then)',
+    'applyMusicMixDecision': 'applies a Mix tap already recorded for the session that starts or resumes (decide returns .mixed only then)',
 }
 UI_FILE = 'PlaybackScreen.swift'
 UI_CALL = re.compile(r'\bmodel\.chooseMix\(\s*(?!false\b)')
@@ -86,15 +87,18 @@ def ui_violations(path, source):
     return found
 
 
-# Where each change to `mixChoice` may happen (#6326). Choosing is the Mix tap; withdrawing is that tap off or a mix that
-# couldn't be applied; clearing is Settings turning the switch off. No route that starts, resumes or opens an item may
-# change another item's choice, so nothing else touches it.
+# Where each change to `mixChoice` may happen (#6326). The choice is tied to one play session of one item: the listener's tap
+# makes it (`chooseMix`), the one place a start decides applies it (`applyMusicMixDecision`), the session ending or
+# another starting ends it (`mixSessionChanged`), and Settings turning the switch off clears it. No route that starts or
+# resumes an item may change another item's waiting tap, so nothing else touches it.
 CHOICE_CALLS = (
-    (re.compile(r'\bmixChoice\.choose\('), {'chooseMix'}),
-    (re.compile(r'\bmixChoice\.withdraw\('), {'chooseMix', 'applyMusicMixDecision'}),
+    (re.compile(r'\bmixChoice\.arm\('), {'chooseMix'}),
+    (re.compile(r'\bmixChoice\.bindToLive\('), {'chooseMix'}),
+    (re.compile(r'\bmixChoice\.withdraw\('), {'chooseMix'}),
+    (re.compile(r'\bmixChoice\.began\('), {'applyMusicMixDecision'}),
+    (re.compile(r'\bmixChoice\.resumed\('), {'applyMusicMixDecision'}),
     (re.compile(r'\bmixChoice\.clear\('), {'mixWithOtherAudioAvailabilityChanged'}),
-    (re.compile(r'\bmixChoice\.keepOnly\('), set()),
-    (re.compile(r'(?<!var )\bmixChoice\s*=(?!=)'), set()),
+    (re.compile(r'(?<!var )\bmixChoice\s*=(?!=)'), {'mixSessionChanged'}),
 )
 
 
@@ -136,18 +140,23 @@ class WhatTheScanCounts(unittest.TestCase):
         self.assertEqual(ui_violations('App/Other.swift', 'model.setMixesWithOtherAudio(false)\n'), [])
 
     def test_recording_the_choice_outside_choose_mix_is_caught(self):
-        self.assertEqual(choice_violations('X.swift', 'func chooseMix() {\n    mixChoice.choose(itemId: id)\n}\n'), [])
-        bad = 'func resumePlayback() {\n    mixChoice.choose(itemId: id)\n}\n'
+        self.assertEqual(choice_violations('X.swift', 'func chooseMix() {\n    mixChoice.arm(itemId: id)\n}\n'), [])
+        bad = 'func resumePlayback() {\n    mixChoice.arm(itemId: id)\n}\n'
         self.assertEqual(choice_violations('X.swift', bad), [('X.swift', 2)])
 
-    def test_a_route_that_starts_or_resumes_an_item_may_not_touch_other_items_choices(self):
-        # #6326 audit on 2c3b2fa: Play after a pause pruned another item's pending Mix choice.
-        for call in ('mixChoice.clear()', 'mixChoice.keepOnly(itemId)', 'mixChoice = PerItemMixChoice()'):
+    def test_a_route_that_starts_or_resumes_an_item_may_not_touch_the_choice(self):
+        # #6326 audits: Play after a pause pruned another item's waiting tap (2c3b2fa), and a choice that outlived its
+        # session mixed a replay by itself (9d734a3).
+        for call in ('mixChoice.clear()', 'mixChoice.withdraw(itemId: id)', 'mixChoice.began(itemId: id, mixing: false, openSessionId: nil)',
+                     'mixChoice = PerItemMixChoice()'):
             bad = 'func resumePlayback() {\n    ' + call + '\n}\n'
             self.assertEqual(choice_violations('X.swift', bad), [('X.swift', 2)], call)
-        self.assertEqual(choice_violations('X.swift', 'func applyMusicMixDecision() {\n    mixChoice.withdraw(itemId: id)\n}\n'), [])
-        self.assertEqual(choice_violations('X.swift', 'func applyMusicMixDecision() {\n    mixChoice.clear()\n}\n'), [('X.swift', 2)])
-        self.assertEqual(choice_violations('X.swift', 'func mixWithOtherAudioAvailabilityChanged() {\n    mixChoice.clear()\n}\n'), [])
+        ok = 'func applyMusicMixDecision() {\n    mixChoice.began(itemId: id, mixing: true, openSessionId: nil)\n}\n'
+        self.assertEqual(choice_violations('X.swift', ok), [])
+        ok = 'func mixSessionChanged() {\n    mixChoice = next\n}\n'
+        self.assertEqual(choice_violations('X.swift', ok), [])
+        ok = 'func mixWithOtherAudioAvailabilityChanged() {\n    mixChoice.clear()\n}\n'
+        self.assertEqual(choice_violations('X.swift', ok), [])
 
     def test_the_model_turning_mixing_on_by_itself_is_caught(self):
         source = 'func resumePlayback() {\n    setMixesWithOtherAudio(true)\n}\n'
@@ -209,7 +218,7 @@ class TheAppNeverMixesByItself(unittest.TestCase):
 
     def test_a_start_mixes_only_an_item_the_listener_chose(self):
         text = (ROOT / 'App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+MixWithOtherAudio.swift').read_text(encoding='utf-8')
-        self.assertIn('listenerChoseMixForThisItem: mixChoice.applies(to: itemId)', text)
+        self.assertIn('listenerChoseMixForThisItem: mixChoice.choosesMix(for: itemId, isNewSession: newItem)', text)
 
     def test_every_start_names_the_item_it_decides_for(self):
         for path in swift_sources():

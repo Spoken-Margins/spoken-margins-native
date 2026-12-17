@@ -114,6 +114,7 @@ extension Gate1AppModel {
         if oldValue.sessionId != snapshot.sessionId {
             resumeDeferredPodcastPlacements()
             streamedPodcastLandmarks.sessionChanged(itemId: snapshot.itemId, sessionId: snapshot.sessionId) // #6017
+            mixSessionChanged() // a session's Mix choice ends with it (#6326)
         }
         if oldValue.sessionId != snapshot.sessionId || oldValue.itemId != snapshot.itemId {
             NowPlayingArtworkFeeder.shared.playingItemChanged(activePlaybackItemId, coordinator: followedSourceCoordinator) // the card's picture (#3864)

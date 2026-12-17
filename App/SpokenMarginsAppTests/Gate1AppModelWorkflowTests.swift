@@ -772,54 +772,45 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
         model.resumePlayback()
         XCTAssertTrue(model.mixesWithOtherAudio, "Play on the item the listener chose to mix keeps it mixed")
 
-        // The audit on 1107e24: a finished item that is replayed starts again, and the choice was thrown away.
+        // Another item's waiting tap survives Play on this session (the audit on 2c3b2fa) and a different item's start.
+        model.chooseMix(true, forItem: "item-b")
+        XCTAssertTrue(model.mixesWithOtherAudio, "the session that mixes keeps mixing")
+        XCTAssertTrue(model.mixChoice.applies(to: "item-pill"), "and keeps showing Mix on")
+        XCTAssertTrue(model.mixChoice.applies(to: "item-b"))
+        model.applyMusicMixDecision(at: "play", newItem: false, itemId: "item-pill")
+        XCTAssertTrue(model.mixChoice.applies(to: "item-b"), "Play on one session doesn't discard another item's tap")
+        XCTAssertTrue(model.mixesWithOtherAudio)
+
+        // The audit on 9d734a3: the choice belongs to the session. It ends with it, and a replay is a new session that
+        // starts alone and takes back the Lock Screen controls.
         model.endSession()
         XCTAssertFalse(model.mixesWithOtherAudio, "closing the session ends alone")
-        XCTAssertTrue(model.mixChoice.applies(to: "item-pill"), "the choice belongs to the item, not the session")
+        XCTAssertFalse(model.mixChoice.applies(to: "item-pill"), "the choice ended with its session")
+        XCTAssertTrue(model.mixChoice.applies(to: "item-b"), "another item's waiting tap is its own")
         model.startNewSession(id: "item-pill")
-        XCTAssertTrue(model.mixesWithOtherAudio, "replaying the item the listener chose to mix mixes it again")
-
-        // Any other item starts alone; the first item's choice is still its own.
-        model.applyMusicMixDecision(at: "test_other_item", itemId: "item-other")
-        XCTAssertFalse(model.mixesWithOtherAudio, "another item starts alone, music or not")
-        XCTAssertTrue(model.mixChoice.applies(to: "item-pill"), "starting another item doesn't undo the first item's choice")
-        XCTAssertFalse(model.mixChoice.applies(to: "item-other"))
-        XCTAssertFalse(model.lowersBackgroundAudio)
+        XCTAssertFalse(model.mixesWithOtherAudio, "a replay starts alone")
         XCTAssertEqual(audio.mixingStates.last, false)
         XCTAssertEqual(audio.playbackVolumes.last, 1)
         XCTAssertEqual(audio.remoteCommandHandlingStates.last, true)
+        XCTAssertFalse(model.lowersBackgroundAudio)
 
-        // A tap before the item starts, or on an item that is not the loaded one, changes no live audio.
+        // The waiting tap mixes that item's next session, and only that one.
+        model.applyMusicMixDecision(at: "test_item_b", itemId: "item-b")
+        XCTAssertTrue(model.mixesWithOtherAudio, "the tapped item mixes when it starts")
+        model.applyMusicMixDecision(at: "test_other_item", itemId: "item-other")
+        XCTAssertFalse(model.mixesWithOtherAudio, "another item starts alone, music or not")
+        XCTAssertFalse(model.mixChoice.applies(to: "item-b"), "a start that another item replaced isn't claimed")
+
+        // A tap before the item starts changes no live audio.
         let mixingStatesBefore = audio.mixingStates.count
         model.chooseMix(true, forItem: "item-later")
-        XCTAssertEqual(audio.mixingStates.count, mixingStatesBefore, "a tap on an item that isn't loaded leaves the audio alone")
-        XCTAssertFalse(model.mixesWithOtherAudio)
-        model.applyMusicMixDecision(at: "test_item_later", itemId: "item-later")
-        XCTAssertTrue(model.mixesWithOtherAudio, "that item mixes when it starts")
-        model.applyMusicMixDecision(at: "test_other_again", itemId: "item-other")
-        XCTAssertFalse(model.mixesWithOtherAudio)
-        XCTAssertTrue(model.mixChoice.applies(to: "item-later"), "an item's choice survives another item starting")
-
-        // The audit on 4cf87d3: a Mix tap on another item leaves the mixing item's state as it was.
-        model.chooseMix(true, forItem: "item-pill")
-        XCTAssertTrue(model.mixesWithOtherAudio)
-        model.chooseMix(true, forItem: "item-b")
-        XCTAssertTrue(model.mixesWithOtherAudio, "the item that mixes keeps mixing")
-        XCTAssertTrue(model.mixChoice.applies(to: "item-pill"), "and keeps showing Mix on")
-        XCTAssertTrue(model.mixChoice.applies(to: "item-b"))
-        // The audit on 2c3b2fa: Play on the open item (the resume path) leaves item-b's pending choice alone.
-        model.applyMusicMixDecision(at: "play", newItem: false, itemId: "item-pill")
-        XCTAssertTrue(model.mixChoice.applies(to: "item-b"), "Play on one item doesn't discard another item's Mix choice")
-        XCTAssertTrue(model.mixesWithOtherAudio)
-        model.chooseMix(false, forItem: "item-b")
-        XCTAssertTrue(model.mixesWithOtherAudio)
-        XCTAssertTrue(model.mixChoice.applies(to: "item-pill"))
+        XCTAssertEqual(audio.mixingStates.count, mixingStatesBefore, "a tap on an item that isn't open leaves the audio alone")
+        XCTAssertTrue(model.mixChoice.applies(to: "item-later"))
 
         // The Settings switch off drops every choice.
         model.showsMixWithOtherAudioOption = false
         model.mixWithOtherAudioAvailabilityChanged()
-        XCTAssertFalse(model.mixChoice.applies(to: "item-pill"))
-        XCTAssertFalse(model.mixChoice.applies(to: "item-b"))
+        XCTAssertFalse(model.mixChoice.applies(to: "item-later"))
         XCTAssertFalse(model.mixesWithOtherAudio)
     }
 
