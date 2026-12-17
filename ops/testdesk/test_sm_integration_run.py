@@ -1453,18 +1453,23 @@ class JourneysRequestTests(unittest.TestCase):
             self.assertEqual(run.journeys_run(ops, SHA, 'a flake?', again=True), 'PASS')
 
     def test_the_command_line_exit_codes_for_an_upload(self):
+        # #4840: the upload step asks the hosted Mac and waits for its report; nothing runs on this Mac.
         cases = (('PASS', 0), ('FAIL', 1), ('INCONCLUSIVE', 1), ('held', 75))
         for verdict, code in cases:
             with self.subTest(verdict=verdict), tempfile.TemporaryDirectory() as tmp:
                 ops = FakeOps(tmp, [])
-                with patch.object(run, 'Ops', return_value=ops), patch.object(run, 'journeys_run', return_value=verdict), \
+                with patch.object(run, 'Ops', return_value=ops), \
+                        patch.object(run, 'wait_for_journeys_report', return_value=verdict), \
+                        patch.object(run, 'journeys_run', side_effect=AssertionError('ran on the Mac')), \
                         patch('builtins.print'):
                     self.assertEqual(run.main(['--journeys', '--sha', SHA]), code)
-        with tempfile.TemporaryDirectory() as tmp:   # held because an earlier report stands: that report's verdict
+                self.assertEqual(len(dispatches(ops)), 1)
+                self.assertFalse(any(c[0] == 'test_plan' for c in ops.calls))
+        with tempfile.TemporaryDirectory() as tmp:   # an earlier report stands: that report's verdict, no new run
             ops = FakeOps(tmp, [], bodies=[f'```text\nLane report scripted-journeys-{SHA[:7]} — FAIL\n```\n'])
-            with patch.object(run, 'Ops', return_value=ops), patch.object(run, 'journeys_run', return_value='held'), \
-                    patch('builtins.print'):
+            with patch.object(run, 'Ops', return_value=ops), patch('builtins.print'):
                 self.assertEqual(run.main(['--journeys', '--sha', SHA]), 1)
+            self.assertEqual(dispatches(ops), [])
 
     def test_dry_run_never_writes_a_request(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1493,14 +1498,95 @@ class JourneysRequestTests(unittest.TestCase):
         self.assertEqual(run.last_green(run.reported([body])), None)
         self.assertEqual(run.journey_reported([body, report_comment(OLD[:7], 'PASS')]), [(SHA[:7], 'PASS')])
 
-    def test_the_command_line_asks_without_running_anything(self):
+    def test_the_command_line_asks_the_hosted_mac_and_runs_nothing_here(self):
+        # #4840 (owner, 2026-12-17): a phone build's journeys run on a GitHub-hosted Mac, never on the owner's.
         with tempfile.TemporaryDirectory() as tmp:
             ops = FakeOps(tmp, [])
             with patch.object(run, 'Ops', return_value=ops), patch('builtins.print'):
                 self.assertEqual(run.main(['--journeys-request', 'HEAD', '--why', 'a phone build was cut']), 0)
-            asked = run.pending_journeys_requests(ops.home, ops.now())
-        self.assertEqual([(r['sha'], r['why']) for r in asked], [(SHA, 'a phone build was cut')])
-        self.assertFalse(any(c[:3] == ['git', 'worktree', 'add'] for c in ops.calls))
+            self.assertEqual(run.pending_journeys_requests(ops.home, ops.now()), [])
+        [call] = dispatches(ops)
+        self.assertIn(f'repos/{run.REPO}/actions/workflows/hosted-journeys.yml/dispatches', call)
+        self.assertIn(f'inputs[sha]={SHA}', call)
+        self.assertIn('inputs[why]=a phone build was cut', call)
+        self.assertIn('ref=main', call)
+        self.assertFalse(any(c[0] == 'test_plan' or c[:3] == ['git', 'worktree', 'add'] for c in ops.calls))
+
+    def test_the_retired_tick_runs_nothing_even_with_a_request_waiting(self):
+        # A launchd plist still loaded on a Mac calls main() with no mode every 10 minutes: it must not test anything.
+        with tempfile.TemporaryDirectory() as tmp, mac_with_room():
+            ops = FakeOps(tmp, [self.journeys_plan()], bodies=[report_comment(OLD[:7], 'PASS')])
+            run.write_journeys_request(ops.home, SHA, 'a phone build was cut', ops.now())
+            with patch.object(run, 'Ops', return_value=ops), patch('builtins.print'):
+                self.assertEqual(run.main([]), 0)
+        self.assertFalse(any(c[0] == 'test_plan' or c[:2] == ['git', 'fetch'] or c[:3] == ['git', 'worktree', 'add']
+                             for c in ops.calls), ops.calls)
+        self.assertEqual(ops.posted, [])
+
+    def journeys_plan(self):
+        return ScriptedJourneyOutcomeTests.journeys(ScriptedJourneyOutcomeTests(), 'passed', 'passed')
+
+
+def dispatches(ops):
+    """The hosted-journeys dispatches an Ops asked GitHub for."""
+    return [c for c in ops.calls if c[:4] == ['gh', 'api', '--method', 'POST'] and any(a.endswith('/dispatches') for a in c)]
+
+
+class HostedJourneysTests(unittest.TestCase):
+    """The scripted journeys on a GitHub-hosted Mac (hosted-journeys.yml, #4840)."""
+    S = ScriptedJourneyOutcomeTests
+
+    def run_hosted(self, plans, bodies=(), **kw):
+        with tempfile.TemporaryDirectory() as tmp:
+            ops = HostedOps(tmp, plans, bodies=list(bodies), listing=self.S.LISTING)
+            (ops.repo_root / 'TestPlans').mkdir(parents=True)
+            (ops.repo_root / 'TestPlans' / 'scripted-journeys.json').write_text(json.dumps(self.S.LISTING))
+            with recording_slot(ops.events), patch.dict(run.os.environ, {'GITHUB_RUN_ID': '42'}):
+                verdict = run.hosted_journeys_run(ops, SHA, 'an owner TestFlight build', **kw)
+            bundles = list(ops.repo_root.rglob('*.xcresult'))
+        return ops, verdict, bundles
+
+    def test_a_pass_posts_the_report_the_phone_plan_reads_and_keeps_no_bundles(self):
+        ops, verdict, bundles = self.run_hosted([self.S.journeys(self.S(), 'passed', 'passed')])
+        self.assertEqual(verdict, 'PASS')
+        [report] = ops.posted
+        self.assertIn(f'Lane report scripted-journeys-{SHA[:7]} — PASS', report)
+        self.assertIn('run by: hosted journeys', report)
+        self.assertIn('why it ran: an owner TestFlight build', report)
+        self.assertIn('/actions/runs/42 (artifact hosted-journeys-', report)
+        self.assertEqual(bundles, [])
+        self.assertEqual(ops.filed, [])
+
+    def test_a_failing_gating_journey_files_its_issue(self):
+        ops, verdict, _ = self.run_hosted([self.S.journeys(self.S(), 'failed', 'passed')])
+        self.assertEqual(verdict, 'FAIL')
+        self.assertEqual(len(ops.filed), 1)
+        self.assertEqual(ops.filed[0][0], [JOURNEY])
+
+    def test_streaks_come_from_the_reports_on_184_since_the_hosted_mac_keeps_no_state(self):
+        earlier = self.S.cut(self.S(), '2222222', 'passed')
+        ops, _, _ = self.run_hosted([self.S.journeys(self.S(), 'passed', 'passed')], bodies=[earlier])
+        self.assertIn('journeys due to move', ops.posted[0])
+        self.assertIn(f'{self.S.NAME}2', ops.posted[0].split('journeys due to move', 1)[1])
+
+    def test_a_commit_with_a_report_is_held_unless_again(self):
+        done = f'```text\nLane report scripted-journeys-{SHA[:7]} — FAIL\n```\n'
+        ops, verdict, _ = self.run_hosted([], bodies=[done])
+        self.assertEqual((verdict, ops.posted), ('held', []))
+        ops, verdict, _ = self.run_hosted([self.S.journeys(self.S(), 'passed', 'passed')], bodies=[done], again=True)
+        self.assertEqual(verdict, 'PASS')
+
+    def test_a_proof_run_from_a_branch_posts_and_files_nothing(self):
+        ops, verdict, _ = self.run_hosted([self.S.journeys(self.S(), 'failed', 'passed')], post=False)
+        self.assertEqual((verdict, ops.posted, ops.filed), ('FAIL', [], []))
+
+    def test_the_command_line_runs_it_and_is_red_unless_it_passed(self):
+        for verdict, code in (('PASS', 0), ('held', 0), ('FAIL', 1), ('INCONCLUSIVE', 1)):
+            with self.subTest(verdict=verdict), \
+                    patch.object(run, 'hosted_journeys_run', return_value=verdict) as ran, \
+                    patch.object(run, 'hosted_run', side_effect=AssertionError('the app plan ran')):
+                self.assertEqual(run.main(['--hosted', '--journeys', '--sha', SHA, '--why', 'w']), code)
+                self.assertEqual(ran.call_args.args[1:], (SHA, 'w'))
 
 
 class FlakeTallyTests(unittest.TestCase):

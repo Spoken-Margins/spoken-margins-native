@@ -1,0 +1,227 @@
+# The scripted journeys on a GitHub-hosted Mac, never on the owner's (#4840).
+#
+# Owner, 2026-12-17: "Why are scripted runs happening on my computer? Why aren't they on the hosted machines? I've
+# already asked for those never to run on my laptop, especially when I'm working." He had asked on 2026-11-21 (#2476,
+# option A: "retire CI from the Mac"); this was step 4 of that plan (docs/workstreams/retire-mac-ci.md) and sat
+# undone while the Mac's launchd tick kept running the journeys at every phone-build cut.
+#
+# What it runs: ops/testdesk/sm_integration_run.py --hosted --journeys --sha <sha>, the same plan, verdict rules and
+# `Lane report scripted-journeys-<sha7>` on #184 the Mac's run had (#3669): only a `gating` journey turns it red,
+# probation journeys are named, a FAIL files one issue per failing gating journey, the streaks toward `gating` and the
+# "new red" and "must end" lines are read from #184's own reports. scripts/phone-build's test plan and
+# journey_promotion.py read the report unchanged.
+#
+# When it runs:
+#   - a tag `owner-testflight/*` (the owner's own TestFlight build, testflight-owner.yml, #6036) or `testflight/*` (an
+#     upload, testflight-upload.yml): the journeys on the commit that was uploaded. The tag is pushed as the
+#     spoken-margins-agent App, so it starts this workflow (a GITHUB_TOKEN push would not).
+#   - workflow_dispatch: scripts/phone-build asks for it when it cuts a phone build (`--journeys-request`), and the
+#     upload step's `sm_integration_run.py --journeys --sha <sha>` asks and waits for the report. From `main` it posts
+#     the report; dispatched from any other branch (to prove a change to this file) it posts and files nothing.
+# A commit that already has a PASS or FAIL report is not run again unless `again` is set.
+#
+# Trust: no secrets. A read-only checkout, and the job token may only comment on and open issues (#184 and the
+# failure issues). Tags can only be pushed by people and Apps with write access.
+#
+# Image, Xcode and the iOS 26 runtime as in main-t3.yml, so the journeys see the iOS the app tests see.
+#
+# Cost and catch:
+#   1. Cost per run: about 90 to 120 hosted macOS minutes (an app build of 15 to 30 minutes, then the journeys plan: 65
+#      minutes on the owner's Mac on 2026-12-17, about 67 of a hosted run's 110 plan minutes, #3669). The repository
+#      is public, so GitHub's standard hosted runners cost nothing; if it goes private they bill per minute.
+#   2. How often: once per owner TestFlight upload (at most two a day, none when no app code changed), once per
+#      upload to testers, and once per by-hand phone build. A commit is run once.
+#   3. What it catches: what the owner would otherwise meet on his phone. Of 17 "red at two cuts" issues through
+#      2026-11-07, 2 were listener bugs (#3669); the rest were the scripts. It replaces the Mac's runs, which cost the
+#      owner's laptop 50 to 65 minutes of simulator time each, during his working day (11:20 to 12:59 on 2026-12-17).
+#   4. Waste signal: three uploads in a row with no new red and no listener bug found (then run it at a tester upload
+#      only, the `testflight/*` tag), or a script red at two cuts running that nobody ends (the 2026-11-09 rule).
+name: hosted-journeys
+
+on:
+  push:
+    tags:
+      - 'owner-testflight/**'
+      - 'testflight/**'
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 'Full commit SHA to run the journeys on (empty: the tip of the branch this is dispatched from)'
+        required: false
+        default: ''
+      why:
+        description: 'Why the journeys run (shown in the report)'
+        required: false
+        default: 'asked for by hand'
+      again:
+        description: 'Run even if #184 already has a PASS or FAIL for this commit'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+# One run per commit; a second ask for the same commit waits and then finds the report (held).
+concurrency:
+  group: hosted-journeys-${{ inputs.sha || github.sha }}
+  cancel-in-progress: false
+
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  TZ: America/New_York
+
+jobs:
+  journeys:
+    name: 'scripted journeys on ${{ inputs.sha || github.ref_name }}'
+    runs-on: xcode-27
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SM_TRUNK: ${{ vars.SM_TRUNK || 'main' }}
+      SM_LANE_GITHUB_HOSTED: '1'
+      # The journeys plan's budget is the owner's Mac; a 3-core hosted Mac needs longer (hosted-integration.yml).
+      SM_PLAN_TIMEOUT_SECONDS: '7200'
+      SM_SPM_DIR: ${{ github.workspace }}/.build/spm
+    steps:
+      - name: Which commit, and whether to post
+        id: which
+        env:
+          WANTED: ${{ inputs.sha }}
+          WHY: ${{ inputs.why }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          sha="${WANTED:-$GITHUB_SHA}"
+          if ! printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "::error::sha must be a full 40-character commit SHA"; exit 1
+          fi
+          post=no
+          if [ "$EVENT" = push ]; then
+            post=yes; why="the $GITHUB_REF_NAME build was uploaded from this commit"
+          elif [ "$GITHUB_REF_NAME" = "$SM_TRUNK" ]; then
+            post=yes; why="${WHY:-asked for by hand}"
+          else
+            why="${WHY:-a proof run from $GITHUB_REF_NAME}"
+          fi
+          {
+            echo "sha=$sha"
+            echo "post=$post"
+            echo "why<<SM_EOF"
+            printf '%s\n' "$why"
+            echo "SM_EOF"
+          } >> "$GITHUB_OUTPUT"
+          echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
+      # Full history: the report lists the merges since the last scripted-journeys PASS.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ steps.which.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          lfs: false
+
+      # The packages the app build fetched before (#4664); main-t3 and hosted-app-macos save this cache.
+      - name: Restore the Swift packages
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        continue-on-error: true
+        with:
+          path: ${{ env.SM_SPM_DIR }}
+          key: spm-${{ hashFiles('SpokenMarginsNative.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/SessionKit/Package.resolved') }}
+          restore-keys: spm-
+
+      # A commit the trunk doesn't have (a dispatch with a stray SHA) is never reported as if it were a build.
+      - name: The commit is on the trunk
+        if: steps.which.outputs.post == 'yes'
+        run: |
+          git fetch --quiet origin "$SM_TRUNK"
+          git merge-base --is-ancestor HEAD "origin/$SM_TRUNK" || { echo "::error::$(git rev-parse --short HEAD) is not on $SM_TRUNK"; exit 1; }
+
+      # The script runs from the checked-out commit. One from before #4840 has no hosted journeys mode and would run the
+      # app plan instead and post an integration report, so such a commit is refused by name.
+      - name: The commit can run the journeys here
+        run: |
+          grep -q 'def hosted_journeys_run' ops/testdesk/sm_integration_run.py || {
+            echo "::error::$(git rev-parse --short HEAD) predates hosted journeys (#4840); run them on a newer commit"; exit 1; }
+
+      - name: Install the iOS 26 simulator runtime
+        timeout-minutes: 40
+        run: |
+          git show "$GITHUB_SHA:scripts/ci-ios-runtime.sh" > "$RUNNER_TEMP/ci-ios-runtime.sh"
+          bash "$RUNNER_TEMP/ci-ios-runtime.sh" hosted-journeys
+      - name: Lane folders, Xcode and the iOS runtime
+        run: |
+          {
+            echo "SM_LANE_STATE_DIR=$RUNNER_TEMP/lane-state"
+            echo "SM_INTEGRATION_HOME=$RUNNER_TEMP/integration-run"
+          } >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/lane-state" "$RUNNER_TEMP/integration-run" "$HOME/Library/Logs/DiagnosticReports"
+          xcodebuild -version
+          sysctl -n hw.ncpu hw.memsize
+          runtimes=$(xcrun simctl list runtimes --json)
+          major=$(echo "$runtimes" | /usr/bin/python3 -c 'import json,sys
+          ok=[r["version"].split(".")[0] for r in json.load(sys.stdin)["runtimes"] if r.get("isAvailable") and r.get("platform")=="iOS"]
+          print("26" if "26" in ok else (max(ok, key=int) if ok else "26"))')
+          if [ "$major" != 26 ]; then
+            echo "::error title=hosted-journeys iOS::No iOS 26 simulator runtime after the install step; the journeys would run on iOS $major."
+            exit 1
+          fi
+          echo "SM_LANE_IOS_MAJOR=$major" >> "$GITHUB_ENV"
+          echo "SM_INTEGRATION_IOS=$major" >> "$GITHUB_ENV"   # sm_integration_run.py passes it to verify-tests as --ios
+
+      # The app bundles the voice models (LFS). Cached, then fetched with the read-only token for this one command.
+      - name: List LFS objects
+        run: mkdir -p .build && git lfs ls-files --long | cut -d' ' -f1 | sort > .build/lfs-ids.txt
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .git/lfs
+          key: lfs-${{ hashFiles('.build/lfs-ids.txt') }}
+          restore-keys: lfs-
+      - name: Fetch LFS files
+        run: |
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" lfs pull
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: XcodeGen
+        run: |
+          git show "$GITHUB_SHA:scripts/ci-xcodegen.sh" > "$RUNNER_TEMP/ci-xcodegen.sh"
+          bash "$RUNNER_TEMP/ci-xcodegen.sh" hosted-journeys
+      - name: Python tools
+        env:
+          GH_TOKEN: ''
+        run: PYTHON=python3 bash scripts/bootstrap-python-tools.sh
+
+      # Red unless the journeys passed (or a report for this commit already stands): a FAIL, or an INCONCLUSIVE such
+      # as a run that never booted, fails this step after the report is posted (#2590).
+      - name: Scripted journeys
+        env:
+          SHA: ${{ steps.which.outputs.sha }}
+          WHY: ${{ steps.which.outputs.why }}
+          POST: ${{ steps.which.outputs.post }}
+          AGAIN: ${{ inputs.again && 'yes' || 'no' }}
+        run: |
+          extra=()
+          [ "$POST" = yes ] || extra+=(--no-report)
+          [ "$AGAIN" = yes ] && extra+=(--again)
+          python3 ops/testdesk/sm_integration_run.py --hosted --journeys --sha "$SHA" --why "$WHY" ${extra[@]+"${extra[@]}"}
+
+      # Logs and manifests only: the script deletes the .xcresult bundles before the upload.
+      - name: Keep the evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: hosted-journeys-${{ steps.which.outputs.sha }}
+          path: artifacts/integration-run/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Report time
+        if: always()
+        run: |
+          seconds=$(( $(date +%s) - STARTED ))
+          echo "hosted-journeys took ${seconds}s on xcode-27 (Xcode 27.0)." | tee -a "$GITHUB_STEP_SUMMARY"
