@@ -30,6 +30,19 @@ final class ExportReplyLinkTests: XCTestCase {
         XCTAssertEqual(handoff.components(separatedBy: "In reply to:").count, 2, "only the reply says it")
     }
 
+    /// A linked (vault) note writes its own body, so it needs the line too.
+    func testALinkedNoteSaysWhatAReplyAnswers() throws {
+        let export = try makeExport()
+        func linked(_ id: String) throws -> String {
+            try XCTUnwrap(LinkedMarginNote.margin(
+                export: single(export, id), createdAt: Date(timeIntervalSince1970: 0), noteID: "s:" + id, sourceStem: "Reply Item",
+                person: nil
+            )).markdown
+        }
+        XCTAssertTrue(try linked("ij-reply").contains("\nIn reply to: parent-margin-7\n"))
+        XCTAssertFalse(try linked("ij-plain").contains("In reply to"))
+    }
+
     func testAMarginThatAnswersNothingExportsExactlyAsBefore() throws {
         let export = try makeExport()
         let plain = try XCTUnwrap(export.interjections.first { $0.id == "ij-plain" })
