@@ -584,7 +584,7 @@ DEFECT_CATCHERS = {  # (workflow, job) -> defects that make it fail (A15)
     ('hosted-portable.yml', 'mac-rest'): {'sessionkit_compile_error', 'sessionkit_test_failure'},
     ('hosted-portable.yml', 'sessionkit'): {'sessionkit_compile_error', 'sessionkit_test_failure'},
     ('hosted-portable.yml', 'app-compile'): {'app_compile_error'},
-    ('hosted-web.yml', 'web'): {'web_failure'},
+    ('hosted-web.yml', 'web-shard'): {'web_failure'},  # a half of the suite; the gate `web` follows it (#6080)
     ('hosted-app-macos.yml', 'app'): {'app_compile_error', 'sessionkit_compile_error'},
     ('main-t3.yml', 't3'): {'app_compile_error', 'sessionkit_compile_error', 'app_test_failure'},
 }
@@ -1120,6 +1120,19 @@ def b_web_changes(world, run, job, ctx, cause):
     return 'success', {'web': 'true' if any(pattern.search(p) for p in changed_paths(world, ctx)) else 'false'}
 
 
+def b_web_gate(world, run, job, ctx, cause):
+    """hosted-web's required check passes only when both halves of the Playwright suite did (#6080). A red gate names
+    its one step, `Both halves passed`, which the notifier and rerun-cancelled read as a gate (merge_queue_dequeued
+    GATE_STEPS) and judge by the halves' own failed steps."""
+    halves = (ctx.get('needs') or {}).get('web-shard', {}).get('result')
+    if halves == 'success':
+        return 'success', {}
+    row = (run.get('rows') or {}).get(job['id'])
+    if row is not None:
+        row['failed_step'] = 'Both halves passed'
+    return 'failure', {}
+
+
 class FakePolicyGitHub:
     """merge_policy.GitHub against the simulated world: the PR's labels and its trusted comments."""
 
@@ -1228,6 +1241,14 @@ class FakeDequeueGitHub:
 
     def get(self, path):
         w = self.w
+        runs_jobs = re.match(r'actions/runs/(\d+)/jobs', path)
+        if runs_jobs:  # a run's jobs, as merge_queue_dequeued.gate_was_cancelled reads them (#6080)
+            run_id = int(runs_jobs.group(1))
+            if hasattr(w, 'rows'):
+                return {'jobs': [{'name': r['name'], 'conclusion': r['conclusion']} for r in w.rows if r['run'] == run_id]}
+            run = w.runs[run_id - 1]
+            jobs = w.tree.model['workflows'][run['workflow']]['jobs']
+            return {'jobs': [{'name': jobs[j]['check'], 'conclusion': r['result']} for j, r in run['jobs'].items()]}
         if path.startswith('actions/runs?event=merge_group'):
             return {'workflow_runs': [{'head_branch': 'gh-readonly-queue/main/pr-1-base', 'head_sha': r['sha'],
                                        'created_at': f'{r["id"]:06d}'} for r in w.runs if r['event'] == 'merge_group']}
@@ -1377,6 +1398,7 @@ BEHAVIOURS = {
     ('main-t3.yml', 'decide'): b_main_t3_decide,
     ('hosted-portable.yml', 'scope'): b_scope,
     ('hosted-web.yml', 'changes'): b_web_changes,
+    ('hosted-web.yml', 'web'): b_web_gate,
     ('merge-policy.yml', 'policy'): b_merge_policy,
     ('merge-queue-label-bridge.yml', 'bridge'): b_bridge,
     ('merge-queue-dequeued.yml', 'dequeued'): b_dequeued,

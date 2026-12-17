@@ -301,8 +301,21 @@ class Workflows(unittest.TestCase):
     """The deploy key only ever reaches main, behind the owner's tap, with strict host checking."""
 
     FILES = {'deploy-web.yml': ('web-deploy', 'web', ['Web/**', 'research/B4/deploy/deploy-web.sh',
-                                                       'Contracts/fixtures/margins-control-center/**']),
+                                                       'Contracts/fixtures/margins-control-center/**',
+                                                       'Design/ink-journeys/**']),
              'deploy-site.yml': ('site-deploy', 'site', ['Site/**', 'scripts/deploy-spoken-margins-site.sh'])}
+
+    def test_each_deploy_starts_on_every_path_its_target_reads(self):
+        # deploy_check.py calls a target stale when any of its paths changed since the live commit; a path the
+        # workflow's push filter leaves out never starts a deploy, so the target stays stale (#6065).
+        for name, (_, target, _) in self.FILES.items():
+            with self.subTest(name=name):
+                document = parse(ROOT / '.github/workflows' / name)
+                triggers = next(document[key] for key in ('on', True, 'true') if key in document)
+                pushed = triggers['push']['paths']
+                for path in dc.TARGETS[target]['paths']:
+                    wanted = path + '/**' if (ROOT / path).is_dir() else path
+                    self.assertIn(wanted, pushed, f'{name} does not start on {path}')
 
     def test_each_deploy_is_main_only_gated_and_announced(self):
         for name, (environment, target, paths) in self.FILES.items():
