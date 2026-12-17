@@ -145,8 +145,8 @@ extension Gate1AppModel {
                     id: id, store: store, snapshotItemId: snapshotItemId,
                     snapshotSessionId: snapshotSessionId, placementPasses: passes, hiddenSenders: hidden)
             }
-            _ = generation
-            guard let self, let detail else { return } // MUTATION (#3714): no drop of an overtaken read
+            guard let self, let detail, !Task.isCancelled,
+                  self.backgroundRefresh.isCurrentItem(generation), self.activeItemId == id else { return }
             self.backgroundRefresh.publishItem {
                 if self.selectedItem != detail { self.selectedItem = detail }
             }
