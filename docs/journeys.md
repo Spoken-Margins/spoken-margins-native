@@ -475,26 +475,30 @@ Not testable in a simulator: what a real AI does with the file (asks first, then
 
 The script for this journey is not written: scripts follow breaks found on the phone.
 
-## J19 — Play over music
+## J19 — Mix with other audio
 
-A listener who likes music under their listening plays an item over it with one choice per item, and nothing mixes by itself (#4677, #6018). Manual: no scripted test.
+A listener who likes music under their listening arms mixing in Settings, then turns it on for one item, lowers the other app and sets the voice level; nothing mixes by itself and opening the app never stops another app (#4677, #6018, #6326). Manual: no scripted test.
 
-**Starting state:** Play over music off (Settings › Listening), the guided start done or never started, the hint not yet seen, a music app installed, and two downloaded podcast episodes queued so one auto-advances into the next.
+**Starting state:** "Show “Mix with Other Audio”" off (Settings › Listening), a music app installed, and two downloaded podcast episodes queued so one auto-advances into the next.
 
-1. Start music in the music app, then open the first episode in Spoken Margins (it stays paused).
-   - Pass: under the show name, "Play over your music?" with **Show me** (`playback.musicHint.showMe`); the music keeps playing.
-2. Tap **Show me**, leave *Music full* selected, and tap **Play over music**.
-   - Pass: the sheet closes, the episode plays and the music keeps going; the chip reads "Over music" (`playback.musicChip`).
-3. Let the episode end into the next one (or skip to its end).
-   - Pass: the next episode starts alone: the music stops, the chip is gone, and the Lock Screen controls are Spoken Margins'. Start the music again: the next episode pauses, and "Play over your music?" shows again because the switch is now on (#6018).
-4. Pause, stop the music app, then Play.
-   - Pass: the episode plays alone, the chip is gone and the Lock Screen controls are Spoken Margins'.
-5. While the episode plays alone, start the music app with Spoken Margins in the background, and wait 30 s.
+1. Start music in the music app, then open Spoken Margins with an episode paused on Now Playing.
+   - Pass: the music keeps playing; no Spoken Margins card appears on the Lock Screen or in Control Center (#6326).
+2. Settings › Listening: turn on **Show “Mix with Other Audio”**. Go back to the episode.
+   - Pass: the player's secondary row shows **Mix**, off.
+3. Tap **Mix** (it shows a checkmark), then Play.
+   - Pass: the episode plays and the music keeps playing under it; Listening options then shows the **Spoken Margins level** slider and **Lower Background Audio**, off. The slider changes the voice's level. Mix works the same if tapped after Play.
+4. Turn on **Lower Background Audio**.
+   - Pass: the music lowers at once; turn it off and the music comes back to its level.
+4b. From the Library, open an episode that is not next in the queue and tap **Mix** on it. Go back to the first episode, pause it and press Play.
+   - Pass: the first still shows Mix on, with its level slider and Lower Background Audio, and keeps mixing with the music lowered, also after the Play. The other episode shows Mix on without a slider until it plays.
+5. Let the first episode end into the next one in the queue (or skip to its end).
+   - Pass: the next episode starts alone: the music stops, Mix is off, and the Lock Screen controls are Spoken Margins'. Mix belongs to the session you tapped it in, so it ended with the first episode's session. Open the first episode again and press Play: it also starts alone, with Mix off, because a replay is a new session. The other episode from step 4b, which you tapped before it started, still shows Mix on, and pressing Play on it mixes that one session only.
+6. While the episode plays alone, start the music app with Spoken Margins in the background, and wait 30 s.
    - Pass: the episode pauses and stays paused; it never comes back over the music by itself (#6018). Play in Spoken Margins then resumes it.
-6. Bring the app to the front, tap **Play over your music?**, then **Play over music**. Tap the chip, choose *Music lowered*, then **Stop the music**.
-   - Pass: the music lowers at once; Stop the music stops it and the episode plays on alone. Settings still shows Play over music on.
+7. Turn the Settings switch off while Mix is on.
+   - Pass: Mix goes away from the player and the episode plays alone.
 
-Not testable in a simulator: what is audible (the balance and the duck) and the background interruption in step 5; those are the owner's ears and a device.
+Not testable in a simulator: what is audible (the balance and the duck) and the background interruption in step 6; those are the owner's ears and a device.
 
 The script for this journey is not written: scripts follow breaks found on the phone.
 

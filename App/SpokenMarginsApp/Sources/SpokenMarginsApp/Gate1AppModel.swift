@@ -385,12 +385,13 @@ final class Gate1AppModel: ObservableObject {
         let rawRate = stored == 0 ? 1.0 : stored
         return SpeechRateRule.quarterStepMultiplier(rawRate)
     }()
-    /// Play over music (#4677): the one remembered switch, under the key "Show Mix" used, so the last build still reads it.
+    /// Settings' "Show “Mix with Other Audio”" (#6326): arms the player's per-item Mix toggle. Off by default.
     @Published var showsMixWithOtherAudioOption = MusicMixPreferences.keepsMusicPlaying(.standard)
     @Published var mixesWithOtherAudio = false
+    /// The item the listener tapped Mix for (#6326); `applyMusicMixDecision` applies it when that item starts.
+    @Published var mixChoice = PerItemMixChoice()
     @Published var lowersBackgroundAudio = false
     @Published var mixedPlaybackVolume = MusicMixPreferences.voiceLevel(.standard, maximum: Gate1AppModel.mixedPlaybackVolumeMaximum)
-    let musicMix = MusicMixRuntime()
     @Published var podcastCacheLimitGB = PodcastCacheLimitGB(
         rawValue: UserDefaults.standard.integer(forKey: "podcastCacheLimitGB")
     )?.rawValue ?? PodcastCacheLimitGB.defaultValue.rawValue
@@ -1116,7 +1117,7 @@ final class Gate1AppModel: ObservableObject {
             // target validation and the reversible playback transaction.
             try prepareSourceMediaPlayback(itemId: session.itemId)
             endMarginMoment()
-            if previousItemID != session.itemId { applyMusicMixDecision(at: "margin_moment") } // before the audio plays (#4677)
+            if previousItemID != session.itemId { applyMusicMixDecision(at: "margin_moment", itemId: session.itemId) } // before the audio plays (#4677)
             snapshot = try playAnchorAtShownRate(interjection, engine: engine)
             streamingSpeechQueue.relinquishToCanonicalPlayback()
             stopInterjectionAudioPlayback()
@@ -1315,7 +1316,7 @@ final class Gate1AppModel: ObservableObject {
         guard !blockOfflineEpisodeStart(itemId: activeItemId) else { return }
         guard !requireTermsDecisionBeforePlayback(.startItem(activeItemId)) else { return }
         hangTelemetry.labels.scoped("start.clearTheWay") {
-            if !hasActiveSession { applyMusicMixDecision(at: "start") }
+            if !hasActiveSession { applyMusicMixDecision(at: "start", itemId: activeItemId) }
             stopSpeechPreviews()
             streamingSpeechQueue.stopAndClear()
             let playsRecording = prewarmTextAudioForPlayStart(itemId: activeItemId)
@@ -1483,7 +1484,7 @@ final class Gate1AppModel: ObservableObject {
         guard !requireTermsDecisionBeforePlayback(.resumeSession(sessionId)) else { return }
         stopSpeechPreviews()
         streamingSpeechQueue.relinquishToCanonicalPlayback()
-        if !returningFromMargin { applyMusicMixDecision(at: "play", newItem: false) } // a Margin's return keeps the item's mode (#4677)
+        if !returningFromMargin { applyMusicMixDecision(at: "play", newItem: false, itemId: snapshot.itemId) } // a Margin's return keeps the item's mode (#4677)
         startSourceAgain(returningFromMargin: returningFromMargin)
     }
 
@@ -1591,7 +1592,7 @@ final class Gate1AppModel: ObservableObject {
         endUnfinishedReview()
         noteCatchUp(.otherItemOpened) // any new start puts the caught-up card away (#4785)
         followedPlayIntent.cancel() // the listener moved on: a pending Play now must not take over (#2124)
-        applyMusicMixDecision(at: "start_new")
+        applyMusicMixDecision(at: "start_new", itemId: id)
         cancelSkimBridge(restoringOrigin: true, resumeSource: false)
         cancelSleepTimerUnlessCarried(into: id) // a minutes timer the queue carried into this item keeps running (#5736)
         sharedMarginOffers.removeAll()
@@ -1611,7 +1612,7 @@ final class Gate1AppModel: ObservableObject {
         endUnfinishedReview()
         noteCatchUp(.otherItemOpened)
         followedPlayIntent.cancel() // the listener moved on: a pending Play now must not take over (#2124)
-        applyMusicMixDecision(at: "open_session")
+        applyMusicMixDecision(at: "open_session", newItem: !isTheOpenSession(session), itemId: session.itemId) // the open session keeps its Mix choice (#6326)
         sharedMarginOffers.removeAll()
         pendingImportedCommentary = nil
         stopSpeechPreviews()
@@ -1643,7 +1644,7 @@ final class Gate1AppModel: ObservableObject {
         endUnfinishedReview()
         noteCatchUp(.otherItemOpened)
         followedPlayIntent.cancel() // the listener moved on: a pending Play now must not take over (#2124)
-        applyMusicMixDecision(at: "resume_session")
+        applyMusicMixDecision(at: "resume_session", newItem: !isTheOpenSession(session), itemId: session.itemId) // Play on the open session is not a new start (#6326)
         cancelSleepTimerUnlessCarried(into: session.itemId) // #5736, as in `startNewSession`
         sharedMarginOffers.removeAll()
         pendingImportedCommentary = nil
@@ -1970,6 +1971,12 @@ final class Gate1AppModel: ObservableObject {
 
     var hasActiveSession: Bool {
         snapshot.sessionId != nil
+    }
+
+    /// True when `session` is the one the engine already has open (a Library row or the item screen pressing Play on a
+    /// paused session): that is a resume, never a new start, so its Mix choice stays (#6326).
+    func isTheOpenSession(_ session: Session) -> Bool {
+        snapshot.sessionId == session.id
     }
 
     static func isResumableSession(_ session: Session) -> Bool {

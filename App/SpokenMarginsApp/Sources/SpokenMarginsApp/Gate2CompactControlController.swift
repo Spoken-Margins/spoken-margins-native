@@ -1368,6 +1368,7 @@ private final class Gate2LiveSpeechNowPlayingController {
             audioSessionActivation.cancelPending()
             return
         }
+        let itemIsPlaying = snapshot.status.isPlaybackActive
         audioSessionActivation.submit { [weak self] in
             let failure: String?
             do {
@@ -1377,6 +1378,9 @@ private final class Gate2LiveSpeechNowPlayingController {
                     category: session.category.rawValue, mode: session.mode.rawValue, optionsRawValue: session.categoryOptions.rawValue
                 )
                 guard !current.isCapturing else { return }
+                // A paused item doesn't take the route from another app: coming back to the app with Spotify playing
+                // used to stop Spotify here (#6326). The listener's Play takes it, with the mixing they chose.
+                guard PausedItemRoutePolicy.mayTakeRoute(itemIsPlaying: itemIsPlaying, otherAudioIsPlaying: session.isOtherAudioPlaying) else { return }
                 try PlaybackAudioSessionPolicy.ensurePlaybackCategory(options: [], session: session)
                 try session.setActive(true)
                 failure = nil

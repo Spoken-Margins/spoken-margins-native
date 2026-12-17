@@ -725,13 +725,13 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
         XCTAssertEqual(try store.loadSession(id: id)?.completionPercent, 100)
     }
 
-    /// #6018: a play start never mixes by itself, even with Play over music on and music playing. On build 39 every
-    /// play start mixed then, against the owner's rule ("mixing only happens when there is a positive control done by
-    /// the user per item"). Only the listener's Play over music tap mixes, for that item, across its pauses; the next
-    /// item starts alone and takes back the Lock Screen controls.
+    /// #6018, #6326: a play start never mixes by itself, even with Mix armed in Settings. On build 39 every play start
+    /// mixed then, against the owner's rule ("mixing only happens when there is a positive control done by the user per
+    /// item"). Only the listener's Mix tap mixes, for that item: before it starts, while it plays, after it finishes and is
+    /// replayed. Any other item starts alone, takes back the Lock Screen controls and drops the choice.
     func testOnlyTheListenersTapMixesAndOnlyForThatItem() {
         let defaults = UserDefaults.standard
-        let keys = ["showsMixWithOtherAudioOption", "mixedPlaybackVolume", "mixedLowersBackgroundAudio"]
+        let keys = ["showsMixWithOtherAudioOption", "mixedPlaybackVolume"]
         let prior = keys.map { defaults.object(forKey: $0) }
         defer {
             for (key, value) in zip(keys, prior) {
@@ -739,30 +739,28 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
             }
         }
         defaults.set(2.0, forKey: "mixedPlaybackVolume")
-        defaults.removeObject(forKey: "mixedLowersBackgroundAudio")
         let audio = MixedAudioPolicyRecordingClient()
         let model = Gate1AppModel(audioPlaybackClient: audio)
-        model.otherAudio = { InterruptionBackgroundHold.OtherAudio(isPlaying: true, secondaryShouldBeSilenced: true) }
         model.resetAndSeed()
         model.showsMixWithOtherAudioOption = true
         model.mixWithOtherAudioAvailabilityChanged()
         XCTAssertEqual(model.mixedPlaybackVolume, 1, "a stored level above the maximum is clamped")
 
         model.startItem(id: "item-pill")
-        XCTAssertFalse(model.mixesWithOtherAudio, "a play start with music playing still starts alone (#6018)")
+        XCTAssertFalse(model.mixesWithOtherAudio, "a play start starts alone, whatever is playing (#6018)")
         XCTAssertNotEqual(audio.mixingStates.last, true)
 
         model.pause()
-        model.playOverMusic(lowers: false)
-        XCTAssertTrue(model.mixesWithOtherAudio, "the listener's tap mixes this item")
-        XCTAssertFalse(model.lowersBackgroundAudio, "Music full is the default tile")
+        model.chooseMix(true, forItem: "item-pill")
+        XCTAssertTrue(model.mixesWithOtherAudio, "the listener's Mix tap mixes the item that is loaded")
+        XCTAssertTrue(model.mixChoice.applies(to: "item-pill"))
+        XCTAssertFalse(model.lowersBackgroundAudio, "lowering starts off for each item")
         XCTAssertEqual(audio.mixingStates.last, true)
         XCTAssertEqual(audio.remoteCommandHandlingStates.last, false)
 
-        model.chooseMusicLowered(true)
+        model.setLowersBackgroundAudio(true)
         XCTAssertTrue(model.lowersBackgroundAudio)
         XCTAssertEqual(audio.backgroundAudioStates.last, true)
-        XCTAssertEqual(defaults.object(forKey: "mixedLowersBackgroundAudio") as? Bool, true)
         model.mixedPlaybackVolume = 0.35
         model.mixedPlaybackVolumeChanged()
         XCTAssertEqual(audio.playbackVolumes.last ?? 0, 0.35, accuracy: 0.001)
@@ -774,52 +772,60 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
         model.resumePlayback()
         XCTAssertTrue(model.mixesWithOtherAudio, "Play on the item the listener chose to mix keeps it mixed")
 
+        // The audit on bbf2999: Play from a Library row or the item screen resumes the open session. That is not a new
+        // start, so it keeps the Mix the listener chose.
+        if let open = (try? model.requireStore().loadSessions(itemId: "item-pill"))?.first(where: { $0.id == model.snapshot.sessionId }) {
+            model.pause()
+            model.resumeSession(open)
+            XCTAssertTrue(model.mixesWithOtherAudio, "Play from the Library row keeps Mix")
+            XCTAssertTrue(model.mixChoice.applies(to: "item-pill"))
+            model.pause()
+            model.openSession(open)
+            XCTAssertTrue(model.mixChoice.applies(to: "item-pill"), "opening the open session keeps Mix")
+        } else {
+            XCTFail("the playing item has an open session")
+        }
+
+        // Another item's waiting tap survives Play on this session (the audit on 2c3b2fa) and a different item's start.
+        model.chooseMix(true, forItem: "item-b")
+        XCTAssertTrue(model.mixesWithOtherAudio, "the session that mixes keeps mixing")
+        XCTAssertTrue(model.mixChoice.applies(to: "item-pill"), "and keeps showing Mix on")
+        XCTAssertTrue(model.mixChoice.applies(to: "item-b"))
+        model.applyMusicMixDecision(at: "play", newItem: false, itemId: "item-pill")
+        XCTAssertTrue(model.mixChoice.applies(to: "item-b"), "Play on one session doesn't discard another item's tap")
+        XCTAssertTrue(model.mixesWithOtherAudio)
+
+        // The audit on 9d734a3: the choice belongs to the session. It ends with it, and a replay is a new session that
+        // starts alone and takes back the Lock Screen controls.
+        model.endSession()
+        XCTAssertFalse(model.mixesWithOtherAudio, "closing the session ends alone")
+        XCTAssertFalse(model.mixChoice.applies(to: "item-pill"), "the choice ended with its session")
+        XCTAssertTrue(model.mixChoice.applies(to: "item-b"), "another item's waiting tap is its own")
         model.startNewSession(id: "item-pill")
-        XCTAssertFalse(model.mixesWithOtherAudio, "a new item starts alone, music or not")
-        XCTAssertFalse(model.lowersBackgroundAudio)
+        XCTAssertFalse(model.mixesWithOtherAudio, "a replay starts alone")
         XCTAssertEqual(audio.mixingStates.last, false)
         XCTAssertEqual(audio.playbackVolumes.last, 1)
         XCTAssertEqual(audio.remoteCommandHandlingStates.last, true)
+        XCTAssertFalse(model.lowersBackgroundAudio)
 
-        model.pause()
-        model.playOverMusic(lowers: true)
-        XCTAssertTrue(model.mixesWithOtherAudio)
-        model.endSession()
-        XCTAssertFalse(model.mixesWithOtherAudio, "closing the session always ends alone")
-        XCTAssertEqual(audio.remoteCommandHandlingStates.last, true)
-    }
+        // The waiting tap mixes that item's next session, and only that one.
+        model.applyMusicMixDecision(at: "test_item_b", itemId: "item-b")
+        XCTAssertTrue(model.mixesWithOtherAudio, "the tapped item mixes when it starts")
+        model.applyMusicMixDecision(at: "test_other_item", itemId: "item-other")
+        XCTAssertFalse(model.mixesWithOtherAudio, "another item starts alone, music or not")
+        XCTAssertFalse(model.mixChoice.applies(to: "item-b"), "a start that another item replaced isn't claimed")
 
-    /// #4677: "Stop the music" plays this item alone, and it stays alone: no play start mixes again by itself (#6018).
-    func testStopTheMusicKeepsThisItemAlone() {
-        let defaults = UserDefaults.standard
-        let keys = ["showsMixWithOtherAudioOption", "mixedLowersBackgroundAudio"]
-        let prior = keys.map { defaults.object(forKey: $0) }
-        defer {
-            for (key, value) in zip(keys, prior) {
-                if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
-            }
-        }
-        let audio = MixedAudioPolicyRecordingClient()
-        let model = Gate1AppModel(audioPlaybackClient: audio)
-        model.otherAudio = { .init(isPlaying: true, secondaryShouldBeSilenced: true) }
-        model.resetAndSeed()
-        model.showsMixWithOtherAudioOption = true
+        // A tap before the item starts changes no live audio.
+        let mixingStatesBefore = audio.mixingStates.count
+        model.chooseMix(true, forItem: "item-later")
+        XCTAssertEqual(audio.mixingStates.count, mixingStatesBefore, "a tap on an item that isn't open leaves the audio alone")
+        XCTAssertTrue(model.mixChoice.applies(to: "item-later"))
+
+        // The Settings switch off drops every choice.
+        model.showsMixWithOtherAudioOption = false
         model.mixWithOtherAudioAvailabilityChanged()
-        model.startItem(id: "item-pill")
-        model.pause()
-        model.playOverMusic(lowers: false)
-        XCTAssertTrue(model.mixesWithOtherAudio)
-
-        model.stopTheMusic()
+        XCTAssertFalse(model.mixChoice.applies(to: "item-later"))
         XCTAssertFalse(model.mixesWithOtherAudio)
-        XCTAssertTrue(model.showsMixWithOtherAudioOption, "the Settings switch stays on")
-
-        model.pause()
-        model.resumePlayback()
-        XCTAssertFalse(model.mixesWithOtherAudio, "Play on the same item keeps it alone")
-
-        model.startNewSession(id: "item-pill")
-        XCTAssertFalse(model.mixesWithOtherAudio, "a new item starts alone too")
     }
 
     func testStartingAStreamedOnlyEpisodeWithNoSignalSaysItIsNotDownloaded() throws {

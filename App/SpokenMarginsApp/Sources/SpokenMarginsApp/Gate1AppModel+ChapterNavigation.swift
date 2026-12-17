@@ -163,7 +163,7 @@ extension Gate1AppModel {
            SessionContinuation.continueResumes(session) {
             return false
         }
-        applyMusicMixDecision(at: "chapter_switch_item")
+        applyMusicMixDecision(at: "chapter_switch_item", itemId: activeItemId)
         if engine.currentSession != nil {
             snapshot = try endEngineSession(engine, reason: .chapterActionSwitchItem)
         }
