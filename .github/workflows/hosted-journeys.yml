@@ -37,6 +37,8 @@
 #   4. Waste signal: three uploads in a row with no new red and no listener bug found (then run it at a tester upload
 #      only, the `testflight/*` tag), or a script red at two cuts running that nobody ends (the 2026-11-09 rule).
 name: hosted-journeys
+# The commit is in the run's name, so the upload step's wait finds its own run among others (#4840, audit on 258a14e).
+run-name: "hosted-journeys ${{ inputs.sha || github.sha }}"
 
 on:
   push:

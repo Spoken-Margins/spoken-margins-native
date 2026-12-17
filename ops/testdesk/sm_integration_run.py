@@ -1987,18 +1987,24 @@ JOURNEYS_WAIT_SECONDS = (180 + 60) * 60   # the hosted job's 180-minute timeout,
 JOURNEYS_POLL_SECONDS = 60
 
 
-def journeys_dispatch_run(ops: Ops, since: float) -> Optional[dict]:
-    """The newest hosted-journeys run dispatched at or after `since`, as {'status', 'conclusion', 'html_url'}, or
-    None when there is none yet or GitHub can't be read."""
+def journeys_dispatch_run(ops: Ops, sha: str, since: float) -> Optional[dict]:
+    """The hosted-journeys run dispatched from the trunk for `sha` at or after `since`, as {'status', 'conclusion',
+    'html_url'}, or None when there is none yet or GitHub can't be read. The workflow's run-name carries the commit,
+    so another commit's run (a by-hand phone build's, a branch proof) is never taken for this one. A run still going
+    wins over a finished one, and a cancelled run counts only when it is all there is: the concurrency group cancels a
+    waiting second ask for the same commit while the first still runs."""
     after = dt.datetime.fromtimestamp(since - 60, dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     res = ops.run(['gh', 'api', f'repos/{REPO}/actions/workflows/{JOURNEYS_WORKFLOW}/runs'
-                   f'?event=workflow_dispatch&created=%3E%3D{after}&per_page=5',
-                   '--jq', '[.workflow_runs[] | {status, conclusion, html_url}]'], timeout=60)
+                   f'?event=workflow_dispatch&branch={BASE_BRANCH}&created=%3E%3D{after}&per_page=30',
+                   '--jq', '[.workflow_runs[] | {status, conclusion, html_url, display_title}]'], timeout=60)
     try:
         runs = json.loads(res.stdout or '[]') if not res.returncode else []
     except ValueError:
         runs = []
-    return runs[0] if runs else None
+    mine = [r for r in runs if sha[:7] in (r.get('display_title') or '')]  # newest first, as GitHub lists them
+    going = [r for r in mine if r.get('status') != 'completed']
+    ended = [r for r in mine if r.get('status') == 'completed' and r.get('conclusion') != 'cancelled']
+    return (going or ended or mine or [None])[0]
 
 
 def wait_for_journeys_report(ops: Ops, sha: str, since: float, *, sleep: Callable = time.sleep) -> str:
@@ -2018,7 +2024,7 @@ def wait_for_journeys_report(ops: Ops, sha: str, since: float, *, sleep: Callabl
             found = journey_reported([c['body']])
             if found and found[0][0] == sha[:7] and posted.timestamp() >= since - 60:
                 return found[0][1]
-        run = journeys_dispatch_run(ops, since)
+        run = journeys_dispatch_run(ops, sha, since)
         if run and run.get('status') == 'completed':
             finished_at = finished_at or ops.now()
             if ops.now() - finished_at >= 2 * JOURNEYS_POLL_SECONDS:  # the report is posted before the job ends

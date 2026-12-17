@@ -2344,7 +2344,7 @@ class WaitForHostedJourneysTests(unittest.TestCase):
         def sleep(seconds):
             polls.append(seconds)
             clock[0] += seconds
-        with patch.object(run, 'journeys_dispatch_run', side_effect=lambda o, since: runs(clock[0])):
+        with patch.object(run, 'journeys_dispatch_run', side_effect=lambda o, sha, since: runs(clock[0])):
             verdict = run.wait_for_journeys_report(ops, SHA, clock[0], sleep=sleep)
         return verdict, polls
 
@@ -2367,3 +2367,41 @@ class WaitForHostedJourneysTests(unittest.TestCase):
             verdict, polls = self.waiter(tmp, [], lambda now: None)
         self.assertEqual(verdict, 'held')
         self.assertGreaterEqual(sum(polls), 180 * 60)
+
+
+class JourneysDispatchRunTests(unittest.TestCase):
+    """The upload step's wait reads only its own commit's run (#4840, audit on 258a14e)."""
+
+    def pick(self, runs):
+        with tempfile.TemporaryDirectory() as tmp:
+            return self._pick(tmp, runs)
+
+    def _pick(self, tmp, runs):
+        ops = FakeOps(tmp, [])
+        seen = []
+
+        def fake_run(cmd, cwd=None, timeout=None, **_):
+            seen.append(cmd)
+            return run.Result(0, json.dumps(runs))
+        ops.run = fake_run
+        return run.journeys_dispatch_run(ops, SHA, 1_800_000_000.0), seen
+
+    def test_another_commits_finished_run_is_not_this_ones(self):
+        other = {'status': 'completed', 'conclusion': 'success', 'html_url': 'b', 'display_title': 'hosted-journeys ' + 'b' * 40}
+        mine = {'status': 'in_progress', 'conclusion': None, 'html_url': 'a', 'display_title': 'hosted-journeys ' + SHA}
+        picked, seen = self.pick([other, mine])
+        self.assertEqual(picked['html_url'], 'a')
+        self.assertIn(f'branch={run.BASE_BRANCH}&', ' '.join(seen[0]))
+        self.assertIsNone(self.pick([other])[0])
+
+    def test_a_cancelled_second_ask_does_not_end_the_wait_while_the_first_runs(self):
+        cancelled = {'status': 'completed', 'conclusion': 'cancelled', 'html_url': 'c', 'display_title': 'hosted-journeys ' + SHA}
+        going = {'status': 'in_progress', 'conclusion': None, 'html_url': 'a', 'display_title': 'hosted-journeys ' + SHA}
+        done = {'status': 'completed', 'conclusion': 'success', 'html_url': 'd', 'display_title': 'hosted-journeys ' + SHA}
+        self.assertEqual(self.pick([cancelled, going])[0]['html_url'], 'a')
+        self.assertEqual(self.pick([cancelled, done])[0]['html_url'], 'd')
+        self.assertEqual(self.pick([cancelled])[0]['html_url'], 'c')
+
+    def test_the_workflow_names_each_run_by_its_commit(self):
+        text = (run.REPO_ROOT / '.github' / 'workflows' / run.JOURNEYS_WORKFLOW).read_text()
+        self.assertIn('run-name: "hosted-journeys ${{ inputs.sha || github.sha }}"', text)
