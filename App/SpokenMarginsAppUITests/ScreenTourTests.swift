@@ -137,7 +137,7 @@ final class ScreenTourTests: XCTestCase {
         capture("04-share-export", "Export from the player")
         app.buttons["export.home.button"].tap()
         XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 5), "Export's Back did not return to the player")
-        element("playback.exit.button").tap()
+        app.buttons["playback.exit.button"].firstMatch.tap() // the Button, not its Group of the same id (#6333)
         XCTAssertTrue(element("library.screen").waitForExistence(timeout: 5))
 
         tapRoot("Margins")

@@ -103,7 +103,7 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
             pausePlaybackIfPlaying()
             let more = element("playback.paneMenu.button")
             XCTAssertTrue(more.waitForExistence(timeout: 5), "The ⋯ is missing")
-            for point in edgePoints(of: more) {
+            for point in edgePoints(of: more, minimum: 0) { // a top-bar item: the system sizes it (#6336)
                 tap(point)
                 let options = app.buttons["playback.paneMenu.options"]
                 XCTAssertTrue(options.waitForExistence(timeout: 5), "A tap at \(point) did not open the ⋯")
@@ -118,7 +118,7 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
             for index in 0..<4 {
                 let library = app.buttons["playback.exit.button"]
                 XCTAssertTrue(library.waitForExistence(timeout: 5), "Library is missing")
-                let point = edgePoints(of: library)[index]
+                let point = edgePoints(of: library, minimum: 0)[index] // a top-bar item, as the ⋯
                 tap(point)
                 // Now Playing leaving is the proof: the Library can sit under it the whole time.
                 XCTAssertTrue(waitFor(element("playback.screen"), "exists == false") && element("home.screen").exists,
@@ -258,10 +258,14 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
 
     /// Near each edge of the larger of the control's frame and a 44 pt square around its centre: leading, trailing,
     /// top, bottom. Two points in from the edge, so rounding never lands a tap on a neighbour.
-    private func edgePoints(of element: XCUIElement) -> [CGPoint] {
+    /// Points 2 pt inside each edge of the element's target: its frame, grown to `minimum` on each axis. The dock's
+    /// controls promise 44 pt targets. A top-bar item (the ⋯, Library) is sized by the system and takes taps only inside
+    /// its own frame, 36 pt high on an iPhone at every build since the ⋯ moved there, so those pass `minimum: 0`; a 44 pt
+    /// box put the top and bottom taps 2 pt outside the ⋯ (#6336, Test Desk bisect 2026-12-17).
+    private func edgePoints(of element: XCUIElement, minimum: CGFloat = 44) -> [CGPoint] {
         let frame = settledFrame(of: element)
-        let halfWidth = max(frame.width, 44) / 2 - 2
-        let halfHeight = max(frame.height, 44) / 2 - 2
+        let halfWidth = max(frame.width, minimum) / 2 - 2
+        let halfHeight = max(frame.height, minimum) / 2 - 2
         return [CGPoint(x: frame.midX - halfWidth, y: frame.midY), CGPoint(x: frame.midX + halfWidth, y: frame.midY),
                 CGPoint(x: frame.midX, y: frame.midY - halfHeight), CGPoint(x: frame.midX, y: frame.midY + halfHeight)]
     }
