@@ -72,6 +72,8 @@ public enum LinkedMarginNote {
         var lines = frontmatter(properties)
         lines += ["# " + named.title, "", fromLine(sourceLink: VaultNoteNames.link(sourceStem), margin: margin)]
         if let person { lines += ["About " + VaultNoteNames.link(person)] }
+        // The same line plain notes and the handoff carry, so every note form ties an answer to its question (#6346).
+        if let reply = ExportReplyLink.line(margin.replyTo) { lines.append(reply) }
         lines += ["", withBlockID(words(margin), marginID: margin.id), ""]
         let before = margin.hasPlace ? SpeechTextNormalizer.removingLinkTitleRemnants(from: margin.anchorBefore) : ""
         let after = margin.hasPlace ? SpeechTextNormalizer.removingLinkTitleRemnants(from: margin.anchorAfter) : ""

@@ -102,9 +102,38 @@ public struct ExportInterjection: Codable, Equatable {
     public var noPlace: Bool? = nil
     /// A spoken note's sentence this Margin was placed on (#4782); nil when it sits on none, and for every other source.
     public var sourceSegmentId: String? = nil
+    /// Which shared Margin this one answers (#6346): the ids only, never the parent's words. Nil, so the key is left
+    /// out of the JSON, for a Margin that answers nothing, which then exports exactly as before.
+    public var replyTo: ExportReplyLink? = nil
 
     /// Whether this Margin has a place on its item (`Interjection.hasPlace`).
     public var hasPlace: Bool { noPlace != true }
+}
+
+/// The parent a reply answers, as ids a note or an assistant can match to the parent's own export (#6346).
+public struct ExportReplyLink: Codable, Equatable {
+    public var conversationId: String
+    public var parentPackageDigest: String
+    public var parentPackageScopedId: String
+
+    public init(conversationId: String, parentPackageDigest: String, parentPackageScopedId: String) {
+        self.conversationId = conversationId
+        self.parentPackageDigest = parentPackageDigest
+        self.parentPackageScopedId = parentPackageScopedId
+    }
+
+    public init(_ link: MarginReplyLink) {
+        self.init(
+            conversationId: link.conversationId,
+            parentPackageDigest: link.parentPackageDigest,
+            parentPackageScopedId: link.parentPackageScopedId
+        )
+    }
+
+    /// The one line a note or handoff gives the parent, or nil when the Margin answers nothing.
+    static func line(_ link: ExportReplyLink?) -> String? {
+        link.map { "In reply to: \($0.parentPackageScopedId)" }
+    }
 }
 
 public struct ExportOptions: Equatable {
@@ -164,6 +193,7 @@ public enum SessionExportMarkdownRenderer {
         lines += ["# " + export.item.title, "", "Created: " + created]
         if let reference = export.item.externalReference { lines += ["Source: " + reference] }
         lines += ["Target: \(note.targetType) / \(note.targetId)", "Session: \(note.sessionId)", "Margin: \(note.id)"]
+        if let reply = ExportReplyLink.line(note.replyTo) { lines.append(reply) }
         // A Margin on an AI reply sits in the reply, not in the source (#112).
         // A Margin moved from a live session with no stored position says so, and shows no passage (#4233).
         let position = note.hasPlace
@@ -586,6 +616,10 @@ public enum SessionExportMarkdownRenderer {
             : "No place saved"
         lines.append("#### \(position) — Listener interjection")
         lines.append("")
+        if let reply = ExportReplyLink.line(interjection.replyTo) {
+            lines.append(reply)
+            lines.append("")
+        }
         if let transcript = interjection.transcript,
            !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             if interjection.captureKind == .written {
