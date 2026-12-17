@@ -326,7 +326,7 @@ extension Gate1AppModel {
     /// written Margin at the same place instead of leaving them on an error (#2852). A permission denied earlier
     /// keeps the recovery card (Write instead, Open Settings).
     private func requestMicrophoneThenRecord(requestedAt: Date, captureID voiceCaptureRequestID: UUID, fallsBackToWritten: Bool = false) {
-        Task {
+        microphoneAnswerHandling = Task {
             let granted = await requestMicrophonePermission()
             switch marginCapture.resolvePermission(for: voiceCaptureRequestID, granted: granted) {
             case .stale:
@@ -349,6 +349,16 @@ extension Gate1AppModel {
             case .granted:
                 startInterjectionRecording(requestedAt: requestedAt, captureID: voiceCaptureRequestID)
             }
+        }
+    }
+
+    /// Returns once the newest microphone answer has been handled (a recording started, a written Margin opened, a
+    /// denial shown, or a stale answer dropped), following requests that replace it. Production code never waits; tests do.
+    func settleMicrophoneAnswer() async {
+        while true {
+            let handling = microphoneAnswerHandling
+            await handling?.value
+            if handling == microphoneAnswerHandling { return }
         }
     }
 

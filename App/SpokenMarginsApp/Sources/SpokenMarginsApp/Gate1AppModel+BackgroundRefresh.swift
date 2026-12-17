@@ -138,12 +138,13 @@ extension Gate1AppModel {
         let passes = sharedMarginPlacementPasses
         let hidden = hiddenSenders.current
         let generation = backgroundRefresh.beginItem()
+        let read = backgroundItemRead
         backgroundRefresh.holdItem(Task { [weak self] in
-            let detail = await Task.detached(priority: .userInitiated) {
-                try? ItemDetailLoader.load(
+            let detail = await read {
+                try ItemDetailLoader.load(
                     id: id, store: store, snapshotItemId: snapshotItemId,
                     snapshotSessionId: snapshotSessionId, placementPasses: passes, hiddenSenders: hidden)
-            }.value
+            }
             guard let self, let detail, !Task.isCancelled,
                   self.backgroundRefresh.isCurrentItem(generation), self.activeItemId == id else { return }
             self.backgroundRefresh.publishItem {

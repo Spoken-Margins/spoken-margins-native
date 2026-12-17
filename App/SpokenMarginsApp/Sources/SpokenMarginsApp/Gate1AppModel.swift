@@ -202,6 +202,14 @@ final class Gate1AppModel: ObservableObject {
     var navigationLibraryRead: @Sendable (SQLiteSessionStore, HiddenSenders) async throws -> LibraryReadSnapshot = { store, hidden in
         try await Task.detached(priority: .utility) { try LibraryReadSnapshot.read(store: store, hiddenSenders: hidden) }.value
     }
+    /// The item reload's read off the main thread (`refreshSelectedItemInBackground`), so a test can hold it open past
+    /// a newer open and show the older read is dropped (#3714). `load` is the whole read; production runs it detached.
+    var backgroundItemRead: @Sendable (_ load: @escaping @Sendable () throws -> ItemDetailState) async -> ItemDetailState? = { load in
+        await Task.detached(priority: .userInitiated) { try? load() }.value
+    }
+    /// The newest microphone answer's handling (`requestMicrophoneThenRecord`), so a test can wait for a late grant
+    /// to have been handled before it checks that nothing started (#3714). Production code never waits on it.
+    var microphoneAnswerHandling: Task<Void, Never>?
     var activePlaybackDetail: ItemDetailState?
     let backgroundRefresh = BackgroundRefreshGate() // #2102
     let summaryRecordsCache = SummaryRecordsCache() // #2508

@@ -67,11 +67,21 @@ final class BackgroundRefreshGateTests: XCTestCase {
     func testAnItemOpenedWhileAPauseReloadsIsNotOverwrittenByTheOlderRead() async throws {
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
         model.resetAndSeed()
+        let held = HeldReads()
+        model.backgroundItemRead = { load in
+            let call = held.next()
+            let detail = try? load()
+            held.started.continuation.yield(())
+            for await _ in held.releases[call - 1].stream { break }
+            return detail
+        }
         model.importTitle = "First Item"
         model.importText = "One sentence only."
         model.importTextItem()
         let firstId = model.selectedItem.id
-        model.pause() // reloads "First Item" off the main thread
+        model.pause() // reloads "First Item" off the main thread; the test holds that read open
+        try await pollUntil { held.count >= 1 }
+        XCTAssertGreaterThanOrEqual(held.count, 1, "pause must start the item reload this test holds")
 
         model.importTitle = "Second Item"
         model.importText = "Another sentence only."
@@ -79,8 +89,10 @@ final class BackgroundRefreshGateTests: XCTestCase {
         let secondId = model.selectedItem.id
         XCTAssertNotEqual(firstId, secondId)
 
-        // Returns once the item reload has published or been dropped, so the check below runs after the older read has
-        // had its say, however slow the simulator is. A fixed sleep passed whenever the read was slower than it (#3714).
+        // The older read has read "First Item" and finishes only now, after the newer item opened, however fast or slow
+        // the simulator is. Without the hold it usually finished before the second open, and a reload that published
+        // whatever it read passed anyway (#3714). Every read is let go, in case the open started one of its own.
+        held.releaseAll()
         await model.settleItemReload()
         XCTAssertEqual(model.selectedItem.id, secondId, "the older read finished after the newer item opened and must be dropped")
         XCTAssertEqual(model.activePlaybackItemId, secondId)
