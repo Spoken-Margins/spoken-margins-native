@@ -3095,7 +3095,7 @@ class PlanFaultTests(unittest.TestCase):
         owed = plan.split('## Owed by an agent or the Test Desk (not yours)')[1].split('\n## ')[0]
         self.assertIn('- Release builds compile the share extension (', owed)
         self.assertIn('- Credit a followed source mid-playback (', owed)
-        self.assertIn('rewrite its "Owner check:" line: #1453 (', self.printed)
+        self.assertIn('not handed to the owner: #1453 (', self.printed)
         self.assertIn('#1340 (', self.printed)
         self.assertNotIn('#1401', self.printed)
 
@@ -3124,6 +3124,14 @@ class PlanFaultTests(unittest.TestCase):
         self.assertIn('- Seed a friend for the arrival journey (', owed)
         self.assertIn('1. **Library wording**', plan.split('## Try these')[1].split('\n## ')[0])
         self.assertIn('#3792 (it needs a test fixture', self.printed)
+        self.assertNotIn("can't be run on the phone", self.printed)
+
+    def test_a_build_whose_only_change_is_owed_by_the_desk_does_not_say_nothing_changed(self):
+        new = self.pr(6400, 'Seed a friend for the arrival journey', [self.issue(
+            6401, 'Launch with the seeded friend and open the arrival.')])
+        plan = self.write({6400: new})
+        self.assertNotIn('Nothing a listener would notice changed', plan)
+        self.assertIn('Nothing is ready to check on the phone yet', plan)
 
     def test_a_usable_check_in_the_pr_body_stands_in_for_a_refused_one_in_the_issue(self):
         pr = self.pr(1500, 'Library wording', [self.issue(1501, 'Run --plan app at 929b5ce.')],
@@ -3142,7 +3150,8 @@ class PlanFaultTests(unittest.TestCase):
         plan = self.write({}, waiting=[stuck], built_prs={1352})
         self.assertNotIn('Credit a followed source', plan.split('## Owed by an agent or the Test Desk')[0])
         self.assertIn('- Credit a followed source (', plan.split('## Owed by an agent or the Test Desk')[1])
-        self.assertIn("can't be run on the phone", self.printed)
+        self.assertIn('a check an agent or the Test Desk owes', self.printed)
+        self.assertNotIn("can't be run on the phone", self.printed)
         self.assertIn('#1340 (', self.printed)
         self.assertNotIn('no "Owner check:" written', self.printed)
 

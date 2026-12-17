@@ -1495,8 +1495,12 @@ def write_plan(folder: Path, sha: str, checks: str, commit_in_app: bool = True) 
     no_steps = [entry for entry in unchecked if not all(map(says_no_check, entry))
                 and leads([issue for pr in entry for issue in pr['issues']])]
     unchecked = [entry for entry in unchecked if not any(entry is lead for lead in no_steps)]
+    owed_new = [who for entry in owed for pr in entry for who in refused_in(pr)]
+    if owed_new:
+        say('a check an agent or the Test Desk owes, so listed under "Owed", not handed to the owner: '
+            + '; '.join(dict.fromkeys(owed_new)))
     refused = [who for entry in [*entries, *([pr] for screen in screens for pr in screen['prs'])]
-               for pr in entry for who in refused_in(pr)]
+               if not any(entry is gone for gone in owed) for pr in entry for who in refused_in(pr)]
     if refused:
         say("a check can't be run on the phone, so it was skipped; rewrite its \"Owner check:\" line: "
             + '; '.join(dict.fromkeys(refused)))
@@ -1517,7 +1521,11 @@ def write_plan(folder: Path, sha: str, checks: str, commit_in_app: bool = True) 
     if unwritten:
         say('waiting on the owner\'s check but no "Owner check:" written, so not in the plan; add one to: '
             + ', '.join(f'#{n}' for n in unwritten))
-    cannot_run = [who for fix in fixes for who in fix['refused']]
+    owed_by_desk = [who for fix in fixes if fix.get('owed') for who in fix['refused']]
+    if owed_by_desk:
+        say("waiting on a check an agent or the Test Desk owes, so listed under \"Owed\", not handed to the owner: "
+            + '; '.join(dict.fromkeys(owed_by_desk)))
+    cannot_run = [who for fix in fixes if not fix.get('owed') for who in fix['refused']]
     if cannot_run:
         say("waiting on the owner's check but it can't be run on the phone, so not in the plan; rewrite its "
             '"Owner check:" line: ' + '; '.join(dict.fromkeys(cannot_run)))
@@ -1572,7 +1580,7 @@ def write_plan(folder: Path, sha: str, checks: str, commit_in_app: bool = True) 
                   'still wait on yours.', '']
     elif not (screens or budget):
         lines += ['Nothing is ready to check on the phone yet; the changes you might notice are listed below.'
-                  if (waiting or later) and not (unchecked or no_steps) else
+                  if (waiting or later or owed) and not (unchecked or no_steps) else
                   'No phone checks were written for this build; the changes you might notice are listed below.'
                   if unchecked or no_steps else 'Nothing a listener would notice changed. Use the app as usual for ten minutes.', '']
     for index, screen in enumerate(screens, 1):
