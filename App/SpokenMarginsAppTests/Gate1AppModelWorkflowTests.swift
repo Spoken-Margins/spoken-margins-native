@@ -2149,7 +2149,6 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
         XCTAssertEqual(model.guidedOnboardingStage, .complete)
     }
 
-
     func testRecordingBlocksNavigationAndSessionReplacementWithoutMutatingListeningState() throws {
         let model = Gate1AppModel(
             audioPlaybackClient: NoopAudioPlaybackClient(),
@@ -7598,6 +7597,7 @@ final class FirstWrittenMarginPromptAppTests: XCTestCase {
     func testAWrittenFirstMarginAfterSwitchingFromTheRecorderEndsThePrompt() {
         let model = firstMarginPromptModel()
         model.beginInterjection()
+        XCTAssertTrue(model.snapshot.isRecording)
         model.switchRecordingToWrittenMargin()
         XCTAssertNotNil(model.writtenMarginDraft)
         model.saveWrittenMargin(text: "Better in writing.")
