@@ -250,7 +250,7 @@ test('a paid show’s private link asks by name before the relay, even with the 
   const ask = page.getByRole('dialog', { name: 'Read this feed through our server?' });
   await expect(ask).toBeVisible();
   await expect(ask.getByTestId('relay-private-line')).toHaveText(
-    'This link looks private. Reading it through our server sends the link to us. We never keep a private link, and we keep no record of who asked.',
+    'This link looks private. Reading it through our server sends the link to us. We never keep a link that looks private, and we keep no record of who asked.',
   );
   expect(relayCalls).toHaveLength(1);
   await shot(page, info, '26b-relay-ask-private');
