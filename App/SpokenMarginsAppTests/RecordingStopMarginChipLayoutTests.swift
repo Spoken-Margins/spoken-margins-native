@@ -81,8 +81,13 @@ final class RecordingStopMarginChipLayoutTests: XCTestCase {
         let buttons = [Self.writeInstead, Self.cancel, Self.save]
         for size in [DynamicTypeSize.large, .accessibility5] {
             var baseline: [String: CGRect]?
-            for (hint, isFinishing, name) in [(MarginEndPhraseHint.none, false, "still-off"), (.listening, false, "still-listening"),
-                                              (.finishing, false, "still-finishing"), (.listening, true, "still-saving")] {
+            var cases: [(MarginEndPhraseHint, Bool, String)] = [
+                (.none, false, "still-off"), (.listening, false, "still-listening"), (.finishing, false, "still-finishing"),
+            ]
+            // Saving follows the listener's own tap on Save, and at AX5 "Saving Margin…" may wrap differently from
+            // "Save & resume"; the chip's part in it is checked at the default size.
+            if size == .large { cases.append((.listening, true, "still-saving")) }
+            for (hint, isFinishing, name) in cases {
                 let shown = try await show(hint, style: .light, size: size, name: "\(name)-\(size)", isFinishing: isFinishing)
                 defer { shown.close() }
                 var frames: [String: CGRect] = [:]

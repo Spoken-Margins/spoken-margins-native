@@ -366,13 +366,16 @@ struct MarginRecordingScreen: View {
             // Just above Save & resume, over its trailing end: the spoken way to finish beside the tap that finishes.
             // Its room is kept from the first frame, listening or not, and the chip only fades in and out inside it, so
             // Write instead, Cancel and Save never move under a finger when listening starts or stops (Cole, 2026-12-18:
-            // a button moves only when the listener caused it).
-            endPhraseChip
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.trailing, 12)
-                .opacity(showsEndPhraseChip ? 1 : 0)
-                .accessibilityHidden(!showsEndPhraseChip)
-                .allowsHitTesting(false)
+            // a button moves only when the listener caused it). The microphone primer leaves it out: the listener's
+            // Continue tap ends the primer, so the room appearing then is a move they caused.
+            if !showsMicrophonePrimer {
+                endPhraseChip
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.trailing, 12)
+                    .opacity(showsEndPhraseChip ? 1 : 0)
+                    .accessibilityHidden(!showsEndPhraseChip)
+                    .allowsHitTesting(false)
+            }
             HStack(spacing: 12) {
                 cancelControl
                 finishControl
