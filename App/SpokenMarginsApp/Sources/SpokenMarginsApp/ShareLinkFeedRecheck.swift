@@ -1,0 +1,58 @@
+import Foundation
+import SessionKit
+import SessionKitFeeds
+import SessionKitPersistence
+
+/// The app's side of "Check the feed again" on the share screen (#6109): reads the shared item off the main actor,
+/// fetches its own feed once (the bounded fetcher a pasted feed uses), and takes the feed block off through the engine,
+/// so the item the engine holds, which may be playing, takes it too. The words and the decision are SessionKit's
+/// (`ShareLinkRepair`, `PublisherBlockRecheck`).
+@MainActor
+enum ShareLinkFeedRecheck {
+    static func lookup(model: Gate1AppModel, itemChanged: @escaping () -> Void) -> ShareLinkRepairLookup {
+        ShareLinkRepairLookup(
+            cause: { [weak model] itemId in
+                guard let model, let item = await loadItem(itemId, model: model) else { return nil }
+                return ShareLinkRepairLookup.Found(cause: ShareLinkRepair.cause(of: item), canCheckFeed: feedURL(of: item) != nil)
+            },
+            checkFeed: { [weak model] itemId in
+                guard let model else { return .couldNotReach }
+                return await check(itemId, model: model)
+            },
+            itemChanged: itemChanged
+        )
+    }
+
+    private static func check(_ itemId: String, model: Gate1AppModel) async -> ShareLinkRepair.Result {
+        guard let item = await loadItem(itemId, model: model), let feed = feedURL(of: item) else { return .couldNotReach }
+        let parsed: ParsedFeed
+        do {
+            parsed = try await SharedEpisodeFeedFetcher.fetch(feed)
+        } catch {
+            return .couldNotReach
+        }
+        let repair = PublisherBlockRecheck.repair(item, with: parsed)
+        guard repair.item.publisherBlocked != item.publisherBlocked else { return repair.result }
+        do {
+            try model.engine?.liftPublisherBlock(itemId: itemId)
+            if let store = try? model.requireStore() { _ = try? await model.reloadLibraryRowsOffMain(store: store) }
+        } catch {
+            return .couldNotReach
+        }
+        model.diagnostics["shareLinkFeedRecheck:\(itemId)"] = "\(repair.result)"
+        return repair.result
+    }
+
+    private static func loadItem(_ itemId: String, model: Gate1AppModel) async -> Item? {
+        guard let store = try? model.requireStore() else { return nil }
+        return try? await StoreReader(store).read { try $0.loadItem(id: itemId) }
+    }
+
+    /// The item's own feed, the one its block came from: a web address only.
+    private static func feedURL(of item: Item) -> URL? {
+        guard let text = item.sourceURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let url = URL(string: text), let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http", url.host?.isEmpty == false else { return nil }
+        return url
+    }
+}

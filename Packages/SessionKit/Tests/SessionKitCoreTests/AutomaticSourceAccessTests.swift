@@ -75,7 +75,7 @@ final class AutomaticSourceAccessTests: XCTestCase {
 
     // MARK: Carried to the item
 
-    func testEntryCarriesBothRestrictionsToTheItemAndNeverClearsThem() {
+    func testEntryCarriesBothRestrictionsAndOnlyAnUnblockedReadLiftsTheBlock() {
         var entry = FeedEntry(id: "e", subscriptionId: "s", canonicalURL: "https://media.example.com/a.mp3", title: "A")
         entry.publisherBlocked = true
         entry.fromPrivateFeed = true
@@ -89,6 +89,13 @@ final class AutomaticSourceAccessTests: XCTestCase {
         XCTAssertEqual(item.publisherBlocked, true, "a later entry without the tag doesn't lift a known restriction")
         XCTAssertEqual(LibraryItemSummary(item).publisherBlocked, true)
         XCTAssertEqual(LibraryItemSummary(item).fromPrivateFeed, true)
+
+        // #6109: a read that found no block says so, and lifts the feed block; a private feed stays private.
+        var unblocked = plain
+        unblocked.publisherBlocked = false
+        unblocked.fillEpisodeIdentity(of: &item, showTitle: "Show")
+        XCTAssertNil(item.publisherBlocked, "the publisher took the block off")
+        XCTAssertEqual(item.fromPrivateFeed, true, "a private feed is never lifted by a read")
     }
 
     func testAnItemSavedByThisBuildStillDecodesWithoutTheNewKeysAndKeepsThem() throws {
