@@ -184,6 +184,24 @@ final class DraftChangesTests: XCTestCase {
 
     // MARK: The run
 
+    func testARunStartedPastItsFirstChangeWaitsForItsOwnBackwardSeek() {
+        var run = DraftChangesRun(itemId: "d2", changes: [change(100, 200), change(1_000, 1_100)])!
+        XCTAssertEqual(run.start(), .goTo(index: 0, offset: 100))
+        XCTAssertEqual(run.observe(offset: 5_000), .keepPlaying, "a stale tick from before the seek")
+        XCTAssertEqual(run.observe(offset: 120), .keepPlaying)
+        XCTAssertEqual(run.index, 0)
+    }
+
+    func testTheDraftEndingUnderTheLastChangeFinishesTheRun() {
+        var run = DraftChangesRun(itemId: "d2", changes: [change(100, 200), change(1_000, 1_100)])!
+        _ = run.start()
+        XCTAssertFalse(run.sourceEnded(), "not on the last change yet")
+        XCTAssertEqual(run.next(), .goTo(index: 1, offset: 1_000))
+        XCTAssertTrue(run.sourceEnded())
+        XCTAssertTrue(run.isFinished)
+        XCTAssertEqual(run.title, "That's all 2 changes")
+    }
+
     private func change(_ start: Int, _ end: Int, kind: DraftChange.Kind = .rewritten) -> DraftChange {
         DraftChange(kind: kind, start: start, end: end, playStart: start, playEnd: end)
     }
@@ -278,6 +296,21 @@ final class DraftChangesTests: XCTestCase {
         XCTAssertFalse(DraftMatch.takesPart(item("url", "text")))
         XCTAssertFalse(DraftMatch.takesPart(item("url", "pdf")))
         XCTAssertFalse(DraftMatch.takesPart(item("file", "audio")))
+        // A PDF fetched from the web is filed as "file" too, but it is someone else's paper (review on #6006).
+        func pdf(_ reference: String?) -> Item {
+            Item(id: "x", title: "t", mediaType: "pdf", text: "t", externalReference: reference, status: "ready", externalReferenceType: "file")
+        }
+        XCTAssertFalse(DraftMatch.takesPart(pdf("https://arxiv.org/pdf/1234.pdf")))
+        XCTAssertFalse(DraftMatch.takesPart(pdf("HTTP://example.com/current.pdf")))
+        XCTAssertTrue(DraftMatch.takesPart(pdf("shared-file://Paper.pdf")))
+        XCTAssertTrue(DraftMatch.takesPart(pdf(nil)))
+    }
+
+    /// A quoted paragraph and the article it came from share all the paragraph's words, but neither is a draft of the other.
+    func testAnExcerptAndItsWholeDocumentAreNotAskedAbout() {
+        let excerpt = String(earlier.prefix(earlier.count / 3))
+        XCTAssertEqual(decide(earlier, title: "Whole", [candidate("q", title: "Quote", text: excerpt)]), .separate)
+        XCTAssertEqual(decide(excerpt, title: "Quote", [candidate("w", title: "Whole", text: earlier)]), .separate)
     }
 
     func testTheAskedForWordsBannerNamesTheOtherDocument() {

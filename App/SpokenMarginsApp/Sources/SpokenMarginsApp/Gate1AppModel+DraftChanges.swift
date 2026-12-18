@@ -50,6 +50,17 @@ extension Gate1AppModel {
             endDraftChanges("other_item")
             return
         }
+        // The draft ended under the last change (its end is the draft's end): finished, already paused.
+        if !current.status.isPlaybackActive, current.currentPlaybackProgressPercent >= ItemFinishedRule.atEndPercent {
+            if active.run.sourceEnded() {
+                draftChanges = active
+                AccessibilityNotification.Announcement(active.run.announcement).post()
+                diagnostics["draftChanges"] = "finished_at_end"
+            } else if !active.run.isFinished {
+                endDraftChanges("source_ended")
+            }
+            return
+        }
         if active.run.isFinished {
             // The end card stays while the draft is paused; playing on from it puts it away.
             endDraftChanges("played_on_after_end")
@@ -72,6 +83,7 @@ extension Gate1AppModel {
 
     /// "Play on": the run ends and the draft plays on from where it is.
     func playOnFromDraftChanges() {
+        cutDraftChangesVoice() // the asking Margin stops; the draft plays on under nothing
         endDraftChanges("play_on")
         if !snapshot.status.isPlaybackActive { resumePlayback() }
     }
@@ -107,7 +119,7 @@ extension Gate1AppModel {
                 toggleInterjectionAudioPlayback(asking.margin)
             }
         case .finish:
-            pause()
+            if snapshot.status.isPlaybackActive { pause() }
             if let active = draftChanges { AccessibilityNotification.Announcement(active.run.announcement).post() }
             diagnostics["draftChanges"] = "finished"
         case .leave:

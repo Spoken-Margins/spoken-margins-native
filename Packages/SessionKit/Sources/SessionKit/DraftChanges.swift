@@ -167,6 +167,8 @@ public struct DraftChangesPlan: Equatable, Sendable {
 /// 5. Changed sentences with at most one unchanged sentence between them are one change.
 public enum DraftChanges {
     public static let rewriteWordShare = 0.5
+    /// How many unmatched earlier sentences after the last kept one a new sentence is compared with.
+    static let rewriteWindow = 64
 
     struct Sentence {
         var range: Range<Int>
@@ -206,18 +208,21 @@ public enum DraftChanges {
         }
 
         // 3. Rewritten: a close unmatched earlier sentence between the same in-order neighbours.
+        // The earlier place of the next unchanged sentence after each later one, found once from the end.
+        var nextOldAfter = [Int](repeating: old.count, count: new.count + 1)
+        if !new.isEmpty {
+            for position in stride(from: new.count - 1, through: 0, by: -1) {
+                nextOldAfter[position] = state[position] == .unchanged ? (oldOfNew[position] ?? old.count) : nextOldAfter[position + 1]
+            }
+        }
         var partnerOfNew = [Int: Int]()
         var previousOld = -1
         var index = 0
         while index < new.count {
             if state[index] == .unchanged, let old = oldOfNew[index] { previousOld = old; index += 1; continue }
             guard state[index] == .added else { index += 1; continue }
-            var nextOld = old.count
-            var probe = index + 1
-            while probe < new.count {
-                if state[probe] == .unchanged, let old = oldOfNew[probe] { nextOld = old; break }
-                probe += 1
-            }
+            // At most `rewriteWindow` earlier sentences are tried, so a long rewritten stretch stays linear.
+            let nextOld = min(nextOldAfter[index + 1], previousOld + 1 + rewriteWindow)
             if previousOld + 1 < nextOld {
                 var best: (old: Int, share: Double)?
                 for candidate in (previousOld + 1)..<nextOld where !matchedOld.contains(candidate) {
@@ -335,7 +340,9 @@ public enum DraftChanges {
     ) -> DraftChangesPlan {
         let own = earlierMargins.filter { $0.status == "active" }
         let revised = DraftRevision.revisedMarginIds(margins: own, earlierText: earlierText, laterText: laterText)
+        // Only changes with something to play: the strip, the button and the run count the same changes.
         let changes = compare(earlier: earlierText, later: laterText, earlierMargins: own, revisedMarginIds: revised)
+            .filter { $0.playLength > 0 }
         var asking: [String: DraftChangesPlan.AskingMargin] = [:]
         let askingIds = Set(changes.flatMap(\.askingMarginIds))
         for margin in own where askingIds.contains(margin.id) {

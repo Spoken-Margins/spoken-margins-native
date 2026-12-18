@@ -70,11 +70,19 @@ public struct DraftChangesRun: Equatable, Sendable {
         return go(to: index + 1)
     }
 
+    /// The draft reached its end while the last change played: the run is finished, with nothing to pause. True when
+    /// that finished it.
+    public mutating func sourceEnded() -> Bool {
+        guard !isFinished, index == changes.count - 1 else { return false }
+        isFinished = true
+        return true
+    }
+
     /// What to do at a progress tick with the playhead at `offset` characters.
     public mutating func observe(offset: Int) -> Step {
         guard !isFinished else { return .keepPlaying }
         if let seek = pendingSeek {
-            if contains(current, offset) || offset >= seek.offset {
+            if contains(current, offset) {
                 pendingSeek = nil
             } else if seek.ticksLeft > 0 {
                 pendingSeek = (seek.offset, seek.ticksLeft - 1)

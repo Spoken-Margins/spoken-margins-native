@@ -81,6 +81,8 @@ public enum DraftMatch {
     /// With no title or file name in common, the share of an earlier draft's five-word runs the new text must keep for the
     /// app to ask whether it is that document's next draft (#6006). It never links on words alone.
     public static let askOnWordsThreshold = 0.50
+    /// The shorter of two documents asked about for their words is at least this share of the longer (#6006).
+    public static let sameLengthShare = 0.5
     static let shingleLength = 5
 
     public enum Decision: Equatable, Sendable {
@@ -96,9 +98,18 @@ public enum DraftMatch {
     /// shared plain text, and text pasted into the app (#6006). Never web pages, podcasts or transcripts.
     public static func takesPart(_ item: some LibraryItemFields) -> Bool {
         switch (item.externalReferenceType, item.mediaType) {
-        case ("file", "text"), ("file", "pdf"), ("manual", "text"): return true
+        case ("file", "text"), ("manual", "text"): return true
+        // A PDF from Files or the share sheet; a PDF fetched from the web is filed as "file" too, but is someone else's
+        // paper, not the listener's draft (#6006 review).
+        case ("file", "pdf"): return !isWebAddress(item.externalReference)
         default: return false
         }
+    }
+
+    /// An http or https address: a page or file fetched from the web.
+    public static func isWebAddress(_ reference: String?) -> Bool {
+        guard let reference = reference?.lowercased() else { return false }
+        return reference.hasPrefix("http://") || reference.hasPrefix("https://")
     }
 
     public static func decide(
@@ -124,7 +135,13 @@ public enum DraftMatch {
         let incoming = shingles(ofFolded: folded)
         guard !named.isEmpty else {
             // No name in common: ask only when most of a document's words are here (#6006).
-            let live = candidates.filter { !$0.isDeleted && chains.isNewestDraft($0.id) }
+            // Of about the same length, both ways: a quoted paragraph is not an earlier draft of the article it came from,
+            // and the article is not an earlier draft of the paragraph.
+            let length = Double(text.count)
+            let live = candidates.filter {
+                !$0.isDeleted && chains.isNewestDraft($0.id)
+                    && Double($0.text.count) >= length * sameLengthShare && length >= Double($0.text.count) * sameLengthShare
+            }
             guard let best = best(live.map { ($0, similarity(of: $0.text, to: incoming)) }), best.1 >= askOnWordsThreshold
             else { return .separate }
             return .askSimilar(about: best.0.id)
