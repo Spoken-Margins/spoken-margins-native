@@ -145,19 +145,14 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         ShareSheetCandidateWalk.run(
             ordered,
             identifier: \.identifier,
-            load: { candidate, report in
+            load: { (candidate: ProviderCandidate, report: @escaping CandidateReport) in
                 Self.loadCandidate(candidate, detail: { trace.note(detail: $0, for: candidate.identifier) }) { outcome in
                     trace.record(outcome, for: candidate.identifier)
-                    if case .failed(let error as SharedPDFTooLarge) = outcome {
-                        tooLarge.keep(error)
-                        report(.nothing)
-                    } else {
-                        report(outcome)
-                    }
+                    report(Self.keepingTooLargePDF(outcome, in: tooLarge))
                 }
             },
             resume: { next in DispatchQueue.main.async(execute: next) },
-            completion: { result in
+            completion: { (result: Result<SharedImport, Error>?) in
                 guard let result else {
                     if let refusal = tooLarge.first {
                         completion(.failure(refusal))
@@ -170,6 +165,15 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                 completion(result)
             }
         )
+    }
+
+    /// A too-large PDF refusal is kept for the end of the walk and reported as nothing, so the walk goes on (#6446).
+    nonisolated private static func keepingTooLargePDF(
+        _ outcome: ShareSheetCandidateOutcome<SharedImport>, in holder: SharedPDFTooLargeHolder
+    ) -> ShareSheetCandidateOutcome<SharedImport> {
+        guard case .failed(let error) = outcome, let refusal = error as? SharedPDFTooLarge else { return outcome }
+        holder.keep(refusal)
+        return .nothing
     }
 
     private typealias CandidateReport = @Sendable (ShareSheetCandidateOutcome<SharedImport>) -> Void
@@ -356,7 +360,8 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                 candidate.provider.loadDataRepresentation(forTypeIdentifier: candidate.identifier) { data, _ in
                     if let data, pdfFallbackLink == nil,
                        let tooLarge = pdfTooLarge(item: data, isPDFCandidate: isPDFCandidate, suggestedName: candidate.provider.suggestedName) {
-                        // No web link to fall back to: the share ends with the size sentence (#6446).
+                        // No web link to fall back to: refused, kept by the walk, which says the size sentence only if
+                        // nothing else in the share is found (#6446).
                         report(.failed(tooLarge))
                     } else if let data,
                        let sharedImport = persistedPDFImport(
