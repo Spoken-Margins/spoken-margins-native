@@ -37,7 +37,7 @@ public enum PaperBack {
         return LibraryRowWording.isPDF(mediaType: mediaType, sourceReference: sourceReference, sourceReferenceType: sourceReferenceType)
     }
 
-    static func isWord(_ sourceReference: String?) -> Bool {
+    public static func isWord(_ sourceReference: String?) -> Bool {
         guard let name = sourceReference?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() else { return false }
         return name.hasSuffix(".docx")
     }
