@@ -8,9 +8,9 @@ import Foundation
 /// away (#6384). That model is optional, so a change in it never interrupts listening or recording.
 ///
 /// Such a change only moves the profile's `ai` capabilities (`limitedToOnDeviceAI`), and the engine reads its profile
-/// on every command, so the running engine takes the new profile in place, whatever is playing. Only a profile that
-/// differs in more than `ai` needs a new engine; for an availability change that happens when there is no engine
-/// yet, and then the rebuild runs only when nothing is under way.
+/// on every command, so the running engine takes the new profile in place, whatever is playing. With no engine yet
+/// there is nothing to interrupt: the new availability is only recorded, and the engine built later reads it. Only an
+/// engine whose profile differs in more than `ai` needs a rebuild, and that runs only when nothing is under way.
 public enum RuntimeRebuildTiming {
     public enum Cause: Equatable, Sendable {
         /// The listener changed a setting that needs a new engine. The caller stops playback on purpose.
@@ -54,6 +54,8 @@ public enum RuntimeRebuildTiming {
     public enum Decision: Equatable, Sendable {
         /// The running engine takes the new profile (`SessionEngine.adoptProfileChangingOnlyAI`); nothing stops.
         case adoptInPlace
+        /// No engine yet: record the new availability and build nothing, so the engine made later reads the new value.
+        case recordOnly
         case rebuildNow
         /// Change nothing, not even the stored availability, so the next return to the app reads the change again.
         case waitUntilIdle
@@ -72,7 +74,8 @@ public enum RuntimeRebuildTiming {
         case .listenerChangedSetting:
             return .rebuildNow
         case .onDeviceModelAvailabilityChanged:
-            if let current, let replacement, replacement.differsOnlyInAI(from: current) { return .adoptInPlace }
+            guard let current else { return .recordOnly }
+            if let replacement, replacement.differsOnlyInAI(from: current) { return .adoptInPlace }
             return activity.isIdle ? .rebuildNow : .waitUntilIdle
         }
     }
@@ -80,12 +83,13 @@ public enum RuntimeRebuildTiming {
 
 extension RuntimeCapabilityProfile {
     /// True when this profile matches `other` in everything but its `ai` capabilities (the same profile or not).
+    /// It compares with the struct's own `==` after giving `other` this profile's `ai`, so a field added to the profile
+    /// is compared too (a field the initializer leaves at a default reads as a difference, which only means a rebuild).
     public func differsOnlyInAI(from other: RuntimeCapabilityProfile) -> Bool {
-        guard id == other.id, displayName == other.displayName,
-              Set(forbiddenCapabilities) == Set(other.forbiddenCapabilities) else { return false }
-        var mine = capabilities, theirs = other.capabilities
-        mine["ai"] = nil
-        theirs["ai"] = nil
-        return mine == theirs
+        var theirs = other.capabilities
+        theirs["ai"] = capabilities["ai"]
+        return self == RuntimeCapabilityProfile(
+            id: other.id, displayName: other.displayName, capabilities: theirs, forbiddenCapabilities: other.forbiddenCapabilities
+        )
     }
 }

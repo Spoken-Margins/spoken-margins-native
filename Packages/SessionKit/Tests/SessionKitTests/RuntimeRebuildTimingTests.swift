@@ -84,7 +84,7 @@ final class RuntimeRebuildTimingTests: XCTestCase {
         XCTAssertFalse(withModel.differsOnlyInAI(from: base)) // another id and display name
         let reordered = RuntimeCapabilityProfile(id: withModel.id, displayName: withModel.displayName, capabilities: withModel.capabilities,
                                                  forbiddenCapabilities: withModel.forbiddenCapabilities.reversed())
-        XCTAssertTrue(reordered.differsOnlyInAI(from: withoutModel))
+        XCTAssertFalse(reordered.differsOnlyInAI(from: withoutModel)) // the struct's own ==: any other difference, even order, means a rebuild
         let extraForbidden = RuntimeCapabilityProfile(id: withModel.id, displayName: withModel.displayName, capabilities: withModel.capabilities,
                                                       forbiddenCapabilities: withModel.forbiddenCapabilities + ["x"])
         XCTAssertFalse(extraForbidden.differsOnlyInAI(from: withoutModel))
@@ -94,11 +94,26 @@ final class RuntimeRebuildTimingTests: XCTestCase {
                                                 forbiddenCapabilities: withModel.forbiddenCapabilities).differsOnlyInAI(from: withoutModel))
     }
 
-    // MARK: With no engine to adopt it, a rebuild waits while anything is under way (review finding 2)
+    // MARK: With no engine, the change is only recorded, so an engine built later reads it (second review, finding 2)
 
-    func testWithNoEngineAnAvailabilityChangeRebuildsNowWhenNothingIsUnderWay() {
+    func testWithNoEngineAnAvailabilityChangeIsOnlyRecordedWhateverIsUnderWay() {
+        for now in busyActivities + [activity()] {
+            for replacement in [withModel, withoutModel, nil] as [RuntimeCapabilityProfile?] {
+                XCTAssertEqual(
+                    RuntimeRebuildTiming.decide(cause: .onDeviceModelAvailabilityChanged, activity: now, current: nil, replacement: replacement),
+                    .recordOnly, "\(now) \(String(describing: replacement?.id))")
+            }
+        }
+    }
+
+    // MARK: An engine whose new profile can't be adopted is rebuilt only when nothing is under way
+
+    func testAnEngineThatCannotAdoptIsRebuiltNowWhenNothingIsUnderWay() {
         XCTAssertEqual(
-            RuntimeRebuildTiming.decide(cause: .onDeviceModelAvailabilityChanged, activity: activity(), current: nil, replacement: withModel),
+            RuntimeRebuildTiming.decide(cause: .onDeviceModelAvailabilityChanged, activity: activity(), current: withoutModel, replacement: nil),
+            .rebuildNow)
+        XCTAssertEqual(
+            RuntimeRebuildTiming.decide(cause: .onDeviceModelAvailabilityChanged, activity: activity(), current: withoutModel, replacement: base),
             .rebuildNow)
     }
 
@@ -106,7 +121,7 @@ final class RuntimeRebuildTimingTests: XCTestCase {
         for now in busyActivities {
             XCTAssertFalse(now.isIdle, "\(now)")
             XCTAssertEqual(
-                RuntimeRebuildTiming.decide(cause: .onDeviceModelAvailabilityChanged, activity: now, current: nil, replacement: withModel),
+                RuntimeRebuildTiming.decide(cause: .onDeviceModelAvailabilityChanged, activity: now, current: withoutModel, replacement: base),
                 .waitUntilIdle, "\(now)")
             XCTAssertEqual(
                 RuntimeRebuildTiming.decide(cause: .onDeviceModelAvailabilityChanged, activity: now, current: withoutModel, replacement: nil),

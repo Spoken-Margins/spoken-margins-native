@@ -230,8 +230,8 @@ extension Gate1AppModel {
     }
 
     /// How a change in Apple's on-device model reaches the engine (#6384). The running engine takes the new profile in
-    /// place, so nothing stops; with no engine to adopt it, a rebuild runs only when nothing is under way. Nil means
-    /// wait: the caller keeps the old availability, so the next return to the app reads the change again.
+    /// place, so nothing stops; with no engine yet the caller only records the new availability, which the engine built
+    /// later reads. Nil means wait: the caller keeps the old availability, so the next return to the app reads it again.
     func onDeviceModelAvailabilityChange(to availability: LocalFoundationModelAvailability) -> (() -> Void)? {
         let replacement = try? loadProfile(id: selectedProfileId).limitedToOnDeviceAI(foundationModelAvailable: availability.isAvailable)
         switch RuntimeRebuildTiming.decide(
@@ -239,6 +239,8 @@ extension Gate1AppModel {
         ) {
         case .adoptInPlace:
             return { [engine] in if let replacement { engine?.adoptProfileChangingOnlyAI(replacement) } }
+        case .recordOnly:
+            return {}
         case .rebuildNow:
             return { _ = self.rebuildEngineForCurrentSettings() }
         case .waitUntilIdle:
