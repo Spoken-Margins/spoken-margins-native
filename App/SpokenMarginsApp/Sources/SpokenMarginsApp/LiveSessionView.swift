@@ -201,7 +201,11 @@ struct LiveSessionView: View, Equatable {
             }
         }
         .environment(\.miniPlayerClearance, 0)
+        .screenshotChecksSheet(on: .liveSession, isFree: cover == nil && !controller.isRecordingSpoken && !isTakingPhoto)
         .onAppear {
+            // In front of the root's sheets: the screenshot check is asked from here while this screen is up (#5838).
+            ScreenshotChecksController.shared.host = .liveSession
+            ScreenshotChecksController.shared.openSession = controller
             finish.screenAppeared()
             if openedByLink { links.linkScreenAppeared() }
             // Coming back from under a cover (the writing screen, the camera) must not re-read the store: with no
@@ -217,7 +221,13 @@ struct LiveSessionView: View, Equatable {
             unregisterRunningScreen()
             // The disk observer is how a Watch End reaches this screen, so it stays while this screen is only under
             // one of its own covers. Every path that dismisses the whole screen runs with `cover == nil`.
-            if cover == nil { controller.stopPolling() }
+            if cover == nil {
+                controller.stopPolling()
+                ScreenshotChecksController.shared.host = .root // the screen itself is gone, not under its own cover
+                if ScreenshotChecksController.shared.openSession === controller {
+                    ScreenshotChecksController.shared.openSession = nil
+                }
+            }
             finish.screenGone(announce: announceSaved)
         }
         .onChange(of: links.pendingAction) { _, _ in applyLink() }
