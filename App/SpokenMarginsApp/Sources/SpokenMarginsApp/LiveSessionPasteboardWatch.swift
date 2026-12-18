@@ -97,9 +97,11 @@ final class LiveSessionPasteboardWatch: ObservableObject {
     private static let baselineOrderKey = "liveSession.pasteBaselineOrder"
     private static let keptBaselines = 20
 
-    /// The first image data among the pasted providers, read in the closure's own task. Nil when none could be read or
-    /// it is empty or oversized (`LiveSessionPastedPicture.mayRead`), before anything is decoded.
-    nonisolated static func pictureData(from providers: [NSItemProvider]) async -> Data? {
+    /// The first image data among the pasted providers. Nil when none could be read or it is empty or oversized
+    /// (`LiveSessionPastedPicture.mayRead`), before anything is decoded. On the main actor with its callers, so the
+    /// providers (not Sendable) never cross an isolation boundary; the read itself runs in the provider's own queue
+    /// and only its completion comes back here.
+    static func pictureData(from providers: [NSItemProvider]) async -> Data? {
         for provider in providers {
             guard let type = provider.registeredTypeIdentifiers
                 .compactMap(UTType.init)
