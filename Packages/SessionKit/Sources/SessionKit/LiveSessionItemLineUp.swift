@@ -4,15 +4,17 @@ import Foundation
 /// the meeting's transcript, and its Margins move to where the transcript puts them. The running session's own Line Up
 /// (`LiveSessionLineUpView` before Save) makes a new item; this moves the Margins of the item that exists.
 ///
-/// - An item with a recording keeps its recording; each Margin moves to its new time.
+/// - An item with a recording keeps its recording, takes the transcript as its timeline, and each Margin moves to its
+///   new time.
 /// - A text item (the session's notes, or an earlier transcript) takes the transcript as its text, and each Margin
 ///   moves onto its cue (`LiveSessionText.transcript`). A Margin added to the item after the session keeps its place
 ///   in proportion to the text.
 ///
 /// No Margin is created or deleted: each keeps its id, words, recording, star, notes and shares; only its anchor and
-/// rough percent change. Before anything is written, an `Undo` keeps every Margin's anchor, the item's text, each
-/// session's place and the record's transcript and placements, so Undo Line Up puts them all back. Lining up again
-/// replaces the undo with the state before that line-up.
+/// rough percent change. Before anything is written, an `Undo` keeps every Margin's anchor, the item's text, status,
+/// narration and transcript, each session's place and the record's transcript and placements, and the caller saves
+/// it (`saveUndo`) inside the same transaction, so a line-up is never on the item without its Undo. Undo Line Up puts
+/// them all back. Lining up again replaces the undo with the state before that line-up.
 public enum LiveSessionItemLineUp {
     public typealias Repository = SessionRepository & StructuredDocumentRepository
 
@@ -43,6 +45,26 @@ public enum LiveSessionItemLineUp {
         return session
     }
 
+    /// Whether the item plays a recording of the session (an imported file or a stream), rather than its text. A
+    /// text item's own prepared narration is not a recording: lining it up changes its text.
+    public static func hasRecording(_ item: Item) -> Bool {
+        guard let media = item.media, media.url != nil else { return false }
+        return media.sourceType == .nativeMediaFile || media.sourceType == .remoteStream
+    }
+
+    /// The transcript as the recording's timeline: one segment per cue, "Speaker: words".
+    public static func timeline(for transcript: ImportedTranscript) -> TranscriptTimeline {
+        let segments = transcript.cues.enumerated().map { index, cue in
+            MediaTimelineSegment(
+                id: "cue-\(index + 1)",
+                startMs: cue.startMs,
+                endMs: max(cue.endMs ?? cue.startMs + 1_000, cue.startMs + 1),
+                text: cue.speaker.map { "\($0): \(cue.text)" } ?? cue.text
+            )
+        }
+        return TranscriptTimeline(segments: segments, chapters: [], durationMs: transcript.durationMs)
+    }
+
     // MARK: Undo
 
     /// What Undo Line Up puts back. Kept beside the record as `<item>.lineup-undo` (not `.json`, so
@@ -65,6 +87,15 @@ public enum LiveSessionItemLineUp {
         public var takenAt: Date
         /// The item's text before the line-up; nil for an item with a recording, whose text is not changed.
         public var itemText: String?
+        /// A text item's prepared narration, dropped by the line-up because it reads the old text (nil when none).
+        public var itemNarration: ItemMedia?
+        /// The item's status, transcript id and finished mark before the line-up.
+        public var itemStatus: String?
+        public var itemTranscriptId: String?
+        public var itemSourceCompletedAt: Date?
+        /// A recording's transcript before the line-up, put back by Undo; nil when it had none (then the new
+        /// transcript stays: it moves no Margin).
+        public var itemTranscript: SourceTranscriptTimeline?
         public var transcript: ImportedTranscript?
         public var placed: [LiveSessionAlignment.Placed]
         public var margins: [MarginPlace]
@@ -107,22 +138,27 @@ public enum LiveSessionItemLineUp {
     }
 
     /// Moves the item's Margins to `placed` (from `TranscriptAlignment.align` on `session(of:activeMarginIds:)`).
-    /// Runs in one store transaction when the store has them. The caller saves `undo` and then `record`.
+    /// Runs in one store transaction when the store has them; `saveUndo` runs inside it before the first write, so a
+    /// failed save writes nothing. The caller saves `record` after.
     public static func apply(
         transcript: ImportedTranscript,
         placed: [LiveSessionAlignment.Placed],
         record: LiveSessionRecord,
         repository: Repository,
+        saveUndo: (Undo) throws -> Void = { _ in },
         now: @escaping () -> Date = Date.init
     ) throws -> Applied {
         guard offers(record) else { throw Failure.notOneSession }
         return try inTransaction(repository) {
             guard let item = try? repository.loadItem(id: record.itemId), item.deletedAt == nil else { throw Failure.itemNotFound }
-            let hasMedia = item.media?.url != nil
+            let hasMedia = hasRecording(item)
             let sessions = try repository.loadSessions(itemId: item.id)
             let margins = try sessions.flatMap { try repository.loadInterjections(sessionId: $0.id) }.filter { $0.status == "active" }
             let undo = Undo(
                 itemId: item.id, takenAt: now(), itemText: hasMedia ? nil : (item.text ?? ""),
+                itemNarration: hasMedia ? nil : item.media,
+                itemStatus: item.status, itemTranscriptId: item.transcriptId, itemSourceCompletedAt: item.sourceCompletedAt,
+                itemTranscript: hasMedia ? try repository.loadTranscriptTimeline(itemId: item.id) : nil,
                 transcript: record.transcript, placed: record.placed,
                 margins: margins.map {
                     Undo.MarginPlace(id: $0.id, sessionId: $0.sessionId, anchor: $0.anchor, roughPercent: $0.roughPercent,
@@ -130,6 +166,7 @@ public enum LiveSessionItemLineUp {
                 },
                 sessions: sessions.map { Undo.SessionPlace(id: $0.id, position: $0.position) }
             )
+            try saveUndo(undo)
             let links = record.savedMarginIds ?? [:]
             var finalPlaced = placed
             var oldLength = 0
@@ -141,7 +178,17 @@ public enum LiveSessionItemLineUp {
                 oldLength = (item.text ?? "").count
                 newLength = built.text.count
                 changed.text = built.text
+                // Narration prepared from the old text no longer reads it; it is prepared again from the new text.
+                changed.media = nil
+                if item.media?.sourceType == .generatedTTSPrerendered {
+                    try PreparedNarrationFallback.markPreparedAudioForRepreparation(itemId: item.id, repository: repository)
+                }
+                if changed.status == "ready" || changed.status == "audio_ready" { changed.status = "needs_listening_map" }
                 try repository.saveItem(changed)
+            } else {
+                // The recording takes the transcript as its timeline first, so each Margin is anchored against it.
+                _ = try TranscriptTimelinePersister(repository: repository, publisher: nil)
+                    .persist(itemId: item.id, timeline: timeline(for: transcript))
             }
             let byLive = Dictionary(finalPlaced.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             var targets: [String: Target] = [:]
@@ -165,6 +212,7 @@ public enum LiveSessionItemLineUp {
                 },
                 repository: repository
             )
+            try keepFinishedMark(item.sourceCompletedAt, itemId: item.id, repository: repository)
             var lined = record
             lined.transcript = transcript
             lined.placed = finalPlaced
@@ -185,6 +233,8 @@ public enum LiveSessionItemLineUp {
             if let text = undo.itemText {
                 let oldLength = (item.text ?? "").count
                 item.text = text
+                item.media = undo.itemNarration
+                if let status = undo.itemStatus { item.status = status }
                 try repository.saveItem(item)
                 var added: [String: Target] = [:]
                 for margin in margins where margin.status == "active" && kept[margin.id] == nil {
@@ -199,7 +249,16 @@ public enum LiveSessionItemLineUp {
                 margin.anchorContextStatus = place.anchorContextStatus
                 try repository.saveInterjection(margin)
             }
+            if undo.itemText == nil, let earlier = undo.itemTranscript {
+                try repository.saveTranscriptTimeline(earlier)
+                var current = try repository.loadItem(id: undo.itemId)
+                current.text = SessionEngine.normalizedSourceTranscriptTimeline(earlier.timeline).text
+                current.transcriptId = undo.itemTranscriptId ?? earlier.id
+                if let status = undo.itemStatus { current.status = status }
+                try repository.saveItem(current)
+            }
             try restorePlaces(undo.sessions, repository: repository)
+            try keepFinishedMark(undo.itemSourceCompletedAt, itemId: undo.itemId, repository: repository)
             var restored = record
             restored.transcript = undo.transcript
             restored.placed = undo.placed
@@ -268,6 +327,15 @@ public enum LiveSessionItemLineUp {
         }
     }
 
+    /// Opening a session at a Margin's place can mark the item heard (`persistSession` at the listened percent): the
+    /// item's finished mark is put back as it was.
+    static func keepFinishedMark(_ mark: Date?, itemId: String, repository: Repository) throws {
+        var item = try repository.loadItem(id: itemId)
+        guard item.sourceCompletedAt != mark else { return }
+        item.sourceCompletedAt = mark
+        try repository.saveItem(item)
+    }
+
     static func restorePlaces(_ places: [Undo.SessionPlace], repository: Repository) throws {
         for place in places {
             guard var session = try repository.loadSession(id: place.id) else { continue }
@@ -293,6 +361,8 @@ public struct LiveSessionLineUpRow: Equatable, Sendable {
         case matched
         /// A match was found but disagreed with the other evidence, so it was not used.
         case setAside
+        /// The listener set the place during the session, and it is kept.
+        case listenerSet
         /// No match: the place is the estimate (or the listener's own), shifted by the nudge.
         case notFound
     }
@@ -315,6 +385,10 @@ public struct LiveSessionLineUpRow: Equatable, Sendable {
                 from = "from about \(LiveSessionPositionMap.clock(estimate))"
             }
             stateLine = "Matched" + score
+        } else if placed.source == .listener {
+            state = .listenerSet
+            place = clock
+            stateLine = "Where you set it" + (placed.matchMs == nil ? "" : " · the transcript disagrees")
         } else if let matchMs = placed.matchMs {
             state = .setAside
             place = "about \(clock)"

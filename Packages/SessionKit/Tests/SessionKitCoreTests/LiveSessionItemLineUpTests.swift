@@ -43,6 +43,22 @@ final class LiveSessionItemLineUpTests: XCTestCase {
                                  savedMarginIds: Dictionary(linked.map { ($0.liveId, $0.saved.id) }, uniquingKeysWith: { a, _ in a }))
     }
 
+    /// A session saved with its recording, the way `saveLiveSession` does with a recording and no transcript.
+    private func savedRecording(in store: SQLiteSessionStore) throws -> (LiveSessionRecord, Item) {
+        let live = session()
+        let item = Item(
+            id: "audiobook-rec", title: "Pilot planning", mediaType: "audiobook", text: nil,
+            externalReference: "file:///tmp/rec.mp4", status: "ready", externalReferenceType: "audiobook",
+            media: ItemMedia(sourceType: .nativeMediaFile, url: "file:///tmp/rec.mp4", durationMs: 3_600_000, nativeMediaId: "audiobook-audio-rec")
+        )
+        try store.seed(item: item)
+        let estimate = live.margins.map { LiveSessionAlignment.Placed(id: $0.id, text: $0.text, offsetMs: $0.sessionOffsetMs) }
+        let linked = try LiveSessionMarginPlacer.placeLinked(estimate, itemId: item.id, repository: store)
+        let record = LiveSessionRecord(itemId: item.id, session: live, transcript: nil, placed: estimate,
+                                       savedMarginIds: Dictionary(linked.map { ($0.liveId, $0.saved.id) }, uniquingKeysWith: { a, _ in a }))
+        return (record, item)
+    }
+
     private func margins(_ store: SQLiteSessionStore, itemId: String) throws -> [Interjection] {
         try store.loadSessions(itemId: itemId).flatMap { try store.loadInterjections(sessionId: $0.id) }.sorted { $0.id < $1.id }
     }
@@ -129,23 +145,14 @@ final class LiveSessionItemLineUpTests: XCTestCase {
 
     func testARecordingKeepsItsAudioAndEachMarginMovesToItsNewTime() throws {
         let store = try makeStore()
-        let live = session()
-        let item = Item(
-            id: "audiobook-rec", title: "Pilot planning", mediaType: "audiobook", text: nil,
-            externalReference: "file:///tmp/rec.mp4", status: "ready", externalReferenceType: "audiobook",
-            media: ItemMedia(sourceType: .nativeMediaFile, url: "file:///tmp/rec.mp4", durationMs: 3_600_000, nativeMediaId: "audiobook-audio-rec")
-        )
-        try store.seed(item: item)
-        let estimate = live.margins.map { LiveSessionAlignment.Placed(id: $0.id, text: $0.text, offsetMs: $0.sessionOffsetMs) }
-        let linked = try LiveSessionMarginPlacer.placeLinked(estimate, itemId: item.id, repository: store)
-        let record = LiveSessionRecord(itemId: item.id, session: live, transcript: nil, placed: estimate,
-                                       savedMarginIds: Dictionary(linked.map { ($0.liveId, $0.saved.id) }, uniquingKeysWith: { a, _ in a }))
+        let (record, item) = try savedRecording(in: store)
         let before = try margins(store, itemId: item.id)
 
         let placed = try placed(for: record, in: store)
         let applied = try LiveSessionItemLineUp.apply(transcript: transcript(), placed: placed, record: record, repository: store)
 
-        XCTAssertNil(try store.loadItem(id: item.id).text, "a recording's item keeps no new text")
+        XCTAssertEqual(try store.loadItem(id: item.id).media?.url, item.media?.url, "the recording stays what plays")
+        XCTAssertTrue(try store.loadItem(id: item.id).text?.hasPrefix("Leo Park: Welcome") == true, "its transcript is the meeting's")
         XCTAssertNil(applied.undo.itemText)
         let links = try XCTUnwrap(record.savedMarginIds)
         let after = try margins(store, itemId: item.id)
@@ -174,6 +181,80 @@ final class LiveSessionItemLineUpTests: XCTestCase {
 
         _ = try LiveSessionItemLineUp.undo(applied.undo, record: applied.record, repository: store)
         XCTAssertEqual(try XCTUnwrap(store.loadSession(id: listened.id)).position.charOffset, 40, "Undo puts the place back")
+    }
+
+    /// Review finding 1: a text item's own prepared narration is not a recording. Its text still takes the transcript,
+    /// the stale narration is dropped, and Undo brings both back.
+    func testATextItemWithPreparedNarrationIsLinedUpAsText() throws {
+        let store = try makeStore()
+        let record = try savedNotesItem(in: store)
+        var item = try store.loadItem(id: record.itemId)
+        // A real file: the engine drops narration whose file is gone by itself, which would hide the bug.
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("narration-\(UUID().uuidString).m4a")
+        try Data([0]).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let narration = ItemMedia(sourceType: .generatedTTSPrerendered, url: file.absoluteString, durationMs: 60_000)
+        item.media = narration
+        item.status = "audio_ready"
+        try store.saveItem(item)
+        XCTAssertFalse(LiveSessionItemLineUp.hasRecording(item))
+
+        let applied = try LiveSessionItemLineUp.apply(
+            transcript: transcript(), placed: try placed(for: record, in: store), record: record, repository: store)
+        let lined = try store.loadItem(id: record.itemId)
+        XCTAssertTrue(lined.text?.hasPrefix("Leo Park: Welcome") == true)
+        XCTAssertNil(lined.media, "narration of the old text is dropped, to be prepared again")
+
+        _ = try LiveSessionItemLineUp.undo(applied.undo, record: applied.record, repository: store)
+        let back = try store.loadItem(id: record.itemId)
+        XCTAssertEqual(back.media, narration)
+        XCTAssertEqual(back.status, "audio_ready")
+        XCTAssertEqual(back.text, item.text)
+    }
+
+    /// Review finding 2: a recording's earlier transcript comes back with Undo.
+    func testUndoPutsBackARecordingsEarlierTranscript() throws {
+        let store = try makeStore()
+        let (record, item) = try savedRecording(in: store)
+        let earlier = TranscriptTimeline(segments: [MediaTimelineSegment(id: "s1", startMs: 0, endMs: 5_000, text: "Transcribed on the phone.")], chapters: [], durationMs: 3_600_000)
+        _ = try TranscriptTimelinePersister(repository: store, publisher: nil).persist(itemId: item.id, timeline: earlier)
+        let before = try store.loadTranscriptTimeline(itemId: item.id)
+
+        let applied = try LiveSessionItemLineUp.apply(
+            transcript: transcript(), placed: try placed(for: record, in: store), record: record, repository: store)
+        XCTAssertEqual(try store.loadTranscriptTimeline(itemId: item.id)?.timeline.segments.count, 4, "the meeting's transcript is the timeline")
+
+        _ = try LiveSessionItemLineUp.undo(applied.undo, record: applied.record, repository: store)
+        XCTAssertEqual(try store.loadTranscriptTimeline(itemId: item.id)?.timeline, before?.timeline)
+        XCTAssertEqual(try store.loadItem(id: item.id).text, "Transcribed on the phone.")
+    }
+
+    /// Review finding 3: the Undo is saved before the first write, and a failed save writes nothing.
+    func testAnUndoThatCantBeSavedLeavesTheItemAsItWas() throws {
+        struct DiskFull: Error {}
+        let store = try makeStore()
+        let record = try savedNotesItem(in: store)
+        let text = try store.loadItem(id: record.itemId).text
+        let before = try margins(store, itemId: record.itemId)
+        XCTAssertThrowsError(try LiveSessionItemLineUp.apply(
+            transcript: transcript(), placed: try placed(for: record, in: store), record: record, repository: store,
+            saveUndo: { _ in throw DiskFull() }))
+        XCTAssertEqual(try store.loadItem(id: record.itemId).text, text)
+        XCTAssertEqual(try margins(store, itemId: record.itemId).map(\.anchor), before.map(\.anchor))
+    }
+
+    /// Review finding 4: opening a session at a Margin's place can mark the item heard; the mark is put back as it was.
+    func testTheItemsFinishedMarkIsPutBack() throws {
+        let store = try makeStore()
+        let record = try savedNotesItem(in: store)
+        var item = try store.loadItem(id: record.itemId)
+        item.sourceCompletedAt = Date(timeIntervalSince1970: 5)
+        try store.saveItem(item)
+        try LiveSessionItemLineUp.keepFinishedMark(nil, itemId: item.id, repository: store)
+        XCTAssertNil(try store.loadItem(id: item.id).sourceCompletedAt)
+        let heard = Date(timeIntervalSince1970: 9)
+        try LiveSessionItemLineUp.keepFinishedMark(heard, itemId: item.id, repository: store)
+        XCTAssertEqual(try store.loadItem(id: item.id).sourceCompletedAt, heard)
     }
 
     func testOnlyASessionSavedAsItsOwnItemIsOffered() throws {
@@ -256,5 +337,13 @@ final class LiveSessionLineUpRowTests: XCTestCase {
         XCTAssertTrue(row.place.hasPrefix("about "), "a match that wasn't used doesn't make the place exact")
         XCTAssertTrue(row.stateLine.contains("not used"))
         XCTAssertEqual(row.said, "the deck")
+
+        var set = LiveSessionAlignment.Placed(id: "m4", text: "Mine", offsetMs: 90_000)
+        set.source = .listener
+        set.listenerMs = 90_000
+        let mine = LiveSessionLineUpRow(set)
+        XCTAssertEqual(mine.state, .listenerSet)
+        XCTAssertEqual(mine.place, "1:30", "the listener's own place is not an estimate")
+        XCTAssertEqual(mine.stateLine, "Where you set it")
     }
 }

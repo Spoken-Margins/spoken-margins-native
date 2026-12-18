@@ -169,7 +169,7 @@ struct LiveSessionLineUpView: View {
                     if let from = row.from { Text(from).font(.subheadline.monospacedDigit()) }
                 }
                 Text(placed.text).font(.body)
-                Label(row.stateLine, systemImage: row.state == .matched ? "checkmark.circle.fill" : "circle")
+                Label(row.stateLine, systemImage: row.state == .matched ? "checkmark.circle.fill" : row.state == .listenerSet ? "hand.point.up.left.fill" : "circle")
                     .font(.footnote.weight(.semibold))
                 if let said = row.said {
                     Text("\u{201C}\(said)\u{201D}").font(.footnote)

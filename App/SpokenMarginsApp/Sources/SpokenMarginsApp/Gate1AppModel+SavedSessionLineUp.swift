@@ -39,12 +39,13 @@ extension Gate1AppModel {
                 .filter { $0.status == "active" }.map(\.id))
             let session = LiveSessionItemLineUp.session(of: record, activeMarginIds: active)
             guard !session.margins.isEmpty else { return nil }
-            let recording = item.media?.url.flatMap(URL.init(string:))
+            let hasRecording = LiveSessionItemLineUp.hasRecording(item)
+            let recording = hasRecording ? item.media?.url.flatMap(URL.init(string:)) : nil
             let hear = recording.flatMap { $0.isFileURL && FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
             return SavedSessionLineUpOffer(
                 itemId: itemId, session: session, record: record,
                 canUndo: LiveSessionItemLineUp.Undo.load(itemId: itemId, from: directory) != nil,
-                hasRecording: recording != nil, hearURL: hear
+                hasRecording: hasRecording, hearURL: hear
             )
         }.value
     }
@@ -57,23 +58,23 @@ extension Gate1AppModel {
         let store = try requireStore()
         guard let directory = Self.liveSessionDirectory else { throw SavedSessionLineUpFailure.notAvailable }
         releaseFromPlayer(itemId: offer.itemId)
-        // The recording's transcript first, so each Margin's anchor is built against it as a Margin taken while
-        // listening would be.
-        if offer.hasRecording {
-            await attachSourceTranscriptTimelineOffMain(Self.timeline(for: transcript), itemId: offer.itemId)
-        }
         let record = offer.record
-        let applied = try await StoreReader(store).readInOrder(LiveSessionWrites.orderKey) {
-            try LiveSessionItemLineUp.apply(transcript: transcript, placed: placed, record: record, repository: $0)
-        }
+        let itemId = offer.itemId
+        // The Undo is written inside the line-up's transaction, before its first write: a line-up is never on the item
+        // without it. If the line-up then fails, the Undo that was there before (or none) is put back.
+        let previous = await Task.detached(priority: .userInitiated) { LiveSessionItemLineUp.Undo.load(itemId: itemId, from: directory) }.value
+        let applied: LiveSessionItemLineUp.Applied
         do {
-            try await Task.detached(priority: .userInitiated) { try applied.undo.save(in: directory) }.value
-        } catch {
-            // Without its undo a line-up can't be taken back, so it is taken back now.
-            _ = try? await StoreReader(store).readInOrder(LiveSessionWrites.orderKey) {
-                try LiveSessionItemLineUp.undo(applied.undo, record: applied.record, repository: $0)
+            applied = try await StoreReader(store).readInOrder(LiveSessionWrites.orderKey) {
+                try LiveSessionItemLineUp.apply(
+                    transcript: transcript, placed: placed, record: record, repository: $0,
+                    saveUndo: { try $0.save(in: directory) }
+                )
             }
-            await refreshLinedUpItem(offer.itemId, store: store)
+        } catch {
+            await Task.detached(priority: .userInitiated) {
+                if let previous { try? previous.save(in: directory) } else { LiveSessionItemLineUp.Undo.remove(itemId: itemId, from: directory) }
+            }.value
             throw error
         }
         // The record is the export's evidence; a record that didn't save leaves the Margins where they now are.
@@ -102,11 +103,6 @@ extension Gate1AppModel {
             if (try? restored.save(in: directory)) != nil { LiveSessionItemLineUp.Undo.remove(itemId: itemId, from: directory) }
         }.value
         SavedMarginPhotoIndex.shared.add(restored)
-        // A recording that had a transcript before gets it back; one that had none keeps the new one, which moves no
-        // Margin.
-        if undo.itemText == nil, let earlier = restored.transcript {
-            await attachSourceTranscriptTimelineOffMain(Self.timeline(for: earlier), itemId: itemId)
-        }
         await refreshLinedUpItem(itemId, store: store)
     }
 
