@@ -70,9 +70,20 @@ scripts/batch_compile_check.py 6465 6452 6460
 scripts/batch_compile_check.py --armed
 ```
 
-It merges each PR onto a fresh `origin/main` in a throwaway worktree, skips any PR that conflicts, and runs one simulator `build-for-testing` through `scripts/xcodebuild-lane`. That takes about three minutes. It prints one line per PR: compiles in the set, breaks the build (with the file and line), conflicts, or not included. Add `--bisect` to build once more without the PRs it blames, so you learn whether the rest compile; it never runs more than three builds. It refuses to start with less than 15 GB free (`--min-free-gb` changes that). It removes its worktree when it ends, and it never touches your checkout, a simulator or GitHub.
+It merges each PR onto a fresh `origin/main` in a throwaway worktree, skips any PR that conflicts, and runs one simulator `build-for-testing` through `scripts/xcodebuild-lane`. That takes about three minutes. It prints one line per PR:
 
-What it shows: that these PRs compile together, with this Mac's Xcode. What it does not show: that they work, that their tests pass, or that the hosted runner's Xcode agrees. "Likely culprit" means the PR changed the file the error is in; an error in a file no PR touched is listed on its own line.
+1. **Compiles in the set.**
+2. **Breaks the build**, with the file and line. Said only when a build proved it: the PR alone failed, or the set built once that PR was left out.
+3. **Likely breaks**, with the file it touches. The PR changed the file the error is in, but nothing proved it was the cause; two PRs that change the same file are both named. A match on the file name alone is marked weaker.
+4. **Conflicts**, or **not included** (closed, could not be fetched, or refused, below).
+
+An error in a file no PR touched is listed on its own line. Add `--bisect` to build once more without the suspects, so you learn whether the rest compile; it never runs more than three builds. It exits 0 only when every PR you named was built and compiles; a conflict or a PR it left out makes it exit 1 and says how many PRs were not checked.
+
+**It builds only PRs whose branch is in this repository.** A build runs the PR's `project.yml`, build phases and package plugins on the owner's Mac, so a PR from a fork is refused unless you pass `--allow-untrusted`. The project App's PRs are in this repository and pass.
+
+It refuses to start with less than 15 GB free (`--min-free-gb` changes that). It removes its worktree when it ends, also when stopped, and stops the build first. In your checkout it moves only the `origin/main` remote-tracking ref: your branch, index, files, FETCH_HEAD and stash are untouched. It never touches a simulator or GitHub.
+
+What it shows: that these PRs compile together, with this Mac's Xcode. What it does not show: that they work, that their tests pass, or that the hosted runner's Xcode agrees.
 
 ## Guard rails (deterministic, not advisory)
 

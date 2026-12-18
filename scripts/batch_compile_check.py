@@ -13,22 +13,31 @@ not compile cost 22 failed merge-group runs. One local build of the whole batch 
 
 What it does:
   1. Refuses to start when the disk has less than --min-free-gb free (default 15).
-  2. Fetches origin/main and makes a throwaway worktree on a detached HEAD at it, under the main checkout's
-     git-ignored .claude/worktrees/. Your checkout, branch, index and stash are never touched.
-  3. Merges each PR head in turn. A PR that conflicts is recorded, its merge aborted, and the run carries on.
-  4. If project.yml changed, runs `xcodegen generate` and says whether the committed project differed.
-  5. Runs ONE `build-for-testing` for the generic iOS Simulator through scripts/xcodebuild-lane. The full log goes
+  2. Builds only trusted PRs. A build runs the PR's project.yml, build phases and package plugins on this Mac, so a
+     PR from a fork (cross-repository) is refused and marked NOT INCLUDED unless you pass --allow-untrusted. A branch
+     in this repository can only be pushed by someone with write access, so same-repository PRs pass, including the
+     project App's (whose author association reads CONTRIBUTOR). Closed PRs are not included either.
+  3. Fetches origin/main and makes a throwaway worktree on a detached HEAD at it, under the main checkout's
+     git-ignored .claude/worktrees/. In your checkout it updates only the origin/main remote-tracking ref; your
+     branch, index, working files, FETCH_HEAD and stash are untouched.
+  4. Merges each PR head in turn. A PR that conflicts is recorded, its merge aborted, and the run carries on.
+  5. If project.yml changed, runs `xcodegen generate` and says whether the committed project differed.
+  6. Runs ONE `build-for-testing` for the generic iOS Simulator through scripts/xcodebuild-lane. The full log goes
      to artifacts/batch-compile/; only `error:` lines and the final BUILD line are read back.
-  6. On a failure, names the PR(s) whose diff touches each error's file as the likely culprit. With --bisect
-     (at most 3 builds in all) it drops the culprits and builds the rest to say whether they compile.
-  7. Removes the throwaway worktree, also on a failure or Ctrl-C.
+  7. On a failure, a PR whose diff touches an error's file is LIKELY BREAKS (a match on the file name alone is
+     marked weaker). BREAKS THE BUILD is said only when a build proved it: the PR alone failed, or the set built
+     once that one PR was left out. With --bisect (at most 3 builds in all) it drops the suspects and builds the rest.
+  8. Removes the throwaway worktree, also on a failure, Ctrl-C, SIGTERM or SIGHUP (the build is stopped first).
+     Before any reset, merge abort or delete it checks that git really is in the throwaway worktree, and skips
+     with a loud line if not.
 
 What it shows: whether these PRs compile together, on this Mac's Xcode. Not behaviour, not tests, and not that the
 hosted runner's Xcode agrees. It never boots a simulator and never runs a test.
 
-It changes nothing on GitHub: no labels, no comments, no pushes. It only reads PR heads and the automerge list.
+It changes nothing on GitHub: no labels, no comments, no pushes. It only reads PRs, their heads and the automerge list.
 
-Exit 0 when every included PR compiles; 1 when the build failed (or nothing was included); 2 when it could not start.
+Exit 0 only when every requested PR was built and compiles; 1 when any did not compile or was not checked
+(conflict, refused, closed, could not fetch); 2 when it could not start (disk floor, no origin/main, no worktree).
 Stdlib only.
 """
 from __future__ import annotations
@@ -50,6 +59,7 @@ SCRIPTS = Path(__file__).resolve().parent
 REPO_SLUG = 'Spoken-Margins/spoken-margins-native'
 DEFAULT_FLOOR_GB = 15.0
 MAX_BUILDS = 3   # hard cap: the first build plus at most two bisect builds
+STOP_GRACE = 30  # seconds the build gets to stop after SIGTERM before it is killed
 GB = 1000 ** 3
 GIT_ID = ['-c', 'user.name=batch-compile-check', '-c', 'user.email=batch-compile-check@localhost']
 BUILD_ARGS = ['-project', 'SpokenMarginsNative.xcodeproj', '-scheme', 'SpokenMarginsApp',
@@ -57,9 +67,11 @@ BUILD_ARGS = ['-project', 'SpokenMarginsNative.xcodeproj', '-scheme', 'SpokenMar
 
 COMPILES = 'COMPILES IN THE SET'
 BREAKS = 'BREAKS THE BUILD'
+LIKELY = 'LIKELY BREAKS'
 CONFLICTS = 'CONFLICTS'
 NOT_INCLUDED = 'NOT INCLUDED'
 UNKNOWN = 'NOT SHOWN (the set did not build)'
+NOT_CHECKED = (CONFLICTS, NOT_INCLUDED)
 
 # /abs/path/File.swift:43:21: error: message   (clang and swiftc; the column is optional)
 LOCATED_ERROR = re.compile(r'^(?P<file>/[^:\n]+?):(?P<line>\d+)(?::(?P<col>\d+))?:\s*(?:fatal )?error:\s*(?P<msg>.*\S)\s*$')
@@ -119,23 +131,34 @@ def build_succeeded(returncode: int, log_text: str) -> bool:
     return returncode == 0 and bool(last) and 'SUCCEEDED' in last
 
 
-def attribute(errors: Sequence[BuildError], pr_files: Dict[int, Sequence[str]]) -> Dict[BuildError, List[int]]:
-    """Each error to every PR whose diff touches its file: the exact path first, else the same file name."""
+@dataclass(frozen=True)
+class Match:
+    prs: Tuple[int, ...]
+    by: str   # 'path': the PR changed that exact file; 'name': only a file with the same name; '': no PR
+
+    def __iter__(self):   # so `list(match)` and `n in match` read the PRs
+        return iter(self.prs)
+
+
+def attribute(errors: Sequence[BuildError], pr_files: Dict[int, Sequence[str]]) -> Dict[BuildError, Match]:
+    """Each error to every PR whose diff touches its file: the exact path first, else (weaker) the same file name."""
     result = {}
     for error in errors:
         if not error.file:
-            result[error] = []
+            result[error] = Match((), '')
             continue
-        exact = sorted(n for n, files in pr_files.items() if error.file in files)
-        if not exact:
-            name = os.path.basename(error.file)
-            exact = sorted(n for n, files in pr_files.items() if any(os.path.basename(f) == name for f in files))
-        result[error] = exact
+        exact = tuple(sorted(n for n, files in pr_files.items() if error.file in files))
+        if exact:
+            result[error] = Match(exact, 'path')
+            continue
+        name = os.path.basename(error.file)
+        named = tuple(sorted(n for n, files in pr_files.items() if any(os.path.basename(f) == name for f in files)))
+        result[error] = Match(named, 'name' if named else '')
     return result
 
 
-def culprits(attribution: Dict[BuildError, List[int]]) -> List[int]:
-    return sorted({n for prs in attribution.values() for n in prs})
+def culprits(attribution: Dict[BuildError, Match]) -> List[int]:
+    return sorted({n for match in attribution.values() for n in match.prs})
 
 
 def bisect_set(included: Sequence[int], suspects: Sequence[int]) -> List[int]:
@@ -148,6 +171,21 @@ def bisect_set(included: Sequence[int], suspects: Sequence[int]) -> List[int]:
 
 def disk_ok(free_bytes: int, floor_gb: float) -> bool:
     return free_bytes >= floor_gb * GB
+
+
+TRUSTED_ASSOCIATIONS = ('OWNER', 'MEMBER', 'COLLABORATOR')
+
+
+def untrusted_reason(info: dict, repo: str = REPO_SLUG) -> Optional[str]:
+    """Why a PR must not be built on this Mac, or None. `info` holds the REST fields state, author_association,
+    head_repo and base_repo. A same-repository head is trusted because only a writer can push a branch here; that is
+    how the project App's PRs (author association CONTRIBUTOR) pass. A fork's head is refused whoever wrote it."""
+    if info.get('state') != 'open':
+        return f'not open ({info.get("state") or "unknown"})'
+    head, base = info.get('head_repo'), info.get('base_repo') or repo
+    if not head or head.lower() != base.lower():
+        return f'untrusted: its head is in {head or "a deleted fork"}, not {base} (pass --allow-untrusted to build it)'
+    return None
 
 
 @dataclass
@@ -177,16 +215,26 @@ class Report:
     xcodegen: Optional[str] = None
     unattributed: List[str] = field(default_factory=list)
     stopped: Optional[str] = None
+    could_not_start: bool = False
+
+    def not_checked(self) -> List[int]:
+        return [n for n, r in self.results.items() if r.verdict in NOT_CHECKED]
 
     def ok(self) -> bool:
-        included = [r for r in self.results.values() if r.verdict not in (CONFLICTS, NOT_INCLUDED)]
-        return bool(included) and all(r.verdict == COMPILES for r in included) and not self.stopped
+        """Every requested PR was built and compiles."""
+        return bool(self.results) and not self.stopped and all(r.verdict == COMPILES for r in self.results.values())
+
+    def exit_code(self) -> int:
+        if self.could_not_start:
+            return 2
+        return 0 if self.ok() else 1
 
     def as_json(self) -> dict:
         return {
             'base': self.base,
             'ok': self.ok(),
             'stopped': self.stopped,
+            'not_checked': self.not_checked(),
             'xcodegen': self.xcodegen,
             'prs': [vars(r) for r in self.results.values()],
             'builds': [{'prs': b.prs, 'succeeded': b.succeeded, 'seconds': round(b.seconds, 1),
@@ -196,29 +244,51 @@ class Report:
         }
 
 
+def _blame(result: PRResult, verdict: str, text: str) -> None:
+    if result.verdict != BREAKS:   # a proof is never downgraded by a later, weaker match
+        result.verdict = verdict
+    if text not in result.errors:
+        result.errors.append(text)
+    result.detail = result.errors[0]
+
+
 def apply_build(report: Report, run: BuildRun, pr_files: Dict[int, Sequence[str]]) -> List[int]:
-    """Set verdicts from one build of `run.prs`; returns the likely culprits (empty when it built or none matched)."""
+    """Set verdicts from one build of `run.prs`; returns the suspects (empty when it built or none matched).
+
+    A failed build of one PR alone proves that PR breaks it. In a bigger set a PR that touches an error's file is only
+    LIKELY BREAKS, with the file it touches (or, weaker, a file with the same name) in the verdict."""
     if run.succeeded:
         for n in run.prs:
             report.results[n].verdict, report.results[n].detail = COMPILES, ''
         return []
     files = {n: pr_files.get(n, ()) for n in run.prs}
     attribution = attribute(run.errors, files)
-    for error, prs in attribution.items():
+    alone = run.prs[0] if len(run.prs) == 1 else None
+    for error, match in attribution.items():
         text = f'{error.where()} {error.message}'
-        if not prs:
+        if alone is not None:
+            _blame(report.results[alone], BREAKS, text)
+            continue
+        if not match.prs:
             if text not in report.unattributed:
                 report.unattributed.append(text)
-        for n in prs:
-            result = report.results[n]
-            result.verdict = BREAKS
-            if text not in result.errors:
-                result.errors.append(text)
-            result.detail = result.errors[0]
+        for n in match.prs:
+            how = f'(touches {error.file})' if match.by == 'path' else \
+                f'(weaker: only a file named {os.path.basename(error.file)})'
+            _blame(report.results[n], f'{LIKELY} {how}', text)
+    if alone is not None and not run.errors:
+        _blame(report.results[alone], BREAKS, run.final_line or 'no error line; read the log')
     for n in run.prs:
-        if report.results[n].verdict != BREAKS:
+        if not report.results[n].verdict.startswith((BREAKS, LIKELY)):
             report.results[n].verdict, report.results[n].detail = UNKNOWN, ''
-    return culprits(attribution)
+    return [alone] if alone is not None else culprits(attribution)
+
+
+def prove_lone_suspect(report: Report, suspects: Sequence[int], rest_built: bool) -> None:
+    """The set failed, and built once its only suspect was left out: that suspect is proved to break it."""
+    if rest_built and len(suspects) == 1:
+        result = report.results[suspects[0]]
+        result.verdict = BREAKS
 
 
 def render_table(report: Report) -> str:
@@ -234,6 +304,9 @@ def render_table(report: Report) -> str:
         lines.extend(f'  {text}' for text in report.unattributed)
     if report.xcodegen:
         lines.append(f'xcodegen: {report.xcodegen}')
+    skipped = report.not_checked()
+    if skipped:
+        lines.append(f'{len(skipped)} PRs not checked: ' + ', '.join(f'#{n}' for n in skipped))
     if report.stopped:
         lines.append(f'Stopped: {report.stopped}')
     total = sum(b.seconds for b in report.builds)
@@ -248,16 +321,14 @@ def render_table(report: Report) -> str:
 Runner = Callable[..., subprocess.CompletedProcess]
 
 
-def default_runner(cmd, cwd=None, stdout_path=None):
-    if stdout_path:
-        with open(stdout_path, 'w') as handle:
-            return subprocess.run(cmd, cwd=cwd, stdout=handle, stderr=subprocess.STDOUT, text=True)
+def default_runner(cmd, cwd=None):
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
 
 
 @dataclass
 class Tools:
     run: Runner = default_runner
+    popen: Callable[..., subprocess.Popen] = subprocess.Popen
     build_command: Sequence[str] = (str(SCRIPTS / 'xcodebuild-lane'),)
     xcodegen_command: Sequence[str] = ('xcodegen', 'generate')
     free_bytes: Callable[[Path], int] = lambda path: shutil.disk_usage(path).free
@@ -277,11 +348,57 @@ def armed_prs(tools: Tools) -> List[int]:
     return sorted(int(n) for n in done.stdout.split())
 
 
+def pr_info(tools: Tools, n: int) -> Optional[dict]:
+    """The PR's state, author association and head and base repositories (REST), or None when the read failed."""
+    done = tools.run(['gh', 'api', f'repos/{REPO_SLUG}/pulls/{n}', '--jq',
+                      '{state: .state, author_association: .author_association, '
+                      'head_repo: .head.repo.full_name, base_repo: .base.repo.full_name}'])
+    if done.returncode != 0:
+        return None
+    try:
+        return json.loads(done.stdout)
+    except ValueError:
+        return None
+
+
 def main_checkout(tools: Tools, cwd) -> Path:
     common = git(tools, cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir')
     if common.returncode != 0:
         raise RuntimeError('not inside a git checkout')
     return Path(common.stdout.strip()).parent
+
+
+def in_own_worktree(tools: Tools, worktree: Path) -> bool:
+    """True only when git run in `worktree` finds that worktree, not a checkout above it. The worktree sits inside the
+    main checkout, so with its .git file gone git would search upward and a reset would land on the owner's files."""
+    done = git(tools, worktree, 'rev-parse', '--show-toplevel')
+    if done.returncode != 0 or not done.stdout.strip():
+        return False
+    return Path(done.stdout.strip()).resolve() == Path(worktree).resolve()
+
+
+def guarded(tools: Tools, worktree: Path, what: str) -> bool:
+    if in_own_worktree(tools, worktree):
+        return True
+    tools.log(f'!!! NOT RUNNING {what}: git in {worktree} does not find that worktree (its .git file is missing or '
+              f'wrong), so the command could reach the checkout above it. Look at {worktree} by hand.')
+    return False
+
+
+def trusted_prs(tools: Tools, prs: Sequence[int], report: Report, allow_untrusted: bool) -> List[int]:
+    kept = []
+    for n in prs:
+        info = pr_info(tools, n)
+        if info is None:
+            report.results[n].verdict, report.results[n].detail = NOT_INCLUDED, 'could not read the PR from GitHub'
+            continue
+        reason = untrusted_reason(info)
+        if reason and not (allow_untrusted and reason.startswith('untrusted')):
+            report.results[n].verdict, report.results[n].detail = NOT_INCLUDED, reason
+            tools.log(f'#{n} not included: {reason}')
+            continue
+        kept.append(n)
+    return kept
 
 
 def merge_prs(tools: Tools, worktree: Path, base: str, prs: Sequence[int], report: Report,
@@ -302,7 +419,8 @@ def merge_prs(tools: Tools, worktree: Path, base: str, prs: Sequence[int], repor
         done = git(tools, worktree, 'merge', '--no-edit', '--no-ff', '-q', sha)
         if done.returncode != 0:
             unmerged = git(tools, worktree, 'diff', '--name-only', '--diff-filter=U').stdout.split()
-            git(tools, worktree, 'merge', '--abort')
+            if guarded(tools, worktree, 'git merge --abort'):
+                git(tools, worktree, 'merge', '--abort')
             result.verdict = CONFLICTS
             result.detail = ', '.join(unmerged[:3]) + (' ...' if len(unmerged) > 3 else '') if unmerged else \
                 done.stderr.strip().splitlines()[-1][:120] if done.stderr.strip() else 'merge failed'
@@ -324,20 +442,40 @@ def regenerate_project(tools: Tools, worktree: Path, base: str) -> Optional[str]
             else 'ran; the committed project matched')
 
 
+def wait_build(tools: Tools, proc) -> int:
+    """Wait for the build; on an interrupt stop it (SIGTERM, then kill after STOP_GRACE) before re-raising, so its
+    DerivedData is not deleted under a running compiler."""
+    try:
+        return proc.wait()
+    except KeyboardInterrupt:
+        tools.log('Interrupted: stopping the build first.')
+        proc.send_signal(signal.SIGTERM)
+        try:
+            proc.wait(timeout=STOP_GRACE)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+        raise
+
+
 def build(tools: Tools, worktree: Path, prs: List[int], log_path: Path) -> BuildRun:
     log_path.parent.mkdir(parents=True, exist_ok=True)
     cmd = [*tools.build_command, *BUILD_ARGS, '-derivedDataPath', str(worktree / '.build' / 'dd'), 'build-for-testing']
     tools.log(f'Building {len(prs)} PRs; log: {log_path}')
     start = tools.clock()
-    done = tools.run(cmd, cwd=str(worktree), stdout_path=str(log_path))
+    with open(log_path, 'w') as handle:
+        proc = tools.popen(cmd, cwd=str(worktree), stdout=handle, stderr=subprocess.STDOUT)
+        returncode = wait_build(tools, proc)
     seconds = tools.clock() - start
     text = log_path.read_text(errors='replace') if log_path.exists() else ''
-    return BuildRun(list(prs), build_succeeded(done.returncode, text), seconds, final_build_line(text), str(log_path),
+    return BuildRun(list(prs), build_succeeded(returncode, text), seconds, final_build_line(text), str(log_path),
                     parse_errors(text, str(worktree)))
 
 
 def remove_worktree(tools: Tools, checkout: Path, worktree: Path) -> None:
     if not worktree.exists():
+        return
+    if not guarded(tools, worktree, 'the clean-up (merge --abort, reset --hard, deleting .build)'):
         return
     shutil.rmtree(worktree / '.build', ignore_errors=True)
     git(tools, worktree, 'merge', '--abort')          # a no-op unless interrupted mid-merge
@@ -347,71 +485,79 @@ def remove_worktree(tools: Tools, checkout: Path, worktree: Path) -> None:
         tools.log(f'Could not remove the throwaway worktree {worktree}: {done.stderr.strip()[:200]}')
 
 
+def stop(report: Report, reason: str, could_not_start: bool = False) -> Report:
+    report.stopped, report.could_not_start = reason, could_not_start
+    return report
+
+
 def check(prs: Sequence[int], *, cwd, tools: Tools, floor_gb: float = DEFAULT_FLOOR_GB, bisect: bool = False,
-          max_builds: int = MAX_BUILDS, stamp: Optional[str] = None,
+          max_builds: int = MAX_BUILDS, stamp: Optional[str] = None, allow_untrusted: bool = False,
           pr_files: Optional[Dict[int, List[str]]] = None) -> Report:
     report = Report(results={n: PRResult(n) for n in dict.fromkeys(prs)})
     checkout = main_checkout(tools, cwd)
     free = tools.free_bytes(checkout)
     if not disk_ok(free, floor_gb):
-        report.stopped = f'{free / GB:.1f} GB free, under the {floor_gb:g} GB floor; nothing was built'
-        return report
+        return stop(report, f'{free / GB:.1f} GB free, under the {floor_gb:g} GB floor; nothing was built', True)
     if not report.results:
-        report.stopped = 'no PRs to check'
-        return report
-    if git(tools, checkout, 'fetch', '-q', 'origin', 'main').returncode != 0:
-        report.stopped = 'could not fetch origin/main'
-        return report
+        return stop(report, 'no PRs to check', True)
+    wanted = trusted_prs(tools, list(report.results), report, allow_untrusted)
+    if not wanted:
+        return stop(report, 'no PR could be built (see NOT INCLUDED); nothing was built')
+    # --no-write-fetch-head: the caller's checkout keeps its FETCH_HEAD; only refs/remotes/origin/main moves.
+    if git(tools, checkout, 'fetch', '-q', '--no-write-fetch-head', 'origin', 'main').returncode != 0:
+        return stop(report, 'could not fetch origin/main', True)
     report.base = git(tools, checkout, 'rev-parse', 'origin/main').stdout.strip()
-    stamp = stamp or time.strftime('%Y%m%d-%H%M%S')
-    worktree = checkout / '.claude' / 'worktrees' / f'batch-compile-{stamp}-{os.getpid()}'
+    run_id = f'{stamp or time.strftime("%Y%m%d-%H%M%S")}-{os.getpid()}'
+    worktree = checkout / '.claude' / 'worktrees' / f'batch-compile-{run_id}'
     logs = Path(git(tools, cwd, 'rev-parse', '--show-toplevel').stdout.strip() or checkout) / 'artifacts' / 'batch-compile'
     pr_files = dict(pr_files or {})
     added = git(tools, checkout, 'worktree', 'add', '-q', '--detach', str(worktree), report.base)
     if added.returncode != 0:
-        report.stopped = f'could not make the throwaway worktree: {added.stderr.strip()[:200]}'
-        return report
+        return stop(report, f'could not make the throwaway worktree: {added.stderr.strip()[:200]}', True)
     try:
-        included = merge_prs(tools, worktree, report.base, list(report.results), report, pr_files)
+        included = merge_prs(tools, worktree, report.base, wanted, report, pr_files)
         if not included:
-            report.stopped = 'no PR merged cleanly; nothing was built'
-            return report
+            return stop(report, 'no PR merged cleanly; nothing was built')
         report.xcodegen = regenerate_project(tools, worktree, report.base)
-        run = build(tools, worktree, included, logs / f'{stamp}-build1.log')
+        run = build(tools, worktree, included, logs / f'{run_id}-build1.log')
         report.builds.append(run)
         suspects = apply_build(report, run, pr_files)
         while bisect and not run.succeeded and len(report.builds) < max_builds:
             rest = bisect_set(run.prs, suspects)
-            if not rest:
+            if not rest or not guarded(tools, worktree, 'git reset --hard for the bisect build'):
                 break
             git(tools, worktree, 'reset', '-q', '--hard', report.base)
             rest = merge_prs(tools, worktree, report.base, rest, report, pr_files)
             if not rest:
                 break
             report.xcodegen = regenerate_project(tools, worktree, report.base) or report.xcodegen
-            run = build(tools, worktree, rest, logs / f'{stamp}-build{len(report.builds) + 1}.log')
+            run = build(tools, worktree, rest, logs / f'{run_id}-build{len(report.builds) + 1}.log')
             report.builds.append(run)
+            prove_lone_suspect(report, suspects, run.succeeded)
             suspects = apply_build(report, run, pr_files)
         return report
     finally:
         remove_worktree(tools, checkout, worktree)
 
 
-def main(argv=None) -> int:
+def main(argv=None, tools: Optional[Tools] = None) -> int:
     parser = argparse.ArgumentParser(
         description='Compile a batch of open PRs together on origin/main with one local build (optional tool, #6469). '
-                    'Changes nothing on GitHub: no labels, no comments, no pushes. Never boots a simulator or runs tests.',
+                    'Changes nothing on GitHub: no labels, no comments, no pushes. Never boots a simulator or runs tests. '
+                    'Builds only same-repository PRs: a fork PR\'s project and build scripts would run on this Mac.',
         formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__.split('\n\n', 2)[2])
     parser.add_argument('prs', nargs='*', type=int, help='PR numbers, merged in this order')
     parser.add_argument('--armed', action='store_true', help='add every open PR labelled automerge')
     parser.add_argument('--bisect', action='store_true',
                         help=f'on a failure, build again without the likely culprits ({MAX_BUILDS} builds at most)')
+    parser.add_argument('--allow-untrusted', action='store_true',
+                        help='also build PRs from forks; their project.yml, build phases and plugins run on this Mac')
     parser.add_argument('--min-free-gb', type=float, default=DEFAULT_FLOOR_GB,
                         help=f'refuse to start below this much free disk (default {DEFAULT_FLOOR_GB:g})')
     parser.add_argument('--json', action='store_true', help='print the report as JSON')
     args = parser.parse_args(argv)
 
-    tools = Tools()
+    tools = tools or Tools()
     prs = list(args.prs)
     if args.armed:
         try:
@@ -422,21 +568,25 @@ def main(argv=None) -> int:
     if not prs:
         parser.error('name PR numbers or pass --armed')
 
-    def stop(signum, _frame):
+    def interrupted(signum, _frame):
         raise KeyboardInterrupt
-    signal.signal(signal.SIGTERM, stop)
+    previous = {signum: signal.signal(signum, interrupted) for signum in (signal.SIGTERM, signal.SIGHUP)}
     try:
-        report = check(prs, cwd=Path.cwd(), tools=tools, floor_gb=args.min_free_gb, bisect=args.bisect)
+        report = check(prs, cwd=Path.cwd(), tools=tools, floor_gb=args.min_free_gb, bisect=args.bisect,
+                       allow_untrusted=args.allow_untrusted)
     except KeyboardInterrupt:
-        print('Interrupted; the throwaway worktree was removed.', file=sys.stderr)
+        print('Interrupted; the build was stopped and the throwaway worktree removed.', file=sys.stderr)
         return 2
     except RuntimeError as error:
         print(error, file=sys.stderr)
         return 2
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
     print(json.dumps(report.as_json(), indent=2) if args.json else render_table(report))
-    if report.stopped and not report.builds:
-        return 2
-    return 0 if report.ok() else 1
+    if report.stopped:
+        print(f'Stopped: {report.stopped}', file=sys.stderr)
+    return report.exit_code()
 
 
 if __name__ == '__main__':
