@@ -102,6 +102,7 @@ public enum ResearchNextRound {
         lines.append("1. Ask me at most two short questions about where to go next, then wait for my answers. While we talk, write no list or code block.")
         lines.append("2. When I say \"make the list\", give me new primary sources that follow from my Margins, not ones I have already heard. Use each one's own page; for a podcast episode, an Apple Podcasts episode link if you can.")
         lines.append(AssistantSetupPrompt.researchStopsParagraph)
+        lines.append(AssistantSetupPrompt.quoteMatchingLine)
         lines.append("")
         lines.append("The list is one JSON code block in the same format as before, with \"title\": \"\(flat(title))\".")
         lines.append("")

@@ -288,3 +288,23 @@ final class ResearchPromptTests: XCTestCase {
         XCTAssertEqual(ResearchNextRound.sourcesLine(sources), "2 sources \u{B7} 1 heard, 1 left")
     }
 }
+
+/// An AI that built a crash course (2026-12-18) asked how quotes are matched and what to do when it can't browse.
+final class ResearchPromptRulesTests: XCTestCase {
+    func testTheCrashCourseSaysHowQuotesAreFoundAndWhatToDoWithoutBrowsing() {
+        let text = AssistantSetupPrompt.make(
+            job: .crashCourse(topic: "Chips", level: .basics, pace: .longDay, quickFolderName: nil), date: Date(timeIntervalSince1970: 0),
+            offersStops: false)
+        XCTAssertTrue(text.contains(AssistantSetupPrompt.quoteMatchingLine))
+        XCTAssertTrue(text.contains("If you can't open links in this chat"))
+        XCTAssertTrue(text.contains("\"title\": \"The piece's own title\""))
+    }
+
+    func testTheStatedRuleIsTheResolversRule() {
+        // Curly apostrophe, other case, extra spaces: the same words in order still land, as the prompt promises.
+        let text = "Intro. The company’s first market was small, and it grew from there."
+        let quote = "the COMPANY'S   first market was small and it grew"
+        let item = StopLayerPlan.ItemText(id: "a", title: "A", text: text, chapters: [])
+        XCTAssertTrue(StopLayerPlan.placement(StopLayerPlan.place([.init(quote: quote, note: "n")], in: item)[0]).isPlaced)
+    }
+}
