@@ -78,7 +78,11 @@ SNAPSHOT = {
                                                              'against a 15-minute cron'},
         'merge-queue-label-bridge.yml': {'gap_minutes': 720, 'evidence': 'one schedule run (12:45Z) between the '
                                                                          'switch-over at 04:02Z and 17:58Z on '
-                                                                         '2026-11-20, against a 15-minute cron'},
+                                                                         '2026-11-20, against a 15-minute cron. '
+                                                                         'Kept for its 20-minute cron (#6453): on '
+                                                                         '2026-12-18 the repo\'s 15- to 60-minute '
+                                                                         'crons ran 4 or 5 times in 24 hours, median '
+                                                                         'gap 6 to 6.6 hours, longest about 11 hours'},
     },
 }
 
@@ -688,9 +692,24 @@ class Tree:
 
     def module(self, name: str, rel: str):
         if name not in self._modules:
-            for extra in (self.root / 'scripts', self.root / Path(rel).parent):
-                if str(extra) not in sys.path:
-                    sys.path.insert(0, str(extra))
+            # A script that imports a sibling (the bridge imports merge_queue_dequeued, #6453) must get this tree's
+            # copy. Under `ci_harness.py --diff` the other tree loads first, so put this tree's directories first and
+            # drop any sibling another tree left in sys.modules under the same name.
+            extras = [self.root / 'scripts', self.root / Path(rel).parent]
+            for extra in reversed(extras):
+                while str(extra) in sys.path:
+                    sys.path.remove(str(extra))
+                sys.path.insert(0, str(extra))
+            for key, loaded in list(sys.modules.items()):
+                path = getattr(loaded, '__file__', None)
+                if not path or key.startswith('ci_model_'):
+                    continue
+                path = Path(path)
+                for extra in extras:
+                    if path.parent != extra and path.name.endswith('.py') and (extra / path.name).is_file() \
+                            and path.stem == key and path.parent.name == extra.name:
+                        del sys.modules[key]
+                        break
             spec = importlib.util.spec_from_file_location(f'ci_model_{name}_{id(self)}', self.root / rel)
             module = importlib.util.module_from_spec(spec)
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):

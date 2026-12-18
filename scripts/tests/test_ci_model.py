@@ -276,6 +276,26 @@ class ScenarioTests(unittest.TestCase):
 
 
 class DiffTests(unittest.TestCase):
+    def test_each_tree_gets_its_own_copy_of_a_sibling_import(self):
+        # #6453: the bridge imports merge_queue_dequeued. Under `ci_harness.py --diff origin/main`, main's tree loaded
+        # its sibling first and the branch's bridge got main's copy (AttributeError: no TIMELINE_FIELDS).
+        with tempfile.TemporaryDirectory() as tmp:
+            trees = []
+            for value in ('old', 'new'):
+                scripts = Path(tmp, value, 'scripts')
+                scripts.mkdir(parents=True)
+                (scripts / 'ci6453_sibling.py').write_text(f'VALUE = {value!r}\n')
+                (scripts / 'ci6453_user.py').write_text('import ci6453_sibling\nVALUE = ci6453_sibling.VALUE\n')
+                tree = ci_model.Tree.__new__(ci_model.Tree)
+                tree.root, tree._modules = Path(tmp, value), {}
+                trees.append(tree)
+            saved_path = list(sys.path)
+            try:
+                self.assertEqual([t.module('user', 'scripts/ci6453_user.py').VALUE for t in trees], ['old', 'new'])
+            finally:
+                sys.path[:] = saved_path
+                sys.modules.pop('ci6453_sibling', None)
+
     def test_a_workflow_change_shows_as_a_changed_outcome(self):
         """A fixture whose label bridge job never runs: the static diff names it and scenario a stops merging."""
         with tempfile.TemporaryDirectory() as tmp:

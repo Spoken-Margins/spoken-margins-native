@@ -40,6 +40,16 @@
 # from each PR's timeline what the PR events used to say: a re-arm, and a label taken off a PR set to merge. A dispatch with `pr` checks that one PR (lane_conflicts.py's hand-off uses it). There is no
 # `workflow_run` start: a sweep when any PR's check finishes would race GitHub's removal of a failed group.
 #
+# Second start (#6453 review). A 20-minute cron runs beside the VPS so a PR is still queued, late, when the VPS is
+# down. It is lossy: on 2026-12-18 this repository's 15-, 20-, 30- and 60-minute crons (conflict-resolver,
+# open-cloud-prs, owner-tap-alert, testflight-testers-request) each ran 4 or 5 times in the last 24 hours, with a
+# median gap of 6 to 6.6 hours and a longest gap of about 11 hours. 20 minutes, not 10: test_scheduled_workflows.py
+# keeps every cron of 15 minutes or less off a workflow no event starts, and GitHub ran the shorter crons no more
+# often. A schedule run counts for the VPS's "no run in 15 minutes" test (COUNTED_EVENTS), so while the VPS works the
+# cron adds almost no sweeps. The CI model (scripts/ci_model.py SNAPSHOT schedule_observed) still gives this file one
+# schedule run every 12 hours, about the longest gap seen, so it credits the cron with nothing; scripts/ci_harness.py's KNOWN
+# lists what that leaves.
+#
 # Mark first, queue second (#6453). The first step runs merge_queue_dequeued.py --sweep, which replaces the
 # `merge-queue-dequeued` workflow (also `pull_request_target`, also blocked): for each open PR GitHub took out of the
 # queue since it was last armed, it posts the notifier's comment, adds `needs-fix` and takes `automerge` off for a
@@ -54,16 +64,20 @@
 #
 # Cost and catch: one Linux job of about 10 to 50 seconds per sweep (one billed minute), every 15 minutes while the
 # VPS backstop runs: about 96 a day with MERGE_QUEUE on, as before (the PR-event starts it replaces failed at startup
-# and cost nothing). Standard Linux runners are free on a public repository. Its real
+# and cost nothing). The 20-minute cron adds at most 72 a day if GitHub ran every tick and the VPS were down; at the
+# observed 4 or 5 ticks a day, about 5 billed minutes, and while the VPS runs a tick mostly replaces a dispatch.
+# Standard Linux runners are free on a public repository. Its real
 # cost is the merge group runs each queueing starts (Linux, plus a Mac for a Swift diff), and the mark step bounds
 # that to one group per arming: on 2026-12-18, with no mark, #6371 failed 19 groups and #6375 3,
 # and one PR merged between 03:18Z and 13:30Z. The mark step also cancels runs of merge groups that no longer exist.
 # Waste signal: a month in which agents run `gh pr merge` themselves and the bridge queues nothing, or in which the
-# mark step marks no removal.
+# mark step marks no removal. For the 20-minute cron: a month in which the VPS never went 30 minutes without a
+# dispatch, so no schedule run started a sweep the VPS would not have.
 name: merge-queue-label-bridge
 
 on:
   schedule:
+    - cron: '13,33,53 * * * *'  # a second, lossy start beside the VPS (see "Second start" above)
     - cron: '7 6 * * *'  # last resort only; the VPS backstop dispatches every 15 minutes
   workflow_dispatch:
     inputs:

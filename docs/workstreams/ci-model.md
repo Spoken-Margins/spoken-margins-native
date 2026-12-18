@@ -84,7 +84,10 @@ Each fix is replayed with `ci_harness.py --diff <merge>^1 <merge>` where the old
 Against `main` at b825e9dd, over the first 376 combinations, #4937 fixes 134 of 222 violating ones and moves 9 more
 from silent to told or slow. The expired-token fault added after #4942's audit adds 42 combinations, all of them told
 on the PR. After #4940 the harness runs 460 combinations (42 added: a Mac job that fails in a download, and one that fails a test) and 81 violations were left; after #5057 32 are left, all in `KNOWN`: dropped schedules with the
-backstop down (#4866, now reported by the wake sweep's rule 15), and GitHub's runner pool.
+backstop down (#4866, now reported by the wake sweep's rule 15), and GitHub's runner pool. #6453 (2026-12-18) took
+the bridge off `pull_request_target`, so every armed PR, not only a token-armed one, waits for a sweep: 92 are left,
+all in `KNOWN`. The 60 added are every non-token arming with the VPS down (slow: the PR waits for one of the few
+schedule runs GitHub makes a day) or with schedules dropped too (silent-stuck), the trade the Design on #6453 accepted.
 
 ## Assumptions
 

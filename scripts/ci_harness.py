@@ -920,12 +920,17 @@ KNOWN = {
     # A hosted Mac job that never gets a runner leaves its check queued; GitHub cancels it after 24 hours and the
     # merge-stall watch (not modelled) opens its issue after an hour. The pool is GitHub's.
     'web/*/mac-no-runner/*: silent-stuck': 'GitHub-hosted runner pool; merge-stall watch',
-    # A PR armed by a token-made label is queued only by the bridge's sweep, which only the VPS backstop starts in
-    # time. With the backstop down or every token it has refused, the PR waits for GitHub's daily tick. Nothing on the
-    # PR says so; the coordinator's wake sweep (scripts/sm_sweep.py rule 15) reports the missing bridge runs instead.
-    '*/token/schedules-dropped/*: silent-stuck': '#4866',
-    '*/token/schedules-dropped-backstop-403/*: silent-stuck': '#4866',
-    '*/token/backstop-off/*: slow': '#4866',
+    # Every armed PR is queued only by the bridge's sweep, which only the VPS backstop starts in time. Until 2026-12-18
+    # this was true of a PR armed by a token-made label (#4866); since #6453 it is true of every arming, because the
+    # bridge no longer starts on `pull_request_target` (the owner-approved Design on #6453: "the VPS becomes the main
+    # trigger; the daily schedule stays as the last resort"). With the VPS down, the PR waits for a schedule run that
+    # GitHub runs a few times a day (`slow`); with schedules dropped too, or every VPS dispatch refused, it waits with
+    # nothing on the PR saying so (`silent-stuck`). The coordinator's wake sweep (scripts/sm_sweep.py rule 15) reports
+    # the missing bridge runs; merge-stall's "Merging has stalled" issue comes only when another PR's hosted checks
+    # finish after the hour, or from the same VPS, so the model does not count it. 2026-12-18, #6453.
+    '*/*/schedules-dropped/*: silent-stuck': '#4866, #6453',
+    '*/*/schedules-dropped-backstop-403/*: silent-stuck': '#4866, #6453',
+    '*/*/backstop-off/*: slow': '#4866, #6453',
     # A Mac job that waits more than two hours for a runner on a PR merges late; capacity, not orchestration.
     'web/*/mac-slow-once/*: slow': 'GitHub-hosted runner pool',
 }

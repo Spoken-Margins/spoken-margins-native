@@ -21,7 +21,8 @@ SHORT = 15  # minutes: a schedule that can fire this often needs an event trigge
 ON_EVENTS = {
     'claude-audit.yml': 'workflow_run',
     'merge-stall.yml': 'workflow_run',
-    # #6453: no PR event may start a job that holds the App key; the VPS dispatches it every 15 minutes instead.
+    # #6453: no PR event may start a job that holds the App key; the VPS dispatches it every 15 minutes instead, with a
+    # 20-minute cron beside it as a second, lossy start.
     'merge-queue-label-bridge.yml': 'workflow_dispatch',
     'lane-conflicts.yml': 'pull_request',
 }
@@ -146,6 +147,33 @@ class ScheduleGuardTests(unittest.TestCase):
                 # A server-only workflow's one clock is the VPS (#6036); a cron beside it would start it twice.
                 self.assertEqual(daily, set() if name in backstop.SERVER_ONLY else set(slots))
         self.assertLessEqual(backstop.SERVER_ONLY, set(backstop.SLOTS))
+
+
+class BridgeSecondStartTests(unittest.TestCase):
+    """#6453: the bridge has no PR event, so a lossy 20-minute cron runs beside the VPS, and its runs count for the VPS."""
+    NAME = 'merge-queue-label-bridge.yml'
+
+    def test_the_bridge_has_a_cron_between_fifteen_minutes_and_an_hour_and_keeps_its_daily_last_resort(self):
+        crons = [entry['cron'] for entry in triggers(parse(ROOT / '.github/workflows' / self.NAME))['schedule']]
+        gaps = sorted(shortest_gap_minutes(c) for c in crons)
+        self.assertTrue(any(SHORT < gap <= 60 for gap in gaps), crons)
+        self.assertIn('7 6 * * *', crons)
+        for cron in crons:  # off the hour, where GitHub's load peaks
+            self.assertNotIn(0, field_values(cron.split()[0], 0, 59), cron)
+
+    def test_a_recent_schedule_run_holds_the_vps_dispatch_off_and_an_old_one_does_not(self):
+        import datetime as dt
+        now = dt.datetime(2026, 12, 18, 12, 0, tzinfo=dt.timezone.utc)
+
+        def newest(minutes_ago):
+            created = (now - dt.timedelta(minutes=minutes_ago)).strftime('%Y-%m-%dT%H:%M:%SZ')
+            runs = [{'created_at': created, 'event': 'schedule', 'status': 'completed', 'conclusion': 'success'}]
+            return backstop.newest_run(self.NAME, 'tok', lambda *a, **k: {'workflow_runs': runs})
+
+        interval = backstop.WORKFLOWS[self.NAME]
+        self.assertIsNotNone(newest(5))
+        self.assertFalse(backstop.decide(now, interval, newest(5))[0])
+        self.assertTrue(backstop.decide(now, interval, newest(40))[0])
 
 
 if __name__ == '__main__':
