@@ -23,14 +23,14 @@ import { answerLeft, canRunApp, offerAfter, type OfferMoment, type ShareEnd } fr
 import { answerWords, linkSender, markAnswered, shouldOffer } from '../logic/answer-prompt.ts';
 import { answerAsFile, answerFileLabel, answerFitsBox, sendAnswer, type AnswerSent, type ReadyBox } from '../answer-send.ts';
 import { AnswerCard, AnsweredCard, AppOffer, LevelWave, Pitch, SentCard } from './AnswerOffer.tsx';
-import { AnswerFailure, AnswerNameField, useSendAnswer, type SendTo } from './AnswerSend.tsx';
+import { AnswerFailure, AnswerNameField, WhoHears, useSendAnswer, type SendTo } from './AnswerSend.tsx';
 import { browserStorage } from '../logic/position-mirror.ts';
 import { SENDER_NAME_LIMIT, senderForPacket, senderNameHint, sendFile, sendRefusedNextStep } from '../logic/share-send.ts';
 import { NotSavedError } from '../logic/storage.ts';
 import { shareNativePacket } from '../logic/native-packets.ts';
 import { postAnswer, type ReplyFailure } from '../logic/reply-box.ts';
 import {
-  REPLY_SEND_WORDS, everythingSent, failureLine, fileInsteadLabel, forgetTicks, isSent, replyCaption, sendToLabel, sendsThroughLink, sentLine,
+  KEEP_COPY_LABEL, REPLY_SEND_WORDS, everythingSent, failureLine, fileInsteadLabel, forgetTicks, isSent, replyCaption, sendToLabel, sendsThroughLink, sentLine,
   splitForLink, withoutSent,
   type FileFallback,
 } from '../logic/reply-send.ts';
@@ -490,6 +490,7 @@ export function NowPlaying({
   const sendTo: SendTo | undefined = box
     ? {
         who: flow.who,
+        ...(box.box.audience && { audience: true }),
         fits: (m) => answerFitsBox(m, box),
         send: (m, name) => sendAnswer(data, episode, show, m, box, name),
         onSent: flow.onSent,
@@ -502,7 +503,7 @@ export function NowPlaying({
   // on an answer, the answered Margin's card stays there, read-only.
   const answered = composer?.answer ? composer.parent : undefined;
   const answerSlot = flow.sent ? (
-    <SentCard who={flow.who} />
+    <SentCard who={flow.who} audience={box?.box.audience === true} />
   ) : answered ? (
     <AnsweredCard key={answered.id} margin={answered} who={marginSenderName(answered, flow.sender)} />
   ) : flow.offer && !composer ? (
@@ -992,6 +993,7 @@ function ShareMargins({
       {box ? (
         <ReplyBoxActions
           sender={boxSender}
+          audience={box.box.audience === true}
           busy={busy}
           sending={sendingToBox}
           blocked={blocked}
@@ -1042,9 +1044,11 @@ function ShareMargins({
  * text button under its "instead" name. A box that can't take answers hides Send and puts the file button first.
  */
 function ReplyBoxActions({
-  sender, busy, sending, blocked, sendBlocked, fileOnlyLine, whyNot, nextStep, failure, sent, fallback, onSend, onFile,
+  sender, audience, busy, sending, blocked, sendBlocked, fileOnlyLine, whyNot, nextStep, failure, sent, fallback, onSend, onFile,
 }: {
   sender: string | undefined;
+  /** The link went to many listeners (#6012): the words say Spoken Margins passes answers on. */
+  audience: boolean;
   busy: boolean;
   sending: boolean;
   blocked: boolean;
@@ -1061,13 +1065,13 @@ function ReplyBoxActions({
   onFile: (how: 'save' | 'send') => void;
 }) {
   const ended = failure === 'ended';
-  const lead = failure ? failureLine(failure, sender) : sent ? sentLine(sender) : undefined;
+  const lead = failure ? failureLine(failure, sender, audience) : sent ? sentLine(sender, audience) : undefined;
   const tail = whyNot ?? nextStep;
   const fileOnly = whyNot ? undefined : fileOnlyLine;
   const described = lead || tail || fileOnly ? 'share-why-not' : undefined;
   return (
     <>
-      <p className="muted">{replyCaption(sender)}</p>
+      <p className="muted">{replyCaption(sender, audience)}</p>
       {/* The live region stays mounted and only its words change, so a screen reader announces them. */}
       <div role="status" id="share-why-not">
         {lead && <p className="muted">{lead}</p>}
@@ -1088,7 +1092,7 @@ function ReplyBoxActions({
           aria-describedby={described}
           onClick={() => onFile(fallback === 'save' ? 'save' : 'send')}
         >
-          {fileInsteadLabel(fallback)}
+          {ended && audience ? KEEP_COPY_LABEL : fileInsteadLabel(fallback)}
         </button>
       </div>
     </>
@@ -1230,7 +1234,8 @@ function WriteMargin({
         }}
       />
       {oneTap && !data.settings.senderName && savedRef.current === undefined && <AnswerNameField who={who} value={typedName ?? ''} onChange={setTypedName} />}
-      {oneTap && <AnswerFailure failure={sender.failure} who={who} />}
+      {oneTap && <WhoHears sendTo={sendTo} />}
+      {oneTap && <AnswerFailure failure={sender.failure} who={who} audience={sendTo?.audience} />}
       <div className="composer-actions">
         <button type="button" className="button" onClick={finish}>
           {savedRef.current ? 'Done' : 'Cancel'}
@@ -1600,7 +1605,7 @@ function RecordMargin({
       <div className="composer composer-recording composer-answer">
         <ReplyRow choice={reply} onToggle={onToggleReply} />
         <p className="recording-line">{oneTapPhase === 'sending' ? REPLY_SEND_WORDS.sending : answerWords(sendTo.who).panelTitle}</p>
-        <AnswerFailure failure={oneTapPhase === 'failed' ? sender.failure : undefined} who={sendTo.who} />
+        <AnswerFailure failure={oneTapPhase === 'failed' ? sender.failure : undefined} who={sendTo.who} audience={sendTo.audience} />
         {oneTapPhase === 'failed' && (
           <div className="composer-actions">
             <button type="button" className="button" onClick={close}>
@@ -1695,7 +1700,7 @@ function RecordMargin({
             setPrefilled(true);
           }}
         />
-        {canSendSaved && <AnswerFailure failure={sender.failure} who={sendTo.who} />}
+        {canSendSaved && <AnswerFailure failure={sender.failure} who={sendTo.who} audience={sendTo.audience} />}
         <div className="composer-actions">
           <button type="button" className="button" disabled={saving === 'saving' || sender.sending} onClick={() => void undo()}>
             {saving === 'not-saved' ? 'Discard' : 'Undo'}
@@ -1730,7 +1735,10 @@ function RecordMargin({
       {/* An answer shows the microphone's level as it records (#5802); own Margins keep today's panel. */}
       {answering && recording && <LevelWave level={recording.level} />}
       {oneTap ? (
-        !data.settings.senderName && <AnswerNameField who={sendTo.who} value={typedName ?? ''} onChange={setTypedName} />
+        <>
+          {!data.settings.senderName && <AnswerNameField who={sendTo.who} value={typedName ?? ''} onChange={setTypedName} />}
+          <WhoHears sendTo={sendTo} />
+        </>
       ) : (
         <p className="muted">Your Margin goes at {formatClock(at)} in the episode. Stop saves it.</p>
       )}
