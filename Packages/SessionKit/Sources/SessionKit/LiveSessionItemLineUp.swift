@@ -283,3 +283,48 @@ public enum LiveSessionItemLineUp {
         return try body()
     }
 }
+
+/// The words on one row of the Line Up screen (#6301 Design), for the running session's Line Up and the item's: the
+/// new place large, the old estimate beside it, then the match in words with its score, and the matched words with
+/// their speaker. A place that is not a used transcript match keeps "about".
+public struct LiveSessionLineUpRow: Equatable, Sendable {
+    public enum State: Equatable, Sendable {
+        /// The transcript match placed it.
+        case matched
+        /// A match was found but disagreed with the other evidence, so it was not used.
+        case setAside
+        /// No match: the place is the estimate (or the listener's own), shifted by the nudge.
+        case notFound
+    }
+
+    public var place: String
+    /// "from about 12:31", when a used match moved the Margin off its estimate.
+    public var from: String?
+    public var state: State
+    public var stateLine: String
+    /// "Priya Shah: so who owns the March date", the matched words with their speaker.
+    public var said: String?
+
+    public init(_ placed: LiveSessionAlignment.Placed) {
+        let clock = LiveSessionPositionMap.clock(placed.offsetMs)
+        let score = placed.matchScore.map { " · \(Int(($0 * 100).rounded()))%" } ?? ""
+        if placed.source == .transcriptMatch {
+            state = .matched
+            place = clock
+            if let estimate = placed.estimateMs, estimate != placed.offsetMs {
+                from = "from about \(LiveSessionPositionMap.clock(estimate))"
+            }
+            stateLine = "Matched" + score
+        } else if let matchMs = placed.matchMs {
+            state = .setAside
+            place = "about \(clock)"
+            stateLine = "Found at \(LiveSessionPositionMap.clock(matchMs))\(score), not used: it disagrees with the other evidence"
+        } else {
+            state = .notFound
+            place = "about \(clock)"
+            stateLine = "Not in the transcript · stays approximate"
+        }
+        let words = placed.matchText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        said = words.isEmpty ? nil : (placed.matchSpeaker.map { "\($0): " } ?? "") + words
+    }
+}

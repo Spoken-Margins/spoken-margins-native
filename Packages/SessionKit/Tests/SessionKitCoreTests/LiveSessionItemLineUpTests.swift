@@ -221,3 +221,40 @@ final class LiveSessionItemLineUpTests: XCTestCase {
         XCTAssertEqual(LiveSessionItemLineUp.proportional(10, from: 100, to: 0), 0)
     }
 }
+
+/// The Line Up rows' words (#6301 Design): an uncertain place keeps "about", a match says its score and its words.
+final class LiveSessionLineUpRowTests: XCTestCase {
+    func testAUsedMatchShowsItsPlaceTheEstimateItMovedFromItsScoreAndTheSpeakersWords() {
+        var placed = LiveSessionAlignment.Placed(id: "m0", text: "Ask Priya", offsetMs: 768_000)
+        placed.source = .transcriptMatch
+        placed.estimateMs = 750_000
+        placed.matchMs = 768_000
+        placed.matchScore = 0.92
+        placed.matchText = "So who owns the March date"
+        placed.matchSpeaker = "Priya Shah"
+        let row = LiveSessionLineUpRow(placed)
+        XCTAssertEqual(row.state, .matched)
+        XCTAssertEqual(row.place, "12:48")
+        XCTAssertEqual(row.from, "from about 12:30")
+        XCTAssertEqual(row.stateLine, "Matched · 92%")
+        XCTAssertEqual(row.said, "Priya Shah: So who owns the March date")
+    }
+
+    func testAPlaceWithoutAUsedMatchStaysApproximate() {
+        let plain = LiveSessionLineUpRow(LiveSessionAlignment.Placed(id: "m2", text: "Vendor", offsetMs: 1_990_000))
+        XCTAssertEqual(plain.state, .notFound)
+        XCTAssertEqual(plain.place, "about 33:10")
+        XCTAssertNil(plain.from)
+        XCTAssertNil(plain.said)
+
+        var disagreed = LiveSessionAlignment.Placed(id: "m3", text: "Deck", offsetMs: 2_400_000)
+        disagreed.matchMs = 600_000
+        disagreed.matchScore = 0.55
+        disagreed.matchText = "the deck"
+        let row = LiveSessionLineUpRow(disagreed)
+        XCTAssertEqual(row.state, .setAside)
+        XCTAssertTrue(row.place.hasPrefix("about "), "a match that wasn't used doesn't make the place exact")
+        XCTAssertTrue(row.stateLine.contains("not used"))
+        XCTAssertEqual(row.said, "the deck")
+    }
+}
