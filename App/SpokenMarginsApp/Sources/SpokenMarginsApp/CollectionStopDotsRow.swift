@@ -15,8 +15,8 @@ struct CollectionStopDotsRow: View {
                 HStack(spacing: 4) {
                     ForEach(Array(source.stops.prefix(CollectionStopTrail.maxDots))) { stop in
                         Circle()
-                            .strokeBorder(AppColors.ochre, lineWidth: 1.5)
-                            .background(Circle().fill(stop.heard ? Color.clear : AppColors.ochre))
+                            .strokeBorder(AppColors.ochreText, lineWidth: 1.5)
+                            .background(Circle().fill(stop.heard ? Color.clear : AppColors.ochreText))
                             .frame(width: 8, height: 8)
                     }
                     if source.stops.count > CollectionStopTrail.maxDots {
