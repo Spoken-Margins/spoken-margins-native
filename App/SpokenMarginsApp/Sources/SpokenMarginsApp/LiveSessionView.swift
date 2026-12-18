@@ -295,28 +295,7 @@ struct LiveSessionView: View, Equatable {
             if !recording && cover == .liveRecording { cover = nil }
             if !recording && isPractice { practiceSpokenFinished += 1 }
         }
-        // The practice ends itself at 30 seconds, or as soon as a Margin still being spoken or written then is filed.
-        .task(id: practiceWatchId) {
-            guard isPractice else { return }
-            var dueSince: Date?
-            while !Task.isCancelled, isPractice, controller.isRunning {
-                if LiveSessionPractice.shouldEnd(
-                    elapsedMs: controller.elapsedMs(at: Date()),
-                    isRecording: controller.isRecordingSpoken || cover == .liveWriting
-                ) {
-                    // A spoken Margin just finished may still be on its way in: wait for it, at most 3 seconds (a
-                    // cancelled one never arrives).
-                    let due = dueSince ?? Date()
-                    dueSince = due
-                    let spokenIn = controller.session?.margins.filter(\.isSpoken).count ?? 0
-                    if spokenIn >= practiceSpokenFinished || Date().timeIntervalSince(due) >= 3 {
-                        endPractice()
-                        return
-                    }
-                }
-                try? await Task.sleep(for: .milliseconds(250))
-            }
-        }
+        .task(id: practiceWatchId) { await watchPractice() }
         .trackedFullScreenCover(item: $cover) { cover in
             switch cover {
             case .liveRecording: recordingScreen
@@ -853,10 +832,48 @@ struct LiveSessionView: View, Equatable {
             photo: photoAction,
             addIsDisabled: addIsDisabled,
             photoIsDisabled: photoIsDisabled,
-            paste: !addIsDisabled && pasteOffered(at: .dock, in: session) ? { pasteIntoNewMargin($0) } : nil)
+            paste: dockPaste(in: session))
     }
 
     // MARK: Pasted pictures (#6389)
+
+    /// The dock's Paste key (#6389), or nil when it isn't offered. Kept out of `body`, whose one expression the compiler
+    /// must type-check whole.
+    private func dockPaste(in session: LiveSession?) -> (([NSItemProvider]) -> Void)? {
+        guard !addIsDisabled, pasteOffered(at: .dock, in: session) else { return nil }
+        return { pasteIntoNewMargin($0) }
+    }
+
+    /// The open recorder's or write sheet's Paste slot (#6389), or nil when it isn't offered.
+    private var openMarginPaste: (([NSItemProvider]) -> Void)? {
+        guard pasteOffered(at: .openMargin, in: controller.session) else { return nil }
+        return { pasteIntoOpenMargin($0) }
+    }
+
+    /// The practice ends itself at 30 seconds, or as soon as a Margin still being spoken or written then is filed. Out
+    /// of `body` so its one expression stays small enough to type-check (Xcode 27 timed out on it, branch-t3 3c1040c).
+    private func watchPractice() async {
+        guard isPractice else { return }
+        var dueSince: Date?
+        while !Task.isCancelled, isPractice, controller.isRunning {
+            if LiveSessionPractice.shouldEnd(
+                elapsedMs: controller.elapsedMs(at: Date()),
+                isRecording: controller.isRecordingSpoken || cover == .liveWriting
+            ) {
+                // A spoken Margin just finished may still be on its way in: wait for it, at most 3 seconds (a
+                // cancelled one never arrives).
+                let due = dueSince ?? Date()
+                dueSince = due
+                let margins: [LiveSessionMargin] = controller.session?.margins ?? []
+                let spokenIn: Int = margins.filter { $0.isSpoken }.count
+                if spokenIn >= practiceSpokenFinished || Date().timeIntervalSince(due) >= 3 {
+                    endPractice()
+                    return
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+    }
 
     /// Whether Paste shows at `place` now: SessionKit's rule over the clipboard's facts and this screen's state.
     private func pasteOffered(at place: LiveSessionPastedPicture.Place, in session: LiveSession?) -> Bool {
@@ -1223,7 +1240,7 @@ struct LiveSessionView: View, Equatable {
             },
             kind: controller.session?.kind ?? .meeting,
             onCancelled: { pasteboard.pastedMarginWasCancelled() },
-            paste: pasteOffered(at: .openMargin, in: controller.session) ? { pasteIntoOpenMargin($0) } : nil
+            paste: openMarginPaste
         )
         .environmentObject(model)
     }
@@ -1263,7 +1280,7 @@ struct LiveSessionView: View, Equatable {
             notice: writingNotice,
             endedLine: controller.endedLine,
             refused: writingRefused,
-            paste: pasteOffered(at: .openMargin, in: controller.session) ? { pasteIntoOpenMargin($0) } : nil
+            paste: openMarginPaste
         )
         .environmentObject(model)
     }
