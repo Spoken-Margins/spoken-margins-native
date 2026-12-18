@@ -101,9 +101,36 @@ public enum SpeechNormalizer {
         let plain = number.replacingLiteral(",", with: "")
         let parts = plain.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
         let whole = String(parts[0]), cents = parts.count > 1 ? String(parts[1]) : ""
-        var out = "\(intWords(digits: whole, style: style)) \(whole != "1" ? unit : String(unit.dropLast()))"
+        // Not cents ('$2.5', '$4.125'): every digit as written, rather than dropping the fraction.
+        if !cents.isEmpty, cents.count != 2 { return "\(numberWords(number, style: style)) \(unit)" }
+        var out = "\(intWords(digits: whole, style: style)) \(whole != "1" ? unit : singular(unit))"
         if cents.count == 2, (Int(cents) ?? 0) != 0 { out += " " + intWords(UInt64(cents) ?? 0, style: style) }
         return out
+    }
+
+    /// 'dollars' -> 'dollar'; 'yen' stays 'yen'.
+    static func singular(_ unit: String) -> String { unit.hasSuffix("s") ? String(unit.dropLast()) : unit }
+
+    /// The scale a `scale` match names, from its groups `first`, `first + 1`, `first + 2`: 'Billion' -> 'billion',
+    /// 'bn' -> 'billion', 'M' -> 'million', none -> ''.
+    static func scaleWord(_ match: Rx.Match, from first: Int) -> String {
+        if let word = match.group(first) { return word.lowercased() }
+        return (match.group(first + 1) ?? match.group(first + 2)).flatMap { FrontEndTables.scaleAbbreviations[$0] } ?? ""
+    }
+
+    /// '$5-10m' -> 'five to ten million dollars', '$5m-$10bn' -> 'five million to ten billion dollars'.
+    static func currencyRangeWords(
+        symbol: String, low: String, lowScale: String, high: String, highScale: String, style: NumberReading = .kitten
+    ) -> String {
+        let unit = FrontEndTables.currency[symbol] ?? ""
+        let lowWords = numberWords(low, style: style), highWords = numberWords(high, style: style)
+        if !highScale.isEmpty {
+            return "\(lowWords)\(lowScale.isEmpty ? "" : " " + lowScale) to \(highWords) \(highScale) \(unit)"
+        }
+        if !lowScale.isEmpty { return "\(lowWords) \(lowScale) to \(highWords) \(unit)" }
+        if !(low + high).contains(".") { return "\(lowWords) to \(highWords) \(unit)" }
+        return currencyWords(symbol: symbol, number: low, scale: "", style: style) + " to "
+            + currencyWords(symbol: symbol, number: high, scale: "", style: style)
     }
 
     // MARK: Patterns
@@ -111,13 +138,31 @@ public enum SpeechNormalizer {
     private static let number = "[0-9]{1,3}(?:,[0-9]{3})+(?:\\.[0-9]+)?|[0-9]+(?:\\.[0-9]+)?"
     private static let year = "(1[1-9][0-9][0-9]|20[0-9][0-9])"
 
+    /// Where an abbreviation's own full stop also ends the sentence: the end of the text, or a sentence starter next
+    /// (after a closing quote, if any). Elsewhere the stop belongs to the abbreviation and is not spoken.
+    private static let sentenceEnd = "(?=[\"'”’)\\]]*\\s*$|[\"”’]?\\s+[\"“‘(]?(?:\(FrontEndTables.sentenceStarters))\\b)"
+    /// '$', '£', '€', '¥', and 'US$', 'A$', 'C$' (not when the letter ends a word: 'NASA$5').
+    private static let currencySymbol = "(?:(?<![A-Za-z])(?:US|A|C)\\$|[$£€¥])"
+    /// A scale after an amount, in groups: a whole word, a two- or three-letter abbreviation, a glued single letter.
+    private static let scale =
+        "(?:\\s?((?i:thousand|million|billion|trillion))\\b|\\s?(mln|mn|bln|bn|trn|tn)(?![A-Za-z])|(k|K|m|M|b|B)(?![A-Za-z]))"
+    private static let name = "[A-Z][A-Za-z'’-]+"
+    /// One author-year entry: 'Smith, 2019', 'Smith et al. 2020', 'Smith and Jones, 2020a', 'Smith & Jones, 2020, p. 4'.
+    private static let citationEntry = "\(name)(?: et al\\.?| (?:and|&) \(name))?,? [0-9]{4}[a-z]?(?:, pp?\\. ?[0-9]+(?:[–-][0-9]+)?)?"
+
     private static let numericCitation = Rx("\\s*\\[[0-9]+(?:\\s*[,–-]\\s*[0-9]+)*\\]")
     private static let parentheticalCitation = Rx(
-        "\\s*\\((?!(?:\(FrontEndTables.months))\\b)(?:[A-Z][A-Za-z'’-]+(?: et al\\.)?(?:,| and [A-Z][A-Za-z'’-]+,)? [0-9]{4}[a-z]?(?:; )?)+\\)"
+        "\\s*\\((?!(?:\(FrontEndTables.months))\\b)(?:(?:[Ss]ee|cf\\.|e\\.g\\.,?) )?(\(citationEntry)(?:; \(citationEntry))*)\\)"
     )
+    /// What makes an author-year parenthetical a citation: a comma before a year, or et al.
+    private static let citationMark = Rx(", [0-9]{4}|\\bet al\\b")
+    private static let ibidCitation = Rx("\\s*\\((?:[Ii]bid\\.?|op\\. cit\\.)(?:,? pp?\\. ?[0-9]+(?:[–-][0-9]+)?)?\\)")
     nonisolated(unsafe) private static let abbreviations: [(Rx, (Rx.Match) -> String)] = [
-        (Rx("\\bSt\\.(?=\\s+[A-Z])"), { _ in "Saint" }),
+        (Rx("\\bSt\\.(?=\\s+[A-Z])(?!\\s+(?:\(FrontEndTables.sentenceStarters))\\b)"), { _ in "Saint" }),
+        (Rx("(?<=[a-z] )St\\.\(sentenceEnd)"), { _ in "Street." }),
+        (Rx("\\bPh\\.D\\.\(sentenceEnd)"), { _ in "P H D." }),
         (Rx("\\bPh\\.D\\."), { _ in "P H D" }),
+        (Rx("\\b([ap])\\.m\\.\(sentenceEnd)"), { ($0.group(1) ?? "").uppercased() + " M." }),
         (Rx("\\b([ap])\\.m\\."), { ($0.group(1) ?? "").uppercased() + " M" }),
         (Rx("\\bet al\\.(?=\\s*$|\\s+[A-Z])"), { _ in "and colleagues." }),
         (Rx("\\bet al\\."), { _ in "and colleagues" }),
@@ -131,11 +176,16 @@ public enum SpeechNormalizer {
         (Rx("\\bMrs\\."), { _ in "Missus" }),
         (Rx("\\bNo\\.(?=\\s*\\d)"), { _ in "number" }),
     ]
+    private static let sentenceFinalInitialism = Rx("\\b((?:[A-Za-z]\\.){2,})\(sentenceEnd)")
     private static let dottedInitialism = Rx("\\b((?:[A-Za-z]\\.){2,})")
     private static let mixedCode = Rx("\\b(?=[A-Za-z0-9]*[A-Z])(?=[A-Za-z0-9]*[0-9])[A-Za-z][A-Za-z0-9]*\\b")
     private static let letterThenDigits = Rx("[A-Z][0-9]+")
     private static let versionNumber = Rx("\\b[0-9]+(?:\\.[0-9]+){2,}\\b")
-    private static let currencyAmount = Rx("([$£€])\\s?(\(number))(?:\\s?(thousand|million|billion|trillion)\\b)?")
+    private static let currencyMinus = Rx("(^|[\\s(])[-−](?=\(currencySymbol)\\s?[0-9])")
+    private static let currencyRange = Rx(
+        "(\(currencySymbol))\\s?(\(number))\(scale)?\\s?[-–—]\\s?\(currencySymbol)?\\s?(\(number))\(scale)?"
+    )
+    private static let currencyAmount = Rx("(\(currencySymbol))\\s?(\(number))\(scale)?")
     private static let confidenceInterval95 = Rx("\\b95%\\s*CI\\b")
     private static let confidenceInterval = Rx("\\bCI\\b")
     private static let pEquals = Rx("\\b([pP])\\s*=\\s*")
@@ -163,6 +213,7 @@ public enum SpeechNormalizer {
     private static let yearRange = Rx("\\b\(year) to \(year)\\b")
     private static let yearAfterCue = Rx("\\b((?i:\(FrontEndTables.yearCue)))\\s+\(year)\\b(?![.,][0-9])")
     private static let parenthesizedYear = Rx("\\(\(year)\\)")
+    private static let nameAndYear = Rx("(\\((?:[A-Z][\\w'’-]*\\s)+)\(year)([a-z]?)\\)")
     private static let ordinalNumber = Rx("\\b([0-9]+)(st|nd|rd|th)\\b")
     private static let digitsThenLetters = Rx("(\(number))([A-Za-z]+)\\b")
     private static let bareNumber = Rx("(?<![\\w.])\(number)(?![\\w])")
@@ -185,9 +236,15 @@ public enum SpeechNormalizer {
         var t = String(scalars).precomposedStringWithCanonicalMapping
         // I14 markers: numeric and parenthetical author-year citations are silent.
         t = numericCitation.sub(t, template: "")
-        t = parentheticalCitation.sub(t, template: "")
+        // Silent only with a citation's mark: a bare name and year ('(Vision 2030)') looks the same as '(Smith 2020)',
+        // so it is spoken (I14).
+        t = parentheticalCitation.sub(t) { match in citationMark.firstMatch(in: match.group(1) ?? "") != nil ? "" : match.whole }
+        t = ibidCitation.sub(t, template: "")
         for (pattern, replacement) in abbreviations { t = pattern.sub(t, replacement) }
-        // Dotted initialisms: 'U.S.' -> 'U S'.
+        // Dotted initialisms: 'U.S.' -> 'U S', and 'U S.' where its stop also ends the sentence.
+        t = sentenceFinalInitialism.sub(t) { match in
+            (match.group(1) ?? "").filter { $0 != "." }.uppercased().map(String.init).joined(separator: " ") + "."
+        }
         t = dottedInitialism.sub(t) { match in
             (match.group(1) ?? "").filter { $0 != "." }.uppercased().map(String.init).joined(separator: " ") + " "
         }
@@ -199,8 +256,15 @@ public enum SpeechNormalizer {
         }
         // Version-like numbers: 4.2.1 -> four point two point one.
         t = versionNumber.sub(t) { $0.whole.split(separator: ".", omittingEmptySubsequences: false).map { numberWords(String($0), style: style) }.joined(separator: " point ") }
-        // Currency: $12.50, $1.2 billion, £3.
-        t = currencyAmount.sub(t) { currencyWords(symbol: $0.group(1) ?? "", number: $0.group(2) ?? "", scale: $0.group(3) ?? "", style: style) }
+        // Currency: $12.50, $1.2 billion, £3, $1.5bn, -$5m, US$5bn, $5-10m.
+        t = currencyMinus.sub(t, template: "$1minus ")
+        t = currencyRange.sub(t) { match in
+            currencyRangeWords(
+                symbol: match.group(1) ?? "", low: match.group(2) ?? "", lowScale: scaleWord(match, from: 3),
+                high: match.group(6) ?? "", highScale: scaleWord(match, from: 7), style: style
+            )
+        }
+        t = currencyAmount.sub(t) { currencyWords(symbol: $0.group(1) ?? "", number: $0.group(2) ?? "", scale: scaleWord($0, from: 3), style: style) }
         // Statistics.
         t = confidenceInterval95.sub(t, template: "95 percent confidence interval")
         t = confidenceInterval.sub(t, template: "confidence interval")
@@ -233,6 +297,11 @@ public enum SpeechNormalizer {
         t = yearRange.sub(t) { yearWords(Int($0.group(1) ?? "") ?? 0, style: style) + " to " + yearWords(Int($0.group(2) ?? "") ?? 0, style: style) }
         t = yearAfterCue.sub(t) { ($0.group(1) ?? "") + " " + yearWords(Int($0.group(2) ?? "") ?? 0, style: style) }
         t = parenthesizedYear.sub(t) { "(" + yearWords(Int($0.group(1) ?? "") ?? 0, style: style) + ")" }
+        // A name and a year in parentheses is a year: '(Vision 2030)', '(Blade Runner 2049)', '(Smith 2020a)'.
+        t = nameAndYear.sub(t) { match in
+            let suffix = match.group(3).map { $0.isEmpty ? "" : " " + $0.uppercased() } ?? ""
+            return (match.group(1) ?? "") + yearWords(Int(match.group(2) ?? "") ?? 0, style: style) + suffix + ")"
+        }
         // Ordinals.
         t = ordinalNumber.sub(t) { ordinal(digits: $0.group(1) ?? "", style: style) }
         // Digits glued to letters: '4K', '101A', '3D' -> '4 K'.
