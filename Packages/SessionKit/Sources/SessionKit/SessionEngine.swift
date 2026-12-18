@@ -36,6 +36,11 @@ public final class SessionEngine {
     public private(set) var lastScheduledTranscriptionInterjectionId: String?
     /// The Margin the last `saveSpokenInterjection` stored, so a caller needs no read to learn what it saved (#4924).
     public private(set) var lastSavedSpokenInterjection: Interjection?
+    /// The Margin the current or last `finishInterjection` stored, as stored: with its own session, which for a thought
+    /// saved while the week plays is its source's, not the playing item's (#5630). Cleared as each finish starts, so a
+    /// finish that stores nothing never leaves an earlier Margin here. The app hands this to transcription
+    /// (`SavedMarginTranscription`) instead of guessing "the newest pending Margin in the playing session".
+    public private(set) var lastStoredMargin: Interjection?
     public private(set) var currentWatchPackage: WatchAudioPackage?
     public private(set) var lastResolvedMediaAnchor: MediaResolvedAnchor?
     public private(set) var lastQueuedWatchSyncEvent: WatchSyncEvent?
@@ -2596,6 +2601,7 @@ public final class SessionEngine {
     ///   Margin a call or lost headphones ended (#771); the listener's Save resumes it.
     public func finishInterjection(audioRef: String?, resumesSource: Bool = true) throws -> SessionSnapshot {
         playbackRequestedAt = now(); defer { playbackRequestedAt = nil } // the resume's first audio counts from here (#357)
+        lastStoredMargin = nil
         guard var session = currentSession,
               let anchor = recordingAnchor,
               let targetType = recordingTargetType,
@@ -2692,6 +2698,7 @@ public final class SessionEngine {
         guard var pending = storedMarginFinish else {
             throw SessionKitError.invalidCommandForState("finishInterjection")
         }
+        lastStoredMargin = pending.interjection // stored: it counts even if a later step below fails
         var session = session
         if !pending.evidenceHandled {
             pending.evidenceHandled = true

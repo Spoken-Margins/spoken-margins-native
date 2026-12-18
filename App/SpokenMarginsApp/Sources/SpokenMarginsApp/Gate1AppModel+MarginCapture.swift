@@ -440,10 +440,10 @@ extension Gate1AppModel {
         let hadSavedBefore = isOnboardingStepComplete(.firstInterjection) // read before this save marks it (#4713)
         var savedId: String?, willPlayBack = false
         run { engine in
-            defer { labels.scoped("marginSave.signal") { recordSpokenMarginSavedBeforeFailure(engine.lastScheduledTranscriptionInterjectionId) } }
+            defer { labels.scoped("marginSave.signal") { recordSpokenMarginSavedBeforeFailure(engine.lastStoredMargin) } }
             snapshot = try engine.finishInterjection(audioRef: nil, resumesSource: held == nil && keptPlace == nil)
             savedId = engine.lastScheduledTranscriptionInterjectionId; willPlayBack = hearItLandWillPlayBack(hadSavedMarginBefore: hadSavedBefore, heldVoice: held != nil)
-            if held?.kind == .own { noteMarginRecordedOverHeldOwnMargin(engine.lastScheduledTranscriptionInterjectionId) }
+            if held?.kind == .own { noteMarginRecordedOverHeldOwnMargin(engine.lastStoredMargin) }
             // The item detail is read off the main thread, as Pause does (#2102): the read costs most of a second on
             // a long item, and every Margin save waited for it (#2967). The new Margin shows when the read lands.
             refreshSelectedItemInBackground()
