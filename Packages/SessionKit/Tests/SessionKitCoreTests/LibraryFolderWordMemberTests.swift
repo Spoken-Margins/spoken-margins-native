@@ -227,9 +227,20 @@ final class LibraryFolderWordMemberTests: XCTestCase {
 }
 
 /// `LibraryFolderRecord` as every build from #3769 to #6407 defined it, the owner's TestFlight builds included (checked
-/// at `owner-testflight/0.1-build-38.11`), with the synthesized coding they used. Only the member kind changed; the other parts are the current types.
+/// at `owner-testflight/0.1-build-38.11`), with the synthesized coding they used. Every part is pinned here, so a later
+/// change to the current types can't make this test agree with them by accident.
 private struct ShippedRecord: Codable {
     enum Kind: String, Codable { case pdf, text, markdown, epub, audio, edition, link }
+    enum MemberState: String, Codable { case adding, added, failed, removed }
+    enum Source: Codable {
+        case files
+        case quickFolder(name: String)
+    }
+    struct NotAdded: Codable {
+        var key: String
+        var name: String
+        var reason: String
+    }
 
     struct Member: Codable {
         var key: String
@@ -239,7 +250,7 @@ private struct ShippedRecord: Codable {
         var address: String?
         var itemID: String?
         var addedAt: Date
-        var state: LibraryFolderRecord.MemberState
+        var state: MemberState
         var reason: String?
         var retryable: Bool
         var updatedCopyOf: String?
@@ -248,12 +259,12 @@ private struct ShippedRecord: Codable {
     let id: String
     var sourcePath: String
     var bookmark: Data?
-    var source: LibraryFolderRecord.Source
+    var source: Source
     var importedAt: Date
     var trashedAt: Date?
     var skippedOtherCount: Int
     var adoptedCount: Int
     var capped: Bool
-    var notAdded: [LibraryFolderRecord.NotAdded]
+    var notAdded: [NotAdded]
     var members: [Member]
 }
