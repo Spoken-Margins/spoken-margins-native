@@ -6,8 +6,8 @@ one interface means no session's instructions have to change in the hour the que
 label into the queue's own commands. merge-queue-label-bridge.yml runs it from main's copy, never the PR's.
 
 How it starts (#6453): only from `schedule` and `workflow_dispatch` (the VPS backstop fires one when none began in the
-last 5 minutes), never from a PR event, since GitHub blocks `pull_request_target` in public repositories since
-2026-12-02 and the job holds the App's key. So arming takes up to about 5 minutes, not seconds, and what the PR events
+last 15 minutes), never from a PR event, since GitHub blocks `pull_request_target` in public repositories since
+2026-12-02 and the job holds the App's key. So arming takes up to about 15 minutes, not seconds, and what the PR events
 used to do the sweep reads from each PR's timeline: a re-arm (`automerge` added after `needs-fix`, `rearmed_since_fix`)
 and a label taken off a PR set to merge (`label_removed_since_set`). Before it queues, the same run's first step has
 run merge_queue_dequeued.py --sweep, and a PR whose latest removal from the queue that script has not marked is never
@@ -211,6 +211,14 @@ class GitHub:
     def now(self):
         return datetime.datetime.now(datetime.timezone.utc)
 
+    def timeline_page(self, number, before=None):
+        data = self.graphql(dequeued.PR_TIMELINE_QUERY, owner=self.owner, name=self.name, number=int(number),
+                            before=before)
+        try:
+            return data['data']['repository']['pullRequest']['timelineItems']
+        except (KeyError, TypeError) as error:
+            raise Failed(f'unreadable timeline: {error!r}') from error
+
     def trusted_comments(self, number):
         """The text of the workflow's own comments only (the notifier posts as the Actions bot). Anyone can comment, and a
         marker from anyone else must not hold a PR out of the queue."""
@@ -310,6 +318,27 @@ def rearmed_since_fix(pr):
     return bool(added and fixed and added > fixed)
 
 
+def with_older_events(github, pr):
+    """The PR with older timeline pages added until its latest `needs-fix` label event is in it (review of #6485: a PR
+    with more than 50 events since `needs-fix` could never be seen as re-armed). At most dequeued.TIMELINE_PAGES pages,
+    and never back past dequeued.HANDLED_BEFORE. A failed read keeps what it has: not re-armed, the safe side."""
+    items = dict(pr.get('timelineItems') or {})
+    nodes = list(items.get('nodes') or [])
+    info = items.get('pageInfo') or {}
+    for _ in range(dequeued.TIMELINE_PAGES):
+        if dequeued.latest_label_event({'timelineItems': {'nodes': nodes}}, 'LabeledEvent', (FIX_LABEL,)) \
+                or not info.get('hasPreviousPage') or not hasattr(github, 'timeline_page') \
+                or min((n.get('createdAt') or '' for n in nodes), default='') < dequeued.HANDLED_BEFORE:
+            break
+        try:
+            page = github.timeline_page(pr['number'], before=info.get('startCursor'))
+        except (Failed, dequeued.ReadFailed):
+            break
+        nodes = list(page.get('nodes') or []) + nodes
+        info = page.get('pageInfo') or {}
+    return {**pr, 'timelineItems': {'nodes': nodes, 'pageInfo': info}}
+
+
 def label_removed_since_set(pr):
     """Whether an arming label came off after the PR was set to merge (#6453). This was the `unlabeled` event's job. A
     merge set after the label came off is someone's own Merge tap, and stays."""
@@ -319,13 +348,14 @@ def label_removed_since_set(pr):
 
 
 def unmarked_removal(github, pr):
-    """The PR's latest removal from the queue when the notifier has not handled it yet, else None (#6453). Read from
+    """The first of the PR's removals from the queue the notifier has not handled yet, else None (#6453). Read from
     the workflow's own comments only: a marker anyone else pasted releases nothing."""
-    removal = dequeued.pending_removal(pr)
-    if not removal:
+    removals = dequeued.pending_removals(pr)
+    if not removals:
         return None
     read = getattr(github, 'trusted_comments', github.comments)
-    return None if dequeued.removal_handled(removal, [read(pr['number'])]) else removal
+    told = [read(pr['number'])]
+    return next((removal for removal in removals if not dequeued.removal_handled(removal, told)), None)
 
 
 def take_out(github, pr, out):
@@ -411,7 +441,7 @@ def queue(github, pr, out=sys.stdout, rearmed=False):
         print(f'#{number}: not queued, {why}', file=out)
         return ok
     if FIX_LABEL in labels(pr):
-        if not (rearmed or rearmed_since_fix(pr)):
+        if not (rearmed or rearmed_since_fix(with_older_events(github, pr))):
             print(f'#{number}: carries `{FIX_LABEL}`, not queued until `{LABEL}` is added again', file=out)
             return True
         if held_commit(github, pr):

@@ -14,7 +14,7 @@ marker is done. What the event payload carried, the timeline supplies: the reaso
 parents are the base the group was built on and the PR head that failed (checked on #6375 and #6371's removals of
 2026-12-18). A removal is skipped when it is older than the PR's latest arming label (adding `automerge` again is "fixed,
 go") or older than HANDLED_BEFORE (the old workflow told those). The label bridge refuses to queue a PR whose latest
-removal is still unhandled (`pending_removal`), so a failed mark here can never let a failed PR back in.
+removal is still unhandled (`pending_removals`), so a failed mark here can never let a failed PR back in.
 
 Two jobs, independent of each other:
 
@@ -159,10 +159,19 @@ HANDLED_BEFORE = '2026-12-02T22:45:00Z'
 ARMING_LABELS = ('automerge', 'owner-tap')
 # The part of a PR query both scripts read: the latest removals, and the label events that say when it was last armed
 # or given `needs-fix`. merge_queue_label_bridge.py puts it in its own PR query.
-TIMELINE_FIELDS = ('timelineItems(last: 50, itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT, LABELED_EVENT, UNLABELED_EVENT]) '
-                   '{ nodes { __typename ... on RemovedFromMergeQueueEvent { id createdAt reason '
-                   'beforeCommit { oid parents(first: 2) { nodes { oid } } } } '
-                   '... on LabeledEvent { createdAt label { name } } ... on UnlabeledEvent { createdAt label { name } } } }')
+TIMELINE_ITEMS = ('{ pageInfo { hasPreviousPage startCursor } nodes { __typename '
+                  '... on RemovedFromMergeQueueEvent { id createdAt reason actor { __typename login } '
+                  'beforeCommit { oid parents(first: 2) { nodes { oid } } } } '
+                  '... on LabeledEvent { createdAt label { name } } ... on UnlabeledEvent { createdAt label { name } } } }')
+TIMELINE_TYPES = 'itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT, LABELED_EVENT, UNLABELED_EVENT]'
+TIMELINE_FIELDS = f'timelineItems(last: 50, {TIMELINE_TYPES}) {TIMELINE_ITEMS}'
+# One PR's timeline: the fresh read before a sweep acts on a removal, and older pages (`before`) when the latest 50
+# events don't reach back to the `needs-fix` a re-arm must be compared with (TIMELINE_PAGES pages at most).
+PR_TIMELINE_QUERY = '''query($owner: String!, $name: String!, $number: Int!, $before: String) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+    timelineItems(last: 100, before: $before, %s) %s } }
+}''' % (TIMELINE_TYPES, TIMELINE_ITEMS)
+TIMELINE_PAGES = 5
 OPEN_QUERY = '''query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) {
     pullRequests(states: OPEN, first: 50, after: $after) {
@@ -242,6 +251,23 @@ class GitHub:
             if not (page.get('pageInfo') or {}).get('hasNextPage'):
                 return pulls
             after = page['pageInfo']['endCursor']
+
+    def timeline_page(self, number, before=None):
+        """One page of a PR's timeline (PR_TIMELINE_QUERY), newest last: {'nodes': [...], 'pageInfo': {...}}."""
+        owner, name = self.repo.split('/', 1)
+        args = ['graphql', '-f', f'query={PR_TIMELINE_QUERY}', '-F', f'owner={owner}', '-F', f'name={name}',
+                '-F', f'number={int(number)}']
+        if before:
+            args += ['-f', f'before={before}']
+        error = None
+        for attempt in range(TRIES):
+            try:
+                return json.loads(self._gh(args).stdout)['data']['repository']['pullRequest']['timelineItems']
+            except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError) as caught:
+                error = caught
+                if attempt + 1 < TRIES:
+                    self.sleep(2 * (attempt + 1))
+        raise ReadFailed(f'timeline of #{number}: {error!r}')
 
     def now(self):
         return datetime.datetime.now(datetime.timezone.utc)
@@ -686,6 +712,11 @@ def notify(github, event, out=sys.stdout):
         # leaves the removal unmarked, the bridge keeps the PR out, and the next sweep tries again (#6453).
         if not removal_id:
             github.post(f'issues/{number}/comments', {'body': body})
+        elif rearmed_after(github, number, event.get('removed_at') or ''):
+            # Someone added an arming label after this removal while the sweep ran: that is "fixed, go", and
+            # `needs-fix` now would land after it and hold the PR until a second re-arm (review of #6485).
+            print(f'#{number}: armed again since it left the queue; nothing to do.', file=out)
+            return 'skipped: re-armed'
         stop(github, pr, reason, armed, out)
         if removal_id:
             github.post(f'issues/{number}/comments', {'body': body})
@@ -694,6 +725,17 @@ def notify(github, event, out=sys.stdout):
         return 'skipped: post failed'
     print(f'#{number}: told why it left the queue (group {head[:7]}).', file=out)
     return 'told'
+
+
+def rearmed_after(github, number, when):
+    """Whether an arming label was added after `when`, read fresh (one timeline page). A failed read counts as no."""
+    if not when or not hasattr(github, 'timeline_page'):
+        return False
+    try:
+        page = github.timeline_page(number)
+    except ReadFailed:
+        return False
+    return latest_label_event({'timelineItems': page}, 'LabeledEvent', ARMING_LABELS) > when
 
 
 def stop(github, pr, reason, armed, out):
@@ -727,18 +769,47 @@ def latest_label_event(pr, kind, names):
                 if item.get('__typename') == kind and ((item.get('label') or {}).get('name')) in names), default='')
 
 
-def pending_removal(pr):
-    """The PR's latest removal from the queue when it may still need handling, else None: not before HANDLED_BEFORE,
-    and not before the latest time an arming label was added (a re-arm says "fixed, go"). Whether it was handled is
-    the workflow's marker for its id (`removal_handled`). The label bridge reads this too, so the two agree."""
-    removals = [item for item in timeline(pr) if item.get('__typename') == 'RemovedFromMergeQueueEvent']
-    latest = max(removals, key=lambda item: item.get('createdAt') or '', default=None)
-    if not latest or not latest.get('id'):
-        return None
-    when = latest.get('createdAt') or ''
-    if when < HANDLED_BEFORE or when <= latest_label_event(pr, 'LabeledEvent', ARMING_LABELS):
-        return None
-    return latest
+MERGED_REASONS = ('MERGE', 'MERGED', 'ALREADY_MERGED')
+FAILED_REASONS = ('FAILED_CHECKS', 'CI_FAILURE')
+
+
+def failed_head(removal):
+    """The PR head the removal's merge group was built from (the group commit's second parent), or None."""
+    nodes = (((removal.get('beforeCommit') or {}).get('parents') or {}).get('nodes')) or []
+    return nodes[1].get('oid') if len(nodes) > 1 else None
+
+
+def pending_removals(pr):
+    """The removals the sweep may still have to handle, oldest first (whether each was handled is the workflow's
+    marker for its id, `removal_handled`). The label bridge reads this too, so the two agree.
+
+    Only removals since HANDLED_BEFORE and since the latest time an arming label was added (a re-arm says "fixed,
+    go"); never one whose reason is a merge (review of #6485: nothing to tell a merged PR); never one whose group was
+    built from a commit that is no longer the PR's head (it was pushed since: the failure belongs to the old commit).
+    Of those, the latest, unless it is a removal by hand done by a bot or App account (the pipeline's own hand-offs and
+    take-outs, which already said why). And when the latest is a removal by hand, the newest failed-checks removal before
+    it too, first: #6375 failed three groups on 2026-12-18 and was then taken out by hand, and the failure is what its
+    author needs to hear."""
+    arm = latest_label_event(pr, 'LabeledEvent', ARMING_LABELS)
+    head = pr.get('headRefOid')
+    removals = sorted((item for item in timeline(pr) if item.get('__typename') == 'RemovedFromMergeQueueEvent'
+                       and item.get('id') and (item.get('createdAt') or '') >= HANDLED_BEFORE
+                       and (item.get('createdAt') or '') > arm
+                       and (item.get('reason') or '').upper() not in MERGED_REASONS
+                       and failed_head(item) in (None, head)),
+                      key=lambda item: item.get('createdAt') or '')
+    if not removals:
+        return []
+    latest = removals[-1]
+    manual = (latest.get('reason') or '').upper() in MANUAL_REASONS
+    out = []
+    if manual:
+        failed = [item for item in removals[:-1] if (item.get('reason') or '').upper() in FAILED_REASONS]
+        if failed:
+            out.append(failed[-1])
+    if not (manual and ((latest.get('actor') or {}).get('__typename') == 'Bot')):
+        out.append(latest)
+    return out
 
 
 def removal_handled(removal, bot_bodies):
@@ -759,6 +830,7 @@ def removal_event(pr, removal):
             group['head_branch'] = f'{QUEUE_PREFIX}pr-{pr["number"]}-{parents[0]}'
     head = parents[1] if len(parents) > 1 and parents[1] else pr.get('headRefOid')
     return {'reason': removal.get('reason') or '', 'removal_id': removal['id'], 'group_run': group,
+            'removed_at': removal.get('createdAt') or '',
             'pull_request': {'number': pr['number'], 'merged': False, 'node_id': pr.get('id'), 'head': {'sha': head},
                              'base': {'ref': pr.get('baseRefName') or 'main'},
                              'labels': list(((pr.get('labels') or {}).get('nodes')) or [])}}
@@ -774,8 +846,8 @@ def sweep(github, out=sys.stdout):
         cancel_dead(github, out)
         return 1
     failed = 0
-    waiting = [(pr, removal) for pr in pulls if (removal := pending_removal(pr))]
-    print(f'{len(waiting)} open PRs left the merge queue since they were last armed', file=out)
+    waiting = [(pr, removal) for pr in pulls for removal in pending_removals(pr)]
+    print(f'{len(waiting)} removals from the merge queue since their PRs were last armed', file=out)
     for pr, removal in waiting:
         print(f'#{pr["number"]}: removed {removal.get("createdAt")} ({removal.get("reason") or "no reason"})', file=out)
         did = notify(github, removal_event(pr, removal), out)

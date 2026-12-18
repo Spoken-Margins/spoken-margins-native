@@ -194,7 +194,7 @@ class ScenarioTests(unittest.TestCase):
     def test_a_docs_pr_armed_by_a_person_merges(self):
         result = outcome('a-docs-armed')
         self.assertTrue(result['merged'], ci_model.summary(result))
-        # Since #6453 the bridge starts only from its schedule or the VPS backstop's dispatch (every 5 minutes, not
+        # Since #6453 the bridge starts only from its schedule or the VPS backstop's dispatch (every 15 minutes, not
         # modelled here), never from the PR's own events.
         self.assertLessEqual(set(result['relied_on_schedule']), {'merge-queue-label-bridge.yml'})
 

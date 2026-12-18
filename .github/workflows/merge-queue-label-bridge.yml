@@ -35,9 +35,9 @@
 # secrets; GitHub blocks it by default in public repositories since 2026-12-02, and every PR-event run here has ended
 # `startup_failure` since. The rule: a job that holds the App key starts only from an event a stranger cannot cause.
 # So the sweep is the only path. The VPS (ops/dispatch-backstop/) fires `workflow_dispatch` when no run began in the
-# last 5 minutes (15 until the owner deploys the backstop change of #6453), and the one daily tick is the last resort,
-# so a PR is queued within about 5 minutes of being armed, not seconds. The script reads from each PR's timeline what the PR events used to say: a re-arm, and a label taken off
-# a PR set to merge. A dispatch with `pr` checks that one PR (lane_conflicts.py's hand-off uses it). There is no
+# last 15 minutes, and the one daily tick is the last resort, so a PR is queued within about 15 minutes of being armed,
+# not seconds. A shorter cadence is a follow-up that changes the backstop together with its deploy. The script reads
+# from each PR's timeline what the PR events used to say: a re-arm, and a label taken off a PR set to merge. A dispatch with `pr` checks that one PR (lane_conflicts.py's hand-off uses it). There is no
 # `workflow_run` start: a sweep when any PR's check finishes would race GitHub's removal of a failed group.
 #
 # Mark first, queue second (#6453). The first step runs merge_queue_dequeued.py --sweep, which replaces the
@@ -52,9 +52,9 @@
 # Nothing from a PR is checked out or run: the scripts come from main. Everything read from PRs (titles, labels,
 # comments, branch names) is data in Python; no PR text reaches a shell string or a `${{ }}` inside `run:`.
 #
-# Cost and catch: one Linux job of about 10 to 50 seconds per sweep (one billed minute), every 5 minutes while the
-# VPS backstop runs: about 290 a day with MERGE_QUEUE on (96 at the old 15 minutes; the PR-event starts it replaces
-# failed at startup and cost nothing). Standard Linux runners are free on a public repository. Its real
+# Cost and catch: one Linux job of about 10 to 50 seconds per sweep (one billed minute), every 15 minutes while the
+# VPS backstop runs: about 96 a day with MERGE_QUEUE on, as before (the PR-event starts it replaces failed at startup
+# and cost nothing). Standard Linux runners are free on a public repository. Its real
 # cost is the merge group runs each queueing starts (Linux, plus a Mac for a Swift diff), and the mark step bounds
 # that to one group per arming: on 2026-12-18, with no mark, #6371 failed 19 groups and #6375 3,
 # and one PR merged between 03:18Z and 13:30Z. The mark step also cancels runs of merge groups that no longer exist.
@@ -64,7 +64,7 @@ name: merge-queue-label-bridge
 
 on:
   schedule:
-    - cron: '7 6 * * *'  # last resort only; the VPS backstop dispatches every 5 minutes
+    - cron: '7 6 * * *'  # last resort only; the VPS backstop dispatches every 15 minutes
   workflow_dispatch:
     inputs:
       pr:

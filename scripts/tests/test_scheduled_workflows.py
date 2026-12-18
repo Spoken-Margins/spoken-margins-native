@@ -21,7 +21,7 @@ SHORT = 15  # minutes: a schedule that can fire this often needs an event trigge
 ON_EVENTS = {
     'claude-audit.yml': 'workflow_run',
     'merge-stall.yml': 'workflow_run',
-    # #6453: no PR event may start a job that holds the App key; the VPS dispatches it every 5 minutes instead.
+    # #6453: no PR event may start a job that holds the App key; the VPS dispatches it every 15 minutes instead.
     'merge-queue-label-bridge.yml': 'workflow_dispatch',
     'lane-conflicts.yml': 'pull_request',
 }
@@ -128,7 +128,7 @@ class ScheduleGuardTests(unittest.TestCase):
 
     def test_the_backstop_interval_is_the_one_each_workflow_used_to_ask_for(self):
         self.assertEqual(backstop.WORKFLOWS, {'claude-audit.yml': 15, 'merge-stall.yml': 15,
-                                              'merge-queue-label-bridge.yml': 5, 'lane-conflicts.yml': 60,
+                                              'merge-queue-label-bridge.yml': 15, 'lane-conflicts.yml': 60,
                                               'main-t3.yml': 180, 'open-cloud-prs.yml': 20})
 
     def test_each_backstop_slot_is_a_daily_cron_in_its_workflow(self):

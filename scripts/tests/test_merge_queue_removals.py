@@ -26,10 +26,14 @@ ARMED_AT = '2026-12-18T09:00:00Z'
 REMOVED_AT = '2026-12-18T09:54:36Z'
 
 
-def removal(event_id='RFMQE_1', at=REMOVED_AT, reason='failed_checks', group=GROUP, actor='github-merge-queue'):
-    commit = {'oid': group, 'parents': {'nodes': [{'oid': BASE}, {'oid': HEAD}]}} if group else None
+OLD_HEAD = 'e' * 40
+
+
+def removal(event_id='RFMQE_1', at=REMOVED_AT, reason='failed_checks', group=GROUP, actor='github-merge-queue',
+            kind='Bot', head=HEAD):
+    commit = {'oid': group, 'parents': {'nodes': [{'oid': BASE}, {'oid': head}]}} if group else None
     return {'__typename': 'RemovedFromMergeQueueEvent', 'id': event_id, 'createdAt': at, 'reason': reason,
-            'actor': {'login': actor}, 'beforeCommit': commit}
+            'actor': {'__typename': kind, 'login': actor}, 'beforeCommit': commit}
 
 
 def labeled(name, at, kind='LabeledEvent'):
@@ -70,6 +74,11 @@ class DequeuedSide:
 
     def open_pulls(self):
         return [self.w.pr()]
+
+    def timeline_page(self, number, before=None):
+        if getattr(self.w, 'during_step', None):
+            self.w.during_step()
+        return {'nodes': list(self.w.timeline), 'pageInfo': {'hasPreviousPage': False}}
 
     def get(self, path):
         if path.startswith('issues/7/comments'):
@@ -203,7 +212,8 @@ class MarkThenQueueTests(unittest.TestCase):
 
     def test_a_pr_a_person_took_out_is_left_out(self):
         # (d) a manual removal means stop: no needs-fix, automerge comes off, nothing queues it again.
-        world = World(timeline=[labeled('automerge', ARMED_AT), removal(reason='manual', actor='uncomposed', group=None)])
+        world = World(timeline=[labeled('automerge', ARMED_AT),
+                                removal(reason='manual', actor='uncomposed', kind='User', group=None)])
         one_sweep(world)
         self.assertNotIn('needs-fix', world.labels)
         self.assertNotIn('automerge', world.labels)
@@ -322,6 +332,111 @@ class LabelRemovedTests(unittest.TestCase):
         world.auto, world.queued = True, True   # enabledAt 09:00Z, after the label came off: his Merge tap
         bridge.main(['--repo', 'o/r', '--sweep'], github=BridgeSide(world), out=io.StringIO())
         self.assertEqual((world.auto, world.queued), (True, True))
+
+
+
+class ReviewTests(unittest.TestCase):
+    """The review of #6485."""
+
+    def test_a_re_arm_while_the_step_runs_is_not_swallowed(self):
+        # 1. The PR list was read before the re-arm; the fresh read before acting sees it, and nothing is changed.
+        world = World(timeline=[labeled('automerge', ARMED_AT), removal()])
+        world.during_step = lambda: world.timeline.append(labeled('automerge', '2026-12-18T09:58:00Z'))
+        marked, queued, text = one_sweep(world)
+        self.assertEqual((marked, queued), (0, 0), text)
+        self.assertEqual((world.labels, world.comments), (['automerge'], []))
+        self.assertEqual(world.merged, [7])
+
+    def test_a_merge_removal_is_never_told_or_unlabelled(self):
+        # 2.
+        for reason in ('merged', 'MERGED', 'already_merged', 'merge'):
+            with self.subTest(reason=reason):
+                world = World(timeline=[labeled('automerge', ARMED_AT), removal(reason=reason)])
+                one_sweep(world)
+                self.assertEqual((world.labels, world.comments), (['automerge'], []))
+                self.assertEqual(world.merged, [7])   # and the bridge does not wait for a mark that never comes
+
+    def test_a_failed_group_before_a_manual_removal_by_a_bot_is_told(self):
+        # 3 and 4. #6375 on 2026-12-18: three failed groups, then taken out by the App when its label came off.
+        world = World(labels=(), timeline=[labeled('automerge', ARMED_AT), removal('RFMQE_1'),
+                                           removal('RFMQE_2', '2026-12-18T13:21:23Z', 'manual', None,
+                                                   'spoken-margins-agent')])
+        mq.sweep(DequeuedSide(world), out=io.StringIO())
+        self.assertEqual(len(world.comments), 1)
+        self.assertIn(mq.EVENT_MARKER.format(id='RFMQE_1'), world.bodies())
+        self.assertNotIn('taken out by hand', world.bodies())
+        self.assertIn('needs-fix', world.labels)
+
+    def test_a_manual_removal_by_a_bot_says_nothing_and_holds_nothing(self):
+        # 4. The pipeline's own hand-offs (#6421, #6466 on 2026-12-18) are not "taken out by hand".
+        world = World(timeline=[labeled('automerge', ARMED_AT),
+                                removal(reason='manual', actor='spoken-margins-agent', group=None)])
+        marked, queued, _ = one_sweep(world)
+        self.assertEqual((marked, queued, world.comments), (0, 0, []))
+
+    def test_a_failed_group_of_a_commit_pushed_over_is_left_alone(self):
+        # 3. The head changed since: the failure is the old commit's.
+        world = World(labels=(), timeline=[labeled('automerge', ARMED_AT), removal('RFMQE_1', head=OLD_HEAD),
+                                           removal('RFMQE_2', '2026-12-18T13:21:23Z', 'manual', None, 'uncomposed',
+                                                   'User')])
+        mq.sweep(DequeuedSide(world), out=io.StringIO())
+        self.assertNotIn(mq.EVENT_MARKER.format(id='RFMQE_1'), world.bodies())
+        self.assertNotIn('needs-fix', world.labels)
+
+    def test_an_armed_queued_pr_with_a_stale_removal_of_an_old_commit_is_left_queued(self):
+        # 7. Removed for a failure, never marked (the notifier did not run), pushed since and queued again.
+        world = World(timeline=[labeled('automerge', ARMED_AT), removal(head=OLD_HEAD)])
+        world.auto, world.queued = True, True
+        marked, queued, _ = one_sweep(world)
+        self.assertEqual((marked, queued, world.comments, world.labels), (0, 0, [], ['automerge']))
+        self.assertEqual((world.auto, world.queued, world.merged), (True, True, []))
+
+
+class LongTimelineTests(unittest.TestCase):
+    """5. A PR with more than 50 events since `needs-fix` is still seen as re-armed: older pages are read."""
+
+    def test_the_bridge_pages_back_to_the_needs_fix_event(self):
+        noise = [labeled('docs', f'2026-12-18T1{i // 60}:{i % 60:02d}:00Z') for i in range(49)]
+        world = World(labels=('automerge', 'needs-fix'), timeline=noise + [labeled('automerge', '2026-12-18T19:00:00Z')])
+        pages = []
+
+        class Paging(BridgeSide):
+            def pull(self, number):
+                pr = self.w.pr()
+                pr['timelineItems']['pageInfo'] = {'hasPreviousPage': True, 'startCursor': 'c1'}
+                return pr
+
+            def timeline_page(self, number, before=None):
+                pages.append(before)
+                return {'nodes': [labeled('needs-fix', '2026-12-18T09:00:00Z')],
+                        'pageInfo': {'hasPreviousPage': True, 'startCursor': 'c0'}}
+        bridge.main(['--repo', 'o/r', '--sweep'], github=Paging(world), out=io.StringIO())
+        self.assertEqual(pages, ['c1'])
+        self.assertNotIn('needs-fix', world.labels)
+        self.assertEqual(world.merged, [7])
+
+    def test_paging_stops_after_the_limit(self):
+        world = World(labels=('automerge', 'needs-fix'), timeline=[labeled('automerge', '2026-12-18T19:00:00Z')])
+        pages = []
+
+        class Endless(BridgeSide):
+            def pull(self, number):
+                pr = self.w.pr()
+                pr['timelineItems']['pageInfo'] = {'hasPreviousPage': True, 'startCursor': 'c'}
+                return pr
+
+            def timeline_page(self, number, before=None):
+                pages.append(before)
+                return {'nodes': [labeled('docs', '2026-12-18T08:00:00Z')],
+                        'pageInfo': {'hasPreviousPage': True, 'startCursor': 'c'}}
+        bridge.main(['--repo', 'o/r', '--sweep'], github=Endless(world), out=io.StringIO())
+        self.assertEqual(len(pages), mq.TIMELINE_PAGES)
+        self.assertEqual(world.merged, [])   # never found: not re-armed, the safe side
+
+    def test_the_timeline_query_asks_for_page_info_and_the_actor(self):
+        for field in ('hasPreviousPage', 'startCursor', 'actor { __typename login }'):
+            self.assertIn(field, mq.TIMELINE_FIELDS)
+        self.assertIn('before: $before', mq.PR_TIMELINE_QUERY)
 
 
 if __name__ == '__main__':

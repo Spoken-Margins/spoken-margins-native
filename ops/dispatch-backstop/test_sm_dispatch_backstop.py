@@ -135,8 +135,7 @@ class SlotTests(unittest.TestCase):
         self.assertTrue(b.decide_both(at(23, '16:40'), interval, slots, run_at(23, '13:10'))[0])
 
     def test_tick_acts_only_on_the_missed_slot(self):
-        # 2 minutes: inside every interval, the bridge's 5 included (#6453).
-        runs = {name: {'created_at': (at(23, '13:05') - dt.timedelta(minutes=2)).strftime('%Y-%m-%dT%H:%M:%SZ'),
+        runs = {name: {'created_at': (at(23, '13:05') - dt.timedelta(minutes=5)).strftime('%Y-%m-%dT%H:%M:%SZ'),
                        'event': 'schedule', 'status': 'completed', 'conclusion': 'success'} for name in b.watched()}
         runs['phone-build.yml'] = run_at(23, '01:55')
         github, out = FakeGitHub(runs), io.StringIO()
@@ -166,8 +165,8 @@ class NewestRunTests(unittest.TestCase):
         self.assertTrue(b.decide(NOW, 15, self.pick(skipped + [worked]))[0])
 
     def test_the_bridge_counts_only_sweeping_events(self):
-        # Only a sweeping event counts (since #6453 the bridge has no other trigger, but a run of any other event must
-        # still not hold the sweep off).
+        # One-PR runs (pull_request_target) must not hold the sweep off: a PR armed with a token-made label starts no
+        # event and waits for the sweep, and recent one-PR runs on other PRs are what a busy queue makes.
         def runs_for(workflow, runs):
             return b.newest_run(workflow, 'tok', lambda *a, **k: {'workflow_runs': runs})
         one_pr = [{'created_at': ago(m), 'event': 'pull_request_target', 'conclusion': 'success'} for m in (3, 14, 25, 36)]
@@ -200,8 +199,7 @@ class TickTests(unittest.TestCase):
         return github, out.getvalue().splitlines(), failures
 
     def test_only_overdue_workflows_dispatch_and_each_gets_one_line(self):
-        # 2 minutes: inside every interval, the bridge's 5 included (#6453); every event counts for these.
-        runs = {name: {'created_at': ago(2), 'event': 'schedule'} for name in b.watched()}
+        runs = {name: {'created_at': ago(5), 'event': 'schedule'} for name in b.watched()}  # every event counts for these
         runs['merge-stall.yml'] = {'created_at': ago(50), 'event': 'schedule'}
         github, lines, failures = self.run_tick(runs)
         self.assertEqual(github.posts, [('merge-stall.yml', {'ref': 'main'})])
