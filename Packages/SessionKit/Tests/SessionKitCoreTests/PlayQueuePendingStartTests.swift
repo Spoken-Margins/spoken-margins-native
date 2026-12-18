@@ -17,7 +17,7 @@ final class PlayQueuePendingStartTests: XCTestCase {
 
         // The start was refused: the snapshot never shows the episode, and the advance ends without a start.
         XCTAssertFalse(pending.snapshotChanged(&queue, itemId: "playing-before", sessionId: "finished-session"))
-        XCTAssertFalse(pending.startEnded("episode", started: false, in: &queue))
+        XCTAssertFalse(pending.startEnded("episode", outcome: .refused, in: &queue))
         XCTAssertEqual(queue.itemIds, ["episode", "after"], "a refused start keeps its place")
         XCTAssertNil(pending.itemId)
     }
@@ -29,7 +29,7 @@ final class PlayQueuePendingStartTests: XCTestCase {
         XCTAssertTrue(pending.snapshotChanged(&queue, itemId: "episode", sessionId: "new-session"))
         XCTAssertEqual(queue.itemIds, ["after"])
         XCTAssertNil(pending.itemId)
-        XCTAssertFalse(pending.startEnded("episode", started: true, in: &queue), "already settled by the snapshot")
+        XCTAssertFalse(pending.startEnded("episode", outcome: .started, in: &queue), "already settled by the snapshot")
         XCTAssertEqual(queue.itemIds, ["after"])
     }
 
@@ -48,7 +48,7 @@ final class PlayQueuePendingStartTests: XCTestCase {
         var queue = PlayQueue(itemIds: ["episode", "after"])
         var pending = PlayQueuePendingStart()
         _ = pending.beginAdvance(in: &queue, isAvailable: all, replacing: nil)
-        XCTAssertTrue(pending.startEnded("episode", started: true, in: &queue))
+        XCTAssertTrue(pending.startEnded("episode", outcome: .started, in: &queue))
         XCTAssertEqual(queue.itemIds, ["after"])
     }
 
@@ -70,13 +70,73 @@ final class PlayQueuePendingStartTests: XCTestCase {
         var queue = PlayQueue(itemIds: ["episode"])
         var pending = PlayQueuePendingStart()
         _ = pending.beginAdvance(in: &queue, isAvailable: all, replacing: nil)
-        XCTAssertFalse(pending.startEnded("other", started: true, in: &queue))
+        XCTAssertFalse(pending.startEnded("other", outcome: .started, in: &queue))
         XCTAssertEqual(pending.itemId, "episode")
         XCTAssertEqual(queue.itemIds, ["episode"])
     }
 
-    /// The app is killed after the advance began and before the start ran: the queue file still holds the item, in the
-    /// format the last shipped build reads.
+    // MARK: - The advance as a pass over the queue
+
+    /// Review of #6390: an episode that can't play offline, kept first, blocked every item behind it at every finish.
+    /// It keeps its place and the next item that can start plays.
+    func testAnItemThatCantStartKeepsItsPlaceAndTheNextOnePlays() {
+        var queue = PlayQueue(itemIds: ["offline-1", "offline-2", "article", "after"])
+        var pending = PlayQueuePendingStart()
+        var tried: [String] = []
+        let result = advance(&queue, &pending, refusing: ["offline-1", "offline-2"]) { tried.append($0) }
+        XCTAssertEqual(result?.itemId, "article")
+        XCTAssertEqual(result?.attempt, .started)
+        XCTAssertEqual(tried, ["offline-1", "offline-2", "article"], "each item is tried once, in order")
+        XCTAssertEqual(queue.itemIds, ["offline-1", "offline-2", "after"], "the refused ones keep their places")
+        XCTAssertNil(pending.itemId)
+    }
+
+    /// Every item refused: one pass, no loop, and the queue is as it was.
+    func testWhenNothingCanStartThePassEndsAfterOneTryEachAndLosesNothing() {
+        var queue = PlayQueue(itemIds: ["a", "b", "c"])
+        var pending = PlayQueuePendingStart()
+        var tried: [String] = []
+        let result = advance(&queue, &pending, refusing: ["a", "b", "c"]) { tried.append($0) }
+        XCTAssertEqual(result?.attempt, .refused)
+        XCTAssertEqual(tried, ["a", "b", "c"])
+        XCTAssertEqual(queue.itemIds, ["a", "b", "c"])
+    }
+
+    /// A refusal that holds for every item (a Margin being recorded) stops at the first try.
+    func testARefusalForEveryItemStopsThePassAtTheFirstTry() {
+        var queue = PlayQueue(itemIds: ["a", "b"])
+        var tried: [String] = []
+        let result = PlayQueueAdvanceRun.run(choose: { refused in
+            queue.itemIds.first { !refused.contains($0) }
+        }, tryStart: { tried.append($0); return .refusedAll })
+        XCTAssertEqual(result?.attempt, .refusedAll)
+        XCTAssertEqual(tried, ["a"])
+    }
+
+    /// A `choose` that hands back an item already refused can't make the pass loop.
+    func testThePassNeverTriesAnItemTwice() {
+        var tries = 0
+        let result = PlayQueueAdvanceRun.run(choose: { _ in "same" }, tryStart: { _ in tries += 1; return .refused })
+        XCTAssertEqual(tries, 1)
+        XCTAssertEqual(result?.itemId, "same")
+    }
+
+    /// Review of #6390: a Spoken Note's routed start that lands after the advance's ceiling played and stayed first,
+    /// so it played again at the next finish. A start seen late still takes it out of the queue.
+    func testARoutedStartThatLandsAfterTheCeilingStillLeavesTheQueue() {
+        var queue = PlayQueue(itemIds: ["note", "after"])
+        var pending = PlayQueuePendingStart()
+        _ = pending.beginAdvance(in: &queue, isAvailable: all, replacing: "finished-session")
+        XCTAssertFalse(pending.startEnded("note", outcome: .awaitingRoutedStart, in: &queue))
+        XCTAssertEqual(queue.itemIds, ["note", "after"], "not started yet: it keeps its place")
+        XCTAssertTrue(pending.snapshotChanged(&queue, itemId: "note", sessionId: "late-session"))
+        XCTAssertEqual(queue.itemIds, ["after"])
+        XCTAssertNil(pending.itemId)
+    }
+
+    /// The app quits after the advance chose its item and before the start ran: the queue file, written as the
+    /// advance chose (as the app's `PlayQueueController.update` does), still holds the item, in the format the last
+    /// shipped build reads. Drives the real pass; under the old pop-first order the file had lost the item here.
     func testAQuitBetweenTheAdvanceAndItsStartLeavesTheFileWithTheItem() throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "pending-start-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -84,8 +144,33 @@ final class PlayQueuePendingStartTests: XCTestCase {
         var queue = PlayQueue(itemIds: ["episode", "after"])
         try store.save(queue)
         var pending = PlayQueuePendingStart()
-        _ = pending.beginAdvance(in: &queue, isAvailable: all, replacing: nil)
-        try store.save(queue) // what the app writes as the advance begins
-        XCTAssertEqual(store.load().itemIds, ["episode", "after"])
+        var onDiskAtStart: [String]?
+        _ = PlayQueueAdvanceRun.run(choose: { refused in
+            let next = pending.beginAdvance(in: &queue, isAvailable: all, skipping: refused, replacing: nil)
+            try? store.save(queue)
+            return next
+        }, tryStart: { _ in
+            onDiskAtStart = store.load().itemIds // the app is killed here
+            return .refusedAll
+        })
+        XCTAssertEqual(onDiskAtStart, ["episode", "after"])
+    }
+
+    /// The app's advance in miniature: choose through `beginAdvance(skipping:)`, then a start that is refused for
+    /// `refusing` and otherwise reaches a new session.
+    private func advance(
+        _ queue: inout PlayQueue, _ pending: inout PlayQueuePendingStart, refusing: Set<String>, onTry: (String) -> Void
+    ) -> (itemId: String, attempt: PlayQueueAdvanceRun.Attempt)? {
+        PlayQueueAdvanceRun.run(choose: { refused in
+            pending.beginAdvance(in: &queue, isAvailable: all, skipping: refused, replacing: "finished-session")
+        }, tryStart: { id in
+            onTry(id)
+            if refusing.contains(id) {
+                _ = pending.startEnded(id, outcome: .refused, in: &queue)
+                return .refused
+            }
+            _ = pending.snapshotChanged(&queue, itemId: id, sessionId: "session-\(id)")
+            return .started
+        })
     }
 }

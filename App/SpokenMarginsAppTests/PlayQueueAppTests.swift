@@ -297,6 +297,32 @@ final class PlayQueueAppTests: XCTestCase {
         XCTAssertFalse(model.sleepTimerIsActive, "a manual start of the refused item clears the timer")
     }
 
+    /// Review of #6390: a streamed-only episode that can't start offline keeps its place at the head of the queue, and
+    /// the advance goes on to the next item that can start, instead of the episode blocking the queue at every finish.
+    func testAnEpisodeThatCantStartOfflineKeepsItsPlaceAndTheNextItemPlays() async throws {
+        let model = makeModel()
+        model.addSampleItem()
+        let store = try model.requireStore()
+        let episode = Item(
+            id: "queue-streamed-only-skip", title: "Streamed Only Episode",
+            mediaType: TargetType.transcriptBackedMedia.rawValue, text: nil,
+            externalReference: "https://example.com/streamed-only-skip", status: "ready", externalReferenceType: "url",
+            media: ItemMedia(sourceType: .remoteStream, url: "https://cdn.example.com/streamed-only-skip.mp3", durationMs: 900_000)
+        )
+        try store.saveItem(episode)
+        try model.refreshLibraryRows(store: store)
+        model.startItem(id: "item-pill")
+        model.queueAppend(itemId: episode.id)
+        model.queueAppend(itemId: Gate1AppModel.welcomeSampleItemId)
+        defer { model.connectivity.update(transport: .wifi, isOffline: false) }
+        model.connectivity.update(transport: .unavailable, isOffline: true)
+
+        finish(model)
+        try await pollUntilAdvanced(model, to: Gate1AppModel.welcomeSampleItemId)
+        XCTAssertEqual(PlayQueueController.current(model).itemIds, [episode.id], "the episode keeps its place; the started item left")
+        XCTAssertNil(PlayQueueController.pendingStart.itemId)
+    }
+
     private func pollUntilAdvanced(_ model: Gate1AppModel, to itemId: String, file: StaticString = #filePath, line: UInt = #line) async throws {
         let deadline = Date().addingTimeInterval(10)
         while model.snapshot.itemId != itemId || PlayQueueController.advanceInFlight != nil {

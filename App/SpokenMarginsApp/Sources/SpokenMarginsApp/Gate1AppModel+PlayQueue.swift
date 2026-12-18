@@ -181,38 +181,66 @@ extension Gate1AppModel {
         }
         // The item stays queued until its start reaches a session: a refused start (recording a Margin, a streamed-only
         // episode offline) keeps its place, and a quit before the start leaves the file holding it.
-        var next: String?
+        let replacing = current.sessionId
+        var first: String?
         PlayQueueController.update(self) {
-            next = PlayQueueController.pendingStart.beginAdvance(in: &$0, isAvailable: isAvailable, replacing: current.sessionId)
+            first = PlayQueueController.pendingStart.beginAdvance(in: &$0, isAvailable: isAvailable, replacing: replacing)
         }
-        guard let next else { return }
-        PlayQueueController.advanceInFlight = next
-        PlayQueueController.carriedSleepTimerItemId = decision == .advanceCarryingSleepTimer ? next : nil
+        guard let first else { return }
+        let carriesTimer = decision == .advanceCarryingSleepTimer
+        PlayQueueController.advanceInFlight = first
+        PlayQueueController.carriedSleepTimerItemId = carriesTimer ? first : nil
         // After this snapshot change has settled: starting a session writes the snapshot again. The queue moved on
         // by itself, so no new publisher page is read for it (#4640, the 2026-10-21 rule).
         Task { @MainActor [weak self] in
             guard let self else { PlayQueueController.advanceInFlight = nil; return }
-            hangTelemetry.labels.scoped("playQueueAdvance") { _ = startItem(id: next, trigger: .queueAdvance) }
-            let started = snapshot.itemId == next // `activeItemId` is set before a start that can still be refused
-            recordDeveloperDiagnostic("playQueue.advance", (started ? decision : .skipped(.startRefused)).diagnosticFields)
+            // One pass over the queue: an item that can't start now keeps its place and the next one is tried, so it
+            // never blocks the items behind it; a refusal for every item (recording a Margin) stops at the first.
+            let last = PlayQueueAdvanceRun.run(choose: { refused in
+                guard !refused.isEmpty else { return first }
+                var next: String?
+                PlayQueueController.update(self) {
+                    next = PlayQueueController.pendingStart.beginAdvance(
+                        in: &$0, isAvailable: isAvailable, skipping: refused, replacing: replacing)
+                }
+                if let next {
+                    PlayQueueController.advanceInFlight = next
+                    PlayQueueController.carriedSleepTimerItemId = carriesTimer ? next : nil
+                }
+                return next
+            }, tryStart: { self.tryQueueAdvanceStart($0) })
+            guard let last else { return }
+            recordDeveloperDiagnostic("playQueue.advance",
+                                      (last.attempt == .started ? decision : .skipped(.startRefused)).diagnosticFields)
+            guard last.attempt == .routed else { return }
             // A Spoken Note may be started a moment later through its chosen version (`startSpokenNoteThroughChosenVersion`):
             // the advance stays in flight, and the carried timer stays keyed to it, until that start reaches a session
             // (`cancelSleepTimerUnlessCarried` ends the gap), with a ceiling so Next can't stay held if it never comes.
-            guard !started, next.hasPrefix(SpokenNoteItem.itemId(forNoteId: "")) else {
-                endQueueAdvance(next, started: started)
-                return
-            }
+            // Past the ceiling the start is still watched for, so a late one takes the note out of the queue.
             try? await Task.sleep(for: .seconds(30))
-            endQueueAdvance(next, started: false)
+            endQueueAdvance(last.itemId, outcome: .awaitingRoutedStart)
         }
+    }
+
+    /// One start of the advance's pass: started, refused for this item only (the next one is tried), refused for every
+    /// item (a Margin being recorded), or a Spoken Note handed to its chosen version's start.
+    private func tryQueueAdvanceStart(_ next: String) -> PlayQueueAdvanceRun.Attempt {
+        hangTelemetry.labels.scoped("playQueueAdvance") { _ = startItem(id: next, trigger: .queueAdvance) }
+        if snapshot.itemId == next { // `activeItemId` is set before a start that can still be refused
+            endQueueAdvance(next, outcome: .started)
+            return .started
+        }
+        if next.hasPrefix(SpokenNoteItem.itemId(forNoteId: "")) { return .routed }
+        endQueueAdvance(next, outcome: .refused)
+        return recordingNavigationIsLocked ? .refusedAll : .refused
     }
 
     /// The advance into `next` is over. A start that never reached a session (refused, or a Spoken Note's routed start
     /// that never came) leaves no carry behind, so a later start of that item clears the timer like any other (#5736
     /// Behaviour 9; audit on 125b513), and keeps the item's place in the queue; a started one leaves the queue.
-    private func endQueueAdvance(_ next: String, started: Bool) {
-        PlayQueueController.settleStart(self) { $0.startEnded(next, started: started, in: &$1) }
+    private func endQueueAdvance(_ next: String, outcome: PlayQueuePendingStart.Outcome) {
+        PlayQueueController.settleStart(self) { $0.startEnded(next, outcome: outcome, in: &$1) }
         if PlayQueueController.advanceInFlight == next { PlayQueueController.advanceInFlight = nil }
-        if !started, PlayQueueController.carriedSleepTimerItemId == next { PlayQueueController.carriedSleepTimerItemId = nil }
+        if outcome != .started, PlayQueueController.carriedSleepTimerItemId == next { PlayQueueController.carriedSleepTimerItemId = nil }
     }
 }

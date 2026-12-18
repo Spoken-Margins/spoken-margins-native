@@ -210,7 +210,19 @@ public enum PlayQueueAdvance {
 /// queue's rule that a refused start keeps its place. Memory only: the queue file's format is unchanged, and after a
 /// relaunch nothing is pending, so the item is simply still queued.
 public struct PlayQueuePendingStart: Equatable, Sendable {
-    /// The item being started, until its session is seen or its start ends.
+    /// How the advance's start of the pending item ended.
+    public enum Outcome: Equatable, Sendable {
+        /// It reached a session: the item leaves the queue.
+        case started
+        /// It was refused: the item keeps its place, and nothing is pending any more.
+        case refused
+        /// It was handed to a later step (a Spoken Note started through its chosen version) that hasn't arrived by the
+        /// advance's ceiling. The item keeps its place, and the start is still watched for, so one that lands late
+        /// leaves the queue instead of playing again from the top of it.
+        case awaitingRoutedStart
+    }
+
+    /// The item being started, until its session is seen or its start is refused.
     public private(set) var itemId: String?
     /// The session playing when the advance began (the one that finished). A snapshot of it is never the new start,
     /// even when the queued item is the same item.
@@ -218,13 +230,24 @@ public struct PlayQueuePendingStart: Equatable, Sendable {
 
     public init() {}
 
-    /// Chooses the item the advance starts: the next queued item that still exists. Deleted ids ahead of it leave the
-    /// queue on the way, as `popNext` does, so one never jams it; the chosen item itself stays queued.
-    public mutating func beginAdvance(in queue: inout PlayQueue, isAvailable: (String) -> Bool, replacing sessionId: String?) -> String? {
-        while let first = queue.itemIds.first, !isAvailable(first) { queue.remove(first) }
-        itemId = queue.itemIds.first
-        replacedSessionId = itemId == nil ? nil : sessionId
-        return itemId
+    /// Chooses the item the advance starts: the first queued item that still exists and is not in `skipping` (items
+    /// whose start this advance already tried and was refused; they keep their places). Deleted ids ahead of it leave
+    /// the queue on the way, as `popNext` does, so one never jams it; the chosen item itself stays queued.
+    public mutating func beginAdvance(
+        in queue: inout PlayQueue, isAvailable: (String) -> Bool, skipping: Set<String> = [], replacing sessionId: String?
+    ) -> String? {
+        var deleted: [String] = []
+        var chosen: String?
+        for id in queue.itemIds {
+            guard isAvailable(id) else { deleted.append(id); continue }
+            guard !skipping.contains(id) else { continue }
+            chosen = id
+            break
+        }
+        queue.removeAll(in: deleted)
+        itemId = chosen
+        replacedSessionId = chosen == nil ? nil : sessionId
+        return chosen
     }
 
     /// Called on each snapshot change. When the snapshot shows the pending item in a session other than the one it
@@ -235,17 +258,21 @@ public struct PlayQueuePendingStart: Equatable, Sendable {
         return settle(pending, in: &queue)
     }
 
-    /// The advance's start has run (or its ceiling passed for a start routed elsewhere). A started item leaves the
-    /// queue if a snapshot hasn't already taken it out; a refused one keeps its place. An end for another item changes
-    /// nothing. Returns true when the queue changed.
-    public mutating func startEnded(_ endedItemId: String, started: Bool, in queue: inout PlayQueue) -> Bool {
+    /// The advance's start has run, or its ceiling passed for a routed start. A started item leaves the queue if a
+    /// snapshot hasn't already taken it out; a refused one keeps its place; a routed one keeps its place and stays
+    /// watched. An end for another item changes nothing. Returns true when the queue changed.
+    public mutating func startEnded(_ endedItemId: String, outcome: Outcome, in queue: inout PlayQueue) -> Bool {
         guard itemId == endedItemId else { return false }
-        guard started else {
+        switch outcome {
+        case .started:
+            return settle(endedItemId, in: &queue)
+        case .refused:
             itemId = nil
             replacedSessionId = nil
             return false
+        case .awaitingRoutedStart:
+            return false
         }
-        return settle(endedItemId, in: &queue)
     }
 
     private mutating func settle(_ started: String, in queue: inout PlayQueue) -> Bool {
@@ -254,6 +281,41 @@ public struct PlayQueuePendingStart: Equatable, Sendable {
         guard queue.contains(started) else { return false }
         queue.remove(started)
         return true
+    }
+}
+
+/// One advance of the queue, as a bounded pass: it tries the queued items in order until one starts. An item that can't
+/// start now (an episode streamed only, offline) keeps its place and the next one is tried, so one such item never
+/// blocks the queue behind it. A refusal that holds for every item (a Margin being recorded) stops the pass, and so does
+/// a start handed to a later step. Each item is tried at most once, so the pass ends within one pass over the queue.
+public enum PlayQueueAdvanceRun {
+    public enum Attempt: Equatable, Sendable {
+        case started
+        /// This item can't start now; the next one is tried.
+        case refused
+        /// Nothing can start now; the pass stops.
+        case refusedAll
+        /// The start was handed to a later step (a Spoken Note's chosen version); the pass stops.
+        case routed
+    }
+
+    /// - Parameters:
+    ///   - choose: the next item to try, given the ids already refused in this pass (the app's
+    ///     `PlayQueuePendingStart.beginAdvance(skipping:)`), or nil when none is left.
+    ///   - tryStart: starts it and says how that went.
+    /// - Returns: the last item tried and how its start went, or nil when nothing was tried.
+    public static func run(
+        choose: (_ refused: Set<String>) -> String?, tryStart: (String) -> Attempt
+    ) -> (itemId: String, attempt: Attempt)? {
+        var refused = Set<String>()
+        var last: (itemId: String, attempt: Attempt)?
+        while let next = choose(refused), !refused.contains(next) {
+            let attempt = tryStart(next)
+            last = (next, attempt)
+            guard attempt == .refused else { break }
+            refused.insert(next)
+        }
+        return last
     }
 }
 
