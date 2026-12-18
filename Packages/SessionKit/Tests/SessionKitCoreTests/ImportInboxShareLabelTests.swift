@@ -30,7 +30,25 @@ final class ImportInboxShareLabelTests: XCTestCase {
         XCTAssertEqual(label("https://x.org/a.pdf", "safari_extension_pdf").title, "PDF from x.org")
         XCTAssertEqual(label("https://docs.google.com/document/d/abc/edit").title, "Google Doc")
         XCTAssertEqual(label("https://podcasts.apple.com/us/podcast/id1").title, "Link from podcasts.apple.com")
-        XCTAssertEqual(label(" https://example.com/a ").source, "https://example.com/a")
+        XCTAssertEqual(label(" https://example.com/a ").source, "example.com/a")
+        XCTAssertEqual(label("https://example.com/").source, "example.com")
+    }
+
+    /// Review (#6461): the source line is host and path only, never a user name, password, query or fragment.
+    func testTheSourceLineNeverShowsCredentialsOrAQuery() {
+        let shown = label("https://user:pw@feeds.example.com/show/ep%201?token=SECRET&x=1#frag")
+        XCTAssertEqual(shown.source, "feeds.example.com/show/ep 1")
+        XCTAssertEqual(shown.title, "Link from feeds.example.com")
+        for text in [shown.title, shown.source] {
+            for secret in ["user", "pw", "SECRET", "token", "frag", "?", "@"] { XCTAssertFalse(text.contains(secret), "\(secret) in \(text)") }
+        }
+    }
+
+    func testANonLatinHostReadsInItsOwnScript() {
+        XCTAssertEqual(label("https://xn--r8jz45g.xn--zckzah/page").title, "Link from \u{4F8B}\u{3048}.\u{30C6}\u{30B9}\u{30C8}")
+        XCTAssertEqual(label("https://xn--r8jz45g.xn--zckzah/page").source, "\u{4F8B}\u{3048}.\u{30C6}\u{30B9}\u{30C8}/page")
+        XCTAssertEqual(label("https://www.xn--bcher-kva.example/a.pdf").title, "PDF from b\u{FC}cher.example")
+        XCTAssertEqual(label("https://xn--zz-invalid!.example/").title, "Link from xn--zz-invalid!.example")
     }
 
     func testNothingTheListenerReadsIsEverAFilePath() {
