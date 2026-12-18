@@ -215,6 +215,17 @@ extension Gate1AppModel {
             || (marginVoicePlayer.sharedMargin != nil && !marginVoicePlayer.sharedIsPaused)
     }
 
+    /// What a rebuild of the engine would interrupt: the item, a recording or written Margin, or a Margin's voice
+    /// (loaded or in a Margin moment, paused or not, since the item returns after it). See `RuntimeRebuildTiming`.
+    var runtimeRebuildActivity: RuntimeRebuildTiming.Activity {
+        RuntimeRebuildTiming.Activity(
+            isPlaybackActive: snapshot.status.isPlaybackActive,
+            isRecording: snapshot.isRecording || isRequestingRecordingPermission,
+            hasOpenWrittenMargin: engine?.hasOpenWrittenCapture ?? false,
+            isMarginVoicePlaying: marginVoicePlayer.ownMarginID != nil || marginVoicePlayer.sharedMargin != nil || marginMoment != nil
+        )
+    }
+
     func verifyCurrentTermsForOnDeviceVoice() throws {
         guard SpokenMarginsTerms.hasBundledText() else {
             throw SpokenMarginsTermsError.bundledTermsUnavailable

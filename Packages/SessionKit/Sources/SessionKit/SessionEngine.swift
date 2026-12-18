@@ -462,6 +462,9 @@ public final class SessionEngine {
     /// while it is, so a resume now would throw and, with the arming spent, leave the item silent after Save or Cancel.
     /// Returns true when a capture is open: the resume waits for Save or Cancel, which then play the item as they do
     /// for one that was playing when the Margin began (#4831). False means nothing is open and the caller resumes now.
+    /// A written Margin is open. Navigation, and so a stop for an engine rebuild, is refused until Save or Cancel.
+    public var hasOpenWrittenCapture: Bool { pendingWrittenInterjection != nil }
+
     public func deferResumeToWrittenCapture() -> Bool {
         guard pendingWrittenInterjection != nil else { return false }
         resumeWhenWrittenCaptureCloses = true

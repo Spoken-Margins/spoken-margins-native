@@ -1019,8 +1019,8 @@ final class Gate1AppModel: ObservableObject {
         openReadyListeningEdition()
         marginOutput.start(); readwiseHighlightSync.start { [weak self] in self?.store }
         OnDeviceVoiceGovernor.app.setAppBackgrounded(false)
-        let refreshedAvailability = localFoundationModelClient.availability()
-        if refreshedAvailability != localFoundationModelAvailability {
+        let refreshedAvailability = localFoundationModelClient.availability() // the model is optional: a change waits while anything plays or records, and is re-read on the next return
+        if refreshedAvailability != localFoundationModelAvailability, RuntimeRebuildTiming.decide(cause: .onDeviceModelAvailabilityChanged, activity: runtimeRebuildActivity) == .rebuildNow {
             localFoundationModelAvailability = refreshedAvailability
             diagnostics["localFoundationModelAvailability"] = refreshedAvailability.description
             _ = rebuildEngineForCurrentSettings()
