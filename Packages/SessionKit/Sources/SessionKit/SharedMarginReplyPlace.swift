@@ -13,9 +13,8 @@ public enum SharedMarginReplyPlace: Equatable, Sendable {
             self = .media(timeMs: position.mediaTimeMs)
             return
         }
-        let resolution = interjection.resolution
-        guard resolution.evidenceClass == .articleTextVerified, !resolution.isAmbiguous,
-              let start = resolution.localStartChar, start >= 0 else { return nil }
+        guard SharedMarginPlaybackPosition.hasVerifiedTextPlace(interjection.resolution),
+              let start = interjection.resolution.localStartChar else { return nil }
         self = .text(charOffset: start)
     }
 }
