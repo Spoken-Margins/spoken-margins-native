@@ -49,6 +49,16 @@ extension Gate1AppModel {
         (snapshot.isRecording || isRequestingRecordingPermission) && heldMarginVoice != nil
     }
 
+    /// What sounds over the source, for `WrittenMarginStartPolicy` (#6414). A friend's Margin counts while it is up, even
+    /// paused, as the pencil's refusal always did.
+    var writtenMarginSounding: WrittenMarginStartPolicy.Sounding {
+        if let playing = playingImportedCommentary { return .friendsMargin(isStop: playing.layer.isStopLayer) } // first, as the pencil checked it before Skim
+        if snapshot.skimBridgeState != nil { return .skimSummary }
+        if marginMomentConductor?.isPlayingVoice == true { return .marginMoment }
+        if playingInterjectionAudioId != nil { return .ownMargin }
+        return .source
+    }
+
     /// A Margin was saved over your held own Margin: it doesn't play next when that Margin ends.
     func noteMarginRecordedOverHeldOwnMargin(_ id: String?) {
         guard let id else { return }

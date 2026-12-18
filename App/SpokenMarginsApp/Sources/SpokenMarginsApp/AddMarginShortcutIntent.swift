@@ -168,7 +168,10 @@ enum AddMarginShortcutAction {
                 AddMarginPlaybackTrace(before: before, after: playbackState(of: model)).fields(saved: saved)
             )
         }
-        model.beginWrittenMargin()
+        // Hands-free (#6414): a friend's voice is held, not cut off, and plays on after the save; the screen stays put.
+        model.beginWrittenMargin(answering: nil, entry: .handsFree)
+        let held = model.heldMarginVoice
+        defer { if let held { model.resumeHeldMarginVoice(held) } }
         guard let draft = model.writtenMarginDraft else {
             throw AddMarginShortcutError.notSaved(model.lastError)
         }

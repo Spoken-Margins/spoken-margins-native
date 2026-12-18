@@ -22,7 +22,10 @@ extension Gate1AppModel {
     func addVoiceMarginToPlayer(audioPath: String) throws -> String {
         guard hasActiveSession else { throw AddMarginShortcutError.nothingRunning }
         guard !recordingNavigationIsLocked else { throw AddMarginShortcutError.writingInProgress }
-        beginWrittenMargin()
+        // Hands-free (#6414): a friend's voice is held, not cut off, and plays on after the save; the screen stays put.
+        beginWrittenMargin(answering: nil, entry: .handsFree)
+        let held = heldMarginVoice
+        defer { if let held { resumeHeldMarginVoice(held) } }
         guard let draft = writtenMarginDraft, let engine else {
             throw AddMarginShortcutError.notSaved(lastError)
         }
