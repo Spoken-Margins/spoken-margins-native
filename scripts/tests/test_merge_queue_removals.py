@@ -1,0 +1,328 @@
+"""The sweep marks PRs GitHub took out of the merge queue before it queues anything (#6453).
+
+GitHub blocks `pull_request_target` in public repositories since 2026-12-02, so the `dequeued` event never reached
+merge_queue_dequeued.py again and the label bridge's sweep queued failed PRs straight back: on 2026-12-18 #6375 was
+taken out three times and #6371 nineteen times, each time for failed checks, and one PR merged in about ten hours. Now
+one workflow run marks first (merge_queue_dequeued.py --sweep, from each PR's `removed_from_merge_queue` timeline
+events) and queues second (merge_queue_label_bridge.py --sweep), and the bridge itself refuses a PR whose latest
+removal is not marked yet.
+
+These tests run both scripts against one shared fake repository, in the order the workflow runs them.
+"""
+import io
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'scripts'))
+
+import merge_queue_dequeued as mq  # noqa: E402
+import merge_queue_label_bridge as bridge  # noqa: E402
+
+BOT = 'github-actions[bot]'
+HEAD, BASE, GROUP, GROUP2 = 'a' * 40, 'b' * 40, 'c' * 40, 'd' * 40
+ARMED_AT = '2026-12-18T09:00:00Z'
+REMOVED_AT = '2026-12-18T09:54:36Z'
+
+
+def removal(event_id='RFMQE_1', at=REMOVED_AT, reason='failed_checks', group=GROUP, actor='github-merge-queue'):
+    commit = {'oid': group, 'parents': {'nodes': [{'oid': BASE}, {'oid': HEAD}]}} if group else None
+    return {'__typename': 'RemovedFromMergeQueueEvent', 'id': event_id, 'createdAt': at, 'reason': reason,
+            'actor': {'login': actor}, 'beforeCommit': commit}
+
+
+def labeled(name, at, kind='LabeledEvent'):
+    return {'__typename': kind, 'createdAt': at, 'label': {'name': name}}
+
+
+class World:
+    """One repository both scripts read and write: PR labels, timeline, comments, the queue and the merge-group runs."""
+
+    def __init__(self, labels=('automerge',), timeline=(), comments=(), step='Portable fast plan', log='error: x'):
+        self.labels = list(labels)
+        self.timeline = list(timeline)
+        self.comments = [dict(c) for c in comments]
+        self.auto = None
+        self.queued = False
+        self.merged = []
+        self.step = step
+        self.log = log
+
+    def pr(self):
+        return {'id': 'PR_7', 'number': 7, 'isDraft': False, 'title': 'Fix a thing', 'state': 'OPEN',
+                'headRefOid': HEAD, 'baseRefName': 'main',
+                'labels': {'nodes': [{'name': name} for name in self.labels]},
+                'autoMergeRequest': {'enabledAt': ARMED_AT} if self.auto else None,
+                'mergeQueueEntry': {'id': 'MQE_7', 'enqueuedAt': ARMED_AT} if self.queued else None,
+                'files': {'nodes': []}, 'reviews': {'nodes': []},
+                'timelineItems': {'nodes': list(self.timeline)}}
+
+    def bodies(self, trusted=False):
+        return '\n'.join(c['body'] for c in self.comments if not trusted or c['user']['login'] == BOT)
+
+
+class DequeuedSide:
+    """merge_queue_dequeued.GitHub's calls against the World."""
+
+    def __init__(self, world):
+        self.w = world
+
+    def open_pulls(self):
+        return [self.w.pr()]
+
+    def get(self, path):
+        if path.startswith('issues/7/comments'):
+            return [{'body': c['body'], 'user': dict(c['user'])} for c in self.w.comments]
+        for sha in (GROUP, GROUP2):
+            if path.startswith(f'commits/{sha}/check-runs'):
+                return {'check_runs': [{'name': 'hosted fast: portable', 'conclusion': 'failure', 'id': 99,
+                                        'completed_at': '2026-12-18T09:50:00Z',
+                                        'details_url': 'https://github.com/o/r/actions/runs/5/job/99',
+                                        'html_url': 'https://example.test/run/5'}]}
+        if path.startswith('actions/jobs/99'):
+            return {'steps': [{'number': 4, 'name': self.w.step, 'conclusion': 'failure'}]}
+        if path.startswith('compare/'):
+            return {'status': 'diverged'}
+        if path.startswith('actions/runs?event=merge_group'):
+            return {'workflow_runs': []}
+        if path.startswith('actions/runs?status='):
+            return {'workflow_runs': []}
+        return {}
+
+    def log_tail(self, job_id):
+        return self.w.log
+
+    def queue_heads(self):
+        return set()
+
+    def now(self):
+        return mq.datetime.datetime(2026, 12, 18, 10, 0, 0, tzinfo=mq.datetime.timezone.utc)
+
+    def post(self, path, body):
+        if path == 'issues/7/comments':
+            self.w.comments.append({'body': body['body'], 'user': {'login': BOT}})
+        elif path == 'issues/7/labels':
+            self.w.labels += [name for name in body['labels'] if name not in self.w.labels]
+
+    def delete(self, path):
+        name = path.rsplit('/', 1)[-1]
+        if name in self.w.labels:
+            self.w.labels.remove(name)
+
+    def requeue(self, number):
+        self.w.auto = True
+        return True
+
+    def stop_merging(self, number, node_id, in_queue):
+        self.w.auto, self.w.queued = None, False
+        return True
+
+
+class BridgeSide:
+    """merge_queue_label_bridge.GitHub's calls against the World."""
+
+    def __init__(self, world):
+        self.w = world
+
+    def pull(self, number):
+        return self.w.pr()
+
+    def open_pulls(self):
+        return [self.w.pr()]
+
+    def now(self):
+        return bridge.datetime.datetime(2026, 12, 18, 10, 0, 0, tzinfo=bridge.datetime.timezone.utc)
+
+    def comments(self, number):
+        return self.w.bodies()
+
+    def trusted_comments(self, number):
+        return self.w.bodies(trusted=True)
+
+    def comment(self, number, body):
+        self.w.comments.append({'body': body, 'user': {'login': 'spoken-margins-agent[bot]'}})
+
+    def remove_label(self, number, name):
+        if name in self.w.labels:
+            self.w.labels.remove(name)
+
+    def merge(self, number):
+        self.w.merged.append(number)
+        self.w.auto = True
+        return 0, ''
+
+    def disable_auto(self, number):
+        self.w.auto = None
+        return 0, ''
+
+    def dequeue(self, node_id):
+        self.w.queued = False
+
+
+def one_sweep(world):
+    """The workflow's sweep: mark (merge_queue_dequeued.py --sweep), then queue (merge_queue_label_bridge.py --sweep)."""
+    marked_out, queued_out = io.StringIO(), io.StringIO()
+    marked = mq.sweep(DequeuedSide(world), out=marked_out)
+    queued = bridge.main(['--repo', 'o/r', '--sweep'], github=BridgeSide(world), out=queued_out)
+    return marked, queued, marked_out.getvalue() + queued_out.getvalue()
+
+
+class MarkThenQueueTests(unittest.TestCase):
+    def test_a_failed_group_gets_needs_fix_loses_automerge_and_is_not_queued_in_the_same_sweep(self):
+        # (a) #6371 on 2026-12-18: removed for failed checks at 05:36Z and queued again by the next sweep, 18 times.
+        world = World(timeline=[labeled('automerge', ARMED_AT), removal()])
+        marked, queued, text = one_sweep(world)
+        self.assertEqual((marked, queued), (0, 0), text)
+        self.assertIn('needs-fix', world.labels)
+        self.assertNotIn('automerge', world.labels)
+        self.assertEqual(world.merged, [])
+        body = world.bodies(trusted=True)
+        self.assertIn(mq.EVENT_MARKER.format(id='RFMQE_1'), body)
+        self.assertIn(mq.MARKER.format(head=GROUP), body)   # the group head comes from the event's beforeCommit
+        self.assertIn('failed_checks', body)
+
+    def test_the_same_removal_is_handled_once(self):
+        # (b) the next sweep finds the bot's marker for that event and posts nothing.
+        world = World(timeline=[labeled('automerge', ARMED_AT), removal()])
+        one_sweep(world)
+        count = len(world.comments)
+        labels = list(world.labels)
+        marked, queued, _ = one_sweep(world)
+        self.assertEqual((marked, queued, len(world.comments), world.labels, world.merged), (0, 0, count, labels, []))
+
+    def test_a_failure_outside_the_prs_code_gets_the_setup_retry(self):
+        # (c) every failed job failed in a setup step: keep automerge, no needs-fix, and the sweep waits for the time.
+        world = World(timeline=[labeled('automerge', ARMED_AT), removal()], step='Set up job')
+        one_sweep(world)
+        self.assertEqual(world.labels, ['automerge'])
+        body = world.bodies(trusted=True)
+        self.assertIn('setup-retry not-before=2026-12-18T10:30:00Z', body)
+        self.assertIn(mq.EVENT_MARKER.format(id='RFMQE_1'), body)
+        self.assertEqual(world.merged, [])   # held by the not-before time, which the bridge reads
+
+    def test_a_pr_a_person_took_out_is_left_out(self):
+        # (d) a manual removal means stop: no needs-fix, automerge comes off, nothing queues it again.
+        world = World(timeline=[labeled('automerge', ARMED_AT), removal(reason='manual', actor='uncomposed', group=None)])
+        one_sweep(world)
+        self.assertNotIn('needs-fix', world.labels)
+        self.assertNotIn('automerge', world.labels)
+        self.assertEqual(world.merged, [])
+        # And a PR whose label a person took off is not queued, and gets no needs-fix.
+        world = World(labels=(), timeline=[labeled('automerge', ARMED_AT),
+                                           labeled('automerge', '2026-12-18T09:30:00Z', 'UnlabeledEvent')])
+        one_sweep(world)
+        self.assertEqual((world.labels, world.merged), ([], []))
+
+    def test_an_armed_pr_never_removed_is_queued_as_before(self):
+        # (f)
+        world = World(timeline=[labeled('automerge', ARMED_AT)])
+        marked, queued, _ = one_sweep(world)
+        self.assertEqual((marked, queued, world.merged, world.comments), (0, 0, [7], []))
+
+    def test_a_removal_before_the_last_arming_is_not_held_against_the_pr(self):
+        # Adding `automerge` again after a removal is "fixed, go", as with a re-arm today.
+        world = World(labels=('automerge', 'needs-fix'),
+                      timeline=[removal(at='2026-12-18T08:00:00Z'), labeled('needs-fix', '2026-12-18T08:01:00Z'),
+                                labeled('automerge', '2026-12-18T08:01:00Z', 'UnlabeledEvent'),
+                                labeled('automerge', '2026-12-18T09:40:00Z')])
+        one_sweep(world)
+        self.assertEqual(world.comments, [])
+        self.assertNotIn('needs-fix', world.labels)
+        self.assertEqual(world.merged, [7])
+
+
+class StrangerMarkerTests(unittest.TestCase):
+    """(e) Anyone can comment on a public PR. A marker written by anyone but the workflow's bot holds or releases
+    nothing."""
+
+    def test_a_pasted_event_marker_does_not_stop_the_mark_or_release_the_pr(self):
+        pasted = {'body': mq.EVENT_MARKER.format(id='RFMQE_1') + '\n' + mq.MARKER.format(head=GROUP),
+                  'user': {'login': 'stranger'}}
+        world = World(timeline=[labeled('automerge', ARMED_AT), removal()], comments=[pasted])
+        one_sweep(world)
+        self.assertIn('needs-fix', world.labels)
+        self.assertNotIn('automerge', world.labels)
+        self.assertEqual(world.merged, [])
+
+    def test_the_bridge_alone_never_queues_a_pr_whose_removal_only_a_stranger_marked(self):
+        # The mark step failed (or has not run): the bridge's own check holds the PR.
+        pasted = {'body': mq.EVENT_MARKER.format(id='RFMQE_1'), 'user': {'login': 'stranger'}}
+        world = World(timeline=[labeled('automerge', ARMED_AT), removal()], comments=[pasted])
+        out = io.StringIO()
+        code = bridge.main(['--repo', 'o/r', '--sweep'], github=BridgeSide(world), out=out)
+        self.assertEqual((code, world.merged), (0, []))
+        self.assertIn('not marked yet', out.getvalue())
+
+    def test_a_pasted_retry_marker_does_not_spend_the_prs_one_retry(self):
+        # A cancelled group is retried once; a stranger's RETRY_MARKER must not turn the first into a held failure.
+        pasted = {'body': mq.RETRY_MARKER, 'user': {'login': 'stranger'}}
+        world = World(timeline=[labeled('automerge', ARMED_AT), removal(reason='timed_out', group=None)],
+                      comments=[pasted])
+        mq.sweep(DequeuedSide(world), out=io.StringIO())
+        self.assertNotIn('needs-fix', world.labels)
+        self.assertIn('automerge', world.labels)
+
+
+class SweepReadTests(unittest.TestCase):
+    def test_removals_the_old_notifier_handled_are_not_told_again(self):
+        # The `dequeued` workflow last ran at 2026-12-02T22:42:58Z; removals before that were told then.
+        world = World(timeline=[labeled('automerge', '2026-11-30T09:00:00Z'), removal(at='2026-12-01T10:00:00Z')])
+        mq.sweep(DequeuedSide(world), out=io.StringIO())
+        self.assertEqual(world.comments, [])
+
+    def test_only_the_latest_removal_of_a_pr_is_handled(self):
+        world = World(timeline=[labeled('automerge', ARMED_AT), removal('RFMQE_1', '2026-12-18T09:10:00Z', group=GROUP2),
+                                removal('RFMQE_2')])
+        mq.sweep(DequeuedSide(world), out=io.StringIO())
+        self.assertEqual(len(world.comments), 1)
+        self.assertIn(mq.EVENT_MARKER.format(id='RFMQE_2'), world.bodies())
+
+    def test_an_unreadable_pr_list_is_red_and_marks_nothing(self):
+        class Broken(DequeuedSide):
+            def open_pulls(self):
+                raise mq.ReadFailed('graphql 502')
+        world = World(timeline=[labeled('automerge', ARMED_AT), removal()])
+        out = io.StringIO()
+        self.assertEqual(mq.sweep(Broken(world), out=out), 1)
+        self.assertIn('::warning::', out.getvalue())
+
+    def test_a_failed_post_turns_the_mark_step_red_and_the_bridge_still_holds_the_pr(self):
+        class NoPost(DequeuedSide):
+            def post(self, path, body):
+                raise mq.subprocess.CalledProcessError(1, 'gh')
+        world = World(timeline=[labeled('automerge', ARMED_AT), removal()])
+        self.assertEqual(mq.sweep(NoPost(world), out=io.StringIO()), 1)
+        bridge.main(['--repo', 'o/r', '--sweep'], github=BridgeSide(world), out=io.StringIO())
+        self.assertEqual(world.merged, [])
+
+    def test_the_query_reads_what_the_event_payload_used_to_carry(self):
+        # reason, the group's head commit (beforeCommit) and its parents: the base the group was built on and the PR
+        # head that failed, checked against #6375's and #6371's removals on 2026-12-18.
+        for field in ('REMOVED_FROM_MERGE_QUEUE_EVENT', 'reason', 'beforeCommit', 'parents', 'LABELED_EVENT',
+                      'UNLABELED_EVENT'):
+            self.assertIn(field, mq.TIMELINE_FIELDS)
+        self.assertIn(mq.TIMELINE_FIELDS, bridge.PR_FIELDS)
+
+
+class LabelRemovedTests(unittest.TestCase):
+    """With no `unlabeled` event any more, the sweep takes a PR out when its arming label came off after it was set to
+    merge (#6371 lost `automerge` at 14:00Z on 2026-12-18 and still failed a group at 15:07Z)."""
+
+    def test_a_queued_pr_whose_label_came_off_after_it_was_set_to_merge_is_taken_out(self):
+        world = World(labels=(), timeline=[labeled('automerge', ARMED_AT),
+                                           labeled('automerge', '2026-12-18T09:30:00Z', 'UnlabeledEvent')])
+        world.auto, world.queued = True, True
+        bridge.main(['--repo', 'o/r', '--sweep'], github=BridgeSide(world), out=io.StringIO())
+        self.assertEqual((world.auto, world.queued), (None, False))
+
+    def test_a_merge_set_after_the_label_came_off_is_the_owners_and_stays(self):
+        world = World(labels=(), timeline=[labeled('automerge', '2026-12-18T08:00:00Z'),
+                                           labeled('automerge', '2026-12-18T08:30:00Z', 'UnlabeledEvent')])
+        world.auto, world.queued = True, True   # enabledAt 09:00Z, after the label came off: his Merge tap
+        bridge.main(['--repo', 'o/r', '--sweep'], github=BridgeSide(world), out=io.StringIO())
+        self.assertEqual((world.auto, world.queued), (True, True))
+
+
+if __name__ == '__main__':
+    unittest.main()

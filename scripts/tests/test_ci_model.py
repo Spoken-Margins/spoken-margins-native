@@ -108,7 +108,8 @@ class ExtractTests(unittest.TestCase):
     def test_tokens_and_effects(self):
         workflows = TREE.model['workflows']
         self.assertEqual(workflows['merge-queue-label-bridge.yml']['jobs']['bridge']['token'], 'secret:MERGE_QUEUE_TOKEN')
-        self.assertEqual(workflows['merge-queue-dequeued.yml']['jobs']['dequeued']['token'], 'github_token')
+        # The notifier runs as the bridge's first step since #6453; its own pull_request_target workflow is gone.
+        self.assertNotIn('merge-queue-dequeued.yml', workflows)
         self.assertNotIn('lane.yml', workflows)  # retired with its runner (#4769)
 
     def test_effects_are_found_however_a_script_is_formatted(self):
@@ -193,12 +194,14 @@ class ScenarioTests(unittest.TestCase):
     def test_a_docs_pr_armed_by_a_person_merges(self):
         result = outcome('a-docs-armed')
         self.assertTrue(result['merged'], ci_model.summary(result))
-        self.assertEqual(result['relied_on_schedule'], [])
+        # Since #6453 the bridge starts only from its schedule or the VPS backstop's dispatch (every 5 minutes, not
+        # modelled here), never from the PR's own events.
+        self.assertLessEqual(set(result['relied_on_schedule']), {'merge-queue-label-bridge.yml'})
 
     def test_b_lane_pr_is_merged_once_audited(self):
         result = outcome('b-lane-no-audit')
         self.assertTrue(result['merged'], ci_model.summary(result))
-        self.assertLessEqual(set(result['relied_on_schedule']), {'claude-audit.yml'})
+        self.assertLessEqual(set(result['relied_on_schedule']), {'claude-audit.yml', 'merge-queue-label-bridge.yml'})
 
     def test_b2_if_an_outside_audit_leaves_the_pr_stuck_merge_policy_is_why(self):
         result = outcome('b2-lane-audit-from-outside')
@@ -241,6 +244,7 @@ class ScenarioTests(unittest.TestCase):
                                  for line in result['log']), name)  # GITHUB_TOKEN events start no runs (A2)
 
     def test_d_failed_group_dequeues_and_adds_needs_fix(self):
+        # #6453: the next sweep marks the removal before it queues, so the failed PR is not queued a second time.
         result = outcome('d-group-fails')
         self.assertFalse(result['merged'])
         self.assertEqual(result['merge_groups'], 1)

@@ -1,5 +1,7 @@
-# The owner's "upload" button (#4915): when he adds the label `upload` to an issue or PR, start testflight-upload as
-# the spoken-margins-agent App.
+# The owner's "upload" button (#4915): when he adds the label `upload` to an issue, start testflight-upload as the
+# spoken-margins-agent App. Issues only (#6453): the PR trigger was `pull_request_target`, which GitHub blocks by
+# default in public repositories since 2026-12-02, and this job holds the App's key, so it starts only from an event a
+# stranger cannot cause on its own (an issue label, added by someone with triage access, and checked to be his below).
 #
 # Why a relay: testflight-upload's approval environment prevents self-review, so GitHub refuses the owner's approval
 # on a run his own login started, and cloud sessions act as his login (Anthropic's GitHub proxy swaps in his
@@ -10,8 +12,7 @@
 # acts as him; that starts a run but cannot finish it: the upload still waits for his own Approve, which GitHub
 # refuses to any session acting as the App, and testflight-upload's gate checks the approval came from him.
 #
-# Trust: no checkout and no branch code. `issues` and `pull_request_target` both run main's copy of this file; it
-# only calls the GitHub API to start the main workflow on `main` and to take the label off again, so the next add
+# Trust: no checkout and no branch code. `issues` runs main's copy of this file; it only calls the GitHub API to start the main workflow on `main` and to take the label off again, so the next add
 # fires a new event. Share-link creation stays at the workflow's default (off); any other choice is made by starting
 # testflight-upload by hand as the App.
 #
@@ -23,8 +24,6 @@ name: testflight-request
 
 on:
   issues:
-    types: [labeled]
-  pull_request_target:
     types: [labeled]
 
 permissions: {}
@@ -50,7 +49,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           SENDER: ${{ github.event.sender.login }}
-          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+          NUMBER: ${{ github.event.issue.number }}
         run: |
           [ "$SENDER" = "uncomposed" ] || { echo "::error::only the owner's label starts an upload"; exit 1; }
           gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/testflight-upload.yml/dispatches" -f ref=main

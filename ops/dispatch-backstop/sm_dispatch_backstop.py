@@ -3,7 +3,7 @@
 
 GitHub runs a `schedule:` late or not at all when it is busy: in the 24 hours to 2026-11-21 `claude-audit` ran 4 of 96
 times, `merge-stall` 3 of 96, `merge-queue-label-bridge` 4 of 96, `lane-conflicts` 3 of 24 and `main-t3` 6 of 8. Each of
-these now starts on an event where one exists. This timer (every 15 minutes, next to the Dial gate) is the backstop for
+these now starts on an event where one exists. This timer (every 5 minutes since #6453, next to the Dial gate) is the backstop for
 the time-based part: for each workflow it asks when the newest run of any kind began and fires `workflow_dispatch` only
 when that is older than the workflow's interval. A workflow an event started a few minutes ago is left alone, so this is a
 backstop and not a second trigger.
@@ -48,7 +48,8 @@ TOKEN_FILES = (Path(os.environ.get('SM_DISPATCH_CONFIG', '/etc/sm-dispatch')) / 
 WORKFLOWS = {
     'claude-audit.yml': 15,
     'merge-stall.yml': 15,
-    'merge-queue-label-bridge.yml': 15,
+    # The only start of the merge queue's sweep since #6453 (no PR events): an armed PR waits at most this long.
+    'merge-queue-label-bridge.yml': 5,
     'lane-conflicts.yml': 60,
     'main-t3.yml': 180,
     'open-cloud-prs.yml': 20,  # a cloud session's own dispatch is the start (#4915); this catches a failed one
@@ -81,9 +82,8 @@ def watched() -> list[str]:
     return list(dict.fromkeys([*WORKFLOWS, *SLOTS]))
 
 
-# Events whose runs count for a workflow, where not every event does the whole job. The label bridge's `pull_request_target`
-# run checks one PR; only a `schedule` or `workflow_dispatch` run sweeps every armed PR, and a PR armed with a token-made
-# label (which starts no event) waits for that sweep. Counting the one-PR runs would let a busy queue hold the sweep off.
+# Events whose runs count for a workflow, where not every event does the whole job. The label bridge starts only from
+# `schedule` and `workflow_dispatch` since #6453; the entry keeps any other event's run from holding the sweep off.
 # A workflow not listed counts every event: its event runs read every PR or armed PR.
 COUNTED_EVENTS = {'merge-queue-label-bridge.yml': {'schedule', 'workflow_dispatch'}}
 

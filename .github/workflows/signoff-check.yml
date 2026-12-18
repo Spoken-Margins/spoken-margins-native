@@ -3,11 +3,18 @@
 # CONTRIBUTING.md makes the sign-off the contributor's agreement to the DCO and to the licence grant that keeps the
 # move to MPL-2.0 possible. Only collaborators open PRs today, so this finds nothing yet; it matters the day PRs open.
 #
-# `pull_request_target`, so the workflow and scripts/signoff_check.py come from the base branch, never from the PR:
-# a PR cannot edit the check to pass itself. The PR's commits are fetched as git data and only read with `git log`;
-# nothing from the PR is built or run. No secrets are used and the token is read-only. Collaborators and bots are
-# skipped inside the script (by the PR author's author_association). The PR number, SHAs and login reach the shell
-# through env, not interpolation.
+# `pull_request` (#6453): GitHub blocks `pull_request_target` by default in public repositories since 2026-12-02, and
+# this job needs neither secrets nor a write token, so it has no reason to run with them. A fork's PR gets a read-only
+# token here. The default checkout would be the PR merged into the base, so the job checks out the base branch by name
+# and runs scripts/signoff_check.py from there; the PR's commits are fetched as git data and only read with `git log`;
+# nothing from the PR is built or run. On `pull_request` the workflow file itself is the PR's copy, so a PR that edits
+# this file could change what runs: such a PR touches `.github/` and merges only on the owner's tap, and the required
+# `merge policy` check runs the same sign-off rule from main (merge_policy.py), so this check is the early, readable
+# notice, not the gate. A PR with a merge conflict gets no `pull_request` run; it cannot merge either, and the check
+# runs again once the conflict is resolved. `signoff` is not a required check (the "protect main" ruleset requires
+# the hosted checks and `merge policy`), so a conflicted PR shows no signoff result and is blocked only by the conflict.
+# Collaborators and bots are skipped inside the script (by the PR author's author_association). The PR number, the
+# base branch and the login reach the shell through env, not interpolation.
 #
 # Cost and catch: one short Linux job per PR event (about 20 s, no Mac minutes, no tokens). It catches an unsigned
 # outside commit, which would block the MPL-2.0 switch for the files it touches. Waste signal: green on every PR
@@ -15,7 +22,7 @@
 name: signoff-check
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
@@ -30,9 +37,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      # The base branch (the default for pull_request_target), commits and trees only: no blobs, no LFS.
+      # The base branch by name (the default on pull_request is the PR's merge commit), commits and trees only: no
+      # blobs, no LFS.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: ${{ github.base_ref }}
           fetch-depth: 0
           filter: blob:none
           lfs: false

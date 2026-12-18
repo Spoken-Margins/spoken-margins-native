@@ -221,7 +221,7 @@ class NotifyTests(unittest.TestCase):
                 self.assertIn('did not report before the queue', github.posts[0][1]['body'])
 
     def test_a_second_queue_timeout_is_held_as_a_failure(self):
-        earlier = {'body': f'{mq.MARKER.format(head="0" * 40)}\n{mq.RETRY_MARKER}'}
+        earlier = {'body': f'{mq.MARKER.format(head="0" * 40)}\n{mq.RETRY_MARKER}', 'user': {'login': mq.BOT}}
         github = self.github(check_conclusion='in_progress', comments=[earlier])
         self.assertEqual(mq.notify(github, event(reason='CI_TIMEOUT'), out=io.StringIO()), 'told')
         self.assertEqual(github.requeued, 0)
@@ -247,7 +247,7 @@ class NotifyTests(unittest.TestCase):
         self.assertEqual(github.requeued, 0)
 
     def test_a_second_cancelled_group_is_held_as_a_failure(self):
-        earlier = {'body': mq.MARKER.format(head=DEAD) + '\n' + mq.RETRY_MARKER}
+        earlier = {'body': mq.MARKER.format(head=DEAD) + '\n' + mq.RETRY_MARKER, 'user': {'login': mq.BOT}}
         github = self.github(check_conclusion='cancelled', comments=[earlier])
         self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told')
         self.assertEqual(github.deletes, ['issues/7/labels/automerge'])
@@ -284,10 +284,18 @@ class NotifyTests(unittest.TestCase):
             github.delete('issues/7/labels/automerge')
 
     def test_one_comment_per_group(self):
-        told = {'body': 'earlier\n' + mq.MARKER.format(head=LIVE)}
+        told = {'body': 'earlier\n' + mq.MARKER.format(head=LIVE), 'user': {'login': mq.BOT}}
         github = self.github(comments=[told])
         self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'skipped: already told')
         self.assertEqual(github.posts, [])
+
+    def test_a_marker_pasted_by_anyone_else_does_not_count_as_told(self):
+        # #6453: anyone can comment on a public PR. A pasted group marker must not skip the needs-fix label, which would
+        # let the bridge queue a failed PR again.
+        pasted = {'body': mq.MARKER.format(head=LIVE), 'user': {'login': 'stranger'}}
+        github = self.github(comments=[pasted])
+        self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told')
+        self.assertIn(('issues/7/labels', {'labels': ['needs-fix']}), github.posts)
 
     def test_a_new_group_gets_a_new_comment(self):
         github = self.github(comments=[{'body': mq.MARKER.format(head=DEAD)}])
@@ -797,17 +805,15 @@ class RetryTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
-    def test_the_workflow_runs_mains_script_on_dequeue_and_no_pr_code(self):
+    def test_no_workflow_starts_on_pull_request_target_any_more(self):
+        # #6453: GitHub blocks it in public repositories since 2026-12-02. The notifier runs as the label bridge's first
+        # step (test_merge_queue_label_bridge.WorkflowTests), and its own workflow is gone.
+        self.assertFalse((ROOT / '.github/workflows/merge-queue-dequeued.yml').exists())
         import yaml
-        workflow = yaml.safe_load((ROOT / '.github/workflows/merge-queue-dequeued.yml').read_text())
-        self.assertEqual(workflow[True], {'pull_request_target': {'types': ['dequeued']}})
-        steps = workflow['jobs']['dequeued']['steps']
-        checkout = steps[0]['with']
-        self.assertEqual(checkout['ref'], 'main')
-        self.assertEqual(checkout['sparse-checkout'], 'scripts/merge_queue_dequeued.py')
-        self.assertFalse(checkout['persist-credentials'])
-        text = (ROOT / '.github/workflows/merge-queue-dequeued.yml').read_text()
-        self.assertNotIn('github.event.pull_request.head', text)  # no PR ref checked out or interpolated
+        for path in sorted((ROOT / '.github/workflows').glob('*.yml')):
+            on = yaml.safe_load(path.read_text()).get(True) or {}
+            with self.subTest(path.name):
+                self.assertNotIn('pull_request_target', on if isinstance(on, (dict, list)) else [on])
 
 
 if __name__ == '__main__':

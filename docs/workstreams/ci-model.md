@@ -29,7 +29,7 @@ an outcome changes on purpose.
    auto-merge, merge groups, the queue's timeout, and dequeueing.
 3. **The repository's own decisions are not copied.** These run from the tree under test against a fake GitHub,
    so a change to them shows up in `--diff`:
-   - the label bridge (`merge_queue_label_bridge.main`) and the dequeue notifier (`merge_queue_dequeued.notify`);
+   - the label bridge (`merge_queue_label_bridge.main`) and the dequeue notifier (`merge_queue_dequeued.notify`, run by the bridge's sweep since #6453);
    - the merge policy (`merge_policy.blockers` and `merge_policy.verdict`, with its git reads replaced by the scenario's
      paths; a PR that only waits for an audit or the owner's tap leaves the `merge policy` commit status pending, #4986, #5162);
    - the audit's eligibility (`sm_codex_audit.evaluate`, `owner_tap_alert.checks_state`) and its merge policy re-run

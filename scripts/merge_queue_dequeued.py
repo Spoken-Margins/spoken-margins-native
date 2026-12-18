@@ -1,9 +1,20 @@
 #!/usr/bin/env python3
 """Tell a PR's author why it left GitHub's merge queue, and cancel the runs of merge groups that no longer exist.
 
-Step 5 of the merge queue move (#4693). merge-queue-dequeued.yml runs this from main's copy on every
-`pull_request_target: dequeued` event, so it also fires when a merge conflict removed the PR (a `pull_request`
-workflow never runs on a conflicted PR). It runs no PR code and reads the PR only through the event file.
+Step 5 of the merge queue move (#4693). It runs from main's copy and runs no PR code.
+
+How it starts (#6453). It used to run on `pull_request_target: dequeued`, which GitHub blocks by default in public
+repositories since 2026-12-02; from then on it never ran, and the label bridge's sweep queued failed PRs straight back
+(#6375 three times and #6371 nineteen times on 2026-12-18). Now `--sweep` runs as the first step of every
+merge-queue-label-bridge.yml run, before that run queues anything. It reads each open PR's `removed_from_merge_queue`
+timeline events (GraphQL `RemovedFromMergeQueueEvent`) and handles the latest one exactly as the event used to be
+handled (`notify`), once: the comment carries EVENT_MARKER with the event's id, and a removal with the workflow's own
+marker is done. What the event payload carried, the timeline supplies: the reason (lower case there, `failed_checks`,
+`manual`; every check here compares in upper case), and `beforeCommit`, which is the merge group's head commit, whose
+parents are the base the group was built on and the PR head that failed (checked on #6375 and #6371's removals of
+2026-12-18). A removal is skipped when it is older than the PR's latest arming label (adding `automerge` again is "fixed,
+go") or older than HANDLED_BEFORE (the old workflow told those). The label bridge refuses to queue a PR whose latest
+removal is still unhandled (`pending_removal`), so a failed mark here can never let a failed PR back in.
 
 Two jobs, independent of each other:
 
@@ -24,7 +35,8 @@ Two jobs, independent of each other:
    comment's marker has passed (the bridge reads that marker, so the two scripts agree on its format; a test checks
    it). A failed test step is the PR's, and gets `needs-fix` at once. `automerge` is removed only when the event shows the PR carries it (the owner's own Merge tap on an
    unlabelled PR has nothing to remove, and its comment says nothing about a label). A PR that merged keeps its labels. Each comment carries a hidden marker with the group head (or the PR
-   head when no group ran), so a second event for the same group adds nothing. A test that failed in a group of only
+   head when no group ran), so a second event for the same group adds nothing; only the workflow's own comments
+   count, since anyone can paste a marker into a comment on a public PR (#6453). A test that failed in a group of only
    the trunk and this PR is this PR's: the comment carries an `own-failure` marker for the PR's head commit, and the
    label bridge holds a commit with two of them out of the queue until a new push (#5281). After a failure removal it
    also turns auto-merge off and takes the PR out of the queue again if the bridge's sweep re-queued it first. A failed read logs a warning and exits 0: a notifier must not go red.
@@ -36,7 +48,8 @@ Two jobs, independent of each other:
    entry exists before its run does, so a run listed first never belongs to an entry created after the read. If
    the entry list can't be read, nothing is cancelled.
 
-Run: `python3 scripts/merge_queue_dequeued.py --event "$GITHUB_EVENT_PATH"` with GH_REPO set.
+Run: `python3 scripts/merge_queue_dequeued.py --sweep` with GH_REPO set (the workflow step), or `--event FILE` for one
+`dequeued` event payload.
 """
 import argparse
 import datetime
@@ -138,6 +151,27 @@ LOG_TAIL_LINES = 80
 JOB_IN_URL = re.compile(r'/job/(\d+)(?:/|$)')
 RUN_IN_URL = re.compile(r'/actions/runs/(\d+)(?:/|$)')
 
+# One removal, handled once (#6453): every comment for a removal found by the sweep carries the event's node id.
+EVENT_MARKER = '<!-- merge-queue-dequeued event={id} -->'
+# Removals before this were told by the `dequeued` workflow, whose last run started 2026-12-02T22:42:58Z; its first
+# blocked start was 22:51:16Z. A removal in between may not have been told, and is told now.
+HANDLED_BEFORE = '2026-12-02T22:45:00Z'
+ARMING_LABELS = ('automerge', 'owner-tap')
+# The part of a PR query both scripts read: the latest removals, and the label events that say when it was last armed
+# or given `needs-fix`. merge_queue_label_bridge.py puts it in its own PR query.
+TIMELINE_FIELDS = ('timelineItems(last: 50, itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT, LABELED_EVENT, UNLABELED_EVENT]) '
+                   '{ nodes { __typename ... on RemovedFromMergeQueueEvent { id createdAt reason '
+                   'beforeCommit { oid parents(first: 2) { nodes { oid } } } } '
+                   '... on LabeledEvent { createdAt label { name } } ... on UnlabeledEvent { createdAt label { name } } } }')
+OPEN_QUERY = '''query($owner: String!, $name: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: OPEN, first: 50, after: $after) {
+      nodes { id number headRefOid baseRefName labels(first: 50) { nodes { name } } %s }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+}''' % TIMELINE_FIELDS
+
 ENTRIES_QUERY = '''query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
     mergeQueue(branch: "main") { entries(first: 100) { nodes { headCommit { oid } } } }
@@ -184,6 +218,30 @@ class GitHub:
                 if attempt + 1 < TRIES:
                     self.sleep(2 * (attempt + 1))
         raise ReadFailed(f'merge queue entries: {error!r}')
+
+    def open_pulls(self):
+        """Every open PR with its labels and TIMELINE_FIELDS, or raises ReadFailed."""
+        owner, name = self.repo.split('/', 1)
+        pulls, after = [], None
+        while True:
+            args = ['graphql', '-f', f'query={OPEN_QUERY}', '-F', f'owner={owner}', '-F', f'name={name}']
+            if after:
+                args += ['-f', f'after={after}']
+            error = None
+            for attempt in range(TRIES):
+                try:
+                    page = json.loads(self._gh(args).stdout)['data']['repository']['pullRequests']
+                    break
+                except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError) as caught:
+                    error = caught
+                    if attempt + 1 < TRIES:
+                        self.sleep(2 * (attempt + 1))
+            else:
+                raise ReadFailed(f'open pull requests: {error!r}')
+            pulls += page.get('nodes') or []
+            if not (page.get('pageInfo') or {}).get('hasNextPage'):
+                return pulls
+            after = page['pageInfo']['endCursor']
 
     def now(self):
         return datetime.datetime.now(datetime.timezone.utc)
@@ -412,6 +470,12 @@ def all_comments(github, number):
     return found
 
 
+def from_bot(comments):
+    """The bodies of the workflow's own comments. Every marker this file or the label bridge acts on is read from these
+    only: anyone can comment on a public PR, and a pasted marker must neither hold a PR nor let it back in (#6453)."""
+    return [c.get('body') or '' for c in comments if (c.get('user') or {}).get('login') == BOT]
+
+
 def retried_already(comments):
     """Whether the workflow's own comment carries the setup-retry marker. Anyone can comment, so a marker written by
     another account counts for nothing (AGENTS.md: text from outsiders is data)."""
@@ -544,10 +608,13 @@ def comment_body(number, reason, head, check, armed=True, cancelled=None, retry=
 
 
 def notify(github, event, out=sys.stdout):
-    """Post the one comment and label. Returns what it did, for the tests and the log; never raises on a read."""
+    """Post the one comment and label. Returns what it did, for the tests and the log; never raises on a read.
+    `event` is a `dequeued` payload, or one `removal_event` built from the timeline, which also names the group's run
+    (`group_run`) and the removal's node id (`removal_id`)."""
     pr = event.get('pull_request') or {}
     number = pr.get('number')
     reason = event.get('reason') or ''
+    removal_id = event.get('removal_id')
     if not number:
         warn('no pull request in the event', out)
         return 'skipped: no PR'
@@ -555,7 +622,7 @@ def notify(github, event, out=sys.stdout):
         print(f'#{number} merged; nothing to say.', file=out)
         return 'skipped: merged'
     try:
-        run = latest_group_run(github, number)
+        run = event['group_run'] if 'group_run' in event else latest_group_run(github, number)
         head = (run or {}).get('head_sha') or (pr.get('head') or {}).get('sha') or 'unknown'
         check = failed_check(github, run['head_sha']) if run and run.get('head_sha') else None
         cancelled = None
@@ -580,55 +647,142 @@ def notify(github, event, out=sys.stdout):
     except ReadFailed as error:
         warn(f'#{number}: could not read GitHub, no comment posted ({error})', out)
         return 'skipped: read failed'
-    marker = MARKER.format(head=head)
-    if any(marker in (comment.get('body') or '') for comment in comments):
-        print(f'#{number}: already told about group {head[:7]}.', file=out)
+    told = from_bot(comments)
+    # A removal found by the sweep is keyed on its own event id: two removals of one commit with no group (two
+    # conflicts) are two removals. A `dequeued` payload has no id and keys on the group head, as before.
+    marker = EVENT_MARKER.format(id=removal_id) if removal_id else MARKER.format(head=head)
+    if any(marker in body for body in told):
+        print(f'#{number}: already told about {"that removal" if removal_id else "group " + head[:7]}.', file=out)
         return 'skipped: already told'
     # A group nothing failed in (a cancelled check, or a queue timeout with no check reported) gets one retry.
     # MANUAL removals are not retried: they mean "stop".
     retry = nothing_failed(reason, check) and reason.upper() not in MANUAL_REASONS \
         and (bool(cancelled) or 'TIME' in reason.upper()) \
-        and not any(RETRY_MARKER in (comment.get('body') or '') for comment in comments)
+        and not any(RETRY_MARKER in body for body in told)
     armed = carries_arm_label(pr)
     # A PR with no `automerge` (an owner-tap PR, or a Merge tapped by hand) is never retried here: the bridge would queue
     # an owner-tap PR without his tap, and a hand tap would spend its one retry on nothing.
     outside = outside and armed
     setup = {'steps': steps} if outside else None
+    keyed = (EVENT_MARKER.format(id=removal_id) + '\n') if removal_id else ''
     try:
         if outside and not retried_already(comments):
             # One retry for a failure outside the PR: keep `automerge`, say when the bridge's sweep may queue it again.
             setup['when'] = setup_retry_not_before(github).strftime(TIME_FORMAT)
-            github.post(f'issues/{number}/comments', {'body': comment_body(number, reason, head, check, armed, setup=setup)})
+            github.post(f'issues/{number}/comments',
+                        {'body': keyed + comment_body(number, reason, head, check, armed, setup=setup)})
             print(f'#{number}: group {head[:7]} failed only outside the PR; left armed for one retry after '
                   f'{setup["when"]}.', file=out)
             return 'told: setup retry'
         requeued = github.requeue(number) if retry and armed and hasattr(github, 'requeue') else None
-        github.post(f'issues/{number}/comments',
-                    {'body': comment_body(number, reason, head, check, armed, cancelled, retry, requeued, setup,
-                                          None if outside else own)})
+        body = keyed + comment_body(number, reason, head, check, armed, cancelled, retry, requeued, setup,
+                                    None if outside else own)
         if retry:
+            github.post(f'issues/{number}/comments', {'body': body})
             print(f'#{number}: nothing failed in group {head[:7]}; left armed for one retry'
                   f'{" and set to merge again" if requeued else ""}.', file=out)
             return 'told: retry'
-        if reason.upper() not in NO_LABEL_REASONS:
-            github.post(f'issues/{number}/labels', {'labels': [LABEL]})
-        # Merged PRs and a first cancelled group returned above, so every removal left here means "stop".
-        if armed:
-            github.delete(f'issues/{number}/labels/{ARM_LABEL}')
-            # #5281: undo a re-queue that slipped in before the label above came off.
-            if reason.upper() not in NO_LABEL_REASONS and hasattr(github, 'stop_merging'):
-                pr_head = (pr.get('head') or {}).get('sha')
-                try:
-                    in_queue = bool(pr_head) and pr_head in github.queue_heads()
-                except ReadFailed:
-                    in_queue = True
-                if not github.stop_merging(number, pr.get('node_id'), in_queue):
-                    warn(f'#{number}: could not make sure it is no longer set to merge', out)
+        # The comment is what marks a sweep's removal as handled, so there it goes last: a label change that fails
+        # leaves the removal unmarked, the bridge keeps the PR out, and the next sweep tries again (#6453).
+        if not removal_id:
+            github.post(f'issues/{number}/comments', {'body': body})
+        stop(github, pr, reason, armed, out)
+        if removal_id:
+            github.post(f'issues/{number}/comments', {'body': body})
     except (subprocess.SubprocessError, OSError) as error:
         warn(f'#{number}: could not post ({error!r})', out)
         return 'skipped: post failed'
     print(f'#{number}: told why it left the queue (group {head[:7]}).', file=out)
     return 'told'
+
+
+def stop(github, pr, reason, armed, out):
+    """`needs-fix` for a removal that is the PR's, and `automerge` off for every removal left: merged PRs and a first
+    cancelled group never get here, so each of these means "stop"."""
+    number = pr.get('number')
+    if reason.upper() not in NO_LABEL_REASONS:
+        github.post(f'issues/{number}/labels', {'labels': [LABEL]})
+    if armed:
+        github.delete(f'issues/{number}/labels/{ARM_LABEL}')
+        # #5281: undo a re-queue that slipped in before the label above came off.
+        if reason.upper() not in NO_LABEL_REASONS and hasattr(github, 'stop_merging'):
+            pr_head = (pr.get('head') or {}).get('sha')
+            try:
+                in_queue = bool(pr_head) and pr_head in github.queue_heads()
+            except ReadFailed:
+                in_queue = True
+            if not github.stop_merging(number, pr.get('node_id'), in_queue):
+                warn(f'#{number}: could not make sure it is no longer set to merge', out)
+
+
+# --- sweep (#6453) ------------------------------------------------------------------------------------------------
+
+def timeline(pr):
+    return ((pr.get('timelineItems') or {}).get('nodes')) or []
+
+
+def latest_label_event(pr, kind, names):
+    """The time of the PR's latest `kind` (LabeledEvent or UnlabeledEvent) for one of `names`, or ''."""
+    return max((item.get('createdAt') or '' for item in timeline(pr)
+                if item.get('__typename') == kind and ((item.get('label') or {}).get('name')) in names), default='')
+
+
+def pending_removal(pr):
+    """The PR's latest removal from the queue when it may still need handling, else None: not before HANDLED_BEFORE,
+    and not before the latest time an arming label was added (a re-arm says "fixed, go"). Whether it was handled is
+    the workflow's marker for its id (`removal_handled`). The label bridge reads this too, so the two agree."""
+    removals = [item for item in timeline(pr) if item.get('__typename') == 'RemovedFromMergeQueueEvent']
+    latest = max(removals, key=lambda item: item.get('createdAt') or '', default=None)
+    if not latest or not latest.get('id'):
+        return None
+    when = latest.get('createdAt') or ''
+    if when < HANDLED_BEFORE or when <= latest_label_event(pr, 'LabeledEvent', ARMING_LABELS):
+        return None
+    return latest
+
+
+def removal_handled(removal, bot_bodies):
+    """Whether one of the workflow's own comments carries this removal's marker."""
+    marker = EVENT_MARKER.format(id=removal['id'])
+    return any(marker in body for body in bot_bodies)
+
+
+def removal_event(pr, removal):
+    """The `dequeued` payload's fields `notify` reads, from the PR and its timeline event. The PR head that failed is
+    the group commit's second parent; the group's base is its first."""
+    commit = removal.get('beforeCommit') or {}
+    parents = [node.get('oid') for node in ((commit.get('parents') or {}).get('nodes') or [])]
+    group = None
+    if commit.get('oid'):
+        group = {'head_sha': commit['oid']}
+        if parents and parents[0]:
+            group['head_branch'] = f'{QUEUE_PREFIX}pr-{pr["number"]}-{parents[0]}'
+    head = parents[1] if len(parents) > 1 and parents[1] else pr.get('headRefOid')
+    return {'reason': removal.get('reason') or '', 'removal_id': removal['id'], 'group_run': group,
+            'pull_request': {'number': pr['number'], 'merged': False, 'node_id': pr.get('id'), 'head': {'sha': head},
+                             'base': {'ref': pr.get('baseRefName') or 'main'},
+                             'labels': list(((pr.get('labels') or {}).get('nodes')) or [])}}
+
+
+def sweep(github, out=sys.stdout):
+    """Handle every open PR's latest unhandled removal, then cancel dead group runs. 1 when the PR list could not be
+    read or a removal could not be handled, so the step shows red; the bridge holds those PRs either way."""
+    try:
+        pulls = github.open_pulls()
+    except ReadFailed as error:
+        warn(f'could not list open PRs, marked nothing ({error})', out)
+        cancel_dead(github, out)
+        return 1
+    failed = 0
+    waiting = [(pr, removal) for pr in pulls if (removal := pending_removal(pr))]
+    print(f'{len(waiting)} open PRs left the merge queue since they were last armed', file=out)
+    for pr, removal in waiting:
+        print(f'#{pr["number"]}: removed {removal.get("createdAt")} ({removal.get("reason") or "no reason"})', file=out)
+        did = notify(github, removal_event(pr, removal), out)
+        if did in ('skipped: read failed', 'skipped: post failed'):
+            failed += 1
+    cancel_dead(github, out)
+    return 1 if failed else 0
 
 
 # --- cancel -------------------------------------------------------------------------------------------------------
@@ -667,9 +821,13 @@ def cancel_dead(github, out=sys.stdout):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--event', required=True, help='the pull_request_target event JSON ($GITHUB_EVENT_PATH)')
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--sweep', action='store_true', help="handle every open PR's latest removal from the queue")
+    mode.add_argument('--event', help='one `dequeued` event payload (JSON file)')
     args = parser.parse_args(argv)
     github = GitHub(os.environ['GH_REPO'])
+    if args.sweep:
+        return sweep(github)
     with open(args.event) as handle:
         event = json.load(handle)
     notify(github, event)

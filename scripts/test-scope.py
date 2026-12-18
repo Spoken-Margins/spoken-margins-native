@@ -655,7 +655,7 @@ MAC_APP_READS = (
 MAC_PREFIXES = MAC_READS + ('Packages/', 'Config/', 'TestPlans/', 'SpokenMarginsNative.xcodeproj/',
                             '.github/actions/', 'ops/disk/', 'ops/power/')
 # The workflows that define a job on a Mac: a change to one is a change to a Mac job, so the Mac checks prove it.
-# A workflow whose jobs all run on ubuntu-latest (merge-policy.yml, merge-queue-dequeued.yml, ...) needs no Mac: its
+# A workflow whose jobs all run on ubuntu-latest (merge-policy.yml, merge-queue-label-bridge.yml, ...) needs no Mac: its
 # tests run in the portable Linux job. Until 2026-11-19 every workflow counted, and a Linux-only workflow PR held a
 # hosted Mac for about 30 minutes (#4724). test_mac_checks_scope.py fails when a workflow with any other runner is
 # missing here, so a new Mac workflow can't slip out of the rule.
