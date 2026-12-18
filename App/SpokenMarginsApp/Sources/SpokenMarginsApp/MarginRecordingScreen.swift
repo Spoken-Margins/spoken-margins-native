@@ -206,8 +206,8 @@ struct MarginRecordingScreen: View {
 
     /// The spoken way to finish, as a small chip just above Save & resume, so the tap and the words that end a Margin
     /// are in one place (#5729; it was a footnote under the timer, #3940). Outside the button, so the button keeps one
-    /// line at every text size and the chip is never mistaken for a second control. The dock shows it only while
-    /// listening for the phrase is on, so its absence still says the phrase won't work now. The waveform turns into a
+    /// line at every text size and the chip is never mistaken for a second control. Its room in the dock is always kept;
+    /// it is visible only while listening for the phrase is on, so its absence still says the phrase won't work now. The waveform turns into a
     /// checkmark while the phrase is confirmed: a shape, never colour alone. It holds still while listening, because
     /// nothing here follows the microphone's level.
     private var endPhraseChip: some View {
@@ -227,6 +227,9 @@ struct MarginRecordingScreen: View {
         .accessibilityLabel(endPhraseChipSpokenWords)
         .accessibilityIdentifier("recording.endPhrase.hint")
     }
+
+    /// Whether the chip is drawn in its slot. The slot itself is always laid out (see `actionDock`).
+    private var showsEndPhraseChip: Bool { state.endPhraseHint != .none && !state.isFinishing }
 
     private var endPhraseChipSpokenWords: String {
         state.endPhraseHint == .finishing ? "Heard stop margin. Finishing" : "Say stop margin to finish"
@@ -361,12 +364,15 @@ struct MarginRecordingScreen: View {
                     }
             }
             // Just above Save & resume, over its trailing end: the spoken way to finish beside the tap that finishes.
-            if state.endPhraseHint != .none, !state.isFinishing {
-                endPhraseChip
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.trailing, 12)
-                    .motionTransition(.move(edge: .bottom).combined(with: .opacity))
-            }
+            // Its room is kept from the first frame, listening or not, and the chip only fades in and out inside it, so
+            // Write instead, Cancel and Save never move under a finger when listening starts or stops (Cole, 2026-12-18:
+            // a button moves only when the listener caused it).
+            endPhraseChip
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.trailing, 12)
+                .opacity(showsEndPhraseChip ? 1 : 0)
+                .accessibilityHidden(!showsEndPhraseChip)
+                .allowsHitTesting(false)
             HStack(spacing: 12) {
                 cancelControl
                 finishControl
