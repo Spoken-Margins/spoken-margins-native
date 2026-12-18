@@ -11,11 +11,6 @@ public enum FeedBodyMarkdown {
         return link.stringByReplacingMatches(in: body, range: whole, withTemplate: "$1")
     }
 
-    /// Whether `body` holds a link the feed reader kept: the importer then reads it as Markdown, which drops the address.
-    public static func hasLinks(_ body: String) -> Bool {
-        body.contains("](") && link.firstMatch(in: body, range: NSRange(body.startIndex..., in: body)) != nil
-    }
-
     /// The feed reader writes an address with no whitespace or parentheses (`FeedArticleBodyText`).
     private static let link = try! NSRegularExpression(pattern: #"(?<!!)\[([^\]\[]+)\]\(https?://[^()\s]+\)"#)
 }

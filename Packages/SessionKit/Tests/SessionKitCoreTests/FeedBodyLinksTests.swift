@@ -80,17 +80,15 @@ final class FeedBodyLinksTests: XCTestCase {
         XCTAssertFalse(preview.contains("](") || preview.contains("https://"), preview)
     }
 
-    /// A body with links but no headings is read as Markdown, so its addresses are never spoken.
-    func testALinkedBodyWithoutHeadingsIsReadAsMarkdown() throws {
-        let body = FeedArticleBodyText.html("<p>Read <a href=\"https://example.com/a\">the paper</a> first.</p>", keepingLinks: true)
+    /// A body with links but no headings stays plain text (the Markdown line rules would change a flattened body), and
+    /// keeps the link words alone: no address is spoken.
+    func testALinkedBodyWithoutHeadingsStaysPlainTextWithItsWords() throws {
+        let body = FeedArticleBodyText.html(
+            "<p>Read <a href=\"https://a.example/a\">the paper</a>, 2 * 3 * 4 timestamps.</p>", keepingLinks: true)
         let entry = FeedEntry(id: "e", subscriptionId: "s", canonicalURL: Self.post, title: "Post", fullBody: body)
         let handoff = try XCTUnwrap(PublisherAudioDetector.feedBodyHandoff(for: entry))
-        XCTAssertEqual(handoff.contentFormat, .markdown)
-        let result = try imported(handoff)
-        XCTAssertEqual(result.item.text, "Read the paper first.")
-        XCTAssertEqual(result.elements.map(\.url), ["https://example.com/a"])
-        XCTAssertNil(PublisherAudioDetector.feedBodyHandoff(for: FeedEntry(
-            id: "e", subscriptionId: "s", canonicalURL: Self.post, title: "Post", fullBody: "A [bracket] (aside)."))?.contentFormat)
+        XCTAssertNil(handoff.contentFormat)
+        XCTAssertEqual(try imported(handoff).item.text, "Read the paper, 2 * 3 * 4 timestamps.")
     }
 
     // MARK: Neighbouring inputs
@@ -116,7 +114,14 @@ final class FeedBodyLinksTests: XCTestCase {
             ("<p>Two <a href=\"https://a.example/1\">one</a> <a href=\"https://b.example/2\">two</a></p>",
              "Two [one](https://a.example/1) [two](https://b.example/2)"),
             ("<p>&lt;a href=\"https://a.example\"&gt;text&lt;/a&gt;</p>", "<a href=\"https://a.example\">text</a>"),
-            ("<p>A\u{E001}B\u{E002}C\u{E003}</p>", "ABC")
+            ("<p>A\u{E001}B\u{E002}C\u{E003}</p>", "ABC"),
+            ("<a href=\"https://a.example/x\"><h2>Linked heading</h2></a><p>Body</p>", "## Linked heading\n\nBody"),
+            ("<a href=\"https://a.example/a&amp;amp;b\">twice</a>", "[twice](https://a.example/a&amp;b)"),
+            ("<a href=\"https://a.example/&lt;x&gt;\">angle</a>", "[angle](https://a.example/<x>)"),
+            ("<a href=\"https://a.example/a&#32;b&nbsp;c\">space</a>", "[space](https://a.example/a%20b%C2%A0c)"),
+            ("<a href=\"https://a.example/a\tb\">tab</a>", "[tab](https://a.example/a%09b)"),
+            ("<a href=\"HTTPS://A.example/x\">caps</a>", "[caps](HTTPS://A.example/x)"),
+            ("<a href=\"https:///nohost\">no host</a>", "no host")
         ]
         for row in rows {
             XCTAssertEqual(FeedArticleBodyText.html(row.html, keepingLinks: true), row.text, row.html)

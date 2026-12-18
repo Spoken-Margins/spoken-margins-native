@@ -30,7 +30,9 @@ enum FeedArticleBodyText {
             input = input.replacingOccurrences(of: String(mark), with: "")
         }
         var marked = markingHeadings(in: input)
-        if keepingLinks { marked = markingLinks(in: marked) }
+        // Addresses wait aside, by number, so the reference decoding below never decodes one a second time.
+        var addresses: [String] = []
+        if keepingLinks { marked = markingLinks(in: marked, addresses: &addresses) }
         let withoutTags = marked
             .replacingOccurrences(of: #"<[^>]+>"#, with: " ", options: .regularExpression)
         let source = withoutTags as NSString
@@ -45,7 +47,12 @@ enum FeedArticleBodyText {
         }
         result += source.substring(from: cursor)
         var flat = result.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
-        if keepingLinks { flat = writingLinks(in: flat) }
+        if keepingLinks {
+            flat = writingLinks(in: flat, addresses: addresses)
+            // A mark the writing left (a link around a heading), or its address's number, is never spoken.
+            flat = flat.replacingOccurrences(of: "\u{E002}[0-9]*\u{E003}", with: "", options: .regularExpression)
+            for mark in [linkOpen, linkMiddle, linkClose] { flat = flat.replacingOccurrences(of: String(mark), with: "") }
+        }
         // Text and headings alternate between the breaks; each is a paragraph of its own.
         return flat.split(separator: headingBreak)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -78,7 +85,7 @@ enum FeedArticleBodyText {
 
     /// `value` with each `<a href>` to a web address wrapped in the link marks, its inner HTML left for the tag stripping.
     /// An in-page anchor (a footnote's `#footnote-1`), mail or any other address keeps only its words, as before.
-    private static func markingLinks(in value: String) -> String {
+    private static func markingLinks(in value: String, addresses: inout [String]) -> String {
         let source = value as NSString
         var result = ""
         var cursor = 0
@@ -87,7 +94,8 @@ enum FeedArticleBodyText {
             let href = decodingReferences(String(quoted.dropFirst().dropLast())).trimmingCharacters(in: .whitespacesAndNewlines)
             guard let address = webAddress(href) else { continue }
             result += source.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
-            result += "\(linkOpen)\(source.substring(with: match.range(at: 2)))\(linkMiddle)\(address)\(linkClose)"
+            result += "\(linkOpen)\(source.substring(with: match.range(at: 2)))\(linkMiddle)\(addresses.count)\(linkClose)"
+            addresses.append(address)
             cursor = match.range.location + match.range.length
         }
         return result + source.substring(from: cursor)
@@ -95,7 +103,7 @@ enum FeedArticleBodyText {
 
     /// The marked links as Markdown links. A link with no words, or with a bracket in them, which a Markdown link
     /// can't hold, keeps only its words.
-    private static func writingLinks(in value: String) -> String {
+    private static func writingLinks(in value: String, addresses: [String]) -> String {
         let source = value as NSString
         var result = ""
         var cursor = 0
@@ -103,25 +111,35 @@ enum FeedArticleBodyText {
             result += source.substring(with: NSRange(location: cursor, length: match.range.location - cursor))
             let raw = source.substring(with: match.range(at: 1))
             let words = raw.trimmingCharacters(in: .whitespaces)
-            if words.isEmpty || words.contains("[") || words.contains("]") {
+            let number = Int(source.substring(with: match.range(at: 2))) ?? -1
+            if words.isEmpty || words.contains("[") || words.contains("]") || !addresses.indices.contains(number) {
                 result += raw
             } else {
                 // Spaces the tags left at the edges stay outside the brackets.
                 let leading = raw.prefix { $0 == " " }, trailing = String(raw.reversed().prefix { $0 == " " })
-                result += "\(leading)[\(words)](\(source.substring(with: match.range(at: 2))))\(trailing)"
+                result += "\(leading)[\(words)](\(addresses[number]))\(trailing)"
             }
             cursor = match.range.location + match.range.length
         }
         return result + source.substring(from: cursor)
     }
 
-    /// An http or https address with a host, written so a Markdown link holds it: whitespace and parentheses escaped.
+    /// An http or https address with a host, written so a Markdown link holds it: whitespace, control characters and
+    /// parentheses escaped.
     private static func webAddress(_ href: String) -> String? {
-        guard let components = URLComponents(string: href), ["http", "https"].contains(components.scheme?.lowercased() ?? ""),
-              !(components.host ?? "").isEmpty else { return nil }
-        return href.replacingOccurrences(of: " ", with: "%20")
-            .replacingOccurrences(of: "(", with: "%28")
-            .replacingOccurrences(of: ")", with: "%29")
+        guard let scheme = href.range(of: #"^[A-Za-z][A-Za-z0-9+.\-]*:"#, options: .regularExpression),
+              ["http:", "https:"].contains(href[scheme].lowercased()) else { return nil }
+        var written = ""
+        for scalar in href.unicodeScalars {
+            if CharacterSet.whitespacesAndNewlines.contains(scalar) || CharacterSet.controlCharacters.contains(scalar)
+                || scalar == "(" || scalar == ")" || (0xE000...0xE003).contains(scalar.value) {
+                written += String(scalar).utf8.map { String(format: "%%%02X", $0) }.joined()
+            } else {
+                written.unicodeScalars.append(scalar)
+            }
+        }
+        guard let host = URLComponents(string: written)?.host, !host.isEmpty else { return nil }
+        return written
     }
 
     private static func decodingReferences(_ value: String) -> String {
@@ -139,7 +157,7 @@ enum FeedArticleBodyText {
     /// `<a ... href="…">words</a>`, href in double or single quotes. Anchors don't nest, so the first `</a>` closes it.
     private static let anchorPattern = try! NSRegularExpression(
         pattern: #"<a\b[^>]*?\shref\s*=\s*("[^"]*"|'[^']*')[^>]*>([\s\S]*?)</a\s*>"#, options: [.caseInsensitive])
-    private static let markedLink = try! NSRegularExpression(pattern: "\u{E001}([^\u{E000}\u{E001}\u{E002}\u{E003}]*)\u{E002}([^\u{E001}\u{E002}\u{E003}\\s]*)\u{E003}")
+    private static let markedLink = try! NSRegularExpression(pattern: "\u{E001}([^\u{E000}\u{E001}\u{E002}\u{E003}]*)\u{E002}([0-9]+)\u{E003}")
 
     private static let references = try! NSRegularExpression(pattern: #"&(#(?:[xX][0-9A-Fa-f]+|[0-9]+)|[A-Za-z][A-Za-z0-9]*);"#)
 
