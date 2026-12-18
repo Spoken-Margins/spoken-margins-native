@@ -54,12 +54,14 @@ public struct LibraryCollectionShownList: Equatable, Sendable {
     /// Items the choice leaves out.
     public let hiddenCount: Int
     let itemCount: Int
+    let isImporting: Bool
 
     public init(_ progress: LibraryCollectionProgress, showing: LibraryCollectionShowing) {
         self.showing = showing
         entries = showing.entries(of: progress)
         hiddenCount = progress.itemCount - entries.count
         itemCount = progress.itemCount
+        isImporting = progress.isImporting
     }
 
     /// "133 finished hidden" after the last row; nil when nothing is hidden or nothing is listed (the card says it then).
@@ -84,7 +86,8 @@ public struct LibraryCollectionShownList: Equatable, Sendable {
     }
 
     public var emptyCard: EmptyCard? {
-        guard entries.isEmpty, itemCount > 0 else { return nil }
+        // While a folder or list is still arriving, "All N finished" would be wrong; the header says "Adding…".
+        guard entries.isEmpty, itemCount > 0, !isImporting else { return nil }
         switch showing {
         case .unfinished:
             return EmptyCard(

@@ -107,7 +107,7 @@ struct LibraryCollectionScreen: View {
                     entryRow(entry, progress: row.progress)
                         .libraryRowLayout(horizontalSizeClass: horizontalSizeClass)
                 }
-                if let hidden = shown.hiddenLine {
+                if let hidden = shown.hiddenLine, !isSelecting {
                     hiddenFooter(hidden)
                 }
             }
@@ -210,7 +210,8 @@ struct LibraryCollectionScreen: View {
             // A column at accessibility sizes, or whenever the labels don't fit on one line each (#1939): never "Con / tinue".
             AdaptiveStack(spacing: 12) { headerButtons(row) }
                 .disabled(isSelecting)
-            if !row.progress.entries.isEmpty { showingMenu(row.progress) }
+            // Off during Select, so a change of filter never drops ticks.
+            if !row.progress.entries.isEmpty { showingMenu(row.progress).disabled(isSelecting) }
         }
     }
 
