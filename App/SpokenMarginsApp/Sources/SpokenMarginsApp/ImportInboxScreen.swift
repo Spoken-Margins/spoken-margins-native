@@ -87,10 +87,13 @@ struct ImportInboxScreen: View, Equatable {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(entry.title)
                                 .font(.headline)
-                            Text(entry.source)
-                                .font(.caption)
-                                .foregroundStyle(AppColors.secondaryText)
-                                .lineLimit(2)
+                            // A share with no readable source has no line at all, not an empty one (#6461).
+                            if !entry.source.isEmpty {
+                                Text(entry.source)
+                                    .font(.caption)
+                                    .foregroundStyle(AppColors.secondaryText)
+                                    .lineLimit(2)
+                            }
                             FailureMessageLabel(entry.reason)
                                 .font(.caption)
                             HStack {
