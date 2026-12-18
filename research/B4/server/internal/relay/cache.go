@@ -4,18 +4,22 @@ package relay
 // publisher never sees our server ask for the same feed over and over.
 //
 //   - Memory only. Nothing is written to disk or logged, and the URL is still
-//     written nowhere. The cache is bounded in entries and bytes, oldest-asked
-//     out first, so it can't be used to fill the server's memory.
+//     written nowhere. The cache is bounded in entries and bytes (bodies,
+//     keys and validators all counted), oldest-asked out first, so it can't
+//     be used to fill the server's memory.
+//   - Feeds only: RSS, Atom, JSON Feed and XML. A web page goes straight
+//     through and is never kept, since a page that changes per response
+//     would give a hit away by its content.
 //   - Passive. A listener's request is the only thing that fills or refreshes
 //     an entry; the cache makes no request of its own. (The standing list's
-//     Warmer, below, is separate and off unless -relay-warm is given.)
+//     Warmer is separate and off unless -relay-warm is given.)
 //   - Fresh for 15 minutes. After that the next request asks the publisher
 //     with If-None-Match / If-Modified-Since, and a 304 keeps the stored copy
 //     another 15 minutes.
-//   - Dropped after an hour nobody asked for it (Idle). An hour is the
-//     per-client relay window and about how often a podcast app polls, so a
-//     listener refreshing within it gets a cheap 304, and the server holds
-//     the address of a feed nobody wants for at most an hour.
+//   - Dropped 15 minutes after the last ask (Idle), by a sweep that runs
+//     every minute whether or not anyone asks (Run), so a feed nobody asks
+//     for again is gone within about half an hour of being fetched. A 304
+//     only follows an ask, so it never keeps an entry past that on its own.
 //   - Never a private-looking link (Shareable, the same test that keeps a
 //     link out of a packet), a link reached through a redirect from or to
 //     one, an answer with Set-Cookie, Cache-Control private, no-store or
@@ -23,23 +27,28 @@ package relay
 //     Concurrent requests for a private link never share one fetch either.
 //     The owner's rule (#4176): the relay must never hand one listener's
 //     private feed to another.
-//   - No probing. With about one relay user a week, "is feed X in the
-//     cache?" would say what that person follows. So the answer carries no
-//     sign of the cache (Cache-Control: no-store to the browser, no Age, no
-//     cache header), and an answer that did not download the feed (a hit, a
-//     304, a stored copy during Retry-After) is held until about as long as
-//     downloading that feed took: the time measured when it was fetched,
-//     times a random factor between 0.85 and 1.15. That is the feed's own
-//     time from this server, so it matches what a prober would measure for
-//     a miss, and the factor keeps it from being one exact number.
+//   - Less to probe. With about one relay user a week, "is feed X in the
+//     cache?" would say what that person follows. The answer carries no sign
+//     of the cache (Cache-Control: no-store to the browser, no Age, no cache
+//     header), and an answer that downloaded nothing (a hit, a 304, a caller
+//     who joined another's fetch, a stored copy or a refusal during
+//     Retry-After) is held until about as long as downloading took: that
+//     feed's own measured time, or a recent fetch's when there is none,
+//     times a random factor between 0.85 and 1.15. What it doesn't cover: a
+//     304 or a share of another's fetch that is itself slower than the
+//     draw, a feed whose content changes between two reads within 15
+//     minutes, and our own server, which sees every address as it is asked.
 //   - Polite. One upstream fetch per URL at a time (concurrent callers share
-//     it), and a 429 or 503 with Retry-After stops every request to that host
-//     until then (5 minutes for a 429 without one, never more than 6 hours),
-//     serving a stored copy meanwhile when there is one.
+//     it, and the fetch outlives a caller who leaves, bounded by the relay's
+//     own timeout). A 429 or 503 with Retry-After stops every request to the
+//     host that answered it until then (5 minutes for a 429 without one,
+//     never more than an hour), serving a stored copy meanwhile when there
+//     is one.
 
 import (
 	"context"
 	"math/rand/v2"
+	"mime"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -50,13 +59,27 @@ import (
 
 const (
 	DefaultFresh          = 15 * time.Minute
-	DefaultIdle           = time.Hour
+	DefaultIdle           = 15 * time.Minute
 	DefaultCacheEntries   = 256
 	DefaultCacheBytes     = 96 << 20
+	SweepEvery            = time.Minute
 	defaultTooManyBackoff = 5 * time.Minute
-	maxBackoff            = 6 * time.Hour
+	maxBackoff            = time.Hour
+	maxValidator          = 1 << 10
 	holdMin, holdSpread   = 0.85, 0.30
+	// defaultTook is the hold when no fetch has been timed yet.
+	defaultTook = time.Second
+	recentTooks = 32
 )
+
+// feedTypes are the relayed types the cache may keep; pages are left out.
+var feedTypes = map[string]bool{
+	"application/rss+xml":   true,
+	"application/atom+xml":  true,
+	"application/feed+json": true,
+	"application/xml":       true,
+	"text/xml":              true,
+}
 
 // Cache is safe for concurrent use. The zero value uses the defaults above;
 // Now, Sleep and Rand exist for tests.
@@ -79,6 +102,9 @@ type Cache struct {
 	backoff  map[string]time.Time
 	standing map[string]bool
 	waiters  int
+	// tooks are recent full-download times, durations only (no URL), to
+	// hold an answer that has no feed time of its own.
+	tooks []time.Duration
 }
 
 type entry struct {
@@ -88,12 +114,14 @@ type entry struct {
 	took         time.Duration
 	freshUntil   time.Time
 	lastAsked    time.Time
+	size         int64
 }
 
 type call struct {
 	done chan struct{}
 	res  *Result
 	err  error
+	took time.Duration
 }
 
 type validators struct{ etag, lastModified string }
@@ -135,6 +163,21 @@ func (c *Cache) init() {
 		c.backoff = map[string]time.Time{}
 		c.standing = map[string]bool{}
 	})
+}
+
+// Run sweeps every SweepEvery until ctx ends, so an entry nobody asks for
+// again is dropped on time even when no request comes. smserver runs it on
+// the server's context.
+func (c *Cache) Run(ctx context.Context) {
+	c.init()
+	for ctx.Err() == nil {
+		if c.Sleep(ctx, SweepEvery) != nil {
+			return
+		}
+		c.mu.Lock()
+		c.sweep(c.Now())
+		c.mu.Unlock()
+	}
 }
 
 // Len and Bytes report the cache's size, for tests and nothing else.
@@ -201,18 +244,19 @@ func (c *Cache) sweep(now time.Time) {
 
 func (c *Cache) remove(k string) {
 	if e, ok := c.entries[k]; ok {
-		c.bytes -= int64(len(e.res.Body))
+		c.bytes -= e.size
 		delete(c.entries, k)
 	}
 }
 
 func (c *Cache) store(k string, e *entry) {
 	c.remove(k)
-	if int64(len(e.res.Body)) > c.MaxBytes {
+	e.size = int64(len(k) + len(e.res.Body) + len(e.res.FinalURL) + len(e.res.ContentType) + len(e.etag) + len(e.lastModified))
+	if e.size > c.MaxBytes {
 		return
 	}
 	c.entries[k] = e
-	c.bytes += int64(len(e.res.Body))
+	c.bytes += e.size
 	for len(c.entries) > c.MaxEntries || c.bytes > c.MaxBytes {
 		oldest := ""
 		for key, x := range c.entries {
@@ -224,18 +268,49 @@ func (c *Cache) store(k string, e *entry) {
 	}
 }
 
+func (c *Cache) noteTook(d time.Duration) {
+	if d <= 0 {
+		return
+	}
+	c.tooks = append(c.tooks, d)
+	if len(c.tooks) > recentTooks {
+		c.tooks = c.tooks[len(c.tooks)-recentTooks:]
+	}
+}
+
+// typicalTook draws a recent fetch time, for an answer with none of its own.
+// Called with c.mu held.
+func (c *Cache) typicalTook() time.Duration {
+	if len(c.tooks) == 0 {
+		return defaultTook
+	}
+	i := int(c.Rand() * float64(len(c.tooks)))
+	if i >= len(c.tooks) {
+		i = len(c.tooks) - 1
+	}
+	return c.tooks[i]
+}
+
 // hold keeps an answer that downloaded nothing until about as long as
 // downloading the feed took (the package comment says why).
-func (c *Cache) hold(ctx context.Context, start time.Time, took time.Duration, res *Result) (*Result, error) {
-	if took > 0 {
-		target := time.Duration(float64(took) * (holdMin + holdSpread*c.Rand()))
-		if remaining := target - c.Now().Sub(start); remaining > 0 {
-			if err := c.Sleep(ctx, remaining); err != nil {
-				return nil, ErrTimeout
-			}
+func (c *Cache) hold(ctx context.Context, start time.Time, took time.Duration) error {
+	if took <= 0 {
+		return nil
+	}
+	target := time.Duration(float64(took) * (holdMin + holdSpread*c.Rand()))
+	if remaining := target - c.Now().Sub(start); remaining > 0 {
+		if err := c.Sleep(ctx, remaining); err != nil {
+			return ErrTimeout
 		}
 	}
-	return res, nil
+	return nil
+}
+
+func (c *Cache) held(ctx context.Context, start time.Time, took time.Duration, res *Result, err error) (*Result, error) {
+	if herr := c.hold(ctx, start, took); herr != nil {
+		return nil, herr
+	}
+	return res, err
 }
 
 // fetch answers a shareable URL through the cache. The caller holds a slot,
@@ -252,17 +327,18 @@ func (c *Cache) fetch(ctx context.Context, r *Relay, u *url.URL) (*Result, error
 		if start.Before(e.freshUntil) {
 			res, took := e.result(), e.took
 			c.mu.Unlock()
-			return c.hold(ctx, start, took, res)
+			return c.held(ctx, start, took, res, nil)
 		}
 	}
 	if until, ok := c.backoff[strings.ToLower(u.Hostname())]; ok && start.Before(until) {
 		if e != nil {
 			res, took := e.result(), e.took
 			c.mu.Unlock()
-			return c.hold(ctx, start, took, res)
+			return c.held(ctx, start, took, res, nil)
 		}
+		took := c.typicalTook()
 		c.mu.Unlock()
-		return nil, ErrUpstreamStatus
+		return c.held(ctx, start, took, nil, ErrUpstreamStatus)
 	}
 	if cl := c.inflight[key]; cl != nil {
 		c.waiters++
@@ -270,10 +346,16 @@ func (c *Cache) fetch(ctx context.Context, r *Relay, u *url.URL) (*Result, error
 		defer func() { c.mu.Lock(); c.waiters--; c.mu.Unlock() }()
 		select {
 		case <-cl.done:
-			return cl.res, cl.err
 		case <-ctx.Done():
 			return nil, ErrTimeout
 		}
+		took := cl.took
+		if took <= 0 {
+			c.mu.Lock()
+			took = c.typicalTook()
+			c.mu.Unlock()
+		}
+		return c.held(ctx, start, took, cl.res, cl.err)
 	}
 	cl := &call{done: make(chan struct{})}
 	c.inflight[key] = cl
@@ -283,39 +365,50 @@ func (c *Cache) fetch(ctx context.Context, r *Relay, u *url.URL) (*Result, error
 	}
 	c.mu.Unlock()
 
-	res, err, took := c.refresh(ctx, r, u, key, cond, start)
+	// The fetch is shared, so it must not end when this caller leaves; the
+	// relay's own timeout still bounds it.
+	res, err, holdFor, took := c.refresh(context.WithoutCancel(ctx), r, u, key, cond, start)
 
 	c.mu.Lock()
 	delete(c.inflight, key)
-	cl.res, cl.err = res, err
+	cl.res, cl.err, cl.took = res, err, took
 	close(cl.done)
 	c.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
-	return c.hold(ctx, start, took, res)
+	return c.held(ctx, start, holdFor, res, nil)
 }
 
 // refresh asks the publisher, conditionally when cond is set, and updates
-// the entry. took is non-zero when the answer downloaded nothing and must be
-// held.
-func (c *Cache) refresh(ctx context.Context, r *Relay, u *url.URL, key string, cond *validators, start time.Time) (*Result, error, time.Duration) {
+// the entry. holdFor is non-zero when the answer downloaded nothing and must
+// be held; took is the feed's download time, for callers who shared it.
+func (c *Cache) refresh(ctx context.Context, r *Relay, u *url.URL, key string, cond *validators, start time.Time) (res *Result, err error, holdFor, took time.Duration) {
 	up, err := r.upstream(ctx, u, cond)
+	if err == nil && up.status == http.StatusNotModified {
+		c.mu.Lock()
+		e := c.entries[key]
+		if e != nil {
+			e.freshUntil = c.Now().Add(c.Fresh)
+			res, took := e.result(), e.took
+			c.mu.Unlock()
+			return res, nil, took, took
+		}
+		c.mu.Unlock()
+		// The entry was dropped while the request was out: fetch it whole.
+		up, err = r.upstream(ctx, u, nil)
+	}
 	now := c.Now()
 	if err != nil {
-		return nil, err, 0
+		return nil, err, 0, 0
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	e := c.entries[key]
-	switch {
-	case up.status == http.StatusNotModified:
-		if e == nil || cond == nil {
-			return nil, ErrUpstreamStatus, 0
-		}
-		e.freshUntil = now.Add(c.Fresh)
-		return e.result(), nil, e.took
-	case up.status == http.StatusTooManyRequests || up.status == http.StatusServiceUnavailable:
+	switch up.status {
+	case http.StatusNotModified:
+		return nil, ErrUpstreamStatus, 0, 0
+	case http.StatusTooManyRequests, http.StatusServiceUnavailable:
 		wait := retryAfter(up.header.Get("Retry-After"), now)
 		if wait == 0 && up.status == http.StatusTooManyRequests {
 			wait = defaultTooManyBackoff
@@ -324,35 +417,47 @@ func (c *Cache) refresh(ctx context.Context, r *Relay, u *url.URL, key string, c
 			wait = maxBackoff
 		}
 		if wait > 0 {
-			c.backoff[strings.ToLower(u.Hostname())] = now.Add(wait)
+			c.backoff[strings.ToLower(up.host)] = now.Add(wait)
 		}
 		if e != nil {
-			return e.result(), nil, e.took
+			return e.result(), nil, e.took, e.took
 		}
-		return nil, ErrUpstreamStatus, 0
+		return nil, ErrUpstreamStatus, 0, 0
 	}
+	took = now.Sub(start)
+	c.noteTook(took)
 	if storable(up) {
 		lastAsked := now
 		if e != nil {
 			lastAsked = e.lastAsked
 		}
+		etag, lastModified := up.header.Get("ETag"), up.header.Get("Last-Modified")
+		if len(etag) > maxValidator {
+			etag = ""
+		}
+		if len(lastModified) > maxValidator {
+			lastModified = ""
+		}
 		c.store(key, &entry{
 			res:          *up.result,
-			etag:         up.header.Get("ETag"),
-			lastModified: up.header.Get("Last-Modified"),
-			took:         now.Sub(start),
+			etag:         etag,
+			lastModified: lastModified,
+			took:         took,
 			freshUntil:   now.Add(c.Fresh),
 			lastAsked:    lastAsked,
 		})
 	} else {
 		c.remove(key)
 	}
-	return up.result, nil, 0
+	return up.result, nil, 0, took
 }
 
 // storable is every "never keep" rule in the package comment.
 func storable(up *upstreamAnswer) bool {
-	if up.status != http.StatusOK || up.privateHop || !Shareable(up.result.FinalURL) {
+	if up.status != http.StatusOK || up.result == nil || up.privateHop || !Shareable(up.result.FinalURL) {
+		return false
+	}
+	if media, _, err := mime.ParseMediaType(up.result.ContentType); err != nil || !feedTypes[media] {
 		return false
 	}
 	h := up.header
@@ -422,10 +527,10 @@ func (c *Cache) warm(ctx context.Context, r *Relay, u *url.URL) {
 		cond = &validators{e.etag, e.lastModified}
 	}
 	c.mu.Unlock()
-	res, err, _ := c.refresh(ctx, r, u, key, cond, now)
+	res, err, _, took := c.refresh(ctx, r, u, key, cond, now)
 	c.mu.Lock()
 	delete(c.inflight, key)
-	cl.res, cl.err = res, err
+	cl.res, cl.err, cl.took = res, err, took
 	close(cl.done)
 	c.mu.Unlock()
 }

@@ -6,7 +6,9 @@ package relay
 // random decoy polls, which would add the publisher load the cache exists to
 // remove. Off unless smserver is started with -relay-warm; each feed is asked
 // about once per -relay-warm-every (3 hours by default), conditionally, at a
-// jittered time, and never within a minute of another request to its host.
+// jittered time, and never within a minute of another of the warmer's own
+// requests to its host. That gap covers only the warmer: a listener's
+// request may reach the same host at any time.
 
 import (
 	"context"
@@ -111,6 +113,7 @@ func (w *Warmer) Run(ctx context.Context) {
 			}
 			continue
 		}
+		// The one-minute gap is between the warmer's own requests only.
 		host := next.u.Hostname()
 		if last, ok := hostLast[host]; ok && now.Sub(last) < w.HostGap {
 			next.due = last.Add(w.HostGap).Add(time.Duration(float64(w.HostGap) * w.Rand()))

@@ -1,16 +1,17 @@
 // Package relay fetches one public feed or web page for the web app, which a
 // browser can't read directly when the publisher sends no CORS header
-// (#2985). It keeps a public feed in memory for a few minutes so it doesn't
-// ask the publisher twice (cache.go, #6458), never keeps a private link, and
-// keeps no record of who asked.
+// (#2985). It keeps a public feed in memory for up to half an hour so it
+// doesn't ask the publisher twice (cache.go, #6458), never keeps a link that
+// looks private, and keeps no record of who asked.
 //
 // Rules this file enforces, not just documents:
 //   - Nothing is logged here, and the URL is never written anywhere. The
 //     request log names the route only (api.logRoute), never the query.
 //   - Nothing on disk. The only memory past the request is cache.go's:
-//     public answers for 15 minutes, dropped an hour after the last ask,
-//     never a private-looking link, plus, for a host that answered 429 or
-//     503 with Retry-After, the time it may be asked again. No cookie jar, and no header from the
+//     public feeds (not pages) for up to about half an hour, dropped 15
+//     minutes after the last ask by a sweep that runs every minute, never a
+//     private-looking link, plus, for a host that answered 429 or 503 with
+//     Retry-After, the time it may be asked again (at most an hour). No cookie jar, and no header from the
 //     listener's request reaches the publisher: the outgoing request carries
 //     only a fixed User-Agent and Accept (and, from the cache, the
 //     publisher's own ETag and Last-Modified back). Only the content type
@@ -473,6 +474,8 @@ type upstreamAnswer struct {
 	result *Result
 	// privateHop is true when any redirect hop was a private-looking link.
 	privateHop bool
+	// host answered: the last redirect hop's, which a Retry-After is about.
+	host string
 }
 
 type privateHopKey struct{}
@@ -503,7 +506,10 @@ func (r *Relay) upstream(ctx context.Context, u *url.URL, cond *validators) (*up
 		return nil, classify(ctx, err)
 	}
 	defer resp.Body.Close()
-	ans := &upstreamAnswer{status: resp.StatusCode, header: resp.Header}
+	ans := &upstreamAnswer{status: resp.StatusCode, header: resp.Header, host: u.Hostname()}
+	if resp.Request != nil && resp.Request.URL != nil {
+		ans.host = resp.Request.URL.Hostname()
+	}
 	switch {
 	case resp.StatusCode == http.StatusNotModified && cond != nil,
 		resp.StatusCode == http.StatusTooManyRequests,

@@ -308,6 +308,10 @@ func serve(args []string) error {
 	if mapService != nil {
 		go mapService.Run(ctx)
 	}
+	if feedRelay != nil {
+		// Forgets idle feeds on time even when nobody asks again (#6458).
+		go feedRelay.Cache.Run(ctx)
+	}
 	if *relayWarm {
 		_, standing := relay.StandingFeeds()
 		warmer := &relay.Warmer{Relay: feedRelay, Feeds: standing, Interval: *relayWarmEvery, Enabled: func() bool {

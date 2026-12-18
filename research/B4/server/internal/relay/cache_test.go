@@ -204,9 +204,9 @@ func TestPublicFeedIsKeptFifteenMinutesThenRevalidated(t *testing.T) {
 	}
 }
 
-// An entry nobody asked for in an hour is dropped, so the server doesn't hold
-// a feed's address long after anyone wanted it.
-func TestDropsAnEntryNotAskedForInAnHour(t *testing.T) {
+// An entry nobody asked for in 15 minutes is dropped when it is next looked
+// at, and is never revalidated after that.
+func TestDropsAnEntryNotAskedForIn15Minutes(t *testing.T) {
 	var full atomic.Int32
 	r, c, base := cachedRelay(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Header.Get("If-None-Match") != "" {
@@ -219,10 +219,10 @@ func TestDropsAnEntryNotAskedForInAnHour(t *testing.T) {
 		w.Write([]byte("<rss/>"))
 	}))
 	fetchBody(t, r, base+"/a.rss")
-	c.Advance(61 * time.Minute)
-	fetchBody(t, r, base+"/b.rss") // any use sweeps
+	c.Advance(16 * time.Minute)
+	fetchBody(t, r, base+"/b.rss")
 	if r.Cache.Len() != 1 {
-		t.Fatalf("%d entries after an hour idle, want only the new one", r.Cache.Len())
+		t.Fatalf("%d entries after 16 minutes idle, want only the new one", r.Cache.Len())
 	}
 	fetchBody(t, r, base+"/a.rss")
 	if full.Load() != 3 {
@@ -373,8 +373,10 @@ func TestHonoursRetryAfter(t *testing.T) {
 		w.Write([]byte("<rss>kept</rss>"))
 	}))
 	fetchBody(t, r, base+"/a.rss")
+	c.Advance(10 * time.Minute)
+	fetchBody(t, r, base+"/a.rss") // a hit keeps the entry asked for
 	limited.Store(true)
-	c.Advance(16 * time.Minute)
+	c.Advance(6 * time.Minute)
 	if got := fetchBody(t, r, base+"/a.rss"); got != "<rss>kept</rss>" {
 		t.Fatalf("on 429 got %q, want the stored copy", got)
 	}
@@ -514,5 +516,240 @@ func TestShareableMatchesTheSharedTable(t *testing.T) {
 		if relay.Shareable(l) {
 			t.Errorf("private link called shareable: %s", l)
 		}
+	}
+}
+
+// Security review of #6466, 1: with about one relay user a week, nothing may
+// wait for a later request to forget a feed. The sweeper alone drops it.
+func TestIdleEntryIsDroppedWithNoLaterRequest(t *testing.T) {
+	r, c, base := cachedRelay(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "application/rss+xml")
+		w.Header().Set("ETag", `"v1"`)
+		w.Write([]byte("<rss/>"))
+	}))
+	fetchBody(t, r, base+"/a.rss")
+	fetchBody(t, r, base+"/b.rss")
+	ctx, cancel := context.WithCancel(context.Background())
+	c.stop = c.Now().Add(31 * time.Minute)
+	c.cancel = cancel
+	done := make(chan struct{})
+	go func() { r.Cache.Run(ctx); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		cancel()
+		t.Fatal("sweeper did not stop with its context")
+	}
+	if n := r.Cache.Len(); n != 0 {
+		t.Fatalf("%d entries still held half an hour after the only ask", n)
+	}
+}
+
+// 2: a Retry-After blocks the host that answered, not the host asked for, and
+// for at most an hour. Otherwise victim.test/x redirecting to an attacker
+// answering "429, Retry-After: 21600" would block victim.test for 6 hours.
+func TestRetryAfterBlocksOnlyTheHostThatAnswered(t *testing.T) {
+	var victim, otherHits atomic.Int32
+	var port int
+	r, c, base := cachedRelay(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if strings.HasPrefix(req.Host, "other.test") {
+			otherHits.Add(1)
+			w.Header().Set("Retry-After", "21600")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		victim.Add(1)
+		if req.URL.Path == "/redir" {
+			http.Redirect(w, req, "http://other.test:"+strconv.Itoa(port)+"/x.rss", http.StatusFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/rss+xml")
+		w.Write([]byte("<rss/>"))
+	}))
+	u, _ := url.Parse(base)
+	port, _ = strconv.Atoi(u.Port())
+	r.Lookup = fakeDNS(map[string][]string{"feed.test": {"127.0.0.1"}, "other.test": {"127.0.0.1"}})
+	if _, err := r.Fetch(context.Background(), base+"/redir"); err == nil {
+		t.Fatal("a 429 at the end of a redirect succeeded")
+	}
+	before := victim.Load()
+	fetchBody(t, r, base+"/ok.rss")
+	if victim.Load() != before+1 {
+		t.Fatal("the host that redirected was blocked by the host it redirected to")
+	}
+	other := "http://other.test:" + strconv.Itoa(port) + "/y.rss"
+	r.Fetch(context.Background(), other)
+	if otherHits.Load() != 1 {
+		t.Fatalf("the host that answered 429 was asked again at once (%d)", otherHits.Load())
+	}
+	c.Advance(61 * time.Minute)
+	r.Fetch(context.Background(), other)
+	if otherHits.Load() != 2 {
+		t.Fatalf("the block lasted past an hour (%d)", otherHits.Load())
+	}
+}
+
+// 3: only feed types are kept. A page body that changes per response would
+// give a hit away by its content, whatever the timing.
+func TestPagesAreNotCached(t *testing.T) {
+	var n atomic.Int32
+	r, _, base := cachedRelay(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		count := n.Add(1)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprintf(w, "<p>%d</p>", count)
+	}))
+	fetchBody(t, r, base+"/post")
+	fetchBody(t, r, base+"/post")
+	if n.Load() != 2 || r.Cache.Len() != 0 {
+		t.Fatalf("an HTML page was served from memory (upstream %d, kept %d)", n.Load(), r.Cache.Len())
+	}
+}
+
+// 4: a Retry-After refusal and a caller who joined another's fetch are held
+// like a hit, so neither answers faster than a fetch.
+func TestRefusalsAndWaitersAreHeld(t *testing.T) {
+	var clk *clock
+	gate := make(chan struct{})
+	r, c, base := cachedRelay(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/busy.rss" {
+			w.Header().Set("Retry-After", "600")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		clk.Advance(800 * time.Millisecond)
+		if req.URL.Path == "/slow.rss" {
+			<-gate
+		}
+		w.Header().Set("Content-Type", "application/rss+xml")
+		w.Write([]byte("<rss/>"))
+	}))
+	clk = c
+	fetchBody(t, r, base+"/warm.rss") // one real fetch time to draw from
+	r.Fetch(context.Background(), base+"/busy.rss")
+	n := len(c.Slept())
+	r.Fetch(context.Background(), base+"/other.rss") // same host, now blocked, nothing stored
+	if s := c.Slept(); len(s) != n+1 || s[n] < 600*time.Millisecond {
+		t.Fatalf("the Retry-After refusal was not held: %v", s)
+	}
+
+	arrived := make(chan struct{}, 1)
+	r2, c2, base2 := cachedRelay(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		clk.Advance(800 * time.Millisecond)
+		arrived <- struct{}{}
+		<-gate
+		w.Header().Set("Content-Type", "application/rss+xml")
+		w.Write([]byte("<rss/>"))
+	}))
+	clk = c2
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { defer wg.Done(); r2.Fetch(context.Background(), base2+"/slow.rss") }()
+	<-arrived // the leader's fetch is out and 0.8 s have passed: the waiter starts now
+	go func() { defer wg.Done(); r2.Fetch(context.Background(), base2+"/slow.rss") }()
+	deadline := time.Now().Add(5 * time.Second)
+	for r2.Cache.Waiting() < 1 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	close(gate)
+	wg.Wait()
+	if s := c2.Slept(); len(s) != 1 || s[0] < 600*time.Millisecond {
+		t.Fatalf("the caller who joined another's fetch was not held: %v", s)
+	}
+}
+
+// 4: when the caller who started a fetch goes away, the others still get it.
+func TestWaitersSurviveTheLeaderLeaving(t *testing.T) {
+	gate := make(chan struct{})
+	arrived := make(chan struct{}, 1)
+	r, _, base := cachedRelay(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		arrived <- struct{}{}
+		<-gate
+		w.Header().Set("Content-Type", "application/rss+xml")
+		w.Write([]byte("<rss>ok</rss>"))
+	}))
+	leaderCtx, leave := context.WithCancel(context.Background())
+	go r.Fetch(leaderCtx, base+"/f.rss")
+	<-arrived
+	got := make(chan string, 1)
+	go func() {
+		res, err := r.Fetch(context.Background(), base+"/f.rss")
+		if err != nil {
+			got <- err.Error()
+			return
+		}
+		got <- string(res.Body)
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for r.Cache.Waiting() < 1 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	leave()
+	time.Sleep(10 * time.Millisecond) // let a leader-bound fetch fail first, if it would
+	close(gate)
+	if b := <-got; b != "<rss>ok</rss>" {
+		t.Fatalf("waiter got %q after the leader left", b)
+	}
+}
+
+// 5: a 304 for an entry evicted while the request was out fetches again.
+func TestNotModifiedAfterEvictionRefetches(t *testing.T) {
+	gate := make(chan struct{})
+	condArrived := make(chan struct{}, 1)
+	r, c, base := cachedRelay(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/a.rss" && req.Header.Get("If-None-Match") != "" {
+			condArrived <- struct{}{}
+			<-gate
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("Content-Type", "application/rss+xml")
+		w.Header().Set("ETag", `"v1"`)
+		w.Write([]byte("<rss>" + req.URL.Path + "</rss>"))
+	}))
+	r.Cache.MaxEntries = 1
+	fetchBody(t, r, base+"/a.rss")
+	c.Advance(10 * time.Minute)
+	fetchBody(t, r, base+"/a.rss")
+	c.Advance(6 * time.Minute)
+	got := make(chan string, 1)
+	go func() {
+		res, err := r.Fetch(context.Background(), base+"/a.rss")
+		if err != nil {
+			got <- err.Error()
+			return
+		}
+		got <- string(res.Body)
+	}()
+	<-condArrived
+	fetchBody(t, r, base+"/b.rss") // evicts a
+	close(gate)
+	if b := <-got; b != "<rss>/a.rss</rss>" {
+		t.Fatalf("after a 304 for an evicted entry got %q", b)
+	}
+}
+
+// 6: a validator over 1 KB is not kept, and the byte count covers keys and
+// validators, not only bodies.
+func TestLongValidatorsAreNotKeptAndBytesCountEverything(t *testing.T) {
+	var sawCond atomic.Bool
+	long := `"` + strings.Repeat("e", 2000) + `"`
+	r, c, base := cachedRelay(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Header.Get("If-None-Match") != "" {
+			sawCond.Store(true)
+		}
+		w.Header().Set("Content-Type", "application/rss+xml")
+		w.Header().Set("ETag", long)
+		w.Write([]byte("<rss/>"))
+	}))
+	fetchBody(t, r, base+"/a.rss")
+	if got := r.Cache.Bytes(); got <= int64(len("<rss/>")) || got > 1000 {
+		t.Fatalf("bytes %d: want the body plus key, without the 2 KB ETag", got)
+	}
+	c.Advance(10 * time.Minute)
+	fetchBody(t, r, base+"/a.rss")
+	c.Advance(6 * time.Minute)
+	fetchBody(t, r, base+"/a.rss")
+	if sawCond.Load() {
+		t.Fatal("a 2 KB ETag was kept and sent back")
 	}
 }
