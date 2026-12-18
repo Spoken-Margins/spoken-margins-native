@@ -1,4 +1,5 @@
 import Foundation
+import SessionKit
 import SwiftUI
 
 /// Carries a live-session link (#2833) from `handleIncomingURL` to the live session screen. With no screen showing
