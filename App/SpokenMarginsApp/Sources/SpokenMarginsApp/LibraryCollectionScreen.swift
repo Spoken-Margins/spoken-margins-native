@@ -27,6 +27,7 @@ struct LibraryCollectionScreen: View {
     @State private var renameText = ""
     @State private var problem: String?
     @State private var confirmsDelete = false
+    @State private var choosesAssignment = false
     @State private var isSelecting = false
     @State private var selection = LibrarySelection()
     /// The rows' builder and what their actions open, the same as the Library's (#5473).
@@ -73,13 +74,31 @@ struct LibraryCollectionScreen: View {
                     CollectionLinkRow(model: model, side: .library(collectionID: collectionID), subscriptions: model.feedSubscriptions)
                         .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
                 }
+                // The essay page (#6007): on a stored collection that has an assignment or any Margin.
+                if !isSelecting, let collection, showsEssayPage(row) {
+                    EssayPageCard(
+                        title: collection.name,
+                        members: row.progress.entries.map { entry in
+                            .init(itemID: entry.itemID, isAssignment: isAssignment(entry))
+                        },
+                        marginCounts: row.progress.entries.map(\.row.marginCount))
+                        .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 6)
+                }
                 if row.progress.entries.isEmpty {
                     Text(row.progress.isImporting ? row.progress.detailLine : "Nothing here yet. In the Library, tap Select, tick what belongs here, then Add to Collection.")
                         .font(.subheadline)
                         .foregroundStyle(AppColors.secondaryText)
                         .experienceListBlock(horizontalSizeClass: horizontalSizeClass)
                 }
-                ForEach(row.progress.entries) { entry in
+                ForEach(Array(row.progress.entries.enumerated()), id: \.element.id) { index, entry in
+                    if let caption = assignmentCaption(at: index, entries: row.progress.entries) {
+                        Text(caption)
+                            .font(.footnote)
+                            .textCase(.uppercase)
+                            .foregroundStyle(AppColors.secondaryText)
+                            .accessibilityAddTraits(.isHeader)
+                            .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 2)
+                    }
                     entryRow(entry, progress: row.progress)
                         .libraryRowLayout(horizontalSizeClass: horizontalSizeClass)
                 }
@@ -100,6 +119,15 @@ struct LibraryCollectionScreen: View {
         .collectionRenameAlert(
             collection: $renaming, text: $renameText,
             message: CollectionNames.renameMessage(hasBothParts: followingPart != nil), commit: commitRename)
+        .confirmationDialog("Which one is the assignment?", isPresented: $choosesAssignment, titleVisibility: .visible) {
+            ForEach(row?.progress.entries ?? []) { entry in
+                Button(entry.row.title) { setAssignment(storedID(of: entry)) }
+            }
+            if collection?.assignmentItemID != nil {
+                Button("No Assignment") { setAssignment(nil) }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
         .confirmationDialog(
             "Delete “\(row?.name ?? "")”?", isPresented: $confirmsDelete, titleVisibility: .visible
         ) {
@@ -149,6 +177,9 @@ struct LibraryCollectionScreen: View {
                         model.exportCollectionMargins(collectionID: collectionID)
                     }
                     Button("Rename…", systemImage: "pencil", action: beginRename)
+                    if collection != nil, entryIDs.count > 1 {
+                        Button("Choose the Assignment…", systemImage: "checkmark.circle") { choosesAssignment = true }
+                    }
                     // A Following-only collection is deleted on Following (#5583).
                     if let followingOnlyListID {
                         Button("Show in Following", systemImage: AppRoot.sources.systemImage) {
@@ -238,6 +269,41 @@ struct LibraryCollectionScreen: View {
             openNote(SpokenNoteOpening(noteId: noteId, title: row.title, createdAt: row.addedAt))
         } else {
             model.openItemFromTap(id: row.id)
+        }
+    }
+
+    /// Shown on a stored collection with an assignment, or with a Margin on any of its items (#6007).
+    private func showsEssayPage(_ row: LibraryCollectionRow) -> Bool {
+        guard let collection, followingOnlyListID == nil else { return false }
+        return collection.assignmentItemID != nil || row.progress.entries.contains { $0.row.marginCount > 0 }
+    }
+
+    /// "Assignment" over the assignment's row and "Readings" over the next, when the assignment leads (#6007).
+    private func assignmentCaption(at index: Int, entries: [LibraryCollectionProgress.Entry]) -> String? {
+        guard !isSelecting, let first = entries.first, isAssignment(first) else { return nil }
+        if index == 0 { return "Assignment" }
+        return index == 1 ? (entries.count == 2 ? "Reading" : "Readings") : nil
+    }
+
+    /// An entry stands for its newest draft (#5523); the collection may store an older one, which the mark names.
+    private func isAssignment(_ entry: LibraryCollectionProgress.Entry) -> Bool {
+        guard let assignment = collection?.assignmentItemID else { return false }
+        return entry.itemID == assignment || entry.memberIDs.contains(assignment)
+    }
+
+    /// The id the collection stores for an entry, which `setAssignment` checks against.
+    private func storedID(of entry: LibraryCollectionProgress.Entry) -> String {
+        entry.memberIDs.first { collection?.itemIDs.contains($0) == true } ?? entry.itemID
+    }
+
+    private func setAssignment(_ itemID: String?) {
+        guard let store = model.store else { return }
+        Task {
+            switch await model.libraryCollections.setAssignment(itemID, inCollection: collectionID, store: store) {
+            case .failed(let error): model.reportFailure(error, context: "Collection change failed")
+            case .refused, .gone: model.reportFailure("That isn't in this collection any more.")
+            case .saved: model.collectionsChanged()
+            }
         }
     }
 

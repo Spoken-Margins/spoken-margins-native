@@ -485,7 +485,14 @@ struct ExperienceAddSourceFlow: View {
         let epubURLs = urls.filter { $0.pathExtension.lowercased() == "epub" }
         if epubURLs.isEmpty, !urls.isEmpty {
             // A transcript file is read by its own rule first; the rest of the pick is imported as before (#2997).
-            model.importFilesWithTranscriptRule(urls: urls, route: .init(securityScopedURLs: urls))
+            // Two or more documents picked at once may be an assignment and its readings: offer to keep them
+            // together (#6007). Outside the sheet's life, which closes as the import starts.
+            let app = model
+            model.importFilesWithTranscriptRule(urls: urls, route: .init(
+                securityScopedURLs: urls,
+                onFinished: urls.count < 2 ? nil : { outcome in
+                    AssignmentKeepTogetherState.shared.offer(itemIds: outcome.itemIds, urls: urls, model: app)
+                }))
         } else if urls.count == 1, let epubURL = epubURLs.first {
             model.importEPUBFile(url: epubURL, openWhenFinished: false)
         } else if !urls.isEmpty {
