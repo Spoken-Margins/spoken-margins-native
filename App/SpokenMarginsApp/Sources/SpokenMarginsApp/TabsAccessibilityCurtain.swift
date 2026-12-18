@@ -28,51 +28,71 @@ struct TabsAccessibilityCurtain: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ view: CurtainView, coordinator: ()) {
-        view.hidesTabs = false
+        view.tearDown()
     }
 
     @MainActor
     final class CurtainView: UIView {
         var hidesTabs = false {
-            didSet { if hidesTabs != oldValue { scheduleApply() } }
+            didSet {
+                guard hidesTabs != oldValue else { return }
+                if hidesTabs { startWatching() } else { restore(announce: true) }
+            }
         }
+        /// Only the views this curtain itself hid, so a flag someone else set is never cleared.
         private var hidden: [Weak] = []
-        private var applyScheduled = false
+        private var watch: Task<Void, Never>?
 
         private struct Weak { weak var view: UIView? }
 
+        /// How often the curtain looks again while it is up: the tab controller can join the window after this view,
+        /// or be rebuilt while the pick shows, and a new one must be hidden too.
+        static let rescan: Duration = .milliseconds(500)
+
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            scheduleApply()
+            if window == nil { restore(announce: false) } else if hidesTabs { startWatching() }
         }
 
-        /// The tab controller can join the window a moment after this view does, so the apply runs on the next turn.
-        private func scheduleApply() {
-            guard !applyScheduled else { return }
-            applyScheduled = true
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.applyScheduled = false
-                self.apply()
+        /// Called by `dismantleUIView`: puts everything back at once, before SwiftUI lets go of this view.
+        func tearDown() {
+            restore(announce: false)
+            hidesTabs = false
+        }
+
+        private func startWatching() {
+            apply()
+            guard watch == nil else { return }
+            watch = Task { @MainActor [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: Self.rescan)
+                    guard let self, !Task.isCancelled, self.hidesTabs, self.window != nil else { return }
+                    self.apply()
+                }
             }
         }
 
         private func apply() {
-            let wanted = hidesTabs && window != nil
-            let tabs = wanted ? Self.tabControllerViews(in: window) : []
-            // Put back what was hidden and is no longer wanted hidden.
-            for entry in hidden {
-                guard let view = entry.view, !tabs.contains(where: { $0 === view }) else { continue }
-                view.accessibilityElementsHidden = false
-            }
+            guard hidesTabs, window != nil else { return }
+            hidden.removeAll { $0.view == nil }
             var newlyHidden = false
-            for view in tabs where !view.accessibilityElementsHidden {
+            for view in Self.tabControllerViews(in: window) where !view.accessibilityElementsHidden {
                 view.accessibilityElementsHidden = true
+                hidden.append(Weak(view: view))
                 newlyHidden = true
             }
-            hidden = tabs.map { Weak(view: $0) }
             // VoiceOver's cursor may sit on the Library: move it to what is on screen now.
             if newlyHidden { UIAccessibility.post(notification: .screenChanged, argument: nil) }
+        }
+
+        /// Synchronous, so a dismantled or detached curtain never leaves the Library hidden.
+        private func restore(announce: Bool) {
+            watch?.cancel()
+            watch = nil
+            let restored = hidden.compactMap(\.view)
+            hidden = []
+            restored.forEach { $0.accessibilityElementsHidden = false }
+            if announce, !restored.isEmpty { UIAccessibility.post(notification: .screenChanged, argument: nil) }
         }
 
         /// The views of every `UITabBarController` under the window's root view, outermost first. Only the root view's
