@@ -166,7 +166,8 @@ struct LibraryCollectionScreen: View {
                 }
                 Spacer(minLength: 0)
             }
-            .fullRowTapTarget()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("library.collection.whatNext")
