@@ -28,12 +28,7 @@ extension Gate1AppModel {
         // `stillWantsOpen` can't see it: a tap's item still reading must not land on the tab the listener chose (#2505).
         backgroundRefresh.dropOpen()
         screen = .home
-        // Reflect the known source position without loading every saved item.
-        if let index = libraryItems.firstIndex(where: { $0.id == snapshot.itemId }), snapshot.sessionId != nil {
-            // The session's own place, so the row's "9 min" doesn't turn into "86%" until the next read (#4062, #6276).
-            libraryItems[index].takeLivePlace(
-                progressPercent: snapshot.sourceProgressPercent, mediaTimeMs: snapshot.currentMediaTimeMs)
-        }
+        notePlayingRowPlace()
         navigationRefreshTask?.cancel()
         guard let store else { return }
         let revision = libraryPresentationRevision
@@ -51,6 +46,18 @@ extension Gate1AppModel {
             } catch {
                 self?.diagnostics["homeLibraryRefreshError"] = SafeErrorText.describe(error)
             }
+        }
+    }
+
+    /// Reflect the known source position on the playing item's row without loading every saved item: when a swipe back
+    /// first draws the Library under the player, and when the Library comes back, so the row reads the same under the
+    /// swipe and at landing (#4062, #6276). `publishLibrary` applies the same rule to each read.
+    func notePlayingRowPlace() {
+        guard snapshot.sessionId != nil else { return }
+        var rows = libraryItems
+        if rows.takeLivePlace(ofItem: snapshot.itemId, progressPercent: snapshot.sourceProgressPercent,
+                              mediaTimeMs: snapshot.currentMediaTimeMs) {
+            libraryItems = rows
         }
     }
 
