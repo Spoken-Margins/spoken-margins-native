@@ -286,10 +286,20 @@ extension Gate1AppModel {
             &sharedMarginOffers, now: Date(), previous: previous, current: current, selectedItemID: selectedItem.id,
             canOffer: canOffer,
             canReplaceCard: canReplaceCard,
-            prompts: importedCommentaryPrompts(includeAnnounced: true)
+            prompts: importedCommentaryPrompts(includeAnnounced: true) + stopCrossingPrompts(previous: previous, current: current)
         ) else { return }
         if cardWithNoTimerIsUp { dismissPendingImportedCommentary() } // the same clean-up as a timed card going away
         presentImportedCommentaryPrompt(prompt, sourceWasPlaying: current.status.isPlaybackActive)
+    }
+
+    /// The open item's stops the source can reach in this tick (owner, 2026-12-18): read aloud there with Autoplay on, a
+    /// tone and the card with it off. Only in play: a seek or a Skim jump past stops offers none of them, and the stop
+    /// the listener just went to keeps its own card. `StopCues` holds the rules.
+    private func stopCrossingPrompts(previous: SessionSnapshot, current: SessionSnapshot) -> [ImportedCommentaryPrompt] {
+        guard !SharedMarginOfferQueue.isPlayheadJump(previous: previous, current: current) else { return [] }
+        return StopCues.crossingPrompts(
+            layers: selectedItem.importedCommentaryLayers, recordsByLayerID: selectedItem.importedCommentaryInterjections,
+            durationMs: selectedItem.mediaDurationMs, excluding: silentMarginLanding?.marginId)
     }
 
     /// Puts a shared Margin to the listener. With auto-play on (`guided`) the episode pauses, a tone sounds and the

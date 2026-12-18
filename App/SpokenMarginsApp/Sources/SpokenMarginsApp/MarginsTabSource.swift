@@ -21,6 +21,10 @@ struct MarginsTabSource {
     /// your Margins", the Next Margin pill and the playback Margins list can't start on one (audit on 873e4b0); another
     /// item's only when the caller passes them (the reading view does), and otherwise none.
     let drafts: DraftDetail
+    /// The open item's length in characters and its chapters, so a friend's Margin or a stop placed in its text says
+    /// where it sits ("12%") instead of "Placed here" (owner, 2026-12-18). Nil and empty for another item.
+    let textLength: Int?
+    let chapters: [Chapter]
 
     init(model: Gate1AppModel) {
         self.init(model: model, itemId: model.selectedItem.id)
@@ -51,6 +55,9 @@ struct MarginsTabSource {
         }
         self.itemId = itemId
         self.drafts = drafts
+        let isOpenItem = itemId == model.selectedItem.id
+        textLength = isOpenItem ? model.selectedItem.lengthTextCharacterCount : nil
+        chapters = isOpenItem ? model.selectedItem.chapters : []
         let own = MarginsControlCenter.ownIndex(ownRows) { $0.interjection }
         self.own = own
         // A Margin whose passage is missing has no moment, so Next Margin and a second listen never go to it (#5523).
@@ -108,6 +115,11 @@ struct MarginsTabSource {
         guard row.timeMs == nil else { return nil }
         if let own = ownRow(row) { return own.interjection.hasPlace ? own.placeDescription() : nil }
         if let shared = sharedRow(row) {
+            if SharedMarginPrompts.isPlayable(shared.interjection.resolution),
+               let place = StopCues.textPlace(
+                   startChar: shared.interjection.resolution.localStartChar, textLength: textLength, chapters: chapters) {
+                return place
+            }
             let position = shared.positionDescription.trimmingCharacters(in: .whitespacesAndNewlines)
             return position.isEmpty ? nil : position
         }
