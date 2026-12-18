@@ -435,6 +435,29 @@ final class SharedMarginReturnAppTests: XCTestCase {
         XCTAssertEqual(model.snapshot.status, .paused, "the return runs at once in the end handler, so this is its result")
     }
 
+    // Audit of #6394 on a3f6137: the listener paused a friend's Margin at bedtime and the timer ran out with nothing to
+    // pause. The next morning's Play resumes the voice, and when it ends the episode plays on, as before the timer.
+    func testAfterASleepTimerEndsPlayOnAPausedFriendsMarginBringsTheSourceBackWhenItEnds() async throws {
+        let fixture = try await ReturnFixture.make(sourcePlaying: true)
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+
+        model.armSleepTimer(.minutes15)
+        defer { model.cancelSleepTimer() }
+        guard case .armed(_, let deadline?, _) = model.sleepTimerState else {
+            return XCTFail("Expected armed sleep timer")
+        }
+        model.listenToImportedCommentary(layerID: fixture.layer.id, interjectionID: fixture.record.id)
+        model.setImportedCommentaryPaused(true)
+        model.reconcileSleepTimer(now: deadline.addingTimeInterval(1))
+        XCTAssertFalse(model.sourceMayReturnAfterSleepTimer, "the timer ran out over the paused voice")
+
+        model.resumePlayback() // the listener's Play, in the app or on the Lock Screen
+        XCTAssertTrue(model.sourceMayReturnAfterSleepTimer, "the listener's Play ends the hold")
+        model.marginVoiceSharedPlaybackEnded()
+        try await fixture.waitUntil("the source plays again") { model.snapshot.status.isPlaybackActive }
+    }
+
     // Audit 2026-12-18: a Margin moment or a review brings the source back through `resumePlayback(returningFromMargin:)`
     // (the conductor's source callback). After the timer ends that return is refused; once the listener plays the source
     // again, a later Margin's return works as before.

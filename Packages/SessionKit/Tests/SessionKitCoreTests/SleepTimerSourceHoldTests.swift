@@ -45,6 +45,15 @@ final class SleepTimerSourceHoldTests: XCTestCase {
         XCTAssertTrue(hold.allowsReturnOnItsOwn(sessionId: "s1"), "the summary the listener asked for lands and plays on")
     }
 
+    /// A friend's Margin, a moment or a summary paused at bedtime; the timer runs out; the listener's Play the next
+    /// morning resumes that voice. When it ends the source plays on, as before the timer (audit of #6394 on a3f6137).
+    func testTheListenersPlayOnAPausedVoiceEndsTheHold() {
+        var hold = ended()
+        hold.note(.listenerResumed)
+        XCTAssertFalse(hold.isHolding)
+        XCTAssertTrue(hold.allowsReturnOnItsOwn(sessionId: "s1"), "the voice the listener resumed brings the source back")
+    }
+
     func testArmingANewTimerEndsTheHold() {
         var hold = ended()
         hold.note(.timerArmed)

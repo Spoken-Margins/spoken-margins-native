@@ -23,6 +23,10 @@ public struct SleepTimerSourceHold: Equatable, Sendable {
         /// starts, or one it skips, plays on at its landing place, as a plain chapter jump does, though the source
         /// doesn't play until the summary ends.
         case listenerNavigated
+        /// The listener's Play (in the app, the Lock Screen, headphones) unpaused a voice or a Skim summary that was
+        /// paused when the timer ran out. The source stays paused until it ends, so `.sourcePlayed` can't end the hold
+        /// for it; when it ends the source plays on, as before the timer (audit of #6394 on a3f6137).
+        case listenerResumed
         /// The listener armed a new sleep timer.
         case timerArmed
         /// The open session is now `sessionId` (another item, a new session, or none).
@@ -42,7 +46,7 @@ public struct SleepTimerSourceHold: Equatable, Sendable {
         switch event {
         case .timerEnded(let sessionId):
             heldSessionId = sessionId
-        case .sourcePlayed, .listenerStartedMargin, .listenerNavigated, .timerArmed:
+        case .sourcePlayed, .listenerStartedMargin, .listenerNavigated, .listenerResumed, .timerArmed:
             heldSessionId = nil
         case .sessionChanged(let sessionId):
             if sessionId != heldSessionId { heldSessionId = nil }

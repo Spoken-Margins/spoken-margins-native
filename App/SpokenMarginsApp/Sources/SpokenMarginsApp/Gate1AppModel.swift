@@ -1363,24 +1363,13 @@ final class Gate1AppModel: ObservableObject {
 
     func playPause() {
         if marginVoiceIsHeldForRecording { return } // a Margin is recording over the voice; nothing plays until it ends
-        if playingImportedCommentary != nil {
-            // Pause while it sounds or loads; Play (resume, or Retry after a failure) otherwise (#941).
-            setImportedCommentaryPaused(importedCommentaryPhase.showsPause)
-            return
-        }
-        if let conductor = marginMomentConductor, conductor.isPlayingVoice {
-            conductor.setVoicePaused(!conductor.isVoicePaused)
-            return
-        }
-        if ownMarginVoiceHasTransport {
-            setOwnMarginPaused(!ownMarginVoiceIsPaused)
-            return
-        }
+        if playPauseMarginVoice() { return } // a friend's Margin, a moment or review, or your own Margin's voice
         if snapshot.phase == .finished, let itemID = snapshot.itemId {
             startNewSession(id: itemID)
             return
         }
         if let bridge = snapshot.skimBridgeState {
+            if bridge.status != .playing { sleepTimerFade.sourceHold.note(.listenerResumed) } // plays on at its end (#6391)
             setSkimBridgePaused(bridge.status == .playing)
             return
         }
@@ -1466,22 +1455,7 @@ final class Gate1AppModel: ObservableObject {
     /// `returningFromMargin`: a Margin's voice ended and the source is owed back; a refused start is retried (#4110).
     func resumePlayback(returningFromMargin: Bool = false) {
         if marginVoiceIsHeldForRecording { return }
-        if playingImportedCommentary != nil {
-            setImportedCommentaryPaused(false)
-            return
-        }
-        if let conductor = marginMomentConductor, conductor.isVoicePaused {
-            conductor.setVoicePaused(false)
-            return
-        }
-        if ownMarginVoiceHasTransport, ownMarginVoiceIsPaused {
-            setOwnMarginPaused(false)
-            return
-        }
-        if snapshot.skimBridgeState != nil {
-            setSkimBridgePaused(false)
-            return
-        }
+        if resumePausedVoiceOrSummary(byListener: !returningFromMargin) { return }
         guard let sessionId = snapshot.sessionId else {
             reportFailure("There is no listening session to resume.")
             return

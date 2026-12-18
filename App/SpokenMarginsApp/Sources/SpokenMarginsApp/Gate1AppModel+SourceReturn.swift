@@ -22,6 +22,52 @@ extension Gate1AppModel {
         }
     }
 
+    /// `resumePlayback()`'s first owners of Play, kept here so the hot file doesn't grow: a friend's Margin, a Margin
+    /// moment or review, your own Margin's voice, or a Skim summary, in that order. Returns true when one took it.
+    /// `byListener`: the listener's Play, not a voice's own return. When that voice or summary ends the source plays
+    /// on, even after a sleep timer ran out while it was paused (#6391, audit of #6394 on a3f6137).
+    func resumePausedVoiceOrSummary(byListener: Bool) -> Bool {
+        let resumesConductor = marginMomentConductor?.isVoicePaused == true
+        let resumesOwn = ownMarginVoiceHasTransport && ownMarginVoiceIsPaused
+        guard playingImportedCommentary != nil || resumesConductor || resumesOwn || snapshot.skimBridgeState != nil else {
+            return false
+        }
+        if byListener { sleepTimerFade.sourceHold.note(.listenerResumed) }
+        if playingImportedCommentary != nil {
+            setImportedCommentaryPaused(false)
+        } else if resumesConductor {
+            marginMomentConductor?.setVoicePaused(false)
+        } else if resumesOwn {
+            setOwnMarginPaused(false)
+        } else {
+            setSkimBridgePaused(false)
+        }
+        return true
+    }
+
+    /// `playPause()` on a Margin's voice, kept here so the hot file doesn't grow: a friend's Margin (Pause while it
+    /// sounds or loads; Play, or Retry after a failure, otherwise, #941), a moment or review's voice, or your own
+    /// Margin's voice. Returns true when one took the press. Play on a paused one ends the sleep timer's hold (#6391).
+    func playPauseMarginVoice() -> Bool {
+        if playingImportedCommentary != nil {
+            let pausing = importedCommentaryPhase.showsPause
+            if !pausing { sleepTimerFade.sourceHold.note(.listenerResumed) }
+            setImportedCommentaryPaused(pausing)
+            return true
+        }
+        if let conductor = marginMomentConductor, conductor.isPlayingVoice {
+            if conductor.isVoicePaused { sleepTimerFade.sourceHold.note(.listenerResumed) }
+            conductor.setVoicePaused(!conductor.isVoicePaused)
+            return true
+        }
+        if ownMarginVoiceHasTransport {
+            if ownMarginVoiceIsPaused { sleepTimerFade.sourceHold.note(.listenerResumed) }
+            setOwnMarginPaused(!ownMarginVoiceIsPaused)
+            return true
+        }
+        return false
+    }
+
     /// Starts the paused source again. Returns false only when there is no engine yet, so the caller's plain path runs.
     /// A refusal (iOS declining the audio session in the background) is recorded as `margin.return_resume`, retried
     /// with the interruption retrier's waits while the source is still paused where it was, and, when every retry is
