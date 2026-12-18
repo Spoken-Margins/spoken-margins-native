@@ -16,6 +16,9 @@ public enum ImportOutcome: Equatable, Sendable {
     case alreadyHere
     /// The title of a document already here, but mostly new words: added as its own document, and asked about.
     case asked(otherItemId: String, otherAddedAt: Date?)
+    /// Another name, but most of the words of a document already here (a paste, a renamed file, a PDF): added as its own
+    /// document, and asked about (#6006). Never linked silently.
+    case askedSimilar(otherItemId: String, otherTitle: String)
 }
 
 /// What a file import does about drafts, and the link it writes.
@@ -37,14 +40,20 @@ public struct DraftCandidate: Sendable {
     public var text: String
     public var createdAt: Date?
     public var isDeleted: Bool
+    /// A PDF is only ever asked about: never linked by the rules and never reopened for its words alone (#6006, #6014:
+    /// other bytes are another PDF, even with the same words).
+    public var isPDF: Bool
 
-    public init(id: String, title: String, fileNameStem: String?, text: String, createdAt: Date?, isDeleted: Bool) {
+    public init(
+        id: String, title: String, fileNameStem: String?, text: String, createdAt: Date?, isDeleted: Bool, isPDF: Bool = false
+    ) {
         self.id = id
         self.title = title
         self.fileNameStem = fileNameStem
         self.text = text
         self.createdAt = createdAt
         self.isDeleted = isDeleted
+        self.isPDF = isPDF
     }
 
     /// A file-imported text item, or nil for any other kind: only those take part in draft matching.
@@ -52,7 +61,7 @@ public struct DraftCandidate: Sendable {
         guard DraftMatch.takesPart(item), let text = item.text else { return nil }
         self.init(
             id: item.id, title: item.title, fileNameStem: DraftMatch.fileNameStem(item.externalReference), text: text,
-            createdAt: item.createdAt, isDeleted: item.deletedAt != nil)
+            createdAt: item.createdAt, isDeleted: item.deletedAt != nil, isPDF: item.mediaType == "pdf")
     }
 }
 
@@ -69,27 +78,38 @@ public enum DraftMatch {
     /// The share of the earlier draft's five-word runs the new text must keep to count as its next draft. Below it the
     /// app asks; it never guesses.
     public static let linkThreshold = 0.20
+    /// With no title or file name in common, the share of an earlier draft's five-word runs the new text must keep for the
+    /// app to ask whether it is that document's next draft (#6006). It never links on words alone.
+    public static let askOnWordsThreshold = 0.50
     static let shingleLength = 5
 
     public enum Decision: Equatable, Sendable {
         case alreadyHere(itemId: String)
         case newDraft(of: String)
         case ask(about: String)
+        /// No name in common, but most of the words (#6006).
+        case askSimilar(about: String)
         case separate
     }
 
-    /// Text items imported from a file (share sheet, Files, Open In, Quick Folder), not PDFs or transcripts.
+    /// Items that take part in drafts: text and PDFs imported from a file (share sheet, Files, Open In, Quick Folder),
+    /// shared plain text, and text pasted into the app (#6006). Never web pages, podcasts or transcripts.
     public static func takesPart(_ item: some LibraryItemFields) -> Bool {
-        item.externalReferenceType == "file" && item.mediaType == "text"
+        switch (item.externalReferenceType, item.mediaType) {
+        case ("file", "text"), ("file", "pdf"), ("manual", "text"): return true
+        default: return false
+        }
     }
 
     public static func decide(
-        text: String, title: String, fileNameStem: String?, candidates: [DraftCandidate], chains: DraftChains
+        text: String, title: String, fileNameStem: String?, candidates: [DraftCandidate], chains: DraftChains,
+        isPDF: Bool = false
     ) -> Decision {
         let folded = TextFolding.folded(text)
         guard !folded.isEmpty else { return .separate }
-        // A live copy is reopened before one in Recently Deleted, and the oldest before a newer one.
-        let same = candidates.filter { TextFolding.folded($0.text) == folded }.min { lhs, rhs in
+        // A live copy is reopened before one in Recently Deleted, and the oldest before a newer one. A PDF is never
+        // reopened for its words: its own file decides that (#6014).
+        let same = (isPDF ? [] : candidates.filter { !$0.isPDF && TextFolding.folded($0.text) == folded }).min { lhs, rhs in
             if lhs.isDeleted != rhs.isDeleted { return !lhs.isDeleted }
             let (l, r) = (lhs.createdAt ?? .distantPast, rhs.createdAt ?? .distantPast)
             return l != r ? l < r : lhs.id < rhs.id
@@ -101,14 +121,26 @@ public enum DraftMatch {
             chains.isNewestDraft(candidate.id)
                 && !names.isDisjoint(with: [candidate.title, candidate.fileNameStem].compactMap { $0 }.map(TextFolding.folded))
         }
-        guard !named.isEmpty else { return .separate }
         let incoming = shingles(ofFolded: folded)
-        let scored = named.map { ($0, similarity(of: $0.text, to: incoming)) }
-        let best = scored.max { lhs, rhs in
+        guard !named.isEmpty else {
+            // No name in common: ask only when most of a document's words are here (#6006).
+            let live = candidates.filter { !$0.isDeleted && chains.isNewestDraft($0.id) }
+            guard let best = best(live.map { ($0, similarity(of: $0.text, to: incoming)) }), best.1 >= askOnWordsThreshold
+            else { return .separate }
+            return .askSimilar(about: best.0.id)
+        }
+        let best = best(named.map { ($0, similarity(of: $0.text, to: incoming)) })!
+        // A PDF is asked about, never linked by the rules (#6006).
+        if isPDF || best.0.isPDF { return .ask(about: best.0.id) }
+        return best.1 >= linkThreshold ? .newDraft(of: best.0.id) : .ask(about: best.0.id)
+    }
+
+    /// The most similar candidate; on a tie, the newest.
+    private static func best(_ scored: [(DraftCandidate, Double)]) -> (DraftCandidate, Double)? {
+        scored.max { lhs, rhs in
             if lhs.1 != rhs.1 { return lhs.1 < rhs.1 }
             return (lhs.0.createdAt ?? .distantPast) < (rhs.0.createdAt ?? .distantPast)
-        }!
-        return best.1 >= linkThreshold ? .newDraft(of: best.0.id) : .ask(about: best.0.id)
+        }
     }
 
     /// The share of `earlier`'s five-word runs found in the new text's runs, 0...1. Linear in the texts' length.
@@ -181,7 +213,8 @@ public enum DraftImportPlanner {
     }
 
     public static func plan(
-        _ incoming: Item, fileNameStem: String?, repository: any SessionRepository, at: Date = Date()
+        _ incoming: Item, fileNameStem: String?, repository: any SessionRepository, at: Date = Date(),
+        excluding: String? = nil
     ) throws -> Plan {
         guard let text = incoming.text else { return .add(incoming, DraftImportResult(outcome: .added)) }
         let items = try fileTextItems(repository)
@@ -191,7 +224,8 @@ public enum DraftImportPlanner {
         // same file again, and is reopened like any other copy of the same words.
         let candidates = items.compactMap(DraftCandidate.init)
         switch DraftMatch.decide(
-            text: text, title: incoming.title, fileNameStem: fileNameStem, candidates: candidates, chains: chains
+            text: text, title: incoming.title, fileNameStem: fileNameStem,
+            candidates: candidates.filter { $0.id != excluding }, chains: chains, isPDF: incoming.mediaType == "pdf"
         ) {
         case .alreadyHere(let id):
             guard let existing = items.first(where: { $0.id == id }) else { return .add(incoming, DraftImportResult(outcome: .added)) }
@@ -207,6 +241,11 @@ public enum DraftImportPlanner {
             let link = DraftLink(itemId: incoming.id, previousItemId: other, state: .asked, decidedBy: .match, at: at)
             let otherAddedAt = items.first { $0.id == other }?.createdAt
             return .add(incoming, DraftImportResult(outcome: .asked(otherItemId: other, otherAddedAt: otherAddedAt), link: link))
+        case .askSimilar(let other):
+            let link = DraftLink(itemId: incoming.id, previousItemId: other, state: .asked, decidedBy: .match, at: at,
+                                 reason: .similarWords)
+            let otherTitle = items.first { $0.id == other }?.title ?? ""
+            return .add(incoming, DraftImportResult(outcome: .askedSimilar(otherItemId: other, otherTitle: otherTitle), link: link))
         case .separate:
             return .add(incoming, DraftImportResult(outcome: .added))
         }

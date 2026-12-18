@@ -203,7 +203,11 @@ struct BrowserTextImporter: Sendable {
             createdAt: Date(),
             documentStructure: handoff.documentStructure
         )
-        if isSharedFile {
+        // Shared plain text (#6006) is matched like a shared file: its id is new each time, so only its words can say it
+        // is a draft. A file PDF is matched too, and only ever asked about (`DraftMatch`).
+        let isSharedText = handoff.captureMode == .plainTextFile && handoff.source.url.hasPrefix(SharedTextIntake.sourceURL)
+        let isFilePDF = item.mediaType == "pdf" && item.externalReferenceType == "file"
+        if isSharedFile || isSharedText || isFilePDF {
             switch try DraftImportPlanner.plan(item, fileNameStem: DraftMatch.fileNameStem(handoff.source.url), repository: repository) {
             case .alreadyHere(var existing):
                 // The same words as an item already here: it is reopened, brought back from Recently Deleted and marked

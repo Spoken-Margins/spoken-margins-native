@@ -175,7 +175,7 @@ struct DraftQuestionPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Same title")
+            Text(question.eyebrow) // "Same title", or "Looks like a new draft" for the same words under another name (#6006)
                 .font(.footnote.weight(.semibold))
                 .textCase(.uppercase)
                 .foregroundStyle(AppColors.secondaryText)
@@ -189,7 +189,7 @@ struct DraftQuestionPanel: View {
                     documentRow(title: "This one", footnote: [
                         DraftDetail.rowFootnote(DraftDetail.Row(
                             id: itemId, number: 1, addedAt: thisAddedAt, textCharacterCount: thisTextCharacterCount, ownMarginCount: 0)),
-                        "mostly new words",
+                        question.sameWordsLine ?? "mostly new words",
                     ].filter { !$0.isEmpty }.joined(separator: " · "))
                     buttons
                 }

@@ -41,6 +41,15 @@ public enum DraftDetailLoader {
                 let revised = earlierText.map { DraftRevision.revisedMarginIds(margins: margins, earlierText: $0, laterText: myText) } ?? []
                 detail.earlierMargins.append(.init(id: draft.id, number: draft.number, marginCount: margins.count, revisedCount: revised.count))
             }
+            // What changed since the draft before this one (#6006): in Recently Deleted or not; deleted for good, the newest
+            // earlier draft left (`DraftChains.previous` follows `earlierItemIds`).
+            if let previous = chains.previous(of: item.id), let number = drafts.first(where: { $0.id == previous })?.number,
+               let earlierText = (try? store.loadItem(id: previous).text) ?? nil, let laterText = item.text {
+                let margins = ((try? store.loadInterjections(itemId: previous)) ?? []).filter { $0.status == "active" }
+                detail.changes = DraftChanges.plan(
+                    earlierId: previous, earlierNumber: number, earlierText: earlierText, earlierMargins: margins,
+                    laterText: laterText)
+            }
             // This draft's own Margins whose passage the newest draft in the Library changed.
             if let newest = drafts.last(where: { !$0.isDeleted }), newest.number > myNumber,
                let newestText = (try? store.loadItem(id: newest.id).text) ?? nil {
@@ -50,10 +59,15 @@ public enum DraftDetailLoader {
             }
         }
         if let other = chains.askedAbout(item.id), let summary = byId[other] {
+            let reason = links.last { $0.itemId == item.id && $0.state == .asked }?.reason ?? .sameTitle
+            var share: Double?
+            if reason == .similarWords, let mine = item.text, let theirs = (try? store.loadItem(id: other).text) ?? nil {
+                share = DraftMatch.similarity(of: theirs, to: mine)
+            }
             detail.question = DraftDetail.Question(
                 otherId: other, otherTitle: summary.title, otherAddedAt: summary.createdAt,
                 otherTextCharacterCount: summary.textCharacterCount, otherMarginCount: ownCount(other),
-                wouldBeNumber: chains.drafts(of: other).count + 1)
+                wouldBeNumber: chains.drafts(of: other).count + 1, reason: reason, sameWordsShare: share)
         }
         return detail
     }

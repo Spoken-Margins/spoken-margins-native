@@ -4101,6 +4101,7 @@
     "terminal": null
    },
    "feeds": [
+    "hear-draft-changes",
     "margins-reading-view"
    ],
    "fed_by": [
@@ -4115,6 +4116,49 @@
    },
    "status": "merged-unproven",
    "notes": "Gate1AppModel+Drafts.swift:5-7, DraftsSheet.swift:4-8; auto-match on import (Gate1AppModel+FileImport.swift:361). #5523 open, owner check owed after PR #5778.",
+   "role": "step"
+  },
+  {
+   "id": "hear-draft-changes",
+   "name": "Hear what changed in a new draft",
+   "job": "hear only what I changed in a revised draft, with the Margins that asked for it",
+   "use_cases": [
+    "papers",
+    "pkm"
+   ],
+   "stage": "expert",
+   "shown_from": "expert",
+   "needs": [
+    "pap.answered"
+   ],
+   "before": "pap.exported",
+   "after": "pap.answered",
+   "entry": {
+    "screen": "ExperienceItemDetailScreen",
+    "taps_from_launch": 2,
+    "cite": "ExperienceItemDetailScreen.swift:870"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "the changed passages played one by one, each after the spoken Margin on the earlier draft that asked for it; the listener leaves the next round of Margins",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "margins-reading-view"
+   ],
+   "fed_by": [
+    "revised-drafts-reimport"
+   ],
+   "siblings": [],
+   "origin": {
+    "issue": "#6006",
+    "kind": "owner-ask",
+    "designed": true,
+    "design_ref": "#6006 Design 2026-12-18"
+   },
+   "status": "merged-unproven",
+   "notes": "Gate1AppModel+DraftChanges.swift, DraftChangesViews.swift; SessionKit DraftChanges/DraftChangesRun. Drafts read aloud on the device only (a prepared narration plays on media time).",
    "role": "step"
   },
   {

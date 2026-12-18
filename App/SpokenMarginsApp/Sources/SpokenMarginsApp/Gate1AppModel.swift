@@ -300,6 +300,7 @@ final class Gate1AppModel: ObservableObject {
     var playbackOpening = PlaybackOpeningPane()
     @Published var silentMarginLanding: SilentMarginLanding? // a friend's silent Margin the listener went to; the pinned card shows it (#4934)
     @Published var catchUp: ActiveCatchUp? // a catch-up run on a finished item and its caught-up card (#4785, `Gate1AppModel+CatchUp.swift`)
+    @Published var draftChanges: ActiveDraftChanges? // a "Hear what changed" run and its Now card (#6006, `Gate1AppModel+DraftChanges.swift`)
     @Published private(set) var marginMomentVoiceIsPaused = false
     /// Whose Margin the moment is for ("Your Margin", "Cole's Margin"), and whether its position is only a guess.
     @Published private(set) var marginMomentTitle = "Your Margin"
@@ -940,7 +941,7 @@ final class Gate1AppModel: ObservableObject {
             }
             self.reconcileImportedCommentary(previous: previousSnapshot, current: updated)
             self.endQuietListenIfReachedEnd(updated) // after the gate above, so nothing sounds as it ends (#5689)
-            self.observeMarginMoment(updated); self.observeFootnoteMediaChime(updated) // a prepared file's footnote chime (#3777)
+            self.observeMarginMoment(updated); self.observeFootnoteMediaChime(updated); self.observeDraftChanges(updated) // footnote chime (#3777); a changes run's hop (#6006)
             let playedPendingTurn = self.playPendingTurnIfReady(completedCurrentAudio: completedCurrentAudio)
             if completedCurrentAudio && !playedPendingTurn {
                 self.closeCompletedSessionIfReady()
@@ -1153,7 +1154,7 @@ final class Gate1AppModel: ObservableObject {
         listening: Bool = false,
         clock: MarginMomentClock = .media
     ) {
-        marginMomentClock = clock
+        marginMomentClock = clock; endDraftChanges("margin_moment") // a moment ends a "Hear what changed" run (#6006)
         silentMarginLanding = nil // a moment takes the silent Margin's card (#4934)
         let conductor = MarginMomentConductor(
             sequence: sequence,
@@ -1271,7 +1272,6 @@ final class Gate1AppModel: ObservableObject {
         }
         return engine
     }
-
 
     @discardableResult
     func importBrowserText(_ handoff: BrowserTextHandoff) -> Bool {
