@@ -114,7 +114,7 @@ extension Gate1AppModel {
             // pauses the draft and gives it back when the voice ends). A written one shows on the card; one whose audio is
             // gone plays nothing extra.
             if let asking = active.run.changes[index].askingMarginIds.lazy.compactMap({ active.plan.askingMargins[$0] }).first,
-               asking.isSpoken, let path = asking.margin.audioPath, let url = resolvedInterjectionAudioURL(for: path),
+               asking.isSpoken, let url = asking.margin.audioPath.flatMap(resolvedInterjectionAudioURL(for:)),
                FileManager.default.fileExists(atPath: url.path) {
                 toggleInterjectionAudioPlayback(asking.margin)
             }
