@@ -4846,7 +4846,11 @@ public final class SessionEngine {
             if let guid, let storedGUID, storedGUID != guid { return false }
             let sameAddress = audio != nil && item.media?.url == audio
             let sameGUID = guid != nil && storedGUID == guid && show != nil && Self.foldedShowTitle(item.showTitle) == show
-            let sameTitle = title != nil && Self.foldedEpisodeTitle(item.title) == title
+            // Whole folded titles, or both cut as a packet cuts them (an item added from a packet holds the cut one).
+            let sameTitle = title != nil && SharedItemTitle.agree(item.title, candidate.title) { first, second in
+                let folded = Self.foldedEpisodeTitle(first)
+                return folded != nil && folded == Self.foldedEpisodeTitle(second)
+            }
             guard sameAddress || sameGUID else { return false }
             return sameTitle || (sameAddress && sameGUID)
         }
