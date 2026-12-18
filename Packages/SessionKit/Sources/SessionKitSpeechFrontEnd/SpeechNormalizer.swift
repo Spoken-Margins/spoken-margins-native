@@ -154,8 +154,9 @@ public enum SpeechNormalizer {
     private static let parentheticalCitation = Rx(
         "\\s*\\((?!(?:\(FrontEndTables.months))\\b)(?:(?:[Ss]ee|cf\\.|e\\.g\\.,?) )?(\(citationEntry)(?:; \(citationEntry))*)\\)"
     )
-    /// What makes an author-year parenthetical a citation: a comma before a year, or et al.
-    private static let citationMark = Rx(", [0-9]{4}|\\bet al\\b")
+    /// What makes an author-year entry a citation whatever its word: a comma, et al., or a second author.
+    private static let citationMark = Rx(",|\\bet al\\b| and | & ")
+    private static let namedThings = Set(FrontEndTables.namedThings)
     private static let ibidCitation = Rx("\\s*\\((?:[Ii]bid\\.?|op\\. cit\\.)(?:,? pp?\\. ?[0-9]+(?:[–-][0-9]+)?)?\\)")
     nonisolated(unsafe) private static let abbreviations: [(Rx, (Rx.Match) -> String)] = [
         (Rx("\\bSt\\.(?=\\s+[A-Z])(?!\\s+(?:\(FrontEndTables.sentenceStarters))\\b)"), { _ in "Saint" }),
@@ -236,9 +237,14 @@ public enum SpeechNormalizer {
         var t = String(scalars).precomposedStringWithCanonicalMapping
         // I14 markers: numeric and parenthetical author-year citations are silent.
         t = numericCitation.sub(t, template: "")
-        // Silent only with a citation's mark: a bare name and year ('(Vision 2030)') looks the same as '(Smith 2020)',
-        // so it is spoken (I14).
-        t = parentheticalCitation.sub(t) { match in citationMark.firstMatch(in: match.group(1) ?? "") != nil ? "" : match.whole }
+        // Silent (I14), unless positively the name of a thing: one entry, with no comma, et al. or second author,
+        // whose word is in `namedThings` ('(Vision 2030)'). '(Smith 2020)' can't be told from one by shape: silent.
+        t = parentheticalCitation.sub(t) { match in
+            let entry = match.group(1) ?? ""
+            let word = String(entry.prefix { $0 != " " })
+            let named = !entry.contains(";") && citationMark.firstMatch(in: entry) == nil && namedThings.contains(word)
+            return named ? match.whole : ""
+        }
         t = ibidCitation.sub(t, template: "")
         for (pattern, replacement) in abbreviations { t = pattern.sub(t, replacement) }
         // Dotted initialisms: 'U.S.' -> 'U S', and 'U S.' where its stop also ends the sentence.

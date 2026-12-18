@@ -78,6 +78,7 @@ final class KittenFrontEndTests: XCTestCase {
             "$5-10m": "five to ten million dollars",
             "The plan (Vision 2030) aims high.": "The plan, Vision twenty thirty, aims high.",
             "as shown (Smith et al., 2020).": "as shown.",
+            "as shown (Smith 2020; Jones 2021).": "as shown.",
             "We met at 9 a.m. Then we left.": "We met at nine A M. Then we left.",
             "She moved to the U.S. Last year she left.": "She moved to the U S. Last year she left.",
         ]

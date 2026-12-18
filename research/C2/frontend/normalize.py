@@ -82,6 +82,11 @@ SCALE_ABBREV = {"k": "thousand", "K": "thousand", "m": "million", "M": "million"
 SENTENCE_STARTERS = ("The|A|An|It|Its|He|She|They|We|I|You|His|Her|Their|Our|My|This|That|These|Those|There|Then|"
                      "When|While|After|Before|Last|Next|Now|Today|Yesterday|Tomorrow|Since|As|If|In|On|At|But|And|Or|"
                      "So|Yet|Still|Some|Many|Most|What|How|Why|Meanwhile|However")
+# Words that head the name of a plan, product, event or edition written with a year ('(Vision 2030)', '(Windows 2000)').
+# They are not surnames, so '(Word 2030)' with one of them is spoken; any other '(Name 2030)' is a citation, silent.
+NAMED_THINGS = {"Agenda", "Vision", "Windows", "Office", "Expo", "Euro", "Mission", "Project", "Plan", "Strategy",
+                "Horizon", "Version", "Edition", "Census", "Budget", "Summit", "Olympics", "Games", "Cup", "Series",
+                "Model", "Class", "Act", "Treaty", "Accord", "Protocol", "Season", "Election", "Survey"}
 SYMBOLS = {"±": " plus or minus ", "×": " times ", "≥": " greater than or equal to ", "≤": " less than or equal to ",
            "≈": " approximately ", "→": " to ", "%": " percent", "&": " and "}
 # Where an abbreviation's own full stop also ends the sentence: the end of the text, or a sentence starter next
@@ -156,9 +161,13 @@ def currency_range_words(sym: str, low: str, low_scale: str, high: str, high_sca
 
 
 def citation_or_words(m) -> str:
-    """An author-year parenthetical is silent only with a citation's mark: a comma before a year, or et al. A bare
-    name and year ('(Vision 2030)', '(Windows 2000)') looks the same as '(Smith 2020)', so it is spoken (I14)."""
-    return "" if re.search(r", [0-9]{4}|\bet al\b", m.group(1)) else m.group(0)
+    """An author-year parenthetical is silent (I14), unless it is positively the name of a thing: one entry, with no
+    comma, et al. or second author, whose word is in NAMED_THINGS ('(Vision 2030)'). '(Smith 2020)' can't be told
+    from a named thing by its shape, so it stays silent."""
+    entry = m.group(1)
+    word = entry.split(" ", 1)[0]
+    named = ";" not in entry and not re.search(r",|\bet al\b| and | & ", entry) and word in NAMED_THINGS
+    return m.group(0) if named else ""
 
 
 def normalize(text: str) -> str:

@@ -118,6 +118,9 @@ enum FrontEndTables {
         "trn": "trillion",
     ]
 
+    /// Words that head a named thing with a year: '(Vision 2030)' is spoken.
+    static let namedThings: [String] = ["Accord", "Act", "Agenda", "Budget", "Census", "Class", "Cup", "Edition", "Election", "Euro", "Expo", "Games", "Horizon", "Mission", "Model", "Office", "Olympics", "Plan", "Project", "Protocol", "Season", "Series", "Strategy", "Summit", "Survey", "Treaty", "Version", "Vision", "Windows"]
+
     /// Capitalised words after which an abbreviation's full stop also ends the sentence.
     static let sentenceStarters = "The|A|An|It|Its|He|She|They|We|I|You|His|Her|Their|Our|My|This|That|These|Those|There|Then|When|While|After|Before|Last|Next|Now|Today|Yesterday|Tomorrow|Since|As|If|In|On|At|But|And|Or|So|Yet|Still|Some|Many|Most|What|How|Why|Meanwhile|However"
 
