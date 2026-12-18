@@ -2275,7 +2275,7 @@
     "design_ref": "#1989 Design 2026-12-03"
    },
    "status": "merged-unproven",
-   "notes": "A tile in the Add sheet on a fresh install ('Margins on a meeting or book', ExperiencePresentation.swift:128). Also offered by the destination sheet's More to try 'meetings' row (MarginDestinationMoreToTry.swift:25). Held back in the first session (#5873): `FirstSession.shows` (Packages/SessionKit/Sources/SessionKit/FirstSession.swift). A session nobody ended ends itself 8 hours after its start, at its last Margin, and says \"Ended automatically\" (#5628, LiveSessionAutoEnd.swift); no Resume after it. The fourth kind is \"Lecture, video or something else\" (stored value `other`), titled \"Live session\".",
+   "notes": "A tile in the Add sheet on a fresh install ('Margins on a meeting or book', ExperiencePresentation.swift:128). Also offered by the destination sheet's More to try 'meetings' row (MarginDestinationMoreToTry.swift:25). Held back in the first session (#5873): `FirstSession.shows` (Packages/SessionKit/Sources/SessionKit/FirstSession.swift). A session nobody ended ends itself 8 hours after its start, at its last Margin, and says \"Ended automatically\" (#5628, LiveSessionAutoEnd.swift); no Resume after it. The fourth kind is \"Lecture, video or something else\" (stored value `other`), titled \"Live session\". A picture copied during the session goes on a new Margin with the dock's Paste key, or onto a Margin being recorded or written, through the same photo rules as Photo (#6389, LiveSessionPastedPicture.swift); offered only in the kinds that offer Photo.",
    "role": "step",
    "distinct_because": "captures while the meeting happens; the others import afterward"
   },
