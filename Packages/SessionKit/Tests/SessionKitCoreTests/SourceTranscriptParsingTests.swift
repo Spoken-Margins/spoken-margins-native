@@ -39,6 +39,15 @@ final class SourceTranscriptParsingTests: XCTestCase {
         XCTAssertEqual(timeline.segments.map(\.endMs), [2750, 4000])
     }
 
+    /// A cue time too large for an `Int` (or not a number at all) trapped converting to milliseconds; the cue is skipped
+    /// instead, as one with an unreadable time already is (#6437).
+    func testACueTimeTooLargeForAnIntIsSkippedNotTrapped() throws {
+        let vtt = "WEBVTT\n\n99999999999999999999:00:00.000 --> 99999999999999999999:00:01.000\nToo far\n\n"
+            + "00:00:01.000 --> 00:00:02.000\nKept\n\nnan:00:00.000 --> inf:00:01.000\nNot a time\n"
+        let timeline = try XCTUnwrap(parse(vtt, type: "text/vtt", url: "https://example.test/a.vtt"))
+        XCTAssertEqual(timeline.segments.map(\.text), ["Kept"])
+    }
+
     func testSRTCommaTimesAndCRLF() throws {
         let timeline = try XCTUnwrap(parse("1\r\n01:02:03,125 --> 01:02:04,500\r\nSRT line\r\n", type: "application/x-subrip", url: "https://example.test/a.srt"))
         XCTAssertEqual(timeline.segments.first?.startMs, 3_723_125)

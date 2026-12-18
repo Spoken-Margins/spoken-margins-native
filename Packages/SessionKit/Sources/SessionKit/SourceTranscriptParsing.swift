@@ -151,7 +151,10 @@ public enum SourceTranscriptParsing {
         let seconds = Double(secondsPart) ?? 0
         let minutes = parts.count >= 2 ? Double(parts[parts.count - 2]) ?? 0 : 0
         let hours = parts.count >= 3 ? Double(parts[parts.count - 3]) ?? 0 : 0
-        return Int(((hours * 3600) + (minutes * 60) + seconds) * 1000)
+        let ms = ((hours * 3600) + (minutes * 60) + seconds) * 1000
+        // `Int(_:)` traps on a time too large for an Int, or not a number at all (#6437): skip that cue instead.
+        guard ms.isFinite, abs(ms) < Double(Int.max) else { return nil }
+        return Int(ms)
     }
 
     /// The unit a JSON key promises. `startTime` and `endTime` are seconds in the Podcasting 2.0
