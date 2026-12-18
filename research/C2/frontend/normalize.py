@@ -70,15 +70,38 @@ SHORT_UNITS = {"h": "hours", "s": "seconds"}
 MONTHS = "January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec"
 YEAR_CUE = rf"(?:{MONTHS})(?:\s+[0-9]{{1,2}}(?:st|nd|rd|th)?)?,?|in|since|by|until|from|during|before|after|circa|c\.|early|late|mid|spring|summer|autumn|fall|winter"
 ALWAYS_SPELL = {"US", "UK", "IT", "AM", "PM", "AI", "EU", "UN", "TV", "ID", "OK"}
-CURRENCY = {"$": "dollars", "£": "pounds", "€": "euros"}
+CURRENCY = {"$": "dollars", "£": "pounds", "€": "euros", "¥": "yen", "US$": "US dollars", "A$": "Australian dollars",
+            "C$": "Canadian dollars"}
+# Scales written after an amount: '$1.5bn', '£2m', '$50k'. Whole words may stand apart and take any case ('$3 Trillion');
+# 'mn', 'bn' and 'tn' may stand apart ('$2.5 mn'); a single letter must be glued on ('$5M'), or '$10 m' would be read
+# as ten million dollars.
+SCALE_ABBREV = {"k": "thousand", "K": "thousand", "m": "million", "M": "million", "mn": "million", "mln": "million",
+                "b": "billion", "B": "billion", "bn": "billion", "bln": "billion", "tn": "trillion", "trn": "trillion"}
+# Capitalised words that start a sentence far more often than they continue a name ('the U.S. Senate'): after one of
+# them, an abbreviation's full stop also ends the sentence ('the U.S. Last year' keeps its stop).
+SENTENCE_STARTERS = ("The|A|An|It|Its|He|She|They|We|I|You|His|Her|Their|Our|My|This|That|These|Those|There|Then|"
+                     "When|While|After|Before|Last|Next|Now|Today|Yesterday|Tomorrow|Since|As|If|In|On|At|But|And|Or|"
+                     "So|Yet|Still|Some|Many|Most|What|How|Why|Meanwhile|However")
 SYMBOLS = {"±": " plus or minus ", "×": " times ", "≥": " greater than or equal to ", "≤": " less than or equal to ",
            "≈": " approximately ", "→": " to ", "%": " percent", "&": " and "}
-ABBREV = [(r"\bSt\.(?=\s+[A-Z])", "Saint"), (r"\bPh\.D\.", "P H D"), (r"\b([ap])\.m\.", lambda m: m.group(1).upper() + " M"),
+# Where an abbreviation's own full stop also ends the sentence: the end of the text, or a sentence starter next
+# (after a closing quote, if any). Elsewhere the stop belongs to the abbreviation and is not spoken.
+SENTENCE_END = rf"(?=[\"'”’)\]]*\s*$|[\"”’]?\s+[\"“‘(]?(?:{SENTENCE_STARTERS})\b)"
+ABBREV = [(rf"\bSt\.(?=\s+[A-Z])(?!\s+(?:{SENTENCE_STARTERS})\b)", "Saint"), (rf"(?<=[a-z] )St\.{SENTENCE_END}", "Street."),
+          (rf"\bPh\.D\.{SENTENCE_END}", "P H D."), (r"\bPh\.D\.", "P H D"),
+          (rf"\b([ap])\.m\.{SENTENCE_END}", lambda m: m.group(1).upper() + " M."), (r"\b([ap])\.m\.", lambda m: m.group(1).upper() + " M"),
           (r"\bet al\.(?=\s*$|\s+[A-Z])", "and colleagues."), (r"\bet al\.", "and colleagues"), (r"\be\.g\.,?", "for example,"), (r"\bi\.e\.,?", "that is,"),
           (r"\bvs\.?(?=\s)", "versus"), (r"\bapprox\.", "approximately"), (r"\bFig\.", "Figure"),
           (r"\bDr\.", "Doctor"), (r"\bMr\.", "Mister"), (r"\bMrs\.", "Missus"), (r"\bNo\.(?=\s*\d)", "number")]
 
 NUM = r"[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?"
+# '$', '£', '€', '¥', and 'US$', 'A$', 'C$' (not when the letter ends a word: 'NASA$5').
+CURRENCY_SYMBOL = r"(?:(?<![A-Za-z])(?:US|A|C)\$|[$£€¥])"
+# A scale after an amount, in groups: a whole word, a two- or three-letter abbreviation, a glued single letter.
+SCALE = r"(?:\s?((?i:thousand|million|billion|trillion))\b|\s?(mln|mn|bln|bn|trn|tn)(?![A-Za-z])|(k|K|m|M|b|B)(?![A-Za-z]))"
+NAME = r"[A-Z][A-Za-z'’-]+"
+# One author-year entry: 'Smith, 2019', 'Smith et al. 2020', 'Smith and Jones, 2020a', 'Smith & Jones, 2020, p. 4'.
+CITE_ENTRY = rf"{NAME}(?: et al\.?| (?:and|&) {NAME})?,? [0-9]{{4}}[a-z]?(?:, pp?\. ?[0-9]+(?:[–-][0-9]+)?)?"
 
 
 LETTER_NAMES = {c: c for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}
@@ -101,10 +124,41 @@ def currency_words(sym: str, num: str, scale: str) -> str:
     if scale:
         return f"{number_words(num)} {scale} {unit}"
     whole, _, cents = num.replace(",", "").partition(".")
-    out = f"{int_words(int(whole))} {unit if whole != '1' else unit[:-1]}"
+    if cents and len(cents) != 2:
+        # not cents ('$2.5', '$4.125'): every digit as written, rather than dropping the fraction
+        return f"{number_words(num)} {unit}"
+    out = f"{int_words(int(whole))} {unit if whole != '1' else singular(unit)}"
     if len(cents) == 2 and int(cents):
         out += " " + int_words(int(cents))
     return out
+
+
+def singular(unit: str) -> str:
+    """'dollars' -> 'dollar'; 'yen' stays 'yen'."""
+    return unit[:-1] if unit.endswith("s") else unit
+
+
+def scale_word(word: str, abbrev: str, letter: str) -> str:
+    """The scale a SCALE match names: 'Billion' -> 'billion', 'bn' -> 'billion', 'M' -> 'million', none -> ''."""
+    return word.lower() if word else SCALE_ABBREV.get(abbrev or letter, "")
+
+
+def currency_range_words(sym: str, low: str, low_scale: str, high: str, high_scale: str) -> str:
+    """'$5-10m' -> 'five to ten million dollars', '$5m-$10bn' -> 'five million to ten billion dollars'."""
+    unit = CURRENCY[sym]
+    if high_scale:
+        return f"{number_words(low)}{' ' + low_scale if low_scale else ''} to {number_words(high)} {high_scale} {unit}"
+    if low_scale:
+        return f"{number_words(low)} {low_scale} to {number_words(high)} {unit}"
+    if "." not in low + high:
+        return f"{number_words(low)} to {number_words(high)} {unit}"
+    return currency_words(sym, low, "") + " to " + currency_words(sym, high, "")
+
+
+def citation_or_words(m) -> str:
+    """An author-year parenthetical is silent only with a citation's mark: a comma before a year, or et al. A bare
+    name and year ('(Vision 2030)', '(Windows 2000)') looks the same as '(Smith 2020)', so it is spoken (I14)."""
+    return "" if re.search(r", [0-9]{4}|\bet al\b", m.group(1)) else m.group(0)
 
 
 def normalize(text: str) -> str:
@@ -113,19 +167,25 @@ def normalize(text: str) -> str:
     t = unicodedata.normalize("NFC", t)
     # I14 markers: numeric citations and parenthetical author-year citations are silent
     t = re.sub(r"\s*\[[0-9]+(?:\s*[,–-]\s*[0-9]+)*\]", "", t)
-    t = re.sub(rf"\s*\((?!(?:{MONTHS})\b)(?:[A-Z][A-Za-z'’-]+(?: et al\.)?(?:,| and [A-Z][A-Za-z'’-]+,)? [0-9]{{4}}[a-z]?(?:; )?)+\)", "", t)
+    t = re.sub(rf"\s*\((?!(?:{MONTHS})\b)(?:(?:[Ss]ee|cf\.|e\.g\.,?) )?({CITE_ENTRY}(?:; {CITE_ENTRY})*)\)", citation_or_words, t)
+    t = re.sub(r"\s*\((?:[Ii]bid\.?|op\. cit\.)(?:,? pp?\. ?[0-9]+(?:[–-][0-9]+)?)?\)", "", t)
     for pat, rep in ABBREV:
         t = re.sub(pat, rep, t)
-    # dotted initialisms: 'U.S.' -> 'U S'
+    # dotted initialisms: 'U.S.' -> 'U S', and 'U S.' where its stop also ends the sentence
+    t = re.sub(rf"\b((?:[A-Za-z]\.){{2,}}){SENTENCE_END}", lambda m: " ".join(m.group(1).replace(".", "").upper()) + ".", t)
     t = re.sub(r"\b((?:[A-Za-z]\.){2,})", lambda m: " ".join(m.group(1).replace(".", "").upper()) + " ", t)
     # codes mixing letters and digits with a capital inside ('HbA1c', 'CO2', 'D3') are spelled out
     t = re.sub(r"\b(?=[A-Za-z0-9]*[A-Z])(?=[A-Za-z0-9]*[0-9])[A-Za-z][A-Za-z0-9]*\b",
                lambda m: spell_code(m.group(0)) if not re.fullmatch(r"[A-Z][0-9]+", m.group(0)) else m.group(0)[0] + " " + m.group(0)[1:], t)
     # version-like numbers: 4.2.1 -> four point two point one
     t = re.sub(r"\b[0-9]+(?:\.[0-9]+){2,}\b", lambda m: " point ".join(number_words(x) for x in m.group(0).split(".")), t)
-    # currency: $12.50, $1.2 billion, £3
-    t = re.sub(rf"([$£€])\s?({NUM})(?:\s?(thousand|million|billion|trillion)\b)?",
-               lambda m: currency_words(m.group(1), m.group(2), m.group(3) or ""), t)
+    # currency: $12.50, $1.2 billion, £3, $1.5bn, -$5m, US$5bn, $5-10m
+    t = re.sub(rf"(^|[\s(])[-−](?={CURRENCY_SYMBOL}\s?[0-9])", r"\1minus ", t)
+    t = re.sub(rf"({CURRENCY_SYMBOL})\s?({NUM}){SCALE}?\s?[-–—]\s?{CURRENCY_SYMBOL}?\s?({NUM}){SCALE}?",
+               lambda m: currency_range_words(m.group(1), m.group(2), scale_word(m.group(3), m.group(4), m.group(5)),
+                                              m.group(6), scale_word(m.group(7), m.group(8), m.group(9))), t)
+    t = re.sub(rf"({CURRENCY_SYMBOL})\s?({NUM}){SCALE}?",
+               lambda m: currency_words(m.group(1), m.group(2), scale_word(m.group(3), m.group(4), m.group(5))), t)
     # statistics
     t = re.sub(r"\b95%\s*CI\b", "95 percent confidence interval", t)
     t = re.sub(r"\bCI\b", "confidence interval", t)
@@ -158,6 +218,9 @@ def normalize(text: str) -> str:
     t = re.sub(rf"\b{Y} to {Y}\b", lambda m: year_words(int(m.group(1))) + " to " + year_words(int(m.group(2))), t)
     t = re.sub(rf"\b((?i:{YEAR_CUE}))\s+{Y}\b(?![.,][0-9])", lambda m: m.group(1) + " " + year_words(int(m.group(2))), t)
     t = re.sub(rf"\({Y}\)", lambda m: "(" + year_words(int(m.group(1))) + ")", t)
+    # a name and a year in parentheses is a year: '(Vision 2030)', '(Blade Runner 2049)', '(Smith 2020a)'
+    t = re.sub(rf"(\((?:[A-Z][\w'’-]*\s)+){Y}([a-z]?)\)",
+               lambda m: m.group(1) + year_words(int(m.group(2))) + (" " + m.group(3).upper() if m.group(3) else "") + ")", t)
     # ordinals
     t = re.sub(r"\b([0-9]+)(st|nd|rd|th)\b", lambda m: ordinal(int(m.group(1))), t)
     # digits glued to letters: '4K', '101A', '3D' -> '4 K'

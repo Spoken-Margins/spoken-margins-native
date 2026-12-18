@@ -60,6 +60,30 @@ final class KittenFrontEndTests: XCTestCase {
         for (text, normalized) in inputs { XCTAssertEqual(SpeechNormalizer.normalize(text), normalized, text) }
     }
 
+    /// Money with a decimal or an abbreviated scale, a name and a year in parentheses, and an abbreviation that ends a
+    /// sentence: the hand-written table of neighbouring inputs (`normalizer_table.json`), as the reference reads it.
+    func testNormalizerTableMatchesTheReference() throws {
+        let vectors = try XCTUnwrap(json("test_normalizer_vectors.json")["normalized"] as? [String: String])
+        XCTAssertGreaterThanOrEqual(vectors.count, 60)
+        for (text, normalized) in vectors.sorted(by: { $0.key < $1.key }) {
+            XCTAssertEqual(SpeechNormalizer.normalize(text), normalized, text)
+        }
+    }
+
+    /// Kokoro reads numbers misaki's way, through the same money, parenthesis and full-stop rules.
+    func testKokoroNumberReadingKeepsTheMoneyParenthesisAndFullStopRules() {
+        let cases = [
+            "The deal was worth $1.5bn last year.": "The deal was worth one point five billion dollars last year.",
+            "$4.125": "four point one two five dollars",
+            "$5-10m": "five to ten million dollars",
+            "The plan (Vision 2030) aims high.": "The plan, Vision twenty thirty, aims high.",
+            "as shown (Smith et al., 2020).": "as shown.",
+            "We met at 9 a.m. Then we left.": "We met at nine A M. Then we left.",
+            "She moved to the U.S. Last year she left.": "She moved to the U S. Last year she left.",
+        ]
+        for (text, spoken) in cases { XCTAssertEqual(SpeechNormalizer.normalize(text, numbers: .misaki), spoken, text) }
+    }
+
     func testLexiconFindsFirstMiddleLastAndMissingWords() throws {
         let lexiconURL = try resource("lexicon.tsv")
         let lexicon = try PronunciationLexicon(contentsOf: lexiconURL)
