@@ -23,7 +23,7 @@ def _struct(text: str, name: str) -> str:
 
 class TapTargetStyleTests(unittest.TestCase):
     def test_button_styles_expand_their_hit_area(self):
-        root = _strip((APP / "Gate1RootView.swift").read_text())
+        root = _strip((APP / "AppColors.swift").read_text())
         self.assertIn("expandedHitArea(horizontal: 5, vertical: 5)", _struct(root, "IconButtonStyle"))
         self.assertIn("expandedHitArea(", _struct(root, "SecondaryButtonStyle"))
         playback = _strip((APP / "PlaybackScreen.swift").read_text())

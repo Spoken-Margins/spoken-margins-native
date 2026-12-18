@@ -19,7 +19,7 @@ def _read(name: str) -> str:
 
 class IncreaseContrastWiringTests(unittest.TestCase):
     def test_the_border_token_has_an_increased_variant(self):
-        text = _read("Gate1RootView.swift")
+        text = _read("AppColors.swift")
         self.assertIn("AppSemanticColorRGB.borderIncreased", text)
         self.assertIn("traits.accessibilityContrast == .high", _read("AccessibilityPreferences.swift"))
 
