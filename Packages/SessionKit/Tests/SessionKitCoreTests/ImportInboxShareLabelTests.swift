@@ -51,6 +51,21 @@ final class ImportInboxShareLabelTests: XCTestCase {
         XCTAssertEqual(label("https://xn--zz-invalid!.example/").title, "Link from xn--zz-invalid!.example")
     }
 
+    /// Second review (#6461): a decoded label is shown only when it is letters, marks, digits and hyphens of one script;
+    /// anything that could pass for another name keeps its xn-- form.
+    func testADecodedHostThatCouldPassForAnotherNameKeepsItsPunycode() {
+        for host in ["xn--aaaaaaa", "xn--bankx-vg33a.com", "xn--ab-l3t.com", "xn--pple-43d.com"] {
+            let shown = label("https://\(host)/x")
+            XCTAssertEqual(shown.source, "\(host)/x", host)
+            XCTAssertEqual(shown.title, "Link from \(host)", host)
+        }
+    }
+
+    func testAOneScriptHostStillReadsDecoded() {
+        XCTAssertEqual(label("https://xn--mnchen-3ya.de/").title, "Link from m\u{FC}nchen.de")
+        XCTAssertEqual(label("https://xn--r8jz45g.xn--zckzah/").title, "Link from \u{4F8B}\u{3048}.\u{30C6}\u{30B9}\u{30C8}")
+    }
+
     func testNothingTheListenerReadsIsEverAFilePath() {
         let inputs = [
             container + "a.pdf", container, "file:///", "file://", "/var/mobile/x.txt", "/", "",

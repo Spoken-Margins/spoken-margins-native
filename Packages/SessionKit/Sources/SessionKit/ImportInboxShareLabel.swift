@@ -51,12 +51,57 @@ public struct ImportInboxShareLabel: Equatable, Sendable {
     }
 
     /// A host as a listener reads it: each `xn--` label decoded from Punycode (RFC 3492), so "xn--r8jz45g.jp" reads
-    /// "例え.jp". A label that does not decode is kept as it is.
+    /// "例え.jp". A label that does not decode, or decodes to something that could pass for another name
+    /// (`isReadableLabel`), is kept as written.
     static func unicodeHost(_ host: String) -> String {
         host.split(separator: ".", omittingEmptySubsequences: false).map { label -> String in
-            guard label.hasPrefix("xn--"), let decoded = punycodeDecode(String(label.dropFirst(4))) else { return String(label) }
+            guard label.hasPrefix("xn--"), let decoded = punycodeDecode(String(label.dropFirst(4))), isReadableLabel(decoded) else {
+                return String(label)
+            }
             return decoded
         }.joined(separator: ".")
+    }
+
+    /// True when a decoded label is safe to show in place of its `xn--` form (second review, #6461): every scalar is a
+    /// letter, a combining mark, a digit or a hyphen, and its letters are all one script, Japanese (Han, Hiragana,
+    /// Katakana) and Korean (Hangul, Han) counting as one. So control characters, a full-width slash, a one-dot leader or a
+    /// Cyrillic "а" among Latin letters keep the `xn--` form. Scripts are told by Unicode block ranges, since Swift
+    /// exposes no script property; a letter outside the listed blocks keeps the `xn--` form too.
+    static func isReadableLabel(_ label: String) -> Bool {
+        guard !label.isEmpty else { return false }
+        var scripts = Set<String>()
+        for scalar in label.unicodeScalars {
+            switch scalar.properties.generalCategory {
+            case .nonspacingMark, .spacingMark, .enclosingMark, .decimalNumber:
+                continue
+            case .dashPunctuation where scalar == "-":
+                continue
+            case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter:
+                guard let script = script(of: scalar) else { return false }
+                scripts.insert(script)
+            default:
+                return false
+            }
+        }
+        if scripts.count <= 1 { return true }
+        return scripts.isSubset(of: ["Han", "Hiragana", "Katakana"]) || scripts.isSubset(of: ["Hangul", "Han"])
+    }
+
+    private static func script(of scalar: Unicode.Scalar) -> String? {
+        let ranges: [(String, ClosedRange<UInt32>)] = [
+            ("Latin", 0x0041...0x005A), ("Latin", 0x0061...0x007A), ("Latin", 0x00C0...0x024F), ("Latin", 0x1E00...0x1EFF),
+            ("Latin", 0x2C60...0x2C7F), ("Latin", 0xA720...0xA7FF), ("Latin", 0xAB30...0xAB6F),
+            ("Greek", 0x0370...0x03FF), ("Greek", 0x1F00...0x1FFF),
+            ("Cyrillic", 0x0400...0x052F), ("Cyrillic", 0x1C80...0x1C8F), ("Cyrillic", 0x2DE0...0x2DFF), ("Cyrillic", 0xA640...0xA69F),
+            ("Armenian", 0x0530...0x058F), ("Hebrew", 0x0590...0x05FF),
+            ("Arabic", 0x0600...0x06FF), ("Arabic", 0x0750...0x077F), ("Arabic", 0x08A0...0x08FF),
+            ("Devanagari", 0x0900...0x097F), ("Bengali", 0x0980...0x09FF), ("Tamil", 0x0B80...0x0BFF), ("Thai", 0x0E00...0x0E7F),
+            ("Georgian", 0x10A0...0x10FF),
+            ("Hangul", 0x1100...0x11FF), ("Hangul", 0x3130...0x318F), ("Hangul", 0xAC00...0xD7AF),
+            ("Hiragana", 0x3040...0x309F), ("Katakana", 0x30A0...0x30FF), ("Katakana", 0x31F0...0x31FF),
+            ("Han", 0x3400...0x4DBF), ("Han", 0x4E00...0x9FFF), ("Han", 0xF900...0xFAFF), ("Han", 0x20000...0x2FFFF),
+        ]
+        return ranges.first { $0.1.contains(scalar.value) }?.0
     }
 
     /// RFC 3492 decoding of one label's ASCII form (without "xn--"), or nil when it is not valid Punycode.
