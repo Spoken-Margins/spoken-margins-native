@@ -113,7 +113,11 @@
             "properties": {
               "conversationId": { "type": "string" },
               "parentPackageDigest": { "type": "string" },
-              "parentPackageScopedId": { "type": "string" }
+              "parentPackageScopedId": { "type": "string" },
+              "parentInterjectionId": {
+                "description": "The answered Margin's id in this export's session, when it is the listener's own (#6346).",
+                "type": ["string", "null"]
+              }
             }
           }
         }
