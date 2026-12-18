@@ -5,7 +5,9 @@
         "appIDs": ["J8SWC6J3VY.com.spokenmargins.native"],
         "components": [
           { "/": "/l/*", "comment": "Share links open in the app" },
-          { "/": "/c/*", "comment": "Book club invites open in the app" }
+          { "/": "/c/*", "comment": "Book club invites open in the app" },
+          { "/": "/q", "comment": "Quote links from a listener's AI open in the app (#6376)" },
+          { "/": "/q/*", "comment": "Quote links from a listener's AI open in the app (#6376)" }
         ]
       }
     ]

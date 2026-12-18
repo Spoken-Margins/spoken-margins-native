@@ -1,0 +1,233 @@
+import Foundation
+import SessionKit
+import SessionKitPersistence
+import SessionKitSharing
+#if canImport(UIKit)
+import UIKit
+#endif
+
+/// A quote link from the listener's AI (#6376, `docs/quote-links.md`): `https://spokenmargins.com/q#episode=…&quote=…`.
+/// The episode opens paused on the player, cued at the quote, with the card (`QuoteLinkCard`) in the Now tab's Nearby
+/// Margins slot; the phone listens for the quote and moves the cue to it; Keep stores the link's notes as a stop layer.
+///
+/// Behind `SM_QUOTE_LINKS` (on in Debug, off in Release until the lawyer answers on public links): a build without it
+/// hands the link to the web listener, so the link still works (Default taken 8); the rest compiles in both, and only
+/// `openQuoteLink` reads the setting. The logic is in SessionKit
+/// (`QuoteLink`, `QuoteSearchPlan`, `QuoteHeardMatch`, `QuoteLinkCardState`, `QuoteLinkStops`); this only wires it.
+extension Gate1AppModel {
+    /// The web listener's page for a quote link, the fragment kept (Design "Flow" 7).
+    static let quoteLinkWebPage = "https://app.spokenmargins.com/q"
+
+    func openQuoteLink(_ url: URL) {
+        #if SM_QUOTE_LINKS
+        switch QuoteLink.parse(url) {
+        case .failure(let refusal):
+            // Default taken: the failure banner, not the packet failure sheet.
+            reportFailure("Couldn't open this link. \(refusal.words)")
+        case .success(let link):
+            startQuoteLinkArrival(link)
+        }
+        #else
+        openQuoteLinkOnTheWeb(url)
+        #endif
+    }
+
+    /// A build without quote links: the same link in the web listener. `app.spokenmargins.com` is not one of the app's
+    /// associated domains, so this opens Safari rather than coming back here.
+    func openQuoteLinkOnTheWeb(_ url: URL) {
+        guard var page = URLComponents(string: Self.quoteLinkWebPage) else { return }
+        page.percentEncodedFragment = url.fragment(percentEncoded: true)
+        guard let web = page.url else { return }
+        #if canImport(UIKit)
+        UIApplication.shared.open(web)
+        #endif
+    }
+
+    private func startQuoteLinkArrival(_ link: QuoteLink) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            hangTelemetry.labels.scoped("quoteLink.open") { quoteLink.dismiss() } // a new link replaces the card
+            guard let opening = await openQuoteLinkEpisode(link) else { return }
+            hangTelemetry.labels.scoped("quoteLink.cue") { showQuoteLinkArrival(link, opening) }
+        }
+    }
+
+    private struct QuoteLinkOpening: Sendable {
+        var itemId: String
+        var title: String
+        var audioURL: URL?
+        var durationMs: Int?
+        var estimateMs: Int
+        var isKept: Bool
+    }
+
+    /// Adds the episode (or finds it in the Library) the way a pasted episode link is, and reads where to cue it. Fetches
+    /// only the episode the link names. Nil when it can't be opened (the banner said why).
+    private func openQuoteLinkEpisode(_ link: QuoteLink) async -> QuoteLinkOpening? {
+        let failed = "Couldn't open this link. Couldn't open this episode."
+        guard let store else {
+            reportFailure(failed)
+            return nil
+        }
+        let itemId: String
+        do {
+            guard let added = try await importSourceLinkInBackground(SourceLinkHandoff(
+                id: "quote-link-\(Int(Date().timeIntervalSince1970))",
+                inputURL: link.episode.absoluteString,
+                sourceSurface: "quote_link",
+                startSession: false
+            ), episodeOnly: true) else {
+                reportFailure(failed)
+                return nil
+            }
+            itemId = added
+        } catch let error as SourceLinkNotPlayableError {
+            reportFailure("Couldn't open this link. \(error.message)")
+            return nil
+        } catch {
+            reportFailure(failed)
+            return nil
+        }
+        let first = link.stops.first
+        do {
+            return try await StoreReader(store).read(priority: .userInitiated) { store in
+                let item = try store.loadItem(id: itemId)
+                // Text first: the quote's place in a transcript the episode already has, else the AI's guess (`at`).
+                let transcript = try first?.quote == nil ? nil : store.loadTranscriptTimeline(itemId: itemId)?.timeline
+                let estimate = QuoteSearchPlan.estimate(quote: first?.quote, transcript: transcript, guessMs: first?.atMs)
+                let isKept = try QuoteLinkStops.isKept(link: link, itemId: itemId, store: store)
+                return QuoteLinkOpening(
+                    itemId: itemId,
+                    title: item.title,
+                    audioURL: item.media?.url.flatMap(URL.init(string:)),
+                    durationMs: item.media?.durationMs,
+                    estimateMs: estimate.ms,
+                    isKept: isKept)
+            }
+        } catch {
+            reportFailure(failed)
+            return nil
+        }
+    }
+
+    /// Shows the card, cues the episode paused at the estimate and starts listening for the quote.
+    private func showQuoteLinkArrival(_ link: QuoteLink, _ opening: QuoteLinkOpening) {
+        let itemId = opening.itemId
+        let card = QuoteLinkArrival.Card(
+            link: link, itemId: itemId, estimateMs: opening.estimateMs,
+            state: QuoteLinkCardState(link: link, finding: QuoteLinkCardState.opening(link, estimateMs: opening.estimateMs),
+                                      isKept: opening.isKept))
+        quoteLink.show(card)
+
+        // A Margin recording or a live session keeps going: the episode is added, the card waits for it, and nothing
+        // is cued under the recording (Design "Starting states").
+        // A card that can't listen says "About here" at once rather than "Finding" for ever.
+        func aboutHere() { quoteLink.settle(itemId: itemId, .aboutHere(atMs: opening.estimateMs)) }
+        if recordingNavigationIsLocked || LiveSessionSpokenMargins.isRecordingOnPhone {
+            if card.state.finding == .finding { aboutHere() }
+            reportConfirmation("Added \(opening.title). Open it after this Margin to hear the quote.")
+            return
+        }
+        guard cueQuoteLinkItem(itemId: itemId, atMs: opening.estimateMs) else {
+            if card.state.finding == .finding { aboutHere() }
+            return
+        }
+        guard card.state.finding == .finding else { return }
+        guard let quote = link.stops.first?.quote, let audioURL = opening.audioURL else { return aboutHere() }
+        let transcriber = sourceTranscriptionClient
+        quoteLink.listen(Task { @MainActor [weak self] in
+            let result = await QuoteLinkFinder.find(
+                quote: quote, audioURL: audioURL, itemId: itemId, durationMs: opening.durationMs,
+                estimateMs: opening.estimateMs, transcriber: transcriber)
+            guard !Task.isCancelled, let self else { return }
+            hangTelemetry.labels.scoped("quoteLink.heard") { quoteLinkHeard(result, itemId: itemId) }
+        })
+    }
+
+    /// Opens the item on the player, paused at `atMs`, skipping the item screen's Play/Skip choice. An item already
+    /// open is only cued. False when the item could not be opened (`startItem` said why).
+    private func cueQuoteLinkItem(itemId: String, atMs: Int) -> Bool {
+        if !(hasActiveSession && snapshot.itemId == itemId) {
+            startItem(id: itemId)
+        }
+        guard hasActiveSession, snapshot.itemId == itemId else { return false }
+        if snapshot.status.isPlaybackActive { pause() }
+        seekMedia(toMediaTimeMs: atMs)
+        screen = .playback
+        return true
+    }
+
+    private func quoteLinkHeard(_ result: QuoteLinkFinder.Result, itemId: String) {
+        guard let card = quoteLink.card, card.itemId == itemId, card.state.finding == .finding else { return }
+        switch result {
+        case .found(let startMs):
+            // Nothing jumps once the listener is listening (Default taken 5).
+            let stillCued = snapshot.itemId == itemId && !snapshot.status.isPlaybackActive
+            if stillCued, !recordingNavigationIsLocked {
+                seekMedia(toMediaTimeMs: startMs)
+                quoteLink.settle(itemId: itemId, .found(startMs: startMs))
+            } else {
+                quoteLink.settle(itemId: itemId, .aboutHere(atMs: card.estimateMs))
+            }
+        case .aboutHere:
+            quoteLink.settle(itemId: itemId, .aboutHere(atMs: card.estimateMs))
+        }
+    }
+
+    /// Keep: the link's notes become a stop layer on the episode, with an Undo that removes only that layer.
+    func keepQuoteLinkNotes() {
+        guard let card = quoteLink.card, card.state.keep == .keep, let store else { return }
+        let first: QuoteLinkStops.Place
+        if case .found(let startMs) = card.state.finding {
+            first = QuoteLinkStops.Place(mediaTimeMs: startMs, heard: true)
+        } else {
+            first = QuoteLinkStops.Place(mediaTimeMs: card.estimateMs, heard: false)
+        }
+        let link = card.link
+        let itemId = card.itemId
+        Task { [weak self] in
+            let result: QuoteLinkStops.KeepResult
+            do {
+                result = try await StoreReader(store).read(priority: .userInitiated) { store in
+                    let identity = SharedItemIdentityBuilder.localIdentity(for: try store.loadItem(id: itemId))
+                    return try QuoteLinkStops.keep(link: link, itemId: itemId, identity: identity, first: first, store: store, now: Date())
+                }
+            } catch {
+                self?.reportFailure(error, context: "Couldn't keep the link's notes", itemId: itemId)
+                return
+            }
+            guard let self else { return }
+            hangTelemetry.labels.scoped("quoteLink.kept") { refreshAfterQuoteLinkNotesChange(itemId: itemId) }
+            switch result {
+            case .added(let layerId, let count), .restored(let layerId, let count):
+                self.quoteLink.dismiss()
+                self.reportConfirmation(QuoteLinkCardState.keptBanner(count: count), action: UserFeedbackEvent.Action(
+                    title: "Undo", accessibilityLabel: "Undo keeping the link's notes", identifier: "quoteLink.undoKeep",
+                    perform: { [weak self] in self?.undoKeepQuoteLinkNotes(layerId: layerId, itemId: itemId) }))
+            case .alreadyThere:
+                self.quoteLink.markKept()
+            }
+        }
+    }
+
+    private func undoKeepQuoteLinkNotes(layerId: String, itemId: String) {
+        guard let store else { return }
+        Task { [weak self] in
+            try? await StoreReader(store).read(priority: .userInitiated) { store in
+                try QuoteLinkStops.remove(layerId: layerId, store: store, now: Date())
+            }
+            guard let self else { return }
+            hangTelemetry.labels.scoped("quoteLink.undoKeep") { refreshAfterQuoteLinkNotesChange(itemId: itemId) }
+        }
+    }
+
+    private func refreshAfterQuoteLinkNotesChange(itemId: String) {
+        if activeItemId == itemId { refreshSelectedItemInBackground() }
+        refreshMarginRowsInBackground(forItem: itemId)
+    }
+
+    /// ✕: the card and its notes go from this listen; the episode stays.
+    func dismissQuoteLinkCard() {
+        quoteLink.dismiss()
+    }
+}
