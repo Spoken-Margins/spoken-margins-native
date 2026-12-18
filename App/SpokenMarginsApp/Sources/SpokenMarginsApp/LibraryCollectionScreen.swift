@@ -94,36 +94,11 @@ struct LibraryCollectionScreen: View {
                 ForEach(row.progress.entries) { entry in
                     entryRow(entry, progress: row.progress)
                         .libraryRowLayout(horizontalSizeClass: horizontalSizeClass)
-                    // The source's stops under its row: dots and "4 stops · 1 heard before" (#5872).
-                    if let source = trail?.sources.first(where: { $0.itemID == entry.itemID }),
-                       let line = CollectionStopTrail.rowLine(source) {
-                        CollectionStopDotsRow(source: source, line: line)
-                            .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 2)
-                    }
+                    stopDots(for: entry.itemID, in: trail)
                 }
                 // What next? closes the loop after the last source (#5872).
                 if let trail, trail.hasStops, !isSelecting {
-                    Button { isShowingWhatNext = true } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "arrow.triangle.turn.up.right.circle")
-                                .font(.title3)
-                                .foregroundStyle(AppColors.plum)
-                                .accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(ResearchNextRound.rowTitle)
-                                    .font(.headline)
-                                    .foregroundStyle(AppColors.text)
-                                Text(ResearchNextRound.rowDetail)
-                                    .font(.subheadline)
-                                    .foregroundStyle(AppColors.secondaryText)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .fullRowTapTarget()
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("library.collection.whatNext")
-                    .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 10)
+                    whatNextRow
                 }
             }
         }
@@ -161,6 +136,41 @@ struct LibraryCollectionScreen: View {
         .libraryItemRowFlows(rowFlows, model: model)
         .onChange(of: entryIDs) { _, ids in selection.keepOnly(ids) }
         .accessibilityIdentifier("library.collection.screen")
+    }
+
+    /// The source's stops under its row: dots and "4 stops · 1 heard before" (#5872). Its own function so the list's
+    /// body type-checks in time.
+    @ViewBuilder private func stopDots(for itemID: String, in trail: CollectionStopTrail?) -> some View {
+        let source = trail?.sources.first { $0.itemID == itemID }
+        if let source, let line = CollectionStopTrail.rowLine(source) {
+            CollectionStopDotsRow(source: source, line: line)
+                .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 2)
+        }
+    }
+
+    /// What next? at the foot of a collection with stops (#5872).
+    private var whatNextRow: some View {
+        Button { isShowingWhatNext = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "arrow.triangle.turn.up.right.circle")
+                    .font(.title3)
+                    .foregroundStyle(AppColors.plum)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(ResearchNextRound.rowTitle)
+                        .font(.headline)
+                        .foregroundStyle(AppColors.text)
+                    Text(ResearchNextRound.rowDetail)
+                        .font(.subheadline)
+                        .foregroundStyle(AppColors.secondaryText)
+                }
+                Spacer(minLength: 0)
+            }
+            .fullRowTapTarget()
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("library.collection.whatNext")
+        .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 10)
     }
 
     private var selectedRows: [LibraryItemRow] {
