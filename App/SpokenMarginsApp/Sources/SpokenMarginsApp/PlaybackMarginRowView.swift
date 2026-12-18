@@ -157,7 +157,7 @@ extension View {
     /// Marks the first line of a Margin row's words for `MarginControlsInHeader`. With an inset it keeps clear of the
     /// controls (the line wraps, it never truncates) and stands at least `marginHeaderLineMinHeight` tall.
     ///
-    /// Its words stop growing at `marginHeaderLineTextCap`, the cap the Margins filter, its count and the Next Margin pill
+    /// Its words stop growing at `NextMarginPillFrame.textCap` (xxxLarge), the cap the Margins filter, its count and the Next Margin pill
     /// already use. Uncapped at accessibility5, a friend's real label ("Ben (synthetic test)") wrapped this line to three
     /// lines beside the star and Play, so on an iPhone 17 upright the first Margin's words fell under the pill's lane and
     /// no Margin was whole (Test Desk, 2d259c93c, #5775). The Margin's own words below it are not capped, and VoiceOver
@@ -165,12 +165,9 @@ extension View {
     /// capped words.
     func marginHeaderLine(trailingInset: CGFloat) -> some View {
         modifier(MarginHeaderLineMark(trailingInset: trailingInset))
-            .dynamicTypeSize(...marginHeaderLineTextCap)
+            .dynamicTypeSize(...NextMarginPillFrame.textCap)
     }
 }
-
-/// The largest text size a Margin row's first line (whose it is, the place, the day) grows to on the playback screen.
-let marginHeaderLineTextCap = NextMarginPillFrame.textCap
 
 /// Centres the controls on the first line of the place line, also when large text wraps it onto several lines.
 private struct MarginHeaderLineMark: ViewModifier {
