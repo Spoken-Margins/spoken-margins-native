@@ -184,7 +184,7 @@ public final class FeedParser: @unchecked Sendable {
             // An episode with audio but no link is still an episode (#179); its audio stands in for the link.
             guard let url = item.url?.nilIfEmpty ?? item.external_url?.nilIfEmpty ?? audio else { return nil }
             let rawSummary = item.summary ?? item.content_text ?? item.content_html
-            let content = item.content_html.map(FeedArticleBodyText.html) ?? item.content_text.map(sanitize)
+            let content = item.content_html.map { FeedArticleBodyText.html($0, keepingLinks: true) } ?? item.content_text.map(sanitize)
             let author = item.authors?.compactMap(\.name).joined(separator: ", ").nilIfEmpty ?? item.author?.name
             let enclosure = item.attachments?.first { !$0.url.isEmpty && !($0.mime_type ?? "").lowercased().hasPrefix("image/") }
             return ParsedFeedItem(
@@ -354,7 +354,7 @@ private final class XMLFeedDelegate: NSObject, XMLParserDelegate {
                 item?.summary = value
                 item?.noteShowNotes(text)
                 // An empty `media:content` also ends as "content"; it mustn't wipe a body.
-                let content = FeedArticleBodyText.html(text)
+                let content = FeedArticleBodyText.html(text, keepingLinks: true) // links reach Timeline (#6382)
                 if !content.isEmpty { item?.content = content }
             case "author", "creator", "name": if item?.author == nil { item?.author = value }
             case "pubdate", "published", "updated": item?.published = value

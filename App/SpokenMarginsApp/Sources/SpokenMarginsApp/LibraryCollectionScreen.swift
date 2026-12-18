@@ -9,7 +9,8 @@ struct LibraryCollectionRoute: Hashable, Identifiable {
 /// A collection's own screen (#3769, owner's decision 2026-11-19): its items in order, each drawn with the Library's own
 /// row and its place number (#5473); Play All from the first unfinished item with the rest queued; a row's ▶ plays from
 /// that item with the rest queued, and its title opens it; Add to Queue; Export Margins; Rename; Delete Collection,
-/// which keeps every item; and Select with Remove from Collection.
+/// which keeps every item; and Select with Remove from Collection. It opens on the unfinished items, and a chip shows the
+/// finished ones or all (#6026).
 struct LibraryCollectionScreen: View {
     @EnvironmentObject private var model: Gate1AppModel
     @Environment(\.dismiss) private var dismiss
@@ -30,10 +31,18 @@ struct LibraryCollectionScreen: View {
     @State private var choosesAssignment = false
     @State private var isSelecting = false
     @State private var selection = LibrarySelection()
+    /// Which items the list shows (#6026): the listener's last pick for this collection, Unfinished until one is made.
+    @State private var showing: LibraryCollectionShowing
     /// The rows' builder and what their actions open, the same as the Library's (#5473).
     @StateObject private var rowFlows = LibraryItemRowFlows()
     @ObservedObject private var playQueue = PlayQueueState.shared
     @ObservedObject private var itemArtwork = ItemArtworkModel.shared
+
+    init(collectionID: String, openNote: @escaping (SpokenNoteOpening) -> Void) {
+        self.collectionID = collectionID
+        self.openNote = openNote
+        _showing = State(initialValue: LibraryCollectionShowingStore().showing(for: collectionID))
+    }
 
     /// The collection as the Library has it now; nil once it is deleted.
     private var row: LibraryCollectionRow? {
@@ -58,7 +67,13 @@ struct LibraryCollectionScreen: View {
         return collection
     }
 
-    private var entryIDs: [String] { row?.progress.itemIDs ?? [] }
+    /// The rows the list draws now, in the collection's order (#6026).
+    private var shownList: LibraryCollectionShownList? {
+        row.map { LibraryCollectionShownList($0.progress, showing: showing) }
+    }
+
+    /// The listed rows' ids: Select and Select All act on what is on screen.
+    private var entryIDs: [String] { shownList?.entries.map(\.itemID) ?? [] }
 
     private var followingPart: FollowList? {
         CollectionNames.list(pairedWith: collectionID, collections: model.libraryCollections.collections, lists: listsState.lists)
@@ -90,8 +105,17 @@ struct LibraryCollectionScreen: View {
                         .foregroundStyle(AppColors.secondaryText)
                         .experienceListBlock(horizontalSizeClass: horizontalSizeClass)
                 }
-                ForEach(Array(row.progress.entries.enumerated()), id: \.element.id) { index, entry in
-                    if let caption = assignmentCaption(at: index, entries: row.progress.entries) {
+                let shown = LibraryCollectionShownList(row.progress, showing: showing)
+                if let card = shown.emptyCard {
+                    SMExperienceEmptyState(
+                        systemImage: card.symbol, title: card.title, detail: card.detail,
+                        actionTitle: LibraryCollectionShownList.showAllWords
+                    ) { pick(.all) }
+                    .accessibilityIdentifier("library.collection.emptyShowing")
+                    .experienceListBlock(horizontalSizeClass: horizontalSizeClass)
+                }
+                ForEach(Array(shown.entries.enumerated()), id: \.element.id) { index, entry in
+                    if let caption = assignmentCaption(at: index, entries: shown.entries) {
                         Text(caption)
                             .font(.footnote)
                             .textCase(.uppercase)
@@ -101,6 +125,9 @@ struct LibraryCollectionScreen: View {
                     }
                     entryRow(entry, progress: row.progress)
                         .libraryRowLayout(horizontalSizeClass: horizontalSizeClass)
+                }
+                if let hidden = shown.hiddenLine, !isSelecting {
+                    hiddenFooter(hidden)
                 }
             }
         }
@@ -214,7 +241,57 @@ struct LibraryCollectionScreen: View {
             // A column at accessibility sizes, or whenever the labels don't fit on one line each (#1939): never "Con / tinue".
             AdaptiveStack(spacing: 12) { headerButtons(row) }
                 .disabled(isSelecting)
+            // Off during Select, so a change of filter never drops ticks.
+            if !row.progress.entries.isEmpty { showingMenu(row.progress).disabled(isSelecting) }
         }
+    }
+
+    /// Unfinished, Finished or All (#6026), the Library Filter chip's look: words at every size, filled while it hides.
+    private func showingMenu(_ progress: LibraryCollectionProgress) -> some View {
+        Menu {
+            Picker("Show", selection: Binding(get: { showing }, set: { pick($0) })) {
+                ForEach(LibraryCollectionShowing.allCases, id: \.self) { option in
+                    Text(option.title).tag(option)
+                }
+            }
+        } label: {
+            ExperienceFilterChip(isActive: showing != .all, allowsWrapping: true) {
+                Label(showing.title, systemImage: showing.symbol)
+            }
+        }
+        .accessibilityLabel("Show in collection")
+        .accessibilityValue(showing.accessibilityValue(progress))
+        .accessibilityAddTraits(showing != .all ? .isSelected : [])
+        .accessibilityInputLabels(["Filter", "Show", showing.title])
+        .accessibilityIdentifier("library.collection.showing")
+    }
+
+    /// "133 finished hidden · Show all" after the last row, the Library's line (#4698). The tap's hit area grows to 44 pt
+    /// without moving the line (#2899).
+    private func hiddenFooter(_ hidden: String) -> some View {
+        HStack(spacing: 6) {
+            Text(hidden)
+                .foregroundStyle(AppColors.secondaryText)
+            Text("·").foregroundStyle(AppColors.secondaryText).accessibilityHidden(true)
+            Button { pick(.all) } label: {
+                Text(LibraryCollectionShownList.showAllWords)
+                    .expandedHitArea(horizontal: 8, vertical: 12)
+            }
+            .foregroundStyle(AppColors.evergreen)
+            Spacer(minLength: 0)
+        }
+        .font(.subheadline)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("library.collection.hidden")
+        .libraryRowLayout(horizontalSizeClass: horizontalSizeClass)
+    }
+
+    /// The listener's pick, kept for this collection.
+    private func pick(_ choice: LibraryCollectionShowing) {
+        showing = choice
+        LibraryCollectionShowingStore().save(choice, for: collectionID)
     }
 
     @ViewBuilder private func headerButtons(_ row: LibraryCollectionRow) -> some View {
