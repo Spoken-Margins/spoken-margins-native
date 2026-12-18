@@ -132,7 +132,10 @@ struct MarginControlsInHeader<Words: View, Controls: View>: View {
     var body: some View {
         words(controlsWidth)
             .overlay(alignment: Alignment(horizontal: .trailing, vertical: .marginHeaderLine)) {
+                // The controls stop growing where the first line does (`marginHeaderLine`): uncapped at accessibility5
+                // they were 62 pt tall around a capped line and reached above the row (branch-t3 on 542aba3, #5775).
                 HStack(spacing: 0) { controls() }
+                    .dynamicTypeSize(...NextMarginPillFrame.textCap)
                     .alignmentGuide(.marginHeaderLine) { $0[VerticalAlignment.center] }
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { controlsWidth = $0 }
             }
