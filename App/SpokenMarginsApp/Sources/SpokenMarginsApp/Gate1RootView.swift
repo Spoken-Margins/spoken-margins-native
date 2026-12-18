@@ -77,7 +77,7 @@ struct Gate1RootView: View {
                 edgeSwipe,
                 enabled: !model.recordingNavigationIsLocked && model.screen != .home,
                 canCommit: { !model.recordingNavigationIsLocked },
-                action: model.openHome
+                willReveal: model.notePlayingRowPlace, action: model.openHome
             )
         }
         .background(AppColors.background.ignoresSafeArea())
