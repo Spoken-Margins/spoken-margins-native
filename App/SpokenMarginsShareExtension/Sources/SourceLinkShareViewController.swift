@@ -139,18 +139,30 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         // yields, a link only once no file, PDF or page result is left to try (#271), and shared text
         // only once nothing else is left (#662).
         let trace = candidateTrace
+        // A PDF over the size limit doesn't end the walk (#6446): a web PDF's link in another candidate still wins, and the
+        // app's download says its own limit. The size sentence is said only when nothing else was found.
+        let tooLarge = SharedPDFTooLargeHolder()
         ShareSheetCandidateWalk.run(
             ordered,
             identifier: \.identifier,
             load: { candidate, report in
                 Self.loadCandidate(candidate, detail: { trace.note(detail: $0, for: candidate.identifier) }) { outcome in
                     trace.record(outcome, for: candidate.identifier)
-                    report(outcome)
+                    if case .failed(let error as SharedPDFTooLarge) = outcome {
+                        tooLarge.keep(error)
+                        report(.nothing)
+                    } else {
+                        report(outcome)
+                    }
                 }
             },
             resume: { next in DispatchQueue.main.async(execute: next) },
             completion: { result in
                 guard let result else {
+                    if let refusal = tooLarge.first {
+                        completion(.failure(refusal))
+                        return
+                    }
                     let identifiers = Array(Set(ordered.map(\.identifier))).sorted().joined(separator: ", ")
                     completion(.failure(SourceLinkShareError.unsupportedInput(identifiers)))
                     return
@@ -221,7 +233,7 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         if candidateType?.conforms(to: .pdf) == true {
             candidate.provider.loadFileRepresentation(forTypeIdentifier: candidate.identifier) { url, _ in
                 if let url {
-                    // Over the share's limit the share ends with that sentence (#6446), not "could not read this share".
+                    // Over the share's limit (#6446): kept by the walk, which still tries a link; never "could not read this share".
                     if let tooLarge = pdfTooLarge(fileURL: url, suggestedName: candidate.provider.suggestedName) {
                         report(.failed(tooLarge))
                     } else if let sharedImport = persistedPDFImport(
@@ -310,8 +322,8 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                 return
             }
             let presentsPDF = candidate.provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier)
-            // A PDF file or PDF bytes over the share's limit end the share with that sentence (#6446), before any path
-            // below would drop it for "could not read this share" or load the whole file into the extension's memory.
+            // A PDF file or PDF bytes over the share's limit are refused here (#6446), before any path below would load the
+            // whole file into the extension's memory. The walk keeps the refusal and still tries a link.
             if let tooLarge = pdfTooLarge(
                 item: item,
                 isPDFCandidate: UTType(candidate.identifier)?.conforms(to: .pdf) == true,
@@ -1067,6 +1079,24 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
     nonisolated private static func validatedWebURL(_ url: URL) -> URL? {
         guard url.scheme?.lowercased() == "https" else { return nil }
         return url
+    }
+}
+
+/// The first too-large PDF refusal a share's walk met (#6446). The walk's loads report from the providers' queues.
+private final class SharedPDFTooLargeHolder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept: SharedPDFTooLarge?
+
+    func keep(_ refusal: SharedPDFTooLarge) {
+        lock.lock()
+        defer { lock.unlock() }
+        if kept == nil { kept = refusal }
+    }
+
+    var first: SharedPDFTooLarge? {
+        lock.lock()
+        defer { lock.unlock() }
+        return kept
     }
 }
 
