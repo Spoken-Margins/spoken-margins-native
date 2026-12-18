@@ -117,7 +117,12 @@ extension Gate1AppModel {
     /// An assistant's question for the card, with the answer the listener already gave (#6345). Nil for any other Margin.
     private func cardDecision(_ record: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer) -> PinnedMarginCard.Decision? {
         guard layer.isStopLayer, record.decision != nil else { return nil }
-        return DecisionAnswers.cardDecision(for: record, in: layer, margins: selectedItem.interjections)
+        let subject = SilentMarginLanding.subject(for: layer)
+        var related: [String: [ImportedCommentaryInterjection]] = [:]
+        for other in selectedItem.importedCommentaryLayers where other.isStopLayer && SilentMarginLanding.subject(for: other) == subject {
+            related[other.packageDigest] = selectedItem.importedCommentaryInterjections[other.id] ?? []
+        }
+        return DecisionAnswers.cardDecision(for: record, in: layer, margins: decisionAnswerMargins, related: related)
     }
 
     /// The friend's Margin an ordinary countdown card is about (no Margin moment), so the card's line can say how its

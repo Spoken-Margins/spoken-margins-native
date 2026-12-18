@@ -421,4 +421,46 @@ final class DecisionCardTests: XCTestCase {
         XCTAssertTrue(reading.text.contains("Wait a week"))
         XCTAssertEqual(WrittenMarginReading.of(plain, in: layer)?.text, "A plain note")
     }
+
+    func testAnAnswerToTheLastRoundStillShowsOnTheCard() throws {
+        let (layer, ship, _) = try decisionSet()
+        var older = ship
+        older.decision?.reachedAt = nil
+        let oldDigest = "ai-stops:" + String(repeating: "c", count: 64)
+        let oldLink = MarginReplyLink(conversationId: "c", parentPackageDigest: oldDigest, parentPackageScopedId: older.packageScopedId)
+        let margins = [written("Ship Friday", answering: oldLink, at: 1)]
+        XCTAssertNil(DecisionAnswers.cardDecision(for: ship, in: layer, margins: margins)?.answeredWith)
+        XCTAssertEqual(DecisionAnswers.cardDecision(for: ship, in: layer, margins: margins, related: [oldDigest: [older]])?.answeredWith,
+                       "Ship Friday", "the question kept its id when the assistant re-sent the set")
+    }
+
+    /// A placement pass holding a copy read before the listener reached the question must not unmark it.
+    func testAStaleSaveKeepsTheReachedMark() throws {
+        let (layer, ship, _) = try decisionSet()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("reached-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let sqlite = try SQLiteSessionStore(path: folder.appendingPathComponent("library.sqlite").path)
+        let memory = InMemorySessionRepository()
+        for store in [sqlite, memory] as [ListeningSessionRepository] {
+            try store.saveImportedCommentaryLayer(layer)
+            try store.saveImportedCommentaryInterjection(ship)
+            var reached = ship
+            reached.decision?.reachedAt = now
+            try store.saveImportedCommentaryInterjection(reached)
+            try store.saveImportedCommentaryInterjection(ship) // the stale copy
+            let stored = try store.loadImportedCommentaryInterjections(layerId: layer.id).first { $0.id == ship.id }
+            XCTAssertEqual(stored?.decision?.reachedAt, now, "\(type(of: store))")
+        }
+    }
+
+    func testAnAnswerIsNeverOfferedBackToAFriend() throws {
+        let (layer, ship, _) = try decisionSet()
+        let friend = ImportedCommentaryLayer(
+            id: "friend", itemId: "plan", packageDigest: "sha256:friend", packageId: "friend",
+            itemIdentity: SharedItemIdentity(itemType: .text, title: "Launch plan"), displayLabel: "Ana",
+            importedAt: now.addingTimeInterval(-60), isEnabled: true)
+        let answer = written("Ship Friday", answering: ship.replyLink(in: layer), at: 60)
+        XCTAssertNil(ReplyBackOffer.make(localMargins: [answer], layers: [friend, layer]))
+    }
 }

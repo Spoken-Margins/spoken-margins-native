@@ -19,6 +19,13 @@ extension Gate1AppModel {
         return (row.interjection, row.layer)
     }
 
+    /// The listener's own Margins on the open item from every session, the active one's newest first in line: an answer
+    /// given yesterday, or before the item was added again, still answers its question (#6345).
+    var decisionAnswerMargins: [Interjection] {
+        var seen = Set<String>()
+        return (selectedItem.interjections + selectedItem.itemOwnMargins).filter { seen.insert($0.id).inserted }
+    }
+
     /// The answer link for a Margin started now while a question is on the card (#6345): it beats the 20 s window.
     var decisionCardReply: MarginReplyDraft? {
         guard let (record, layer) = decisionOnCard else { return nil }
@@ -89,7 +96,7 @@ extension Gate1AppModel {
     func loadDecisionAnswers(for layer: ImportedCommentaryLayer, itemId: String) {
         goodParts.answers = nil
         guard let store, layer.isStopLayer else { return }
-        let margins = selectedItem.interjections
+        let margins = decisionAnswerMargins
         let subject = SilentMarginLanding.subject(for: layer)
         let by = subject.name ?? "your AI"
         let reader = StoreReader(store)

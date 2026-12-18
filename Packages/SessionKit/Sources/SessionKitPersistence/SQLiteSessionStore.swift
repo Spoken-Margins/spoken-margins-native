@@ -944,6 +944,10 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
             if interjection.listenerReadAloud == nil { interjection.listenerReadAloud = stored?.listenerReadAloud }
             // And for the words this phone wrote out from the voice (#6155): a copy loaded before they landed keeps them.
             if interjection.localTranscript == nil { interjection.localTranscript = stored?.localTranscript }
+            // And for the moment the listener reached an assistant's decision (#6345): a placement pass's older copy keeps it.
+            if interjection.decision != nil, interjection.decision?.reachedAt == nil {
+                interjection.decision?.reachedAt = stored?.decision?.reachedAt
+            }
             interjection.keepNewerSenderReadAloud(from: stored)
             interjection.keepNewerSenderLeadIn(from: stored)
             var aliases = stored?.alsoSharedAs ?? []

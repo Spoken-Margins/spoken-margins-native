@@ -354,7 +354,8 @@ public enum LiveMarginMove {
         "podcastAnchorEvidence": "the evidence job (never for a moved Margin)",
         "sourceExactEditionSHA256": "the evidence job", "podcastAnchorEvidenceCaptureStatus": "the move: unavailable",
         "podcastAnchorEvidenceFailureReason": "the evidence job", "captureKind": "fixed by the move",
-        "replyTo": "fixed at capture: a moved Margin answers nothing new",
+        "friendReplyTo": "fixed at capture: a moved Margin answers nothing new",
+        "stopAnswer": "fixed at capture: a moved Margin answers no new question (#6345)",
         "movedOrigin": "the move's own record (not stored on the row)",
     ]
 

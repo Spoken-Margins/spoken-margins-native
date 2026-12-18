@@ -608,7 +608,7 @@ struct ExperienceMarginsScreen: View, Equatable {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(row.interjection.replyTo == nil ? "My Margin" : "My reply to a shared Margin"). \(row.captionDescription().trimmingCharacters(in: CharacterSet(charactersIn: "."))). \(row.needsAttention && row.preview == row.attentionDescription ? "" : "\(row.preview). ")\(itemTitle).")
+        .accessibilityLabel("\(row.interjection.answersStop != nil ? "My answer to a question" : row.interjection.replyTo == nil ? "My Margin" : "My reply to a shared Margin"). \(row.captionDescription().trimmingCharacters(in: CharacterSet(charactersIn: "."))). \(row.needsAttention && row.preview == row.attentionDescription ? "" : "\(row.preview). ")\(itemTitle).")
         // The star and the photo on the row are pictures; the listener hears them as the row's value.
         .accessibilityValue(MarginRowAccessibility.value(
             starred: row.interjection.isStarredForSharing == true,

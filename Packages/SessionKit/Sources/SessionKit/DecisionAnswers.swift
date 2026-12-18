@@ -232,13 +232,22 @@ public enum DecisionAnswers {
 
     /// What the pinned card shows for one decision stop (#6345): its question and choices, and the newest answer the listener
     /// already gave (a voice answer not yet written out reads "your voice answer"). Nil for a stop that is no decision.
+    /// `related` is as for `rows`: the contributor's other sets, so an answer given before the assistant re-sent the set
+    /// still shows.
     public static func cardDecision(
-        for record: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer, margins: [Interjection]
+        for record: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer, margins: [Interjection],
+        related: [String: [ImportedCommentaryInterjection]] = [:]
     ) -> PinnedMarginCard.Decision? {
         guard let decision = record.decision else { return nil }
-        let key = stopKey(layer.packageDigest, record.packageScopedId)
+        var keys: Set<String> = [stopKey(layer.packageDigest, record.packageScopedId)]
+        for (digest, stops) in related {
+            for stop in stops where stop.decision?.id == decision.id { keys.insert(stopKey(digest, stop.packageScopedId)) }
+        }
         let newest = margins
-            .filter { $0.status == "active" && $0.answersStop.map { stopKey($0.parentPackageDigest, $0.parentPackageScopedId) } == key }
+            .filter { margin in
+                margin.status == "active"
+                    && margin.answersStop.map { keys.contains(stopKey($0.parentPackageDigest, $0.parentPackageScopedId)) } == true
+            }
             .max { $0.createdAt < $1.createdAt }
             .map(answer)
         let answered = newest.map { $0.words.map { decision.choice(matching: $0) ?? $0 } ?? "your voice answer" }
