@@ -36,7 +36,7 @@ struct PDFCommentExportSheet: View {
 
     /// The share sheet is gone (or reported a completed send): a sent copy tells the caller and closes this sheet.
     private func finishShare() {
-        if let count = export.shareSheetClosed() {
+        if let count = export.shareSheetClosed(closingCountsAsSent: purpose == .paperBack) {
             onExported(count)
             dismiss()
         }
@@ -58,6 +58,11 @@ struct PDFCommentExportSheet: View {
                 .miniPlayerKeepOut()
         }
         .task { await export.load() }
+        // Last chance (#5603): if neither the share sheet's report nor its `onDismiss` finished a written copy, closing
+        // this sheet does. `shareSheetClosed` returns nothing when there was no copy, or it already ran.
+        .onDisappear {
+            if let count = export.shareSheetClosed(closingCountsAsSent: purpose == .paperBack) { onExported(count) }
+        }
         .trackedSheet(item: $export.shareFile, onDismiss: finishShare) { file in
             #if canImport(UIKit)
             PDFCommentShareView(file: file.url) { completed in

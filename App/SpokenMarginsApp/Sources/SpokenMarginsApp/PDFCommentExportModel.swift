@@ -248,14 +248,18 @@ final class PDFCommentExportModel: ObservableObject, Identifiable {
     /// The share sheet is gone, however it closed (sending, Cancel, a swipe). Safe to call more than once. The temporary
     /// copy is removed; a cancelled sheet returns to the full list with nothing changed. Returns the number of comments
     /// sent, once, when the listener sent the file.
-    func shareSheetClosed() -> Int? {
+    /// `closingCountsAsSent`: "Send the paper back" (#5603) counts any close of the share sheet once the copy was written
+    /// as sent. The share sheet's report was not seen for Save to Files on the simulator (twice, Replace included), and
+    /// a paper wrongly stamped costs only a pill until the next Margin (⋯ export still sends it), while a paper never
+    /// stamped keeps the sheet open over a sent copy.
+    func shareSheetClosed(closingCountsAsSent: Bool = false) -> Int? {
         guard let file = offered else { return nil }
         offered = nil
         shareFile = nil
         let folder = file.folder
         Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: folder) }
         state.endExport(failed: false)
-        let sent = reportedSent
+        let sent = reportedSent || closingCountsAsSent
         reportedSent = false
         guard sent else { return nil }
         defaults.set(state.authorForComments, forKey: Self.authorDefaultsKey)
