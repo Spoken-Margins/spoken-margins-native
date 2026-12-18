@@ -43,6 +43,8 @@ final class StoreReadStepErrorTests: XCTestCase {
         var budget = Int.max
         var calls = 0
         var interrupts = 0
+        /// How many statements it stops in all; a passing fault stops one and lets the retry through.
+        var maxInterrupts = Int.max
 
         init(connection: OpaquePointer, marker: String) {
             self.connection = connection
@@ -54,7 +56,7 @@ final class StoreReadStepErrorTests: XCTestCase {
             while let current = statement {
                 if sqlite3_stmt_busy(current) != 0, let sql = sqlite3_sql(current), String(cString: sql).contains(marker) {
                     calls += 1
-                    if calls > budget { interrupts += 1; return true }
+                    if calls > budget, interrupts < maxInterrupts { interrupts += 1; return true }
                     return false
                 }
                 statement = sqlite3_next_stmt(connection, current)
@@ -132,5 +134,101 @@ final class StoreReadStepErrorTests: XCTestCase {
         XCTAssertEqual(EpisodeMapJobCleanup.stillExpired([first], now: now, store: store), [])
         XCTAssertGreaterThan(fault.interrupts, 0)
         withExtendedLifetime(fault) {}
+    }
+
+    /// A step that fails before any row is handed over (a reader meeting a lock as it begins) is tried again, so a
+    /// passing failure never reaches the caller as an error.
+    func testAFirstStepThatFailsOnceIsReadAgain() throws {
+        let store = try SQLiteSessionStore(path: path)
+        let item = week()
+        try store.saveItem(item)
+        for id in ["ij-1", "ij-2", "ij-3"] { try store.saveInterjection(margin(id, on: item.id)) }
+
+        let fault = try install({ StepFault(connection: $0, marker: Self.marginRowsMarker) }, on: store)
+        fault.budget = 0
+        fault.maxInterrupts = 1
+        XCTAssertEqual(try store.loadInterjections(itemId: item.id).count, 3, "the retried read gives every row")
+        XCTAssertEqual(fault.interrupts, 1)
+        withExtendedLifetime(fault) {}
+    }
+
+    private static let itemRowsMarker = "length(CAST(i.payload AS BLOB)), d.payload"
+    private static let sharedTalliesMarker = "SELECT layer.item_id, COUNT(note.id)"
+
+    /// The launch's Library read: a count that keeps failing is left empty and named, and the rows still come back,
+    /// so a passing lock never tells the listener their Library can't be opened (#6386 review).
+    func testTheLibraryReadKeepsItsRowsWhenATallyKeepsFailing() throws {
+        let store = try SQLiteSessionStore(path: path)
+        try store.saveItem(week())
+        try store.saveInterjection(margin("ij-1", on: week().id))
+
+        let fault = try install({ StepFault(connection: $0, marker: Self.sharedTalliesMarker) }, on: store)
+        fault.budget = 0
+        let read = try LibraryReadSnapshot.read(store: store)
+        XCTAssertEqual(read.items.map(\.id), [week().id], "the rows are read")
+        XCTAssertEqual(read.marginCountsByItemId[week().id], 1, "the other counts are read")
+        XCTAssertTrue(read.sharedMarginsByItemId.isEmpty)
+        XCTAssertEqual(read.unreadParts, ["sharedMargins"])
+        XCTAssertGreaterThanOrEqual(fault.interrupts, StoreReadRetry.attempts, "it was retried before it was left empty")
+        withExtendedLifetime(fault) {}
+    }
+
+    /// The items are the Library, and the launch's folder clean-up deletes on them: a passing failure is retried, and
+    /// one that keeps failing throws, with the "couldn't read" wording, not the incompatible-build one.
+    func testTheLibraryReadRetriesItsItemsAndThrowsOnlyWhenTheyKeepFailing() throws {
+        let store = try SQLiteSessionStore(path: path)
+        try store.saveItem(week())
+
+        let fault = try install({ StepFault(connection: $0, marker: Self.itemRowsMarker) }, on: store)
+        fault.budget = 0
+        fault.maxInterrupts = 1
+        XCTAssertEqual(try LibraryReadSnapshot.read(store: store).items.map(\.id), [week().id], "one failure is retried")
+
+        fault.interrupts = 0
+        fault.maxInterrupts = .max
+        XCTAssertThrowsError(try LibraryReadSnapshot.read(store: store)) { error in
+            XCTAssertTrue(StoreReadRetry.isStepError(error), "\(error)")
+            XCTAssertTrue(LibraryOpenFailureText.message(for: error).hasPrefix("Spoken Margins couldn't read your library just now."))
+        }
+        withExtendedLifetime(fault) {}
+    }
+
+    func testRetryingRunsAStepErrorAgainAndNothingElse() throws {
+        var tries = 0
+        XCTAssertEqual(try StoreReadRetry.retrying { () throws -> Int in
+            tries += 1
+            if tries < 3 { throw SessionKitError.persistenceFailed("step_query:5") }
+            return 7
+        }, 7)
+        XCTAssertEqual(tries, 3)
+
+        tries = 0
+        XCTAssertThrowsError(try StoreReadRetry.retrying { () throws -> Int in
+            tries += 1
+            throw SessionKitError.persistenceFailed("prepare_query")
+        })
+        XCTAssertEqual(tries, 1, "a statement that can't be prepared fails the same way every time")
+
+        tries = 0
+        var told = 0
+        let fallback = try StoreReadRetry.retrying(orIfStillFailing: false, onFallback: { _ in told += 1 }) { () throws -> Bool in
+            tries += 1
+            throw SessionKitError.persistenceFailed("step_has_active_interjection:4")
+        }
+        XCTAssertFalse(fallback)
+        XCTAssertEqual(tries, StoreReadRetry.attempts)
+        XCTAssertEqual(told, 1)
+        XCTAssertThrowsError(try StoreReadRetry.retrying(orIfStillFailing: false) { () throws -> Bool in
+            throw SessionKitError.persistenceFailed("unsupported_schema_version:9")
+        }, "only a step error falls back")
+    }
+
+    func testTheOpenFailureWordingKeepsTheIncompatibleBuildLineForAnythingButAReadError() {
+        let incompatible = LibraryOpenFailureText.message(for: SessionKitError.persistenceFailed("unsupported_schema_version:9"))
+        XCTAssertTrue(incompatible.hasPrefix("This build could not open your existing library. This attempt did not reset it. "
+            + "Do not use Reset Library or delete the app; install a compatible build and try again. Details: "))
+        let readError = LibraryOpenFailureText.message(for: SessionKitError.persistenceFailed("step_query:10"))
+        XCTAssertTrue(readError.hasPrefix("Spoken Margins couldn't read your library just now. Nothing was changed or reset."))
+        XCTAssertFalse(readError.contains("compatible build"))
     }
 }

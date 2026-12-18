@@ -140,7 +140,9 @@ extension Gate1AppModel {
     @discardableResult
     func reconcileOnboardingEvidence(items: [LibraryItemSummary], store: SQLiteSessionStore) throws -> Bool {
         var evidence = OnboardingEvidenceClassifier.sourceSteps(items: items)
-        let hasMargin = try store.hasActiveInterjection()
+        // Only marks onboarding and the Watch card: a read that keeps failing reads as "no Margin", as it did before
+        // #6386, and never fails the Library's launch.
+        let hasMargin = try StoreReadRetry.retrying(orIfStillFailing: false) { try store.hasActiveInterjection() }
         if hasMargin {
             evidence.insert(.firstInterjection)
         }
