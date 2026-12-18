@@ -8,11 +8,12 @@ import { looksPrivateFeedLink, RELAY_PRIVATE_LINE, relayOnFirstRead, settingsAft
 import { close, expired, pause, remainingMs, resume, start, toastMs } from './logic/toast-timer.ts';
 
 // The pop-up text for the feed relay (#2977, owner 2026-10-30: "you need to use a route through our
-// server, and we don't collect data"). Settings shows the same words.
+// server, and we don't collect data"). Settings shows the same words. What the server keeps changed on 2026-12-18 (#6458):
+// a public feed for a few minutes, never a private link, and no record of who asked.
 export const RELAY_TITLE = 'Read this feed through our server?';
 export const RELAY_BODY =
   'Your browser isn’t allowed to read this feed directly. Spoken Margins can read it through its own server instead. ' +
-  'The server passes the feed straight to you and keeps nothing: no record of what you follow or play, and nothing that identifies you.';
+  'We keep a public feed for a few minutes so we don’t ask the publisher twice. We never keep a private link, and we keep no record of who asked.';
 
 /** A button on an info toast, such as Undo. `run` is called once, and the toast closes. */
 export interface ToastAction {
