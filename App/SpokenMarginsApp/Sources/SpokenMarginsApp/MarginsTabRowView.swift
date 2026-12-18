@@ -108,7 +108,8 @@ struct MarginsTabRowView: View {
 
     /// The header wraps at large text rather than cut the name or the time (#5643: the line never truncates). It is one
     /// `Text`, so it wraps only between words: as an `HStack` of separate texts squeezed beside the star and Jump it split
-    /// words into letters at accessibility5 ("yo / u", "1:4 / 9", #5623, #5775). The row's label is on its button.
+    /// words into letters at accessibility5 ("yo / u", "1:4 / 9", #5623, #5775). The row's label is on its button. Its
+    /// size stops at `marginHeaderLineTextCap` (set by `marginHeaderLine`), so a long name can't take three lines (#5775).
     private var header: some View {
         HStack(spacing: 6) {
             if isUnheard {
