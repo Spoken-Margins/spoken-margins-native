@@ -9,7 +9,7 @@ import { friendMargins, readingIntro, readsAloud } from './logic/arrival.ts';
 import { clipRejection, EPISODE_FAILED, failureNoticeShown, nextFailure, type FailureEvent } from './logic/episode-failure.ts';
 import { CrossingClock, GoingBack } from './logic/margin-autoplay.ts';
 import { MarginTurns, endTurnWhenPlaying as endWhenPlaying, pauseUnderReading } from './logic/margin-turns.ts';
-import { arrival, hearingOf, pendingStart, startSurvivesSeek } from './logic/margins-control-center.ts';
+import { arrival, hearingOf, pendingStart, seekLeaves } from './logic/margins-control-center.ts';
 import { crossing as crossingOutcome, end as endQuiet, isQuiet, start as startQuiet, type QuietEpisodes } from './logic/quiet-listen.ts';
 import { MESSAGES, plainError } from './logic/messages.ts';
 import { attemptToast, attemptWithoutAudio } from './logic/episode-voice-words.ts';
@@ -1237,13 +1237,18 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           placeWhenLengthKnown(event.currentTarget);
         }}
         onSeeking={(event) => {
-          // Moving leaves the Margins waiting their turn behind; cleared first, so the reading's end begins none of them.
-          clearTurns();
-          stopReading();
+          const restoring = restoringSeek.current;
           const asked = pendingStartRef.current;
-          if (asked && !startSurvivesSeek(asked.seekTo, event.currentTarget.currentTime)) pendingStartRef.current = undefined;
+          const leaves = seekLeaves({ restoring, landedAt: event.currentTarget.currentTime }, asked);
+          // Moving leaves the Margins waiting their turn behind; cleared first, so the reading's end begins none of them.
+          // Putting a new copy back where it was (#6017) moves nothing the listener hears, so it leaves them be (#6405).
+          if (leaves.margins) {
+            clearTurns();
+            stopReading();
+          }
+          if (leaves.start) pendingStartRef.current = undefined;
           // Opening an episode says itself what it went back over (open, above); a source swap goes back over nothing.
-          if (restoringSeek.current) restoringSeek.current = false;
+          if (restoring) restoringSeek.current = false;
           else goingBack.current.wentBack(crossing.current.position, event.currentTarget.currentTime);
           crossing.current.seeking(event.currentTarget.currentTime);
           comeUp.current.clear();
@@ -1279,7 +1284,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             if (pendingSeek.current === undefined && Number.isFinite(audio.currentTime) && audio.currentTime > 0) pendingSeek.current = audio.currentTime;
             setMeasuredLengthSeconds(undefined);
             swapSource(audio, loaded.original, dataRef.current.settings.playbackRate);
-            void audio.play().catch(onPlayRejected);
+            // A friend's Margin holding the episode (a reading, a voice clip) starts it again when it ends (#6405).
+            if (!readingHold.current && !clip.current) void audio.play().catch(onPlayRejected);
             return;
           }
           setLoading(false);

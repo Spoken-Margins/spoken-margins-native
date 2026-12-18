@@ -325,6 +325,18 @@ export function startSurvivesSeek(seekTo: number, landedAt: number): boolean {
 }
 
 /**
+ * What a seek leaves behind: the Margins waiting their turn and a reading under way (`margins`), and a tapped start
+ * (`start`). A seek the listener made (a scrub, a skip, a timeline tick) leaves the Margins, and a start it didn't land
+ * on. The page's own seek that puts a newly loaded source back where the episode was (the publisher's final copy, the
+ * fallback to the original, a reload; #6017) moves nothing the listener hears, so it leaves nothing behind: a reading
+ * goes on and a tapped start still plays (#6405).
+ */
+export function seekLeaves(seek: { restoring: boolean; landedAt: number }, start?: { seekTo: number }): { margins: boolean; start: boolean } {
+  if (seek.restoring) return { margins: false, start: false };
+  return { margins: true, start: start !== undefined && !startSurvivesSeek(start.seekTo, seek.landedAt) };
+}
+
+/**
  * Where a start control goes and what it plays: a row's own lead-in, or straight into the Margin when the playhead is
  * already inside that lead-in (never backwards inside it). `queue` is what plays when playback reaches it.
  */
