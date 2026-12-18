@@ -272,6 +272,12 @@ public enum StopLayerPlan {
             return "\(StopLayerPlan.setTitle(count: rows.count, contributor: contributorName)) for \(title), ready to add."
         }
 
+        /// Your AI's Last list when the listener closed this preview with Not now (#6373):
+        /// "Not added: 3 stops from Claude for “Title”."
+        public func declinedSummary(itemTitle: String) -> String {
+            "Not added: \(StopLayerPlan.setTitle(count: rows.count, contributor: contributorName)) for \(StopLayerPlan.quotedTitle(itemTitle))."
+        }
+
         /// Your AI's result line and Last list once Add stored this preview's stops on `itemTitle` (#6373):
         /// "3 stops added to “Title”."
         public func addedSummary(itemTitle: String) -> String {

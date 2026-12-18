@@ -157,7 +157,13 @@ extension Gate1AppModel {
 
     /// Not now: closes and writes nothing. The ask is forgotten only for a reply that was read (the listener declined it).
     func goodPartsNotNow() {
-        if let sheet = goodParts.sheet, case .preview = sheet.phase { GoodPartsAsk.clear(itemId: sheet.itemId) }
+        if let sheet = goodParts.sheet, case .preview(let preview) = sheet.phase {
+            GoodPartsAsk.clear(itemId: sheet.itemId)
+            // A pasted list's reply: Your AI's Last list stops saying "ready to add" for stops that were not stored (#6373).
+            if sheet.fromListArrival, preview.hasStopsToAdd {
+                LinkListArrivalRecord(title: nil, date: Date(), summary: preview.declinedSummary(itemTitle: sheet.title)).save()
+            }
+        }
         goodParts.close()
     }
 

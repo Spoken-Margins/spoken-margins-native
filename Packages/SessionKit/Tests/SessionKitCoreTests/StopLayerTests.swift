@@ -268,6 +268,7 @@ final class StopLayerPlanTests: XCTestCase {
         XCTAssertTrue(preview.hasStopsToAdd)
         XCTAssertEqual(preview.reviewSummary(itemTitle: "Great work"), "3 stops from Claude for \u{201C}Great work\u{201D}, ready to add.")
         XCTAssertEqual(preview.addedSummary(itemTitle: "Great work"), "3 stops added to \u{201C}Great work\u{201D}.")
+        XCTAssertEqual(preview.declinedSummary(itemTitle: "Great work"), "Not added: 3 stops from Claude for \u{201C}Great work\u{201D}.")
         XCTAssertEqual(preview.addedSummary(itemTitle: item.title), "3 stops added to \u{201C}How Close Is Recursive Self-Improvement?\u{201D}.")
 
         let missing = StopLayerReply(by: nil, entries: [StopLayerReply.Entry(url: nil, title: "x", stops: [
