@@ -84,7 +84,7 @@ extension Gate1AppModel {
     func armSleepTimer(_ mode: SleepTimerMode) {
         guard let state = SleepTimerPolicy.arm(mode, now: Date(), chapters: playingMediaChapters, currentMediaTimeMs: snapshot.currentMediaTimeMs) else { return }
         sleepTimerState = state
-        sleepTimerFade.sourceHold.note(.timerArmed) // a listener setting a new timer is awake: an earlier timer's hold ends
+        sleepTimerFade.sourceHold.note(.listener(.armedTimer)) // a listener setting a new timer is awake: an earlier timer's hold ends
         startSleepTimerTicker()
         reconcileSleepTimer(now: Date())
     }

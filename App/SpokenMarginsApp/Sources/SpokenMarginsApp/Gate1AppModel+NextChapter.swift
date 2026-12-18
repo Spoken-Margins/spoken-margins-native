@@ -109,12 +109,12 @@ extension Gate1AppModel {
             tolerance: nextChapterTolerance
         ) {
         case .skipSummary:
-            sleepTimerFade.sourceHold.note(.listenerNavigated) // the press plays on after a sleep timer ended (#6391)
+            sleepTimerFade.sourceHold.note(.listener(.command(.jumpToChapter, pausesPlayback: false))) // the press plays on after a sleep timer ended (#6391)
             completeSkimBridge()
         case .summaryThenJump(let landingMs):
             // Like the plain jump, playback carries on at the chapter start even if it was paused, and even after a
             // sleep timer ended: the source only plays when the summary ends, so the press itself ends the hold (#6391).
-            sleepTimerFade.sourceHold.note(.listenerNavigated)
+            sleepTimerFade.sourceHold.note(.listener(.command(.jumpToChapter, pausesPlayback: false)))
             if let summary { startSkimBridge(summary.landing(at: landingMs), continueAfterSummary: true) }
         case .unavailable: return
         case .jump:

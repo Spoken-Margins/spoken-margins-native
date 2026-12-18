@@ -541,6 +541,25 @@ final class SharedMarginReturnAppTests: XCTestCase {
         model.stopInterjectionAudioPlayback()
     }
 
+    // #6391: Return to Source on a friend's Margin is the listener asking for the episode, so it is never held.
+    func testAfterASleepTimerEndsReturnToSourceStillBringsTheSourceBack() async throws {
+        let fixture = try await ReturnFixture.make(sourcePlaying: true)
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+
+        model.armSleepTimer(.minutes15)
+        defer { model.cancelSleepTimer() }
+        guard case .armed(_, let deadline?, _) = model.sleepTimerState else {
+            return XCTFail("Expected armed sleep timer")
+        }
+        model.listenToImportedCommentary(layerID: fixture.layer.id, interjectionID: fixture.record.id)
+        model.reconcileSleepTimer(now: deadline.addingTimeInterval(1))
+        XCTAssertFalse(model.sourceMayReturnAfterSleepTimer)
+
+        model.returnToSourceFromImportedCommentary()
+        try await fixture.waitUntil("Return to Source plays the episode") { model.snapshot.status.isPlaybackActive }
+    }
+
     // #1538: an article has no media clock for later Margins to wait on, so the source resumes and nothing more starts.
     func testAnOwnMarginOnAnArticleBringsTheSourceBackWithoutAMarginMoment() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "margin-return-article-\(UUID().uuidString)")

@@ -1369,7 +1369,6 @@ final class Gate1AppModel: ObservableObject {
             return
         }
         if let bridge = snapshot.skimBridgeState {
-            if bridge.status != .playing { sleepTimerFade.sourceHold.note(.listenerResumed) } // plays on at its end (#6391)
             setSkimBridgePaused(bridge.status == .playing)
             return
         }
@@ -1455,7 +1454,7 @@ final class Gate1AppModel: ObservableObject {
     /// `returningFromMargin`: a Margin's voice ended and the source is owed back; a refused start is retried (#4110).
     func resumePlayback(returningFromMargin: Bool = false) {
         if marginVoiceIsHeldForRecording { return }
-        if resumePausedVoiceOrSummary(byListener: !returningFromMargin) { return }
+        if resumePausedVoiceOrSummary() { return }
         guard let sessionId = snapshot.sessionId else {
             reportFailure("There is no listening session to resume.")
             return

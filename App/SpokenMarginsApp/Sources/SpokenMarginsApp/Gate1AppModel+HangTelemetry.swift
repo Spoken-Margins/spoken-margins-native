@@ -127,7 +127,7 @@ extension Gate1AppModel {
                 endMarginEndPhraseListening() // every way a recording ends, not only the ones that clear its screen (#3940)
             }
             if !oldValue.isRecording, snapshot.isRecording {
-                sleepTimerFade.sourceHold.note(.listenerStartedMargin) // a recording is the listener's own act (#6391)
+                sleepTimerFade.sourceHold.note(.listener(.startedMargin)) // a recording is the listener's own act (#6391)
                 startCaptureWatch()
                 beginMarginEndPhraseListening() // every way a recording starts (in-app, Lock Screen, headset, Live Activity), as the end above (#3940)
             }

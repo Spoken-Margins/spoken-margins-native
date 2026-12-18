@@ -29,6 +29,7 @@ extension Gate1AppModel {
     /// "Episode first, Margins later" or the pill's segment: Margins off for this listen of `itemId`.
     func startQuietListen(itemId: String) {
         guard !itemId.isEmpty else { return }
+        sleepTimerFade.sourceHold.note(.listener(.stoppedVoice)) // a voice it cuts gives the source back, as before the timer (#6391)
         objectWillChange.send()
         QuietListenStore.shared.update { $0.start(itemId: itemId, at: Date()); return true }
         // A friend's Margin waiting on its card, or already counting down to play, gives way: nothing rises while off.
@@ -63,7 +64,7 @@ extension Gate1AppModel {
 
     /// The listener started a Margin themselves: a row's jump, "Skip to …", "Hear them in order", "Play this moment".
     func endQuietListenOnExplicitStart(itemId: String?) {
-        sleepTimerFade.sourceHold.note(.listenerStartedMargin) // and ends a sleep timer's hold on the source (#6391)
+        sleepTimerFade.sourceHold.note(.listener(.startedMargin)) // and ends a sleep timer's hold on the source (#6391)
         guard let itemId, !itemId.isEmpty else { return }
         endQuietListen(itemId: itemId, reason: .explicitMarginStart)
     }

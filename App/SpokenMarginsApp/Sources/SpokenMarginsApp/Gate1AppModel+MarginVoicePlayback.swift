@@ -27,7 +27,7 @@ extension Gate1AppModel {
     func toggleInterjectionAudioPlayback(_ interjection: Interjection) {
         #if canImport(AVFoundation)
         guard interjection.captureKind != .written else { return }
-        sleepTimerFade.sourceHold.note(.listenerStartedMargin) // only the listener's tap lands here (#6391)
+        sleepTimerFade.sourceHold.note(.listener(.startedMargin)) // only the listener's tap lands here (#6391)
         if isPlayingInterjectionAudio(interjection) {
             stopInterjectionAudioPlayback()
             reportConfirmation("Stopped playing your Margin.")
@@ -93,7 +93,7 @@ extension Gate1AppModel {
     /// timer that ended keeps its hold; the listener's Listen ends it (#6391).
     func listenToPendingImportedCommentary(byListener: Bool = true) {
         guard let prompt = pendingImportedCommentary else { return }
-        sleepTimerFade.sourceHold.note(byListener ? .listenerStartedMargin : .automaticVoiceStarted)
+        sleepTimerFade.sourceHold.note(byListener ? .listener(.startedMargin) : .automaticVoiceStarted)
         listenToImportedCommentary(prompt)
     }
 
@@ -149,6 +149,7 @@ extension Gate1AppModel {
     }
 
     func returnToSourceFromImportedCommentary() {
+        sleepTimerFade.sourceHold.note(.listener(.leftVoice)) // the listener asked for the source: a sleep timer's hold doesn't keep it (#6391)
         stopImportedCommentaryPlayback(resumeSource: true)
         offerNextMarginWaitingForTheEnd()
     }
@@ -566,12 +567,22 @@ extension Gate1AppModel {
 
     /// "Play it now" on the coming-up cue, and Next Margin inside your own Margin's lead-in (moved here, hot-file ratchet).
     func playMarginMomentNow() {
+        sleepTimerFade.sourceHold.note(.listener(.startedMargin)) // (#6391)
         marginMomentConductor?.playTargetNow()
     }
 
     /// Stops the Margin that's playing and continues the item.
     func skipMarginMomentVoice() {
+        sleepTimerFade.sourceHold.note(.listener(.leftVoice)) // (#6391)
         marginMomentConductor?.skipVoice()
+    }
+
+    /// Pause or play on a Margin moment's or review's voice. Every resume of a paused voice is the listener's (Play in
+    /// the app, the Lock Screen, headphones), so it ends a sleep timer's hold, as the shared and own voices' setters
+    /// and the Skim summary's do (#6391). Call this rather than the conductor's `setVoicePaused(false)`.
+    func setMarginMomentVoicePaused(_ paused: Bool) {
+        if !paused { sleepTimerFade.sourceHold.note(.listener(.resumedVoice)) }
+        marginMomentConductor?.setVoicePaused(paused)
     }
 
     /// The text a narrated Margin moment plans its lead-in on. The item's detail on screen already holds it, and both

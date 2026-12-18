@@ -31,32 +31,76 @@ final class SleepTimerSourceHoldTests: XCTestCase {
 
     func testAMarginMomentOrReviewTheListenerStartsEndsTheHold() {
         var hold = ended()
-        hold.note(.listenerStartedMargin)
+        hold.note(.listener(.startedMargin))
         XCTAssertTrue(hold.allowsReturnOnItsOwn(sessionId: "s1"), "the next morning's moment, started from the paused source, returns to it")
     }
 
     /// Next chapter (or Skim) the next morning: its summary plays from the paused source and must play on at the chapter
     /// start, as a plain jump does. The press never makes the source play before the summary ends, so `.sourcePlayed`
-    /// can't end the hold for it (audit of #6394).
+    /// can't end the hold for it (audit of #6394 on 6820cbc).
     func testANextChapterOrSkimPressEndsTheHoldSoItsSummaryPlaysOn() {
-        var hold = ended()
-        hold.note(.listenerNavigated)
-        XCTAssertFalse(hold.isHolding)
-        XCTAssertTrue(hold.allowsReturnOnItsOwn(sessionId: "s1"), "the summary the listener asked for lands and plays on")
+        for command in [CompactControlCommand.jumpToChapter, .skimForward, .skimBackward] {
+            var hold = ended()
+            hold.note(.listener(.command(command, pausesPlayback: false)))
+            XCTAssertTrue(hold.allowsReturnOnItsOwn(sessionId: "s1"), "\(command): the summary the listener asked for plays on")
+        }
+    }
+
+    /// The bedtime pattern (audit of #6394 on a3f6137): the listener pauses a friend's Margin, a moment's voice or a
+    /// summary, the timer runs out while it is paused, and Play the next morning resumes the voice, not the source. When
+    /// that voice ends, the source comes back.
+    func testPlayThatResumesAPausedVoiceOrSummaryEndsTheHold() {
+        for act in [SleepTimerSourceHold.ListenerAct.resumedVoice,
+                    .command(.play, pausesPlayback: false),
+                    .command(.togglePlayPause, pausesPlayback: false)] {
+            var hold = ended()
+            hold.note(.listener(act))
+            XCTAssertTrue(hold.allowsReturnOnItsOwn(sessionId: "s1"), "\(act)")
+        }
+    }
+
+    /// A pause starts nothing: a half-asleep listener pausing the voice that played on past the timer keeps the source
+    /// paused when that voice is later stopped by something the app does.
+    func testAPauseKeepsTheHold() {
+        for act in [SleepTimerSourceHold.ListenerAct.command(.pause, pausesPlayback: true),
+                    .command(.togglePlayPause, pausesPlayback: true)] {
+            var hold = ended()
+            hold.note(.listener(act))
+            XCTAssertFalse(hold.allowsReturnOnItsOwn(sessionId: "s1"), "\(act)")
+        }
+    }
+
+    /// Every command but a pause ends the hold, so a command added later ends it too rather than being missed.
+    func testEveryCommandButAPauseEndsTheHold() {
+        for command in CompactControlCommand.allCases where command != .pause {
+            var hold = ended()
+            hold.note(.listener(.command(command, pausesPlayback: false)))
+            XCTAssertTrue(hold.allowsReturnOnItsOwn(sessionId: "s1"), "\(command)")
+        }
+    }
+
+    /// Return to Source, Skip on a moment's voice, Next Margin, hiding or muting a sounding voice, Margins off, and
+    /// dismissing a card are the listener's own returns: none is held.
+    func testTheListenersOwnReturnsEndTheHold() {
+        for act in [SleepTimerSourceHold.ListenerAct.leftVoice, .stoppedVoice, .dismissedCard, .startedMargin, .armedTimer] {
+            var hold = ended()
+            hold.note(.listener(act))
+            XCTAssertTrue(hold.allowsReturnOnItsOwn(sessionId: "s1"), "\(act)")
+        }
     }
 
     /// A friend's Margin, a moment or a summary paused at bedtime; the timer runs out; the listener's Play the next
     /// morning resumes that voice. When it ends the source plays on, as before the timer (audit of #6394 on a3f6137).
     func testTheListenersPlayOnAPausedVoiceEndsTheHold() {
         var hold = ended()
-        hold.note(.listenerResumed)
+        hold.note(.listener(.resumedVoice))
         XCTAssertFalse(hold.isHolding)
         XCTAssertTrue(hold.allowsReturnOnItsOwn(sessionId: "s1"), "the voice the listener resumed brings the source back")
     }
 
     func testArmingANewTimerEndsTheHold() {
         var hold = ended()
-        hold.note(.timerArmed)
+        hold.note(.listener(.armedTimer))
         XCTAssertTrue(hold.allowsReturnOnItsOwn(sessionId: "s1"))
     }
 
