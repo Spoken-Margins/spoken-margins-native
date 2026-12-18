@@ -9,22 +9,27 @@ import Foundation
 ///   so it is refused rather than garbled, since which parity is which can't be told reliably.
 /// - Otherwise the bytes are scanned as UTF-8 once. Valid UTF-8 reads as it is. A file whose valid multi-byte UTF-8
 ///   sequences outnumber its invalid bytes at least three to one is UTF-8 with damage: only the bad bytes are
-///   repaired (Windows-1252 punctuation and the no-break space are kept, anything else is dropped), and the rest of
-///   the file keeps every letter. Windows-1252 text almost never forms a valid UTF-8 sequence by chance (it takes an
+///   repaired, each read as its Windows-1252 character (U+FFFD for the five 1252 leaves undefined), never dropped, and
+///   a sequence cut off by the end of the file is dropped. The rest of the file keeps every letter. Windows-1252 text almost never forms a valid UTF-8 sequence by chance (it takes an
 ///   accented capital followed by a symbol, such as "Ã©"), so three to one leaves a wide margin either way.
 /// - Bytes that look like Chinese, Japanese or Korean UTF-16 with no BOM (`looksLikeUnmarkedAsianUTF16`) are refused.
-/// - Anything else is Windows-1252 (ISO Latin-1 when a byte Windows-1252 leaves undefined appears), but only when at
+/// - Anything else is Windows-1252 (U+FFFD for a byte it leaves undefined), but only when at
 ///   most 30% of its bytes are above ASCII, as in Western text; a file of 32 bytes or more over that is refused, which
 ///   also refuses other legacy encodings (Cyrillic, CJK) instead of garbling them. Mac Roman can't be told from
 ///   Windows-1252 by its bytes, so it reads as Windows-1252 (a few accented letters change).
 /// - A zero byte, or more than 5% control bytes other than tab, line feed, form feed, carriage return and escape,
 ///   outside UTF-16, is a binary file and is refused.
 ///
+/// Not handled, by design: other code pages. Windows-1250 or 1251 text that is mostly ASCII reads as Windows-1252,
+/// garbled; no detection is attempted.
+///
 /// Foundation-only: the share extension compiles this file itself.
 public enum PlainTextFileDecoding {
-    /// The largest text file read: the transcript rule's 10 MB (`TranscriptImport.maximumBytes`), for every text file
-    /// on every way in. A test keeps the two equal, because the share extension can't read `TranscriptImport`.
-    public static let maximumBytes = 10_000_000
+    /// The largest text file the share extension reads: its memory is tight, so the transcript rule's 10 MB
+    /// (`TranscriptImport.maximumBytes`). A test keeps the two equal, because the extension can't read `TranscriptImport`.
+    public static let shareExtensionMaximumBytes = 10_000_000
+    /// The largest text file the app reads: a generous ceiling, so a large dictionary or anthology still imports.
+    public static let appMaximumBytes = 64_000_000
 
     /// The file's text, or nil when the bytes are not text this can read without garbling it. An empty file is "".
     public static func decode(_ data: Data) -> String? {
@@ -54,12 +59,25 @@ public enum PlainTextFileDecoding {
         if looksLikeUnmarkedAsianUTF16(bytes) { return nil }
         let highBytes = bytes.reduce(0) { $0 + ($1 >= 0x80 ? 1 : 0) }
         if bytes.count >= 32, Double(highBytes) > 0.3 * Double(bytes.count) { return nil }
-        let data = Data(bytes)
-        return String(data: data, encoding: .windowsCP1252) ?? String(data: data, encoding: .isoLatin1)
+        var text = String.UnicodeScalarView()
+        for byte in bytes { text.append(windows1252Scalar(byte)) }
+        return String(text)
+    }
+
+    /// Windows-1252's character for a byte: ASCII as it is, 0xA0-0xFF as the Latin-1 letter of the same number, 0x80-0x9F
+    /// from the code page, and the five bytes it leaves undefined (81, 8D, 8F, 90, 9D) as U+FFFD, never as an invisible
+    /// control character.
+    static func windows1252Scalar(_ byte: UInt8) -> Unicode.Scalar {
+        guard (0x80...0x9F).contains(byte) else { return Unicode.Scalar(byte) }
+        let table: [UInt32] = [
+            0x20AC, 0xFFFD, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0xFFFD, 0x017D, 0xFFFD,
+            0xFFFD, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0xFFFD, 0x017E, 0x0178,
+        ]
+        return Unicode.Scalar(table[Int(byte) - 0x80]) ?? "\u{FFFD}"
     }
 
     /// One pass over the bytes as UTF-8: the count of valid multi-byte sequences, the count of bytes that are not
-    /// valid UTF-8, and the bytes with each invalid one repaired (`repairByte`).
+    /// valid UTF-8, and the bytes with each invalid one repaired (`windows1252Scalar`).
     private static func scanUTF8(_ bytes: ArraySlice<UInt8>) -> (validMultiByte: Int, invalidBytes: Int, repaired: [UInt8]) {
         var valid = 0
         var invalid = 0
@@ -74,9 +92,14 @@ public enum PlainTextFileDecoding {
                 out.append(contentsOf: bytes[index..<(index + length)])
                 valid += 1
                 index += length
+            } else if let cut = truncatedTail(bytes, at: index), cut >= 2 {
+                // A sequence cut off by the end of the file (an em dash's first two bytes, say): dropped, the rest stays
+                // UTF-8. It still counts as invalid, so it never tips a Windows-1252 file into UTF-8.
+                invalid += 1
+                index = bytes.endIndex
             } else {
                 invalid += 1
-                out.append(contentsOf: repairByte(lead))
+                out.append(contentsOf: String(Character(windows1252Scalar(lead))).utf8)
                 index += 1
             }
         }
@@ -104,25 +127,26 @@ public enum PlainTextFileDecoding {
         return length
     }
 
-    /// A byte that is not UTF-8 inside UTF-8 text: the Windows-1252 punctuation it most likely was, or nothing.
-    private static func repairByte(_ byte: UInt8) -> [UInt8] {
-        let scalar: Unicode.Scalar?
-        switch byte {
-        case 0x80: scalar = "\u{20AC}"
-        case 0x85: scalar = "\u{2026}"
-        case 0x91: scalar = "\u{2018}"
-        case 0x92: scalar = "\u{2019}"
-        case 0x93: scalar = "\u{201C}"
-        case 0x94: scalar = "\u{201D}"
-        case 0x95: scalar = "\u{2022}"
-        case 0x96: scalar = "\u{2013}"
-        case 0x97: scalar = "\u{2014}"
-        case 0x99: scalar = "\u{2122}"
-        case 0xA0: scalar = "\u{A0}"
-        default: scalar = nil
+    /// The number of bytes left when the file ends inside a well-formed sequence's beginning, or nil.
+    private static func truncatedTail(_ bytes: ArraySlice<UInt8>, at index: Int) -> Int? {
+        let lead = bytes[index]
+        let length: Int
+        var secondRange: ClosedRange<UInt8> = 0x80...0xBF
+        switch lead {
+        case 0xC2...0xDF: length = 2
+        case 0xE0: length = 3; secondRange = 0xA0...0xBF
+        case 0xE1...0xEC, 0xEE...0xEF: length = 3
+        case 0xED: length = 3; secondRange = 0x80...0x9F
+        case 0xF0: length = 4; secondRange = 0x90...0xBF
+        case 0xF1...0xF3: length = 4
+        case 0xF4: length = 4; secondRange = 0x80...0x8F
+        default: return nil
         }
-        guard let scalar else { return [] }
-        return Array(String(Character(scalar)).utf8)
+        let left = bytes.endIndex - index
+        guard left < length else { return nil }
+        if left >= 2, !secondRange.contains(bytes[index + 1]) { return nil }
+        if left >= 3, !(0x80...0xBF).contains(bytes[index + 2]) { return nil }
+        return left
     }
 
     /// Outside UTF-16: in the first 4,096 bytes a zero byte, or more than 5% control bytes other than tab, line feed,
@@ -194,5 +218,42 @@ public enum PlainTextFileDecoding {
             units.append(littleEndian ? UInt16(first) | UInt16(second) << 8 : UInt16(first) << 8 | UInt16(second))
         }
         return String(decoding: units, as: UTF16.self)
+    }
+}
+
+/// A text file that was not added, and the plain sentence that says why (#6457). Both the app and the share extension
+/// say it, instead of Foundation's encoding error or the share's generic line.
+public struct PlainTextFileRefusal: Error, LocalizedError, Equatable, Sendable {
+    public enum Kind: Equatable, Sendable {
+        /// Bytes `PlainTextFileDecoding.decode` won't read without garbling: binary, or an encoding it doesn't read.
+        case unreadable
+        /// Over a size limit, in MB.
+        case tooLarge(megabytes: Int)
+        /// Over the share extension's limit; the app itself takes more.
+        case tooLargeToShare(megabytes: Int)
+    }
+
+    public let kind: Kind
+    public let shownName: String?
+
+    public init(_ kind: Kind, fileName: String?) {
+        self.kind = kind
+        let cleaned = (fileName ?? "").unicodeScalars
+            .map { CharacterSet.controlCharacters.contains($0) ? " " : String($0) }.joined()
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        shownName = cleaned.isEmpty ? nil : (cleaned.count > 60 ? String(cleaned.prefix(59)) + "\u{2026}" : cleaned)
+    }
+
+    public var errorDescription: String? {
+        let name = shownName.map { "\u{201C}\($0)\u{201D}" } ?? "This text file"
+        switch kind {
+        case .unreadable:
+            return "\(name) uses a text encoding Spoken Margins can't read. Save it as UTF-8 and try again."
+        case .tooLarge(let megabytes):
+            return "\(name) is larger than \(megabytes) MB, so nothing was added."
+        case .tooLargeToShare(let megabytes):
+            return "\(name) is larger than \(megabytes) MB, so it can't be shared to Spoken Margins. Open Spoken Margins and add it with Add, then Files."
+        }
     }
 }

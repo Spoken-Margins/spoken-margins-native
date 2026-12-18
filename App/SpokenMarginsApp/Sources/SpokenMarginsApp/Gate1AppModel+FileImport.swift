@@ -244,12 +244,12 @@ extension Gate1AppModel {
         }
         guard url.pathExtension.lowercased() == "pdf" else {
             // The one plain-text decoder (#6457): UTF-8, UTF-16 and Windows-1252 read; a binary file is refused as before.
-            // The same 10 MB text cap as the share extension and the transcript rule, checked before the file is read.
-            if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > PlainTextFileDecoding.maximumBytes {
-                throw CocoaError(.fileReadTooLarge, userInfo: [NSURLErrorKey: url])
+            // A generous ceiling, checked before the file is read; a refused file gets its own sentence (#6457).
+            if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > PlainTextFileDecoding.appMaximumBytes {
+                throw PlainTextFileRefusal(.tooLarge(megabytes: PlainTextFileDecoding.appMaximumBytes / 1_000_000), fileName: url.lastPathComponent)
             }
             guard let text = PlainTextFileDecoding.decode(try Data(contentsOf: url)) else {
-                throw CocoaError(.fileReadInapplicableStringEncoding, userInfo: [NSURLErrorKey: url])
+                throw PlainTextFileRefusal(.unreadable, fileName: url.lastPathComponent)
             }
             return (ImportedSourceText(text: text, documentStructure: nil), nil)
         }

@@ -40,9 +40,35 @@ final class PlainTextFileDecodingTests: XCTestCase {
         XCTAssertEqual(PlainTextFileDecoding.decode(data), utf8Body + "\u{2019}s end")
     }
 
-    func testValidUTF8WithOneByteThatIsNothingDropsOnlyThatByte() {
-        let data = Data(utf8Body.utf8) + Data([0xFF]) + Data(" end".utf8)
-        XCTAssertEqual(PlainTextFileDecoding.decode(data), utf8Body + " end")
+    // Second review (#6457): a bad byte in UTF-8 text is never silently dropped. 0xA0-0xFF is its Windows-1252 letter,
+    // 0x80-0x9F its Windows-1252 punctuation, an undefined one U+FFFD; a sequence cut off at the end of the file goes.
+    func testValidUTF8WithAStrayLatin1LetterKeepsTheLetter() {
+        XCTAssertEqual(PlainTextFileDecoding.decode(Data(utf8Body.utf8) + Data(" caf".utf8) + Data([0xE9]) + Data(" est".utf8)),
+                       utf8Body + " caf\u{E9} est")
+        XCTAssertEqual(PlainTextFileDecoding.decode(Data(utf8Body.utf8) + Data(" M".utf8) + Data([0xFC]) + Data("ller".utf8)),
+                       utf8Body + " M\u{FC}ller")
+        XCTAssertEqual(PlainTextFileDecoding.decode(Data(utf8Body.utf8) + Data([0xFF]) + Data(" end".utf8)), utf8Body + "\u{FF} end")
+    }
+
+    func testAnUndefinedWindows1252ByteBecomesAReplacementCharacterNeverAnInvisibleOne() {
+        for byte: UInt8 in [0x81, 0x8D, 0x8F, 0x90, 0x9D] {
+            XCTAssertEqual(PlainTextFileDecoding.decode(Data(utf8Body.utf8) + Data([byte]) + Data("x".utf8)), utf8Body + "\u{FFFD}x", "\(byte)")
+        }
+    }
+
+    func testASequenceCutOffAtTheEndOfTheFileIsDroppedAndTheRestStaysUTF8() {
+        // An em dash (E2 80 94) cut after two bytes, and a four-byte emoji cut after three.
+        XCTAssertEqual(PlainTextFileDecoding.decode(Data(utf8Body.utf8) + Data([0xE2, 0x80])), utf8Body)
+        XCTAssertEqual(PlainTextFileDecoding.decode(Data(utf8Body.utf8) + Data([0xF0, 0x9F, 0x98])), utf8Body)
+    }
+
+    /// A stated limit, not a fix: Windows-1250 or 1251 text that is mostly ASCII reads as Windows-1252, garbled. Before
+    /// #6457 it did not import at all. No detection of other code pages is attempted.
+    func testMostlyASCIIWindows1250And1251ReadAsWindows1252Garbled() {
+        let polish: [UInt8] = Array("A Polish word in an English note: Za".utf8) + [0xBF, 0xF3, 0xB3, 0xE6] + Array(" and more English.".utf8)
+        XCTAssertEqual(PlainTextFileDecoding.decode(Data(polish)), "A Polish word in an English note: Za\u{BF}\u{F3}\u{B3}\u{E6} and more English.")
+        let russian: [UInt8] = Array("Name: ".utf8) + [0xC8, 0xE2, 0xE0, 0xED] + Array(", city: Boston, and a lot more English text here.".utf8)
+        XCTAssertEqual(PlainTextFileDecoding.decode(Data(russian)), "Name: \u{C8}\u{E2}\u{E0}\u{ED}, city: Boston, and a lot more English text here.")
     }
 
     func testValidUTF8WithAStrayNoBreakSpaceAndEllipsis() {
@@ -88,9 +114,24 @@ final class PlainTextFileDecodingTests: XCTestCase {
         XCTAssertEqual(PlainTextFileDecoding.decode(french.data(using: .windowsCP1252)!), french)
     }
 
-    /// The share extension can't read `TranscriptImport`, so the text cap is its own constant, kept equal here.
-    func testTheTextCapIsTheTranscriptCap() {
-        XCTAssertEqual(PlainTextFileDecoding.maximumBytes, TranscriptImport.maximumBytes)
+    /// The share extension can't read `TranscriptImport`, so its text cap is its own constant, kept equal here. The app
+    /// takes far more (second review): a large dictionary or anthology still imports.
+    func testTheShareExtensionCapIsTheTranscriptCapAndTheAppTakesMore() {
+        XCTAssertEqual(PlainTextFileDecoding.shareExtensionMaximumBytes, TranscriptImport.maximumBytes)
+        XCTAssertEqual(PlainTextFileDecoding.appMaximumBytes, 64_000_000)
+    }
+
+    /// A refused text file says why in a plain sentence, in the app and in the share extension alike.
+    func testARefusedTextFileSaysWhyInAPlainSentence() {
+        XCTAssertEqual(PlainTextFileRefusal(.unreadable, fileName: "notes.txt").errorDescription,
+                       "\u{201C}notes.txt\u{201D} uses a text encoding Spoken Margins can't read. Save it as UTF-8 and try again.")
+        XCTAssertEqual(PlainTextFileRefusal(.tooLarge(megabytes: 64), fileName: "big.txt").errorDescription,
+                       "\u{201C}big.txt\u{201D} is larger than 64 MB, so nothing was added.")
+        XCTAssertTrue((PlainTextFileRefusal(.tooLargeToShare(megabytes: 10), fileName: nil).errorDescription ?? "")
+            .hasPrefix("This text file is larger than 10 MB, so it can't be shared"))
+        let odd = PlainTextFileRefusal(.unreadable, fileName: "a\nb\t" + String(repeating: "n", count: 200)).errorDescription ?? ""
+        XCTAssertFalse(odd.contains("\n") || odd.contains("\t"))
+        XCTAssertFalse(ListenerErrorText.looksLikeCodeOrDump(odd))
     }
 
     func testCJKInUTF8IsRead() {
@@ -99,9 +140,9 @@ final class PlainTextFileDecodingTests: XCTestCase {
     }
 
     func testLatin1BytesWindows1252LeavesUndefinedStillRead() {
-        // 0x81 is undefined in Windows-1252, so the file reads as ISO Latin-1.
+        // 0x81 is undefined in Windows-1252: it reads as U+FFFD, never as an invisible control character (second review).
         let data = Data([0x43, 0x61, 0x66, 0xE9, 0x20, 0x81, 0x0A, 0x41])
-        XCTAssertEqual(PlainTextFileDecoding.decode(data), "Caf\u{E9} \u{81}\nA")
+        XCTAssertEqual(PlainTextFileDecoding.decode(data), "Caf\u{E9} \u{FFFD}\nA")
     }
 
     func testMacRomanIsReadAsWindows1252BecauseNothingInTheBytesSaysWhichItIs() {
