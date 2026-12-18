@@ -21,7 +21,8 @@ extension Gate1AppModel {
     /// The same for a Margin and its layer, as a playing friend's Margin holds them (#6157: Write while it plays).
     func replyToSharedMargin(_ margin: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer, inWriting: Bool) {
         guard !rejectNavigationOrSessionMutationWhileRecording("reply_to_shared_margin") else { return }
-        guard !layer.isStopLayer else { return } // no reply to a stop (#5475): it came from no one's packet
+        // No reply to a stop (#5475): it came from no one's packet. An assistant's question is answered the same way (#6345).
+        guard !layer.isStopLayer || margin.decision != nil else { return }
         guard let itemID = layer.itemId else {
             reportFailure("The source for this shared Margin isn't in your Library.")
             return
@@ -94,6 +95,8 @@ extension Gate1AppModel {
     /// The shared Margin a Margin started now answers: the one playing over it or heard in the last few seconds.
     func sharedMarginThisMarginAnswers() -> MarginReplyDraft? {
         guard let itemId = snapshot.itemId else { return nil }
+        // An assistant's question on the card when the Margin starts is the one it answers (#6345, tie rule of #6350).
+        if let shown = decisionCardReply { return shown }
         return marginCapture.sharedReplyMemory.reply(forItem: itemId, at: Date())
     }
 

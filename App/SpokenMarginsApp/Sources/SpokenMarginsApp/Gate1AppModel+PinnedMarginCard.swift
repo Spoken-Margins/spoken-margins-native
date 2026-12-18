@@ -49,12 +49,14 @@ extension Gate1AppModel {
             return PinnedMarginCard(
                 subject: Self.cardSubject(playing), stage: stage,
                 position: PinnedMarginCard.position(playing.index, of: playing.count), voiceTime: playingVoiceTime,
-                noun: sourceNoun, nextPress: nextMarginPress, canStartEarlier: stage == .speaking && startEarlierPlanForPlayingSharedMargin != nil)
+                noun: sourceNoun, nextPress: nextMarginPress, canStartEarlier: stage == .speaking && startEarlierPlanForPlayingSharedMargin != nil,
+                decision: cardDecision(playing.interjection, in: playing.layer))
         }
         if let pending = pendingImportedCommentary {
             return PinnedMarginCard(
                 subject: Self.cardSubject(pending), stage: .waitingForTap,
-                position: PinnedMarginCard.position(pending.index, of: pending.count), noun: sourceNoun)
+                position: PinnedMarginCard.position(pending.index, of: pending.count), noun: sourceNoun,
+                decision: cardDecision(pending.interjection, in: pending.layer))
         }
         if let moment = marginMoment {
             let current = moment.playing ?? moment.target
@@ -102,7 +104,20 @@ extension Gate1AppModel {
 
     /// The card for a silent landing: the words of the note the source has reached (a burst of your own notes shows each in turn, #4938).
     private func silentLandingCard(_ landing: SilentMarginLanding) -> PinnedMarginCard {
-        landing.card(noun: sourceNoun, playhead: silentMarginLandingPlayhead ?? landing.position)
+        let playhead = silentMarginLandingPlayhead ?? landing.position
+        var card = landing.card(noun: sourceNoun, playhead: playhead)
+        // A decision Skim landed on shows its question and choices (#6345).
+        let shownId = landing.shownNote(playhead: playhead).marginId
+        if let row = sharedMarginRows.first(where: { $0.interjection.id == shownId && $0.layer.isStopLayer }) {
+            card.decision = cardDecision(row.interjection, in: row.layer)
+        }
+        return card
+    }
+
+    /// An assistant's question for the card, with the answer the listener already gave (#6345). Nil for any other Margin.
+    private func cardDecision(_ record: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer) -> PinnedMarginCard.Decision? {
+        guard layer.isStopLayer, record.decision != nil else { return nil }
+        return DecisionAnswers.cardDecision(for: record, in: layer, margins: selectedItem.interjections)
     }
 
     /// The friend's Margin an ordinary countdown card is about (no Margin moment), so the card's line can say how its

@@ -205,7 +205,13 @@ public enum DecisionAnswers {
     /// What the voice reads when a decision is reached with Autoplay on: "Claude asks: Ship Friday, or wait a week for new
     /// screenshots? Ship Friday, or Wait a week. If you say nothing, Claude will go with Ship Friday."
     public static func spokenWords(by: String, question: String, decision: StopDecision) -> String {
-        var parts = ["\(by) asks: \(question)"]
+        let parts = spokenParts(by: by, question: question, decision: decision)
+        return "\(parts.intro) \(parts.text)"
+    }
+
+    /// The same, as the voice's intro ("Claude asks:") and the rest.
+    public static func spokenParts(by: String, question: String, decision: StopDecision) -> (intro: String, text: String) {
+        var parts = [question]
         if !decision.options.isEmpty {
             parts.append(orList(decision.options) + ".")
         }
@@ -214,7 +220,7 @@ public enum DecisionAnswers {
         } else {
             parts.append("There is no default, so it stays open until you answer.")
         }
-        return parts.joined(separator: " ")
+        return ("\(by) asks:", parts.joined(separator: " "))
     }
 
     static func orList(_ options: [String]) -> String {
@@ -223,6 +229,22 @@ public enum DecisionAnswers {
     }
 
     // MARK: - Helpers
+
+    /// What the pinned card shows for one decision stop (#6345): its question and choices, and the newest answer the listener
+    /// already gave (a voice answer not yet written out reads "your voice answer"). Nil for a stop that is no decision.
+    public static func cardDecision(
+        for record: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer, margins: [Interjection]
+    ) -> PinnedMarginCard.Decision? {
+        guard let decision = record.decision else { return nil }
+        let key = stopKey(layer.packageDigest, record.packageScopedId)
+        let newest = margins
+            .filter { $0.status == "active" && $0.answersStop.map { stopKey($0.parentPackageDigest, $0.parentPackageScopedId) } == key }
+            .max { $0.createdAt < $1.createdAt }
+            .map(answer)
+        let answered = newest.map { $0.words.map { decision.choice(matching: $0) ?? $0 } ?? "your voice answer" }
+        return PinnedMarginCard.Decision(
+            question: record.approvedTranscript, options: decision.options, defaultOption: decision.defaultOption, answeredWith: answered)
+    }
 
     static func stopKey(_ digest: String, _ scopedId: String) -> String { digest + "\u{1F}" + scopedId }
 

@@ -62,8 +62,24 @@ A list may carry the passages of a long item worth hearing, as "stops". Every fi
 3. An entry may leave out `url` only when it has `stops` and a `title`: it is for something the listener brought in as a file or as text. Such an entry is never an item to add, and isn't named as skipped. A list holding only such entries is accepted.
 4. Each quote is placed with the same resolver packets use (`PortableArticleAnchorResolver`). One exact place places the stop at the passage's start. More than one is "It matches more than one place", none is "Its words aren't in this article"; neither becomes a stop. Nothing is ever placed by guess.
 5. An entry finds its item by its link (the canonical-URL match the link import uses), or, without a link, by its title (NFC, case-folded, whitespace collapsed) when exactly one Library item has it.
-6. Stops are stored as a silent stop set on the item, one per item and contributor (`StopLayerPlan`, SessionKitSharing): no new table, column or packet field. The same set twice is one set. A set from the same contributor replaces the older one on the Find the good parts sheet; on a list's arrival, an older live set is kept and the new one skipped. A stop set is never sent in a packet, an export or a share link, and is never offered a reply.
+6. Stops are stored as a silent stop set on the item, one per item and contributor (`StopLayerPlan`, SessionKitSharing): no new table, column or packet field. The same set twice is one set. A set from the same contributor replaces the older one on the Find the good parts sheet; on a list's arrival, an older live set is kept and the new one skipped, unless the new one holds decisions (#6345): a new round of questions replaces the last set from the same contributor, which is removed (and can be restored) once the new one is in. A stop set is never sent in a packet, an export or a share link, and a plain stop is never offered a reply.
 7. On the Find the good parts sheet the reply is previewed before anything is stored. On every other route the list arrives as usual, then each entry's stops go on that entry's item, waiting for the item's text when it isn't on the phone yet (placed when it comes in, or at the next launch). A list with one untitled entry with stops is a reply for one item that came the long way, and opens the sheet's Preview for its item.
+
+## Decisions (#6345)
+
+A stop may also ask the listener something. Add a `decision` object to the stop; its `note` is the question:
+
+```json
+{ "quote": "We can ship Friday with the old screenshots, or hold a week",
+  "note": "Ship Friday, or wait a week?",
+  "decision": { "id": "ship-date", "options": ["Ship Friday", "Wait a week"], "default": "Wait a week" } }
+```
+
+1. `id` names the question in the answers that come back: letters, digits, `-`, `_` and `.`, at most 40 characters. A missing, bad or repeated id falls back to `stop-N` (the stop's number). `options` are zero, or two to four short choices (at most 40 characters each); any other count keeps the question with no choices. `default` is the choice that stands if the listener says nothing: one of the options, or with no options a short answer of its own (at most 80 characters). A `decision` that isn't an object leaves a plain stop. A set marked `"madeBy": "person"` asks nothing: its decisions are read as plain stops.
+2. Only these keys are new. A build that predates them reads the stop as a plain stop, with the question as its note.
+3. When the listener reaches a decision, the card says who asks and shows the choices, the default first. Reading aloud says the question, the choices and what happens with no answer. A Margin started while the question is on the card, or in the 20 seconds after it was read, answers it; a tap on a choice saves those words as a written answer. The answer is the listener's own Margin, linked to the question under the stored key `stopAnswer` (never `replyTo`), so it never goes into a packet or an export.
+4. Reached means the card showed, the question was read, Skim landed on it, or it was answered. A reached decision with a default and no answer is `default_taken`; with no default it is `open`; one never reached is `not_reached`.
+5. Send answers, on the set's Manage sheet, gives the share sheet one text: a sentence per question, then a JSON block (`spoken-margins.decision-answers.v1`, [schema](../Contracts/schemas/decision-answers.schema.json)) with every decision's `id` and one `state`, the answers in order, oldest first. Nothing else of the listening goes: no times, places or other Margins. A set the assistant re-sends keeps the answers to questions that kept their `id`.
 
 ## Pasted text
 

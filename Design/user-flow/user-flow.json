@@ -609,6 +609,52 @@
    "distinct_because": "the clipboard, for anywhere"
   },
   {
+   "id": "decision-answers-send",
+   "name": "Answer your AI's decisions and send the answers",
+   "job": "answer the questions my AI put on a document",
+   "use_cases": [
+    "articles",
+    "your_ai"
+   ],
+   "stage": "expert",
+   "shown_from": "expert",
+   "needs": [
+    "art.added",
+    "ai.answer_in"
+   ],
+   "before": "ai.answer_in",
+   "after": "ai.handed",
+   "entry": {
+    "screen": "FindGoodPartsSheet",
+    "taps_from_launch": 4,
+    "cite": "FindGoodPartsSheet.swift:196"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "answers text plus a spoken-margins.decision-answers.v1 JSON block via share sheet; every decision id with one state, no times or places",
+    "returns_via": "your-ai-paste-reply",
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [
+    "find-the-good-parts",
+    "skim"
+   ],
+   "siblings": [
+    "find-the-good-parts",
+    "your-ai-share-with-signals"
+   ],
+   "origin": {
+    "issue": "#6345",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#6345 Design 2026-12-18"
+   },
+   "status": "armed",
+   "notes": "A stop with a decision shows its choices on the pinned card (tap = written answer), is read with its choices and default, and a Margin started while it is up answers it (stopAnswer link, never in packets). Send answers is on the stop set's Manage sheet.",
+   "role": "step"
+  },
+  {
    "id": "export-all-follows",
    "name": "Export all follows (Following.opml)",
    "job": "take my shows to another app",

@@ -321,6 +321,7 @@ extension Gate1AppModel {
         if !prompt.layer.isMuted { playImportedCommentaryCue() }
         silentMarginLanding = nil // a Margin that sounds, or waits to, takes the silent one's card (#4934)
         pendingImportedCommentary = prompt
+        markDecisionReached(prompt.interjection) // an assistant's question on the card is met: its default stands (#6345)
         importedCommentaryAutoPlayTask?.cancel()
         importedCommentaryAutoPlayTask = nil
         // One task for both: the auto-play delay, or the tone-only card's time to be tapped.

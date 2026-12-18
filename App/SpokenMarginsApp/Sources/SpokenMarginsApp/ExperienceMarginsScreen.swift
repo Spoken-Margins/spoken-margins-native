@@ -578,7 +578,11 @@ struct ExperienceMarginsScreen: View, Equatable {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(row.needsAttention ? AppColors.coral : AppColors.text)
                         .multilineTextAlignment(.leading)
-                    if row.interjection.replyTo != nil {
+                    if row.interjection.answersStop != nil {
+                        Label("Answer to a question", systemImage: "checkmark.bubble")
+                            .font(.caption)
+                            .foregroundStyle(AppColors.secondaryText)
+                    } else if row.interjection.replyTo != nil {
                         Label("Reply to a shared Margin", systemImage: "arrowshape.turn.up.left")
                             .font(.caption)
                             .foregroundStyle(AppColors.secondaryText)
@@ -1069,6 +1073,18 @@ struct SharedMarginDetailView: View {
                             .accessibilityIdentifier("sharedMargin.replyWritten.button")
                     } footer: {
                         Text("Your reply is saved at this moment and goes out with the Margins. Their recording is not sent again.")
+                    }
+                }
+                // An assistant's question is answered here too (#6345): the answer stays on this phone until Send answers.
+                if current.layer.itemId != nil, current.layer.isStopLayer, current.interjection.decision != nil,
+                   SharedMarginReplyPlace(current.interjection) != nil {
+                    Section {
+                        Button("Answer", systemImage: "mic.fill") { reply(inWriting: false) }
+                            .accessibilityIdentifier("sharedMargin.answer.button")
+                        Button("Answer in writing", systemImage: "square.and.pencil") { reply(inWriting: true) }
+                            .accessibilityIdentifier("sharedMargin.answerWritten.button")
+                    } footer: {
+                        Text("Your answer is saved at this moment and stays on this phone until you send your answers.")
                     }
                 }
                 Section {

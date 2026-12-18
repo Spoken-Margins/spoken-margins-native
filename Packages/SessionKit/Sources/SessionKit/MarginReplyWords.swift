@@ -72,6 +72,13 @@ public enum MarginReplyWords {
     /// With words: `Replying to Sam: “first words…”`. With none (a voice Margin sent without a transcript, whose words are
     /// the stand-in `SharedMarginPlaceholderWords` recognises): `Replying to Sam's Margin at 1:45`, or without the time when the
     /// sender's isn't known. Never the stand-in itself, and never a quote inside the quote.
+    /// "Answering Claude: “Ship Friday, or wait a week?”" for an answer to an assistant's decision (#6345).
+    public static func answeringCaption(by: String?, question: String) -> String {
+        let who = name(by)
+        guard let excerpt = excerpt(of: question) else { return "Answering \(who)" }
+        return "Answering \(who): \u{201C}\(excerpt)\u{201D}"
+    }
+
     public static func replyingCaption(senderLabel: String?, parentText: String, parentTimeMs: Int?) -> String {
         guard let excerpt = excerpt(of: parentText) else {
             let time = parentTimeMs.map { " at \(clock(milliseconds: $0))" } ?? ""

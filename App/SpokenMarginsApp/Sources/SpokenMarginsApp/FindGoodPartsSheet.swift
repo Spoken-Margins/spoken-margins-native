@@ -21,6 +21,7 @@ struct FindGoodPartsSheet: View {
         let remove: @MainActor () -> Void
         let startOver: @MainActor () -> Void
         let close: @MainActor () -> Void
+        let sendAnswers: @MainActor () -> Void
     }
 
     var body: some View {
@@ -115,10 +116,13 @@ struct FindGoodPartsSheet: View {
         case .preview(let preview):
             stopList(rows: preview.rows, unplaced: preview.unplaced)
         case .manage(let managed):
+            if let answers = currentAnswers(managed) { answerList(answers) }
             stopList(rows: managed.rows, unplaced: managed.unplaced)
             Button(GoodPartsSheetWords.askAgainTitle, systemImage: "arrow.clockwise") { actions.startOver() }
                 .font(.subheadline.weight(.semibold))
                 .accessibilityIdentifier("goodParts.askAgain")
+            // With decisions, Send answers takes the bar and Remove waits at the end of the list (#6345).
+            if currentAnswers(managed) != nil { removeButton }
         }
     }
 
@@ -187,20 +191,67 @@ struct FindGoodPartsSheet: View {
                         .disabled(goodParts.isAdding)
                     notNow
                 }
-            case .manage:
-                Button(GoodPartsSheetWords.doneTitle) { actions.close() }
-                    .buttonStyle(SecondaryButtonStyle())
-                    .accessibilityIdentifier("goodParts.done")
-                Button(GoodPartsSheetWords.removeTitle) { actions.remove() }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(AppColors.dangerText)
-                    .accessibilityIdentifier("goodParts.remove")
+            case .manage(let managed):
+                if let answers = currentAnswers(managed) {
+                    primary("Send answers to \(answers.by)", symbol: "square.and.arrow.up", id: "goodParts.sendAnswers", action: actions.sendAnswers)
+                    Button(GoodPartsSheetWords.doneTitle) { actions.close() }
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityIdentifier("goodParts.done")
+                } else {
+                    Button(GoodPartsSheetWords.doneTitle) { actions.close() }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .accessibilityIdentifier("goodParts.done")
+                    removeButton
+                }
             }
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity)
         .background(.bar)
+    }
+
+    private var removeButton: some View {
+        Button(GoodPartsSheetWords.removeTitle) { actions.remove() }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(AppColors.dangerText)
+            .accessibilityIdentifier("goodParts.remove")
+    }
+
+    /// The decisions of the set the sheet manages, once read; nil for a set with none.
+    private func currentAnswers(_ managed: StopLayerPlan.Managed) -> GoodPartsModel.Answers? {
+        guard let answers = goodParts.answers, answers.layerId == managed.layerId, !answers.rows.isEmpty else { return nil }
+        return answers
+    }
+
+    /// "Decisions · 2 answered · 1 open", then each question with what stands for it (Design "Manage").
+    @ViewBuilder
+    private func answerList(_ answers: GoodPartsModel.Answers) -> some View {
+        Text(["Decisions", DecisionAnswers.countsLine(answers.rows)].compactMap { $0 }.joined(separator: " \u{00B7} "))
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(AppColors.secondaryText)
+            .accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(answers.rows) { row in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(row.number). \(row.question)")
+                        .font(.subheadline)
+                        .foregroundStyle(AppColors.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(row.statusLine)
+                        .font(.footnote.weight(row.state == .answered ? .semibold : .regular))
+                        .foregroundStyle(AppColors.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("goodParts.decision.\(row.number)")
+                if row.id != answers.rows.last?.id { Divider() }
+            }
+        }
+        .padding(.horizontal, 12)
+        .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private var notNow: some View {
@@ -386,7 +437,8 @@ struct FindGoodPartsPresentation: ViewModifier {
                 notNow: { model.goodPartsNotNow() },
                 remove: { model.goodPartsRemove() },
                 startOver: { model.goodPartsStartOver() },
-                close: { model.goodParts.close() }))
+                close: { model.goodParts.close() },
+                sendAnswers: { model.sendDecisionAnswers() }))
         }
     }
 }

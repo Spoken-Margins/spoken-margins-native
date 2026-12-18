@@ -1,41 +1,8 @@
 import Foundation
 
-/// A decision an assistant asks the listener on one of its stops (#6345, Design "Format and the assistant's prompt"):
-/// the stop's `note` is the question, and this says the assistant's own id for it, the choices, and the one that stands
-/// if the listener says nothing.
-///
-/// ```json
-/// { "quote": "We can ship Friday with the old screenshots, or hold a week",
-///   "note": "Ship Friday, or wait a week for new screenshots?",
-///   "decision": { "id": "ship-date", "options": ["Ship Friday", "Wait a week"], "default": "Ship Friday" } }
-/// ```
-///
-/// An older build reads such a stop as a plain stop (its note only), because `link-list.v1` readers ignore keys they
-/// don't know. Stored on the stop's record (`ImportedCommentaryInterjection.decision`, local JSON only; older builds
-/// ignore the key). The listener's answer is their own Margin whose `replyTo` names the stop (`Interjection.answersStop`).
-public struct StopDecision: Codable, Equatable, Hashable, Sendable {
-    /// The assistant's id for the question, which every answer goes back under.
-    public var id: String
-    /// The choices, in the assistant's order: none (an open question, answered in words) or 2 to `maxOptions`.
-    public var options: [String]
-    /// The choice that stands if the listener says nothing, or nil when there is no safe default.
-    public var defaultOption: String?
-    /// When the listener first reached it: its card showed, it was read aloud, Skim landed on it, or it was answered.
-    /// Local only. Nil while not reached.
-    public var reachedAt: Date?
-
-    private enum CodingKeys: String, CodingKey {
-        case id, options, reachedAt
-        case defaultOption = "default"
-    }
-
-    public init(id: String, options: [String] = [], defaultOption: String? = nil, reachedAt: Date? = nil) {
-        self.id = id
-        self.options = options
-        self.defaultOption = defaultOption
-        self.reachedAt = reachedAt
-    }
-
+/// Reading and checking an assistant's decision (#6345). The stored type is in SharingModels.swift, beside the record
+/// that holds it, so the shipped-build compatibility check watches it.
+extension StopDecision {
     public static let maxOptions = 4
     public static let maxOptionCharacters = 40
     public static let maxIdCharacters = 40

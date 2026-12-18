@@ -61,6 +61,8 @@ struct PinnedMarginCardView: View {
     /// The one line under the headline: what is wrong with the Margin first (being placed, an approximate place), then
     /// what a reply answers, then what the stage means.
     private func detail(_ card: PinnedMarginCard) -> String {
+        // An assistant's question says the question itself in every stage (#6345).
+        if card.decision != nil { return card.detail }
         // A Margin waiting for a tap shows what it says, so the listener can choose. One that plays by itself after a beat
         // keeps the card's own line: it would change the card's height for 420 ms.
         if card.stage == .waitingForTap, let pending = model.pendingImportedCommentary,
@@ -109,6 +111,7 @@ struct PinnedMarginCardView: View {
             if case .caughtUp(_, _, let text, _) = model.pinnedMarginCard?.stage { caughtUpShare = PlainTextShare(text: text) }
         case .dismissCaughtUp: model.noteCatchUp(.dismissed)
         case .changeMarginDestination: model.reopenMarginDestination()
+        case .answer(let choice): model.answerDecisionOnCard(with: choice)
         }
     }
 
@@ -376,6 +379,7 @@ struct PinnedMarginCardBody: View {
         case .letFriendKnow: "pinnedCard.letFriendKnow"
         case .dismissCaughtUp: "pinnedCard.dismissCaughtUp"
         case .changeMarginDestination: "marginCard.changeMarginDestination"
+        case .answer: "marginCard.decision.choice"
         }
     }
 
@@ -390,6 +394,7 @@ struct PinnedMarginCardBody: View {
         // A message, not Margins: the share arrow means only Share Margins on the player (#5601).
         case .letFriendKnow: "paperplane"
         case .changeMarginDestination: "tray.full"
+        case .answer: "checkmark"
         }
     }
 }

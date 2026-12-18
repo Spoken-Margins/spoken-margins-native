@@ -334,3 +334,91 @@ final class DecisionAnswerStorageTests: XCTestCase {
         XCTAssertNil(try store.loadInterjection(id: "m", sessionId: "s1")?.replyTo)
     }
 }
+
+/// The card, the reading and the answer link for one stored decision set (#6345, Design "Screens").
+final class DecisionCardTests: XCTestCase {
+    private let item = StopLayerPlan.ItemText(
+        id: "plan", title: "Launch plan",
+        text: "Intro words come first. \(quote2). Then more words. \(quote1). Some more. \(quote3). The end.", chapters: [])
+    private let identity = SharedItemIdentity(itemType: .text, canonicalURL: "https://example.org/plan", title: "Launch plan")
+    private let now = Date(timeIntervalSince1970: 1_790_000_000)
+
+    private func stored(_ stops: String) throws -> (ImportedCommentaryLayer, [ImportedCommentaryInterjection]) {
+        let store = InMemorySessionRepository()
+        let reply = try list(stops)
+        let entry = try XCTUnwrap(reply.entries.first)
+        let preview = StopLayerPlan.preview(reply: reply, entry: entry, item: item, existing: [])
+        guard case .added(let layerId) = try StopLayerPlan.add(preview, identity: identity, store: store, now: now) else {
+            throw XCTSkip("not added")
+        }
+        let layer = try XCTUnwrap(try store.loadImportedCommentaryLayer(id: layerId))
+        return (layer, try store.loadImportedCommentaryInterjections(layerId: layerId))
+    }
+
+    private func decisionSet() throws -> (ImportedCommentaryLayer, ImportedCommentaryInterjection, ImportedCommentaryInterjection) {
+        let (layer, records) = try stored([
+            stop(quote1, "Ship Friday, or wait a week?", decision: #"{ "id": "ship-date", "options": ["Ship Friday", "Wait a week"], "default": "Wait a week" }"#),
+            stop(quote2, "A plain note", decision: nil),
+        ].joined(separator: ","))
+        let ship = try XCTUnwrap(records.first { $0.decision != nil })
+        let plain = try XCTUnwrap(records.first { $0.decision == nil })
+        return (layer, ship, plain)
+    }
+
+    private func written(_ words: String, answering link: MarginReplyLink, at seconds: TimeInterval) -> Interjection {
+        Interjection(
+            id: "w\(seconds)", itemId: "plan", sessionId: "s1", targetType: .item, targetId: "plan",
+            createdAt: now.addingTimeInterval(seconds), roughPercent: 40,
+            anchor: Anchor(anchorType: .text, startChar: 0, endChar: 0, anchorBefore: "", anchorAfter: "", mediaTimeMs: nil),
+            audioPath: nil, audioStatus: "none", transcriptionStatus: "transcribed", transcript: words, cleanedTranscript: nil,
+            displayText: nil, status: "active", captureKind: .written, replyTo: link)
+    }
+
+    func testTheCardAsksWithTheDefaultFirstAndAPlainStopKeepsItsCard() throws {
+        let (layer, ship, _) = try decisionSet()
+        let decision = try XCTUnwrap(DecisionAnswers.cardDecision(for: ship, in: layer, margins: []))
+        let card = PinnedMarginCard(
+            subject: SilentMarginLanding.subject(for: layer), stage: .waitingForTap, position: "1 of 2", noun: .article, decision: decision)
+        XCTAssertEqual(card.headline, "Claude asks \u{00B7} 1 of 2")
+        XCTAssertEqual(card.detail, "Ship Friday, or wait a week?")
+        XCTAssertEqual(card.actions.map(\.title), ["Wait a week", "Ship Friday", "Dismiss"], "the default leads")
+        XCTAssertEqual(card.actions.map(\.prominence), [.primary, .secondary, .quiet])
+        XCTAssertEqual(card.actions.first?.job, .answer("Wait a week"))
+        let plain = PinnedMarginCard(subject: SilentMarginLanding.subject(for: layer), stage: .waitingForTap, noun: .article)
+        XCTAssertFalse(plain.actions.contains { if case .answer = $0.job { return true } else { return false } })
+    }
+
+    func testAnAnswerTakesTheChoicesAwayAndTheNewestWins() throws {
+        let (layer, ship, plain) = try decisionSet()
+        let link = ship.replyLink(in: layer)
+        let margins = [written("Ship Friday", answering: link, at: 1), written("wait a week", answering: link, at: 5)]
+        let decision = try XCTUnwrap(DecisionAnswers.cardDecision(for: ship, in: layer, margins: margins))
+        XCTAssertEqual(decision.answeredWith, "Wait a week", "the newest answer, read as the choice it names")
+        let card = PinnedMarginCard(subject: SilentMarginLanding.subject(for: layer), stage: .silentHere(words: nil, isApproximate: false),
+                                    noun: .article, decision: decision)
+        XCTAssertEqual(card.actions.map(\.title), ["Dismiss"])
+        XCTAssertTrue(card.detail.hasSuffix("\u{2713} Answered: Wait a week"))
+        XCTAssertNil(DecisionAnswers.cardDecision(for: plain, in: layer, margins: margins))
+    }
+
+    func testAMarginStartedOverADecisionAnswersItAndOverAPlainStopAnswersNothing() throws {
+        let (layer, ship, plain) = try decisionSet()
+        let draft = try XCTUnwrap(MarginReplyDraft(parent: ship, in: layer))
+        XCTAssertTrue(draft.answersDecision)
+        XCTAssertTrue(draft.link.namesAStop)
+        XCTAssertTrue(draft.caption.hasPrefix("Answering Claude: \u{201C}Ship Friday"))
+        XCTAssertNil(MarginReplyDraft(parent: plain, in: layer), "no reply to a plain stop (#5475)")
+        // The saved Margin keeps the link apart from friend replies.
+        let answer = written("Ship Friday", answering: draft.link, at: 1)
+        XCTAssertEqual(answer.answersStop, draft.link)
+    }
+
+    func testTheReadingSaysWhoAsksTheChoicesAndTheDefault() throws {
+        let (layer, ship, plain) = try decisionSet()
+        let reading = try XCTUnwrap(WrittenMarginReading.of(ship, in: layer))
+        XCTAssertTrue(reading.intro.hasPrefix("Claude asks"), reading.intro)
+        XCTAssertTrue(reading.text.contains("Ship Friday, or wait a week?"))
+        XCTAssertTrue(reading.text.contains("Wait a week"))
+        XCTAssertEqual(WrittenMarginReading.of(plain, in: layer)?.text, "A plain note")
+    }
+}

@@ -71,7 +71,7 @@ public enum GoodPartsPrompt {
     }
 
     /// The paragraph the daily brief's prompt gains while the Labs switch is on (Design "The prompts").
-    public static let briefParagraph = "If something on the list takes more than about 30 minutes to hear and you have read its text, you may add up to \(askedStops.upperBound) \"stops\" to its entry, as \"stops\": [{ \"quote\": \"its opening words, copied exactly\", \"note\": \"one line on why\" }]. Leave stops out for anything you haven't read. Put your own name in \"by\"."
+    public static let briefParagraph = "If something on the list takes more than about 30 minutes to hear and you have read its text, you may add up to \(askedStops.upperBound) \"stops\" to its entry, as \"stops\": [{ \"quote\": \"its opening words, copied exactly\", \"note\": \"one line on why\" }]. Leave stops out for anything you haven't read. If a stop is a choice you need from me, make its note the question and add \"decision\": { \"id\": \"short-id\", \"options\": [\"two to four short choices\"], \"default\": \"what stands if I say nothing\" }. Put your own name in \"by\"."
 
     private static func jsonEscaped(_ text: String) -> String {
         var out = ""

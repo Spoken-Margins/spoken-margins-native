@@ -272,10 +272,15 @@ public struct MarginReplyDraft: Equatable, Sendable {
     /// Where the sender was in their source when they left the Margin, for naming one that has no words (#3890).
     public let parentTimeMs: Int?
 
-    /// Nil for a stop (#5475): it came from no one's packet, so nothing answers it, from any route (the reply button, a
-    /// moment's or the shared player's 20 s window, a reopened draft).
+    /// Whether the parent is one of an assistant's decisions (#6345): the answer goes back to the assistant, never in a packet.
+    public let answersDecision: Bool
+
+    /// Nil for a plain stop (#5475): it came from no one's packet, so nothing answers it, from any route (the reply button,
+    /// a moment's or the shared player's 20 s window, a reopened draft). A decision is the one stop that takes an answer
+    /// (#6345); its link names the stop and is stored apart from friend replies (`Interjection.answersStop`).
     public init?(parent: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer) {
-        guard !layer.isStopLayer else { return nil }
+        guard !layer.isStopLayer || parent.decision != nil else { return nil }
+        answersDecision = layer.isStopLayer
         link = parent.replyLink(in: layer)
         parentSenderLabel = MarginLayerSynthesis.label(layer.displayLabel)
         parentText = parent.approvedTranscript
@@ -284,6 +289,7 @@ public struct MarginReplyDraft: Equatable, Sendable {
 
     /// One line for the recording and writing screens (`MarginReplyWords.replyingCaption`).
     public var caption: String {
-        MarginReplyWords.replyingCaption(senderLabel: parentSenderLabel, parentText: parentText, parentTimeMs: parentTimeMs)
+        if answersDecision { return MarginReplyWords.answeringCaption(by: parentSenderLabel, question: parentText) }
+        return MarginReplyWords.replyingCaption(senderLabel: parentSenderLabel, parentText: parentText, parentTimeMs: parentTimeMs)
     }
 }

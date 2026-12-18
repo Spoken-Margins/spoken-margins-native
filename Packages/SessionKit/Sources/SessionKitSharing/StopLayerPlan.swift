@@ -470,7 +470,9 @@ public enum StopLayerPlan {
     // MARK: - The brief path: stops that wait for their text
 
     /// Stores `entry`'s stops on `itemId` as a set waiting for the text (Design "Waiting for text"). A contributor who
-    /// already has a live set on the item keeps it: the new one is skipped, never silently replaced. False when skipped.
+    /// already has a live set on the item keeps it: the new one is skipped, never silently replaced, unless the new one holds
+    /// decisions (#6345): a new round of questions replaces the last set, which is removed (restorable) once the new one is in.
+    /// False when skipped.
     @discardableResult
     public static func attachPending(
         reply: StopLayerReply, entry: StopLayerReply.Entry, itemId: String, identity: SharedItemIdentity,
