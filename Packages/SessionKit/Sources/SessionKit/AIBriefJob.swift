@@ -341,6 +341,13 @@ public enum AIBriefJob {
     /// The Crash course's one send (#5872): the brief and the what-I've-heard file in one share sheet.
     public static let sendToMyAI = "Send to My AI"
     public static let copyBriefOnly = "Copy Brief Only"
+    /// The Crash course brief's title and its first row's detail: "Know the basics · a long day" (#5872 Design, mockup 4).
+    public static let crashCourseBriefTitle = "Your crash course brief"
+    public static func crashCourseTopicDetail(_ answers: AIBriefAnswers) -> String {
+        [answers.level?.title, answers.pace.title.lowercased()].compactMap { $0 }.joined(separator: " \u{B7} ")
+    }
+    /// The brief's ⋯ menu, which holds Copy Brief Only.
+    public static let moreActions = "More"
     public static let heardTitle = "What you've heard"
     public static let marginWordsTitle = "My Margins' words"
 

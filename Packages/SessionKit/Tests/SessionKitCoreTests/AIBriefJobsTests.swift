@@ -61,6 +61,16 @@ final class AIBriefJobsTests: XCTestCase {
         XCTAssertFalse(text.contains("\"follow\""), "a Library job suggests no shows")
     }
 
+    /// #5872 Design mockup 4: the brief's first row reads "Know the basics · a long day".
+    func testCrashCourseBriefTopicRow() {
+        var answers = AIBriefAnswers(tile: .crashCourse)
+        answers.level = .basics
+        answers.pace = .longDay
+        XCTAssertEqual(AIBriefJob.crashCourseTopicDetail(answers), "Know the basics \u{B7} a long day")
+        answers.level = nil
+        XCTAssertEqual(AIBriefJob.crashCourseTopicDetail(answers), "a long day")
+    }
+
     // Host test 4: Every morning keeps the daily brief's rules.
     func testEveryMorningIsTheDailyBriefWithTheQuickFolderLine() {
         let text = prompt(.crashCourse(topic: "Soil", level: .newToIt, pace: .everyMorning, quickFolderName: "AI \"Inbox\""))

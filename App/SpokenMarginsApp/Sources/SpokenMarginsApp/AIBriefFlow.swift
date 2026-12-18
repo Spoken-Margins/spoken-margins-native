@@ -146,6 +146,18 @@ struct AIBriefFlow: View {
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
+            if answers.tile == .crashCourse, answers.step == .brief, !isInLibrary {
+                Menu {
+                    Button(AIBriefJob.copyBriefOnly, systemImage: "doc.on.doc") { copyBriefOnly() }
+                        .accessibilityIdentifier("aiBrief.copy")
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .accessibilityLabel(AIBriefJob.moreActions)
+                .accessibilityIdentifier("aiBrief.more")
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
             if isInLibrary {
                 Button(AIBriefJob.done) { finish() }
                     .accessibilityIdentifier("aiBrief.libraryDone")
@@ -156,6 +168,14 @@ struct AIBriefFlow: View {
                     .accessibilityIdentifier("aiBrief.cancel")
             }
         }
+    }
+
+    /// The Crash course's ⋯ › Copy Brief Only: the brief without the listening file (#5872).
+    private func copyBriefOnly() {
+        copyBrief()
+        answers.shared = false
+        answers.step = .paste
+        AccessibilityNotification.Announcement(AIBriefJob.copiedAnnouncement).post()
     }
 
     /// Cancel, Done and the collection row: the answers are dropped and the sheet closes.
@@ -387,35 +407,46 @@ struct AIBriefFlow: View {
 
     private var briefPage: some View {
         ScrollView {
-            VStack(spacing: 44) {
-                VStack(spacing: 8) {
-                    Text(AIBriefJob.briefEyebrow)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(AppColors.secondaryText)
-                    briefPicture
-                    Text(AIBriefJob.briefTitle(answers, date: Date()))
-                        .font(.system(.largeTitle, design: .serif).weight(.bold))
+            VStack(spacing: answers.tile == .crashCourse ? 18 : 44) {
+                if answers.tile == .crashCourse {
+                    // #5872 Design mockup 4: a title, then what goes (topic, what you've heard, Margins' words).
+                    Text(AIBriefJob.crashCourseBriefTitle)
+                        .font(.system(.title2, design: .serif).weight(.bold))
                         .foregroundStyle(AppColors.text)
-                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
-                    Text(AIBriefJob.briefFootnote(answers))
-                        .font(.footnote)
-                        .foregroundStyle(AppColors.secondaryText)
-                        .multilineTextAlignment(.center)
-                    if answers.tile == .tidy {
-                        // The only brief that carries the listener's own data says so.
-                        Label(AIBriefJob.tidyPrivacyLine(followCount: model.feedSubscriptions.count), systemImage: "lock")
+                        .accessibilityIdentifier("aiBrief.crashTitle")
+                    heardRows
+                } else {
+                    VStack(spacing: 8) {
+                        Text(AIBriefJob.briefEyebrow)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(AppColors.secondaryText)
+                        briefPicture
+                        Text(AIBriefJob.briefTitle(answers, date: Date()))
+                            .font(.system(.largeTitle, design: .serif).weight(.bold))
+                            .foregroundStyle(AppColors.text)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
+                        Text(AIBriefJob.briefFootnote(answers))
                             .font(.footnote)
                             .foregroundStyle(AppColors.secondaryText)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, 6)
-                            .accessibilityIdentifier("aiBrief.tidyPrivacy")
+                            .multilineTextAlignment(.center)
+                        if answers.tile == .tidy {
+                            // The only brief that carries the listener's own data says so.
+                            Label(AIBriefJob.tidyPrivacyLine(followCount: model.feedSubscriptions.count), systemImage: "lock")
+                                .font(.footnote)
+                                .foregroundStyle(AppColors.secondaryText)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, 6)
+                                .accessibilityIdentifier("aiBrief.tidyPrivacy")
+                        }
                     }
+                    RoundTripStrip(stage: answers.step == .paste ? (answers.shared ? .shared : .copied) : .ready,
+                                   animates: answers.step == .brief && !reduceMotion)
                 }
-                if answers.tile == .crashCourse { heardRows }
-                RoundTripStrip(stage: answers.step == .paste ? (answers.shared ? .shared : .copied) : .ready,
-                               animates: answers.step == .brief && !reduceMotion)
                 pasteBox
             }
             .padding(.horizontal, 20)
@@ -430,6 +461,21 @@ struct AIBriefFlow: View {
     /// Margins' words (the Rules sheet's own, off by default).
     private var heardRows: some View {
         VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                Label(answers.topic, systemImage: "sparkles")
+                    .foregroundStyle(AppColors.text)
+                Text(AIBriefJob.crashCourseTopicDetail(answers))
+                    .font(.subheadline)
+                    .foregroundStyle(AppColors.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(minHeight: 48)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("aiBrief.topic")
+            Divider().padding(.leading, 14)
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Label(AIBriefJob.heardTitle, systemImage: "headphones")
                     .foregroundStyle(AppColors.text)
@@ -568,12 +614,11 @@ struct AIBriefFlow: View {
                 primaryButton(AIBriefJob.sendToMyAI, symbol: "paperplane", id: "aiBrief.send", isEnabled: !isPreparingShare) {
                     shareBrief()
                 }
-                secondaryButton(AIBriefJob.copyBriefOnly, id: "aiBrief.copy") {
-                    copyBrief()
-                    answers.shared = false
-                    answers.step = .paste
-                    AccessibilityNotification.Announcement(AIBriefJob.copiedAnnouncement).post()
+                // A reply can be pasted from the start (Design mockup 4); Copy Brief Only is in the toolbar's ⋯.
+                secondaryButton(paste == .reading ? AIBriefJob.readingReply : AIBriefJob.pasteReply, id: "aiBrief.paste") {
+                    pasteFromClipboard()
                 }
+                .disabled(paste == .reading)
             } else {
                 primaryButton(AIBriefJob.copyBrief, symbol: "doc.on.doc", id: "aiBrief.copy", isEnabled: true) {
                     copyBrief()

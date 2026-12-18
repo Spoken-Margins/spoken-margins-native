@@ -172,6 +172,13 @@ extension Gate1AppModel {
         return trail.miniPlayerLine(for: stop)
     }
 
+    /// Now's line under the title on the trail: "Chip export controls · source 2 of 9" (Design mockup 5).
+    var stopTrailSourceLine: String? {
+        guard let trail = activeStopTrail,
+              let row = libraryCollectionRows.first(where: { $0.collectionID == trail.collectionID }) else { return nil }
+        return trail.sourceLine(collectionName: row.name, itemID: snapshot.itemId ?? activeItemId)
+    }
+
     /// A source the queue started on the trail (the one before it ended) opens at its first stop (Design "Flow" 6).
     func landOnFirstTrailStop(ifOnTrailFor itemID: String) {
         guard let trail = activeStopTrail, let stop = trail.firstStop(in: itemID) else { return }

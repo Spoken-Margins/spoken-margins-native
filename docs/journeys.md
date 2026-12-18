@@ -405,9 +405,9 @@ A listener asks their own AI (Claude, ChatGPT or another) for a crash course and
 2. Tap **Crash course** (`yourAI.job.crashCourse`).
    - Pass: a sheet on "What do you want to learn?" with example chips; Next (`aiBrief.next`) is off while the field is blank; three progress dots.
 3. Tap the "Soil" chip (under the field: "Or attach a syllabus in your AI's chat."), Next. On "Where are you starting?" Next stays off until a pick; tap **Know the basics**, Next. On "How much time do you have?" keep **About an hour** (the others: An afternoon, A long day, Every morning), Next.
-   - Pass: the brief reads "You'll get back", a panel of three numbered lines, "Crash course: Soil", "About an hour, in order · a collection in your Library", then **What you've heard** reading "Nothing heard yet" on a fresh install, and the **My Margins' words** switch, off (#5872). The buttons are **Send to My AI** (`aiBrief.send`) and **Copy Brief Only** (`aiBrief.copy`).
-4. Tap **Copy Brief Only** (`aiBrief.copy`).
-   - Pass: the first circle reads "Copied", and the button becomes **Paste your AI's reply** (`aiBrief.paste`).
+   - Pass: the brief reads "Your crash course brief", then one panel: "Soil" with its level and time ("… · about an hour"), **What you've heard** reading "Nothing heard yet" on a fresh install, and the **My Margins' words** switch, off (#5872). The buttons are **Send to My AI** (`aiBrief.send`) and **Paste your AI's reply** (`aiBrief.paste`); the toolbar's ⋯ (`aiBrief.more`) holds **Copy Brief Only**.
+4. Tap ⋯ (`aiBrief.more`), then **Copy Brief Only** (`aiBrief.copy`).
+   - Pass: **Paste your AI's reply** (`aiBrief.paste`) is the main button, with **Copy brief again** under it.
 5. Put a valid titled reply on the pasteboard (typed into Notes, then Select All and Copy; simulator `pbcopy` doesn't reach the app), and tap **Paste your AI's reply**. Allow Paste if iOS asks.
    - Pass: "Reading your AI's reply…", then "In your Library" with the collection row, its first three entries numbered, and a pinned **Play All** (`aiBrief.playAll`); no banner shows behind the sheet. **Play All** starts the first item and closes the sheet; back on Your AI, the Paste row reads "Last: <title> · today".
 6. Copy the brief itself (Copy brief again) and tap **Paste your AI's reply** on Your AI.

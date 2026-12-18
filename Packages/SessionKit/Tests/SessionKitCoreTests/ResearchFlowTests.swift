@@ -187,7 +187,31 @@ private enum SharedMarginPlaybackPositionProbe {
     }
 }
 
+final class CollectionStopsDetailLineTests: XCTestCase {
+    /// Design: "9 items · 23 stops from Claude"; the stops replace the unfinished count, not follow it (audit on 0c8a0ab).
+    func testStopsLineReplacesTheUnfinishedCount() {
+        let collection = ItemCollection(id: "c", name: "Chips", itemIDs: ["a", "b"], createdAt: Date(timeIntervalSince1970: 1))
+        let rows = Dictionary(uniqueKeysWithValues: ["a", "b"].map {
+            ($0, LibraryItemRow(id: $0, title: "Title \($0)", status: "ready", canDelete: true, mediaType: "text", storageRecencyRank: .max))
+        })
+        let progress = LibraryCollectionProgress(collection: collection, rows: rows)
+        let stops = CollectionStopTrail.stopsLine(count: 23, by: "Claude")
+        XCTAssertEqual(progress.detailLine(stopsLine: stops), "2 items \u{B7} \(stops)")
+        XCTAssertFalse(progress.detailLine(stopsLine: stops).contains("unfinished"))
+        let empty = LibraryCollectionProgress(collection: ItemCollection(id: "e", name: "E", itemIDs: [], createdAt: Date(timeIntervalSince1970: 1)), rows: [:])
+        XCTAssertEqual(empty.detailLine(stopsLine: stops), empty.detailLine, "an empty collection keeps its own words")
+    }
+}
+
 final class CollectionStopTrailTests: XCTestCase {
+    func testSourceLineCountsEveryCollectionSource() {
+        let trail = CollectionStopTrail.make(collectionID: "c", entries: [
+            .init(itemID: "a", isFinished: false), .init(itemID: "b", isFinished: false), .init(itemID: "c", isFinished: true),
+        ], rows: [])
+        XCTAssertEqual(trail.sourceLine(collectionName: "Chip export controls", itemID: "b"), "Chip export controls \u{B7} source 2 of 3")
+        XCTAssertNil(trail.sourceLine(collectionName: "Chip export controls", itemID: "z"))
+    }
+
     private func stop(_ id: String, _ item: String, _ at: Int, heard: Bool = false, text: Bool = false) -> CollectionStopTrail.Stop {
         .init(id: id, itemID: item, position: at, usesTextPositions: text, heard: heard, note: id)
     }

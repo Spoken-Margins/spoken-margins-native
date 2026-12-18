@@ -1820,6 +1820,15 @@ struct PlaybackScreen: View {
                 .foregroundStyle(AppColors.watchSecondary)
                 .accessibilityIdentifier("playback.showTitle")
         }
+
+        // On Play the Stops: which collection, and which of its sources this is (#5872 Design, mockup 5).
+        if let trailLine = model.stopTrailSourceLine {
+            Text(trailLine)
+                .font(.subheadline)
+                .foregroundStyle(AppColors.watchSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("playback.stopTrailSource")
+        }
     }
 
     /// In the landscape split's column at accessibility sizes the scrubber's labels go under the bar, so the bar keeps

@@ -241,8 +241,8 @@ struct LibraryCollectionScreen: View {
     /// "9 items · 23 stops from Claude" on a collection with stops (#5872).
     private func detailLine(_ row: LibraryCollectionRow) -> String {
         guard let trail, trail.hasStops else { return row.progress.detailLine }
-        return row.progress.detailLine + " \u{B7} "
-            + CollectionStopTrail.stopsLine(count: trail.count, by: model.stopTrailContributor(for: row))
+        return row.progress.detailLine(
+            stopsLine: CollectionStopTrail.stopsLine(count: trail.count, by: model.stopTrailContributor(for: row)))
     }
 
     @ViewBuilder private func headerButtons(_ row: LibraryCollectionRow) -> some View {

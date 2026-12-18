@@ -195,6 +195,13 @@ public struct CollectionStopTrail: Equatable, Sendable {
         return parts.joined(separator: " \u{B7} ")
     }
 
+    /// Now's line under the title on the trail: "Chip export controls · source 2 of 9" (#5872 Design, mockup 5). Nil
+    /// for an item that isn't one of the trail's sources.
+    public func sourceLine(collectionName: String, itemID: String) -> String? {
+        guard let index = sources.firstIndex(where: { $0.itemID == itemID }) else { return nil }
+        return "\(collectionName) \u{B7} source \(index + 1) of \(sources.count)"
+    }
+
     /// The mini-player's line on the trail: "Stop 5 of 23".
     public func miniPlayerLine(for stop: Stop) -> String? {
         number(of: stop.id).map { "Stop \($0) of \(count)" }
