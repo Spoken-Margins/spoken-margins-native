@@ -2234,7 +2234,7 @@ final class Gate1AppModel: ObservableObject {
             reportSuccess("Compact control \(command.rawValue) \(result.delegatedToCanonicalRuntime ? "delegated" : "handled").")
             if command == .finishInterjection { reportMarginSaved(captureVerdict) }
         } catch {
-            if command == .finishInterjection { recordSpokenMarginSavedBeforeFailure(engine?.lastScheduledTranscriptionInterjectionId) }
+            if command == .finishInterjection { recordSpokenMarginSavedBeforeFailure(engine?.lastStoredMargin) }
             if command == .beginInterjection || command == .finishInterjection || command == .cancelInterjection {
                 streamingSpeechQueue.resumeAfterInterjection()
             }
