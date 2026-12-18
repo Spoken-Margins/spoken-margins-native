@@ -9,12 +9,25 @@ public enum SharedMarginReplyPlace: Equatable, Sendable {
     case text(charOffset: Int)
 
     public init?(_ interjection: ImportedCommentaryInterjection) {
+        // A match in the listener's own text comes first. An article the sender heard as prepared narration also sends
+        // that narration's time (`SessionEngine.buildAnchor`), which `SharedMarginPlaybackPosition` falls back to, but it
+        // is another voice's clock: Reply sought it, which a text session refuses, or landed on the wrong passage of the
+        // listener's own narration (#6425). The passage is found on narration too (`SessionEngine.seekText`).
+        if let start = Self.verifiedTextStart(interjection.resolution) {
+            self = .text(charOffset: start)
+            return
+        }
         if let position = SharedMarginPlaybackPosition(interjection) {
             self = .media(timeMs: position.mediaTimeMs)
             return
         }
-        guard SharedMarginPlaybackPosition.hasVerifiedTextPlace(interjection.resolution),
-              let start = interjection.resolution.localStartChar else { return nil }
-        self = .text(charOffset: start)
+        return nil
+    }
+
+    /// Where the listener's copy matched the Margin's words, when it matched them at one place.
+    static func verifiedTextStart(_ resolution: ImportedAnchorResolution) -> Int? {
+        guard resolution.evidenceClass == .articleTextVerified, !resolution.isAmbiguous,
+              let start = resolution.localStartChar, start >= 0 else { return nil }
+        return start
     }
 }

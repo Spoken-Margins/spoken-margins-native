@@ -644,7 +644,9 @@ extension Gate1AppModel {
     func playSharedMarginMoment(_ row: SharedMarginRow) {
         endQuietListenOnExplicitStart(itemId: row.layer.itemId) // a Margin the listener started turns Margins on (#5689)
         noteCatchUp(.play) // playing a Margin puts the caught-up card away (#4785)
-        recordMarginTap(.shared, startSharedMarginMoment(row))
+        // A Margin matched at a passage of the open item goes there, not to the sender's time (#6425).
+        let atPassage = SharedMarginListPlay.playsAtPassage(row.interjection, layerItemId: row.layer.itemId, openItemId: selectedItem.id)
+        recordMarginTap(.shared, atPassage ? startSharedMarginAtPassage(row) : startSharedMarginMoment(row))
     }
 
     private func startSharedMarginMoment(_ row: SharedMarginRow) -> MarginTapOutcome {

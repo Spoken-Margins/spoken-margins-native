@@ -39,7 +39,9 @@ final class SharedMarginReplyPlaceTests: XCTestCase {
         let matched = ImportedAnchorResolution(evidenceClass: .articleTextVerified, localStartChar: 1_200, localEndChar: 1_260)
         XCTAssertEqual(SharedMarginReplyPlace(margin(senderMs: 95_000, matched)), .text(charOffset: 1_200))
         XCTAssertEqual(SharedMarginListPlay(margin(senderMs: 95_000, matched)), .textPassage)
-        XCTAssertNil(SharedMarginPlaybackPosition(margin(senderMs: 95_000, matched)), "no clock in the listener's copy")
+        // The time readers (Now, Skim, the playback list, review order, a moment on another item) keep the sender's
+        // time, marked approximate, as before: they have no way yet to find a passage on the listener's own clock.
+        XCTAssertEqual(SharedMarginPlaybackPosition(margin(senderMs: 95_000, matched)), .init(mediaTimeMs: 95_000, isApproximate: true))
         XCTAssertEqual(SharedMarginReplyPlace(margin(senderMs: 95_000, .init(evidenceClass: .articleTextVerified, localStartChar: 0))),
                        .text(charOffset: 0))
         let noSinglePlace: [ImportedAnchorResolution] = [
@@ -52,6 +54,25 @@ final class SharedMarginReplyPlaceTests: XCTestCase {
         for resolution in noSinglePlace {
             XCTAssertEqual(SharedMarginReplyPlace(margin(senderMs: 95_000, resolution)), .media(timeMs: 95_000),
                            "\(resolution.evidenceClass) \(String(describing: resolution.localStartChar))")
+        }
+    }
+
+    /// A tap that plays a friend's moment (Timeline, Now, Skim, Reactions, a reply's parent) takes a text-matched Margin to
+    /// its passage when its item is open, and starts the moment player otherwise (#6425, review of #6429).
+    func testAMomentTapOnTheOpenItemGoesToAMatchedPassage() {
+        let matched = ImportedAnchorResolution(evidenceClass: .articleTextVerified, localStartChar: 1_200, localEndChar: 1_260)
+        let rows: [(String, ImportedCommentaryInterjection, String?, String, Bool)] = [
+            ("matched, sender time, item open", margin(senderMs: 95_000, matched), "item-1", "item-1", true),
+            ("matched, no sender time, item open", margin(matched), "item-1", "item-1", true),
+            ("matched, another item open", margin(senderMs: 95_000, matched), "item-1", "item-2", false),
+            ("matched, nothing open", margin(senderMs: 95_000, matched), "item-1", "", false),
+            ("matched, layer has no item", margin(senderMs: 95_000, matched), nil, "", false),
+            ("ambiguous text, sender time", margin(senderMs: 95_000, .init(evidenceClass: .articleTextVerified, localStartChar: 3, isAmbiguous: true)), "item-1", "item-1", false),
+            ("podcast match", margin(.init(evidenceClass: .exactEdition, localMediaTimeMs: 33_000)), "item-1", "item-1", false),
+            ("unmatched, sender time", margin(senderMs: 302_926, .init(evidenceClass: .unresolved)), "item-1", "item-1", false),
+        ]
+        for (label, interjection, layerItem, openItem, expected) in rows {
+            XCTAssertEqual(SharedMarginListPlay.playsAtPassage(interjection, layerItemId: layerItem, openItemId: openItem), expected, label)
         }
     }
 

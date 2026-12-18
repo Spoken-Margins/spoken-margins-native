@@ -12,7 +12,8 @@ extension Gate1AppModel {
         recordMarginTap(.shared, startSharedMarginAtPassage(row))
     }
 
-    private func startSharedMarginAtPassage(_ row: SharedMarginRow) -> MarginTapOutcome {
+    /// Also `playSharedMarginMoment`'s route for such a Margin on the open item (#6425).
+    func startSharedMarginAtPassage(_ row: SharedMarginRow) -> MarginTapOutcome {
         guard !rejectNavigationOrSessionMutationWhileRecording("play_shared_margin_from_list") else { return .refused(.recordingInProgress) }
         guard SharedMarginPrompts.isLayerPlaybackEligible(row.layer, records: [row.interjection]) else {
             reportFailure("This friend's Margins are turned off. Turn them on to hear this one.")

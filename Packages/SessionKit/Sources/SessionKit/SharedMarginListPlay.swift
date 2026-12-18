@@ -19,6 +19,16 @@ public enum SharedMarginListPlay: Equatable, Sendable {
         }
     }
 
+    /// Whether a tap that plays a friend's Margin's moment (the Timeline, Now, Skim, Reactions, a reply's parent) goes to
+    /// its passage instead (#6425): a Margin matched at a passage of the listener's text, on the item that is open. The
+    /// moment player would start at the sender's time, which on an article the sender heard as narration is another
+    /// voice's clock. The passage route needs the item open (its text and prompts loaded); on any other item the moment
+    /// player starts it as before, at the sender's time marked approximate.
+    public static func playsAtPassage(_ interjection: ImportedCommentaryInterjection, layerItemId: String?, openItemId: String) -> Bool {
+        guard let layerItemId, !layerItemId.isEmpty, layerItemId == openItemId else { return false }
+        return SharedMarginListPlay(interjection) == .textPassage
+    }
+
     /// Whether the Margins tab's Play button is enabled: something to play (`SharedMarginAudio.canOffer`) and a place
     /// to play it. A Margin at a passage of text is found by the same prompt list a Skim stop uses, which leaves out a
     /// layer the listener turned off, deleted or matched to the wrong source (`isLayerPlaybackEligible`), so the
