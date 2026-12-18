@@ -9,6 +9,11 @@ import Foundation
 /// what was playing untouched, or pauses it and plays it on after the save. So a hands-free start holds her voice the
 /// way a spoken Margin recorded over her does (#1672), answers her at her place, and her voice plays on after the save.
 ///
+/// Both entries answer her by one rule: a reply goes at her place in your copy, or not at all. A Margin with no place
+/// in your copy, or none in your Library, is refused by both, as the Reply path always refused it. One on another item
+/// than the player's is answered by the pencil (which opens that item), and refused hands-free, which never changes
+/// what the player holds.
+///
 /// The other voices keep today's start for both entries: your own Margin and a moment's voice are left sounding and
 /// the Margin is written at the source's place; a scene summary (Skim) and a stop's Margin refuse, touching nothing.
 public enum WrittenMarginStartPolicy {
@@ -19,14 +24,35 @@ public enum WrittenMarginStartPolicy {
         case handsFree
     }
 
+    /// Where a friend's Margin sits in the listener's copy.
+    public enum FriendsPlace: Equatable, Sendable {
+        /// On the item in the player, at a place a reply can be anchored to.
+        case inPlayingItem
+        /// On another item of the Library, at a place a reply can be anchored to.
+        case inAnotherItem
+        /// Its source is in the Library but the Margin has no place in this copy: a reply can't be placed.
+        case none
+        /// Its source isn't in the Library.
+        case notInLibrary
+    }
+
     /// What is sounding over the source when the start is asked for.
     public enum Sounding: Equatable, Sendable {
         case source
         /// A friend's shared Margin; `isStop` for a stop's Margin, which answers no one (#5475).
-        case friendsMargin(isStop: Bool)
+        case friendsMargin(isStop: Bool, place: FriendsPlace)
         case ownMargin
         case marginMoment
         case skimSummary
+    }
+
+    public enum Refusal: Equatable, Sendable {
+        /// "Return to the source before writing a Margin."
+        case returnToSource
+        /// The friend's Margin has no place in this copy, so a reply can't be placed.
+        case noPlaceForReply
+        /// The friend's Margin's source isn't in the Library.
+        case sourceNotInLibrary
     }
 
     public enum Plan: Equatable, Sendable {
@@ -38,19 +64,26 @@ public enum WrittenMarginStartPolicy {
         /// Nothing on screen changes.
         case holdVoiceAndReply
         /// Start nothing and say why. What was playing is left as it was.
-        case refuse
+        case refuse(Refusal)
     }
 
     /// `replyAlreadyChosen`: the caller passed the Margin to answer (the Reply path calling back with her voice stopped).
     public static func plan(entry: Entry, sounding: Sounding, replyAlreadyChosen: Bool) -> Plan {
         switch sounding {
         case .skimSummary:
-            return .refuse
-        case .friendsMargin(isStop: true):
-            return .refuse
-        case .friendsMargin(isStop: false):
-            guard !replyAlreadyChosen else { return .refuse } // the Reply path stopped her voice before calling back; one still playing is a failed stop
-            return entry == .onScreen ? .replyOnScreen : .holdVoiceAndReply
+            return .refuse(.returnToSource)
+        case .friendsMargin(isStop: true, _):
+            return .refuse(.returnToSource)
+        case .friendsMargin(isStop: false, let place):
+            // The Reply path stopped her voice before calling back; one still playing is a failed stop.
+            guard !replyAlreadyChosen else { return .refuse(.returnToSource) }
+            switch (entry, place) {
+            case (_, .notInLibrary): return .refuse(.sourceNotInLibrary)
+            case (_, .none): return .refuse(.noPlaceForReply)
+            case (.onScreen, _): return .replyOnScreen
+            case (.handsFree, .inPlayingItem): return .holdVoiceAndReply
+            case (.handsFree, .inAnotherItem): return .refuse(.returnToSource)
+            }
         case .source, .ownMargin, .marginMoment:
             return .writeAtSource
         }

@@ -97,6 +97,35 @@ final class WrittenMarginTapAppTests: XCTestCase {
         model.cancelWrittenMargin()
     }
 
+    // #6414: Siri's Add Margin while a friend's Margin plays answers her at her place, and her voice plays on after the
+    // save; the app's screen stays where it was. Before the fix the intent took the pencil's Reply path, which stopped her
+    // voice and set the screen to the player. Removing the resume in `addWrittenMargin`'s defer leaves her paused and
+    // held, and fails the "plays on" asserts.
+    func testSiriAddMarginWhileAFriendsMarginPlaysAnswersHerAndHerVoicePlaysOn() async throws {
+        let fixture = try await ReturnFixture.make(sourcePlaying: true, writtenWords: uniqueWords())
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+        try await fixture.seedReading(ready: true)
+        XCTAssertTrue(model.jumpToImportedCommentary(interjectionID: fixture.record.id))
+        model.listenToPendingImportedCommentary()
+        let playing = try XCTUnwrap(model.playingImportedCommentary, "the friend's Margin plays")
+        XCTAssertFalse(model.importedCommentaryIsPaused, "her voice is sounding before Siri")
+        let expected = try XCTUnwrap(MarginReplyDraft(parent: playing.interjection, in: playing.layer)).link
+        model.screen = .home // anywhere but the player, so a move to it shows
+        let sessionId = try XCTUnwrap(model.snapshot.sessionId)
+
+        _ = try AddMarginShortcutAction.addWrittenMargin(text: "Siri words for #6414", to: model)
+
+        XCTAssertEqual(model.playingImportedCommentary?.id, playing.id, "her Margin is still the one up: \(String(describing: model.lastError))")
+        XCTAssertFalse(model.importedCommentaryIsPaused, "her voice plays on after the save")
+        XCTAssertNil(model.heldMarginVoice, "nothing is left held")
+        XCTAssertEqual(model.screen, .home, "a hands-free Margin does not move the app's screen")
+        XCTAssertNil(model.writtenMarginDraft, "the draft closed with the save")
+        let saved = try XCTUnwrap(model.store).loadInterjections(sessionId: sessionId).filter { $0.captureKind == .written }
+        XCTAssertEqual(saved.map(\.replyTo), [expected], "the one written Margin answers her")
+        model.stopImportedCommentaryPlayback(resumeSource: false) // the shared reader ends idle (tearDown)
+    }
+
     // #3907: while a friend's written Margin is read, the episode is paused and silent (never "ducked"), and the audio
     // session lowers only other apps' audio, and only when the listener mixes with other audio and asked for it to be
     // lowered. Two asserts, one reading: the real source player's clock and the session options iOS would act on. Whether

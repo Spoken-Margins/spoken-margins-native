@@ -522,8 +522,14 @@ extension Gate1AppModel {
             let answering = MarginReplyDraft(parent: playing.interjection, in: playing.layer)
             guard handOffPlayingMarginToRecording() else { return } // the move failed: her voice plays on, nothing is written
             reply = answering ?? reply
-        case .refuse:
+        case .refuse(.returnToSource):
             reportFailure("Return to the source before writing a Margin.")
+            return
+        case .refuse(.sourceNotInLibrary): // the Reply path's own words, so both entries refuse alike
+            reportFailure("The source for this shared Margin isn't in your Library.")
+            return
+        case .refuse(.noPlaceForReply):
+            reportFailure("This shared Margin has no position in your copy, so a reply can't be placed.")
             return
         }
         do {
@@ -610,7 +616,7 @@ extension Gate1AppModel {
             refreshSelectedItemInBackground()
             refreshMarginRowsInBackground(forItem: draft.capture.itemId)
             recordLandmarkClipsForNewestMargin() // #6017
-            hearItLandAfterWrittenSave(itemId: draft.capture.itemId, atMs: draft.capture.anchor.mediaTimeMs) // card + "first Margin heard" (#4713, #4711)
+            hearItLandAfterWrittenSave(itemId: draft.capture.itemId, atMs: draft.capture.anchor.mediaTimeMs, overHeldVoice: heldMarginVoice != nil) // card + "first Margin heard" (#4713, #4711)
             // After the card: it reads "had saved before" first, as the spoken save does (#4713). A written save is a first
             // Margin too, so the first-Margin prompt and its ring end with it (#6338).
             recordSavedInterjectionForOnboarding()

@@ -52,7 +52,16 @@ extension Gate1AppModel {
     /// What sounds over the source, for `WrittenMarginStartPolicy` (#6414). A friend's Margin counts while it is up, even
     /// paused, as the pencil's refusal always did.
     var writtenMarginSounding: WrittenMarginStartPolicy.Sounding {
-        if let playing = playingImportedCommentary { return .friendsMargin(isStop: playing.layer.isStopLayer) } // first, as the pencil checked it before Skim
+        if let playing = playingImportedCommentary { // first, as the pencil checked it before Skim
+            let place: WrittenMarginStartPolicy.FriendsPlace
+            if let itemId = playing.layer.itemId {
+                if SharedMarginReplyPlace(playing.interjection) == nil { place = .none }
+                else { place = itemId == snapshot.itemId ? .inPlayingItem : .inAnotherItem }
+            } else {
+                place = .notInLibrary
+            }
+            return .friendsMargin(isStop: playing.layer.isStopLayer, place: place)
+        }
         if snapshot.skimBridgeState != nil { return .skimSummary }
         if marginMomentConductor?.isPlayingVoice == true { return .marginMoment }
         if playingInterjectionAudioId != nil { return .ownMargin }
