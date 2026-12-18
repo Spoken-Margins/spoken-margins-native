@@ -39,7 +39,7 @@ public enum PublisherAudioDetector {
 
     /// Words in the item's full body, or nil when the feed gives no body apart from its description.
     public static func bodyWordCount(of item: ParsedFeedItem) -> Int? {
-        item.content.map(wordCount)
+        item.content.map { wordCount(FeedBodyMarkdown.plainText($0)) } // words, not kept link addresses (#6382)
     }
 
     public static func wordCount(_ text: String) -> Int {
@@ -70,9 +70,12 @@ public enum PublisherAudioDetector {
         // into chapters (#4461). Only a body with such a line is read as Markdown, so any other feed text (a post with no
         // headings, a JSON Feed `content_text`) imports as the plain text it always did.
         let hasHeadings = body.range(of: #"(?m)^#{2,6} \S"#, options: .regularExpression) != nil
+        // A body with links the feed reader kept is Markdown too: read as plain text, the listener would hear the
+        // addresses. As Markdown each link keeps its words and becomes a Timeline link row (#6382).
+        let isMarkdown = hasHeadings || FeedBodyMarkdown.hasLinks(body)
         return BrowserTextHandoff(captureMode: .readablePage,
             source: BrowserTextSource(url: entry.canonicalURL, title: entry.title), text: body,
-            contentFormat: hasHeadings ? .markdown : nil)
+            contentFormat: isMarkdown ? .markdown : nil)
     }
 
     private static func httpsURL(_ raw: String?) -> String? {
