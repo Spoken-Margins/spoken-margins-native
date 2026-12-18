@@ -109,10 +109,12 @@ final class StoreReadStepErrorTests: XCTestCase {
         let fullRead = fault.calls
         XCTAssertGreaterThan(fullRead, 4, "the read must take enough progress callbacks to stop it part way")
 
+        // Late in the read, so rows were already handed over: SQLite sorts (ORDER BY) before the first row, and a failure
+        // there is retried from the start instead. One after a row can't be, so it throws at once.
         fault.calls = 0
-        fault.budget = fullRead / 2
+        fault.budget = fullRead - 2
         XCTAssertThrowsError(try store.loadInterjections(itemId: week().id), "a read cut short must throw, not return part")
-        XCTAssertEqual(fault.interrupts, 1)
+        XCTAssertEqual(fault.interrupts, 1, "a failure after rows is not retried row by row")
         withExtendedLifetime(fault) {}
     }
 
