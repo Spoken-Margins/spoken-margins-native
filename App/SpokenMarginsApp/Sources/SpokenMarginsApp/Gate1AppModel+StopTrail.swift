@@ -142,7 +142,9 @@ extension Gate1AppModel {
         guard let trail = activeStopTrail, let itemID = skimSource?.itemId ?? snapshot.itemId else { return false }
         let playhead = skimCurrentMediaTimeMs ?? 0
         // While a stop's card shows, Next Stop is the stop after that one, even if the playhead has passed a close stop.
-        let shown = silentMarginLanding.flatMap { $0.isDismissed ? nil : trail.stops.first(where: { stop in stop.id == $0.marginId }) }
+        let shown = silentMarginLanding.flatMap { landing in
+            landing.isDismissed ? nil : trail.stops.first(where: { $0.id == landing.marginId })
+        }
         guard let next = shown.flatMap({ trail.next(after: $0.id) }) ?? trail.next(itemID: itemID, playhead: playhead) else { return false }
         if let here = shown ?? trail.current(itemID: itemID, playhead: playhead) {
             StopTrailState.shared.movedPast(here.id, in: trail.collectionID)
