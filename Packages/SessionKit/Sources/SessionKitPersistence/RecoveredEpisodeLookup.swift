@@ -23,7 +23,7 @@ extension SQLiteSessionStore {
     ) throws -> ExistingRecoveredEpisode? {
         let audioURL = entry.audioURL
         let guid = entry.episodeGUID
-        let title = entry.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let title = SharedItemTitle.bounded(entry.title).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let candidateIDs = entry.recoveryCandidateItemIDs(among: try listItemSummaries())
         for id in candidateIDs {
             guard let item = try? loadItem(id: id) else { continue }
@@ -31,7 +31,7 @@ extension SQLiteSessionStore {
             if let audioURL, item.media?.url == audioURL {
                 sameEpisode = true
             } else if let guid, item.episodeGUID?.trimmingCharacters(in: .whitespacesAndNewlines) == guid {
-                sameEpisode = item.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == title
+                sameEpisode = SharedItemTitle.bounded(item.title).trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == title
             } else {
                 sameEpisode = false
             }

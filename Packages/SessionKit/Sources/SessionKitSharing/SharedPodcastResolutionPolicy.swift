@@ -57,7 +57,7 @@ public enum SharedPodcastResolutionPolicy {
             }
             let titleMatches = result.candidates.filter {
                 $0.audioURL != nil
-                    && $0.title.compare(item.title, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+                    && SharedItemTitle.bounded($0.title).compare(item.title, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
             }
             let titleDurationMatches = titleMatches.filter { durationIsCompatible($0.durationMs, item.durationMs) }
             let selected = exactEnclosureMatches.count == 1 ? exactEnclosureMatches.first

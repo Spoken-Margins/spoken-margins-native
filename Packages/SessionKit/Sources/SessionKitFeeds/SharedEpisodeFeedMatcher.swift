@@ -34,7 +34,8 @@ public enum SharedEpisodeFeedMatcher {
         guard !title.isEmpty else { return .none }
         let day = item.publishedAt.flatMap(publishDay(from:))
         let candidates = feed.items.filter { episode in
-            guard normalizedTitle(episode.title) == title else { return false }
+            // A packet carries at most 500 Characters of the title (`SharedItemTitle`); compare the feed's the same way.
+            guard normalizedTitle(SharedItemTitle.bounded(episode.title)) == title else { return false }
             if let day, let episodeDate = episode.publishedAt, publishDay(of: episodeDate) != day { return false }
             if let shared = item.durationMs, let episode = episode.durationMs, !durationsAgree(shared, episode) { return false }
             return true
