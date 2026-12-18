@@ -43,7 +43,9 @@ public enum WeekKeptNote {
         calendar: Calendar = .current, locale: Locale = .current
     ) -> MarginMarkdownFile? {
         guard !entries.isEmpty else { return nil }
-        let range = ListenBackItem.dateRange(weekStart: weekStart, weekEnd: weekEnd, calendar: calendar, locale: locale)
+        // "Dec 12 – 18", spaced, in the heading and the file name alike (the episode title keeps "Dec 12–18").
+        let plain = ListenBackItem.dateRange(weekStart: weekStart, weekEnd: weekEnd, calendar: calendar, locale: locale)
+        let range = plain.contains(" – ") ? plain : plain.replacingOccurrences(of: "–", with: " – ")
         let (together, alone) = groups(kept: entries, similarGroups: similarGroups)
         let weekday = DateFormatter()
         weekday.calendar = calendar
@@ -54,7 +56,11 @@ public enum WeekKeptNote {
             let quoted = entry.words.trimmingCharacters(in: .whitespacesAndNewlines)
                 .components(separatedBy: .newlines).map { "> \($0)" }.joined(separator: "\n")
             let source = "[[\(linkSafe(entry.sourceTitle))]]"
-            let line = [source, entry.placeLine, weekday.string(from: entry.createdAt)]
+            // The app's place line can end with the day already ("paragraph 2 · Wed"): the day is said once.
+            let day = weekday.string(from: entry.createdAt)
+            let place = entry.placeLine?.trimmingCharacters(in: .whitespaces)
+            let endsWithDay = place.map { $0 == day || $0.hasSuffix(" \(day)") } ?? false
+            let line = [source, place, endsWithDay ? nil : day]
                 .compactMap { $0?.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " · ")
             return "\(quoted)\n\n— \(line)"
         }
@@ -65,9 +71,7 @@ public enum WeekKeptNote {
         if !alone.isEmpty {
             sections.append((together.isEmpty ? "" : "## Kept\n\n") + alone.map(block).joined(separator: "\n\n"))
         }
-        // "Dec 12 – 18" in the file name, spaced as the Design has it (the episode title keeps "Dec 12–18").
-        let spaced = range.contains(" – ") ? range : range.replacingOccurrences(of: "–", with: " – ")
-        let fileName = "Kept from my week \(spaced).md"
+        let fileName = "Kept from my week \(range).md"
             .replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
         return MarginMarkdownFile(fileName: fileName, markdown: sections.joined(separator: "\n\n") + "\n")
     }

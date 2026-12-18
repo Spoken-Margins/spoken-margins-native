@@ -163,13 +163,21 @@ final class ListenBackSortTests: XCTestCase {
         XCTAssertFalse(file.fileName.contains("/"))
         XCTAssertEqual(file.fileName, "Kept from my week Dec 2 – 8.md")
         let md = file.markdown
-        XCTAssertTrue(md.hasPrefix("# Kept from my week · "))
+        XCTAssertTrue(md.hasPrefix("# Kept from my week · Dec 2 – 8\n"), "the heading's date is spaced like the file name's")
         let together = try XCTUnwrap(md.range(of: "## Goes together"))
         let alone = try XCTUnwrap(md.range(of: "## Kept"))
         XCTAssertLessThan(together.lowerBound, alone.lowerBound)
         XCTAssertTrue(md.contains("> Salaried middle management\n\n— [[Noahpinion]] · Tue"))
         XCTAssertTrue(md.contains("— [[Hard Fork]] · Ch. 4 · Tue"))
         XCTAssertTrue(md.contains("> Tariffs as a tax\n> at the checkout"), "every line of a Margin stays quoted")
+    }
+
+    func testTheDayIsSaidOnce() throws {
+        let file = try XCTUnwrap(WeekKeptNote.file(
+            kept: [entry("m", "The Middlegarchs", "Middlegarchs", place: "paragraph 2 · Tue")], similarGroups: [],
+            weekStart: now, weekEnd: now, calendar: calendar, locale: Locale(identifier: "en_US")))
+        XCTAssertTrue(file.markdown.contains("— [[The Middlegarchs]] · paragraph 2 · Tue\n"))
+        XCTAssertFalse(file.markdown.contains("Tue · Tue"))
     }
 
     func testAThreadWithOneKeptMarginIsNotATogetherGroup() {

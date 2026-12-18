@@ -9,9 +9,6 @@ struct ListenBackNowView: View {
     @ObservedObject private var week = ListenBackWeek.shared
     @State private var playbackTick = 0 // the lead-in countdown follows the playhead
     @State private var notebook: MarginsReadingTarget?
-    @State private var noteURL: URL?
-    @State private var makingNote = false
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let _ = playbackTick
@@ -34,7 +31,6 @@ struct ListenBackNowView: View {
         .trackedSheet(item: $notebook) { target in
             MarginsReadingView(itemId: target.itemId, itemTitle: target.itemTitle).environmentObject(model)
         }
-        .fileShareSheet($noteURL)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("listenBack.now")
     }
@@ -67,11 +63,8 @@ struct ListenBackNowView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("listenBack.thread")
             }
-            // At accessibility sizes the card can fill the pane, which would push Keep and Next behind the player's dock
-            // (Test Desk look on b8d4275), so there they come first, above the card.
-            if typeSize.isAccessibilitySize { sortButtons(row) }
+            // Keep and Next are pinned above the player's dock (`ListenBackSortBand`), so they never scroll out of reach.
             marginCard(row, episode: episode, number: number, at: at)
-            if !typeSize.isAccessibilitySize { sortButtons(row) }
             ForEach(ListenBackWeek.replies(to: row.interjection, in: model.sharedMarginRows), id: \.id) { reply in
                 replyCard(name: reply.layer.displayLabel ?? "A friend", words: reply.interjection.approvedTranscript)
             }
@@ -89,39 +82,6 @@ struct ListenBackNowView: View {
                 .accessibilityIdentifier("listenBack.keepListening")
             }
         }
-    }
-
-    /// Keep and Next under the Margin being heard (#6353). Keep is the one action; letting a Margin play on, or Next,
-    /// lets it go. Side by side, stacked at accessibility sizes so neither label is cut.
-    @ViewBuilder private func sortButtons(_ row: MarginRow) -> some View {
-        let kept = week.isKept(row)
-        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
-        layout {
-            Button { week.toggleKeep(row) } label: {
-                Label(kept ? "Kept" : "Keep", systemImage: kept ? "bookmark.fill" : "bookmark")
-                    .font(.headline)
-                    .foregroundStyle(AppColors.listeningAccent)
-                    .frame(maxWidth: .infinity, minHeight: 56)
-                    .background(AppColors.listeningAccent.opacity(kept ? 0.30 : 0.18),
-                                in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(kept ? "Kept" : "Keep")
-            .accessibilityHint(kept ? "Takes it back" : "Keeps this Margin for the note at the end of your week")
-            .accessibilityAddTraits(kept ? .isSelected : [])
-            .accessibilityIdentifier("listenBack.keep")
-            Button { week.next(model: model) } label: {
-                Label("Next", systemImage: "forward.end")
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 56)
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(.white.opacity(0.35), lineWidth: 1.5))
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint("Goes on to your next Margin")
-            .accessibilityIdentifier("listenBack.next")
-        }
-        .sensoryFeedback(.selection, trigger: kept)
     }
 
     /// The source of the first other Margin in this one's thread, for "Goes with your Margin on Hard Fork".
@@ -258,7 +218,8 @@ struct ListenBackNowView: View {
         }
     }
 
-    /// The kept Margins, the ones that go together first, and "Make a note of 3 kept" (#6353). Nothing when none was kept.
+    /// The kept Margins, the ones that go together first (#6353); "Make a note" is pinned in `ListenBackSortBand`. Nothing
+    /// when none was kept.
     @ViewBuilder private func keptSection(_ kept: [MarginRow], episode: ListenBackHistory.Episode) -> some View {
         if !kept.isEmpty {
             let entries = kept.map {
@@ -267,25 +228,6 @@ struct ListenBackNowView: View {
             }
             let groups = WeekKeptNote.groups(kept: entries, similarGroups: episode.similarGroups ?? [])
             let byKey = Dictionary(kept.map { (ListenBackItem.marginKey($0.interjection), $0) }, uniquingKeysWith: { a, _ in a })
-            // First, under the line that counts them: below the cards it sat behind the player's dock (Test Desk look on b8d4275).
-            Button {
-                guard !makingNote else { return }
-                makingNote = true
-                Task {
-                    noteURL = await week.keptNoteURL(model: model)
-                    makingNote = false
-                }
-            } label: {
-                Label("Make a note of \(kept.count) kept", systemImage: "doc.text")
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(AppColors.primaryAction, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .disabled(makingNote)
-            .accessibilityHint("Shares one note of the Margins you kept, to your notes app")
-            .accessibilityIdentifier("listenBack.makeNote")
             ForEach(Array(groups.together.enumerated()), id: \.offset) { _, group in
                 eyebrow("GOES TOGETHER")
                 VStack(spacing: 6) {
