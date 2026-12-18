@@ -164,32 +164,48 @@ public enum PlainTextFileDecoding {
 
     /// Chinese, Japanese or Korean UTF-16 with no BOM. Each character's high byte sits on one byte parity and comes from a
     /// small set (00, 30-33 for kana and punctuation, 4E-9F for CJK ideographs, AC-D7 for Hangul, FF for full-width
-    /// forms); in single-byte text both parities look alike. So either signal, in a 1,000-byte sample:
+    /// forms); in single-byte text both parities look alike. So either signal, in a sample of 16 to 1,000 bytes:
     /// - one parity is 95% or more from that set and the other at least 15 points less (ideographs, Hangul), or
     /// - one parity's commonest byte is from that set and is 40% or more of it, over twice the other parity's commonest
     ///   (kana, whose high byte is 30).
-    /// Western text has neither: its letters a-z are in 4E-9F, but its spaces and capitals are not, on both parities.
+    /// Western text can fill one parity from that set too: its letters a-z sit in 4E-9F and Windows-1252's curly quotes,
+    /// dashes and ellipsis in 80-9F ("our new spa café", "it’s fine… don’t"; audit on 19f6fe4). So the first signal
+    /// needs a hit that is not an ASCII letter (41-5A, 61-7A), and the other parity under 75% printable ASCII, as the low
+    /// bytes of real Asian UTF-16 are (spread over 00-FF); the second needs a commonest byte that is not an ASCII letter.
+    /// Under 16 bytes (fewer than eight characters) nothing is detected: such a file reads as Windows-1252, garbled.
     private static func looksLikeUnmarkedAsianUTF16(_ bytes: ArraySlice<UInt8>) -> Bool {
         let sample = bytes.prefix(1_000)
         guard sample.count >= 16 else { return false }
         func isAsianHighByte(_ byte: UInt8) -> Bool {
             byte == 0x00 || (0x30...0x33).contains(byte) || (0x4E...0x9F).contains(byte) || (0xAC...0xD7).contains(byte) || byte == 0xFF
         }
+        func isASCIILetter(_ byte: UInt8) -> Bool { (0x41...0x5A).contains(byte) || (0x61...0x7A).contains(byte) }
         var hits = [0, 0]
+        var nonLetterHits = [0, 0]
+        var asciiText = [0, 0]
         var counts = [0, 0]
         var frequency = [[Int]](repeating: [Int](repeating: 0, count: 256), count: 2)
         for (offset, byte) in sample.enumerated() {
-            counts[offset % 2] += 1
-            frequency[offset % 2][Int(byte)] += 1
-            if isAsianHighByte(byte) { hits[offset % 2] += 1 }
+            let parity = offset % 2
+            counts[parity] += 1
+            frequency[parity][Int(byte)] += 1
+            if (0x20...0x7E).contains(byte) || byte == 0x09 || byte == 0x0A || byte == 0x0D { asciiText[parity] += 1 }
+            if isAsianHighByte(byte) {
+                hits[parity] += 1
+                if !isASCIILetter(byte) { nonLetterHits[parity] += 1 }
+            }
         }
-        let share = [Double(hits[0]) / Double(counts[0]), Double(hits[1]) / Double(counts[1])]
-        if max(share[0], share[1]) >= 0.95 && abs(share[0] - share[1]) >= 0.15 { return true }
+        let share: [Double] = [Double(hits[0]) / Double(counts[0]), Double(hits[1]) / Double(counts[1])]
+        for parity in 0...1 where share[parity] >= 0.95 && share[parity] - share[1 - parity] >= 0.15 {
+            let otherReadsAsText = Double(asciiText[1 - parity]) >= 0.75 * Double(counts[1 - parity])
+            if nonLetterHits[parity] > 0 && !otherReadsAsText { return true }
+        }
         for parity in 0...1 {
             let top = frequency[parity].indices.max { frequency[parity][$0] < frequency[parity][$1] } ?? 0
+            let topByte = UInt8(top)
             let topShare = Double(frequency[parity][top]) / Double(counts[parity])
             let otherTopShare = Double(frequency[1 - parity].max() ?? 0) / Double(counts[1 - parity])
-            if isAsianHighByte(UInt8(top)), topShare >= 0.4, topShare > 2 * otherTopShare { return true }
+            if isAsianHighByte(topByte), !isASCIILetter(topByte), topShare >= 0.4, topShare > 2 * otherTopShare { return true }
         }
         return false
     }

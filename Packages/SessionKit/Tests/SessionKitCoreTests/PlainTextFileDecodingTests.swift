@@ -122,6 +122,68 @@ final class PlainTextFileDecodingTests: XCTestCase {
         XCTAssertEqual(PlainTextFileDecoding.decode(french.data(using: .windowsCP1252)!), french)
     }
 
+    /// Audit on 19f6fe4 (#6457): a short Western file whose bytes on one parity were all ASCII letters, or letters and
+    /// Windows-1252 punctuation, looked like the high bytes of Chinese UTF-16 (a-z sit in 4E-9F, curly quotes and dashes in
+    /// 80-9F) and was refused. Short files of every kind, as a table.
+    func testShortWesternFilesReadAsWindows1252NeverAsAsianUTF16() {
+        let phrases: [String] = [
+            "our new spa caf\u{E9}", "cat sun fun run big red hat Sm\u{F6}rg\u{E5}sbord", "pi\u{F1}ata, jalape\u{F1}o.",
+            "it\u{2019}s fine\u{2026} don\u{2019}t", "\u{201C}Okay\u{201D} \u{2013} no\u{2026} we\u{2019}re", "\u{2018}no\u{2019}.", "Zo\u{EB}\u{2019}s",
+            "\u{E9}", "a\u{E9}", "caf\u{E9}", "na\u{EF}ve", "Zo\u{EB} ok", "fun caf\u{E9}", "our caf\u{E9}",
+        ]
+        for phrase in phrases {
+            let data: Data = phrase.data(using: .windowsCP1252)!
+            XCTAssertEqual(PlainTextFileDecoding.decode(data), phrase, phrase)
+        }
+    }
+
+    func testShortASCIIUTF8AndUTF16FilesRead() {
+        let rows: [(String, Data, String)] = [
+            ("empty", Data(), ""),
+            ("one ASCII byte", Data([0x61]), "a"),
+            ("odd ASCII", Data("dog cat".utf8), "dog cat"),
+            ("one high byte", Data([0xE9]), "\u{E9}"),
+            ("UTF-8", Data("caf\u{E9}".utf8), "caf\u{E9}"),
+            ("UTF-8 with BOM", Data([0xEF, 0xBB, 0xBF, 0xC3, 0xA9]), "\u{E9}"),
+            ("UTF-16 LE with BOM", utf16("hi", littleEndian: true, bom: true), "hi"),
+            ("UTF-16 BE with BOM", utf16("\u{E9}", littleEndian: false, bom: true), "\u{E9}"),
+            ("UTF-16 LE without BOM", utf16("hi", littleEndian: true, bom: false), "hi"),
+            ("UTF-16 BE without BOM", utf16("hey", littleEndian: false, bom: false), "hey"),
+        ]
+        for (name, data, text) in rows {
+            XCTAssertEqual(PlainTextFileDecoding.decode(data), text, name)
+        }
+    }
+
+    /// Eight characters (16 bytes) are enough to refuse: Chinese, Japanese with kana, Korean with a space.
+    func testEightOrMoreAsianCharactersInUTF16WithoutABOMAreRefused() {
+        let words: [String] = [
+            "\u{6211}\u{662F}\u{5B66}\u{751F}\u{4ECA}\u{5929}\u{4E0B}\u{96E8}",
+            "\u{65E5}\u{672C}\u{8A9E}\u{306E}\u{6587}\u{7AE0}\u{3067}\u{3059}\u{3002}",
+            "\u{C548}\u{B155}\u{D558}\u{C138}\u{C694} \u{AC10}\u{C0AC}\u{D569}\u{B2C8}\u{B2E4}",
+        ]
+        for word in words {
+            for littleEndian in [true, false] {
+                XCTAssertNil(PlainTextFileDecoding.decode(utf16(word, littleEndian: littleEndian, bom: false)), "\(word) \(littleEndian)")
+                XCTAssertEqual(PlainTextFileDecoding.decode(utf16(word, littleEndian: littleEndian, bom: true)), word)
+            }
+        }
+    }
+
+    /// A stated limit, not a fix: fewer than eight Asian characters with no BOM (under 16 bytes) are not detected and
+    /// read as Windows-1252, garbled, as before #6457's audit fix. With a BOM they read.
+    func testFewerThanEightAsianCharactersWithoutABOMAreAStatedLimit() {
+        let words: [String] = [
+            "\u{65E5}\u{672C}\u{8A9E}", "\u{6771}\u{4EAC}\u{90FD}", "\u{D55C}\u{AD6D}\u{C5B4}", "\u{3053}\u{3093}\u{306B}\u{3061}\u{306F}",
+        ]
+        for word in words {
+            for littleEndian in [true, false] {
+                XCTAssertNotNil(PlainTextFileDecoding.decode(utf16(word, littleEndian: littleEndian, bom: false)), word)
+                XCTAssertEqual(PlainTextFileDecoding.decode(utf16(word, littleEndian: littleEndian, bom: true)), word)
+            }
+        }
+    }
+
     /// The share extension can't read `TranscriptImport`, so its text cap is its own constant, kept equal here. The app
     /// takes far more (second review): a large dictionary or anthology still imports.
     func testTheShareExtensionCapIsTheTranscriptCapAndTheAppTakesMore() {
