@@ -12,6 +12,11 @@ public final class RenderedSpeechDiskCache: @unchecked Sendable {
     private let lock = NSLock()
     /// The names of the files each player still plans to play, by player. A trim never removes one.
     private var pinnedNames: [ObjectIdentifier: Set<String>] = [:]
+    /// Files a player read or stored and is still handing to its rendered list, by player, counted: a render's result
+    /// between `store` (or a `cachedAudio` hit) and the moment the player lists it. A trim never removes one.
+    private var heldNames: [ObjectIdentifier: [String: Int]] = [:]
+    /// Told after `removeAll` (Clear Audio), outside the lock, so each player renders again what it still plans to play.
+    private var removeAllObservers: [ObjectIdentifier: @Sendable () -> Void] = [:]
 
     /// `trimsOnInit: false` leaves the first trim to the caller's `setLimitBytes`, which lists the whole
     /// directory and so belongs off the main actor (#2510).
@@ -32,7 +37,8 @@ public final class RenderedSpeechDiskCache: @unchecked Sendable {
         voice: SupertonicVoiceID,
         language: String,
         speed: Float,
-        synthesisSteps: Int
+        synthesisSteps: Int,
+        holdingFor owner: ObjectIdentifier? = nil
     ) -> SupertonicNarrationResult? {
         lock.withLock {
             let url = cacheURL(
@@ -50,6 +56,7 @@ public final class RenderedSpeechDiskCache: @unchecked Sendable {
                 return nil
             }
             try? fileManager.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
+            if let owner { hold(url, for: owner) }
             return SupertonicNarrationResult(
                 audioURL: url,
                 duration: Double(audio.length) / audio.processingFormat.sampleRate,
@@ -67,7 +74,8 @@ public final class RenderedSpeechDiskCache: @unchecked Sendable {
         voice: SupertonicVoiceID,
         language: String,
         speed: Float,
-        synthesisSteps: Int
+        synthesisSteps: Int,
+        holdingFor owner: ObjectIdentifier? = nil
     ) throws -> SupertonicNarrationResult {
         try lock.withLock {
             let destination = cacheURL(
@@ -82,6 +90,9 @@ public final class RenderedSpeechDiskCache: @unchecked Sendable {
             }
             try? fileManager.setAttributes([.modificationDate: Date()], ofItemAtPath: destination.path)
             enforceLimit(protecting: destination)
+            // Held before the lock is let go: the next store's trim, on another render's thread, can't reach it
+            // before the player lists it.
+            if let owner { hold(destination, for: owner) }
             return SupertonicNarrationResult(
                 audioURL: destination,
                 duration: result.duration,
@@ -120,6 +131,31 @@ public final class RenderedSpeechDiskCache: @unchecked Sendable {
         }
     }
 
+    /// Lets go of one hold `cachedAudio` or `store` took for `owner`, once the player has listed the file (or let the
+    /// result go). A file with no hold left trims as before unless a player pins it.
+    public func releaseHold(on url: URL, for owner: ObjectIdentifier) {
+        let name = url.lastPathComponent
+        lock.withLock {
+            guard let count = heldNames[owner]?[name] else { return }
+            heldNames[owner]?[name] = count > 1 ? count - 1 : nil
+            if heldNames[owner]?.isEmpty == true { heldNames[owner] = nil }
+        }
+    }
+
+    /// `handler` runs after each `removeAll`, on the caller's thread and outside the cache's lock; nil stops it.
+    public func observeRemoveAll(for owner: ObjectIdentifier, _ handler: (@Sendable () -> Void)?) {
+        lock.withLock { removeAllObservers[owner] = handler }
+    }
+
+    /// Drops every pin, hold and observer `owner` has: the player is gone.
+    public func forget(_ owner: ObjectIdentifier) {
+        lock.withLock {
+            pinnedNames[owner] = nil
+            heldNames[owner] = nil
+            removeAllObservers[owner] = nil
+        }
+    }
+
     public func setLimitBytes(_ limitBytes: Int) {
         lock.withLock {
             self.limitBytes = max(1, limitBytes)
@@ -131,10 +167,15 @@ public final class RenderedSpeechDiskCache: @unchecked Sendable {
         lock.withLock { cacheEntries().reduce(0) { $0 + $1.size } }
     }
 
-    /// Deletes every cached file and returns the bytes freed.
+    /// Deletes every cached file, pinned or held ones too, and returns the bytes freed. Each observing player then
+    /// renders again the chunks it still plans to play (#6423).
     @discardableResult
     public func removeAll() -> Int64 {
-        lock.withLock { Self.removeAll(in: directory, fileManager: fileManager) }
+        let (freed, observers) = lock.withLock {
+            (Self.removeAll(in: directory, fileManager: fileManager), Array(removeAllObservers.values))
+        }
+        for observer in observers { observer() }
+        return freed
     }
 
     /// The same, for a cache directory no instance has open.
@@ -165,7 +206,8 @@ public final class RenderedSpeechDiskCache: @unchecked Sendable {
         // The directory listing can spell the same file as /private/var/... where the stored URL says /var/...
         // (and the reverse), so the file just stored is matched by its standardized path.
         let protectedPath = protectedURL?.standardizedFileURL.path
-        let pinned = pinnedNames.values.reduce(into: Set<String>()) { $0.formUnion($1) }
+        var pinned = pinnedNames.values.reduce(into: Set<String>()) { $0.formUnion($1) }
+        for held in heldNames.values { pinned.formUnion(held.keys) }
         let isPinned = { (url: URL) in pinned.contains(url.lastPathComponent) }
         while total > limitBytes, let index = entries.firstIndex(where: {
             $0.url.standardizedFileURL.path != protectedPath && !isPinned($0.url)
@@ -174,6 +216,11 @@ public final class RenderedSpeechDiskCache: @unchecked Sendable {
             try? fileManager.removeItem(at: entry.url)
             total -= entry.size
         }
+    }
+
+    /// Call with the lock held.
+    private func hold(_ url: URL, for owner: ObjectIdentifier) {
+        heldNames[owner, default: [:]][url.lastPathComponent, default: 0] += 1
     }
 
     private func cacheEntries() -> [RenderedSpeechCacheFiles.Entry] {

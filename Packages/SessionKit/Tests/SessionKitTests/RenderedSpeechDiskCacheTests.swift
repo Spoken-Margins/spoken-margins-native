@@ -155,6 +155,65 @@ final class RenderedSpeechDiskCacheTests: XCTestCase {
         XCTAssertEqual(try files(in: cacheDirectory), [])
     }
 
+    /// #6423 audit 2: a render's stored file is held for its player from inside the store until the player lets it
+    /// go, so a trim on another thread can't remove it before the player lists it; a released file trims as before.
+    func testAStoredFileHeldForAPlayerSurvivesTrimsUntilReleased() throws {
+        let cache = try RenderedSpeechDiskCache(directory: cacheDirectory, limitBytes: 10_000)
+        let owner = NSObject()
+        let held = try cache.store(
+            try rendered(byteCount: 100), text: "held", voice: .m2, language: "en", speed: 1, synthesisSteps: 8,
+            holdingFor: ObjectIdentifier(owner))
+        try age(held.audioURL, secondsAgo: 300)
+        cache.setPinned([], for: ObjectIdentifier(owner))           // the player's pins don't drop a hold
+
+        cache.setLimitBytes(1)
+        _ = try store(cache, try rendered(byteCount: 100), text: "another render")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: held.audioURL.path), "held through both trims")
+
+        cache.releaseHold(on: held.audioURL, for: ObjectIdentifier(owner))
+        cache.setLimitBytes(1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: held.audioURL.path), "released, it trims")
+    }
+
+    /// A cache hit can be held the same way, and two holds need two releases.
+    func testACacheHitHeldTwiceNeedsTwoReleases() throws {
+        let cache = try RenderedSpeechDiskCache(directory: cacheDirectory, limitBytes: 10_000)
+        let source = root.appending(path: "speech.wav")
+        try wav(frames: 800).write(to: source)
+        let stored = try store(cache, SupertonicNarrationResult(
+            audioURL: source, duration: 0.1, sampleRate: 8_000, renderDuration: 0, sessionLoadCount: 0,
+            engine: SupertonicNarrationResult.supertonicEngine), text: "hit")
+        let owner = ObjectIdentifier(NSObject.self)
+        for _ in 0..<2 {
+            XCTAssertNotNil(cache.cachedAudio(
+                text: "hit", voice: .m2, language: "en", speed: 1, synthesisSteps: 8, holdingFor: owner))
+        }
+        cache.releaseHold(on: stored.audioURL, for: owner)
+        cache.setLimitBytes(1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: stored.audioURL.path), "one hold is left")
+        cache.releaseHold(on: stored.audioURL, for: owner)
+        cache.setLimitBytes(1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: stored.audioURL.path))
+    }
+
+    /// #6423 audit 1: Clear Audio tells each observing player, after the files are gone, so it renders again what it
+    /// still plans to play; a forgotten player is not told.
+    func testClearAudioTellsTheObservingPlayersAfterTheFilesAreGone() throws {
+        let cache = try RenderedSpeechDiskCache(directory: cacheDirectory, limitBytes: 10_000)
+        let stored = try store(cache, try rendered(byteCount: 100), text: "gone")
+        let told = ObserverLog(), playing = NSObject(), gone = NSObject()
+        let directory = cacheDirectory
+        cache.observeRemoveAll(for: ObjectIdentifier(playing)) {
+            told.add(((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).count)
+        }
+        cache.observeRemoveAll(for: ObjectIdentifier(gone)) { told.add(-1) }
+        cache.forget(ObjectIdentifier(gone))
+
+        XCTAssertEqual(cache.removeAll(), 100)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: stored.audioURL.path))
+        XCTAssertEqual(told.values, [0], "told once, with the directory already empty")
+    }
+
     func testClearAudioRemovesPinnedFilesToo() throws {
         let cache = try RenderedSpeechDiskCache(directory: cacheDirectory, limitBytes: 10_000)
         let pinned = try store(cache, try rendered(byteCount: 100), text: "pinned")
@@ -325,4 +384,11 @@ final class RenderedSpeechDiskCacheTests: XCTestCase {
 
         XCTAssertNil(cache.cachedAudio(text: "one", voice: .m2, language: "en", speed: 1, synthesisSteps: 8))
     }
+}
+
+private final class ObserverLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entries: [Int] = []
+    var values: [Int] { lock.withLock { entries } }
+    func add(_ value: Int) { lock.withLock { entries.append(value) } }
 }

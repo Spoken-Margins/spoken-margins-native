@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import SessionKit
 @testable import SessionKitSupertonic
 import XCTest
 
@@ -83,5 +84,75 @@ final class SupertonicVanishedChunkTests: XCTestCase {
         try harness.client.stop()
         cache.setLimitBytes(1)
         XCTAssertEqual(cacheFiles().count, 0, "a stopped player pins nothing")
+    }
+
+    /// #6423 audit 1: Clear Audio in front with every chunk already rendered (the chain idle), then the phone is
+    /// locked before the seam. A seam with the app away can't wait for a render, so the chunks render again at Clear
+    /// Audio, not at their seam, and the seam with the app away plays the next one in the chosen voice.
+    func testClearAudioThenLeavingTheAppKeepsTheChosenVoiceAtTheNextSeam() async throws {
+        let cache = try RenderedSpeechDiskCache(directory: cacheDirectory, limitBytes: 500_000_000)
+        let appIsActive = AppActiveSwitch()
+        let harness = try SupertonicClientHarness(
+            applicationIsActive: { appIsActive.value }, diskCache: cache, renderAheadWindow: { nil })
+        defer { harness.tearDown() }
+        let chunks = harness.chunkStarts.count
+        try await harness.start(waitingForRenders: chunks)
+        await harness.waitForRendersHandled(chunks)
+        let rendersBefore = harness.renderer.startedCount
+
+        cache.removeAll()
+        // Every chunk after the playing one renders again, with no seam to prompt it.
+        await harness.waitForRendersHandled(chunks + chunks - 1)
+        XCTAssertEqual(harness.renderer.startedCount, rendersBefore + chunks - 1, "the chunks ahead render again")
+        appIsActive.value = false                                   // the phone is locked
+        await harness.finishPlayingChunkAndWaitUntilHandled()
+
+        let started = await harness.waitForPlayerStarts(2)
+        XCTAssertTrue(started, "the next chunk's player starts")
+        let onNext = await harness.waitForPlayingChunk(harness.chunkStarts[1])
+        XCTAssertTrue(onNext, "the next chunk plays")
+        XCTAssertEqual(harness.fallbackReasons.values, [], "no voice change at a seam with the app away")
+        XCTAssertTrue(harness.systemVoice.playedOffsets.isEmpty)
+        let url = try XCTUnwrap(playingFileURL(harness))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    /// #6423 audit 2: in the over-limit state every unpinned file trims at the next store or limit change. The chunk a
+    /// seam takes to play stays pinned until it is the playing one, so a trim in that moment (here, a lowered limit
+    /// while the seam holds background time) can't delete it from under the new player.
+    func testAChunkOnItsWayToThePlayerSurvivesATrimAtTheSeam() async throws {
+        let cache = try RenderedSpeechDiskCache(directory: cacheDirectory, limitBytes: 500_000_000)
+        let hold = HandOverBackgroundHold(
+            begin: { _, _ in
+                cache.setLimitBytes(1)                              // a trim between the seam and the new player
+                return {}
+            },
+            record: { _, _ in }
+        )
+        let harness = try SupertonicClientHarness(diskCache: cache, renderAheadWindow: { nil }, handOverHold: hold)
+        defer { harness.tearDown() }
+        let chunks = harness.chunkStarts.count
+        try await harness.start(waitingForRenders: chunks)
+        await harness.waitForRendersHandled(chunks)
+
+        await harness.finishPlayingChunkAndWaitUntilHandled()
+
+        XCTAssertEqual(hold.grantedCount, 1, "the trim ran inside the seam")
+        let started = await harness.waitForPlayerStarts(2)
+        XCTAssertTrue(started, "the next chunk's player starts")
+        let onNext = await harness.waitForPlayingChunk(harness.chunkStarts[1])
+        XCTAssertTrue(onNext)
+        let url = try XCTUnwrap(playingFileURL(harness))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "the trim left the chunk on its way to the player")
+        XCTAssertEqual(harness.fallbackReasons.values, [])
+    }
+}
+
+private final class AppActiveSwitch: @unchecked Sendable {
+    private let lock = NSLock()
+    private var active = true
+    var value: Bool {
+        get { lock.withLock { active } }
+        set { lock.withLock { active = newValue } }
     }
 }
