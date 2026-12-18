@@ -20,24 +20,10 @@ extension Gate1AppModel {
         switch route {
         case .unsupported(let message):
             reportFailure(message)
-        case .transcriptRule, .text:
+        case .transcriptRule, .text, .structuredJSON:
             importOpenedDocument(url)
-        case .structuredJSON:
-            importOpenedJSON(url)
         }
         return true
-    }
-
-    /// A `.json` opened from Files, AirDrop or Mail goes through the Add sheet's one JSON route (#6439): a link list adds
-    /// its links (a titled one becomes a collection) and only a file that is not a link list reaches the edition import.
-    private func importOpenedJSON(_ url: URL) {
-        Task { @MainActor in
-            let result = await importJSONFiles([url])
-            for found in result.collections {
-                guard let file = found.url, let title = found.collectionTitle else { continue }
-                await importLinkListAsCollection(file, list: found.list, title: title)
-            }
-        }
     }
 
     /// The opened files waiting their turn, newest last. The system calls `handleIncomingURL` once per file, so several
@@ -63,6 +49,9 @@ extension Gate1AppModel {
                 // An iCloud file that has not downloaded, or one that was moved away, reads the same way to the listener.
                 self.diagnostics["lastOpenedDocument"] = "could_not_read"
                 self.reportFailure(TranscriptImportMessage(.couldNotRead, fileName: fileName))
+            case .success(let copy) where OpenedDocumentRoute.structuredJSONExtensions.contains(copy.pathExtension.lowercased()):
+                self.diagnostics["lastOpenedDocument"] = "staged:json"
+                await self.importStagedJSON(copy)
             case .success(let copy):
                 self.diagnostics["lastOpenedDocument"] = "staged:\(copy.pathExtension.lowercased())"
                 let ended = OnceSignal()
@@ -72,6 +61,21 @@ extension Gate1AppModel {
                 }
             }
         }
+    }
+
+    /// An opened `.json` (#6439), staged and in its turn like any opened file: the Add sheet's one JSON route, where the
+    /// file's `schemaVersion` decides between a link list and a Listening Edition. A titled list's collection is keyed by
+    /// the list itself (`LinkListArrivalPlan.key`), as every other arrival is, never by the copy's path, which is new each
+    /// time, so opening the same list again lands in the same collection. The copy's folder goes when the import ends.
+    private func importStagedJSON(_ copy: URL) async {
+        let result = await importJSONFiles([copy])
+        for found in result.collections {
+            guard let title = found.collectionTitle else { continue }
+            await importLinkListAsCollection(copy, list: found.list, title: title, collectionKey: LinkListArrivalPlan.key(for: found.list))
+        }
+        let folder = copy.deletingLastPathComponent()
+        // Off the main actor, as every file removal is (#2256).
+        Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: folder) }
     }
 
     /// Starts the import; `ended` fires when it ends, so the next opened file starts after it. Nothing navigates. The copy's
