@@ -250,6 +250,112 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
     }
 
+    /// #6352, #5490: on an iPhone on its side at accessibility-large, the speech ask ("Want your Margins as text too?")
+    /// pinned on Now had no cap: it filled the pane and made the whole player taller than the window, so Back, Share and
+    /// ⋯ went above the top edge and the switch and Record below the bottom (Test Desk on 2d259c93c). With the speech ask
+    /// or a friend's card pinned, on an iPhone 17 and an iPhone SE on their side at accessibility1, 3 and 5: Back, Share,
+    /// ⋯, every switch slot, play/pause and Record are whole in the window, the card is no taller than 75% of
+    /// the pane, and its buttons are whole above the switch. Fails on the uncapped speech ask.
+    func testOnItsSideAtLargeTextAPinnedCardLeavesTheControlsOnScreen() async throws {
+        let originalSpeech = SpeechAskController.shared
+        let suite = "PlaybackPaneSwitchReachTests-\(UUID().uuidString)"
+        defer {
+            SpeechAskController.shared = originalSpeech
+            UserDefaults.standard.removePersistentDomain(forName: suite)
+        }
+        let windows: [(name: String, size: CGSize)] = [
+            ("iPhone 17 landscape", CGSize(width: 874, height: 402)), Self.windows[1],
+        ]
+        let cards: [(name: String, identifier: String, buttons: [String])] = [
+            ("the speech ask", "speechAsk.card", ["speechAsk.yes", "speechAsk.notNow"]),
+            ("a friend's card", "marginCard", ["importedCommentary.listen", "importedCommentary.dismiss"]),
+        ]
+        for window in windows {
+            for size in [DynamicTypeSize.accessibility1, .accessibility3, .accessibility5] {
+                for card in cards {
+                    let place = "\(card.name), \(window.name), \(size)"
+                    let model: Gate1AppModel
+                    if card.identifier == "speechAsk.card" {
+                        let speech = SpeechAskController(
+                            defaults: UserDefaults(suiteName: suite)!, access: { .notDetermined }, isSuppressed: { false },
+                            askSystem: {})
+                        speech.spokenMarginSaved(isWritten: false)
+                        XCTAssertTrue(speech.isCardShowing(slotIsFree: true), "\(place): the speech ask must be due, or this proves nothing")
+                        SpeechAskController.shared = speech
+                        model = makePodcastModel()
+                    } else {
+                        SpeechAskController.shared = originalSpeech
+                        model = makePodcastModelWithAFriendsCard()
+                    }
+                    let mounted = try mount(model, size: window.size, textSize: size)
+                    defer { mounted.close() }
+                    let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+                    _ = try await tree.waitForNode("\(card.identifier) in \(place)") { $0.identifier == card.identifier }
+                    var problems: [String] = []
+                    let pollDeadline = ContinuousClock.now + .seconds(10)
+                    repeat {
+                        let nodes = tree.nodes()
+                        problems = Self.splitProblems(in: nodes, window: window.size)
+                            + Self.pinnedCardProblems(in: nodes, window: window.size, card: card.identifier, buttons: card.buttons)
+                        if problems.isEmpty { break }
+                        try await Task.sleep(for: .milliseconds(50))
+                    } while ContinuousClock.now < pollDeadline
+                    for problem in problems { XCTFail("\(place): \(problem)") }
+                }
+            }
+        }
+    }
+
+    /// In the split with a card pinned on Now (#6352): Share and ⋯ (in Back's row) are inside the window, play/pause and
+    /// Record are whole in the column, the card starts inside the window and is no taller than 75% of the pane's content
+    /// (or the cap's floor), and the card's buttons are whole above the switch.
+    private static func pinnedCardProblems(in nodes: [AccessibilityNode], window: CGSize, card identifier: String,
+                                           buttons: [String]) -> [String] {
+        let bounds = CGRect(origin: .zero, size: window).insetBy(dx: -0.5, dy: -0.5)
+        var problems: [String] = []
+        for id in ["playback.shareMargins.button", "playback.paneMenu.button"] {
+            if let frame = nodes.first(where: { $0.identifier == id })?.frame, !bounds.contains(frame) {
+                problems.append("\(id) at \(frame) is not whole in the \(window) window")
+            }
+        }
+        guard let card = nodes.first(where: { $0.identifier == identifier })?.frame else {
+            return problems + ["\(identifier) is not in the accessibility tree"]
+        }
+        guard let switchTop = slots.compactMap({ id in nodes.first(where: { $0.identifier == id })?.frame.minY }).min() else {
+            return problems // splitProblems names the missing switch
+        }
+        if card.minY < -0.5 { problems.append("the card starts at y \(card.minY), above the window") }
+        let paneContent = switchTop - CGFloat(PlayerSplitLayout.switchToContent) - max(card.minY, 0)
+        // The cap never goes under the floor that keeps a headline and two stacked buttons whole.
+        let cap = max(paneContent * CGFloat(PlayerSplitLayout.pinnedCardShare),
+                      CGFloat(PlayerSplitLayout.pinnedCardFloor + PlayerSplitLayout.pinnedCardPadding))
+        if card.height > cap + 1 {
+            problems.append("the card is \(card.height) pt tall, over its \(cap) pt cap (75% of the pane's \(paneContent) pt)")
+        }
+        // Play/pause and Record whole in the column and the window (#6352: Record was cut off at the bottom edge).
+        if let column = nodes.first(where: { $0.identifier == "playback.splitColumn" })?.frame {
+            for id in ["playback.play.button", "playback.interject.button"] {
+                guard let frame = nodes.first(where: { $0.identifier == id })?.frame else {
+                    problems.append("\(id) is not in the accessibility tree")
+                    continue
+                }
+                if !column.insetBy(dx: -0.5, dy: -0.5).contains(frame) || !bounds.contains(frame) {
+                    problems.append("\(id) at \(frame) is not whole inside the column \(column) and the window")
+                }
+            }
+        }
+        for id in buttons {
+            guard let frame = nodes.first(where: { $0.identifier == id && card.insetBy(dx: -1, dy: -1).intersects($0.frame) })?.frame else {
+                problems.append("\(id) is not in the accessibility tree")
+                continue
+            }
+            if !bounds.contains(frame) || frame.maxY > switchTop + 0.5 {
+                problems.append("\(id) at \(frame) is not whole in the window above the switch at y \(switchTop)")
+            }
+        }
+        return problems
+    }
+
     /// #5898: on an iPhone SE at accessibility3 and 5 the progress bar and both times were scrolled under the switch
     /// partway through an item (Test Desk, 2026-12-06, at 86% and at the end). Mark complete arrives at three quarters
     /// of an item and made the dock's scrolling rows taller than the dock, which rests them at the bottom. The bar and
