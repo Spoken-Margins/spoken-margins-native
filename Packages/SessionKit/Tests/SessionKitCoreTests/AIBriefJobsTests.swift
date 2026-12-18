@@ -53,7 +53,7 @@ final class AIBriefJobsTests: XCTestCase {
         let text = prompt(.crashCourse(topic: "Soil", level: .basics, pace: .longWeekend, quickFolderName: "AI Inbox"))
         XCTAssertTrue(text.contains("crash course on \"Soil\""))
         XCTAssertTrue(text.contains("know the basics (skip the intro, keep it plain)"))
-        XCTAssertTrue(text.contains("about three hours, in order"))
+        XCTAssertTrue(text.contains("How much time I have: about three hours."))
         XCTAssertEqual(list(text)?.title, "Crash course: Soil")
         XCTAssertTrue(text.contains("in the order I should hear them"))
         XCTAssertFalse(text.contains("AI Inbox"), "only Every morning saves to the Quick Folder")

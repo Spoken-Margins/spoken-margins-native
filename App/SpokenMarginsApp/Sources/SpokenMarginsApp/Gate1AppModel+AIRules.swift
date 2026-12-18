@@ -74,12 +74,15 @@ extension Gate1AppModel {
     }
 
     /// Builds the review file from the store off the main actor; nil when the Library isn't ready or the read failed.
-    func buildListeningReview(includeMarginWords: Bool) async -> ListeningReviewFile.Built? {
+    /// `purpose` `.research` is Your AI's what-I've-heard file (#5872): 6 months, and instructions that follow the job.
+    func buildListeningReview(
+        includeMarginWords: Bool, purpose: ListeningReviewFile.Purpose = .rules
+    ) async -> ListeningReviewFile.Built? {
         guard let store else { return nil }
         let built = await Task.detached(priority: .userInitiated) {
-            try? ListeningReviewLoader.build(store: store, includeMarginWords: includeMarginWords)
+            try? ListeningReviewLoader.build(store: store, includeMarginWords: includeMarginWords, purpose: purpose)
         }.value
-        if let built { AIRulesState.shared.publish(summary: built.summary) }
+        if let built, purpose == .rules { AIRulesState.shared.publish(summary: built.summary) }
         return built
     }
 

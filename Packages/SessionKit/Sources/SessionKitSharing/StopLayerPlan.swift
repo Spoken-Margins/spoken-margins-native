@@ -43,12 +43,79 @@ public enum StopLayerPlan {
         public var title: String
         public var text: String
         public var chapters: [Chapter]
+        /// Set for a podcast or other audio item (#5872): stops land at a time, never at a character.
+        public var audio: Audio?
 
-        public init(id: String, title: String, text: String, chapters: [Chapter]) {
+        public init(id: String, title: String, text: String, chapters: [Chapter], audio: Audio? = nil) {
             self.id = id
             self.title = title
             self.text = text
             self.chapters = chapters
+            self.audio = audio
+        }
+
+        /// What an audio item offers for placing a stop: its transcript's timed segments (character ranges of `text`, the
+        /// transcript joined as it is stored), its chapters' start times, and its length.
+        public struct Audio: Equatable, Sendable {
+            public struct Segment: Equatable, Sendable {
+                public var startChar: Int
+                public var endChar: Int
+                public var startMs: Int
+                public var endMs: Int
+
+                public init(startChar: Int, endChar: Int, startMs: Int, endMs: Int) {
+                    self.startChar = startChar
+                    self.endChar = endChar
+                    self.startMs = startMs
+                    self.endMs = endMs
+                }
+            }
+
+            public struct ChapterStart: Equatable, Sendable {
+                public var title: String
+                public var startMs: Int
+
+                public init(title: String, startMs: Int) {
+                    self.title = title
+                    self.startMs = startMs
+                }
+            }
+
+            public var segments: [Segment]
+            public var chapters: [ChapterStart]
+            public var durationMs: Int?
+
+            public init(segments: [Segment], chapters: [ChapterStart], durationMs: Int?) {
+                self.segments = segments
+                self.chapters = chapters
+                self.durationMs = durationMs
+            }
+
+            /// Whether the transcript can turn a character into a time: more than one segment, each with its characters.
+            /// A plain-text transcript is stored as one segment spanning the whole episode, which can't (Default 2).
+            public var isTimed: Bool { segments.count > 1 }
+
+            /// The time of character `offset`, interpolated inside its segment. Nil when no segment holds it.
+            public func mediaTimeMs(atChar offset: Int) -> Int? {
+                guard isTimed, let segment = segments.last(where: { $0.startChar <= offset }), offset <= segment.endChar
+                else { return nil }
+                let span = max(1, segment.endChar - segment.startChar)
+                let fraction = Double(offset - segment.startChar) / Double(span)
+                return segment.startMs + Int((Double(max(0, segment.endMs - segment.startMs)) * fraction).rounded())
+            }
+
+            /// The start of the chapter titled `title` (case, accents and spacing ignored), when exactly one has it.
+            public func chapterStartMs(_ title: String) -> Int? {
+                let key = StopLayerReply.titleKey(title)
+                guard !key.isEmpty else { return nil }
+                let found = chapters.filter { StopLayerReply.titleKey($0.title) == key }
+                return found.count == 1 ? found[0].startMs : nil
+            }
+
+            func clamped(_ ms: Int) -> Int {
+                guard let durationMs, durationMs > 0 else { return max(0, ms) }
+                return min(max(0, ms), durationMs)
+            }
         }
     }
 
@@ -134,24 +201,63 @@ public enum StopLayerPlan {
     public enum Placement: Equatable, Sendable {
         /// At this character, the start of the passage.
         case placed(Int)
+        /// In an audio item, at this time: always "About here" (#5872, Default 1), because neither a publisher's
+        /// transcript nor the AI's guess was checked against the listener's own copy.
+        case placedAt(ms: Int)
         case ambiguous
         case notFound
         /// The item's text isn't on the phone yet (the brief path).
         case pending
 
         public var isPlaced: Bool {
-            if case .placed = self { return true }
-            return false
+            switch self {
+            case .placed, .placedAt: true
+            case .ambiguous, .notFound, .pending: false
+            }
         }
     }
 
     public static let ambiguousReason = "Not added. It matches more than one place."
     public static let notFoundReason = "Not added. Its words aren't in this article."
+    /// An audio stop with no timed transcript holding its words, no time and no chapter to go by.
+    public static let notPlaceableInAudioReason = "Not added. Its words aren't in a transcript, and it came with no time."
     public static let pendingReason = "Waiting for the article's text"
 
     /// Places each quote in `text` with the packet import's resolver. One letter index serves every quote.
     public static func place(_ stops: [StopLayerReply.Stop], in text: String) -> [ImportedAnchorResolution] {
         stops.map { resolve($0.quote, in: text) }
+    }
+
+    /// Places each stop in `item`: by quote in its text, or, for an audio item, at a time (`resolveInAudio`).
+    public static func place(_ stops: [StopLayerReply.Stop], in item: ItemText) -> [ImportedAnchorResolution] {
+        guard let audio = item.audio else { return place(stops, in: item.text) }
+        return stops.map { resolveInAudio(quote: $0.quote, atMs: $0.atMs, chapter: $0.chapter, text: item.text, audio: audio) }
+    }
+
+    /// Where a stop lands in an audio item (#5872, Design "Podcasts"), in this order:
+    /// 1. its quote, found exactly once in a timed transcript: the time of that character;
+    /// 2. the AI's `at` guess;
+    /// 3. the start of the chapter it names.
+    /// Every one is approximate (`mapInterpolated` for the transcript, `timestampFallback` for a guess), so the card says
+    /// "About here": a publisher's transcript times another edition, and a transcript alone was confidently wrong on
+    /// 123 of 226 anchors in the 2026-11-07 benchmark (`docs/podcast-anchor-plan.md`). #6376's matcher upgrades it.
+    public static func resolveInAudio(
+        quote: String, atMs: Int?, chapter: String?, text: String, audio: ItemText.Audio
+    ) -> ImportedAnchorResolution {
+        if audio.isTimed, !text.isEmpty {
+            let found = resolve(quote, in: text)
+            if case .placed(let char) = placement(found), let ms = audio.mediaTimeMs(atChar: char) {
+                return ImportedAnchorResolution(
+                    evidenceClass: .mapInterpolated, localStartChar: nil, localMediaTimeMs: audio.clamped(ms))
+            }
+        }
+        if let atMs {
+            return ImportedAnchorResolution(evidenceClass: .timestampFallback, localMediaTimeMs: audio.clamped(atMs))
+        }
+        if let chapter, let start = audio.chapterStartMs(chapter) {
+            return ImportedAnchorResolution(evidenceClass: .timestampFallback, localMediaTimeMs: audio.clamped(start))
+        }
+        return ImportedAnchorResolution(evidenceClass: .unresolved)
     }
 
     static func resolve(_ quote: String, in text: String) -> ImportedAnchorResolution {
@@ -160,6 +266,10 @@ public enum StopLayerPlan {
 
     public static func placement(_ resolution: ImportedAnchorResolution) -> Placement {
         if resolution.isAmbiguous || resolution.evidenceClass == .ambiguous { return .ambiguous }
+        if resolution.localStartChar == nil, let ms = resolution.localMediaTimeMs, ms >= 0,
+           resolution.evidenceClass == .mapInterpolated || resolution.evidenceClass == .timestampFallback {
+            return .placedAt(ms: ms)
+        }
         guard SharedMarginPlacementStatus.isPlaced(resolution), let start = resolution.localStartChar else { return .notFound }
         return .placed(start)
     }
@@ -181,21 +291,28 @@ public enum StopLayerPlan {
         public var chapterTitle: String?
         /// Where it sits, 0...1, for the strip.
         public var fraction: Double
+        /// In an audio item, the stop's time; `offset` is then 0. Such a stop is "About here" (#5872).
+        public var mediaTimeMs: Int?
+        /// The AI says the listener has heard this before (#5872).
+        public var heard: Bool = false
         public var id: Int { number }
 
-        /// Minutes in at 1×: the offset ÷ `ListeningTimeEstimator.defaultCharactersPerSecond`.
-        public var minutesIn: Int { StopLayerPlan.minutesIn(offset: offset) }
+        /// Minutes in at 1×: the time, or the offset ÷ `ListeningTimeEstimator.defaultCharactersPerSecond`.
+        public var minutesIn: Int {
+            if let mediaTimeMs { return max(0, mediaTimeMs) / 60_000 }
+            return StopLayerPlan.minutesIn(offset: offset)
+        }
 
-        /// "5 min in · Summary".
+        /// "5 min in · Summary", "About 12 min in" for an audio stop.
         public var footnote: String {
-            let time = "\(minutesIn) min in"
+            let time = mediaTimeMs == nil ? "\(minutesIn) min in" : "About \(minutesIn) min in"
             guard let chapterTitle, !chapterTitle.isEmpty else { return time }
             return "\(time) · \(chapterTitle)"
         }
 
         /// "Stop 1, 5 minutes in, Summary. The one-paragraph claim the whole review defends."
         public var accessibilityLabel: String {
-            let minutes = minutesIn == 1 ? "1 minute in" : "\(minutesIn) minutes in"
+            let minutes = (mediaTimeMs == nil ? "" : "about ") + (minutesIn == 1 ? "1 minute in" : "\(minutesIn) minutes in")
             let chapter = chapterTitle.map { ", \($0)" } ?? ""
             return "Stop \(number), \(minutes)\(chapter). \(note)"
         }
@@ -290,9 +407,9 @@ public enum StopLayerPlan {
         item: ItemText,
         existing: [(layer: ImportedCommentaryLayer, records: [ImportedCommentaryInterjection])]
     ) -> Preview {
-        let resolutions = place(entry.stops, in: item.text)
+        let resolutions = place(entry.stops, in: item)
         let (rows, unplaced) = listed(
-            stops: zip(entry.stops, resolutions).map { ($0.quote, $0.note, placement($1)) },
+            stops: zip(entry.stops, resolutions).map { ($0.quote, $0.note, placement($1), $0.heard) },
             dropped: entry.dropped, item: item)
         let digest = digest(itemId: item.id, reply: reply, entry: entry)
         let stopLayers = existing.filter { $0.layer.isStopLayer && $0.layer.itemId == item.id }
@@ -320,9 +437,10 @@ public enum StopLayerPlan {
     public static func managed(layer: ImportedCommentaryLayer, records: [ImportedCommentaryInterjection], item: ItemText?) -> Managed {
         let ordered = records.sorted { stopNumber($0) < stopNumber($1) }
         let pending = layer.sourceResolutionStatus == .pending
-        let stops = ordered.map { record -> (String, String, Placement) in
-            let state = pending && record.resolution.localStartChar == nil ? .pending : placement(record.resolution)
-            return (record.anchorEvidence.exactText ?? "", record.approvedTranscript, state)
+        let stops = ordered.map { record -> (String, String, Placement, Bool) in
+            let unplacedYet = record.resolution.localStartChar == nil && record.resolution.localMediaTimeMs == nil
+            let state = pending && unplacedYet ? .pending : placement(record.resolution)
+            return (record.anchorEvidence.exactText ?? "", record.approvedTranscript, state, record.isHeardStop)
         }
         let (rows, unplaced) = listed(
             stops: stops, dropped: [],
@@ -331,26 +449,36 @@ public enum StopLayerPlan {
     }
 
     private static func listed(
-        stops: [(quote: String, note: String, placement: Placement)], dropped: [StopLayerReply.DroppedStop], item: ItemText
+        stops: [(quote: String, note: String, placement: Placement, heard: Bool)], dropped: [StopLayerReply.DroppedStop], item: ItemText
     ) -> ([Row], [Unplaced]) {
         let length = max(1, item.text.count)
-        var placed: [(offset: Int, quote: String, note: String)] = []
+        let duration = max(1, item.audio?.durationMs ?? 0)
+        var placed: [(offset: Int, ms: Int?, quote: String, note: String, heard: Bool)] = []
         var unplaced: [Unplaced] = []
         for stop in stops {
             switch stop.placement {
-            case .placed(let offset): placed.append((offset, stop.quote, stop.note))
+            case .placed(let offset): placed.append((offset, nil, stop.quote, stop.note, stop.heard))
+            case .placedAt(let ms): placed.append((0, ms, stop.quote, stop.note, stop.heard))
             case .ambiguous: unplaced.append(Unplaced(number: unplaced.count + 1, note: stop.note, reason: ambiguousReason))
-            case .notFound: unplaced.append(Unplaced(number: unplaced.count + 1, note: stop.note, reason: notFoundReason))
+            case .notFound:
+                unplaced.append(Unplaced(
+                    number: unplaced.count + 1, note: stop.note,
+                    reason: item.audio == nil ? notFoundReason : notPlaceableInAudioReason))
             case .pending: unplaced.append(Unplaced(number: unplaced.count + 1, note: stop.note, reason: pendingReason))
             }
         }
         for drop in dropped {
             unplaced.append(Unplaced(number: unplaced.count + 1, note: drop.note, reason: drop.reason))
         }
-        let rows = placed.sorted { $0.offset < $1.offset }.enumerated().map { index, stop in
-            Row(number: index + 1, note: stop.note, quote: stop.quote, offset: stop.offset,
-                chapterTitle: chapter(containing: stop.offset, in: item.chapters)?.title,
-                fraction: min(1, Double(stop.offset) / Double(length)))
+        let rows = placed.sorted { ($0.ms ?? $0.offset, $0.offset) < ($1.ms ?? $1.offset, $1.offset) }.enumerated().map { index, stop in
+            if let ms = stop.ms {
+                return Row(number: index + 1, note: stop.note, quote: stop.quote, offset: 0,
+                           chapterTitle: item.audio?.chapters.last { $0.startMs <= ms }?.title,
+                           fraction: min(1, Double(ms) / Double(duration)), mediaTimeMs: ms, heard: stop.heard)
+            }
+            return Row(number: index + 1, note: stop.note, quote: stop.quote, offset: stop.offset,
+                       chapterTitle: chapter(containing: stop.offset, in: item.chapters)?.title,
+                       fraction: min(1, Double(stop.offset) / Double(length)), heard: stop.heard)
         }
         return (rows, unplaced)
     }
@@ -389,9 +517,13 @@ public enum StopLayerPlan {
     static func stopRecord(
         layerId: String, number: Int, stop: StopLayerReply.Stop, resolution: ImportedAnchorResolution, now: Date
     ) -> ImportedCommentaryInterjection {
-        ImportedCommentaryInterjection(
-            id: "\(layerId):stop-\(number)", layerId: layerId, packageScopedId: "stop-\(number)", createdAt: now,
-            anchorEvidence: evidence(quote: stop.quote, chapterTitle: nil), approvedTranscript: stop.note,
+        let scoped = (stop.heard ? ImportedCommentaryInterjection.heardStopPrefix : "") + "stop-\(number)"
+        // The AI's time and chapter ride on the stored anchor, so a later placement (a transcript that came in) has them.
+        let anchor = PortableAnchorEvidence(
+            anchorType: .text, exactText: stop.quote, mediaTimeMs: stop.atMs, chapterTitle: stop.chapter)
+        return ImportedCommentaryInterjection(
+            id: "\(layerId):\(scoped)", layerId: layerId, packageScopedId: scoped, createdAt: now,
+            anchorEvidence: anchor, approvedTranscript: stop.note,
             audioPath: nil, resolution: resolution,
             // Never "new" anywhere: the listener asked for these.
             firstHeardAt: now,
@@ -492,8 +624,15 @@ public enum StopLayerPlan {
         var placedAny = false
         let stops = records.map { record -> ImportedCommentaryInterjection in
             var copy = record
-            copy.resolution = resolve(record.anchorEvidence.exactText ?? "", in: item.text)
-            if case .placed = placement(copy.resolution) { placedAny = true }
+            let quote = record.anchorEvidence.exactText ?? ""
+            if let audio = item.audio {
+                copy.resolution = resolveInAudio(
+                    quote: quote, atMs: record.anchorEvidence.mediaTimeMs, chapter: record.anchorEvidence.chapterTitle,
+                    text: item.text, audio: audio)
+            } else {
+                copy.resolution = resolve(quote, in: item.text)
+            }
+            if placement(copy.resolution).isPlaced { placedAny = true }
             return copy
         }
         var updated = layer
@@ -509,6 +648,10 @@ public enum StopLayerPlan {
         var changed = 0
         for layer in try store.loadImportedCommentaryLayers(itemId: itemId) where needsPlacement(layer, textEditionSHA256: edition) {
             let placed = placePending(layer: layer, records: try store.loadImportedCommentaryInterjections(layerId: layer.id), item: item)
+            // An episode with no timed transcript where no stop had a time or a known chapter: the set keeps waiting for a
+            // transcript (Design "Device conditions", #5872) instead of being saved as not found. A transcript changes the
+            // text, so the next pass places it.
+            if let audio = item.audio, !audio.isTimed, placed.layer.sourceResolutionStatus != .resolved { continue }
             for stop in placed.stops { try store.saveImportedCommentaryInterjection(stop) }
             // Only the placement fields: a Remove or Undo saved while this ran keeps its deletedAt and switch.
             guard var fresh = try store.loadImportedCommentaryLayer(id: layer.id) else { continue }
@@ -543,7 +686,7 @@ public enum StopLayerPlan {
         for entry in reply.entries where !entry.stops.isEmpty {
             guard let item = matchItem(entry, in: library), let itemIdentity = identity(item.id) else { continue }
             guard try attachPending(reply: reply, entry: entry, itemId: item.id, identity: itemIdentity, store: store, now: now) else { continue }
-            if let itemText = text(item.id), !itemText.text.isEmpty {
+            if let itemText = text(item.id), !itemText.text.isEmpty || itemText.audio != nil {
                 try placePending(itemId: item.id, item: itemText, store: store)
             }
             attached.append((item.title, entry.stops.count))
@@ -560,7 +703,7 @@ public enum StopLayerPlan {
         let itemIds = Set(layers.filter { $0.isStopLayer && $0.deletedAt == nil }.compactMap(\.itemId))
         var changed: [String] = []
         for itemId in itemIds.sorted() {
-            guard let item = text(itemId), !item.text.isEmpty else { continue }
+            guard let item = text(itemId), !item.text.isEmpty || item.audio != nil else { continue }
             if try placePending(itemId: itemId, item: item, store: store) > 0 { changed.append(itemId) }
         }
         return changed
@@ -569,10 +712,35 @@ public enum StopLayerPlan {
     // MARK: - Reading the store
 
     /// The item's text and chapters as the plan reads them, nil when its text isn't on the phone. Off the main actor.
-    public static func itemText<Store: ItemRepository>(id: String, store: Store) -> ItemText? {
-        guard let item = try? store.loadItem(id: id), let text = item.text, !text.isEmpty else { return nil }
+    public static func itemText<Store: ItemRepository & MediaRepository>(id: String, store: Store) -> ItemText? {
+        guard let item = try? store.loadItem(id: id) else { return nil }
         let chapters = (try? store.loadListeningMap(itemId: id))?.chapters ?? []
+        if isAudio(item) {
+            let timeline = (try? store.loadTranscriptTimeline(itemId: id))?.timeline
+            return ItemText(
+                id: id, title: item.title, text: item.text ?? "", chapters: chapters,
+                audio: audio(timeline: timeline, durationMs: item.media?.durationMs))
+        }
+        guard let text = item.text, !text.isEmpty else { return nil }
         return ItemText(id: id, title: item.title, text: text, chapters: chapters)
+    }
+
+    /// A podcast episode or other audio file: a stop lands at a time in it (#5872).
+    public static func isAudio(_ item: Item) -> Bool {
+        switch item.media?.sourceType {
+        case .remoteStream, .nativeMediaFile, .browserOwnedMedia: true
+        case .generatedTTSRealtime, .generatedTTSPrerendered, nil: false
+        }
+    }
+
+    /// An audio item's placing aids from its stored transcript timeline (segments with their characters, chapters).
+    public static func audio(timeline: TranscriptTimeline?, durationMs: Int?) -> ItemText.Audio {
+        let segments = (timeline?.segments ?? []).compactMap { segment -> ItemText.Audio.Segment? in
+            guard let start = segment.startChar, let end = segment.endChar else { return nil }
+            return ItemText.Audio.Segment(startChar: start, endChar: end, startMs: segment.startMs, endMs: segment.endMs)
+        }
+        let chapters = (timeline?.chapters ?? []).map { ItemText.Audio.ChapterStart(title: $0.title, startMs: $0.startMs) }
+        return ItemText.Audio(segments: segments, chapters: chapters, durationMs: durationMs ?? timeline?.durationMs)
     }
 
     /// The item's identity as a stop layer records it (`SharedItemIdentityBuilder.localIdentity`), nil when the item

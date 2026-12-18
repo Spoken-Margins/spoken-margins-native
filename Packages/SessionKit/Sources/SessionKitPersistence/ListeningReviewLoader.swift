@@ -6,12 +6,12 @@ import SessionKit
 /// collections, rules and Show less marks. Call it off the main thread (the read pool's `StoreReader`).
 public enum ListeningReviewLoader {
     public static func input(
-        store: SQLiteSessionStore, includeMarginWords: Bool, now: Date = Date()
+        store: SQLiteSessionStore, includeMarginWords: Bool, now: Date = Date(), purpose: ListeningReviewFile.Purpose = .rules
     ) throws -> ListeningReviewInput {
         let items = try store.listItems()
         let sessions = try store.loadSessions()
         var margins: [Interjection] = []
-        for itemId in ListeningReviewFile.itemIDsInPeriod(items: items, sessions: sessions, now: now) {
+        for itemId in ListeningReviewFile.itemIDsInPeriod(items: items, sessions: sessions, now: now, purpose: purpose) {
             margins += try store.loadInterjections(itemId: itemId)
         }
         let tallies = try store.loadSharedMarginTallies()
@@ -25,13 +25,14 @@ public enum ListeningReviewLoader {
             lists: try store.loadFollowLists(),
             rules: try store.loadListeningRules(),
             marks: try store.loadShowLessMarks(),
-            includeMarginWords: includeMarginWords
+            includeMarginWords: includeMarginWords,
+            purpose: purpose
         )
     }
 
     public static func build(
-        store: SQLiteSessionStore, includeMarginWords: Bool, now: Date = Date()
+        store: SQLiteSessionStore, includeMarginWords: Bool, now: Date = Date(), purpose: ListeningReviewFile.Purpose = .rules
     ) throws -> ListeningReviewFile.Built {
-        ListeningReviewFile.make(try input(store: store, includeMarginWords: includeMarginWords, now: now))
+        ListeningReviewFile.make(try input(store: store, includeMarginWords: includeMarginWords, now: now, purpose: purpose))
     }
 }

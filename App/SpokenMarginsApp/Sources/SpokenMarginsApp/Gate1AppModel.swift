@@ -1572,6 +1572,7 @@ final class Gate1AppModel: ObservableObject {
     @discardableResult
     func startItem(id: String, catchUp: Bool = false, trigger: VoiceoverLookupDecision.Trigger = .play) -> PlayRule.StartAction? {
         guard prepareToStartItem(id: id, trigger: trigger) else { return nil }
+        noteItemStartForStopTrail(id: id, trigger: trigger) // any start the trail didn't make ends it (#5872)
         guard !startSpokenNoteThroughChosenVersion(itemId: id) else { return nil } // #4779
         silentMarginLanding = nil
         do {
