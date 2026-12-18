@@ -653,6 +653,9 @@ public actor FollowedSourceCoordinator {
                 new: saved.entries, existing: saved.previous,
                 policy: subscription.state == .muted ? nil : subscription.newItemPolicy
             )
+            // Old episodes that only moved into the kept window are not new (#6441).
+            toAdd = FeedAutoAddWindow.entriesToAdd(toAdd, subscription: subscription, feedItemCount: parsed.items.count,
+                                                   keptLimit: Self.maximumRetainedSuggestionsPerFeed)
             // An episode a rule skips, or the listener marked Show less, stays in Following but is not added on its own.
             // The stored episodes are what `save` just wrote plus the ones it kept from before (imported and dismissed
             // tombstones), so there is no second read that could fail and drop an episode for good.

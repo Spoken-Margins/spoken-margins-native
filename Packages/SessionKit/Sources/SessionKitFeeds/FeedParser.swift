@@ -362,11 +362,19 @@ private final class XMLFeedDelegate: NSObject, XMLParserDelegate {
         if PublisherBlockSignal.isBlock(qName ?? elementName, namespaceURI: namespaceURI, value: text) {
             if inEntry { item?.blocked = true } else { channelBlocked = true }
         }
-        // Media RSS describes the item's pictures and media, never the item: its `description`, `title` and `content`
-        // must not stand in for the item's own (#6441). Its pictures are read at the element's start.
+        // Media RSS describes the item's media: its `description` and `title` are a fallback, used only when the item
+        // has none of its own, whatever the order (#6441). A news photo caption must not replace the article's
+        // description, but a YouTube entry's only description is `media:group/media:description`. Its pictures are
+        // read at the element's start; its `content` and `credit` carry no item text.
         let isMediaRSS = prefix.map(mediaPrefixes.contains) ?? false
         if isMediaRSS {
-            // skipped: see above
+            if inEntry {
+                switch name {
+                case "title": if item?.mediaTitle == nil { item?.mediaTitle = value }
+                case "description": if item?.mediaDescription == nil { item?.mediaDescription = text }
+                default: break
+                }
+            }
         } else if inEntry {
             switch name {
             case "title": item?.title = value
@@ -405,6 +413,7 @@ private final class XMLFeedDelegate: NSObject, XMLParserDelegate {
             if name == "icon", format == .atom, atomIcon.isEmpty { atomIcon = value }
         }
         if name == "item" || name == "entry" {
+            item?.applyMediaFallback()
             if let built = item?.build(), items.count < limits.maximumEntries { items.append(built) }
             item = nil
             inEntry = false
@@ -436,6 +445,16 @@ private struct ItemBuilder {
     var blocked = false
     var transcriptLinks: [SourceTranscriptLink] = []
     var descriptionChapters: PublisherChapterCollection?
+    /// Media RSS `title` and `description` (raw), used only when the item has no title or description of its own.
+    var mediaTitle: String?
+    var mediaDescription: String?
+    mutating func applyMediaFallback() {
+        if title?.nilIfEmpty == nil, let mediaTitle = mediaTitle?.nilIfEmpty { title = mediaTitle }
+        if summary?.nilIfEmpty == nil, let raw = mediaDescription, !sanitize(raw).isEmpty {
+            summary = sanitize(raw)
+            noteShowNotes(raw)
+        }
+    }
     /// Reads chapters from show notes as written, before `sanitize` puts them on one line (#6304), keeping the
     /// longest list when the description, summary and full notes differ.
     mutating func noteShowNotes(_ raw: String) {

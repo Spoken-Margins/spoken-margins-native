@@ -184,6 +184,36 @@ final class FeedParserShapesTests: XCTestCase {
         }
     }
 
+    /// Media RSS is a fallback: an item with no title or description of its own takes the Media RSS one, in any order.
+    func testMediaTitleAndDescriptionStandInWhenTheItemHasNone() throws {
+        let rows: [(String, String, String, String?)] = [
+            ("only media:title", "<link>https://example.com/a</link><media:title>Media title</media:title>", "Media title", nil),
+            ("only media:description", "<title>Headline</title><link>https://example.com/a</link><media:description>Caption</media:description>", "Headline", "Caption"),
+            ("media:description, then description", "<title>Headline</title><link>https://example.com/a</link><media:description>Caption</media:description><description>Real</description>", "Headline", "Real"),
+            ("description, then media:description", "<title>Headline</title><link>https://example.com/a</link><description>Real</description><media:description>Caption</media:description>", "Headline", "Real"),
+            ("empty description, then media:description", "<title>Headline</title><link>https://example.com/a</link><description></description><media:description>Caption</media:description>", "Headline", "Caption"),
+            ("media:title, then title", "<media:title>Media title</media:title><title>Headline</title><link>https://example.com/a</link>", "Headline", nil),
+        ]
+        for (label, body, title, summary) in rows {
+            let rss = """
+            <rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/"><channel><title>T</title><item>\(body)</item></channel></rss>
+            """
+            let item = try XCTUnwrap(FeedParser().parse(data: Data(rss.utf8)).items.first, label)
+            XCTAssertEqual(item.title, title, label)
+            XCTAssertEqual(item.summary, summary, label)
+        }
+    }
+
+    func testAYouTubeEntryKeepsItsDescriptionAndChapters() throws {
+        let data = try Self.fixture("youtube-atom.xml")
+        let item = try XCTUnwrap(FeedParser().parse(data: data).items.first)
+        XCTAssertEqual(item.title, "Placeholder video")
+        XCTAssertEqual(item.summary?.hasPrefix("Placeholder video description."), true, item.summary ?? "nil")
+        XCTAssertEqual(item.descriptionChapters?.chapters.count, 3)
+        XCTAssertEqual(item.publishedAt?.timeIntervalSince1970, 1_795_359_600, "published, not the later updated")
+        XCTAssertEqual(item.imageURL, "https://i1.ytimg.com/vi/AAAAAAAAAAA/hqdefault.jpg")
+    }
+
     func testAtomContentStillWritesTheSummaryAndBody() throws {
         let data = try Self.fixture("blogger-atom.xml")
         let item = try XCTUnwrap(FeedParser().parse(data: data).items.first)
