@@ -34,6 +34,12 @@ public struct GrownNotesDestination: Codable, Equatable, Identifiable, Sendable 
     /// yet (see `OlderFolderSwitch.earlierMargins`). They are written whatever `marginsSince` says. Nil for every other
     /// folder.
     public var earlierMargins: [String]?
+    /// A project (#6061): the folder writes only the Margins the listener filed in it (`MarginFilingBook`), never every
+    /// Margin. A project is saved in `ProjectFolders.json`, never in `GrownNotesDestinations.json`, so a build from before
+    /// #6061 never sees it and can't write every Margin into it.
+    public var filedOnly = false
+    /// A project's "What goes here": what the on-device model reads to suggest it (#6061). Nil for every other folder.
+    public var filingNote: String?
 
     public init(
         id: String = UUID().uuidString, name: String, bookmark: Data, notesSubfolder: String?, linksNotes: Bool,
@@ -63,7 +69,7 @@ public struct GrownNotesDestination: Codable, Equatable, Identifiable, Sendable 
 
     private enum CodingKeys: String, CodingKey {
         case id, name, bookmark, notesSubfolder, linksNotes, vaultName, pathInVault, shape, shapeChosen, marginsSince, includesContext, isEnabled
-        case awaitingFirstNote, earlierMargins
+        case awaitingFirstNote, earlierMargins, filedOnly, filingNote
     }
 
     /// As `MarginOutputDestination`: a missing field takes its default; one present but unreadable (a newer build's
@@ -89,6 +95,8 @@ public struct GrownNotesDestination: Codable, Equatable, Identifiable, Sendable 
         isEnabled = value(.isEnabled, default: true)
         awaitingFirstNote = value(.awaitingFirstNote, default: false)
         earlierMargins = value(.earlierMargins, default: [String]?.none)
+        filedOnly = value(.filedOnly, default: false)
+        filingNote = value(.filingNote, default: String?.none)
         if unreadable { isEnabled = false }
     }
 
@@ -139,17 +147,42 @@ public struct GrownNotesDestinationStore: Sendable {
         }
     }
 
-    /// The saved folders; empty when none was ever saved. A file that exists but can't be read throws.
-    public func load() throws -> [GrownNotesDestination] {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return [] }
-        return try JSONDecoder().decode(FileContents.self, from: Data(contentsOf: fileURL)).destinations
+    /// Where projects (#6061) are kept: `ProjectFolders.json` beside the default file, or `<file>.projects.json` beside
+    /// any other (a test's). A build from before #6061 reads only `fileURL`, so it never sees a project.
+    public var projectsFileURL: URL {
+        if fileURL.lastPathComponent == "GrownNotesDestinations.json" {
+            return fileURL.deletingLastPathComponent().appendingPathComponent("ProjectFolders.json")
+        }
+        return URL(fileURLWithPath: fileURL.path + ".projects.json")
     }
 
+    /// The saved folders, then the projects; empty when none was ever saved. A file that exists but can't be read throws.
+    /// A project found in the folders' file (never written there by this build) is left out: it would deliver every Margin
+    /// on an older build. A folder found in the projects' file is a project, whatever its flag says.
+    public func load() throws -> [GrownNotesDestination] {
+        var loaded: [GrownNotesDestination] = []
+        if FileManager.default.fileExists(atPath: fileURL.path) {
+            loaded = try JSONDecoder().decode(FileContents.self, from: Data(contentsOf: fileURL)).destinations.filter { !$0.filedOnly }
+        }
+        if FileManager.default.fileExists(atPath: projectsFileURL.path) {
+            let projects = try JSONDecoder().decode(FileContents.self, from: Data(contentsOf: projectsFileURL)).destinations
+            let known = Set(loaded.map(\.id))
+            loaded += projects.filter { !known.contains($0.id) }.map { var project = $0; project.filedOnly = true; return project }
+        }
+        return loaded
+    }
+
+    /// Saves folders and projects (#6061) to their two files. The projects' file is written only once there is, or was, a
+    /// project, so a listener who never makes one gets no new file.
     public func save(_ destinations: [GrownNotesDestination]) throws {
         try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(FileContents(destinations: destinations)).write(to: fileURL, options: .atomic)
+        let projects = destinations.filter(\.filedOnly)
+        if !projects.isEmpty || FileManager.default.fileExists(atPath: projectsFileURL.path) {
+            try encoder.encode(FileContents(destinations: projects)).write(to: projectsFileURL, options: .atomic)
+        }
+        try encoder.encode(FileContents(destinations: destinations.filter { !$0.filedOnly })).write(to: fileURL, options: .atomic)
     }
 
     /// Switches an older folder over (rule 10's "an older folder switched over"): it is saved here first, then taken out
