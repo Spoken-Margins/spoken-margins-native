@@ -124,6 +124,47 @@ final class RenderedSpeechDiskCacheTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: big.audioURL.path), "the file just stored is protected")
     }
 
+    func testAPinnedFileSurvivesEveryTrimUntilNoPlayerPinsIt() throws {
+        let cache = try RenderedSpeechDiskCache(directory: cacheDirectory, limitBytes: 10_000)
+        let source = try rendered(byteCount: 100)
+        let upcoming = try store(cache, source, text: "upcoming")
+        let shared = try store(cache, source, text: "shared")
+        let played = try store(cache, source, text: "played")
+        try age(upcoming.audioURL, secondsAgo: 300)
+        try age(shared.audioURL, secondsAgo: 250)
+        try age(played.audioURL, secondsAgo: 200)
+        let first = NSObject(), second = NSObject()
+        cache.setPinned([upcoming.audioURL, shared.audioURL], for: ObjectIdentifier(first))
+        cache.setPinned([shared.audioURL], for: ObjectIdentifier(second)) // another item reads the same words
+
+        cache.setLimitBytes(250)
+        _ = try store(cache, source, text: "newest") // over the limit: the store trims
+        cache.setLimitBytes(1)
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: upcoming.audioURL.path), "the oldest file is pinned")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: shared.audioURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: played.audioURL.path), "an unpinned file still trims")
+
+        cache.setPinned([], for: ObjectIdentifier(first))
+        cache.setLimitBytes(1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: upcoming.audioURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: shared.audioURL.path), "the other player still pins it")
+
+        cache.setPinned([], for: ObjectIdentifier(second))
+        cache.setLimitBytes(1)
+        XCTAssertEqual(try files(in: cacheDirectory), [])
+    }
+
+    func testClearAudioRemovesPinnedFilesToo() throws {
+        let cache = try RenderedSpeechDiskCache(directory: cacheDirectory, limitBytes: 10_000)
+        let pinned = try store(cache, try rendered(byteCount: 100), text: "pinned")
+        let owner = NSObject()
+        cache.setPinned([pinned.audioURL], for: ObjectIdentifier(owner))
+
+        XCTAssertEqual(cache.removeAll(), 100, "Clear Audio frees what it says; the player renders the chunk again")
+        XCTAssertEqual(try files(in: cacheDirectory), [])
+    }
+
     func testAPlayedFileIsRefreshedSoItOutlivesOlderOnes() throws {
         let cache = try RenderedSpeechDiskCache(directory: cacheDirectory, limitBytes: 250)
         let source = try rendered(byteCount: 100)

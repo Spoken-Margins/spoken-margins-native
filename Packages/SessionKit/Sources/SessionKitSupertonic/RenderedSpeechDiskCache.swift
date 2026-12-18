@@ -10,6 +10,8 @@ public final class RenderedSpeechDiskCache: @unchecked Sendable {
     private var limitBytes: Int
     private let fileManager: FileManager
     private let lock = NSLock()
+    /// The names of the files each player still plans to play, by player. A trim never removes one.
+    private var pinnedNames: [ObjectIdentifier: Set<String>] = [:]
 
     /// `trimsOnInit: false` leaves the first trim to the caller's `setLimitBytes`, which lists the whole
     /// directory and so belongs off the main actor (#2510).
@@ -103,6 +105,21 @@ public final class RenderedSpeechDiskCache: @unchecked Sendable {
         }
     }
 
+    /// Replaces the files `owner` still plans to play: the chunks rendered ahead of the playhead and the one playing.
+    /// A trim, whether a store past the limit or a lowered limit, never removes a pinned file, so a long article
+    /// rendered ahead in front can hold the cache over its limit until those chunks play; its played chunks are not
+    /// pinned and age out as before. Two players pinning the same file (two items reading the same words) both keep it.
+    /// `removeAll` (Clear Audio) still removes every file: the player renders a chunk whose file is gone again
+    /// instead of handing it to the iOS voice.
+    public func setPinned(_ urls: some Sequence<URL>, for owner: ObjectIdentifier) {
+        // Every cache file is in the one directory, named by its digest, so the name alone identifies it however the
+        // directory is spelled (/var or /private/var).
+        let names = Set(urls.filter(owns).map(\.lastPathComponent))
+        lock.withLock {
+            if names.isEmpty { pinnedNames[owner] = nil } else { pinnedNames[owner] = names }
+        }
+    }
+
     public func setLimitBytes(_ limitBytes: Int) {
         lock.withLock {
             self.limitBytes = max(1, limitBytes)
@@ -148,7 +165,11 @@ public final class RenderedSpeechDiskCache: @unchecked Sendable {
         // The directory listing can spell the same file as /private/var/... where the stored URL says /var/...
         // (and the reverse), so the file just stored is matched by its standardized path.
         let protectedPath = protectedURL?.standardizedFileURL.path
-        while total > limitBytes, let index = entries.firstIndex(where: { $0.url.standardizedFileURL.path != protectedPath }) {
+        let pinned = pinnedNames.values.reduce(into: Set<String>()) { $0.formUnion($1) }
+        let isPinned = { (url: URL) in pinned.contains(url.lastPathComponent) }
+        while total > limitBytes, let index = entries.firstIndex(where: {
+            $0.url.standardizedFileURL.path != protectedPath && !isPinned($0.url)
+        }) {
             let entry = entries.remove(at: index)
             try? fileManager.removeItem(at: entry.url)
             total -= entry.size
