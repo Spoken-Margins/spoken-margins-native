@@ -305,6 +305,10 @@ struct MarginsTabSource {
     /// the second listen.
     func pillState(model: Gate1AppModel) -> NextMarginPillState {
         if model.isQuietListen(itemId: itemId) { return .off }
+        // "Send the paper back" when the listener stops on someone else's paper (#5603): paused, before any countdown.
+        let isPaused = model.snapshot.itemId == itemId && model.snapshot.status == .paused
+        let offersPaperBack = model.offersPaperBack(itemId: itemId)
+        if isPaused, offersPaperBack { return .share(.paperBack) }
         if let skip = nextSkip(playheadMs: model.snapshot.currentMediaTimeMs ?? 0, autoplay: model.marginsAutoplay) {
             return .next(skip)
         }
@@ -320,9 +324,10 @@ struct MarginsTabSource {
                     $0.interjection.itemId == itemId && $0.interjection.sessionId == session
                         && $0.interjection.status == "active" && $0.interjection.targetType == .item
                 }
-            } ?? false) : nil
+            } ?? false, offersPaperBack: offersPaperBack) : nil
         return NextMarginPillState.resolve(
             isQuiet: false, nextSkip: nil, hasTimedMargins: countedRows.contains { $0.timeMs != nil }, reachedEnd: atEnd,
-            secondListen: listen, canStartSecondListen: listen.map { canStart($0) } ?? false, endShare: endShare)
+            secondListen: listen, canStartSecondListen: listen.map { canStart($0) } ?? false, endShare: endShare,
+            isPaused: isPaused)
     }
 }

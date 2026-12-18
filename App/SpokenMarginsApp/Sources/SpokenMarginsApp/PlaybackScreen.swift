@@ -704,6 +704,7 @@ struct PlaybackScreen: View {
             .trackedSheet(isPresented: $isFindInTextPresented) {
                 FindInTextSheet().environmentObject(model)
             }
+            .paperBackSheet(model: model) // the end pill's "Send the paper back" (#5603)
             .scrollDismissesKeyboard(.interactively)
             .trackedSheet(item: $selectedInterjection) { interjection in
                 ExperienceMarginDetailView(row: MarginRow(interjection: interjection, itemTitle: model.selectedItem.title, sessionDate: nil))

@@ -76,6 +76,17 @@ final class PDFCommentExportModel: ObservableObject, Identifiable {
     /// The Margin behind a row, for its Tidy version card (#4339).
     func margin(id: String) -> Interjection? { margins.first { $0.id == id } }
 
+    /// The item the copy is made of (#5603: "Send the paper back" stamps it once the copy is sent).
+    var exportedItemId: String { itemId }
+
+    /// The sentence a Margin's comment lands on, with its line breaks folded to spaces, for the row's quote and the
+    /// paper-back picture (#5603). Nil before the plan is made or when the document has no text there.
+    func sentence(forMarginId id: String) -> String? {
+        guard let text = plan.entries.first(where: { $0.marginId == id })?.sentenceText else { return nil }
+        let folded = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return folded.isEmpty ? nil : folded
+    }
+
     /// Reads each listed Margin from the store again, off the main thread, and takes its words and its "Tidy version to
     /// review" into the plan and the rows (#4339): after the author answers a tidy version, the comment carries the text
     /// they chose. Where each comment lands, what is included and the sheet's phase stay as they were.
