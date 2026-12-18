@@ -46,9 +46,9 @@ final class PDFCommentExportModel: ObservableObject, Identifiable {
     /// The file the share sheet is showing. Kept apart from `shareFile` (which the sheet's binding clears on any dismissal)
     /// so the temporary folder is removed and the state restored however the sheet closes.
     private var offered: PDFCommentShareFile?
-    /// Whether the share sheet reported the file as sent. Only recorded here; `shareSheetClosed` acts on it, once the sheet
-    /// is gone, so the order of the sheet's two callbacks never matters.
-    private var reportedSent = false
+    /// What the share sheet reported: sent (`true`), not sent (`false`), or nothing yet (`nil`). Only recorded here;
+    /// `shareSheetClosed` acts on it, once the sheet is gone, so the order of the sheet's two callbacks never matters.
+    private var reported: Bool?
 
     init(
         itemId: String, itemTitle: String, original: URL?, margins: [Interjection],
@@ -233,7 +233,7 @@ final class PDFCommentExportModel: ObservableObject, Identifiable {
             switch built {
             case .success(let file):
                 offered = file
-                reportedSent = false
+                reported = nil
                 shareFile = file
             case .failure: state.endExport(failed: true)
             }
@@ -242,25 +242,24 @@ final class PDFCommentExportModel: ObservableObject, Identifiable {
 
     /// The share sheet's own report: the listener sent the file somewhere (`completed`) or did not. It only records it.
     func shareSheetReported(completed: Bool) {
-        if completed { reportedSent = true }
+        if reported != true { reported = completed }
     }
 
     /// The share sheet is gone, however it closed (sending, Cancel, a swipe). Safe to call more than once. The temporary
     /// copy is removed; a cancelled sheet returns to the full list with nothing changed. Returns the number of comments
     /// sent, once, when the listener sent the file.
-    /// `closingCountsAsSent`: "Send the paper back" (#5603) counts any close of the share sheet once the copy was written
-    /// as sent. The share sheet's report was not seen for Save to Files on the simulator (twice, Replace included), and
-    /// a paper wrongly stamped costs only a pill until the next Margin (⋯ export still sends it), while a paper never
-    /// stamped keeps the sheet open over a sent copy.
-    func shareSheetClosed(closingCountsAsSent: Bool = false) -> Int? {
+    /// `unreportedCountsAsSent`: "Send the paper back" (#5603, design ruling on the issue) counts a share sheet that
+    /// closed with no report at all, after the copy was written, as sent: Save to Files on the simulator wrote the file
+    /// and never reported (Test Desk, twice, Replace included). A reported cancel is never sent.
+    func shareSheetClosed(unreportedCountsAsSent: Bool = false) -> Int? {
         guard let file = offered else { return nil }
         offered = nil
         shareFile = nil
         let folder = file.folder
         Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: folder) }
         state.endExport(failed: false)
-        let sent = reportedSent || closingCountsAsSent
-        reportedSent = false
+        let sent = reported ?? unreportedCountsAsSent
+        reported = nil
         guard sent else { return nil }
         defaults.set(state.authorForComments, forKey: Self.authorDefaultsKey)
         return file.commentCount
