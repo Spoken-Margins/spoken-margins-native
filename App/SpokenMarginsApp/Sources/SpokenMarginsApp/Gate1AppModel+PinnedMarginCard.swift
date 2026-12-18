@@ -165,6 +165,7 @@ extension Gate1AppModel {
     /// Margin (#460).
     func goToNextMargin() {
         guard !recordingNavigationIsLocked else { return }
+        sleepTimerFade.sourceHold.note(.listener(.leftVoice)) // the card's Next Margin (#6391)
         if marginMoment == nil, !isMediaPlaybackSnapshot {
             guard let next = nextSharedMargin else { return }
             playSharedMarginNow(next.prompt)
