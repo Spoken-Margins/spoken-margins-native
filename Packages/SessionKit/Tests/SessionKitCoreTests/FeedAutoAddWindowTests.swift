@@ -6,9 +6,9 @@ import XCTest
 @testable import SessionKit
 @testable import SessionKitFeeds
 
-/// #6441: a refresh keeps a feed's 25 newest entries. When that window moves for a reason other than new episodes
-/// (here: dates the parser could not read before #6441 become readable), the old episodes that move into it are not
-/// new, and "Add every new item" must not add them all at once.
+/// #6441: a refresh keeps a feed's 25 newest entries. When that window moves because dates the parser could not read
+/// before #6441 become readable, the old episodes that move into it are not new, and "Add every new item" must not add
+/// them all at once. Every other refresh adds every unknown episode, whatever its date, as before.
 final class FeedAutoAddWindowTests: XCTestCase {
     override func setUp() {
         super.setUp()
@@ -42,13 +42,47 @@ final class FeedAutoAddWindowTests: XCTestCase {
         XCTAssertEqual(added.map(\.title), ["Episode 200"])
     }
 
+    /// A long feed whose dates always read: an episode that arrives with an old date (a premium feed a week late, an
+    /// archive re-release, a show dated by recording day) is added like any new episode, as on `main`.
+    func testALateDatedNewEpisodeOnALongFeedIsStillAdded() async throws {
+        let repository = InMemorySessionRepository()
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [WeeklyFeedURLProtocol.self]
+        let coordinator = FollowedSourceCoordinator(repository: repository, session: URLSession(configuration: configuration), signals: nil)
+        WeeklyFeedURLProtocol.extras = []
+        let subscription = try await coordinator.follow(urlString: "https://weekly.example/feed.xml")
+        try await coordinator.setNewItemPolicy(subscriptionId: subscription.id, policy: .addEveryNewItem)
+        _ = await coordinator.refreshStale(force: true)
+
+        let day: TimeInterval = 86_400
+        for (n, age) in [(101, 7 * day), (102, 30 * day), (103, 3 * 365 * day)] {
+            WeeklyFeedURLProtocol.extras.append((n, Date().addingTimeInterval(-age)))
+            let added = await coordinator.refreshStale(force: true)
+            XCTAssertEqual(added.map(\.title), ["Episode \(n)"], "dated \(Int(age / day)) days ago")
+        }
+    }
+
     // MARK: The rule
 
     private func entry(_ id: String, published: Date?) -> FeedEntry {
         FeedEntry(id: id, subscriptionId: "s", canonicalURL: "https://e.example/\(id)", title: id, publishedAt: published)
     }
 
-    func testTheRuleAppliesOnlyWhenTheFeedHasMoreItemsThanItKeeps() {
+    func testDatesBecameReadableOnlyWhenAStoredUndatedEntryNowHasADate() {
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let rows: [(String, [FeedEntry], [String: Date], Bool)] = [
+            ("stored undated, now dated", [entry("a", published: nil)], ["a": date], true),
+            ("stored undated, still undated", [entry("a", published: nil)], [:], false),
+            ("stored dated, now dated", [entry("a", published: date)], ["a": date], false),
+            ("stored undated, gone from the feed", [entry("a", published: nil)], ["b": date], false),
+            ("nothing stored", [], ["a": date], false),
+        ]
+        for (label, previous, parsed, expected) in rows {
+            XCTAssertEqual(FeedAutoAddWindow.datesBecameReadable(previous: previous, parsedPublishedAt: parsed), expected, label)
+        }
+    }
+
+    func testOnlyADateChangeRefreshDropsEntriesBeforeTheCutoff() {
         let followed = Date(timeIntervalSince1970: 1_800_000_000)
         let subscription = FeedSubscription(
             id: "s", source: SourceIdentity(id: "src", kind: .podcastFeed, canonicalURL: "https://e.example/feed", host: "e.example", title: "S"),
@@ -57,14 +91,52 @@ final class FeedAutoAddWindowTests: XCTestCase {
         let entries = [
             entry("before-follow", published: followed.addingTimeInterval(-86_400)),
             entry("long-before-last-refresh", published: followed.addingTimeInterval(10 * 86_400)),
-            entry("a-day-before-last-refresh", published: followed.addingTimeInterval(29 * 86_400)), // late listing: kept
+            entry("a-day-before-last-refresh", published: followed.addingTimeInterval(29 * 86_400)),
             entry("after-last-refresh", published: followed.addingTimeInterval(31 * 86_400)),
-            entry("undated", published: nil), // can't be placed: kept, as New keeps it
+            entry("undated", published: nil),
         ]
-        XCTAssertEqual(FeedAutoAddWindow.entriesToAdd(entries, subscription: subscription, feedItemCount: 30, keptLimit: 25).map(\.id),
+        XCTAssertEqual(FeedAutoAddWindow.entriesToAdd(entries, subscription: subscription, datesBecameReadable: false).map(\.id),
+                       entries.map(\.id), "an ordinary refresh adds every unknown entry, whatever its date, as on main")
+        XCTAssertEqual(FeedAutoAddWindow.entriesToAdd(entries, subscription: subscription, datesBecameReadable: true).map(\.id),
                        ["a-day-before-last-refresh", "after-last-refresh", "undated"])
-        XCTAssertEqual(FeedAutoAddWindow.entriesToAdd(entries, subscription: subscription, feedItemCount: 25, keptLimit: 25).map(\.id),
-                       entries.map(\.id), "a feed that fits the window keeps every unknown entry, as before")
+    }
+}
+
+/// A long feed (30 episodes from 2021, dates always readable) plus the episodes a test appends.
+private final class WeeklyFeedURLProtocol: URLProtocol, @unchecked Sendable {
+    nonisolated(unsafe) static var extras: [(Int, Date)] = []
+
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "weekly.example" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let start = Date(timeIntervalSince1970: 1_609_459_200) // 2021-01-01
+        let dated = (1...30).map { ($0, start.addingTimeInterval(Double($0) * 7 * 86_400)) } + Self.extras
+        let items = dated.map { n, date in
+            "<item><title>Episode \(n)</title><link>https://weekly.example/episodes/\(n)</link><guid>wk-\(n)</guid><pubDate>\(FeedDateFormat.rfc822GMT(date))</pubDate><enclosure url=\"https://weekly.example/\(n).mp3\" type=\"audio/mpeg\"/></item>"
+        }.joined()
+        let data = Data("<rss version=\"2.0\"><channel><title>Weekly Show</title>\(items)</channel></rss>".utf8)
+        guard let url = request.url, let response = HTTPURLResponse(
+            url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+            headerFields: ["Content-Type": "application/rss+xml", "Content-Length": "\(data.count)"]
+        ) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse)); return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
+private enum FeedDateFormat {
+    static func rfc822GMT(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "GMT")
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
+        return formatter.string(from: date)
     }
 }
 
