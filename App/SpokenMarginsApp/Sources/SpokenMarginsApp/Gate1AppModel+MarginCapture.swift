@@ -438,12 +438,13 @@ extension Gate1AppModel {
         let keptPlace = catchUpPlaceToKeepThroughASave() // a catch-up run's place: the source stays paused and Play gives it back (#5238)
         let labels = hangTelemetry.labels
         let hadSavedBefore = isOnboardingStepComplete(.firstInterjection) // read before this save marks it (#4713)
-        var savedId: String?, willPlayBack = false
+        var saved: Interjection?, willPlayBack = false
         run { engine in
             defer { labels.scoped("marginSave.signal") { recordSpokenMarginSavedBeforeFailure(engine.lastStoredMargin) } }
             snapshot = try engine.finishInterjection(audioRef: nil, resumesSource: held == nil && keptPlace == nil)
-            savedId = engine.lastScheduledTranscriptionInterjectionId; willPlayBack = hearItLandWillPlayBack(hadSavedMarginBefore: hadSavedBefore, heldVoice: held != nil)
-            if held?.kind == .own { noteMarginRecordedOverHeldOwnMargin(engine.lastStoredMargin) }
+            saved = engine.lastStoredMargin // with its own session: a week thought is filed on its source's (#6409)
+            willPlayBack = hearItLandWillPlayBack(hadSavedMarginBefore: hadSavedBefore, heldVoice: held != nil, saved: saved)
+            if held?.kind == .own { noteMarginRecordedOverHeldOwnMargin(saved) }
             // The item detail is read off the main thread, as Pause does (#2102): the read costs most of a second on
             // a long item, and every Margin save waited for it (#2967). The new Margin shows when the read lands.
             refreshSelectedItemInBackground()
@@ -459,7 +460,7 @@ extension Gate1AppModel {
             keepCatchUpPlaceAfterASave(keptPlace)
         }
         streamingSpeechQueue.resumeAfterInterjection()
-        hearItLandAfterSpokenSave(willPlayBack: willPlayBack, savedId: savedId) // after every resume (#4713)
+        hearItLandAfterSpokenSave(willPlayBack: willPlayBack, saved: saved) // after every resume (#4713)
     }
 
     func recordSavedInterjectionForOnboarding() {

@@ -88,6 +88,32 @@ final class SavedMarginTranscriptionTests: XCTestCase {
         XCTAssertEqual(SavedMarginTranscription.stored(engine.lastStoredMargin, loadSession: load)?.id, thought.id)
     }
 
+    /// Hear it land read the saved Margin from the playing session too (#6409, the review of #6411). The stored Margin
+    /// names its own item and session: a plain Margin is found there and plays back in place; a week thought is filed
+    /// under its source, so it is not played on the week's clock and the speech ask is not left waiting for it.
+    func testHearItLandFindsAPlainMarginByItsStoredSessionAndSkipsAWeekThought() throws {
+        _ = try engine.startSession(itemId: source.id)
+        try recordSpoken()
+        let plain = try XCTUnwrap(engine.lastStoredMargin)
+        XCTAssertEqual(plain.itemId, source.id, "filed under the playing item")
+        XCTAssertTrue(try load(plain.sessionId).contains { $0.id == plain.id }, "found in the session the save names")
+        XCTAssertTrue(HearItLand.order(kind: .spoken, heardFirstMargin: false, hadSavedMarginBefore: false, savedOverHeldVoice: false,
+                                       sourcePlaysAfterSave: true, savedOnPlayingItem: plain.itemId == source.id).playsBack)
+
+        var answered = plain
+        answered.transcriptionStatus = "transcribed"
+        try store.saveInterjection(answered)
+        installWeekRedirect(answering: answered)
+        _ = try engine.startSession(itemId: week.id)
+        let weekSession = try XCTUnwrap(engine.currentSession?.id)
+        try recordSpoken()
+        let thought = try XCTUnwrap(engine.lastStoredMargin)
+        XCTAssertNotEqual(thought.sessionId, weekSession)
+        XCTAssertNotEqual(thought.itemId, week.id, "the save filed it under another item than the one playing")
+        XCTAssertFalse(HearItLand.order(kind: .spoken, heardFirstMargin: false, hadSavedMarginBefore: true, savedOverHeldVoice: false,
+                                        sourcePlaysAfterSave: true, savedOnPlayingItem: thought.itemId == week.id).playsBack)
+    }
+
     /// The guess picked an older pending Margin of the week's own session and could cut "stop margin" from it.
     func testAnOlderPendingMarginOfThePlayingSessionIsNeverPicked() throws {
         let answered = try seedAnsweredMarginOnSource()
