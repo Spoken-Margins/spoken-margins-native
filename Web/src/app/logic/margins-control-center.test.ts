@@ -161,6 +161,18 @@ test('a tapped start is left behind by any seek but its own (audit 5 on #4505)',
   assert.equal(mcc.startSurvivesSeek(580, 595), false);
 });
 
+test('putting a new copy back where it was leaves nothing behind; a listener’s seek leaves the Margins and a start it moved off (#6405)', () => {
+  // The final copy arrives 2 s after a start that landed at 0:06: the page puts it back at 0:08.
+  assert.deepEqual(mcc.seekLeaves({ restoring: true, landedAt: 8 }, { seekTo: 6 }), { margins: false, start: false });
+  // ... or during a reading, with no start waiting.
+  assert.deepEqual(mcc.seekLeaves({ restoring: true, landedAt: 3.1 }), { margins: false, start: false });
+  // The listener scrubs: the reading and the Margins waiting their turn stop, and a start it moved off goes.
+  assert.deepEqual(mcc.seekLeaves({ restoring: false, landedAt: 120 }, { seekTo: 580 }), { margins: true, start: true });
+  // The start's own seek keeps it (a browser may round where it lands).
+  assert.deepEqual(mcc.seekLeaves({ restoring: false, landedAt: 580.3 }, { seekTo: 580 }), { margins: true, start: false });
+  assert.deepEqual(mcc.seekLeaves({ restoring: false, landedAt: 50 }), { margins: true, start: false });
+});
+
 test('a row’s start control goes to its lead-in, or straight in from inside the lead-in, never back', () => {
   const rows = mcc.rows([
     { id: 'a', own: false, sender: 'Sam', parentId: null, timeMs: 60_000, heard: false, words: 'a', starred: false, sourceTextBefore: null },
