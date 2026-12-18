@@ -796,10 +796,12 @@ jobs:
       ((needs.scope.result == 'success' && needs.scope.outputs.app != 'false') ||
       (needs.scope.result != 'skipped' && needs.scope.outputs.mac != 'false'))
     runs-on: xcode-27
-    # Room for both parts and the set-up, and under the queue's 120-minute check timeout, so a hung job ends
-    # `cancelled` (the notifier's cancel retry) before the queue drops the group. Each part's main step keeps a limit
-    # of its own below, well above its median (9.4 and 9.0 minutes for the whole old jobs).
-    timeout-minutes: 100
+    # The old Mac rest job's limit, about four times both parts' medians (9.4 and 9.0 minutes). At the limit Actions
+    # ends the job `cancelled`, both checks read red over it, and the dequeue notifier gives the PR its cancel retry,
+    # as the old jobs did at theirs. No step has a limit of its own: a step that hits one ends `failure`, which the
+    # notifier would blame on the PR (needs-fix). 75 minutes plus a Mac wait and the Linux readers stays under the
+    # queue's 120-minute check timeout unless the wait passes about 40 minutes.
+    timeout-minutes: 75
     outputs:
       app: ${{ steps.app-build.outcome }}
       guards: ${{ steps.mac-build.outcome }}
@@ -859,7 +861,6 @@ jobs:
       - name: Build the app for the simulator (build-for-testing, no tests)
         id: app-build
         if: env.APP_PART == 'true'
-        timeout-minutes: 35
         env:
           WHY: ${{ needs.scope.outputs.app_reason }}
         run: |
@@ -941,7 +942,6 @@ jobs:
           !cancelled() && env.MAC_PART == 'true' && steps.lfs.outcome == 'success' &&
           steps.python.outcome != 'failure' && steps.package-cache.outcome != 'failure' &&
           steps.tools.outcome != 'failure' && steps.changed.outcome != 'failure'
-        timeout-minutes: 55
         run: |
           swift --version
           .venv/bin/python scripts/verify-tests.py --plan mac-build $CHANGED_ARGS

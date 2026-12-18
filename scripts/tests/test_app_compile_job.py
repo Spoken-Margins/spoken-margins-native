@@ -52,7 +52,6 @@ class AppCompileJobTests(unittest.TestCase):
         group = WORKFLOW['jobs']['mac-group']
         builds = [next(s for s in job['steps'] if 'xcodebuild' in str(s.get('run', ''))) for job in (JOB, group)]
         self.assertEqual(builds[0]['run'], builds[1]['run'], 'the merge group builds what a dispatch builds')
-        self.assertLessEqual(builds[1]['timeout-minutes'], 45)
         for build in builds:
             self.assertIn('build-for-testing', build['run'])
             self.assertNotIn('test-without-building', build['run'])

@@ -296,15 +296,17 @@ class MacJobStepsTests(unittest.TestCase):
         self.assertNotIn('DERIVED', self.by_id('mac-build')['run'])
         self.assertEqual(env['DERIVED'], str(JOBS['app-compile']['env']['DERIVED']))
 
-    def test_the_time_limit_covers_both_parts_and_each_part_keeps_its_own(self):
-        app = self.by_id('app-build')['timeout-minutes']
-        guards = self.by_id('mac-build')['timeout-minutes']
-        self.assertLessEqual(app, JOBS['app-compile']['timeout-minutes'])
-        self.assertLessEqual(guards, JOBS['mac-rest']['timeout-minutes'])
-        self.assertGreaterEqual(JOBS[MAC_JOB]['timeout-minutes'], app + guards + 10, 'room for set-up too')
-        # A hung job must end `cancelled` before the queue's own check timeout drops the group.
-        self.assertLess(JOBS[MAC_JOB]['timeout-minutes'],
-                        M.SNAPSHOT['ruleset']['merge_queue']['check_response_timeout_minutes'])
+    def test_only_the_job_limit_ends_a_hang(self):
+        # A step that hits its own `timeout-minutes` ends `failure`, which the dequeue notifier reads as the PR's
+        # (needs-fix); a job that hits its limit ends `cancelled`, which gets the cancel retry, as the two old jobs did
+        # at 45 and 75 minutes (review of #6487). So no step has a limit, and the job's is the old Mac rest's 75,
+        # which leaves the Mac wait and the Linux readers room under the queue's 120-minute check timeout.
+        for step in self.steps:
+            with self.subTest(step=step.get('name') or step.get('uses')):
+                self.assertNotIn('timeout-minutes', step)
+        self.assertEqual(JOBS[MAC_JOB]['timeout-minutes'], JOBS['mac-rest']['timeout-minutes'])
+        self.assertLessEqual(JOBS[MAC_JOB]['timeout-minutes'],
+                             M.SNAPSHOT['ruleset']['merge_queue']['check_response_timeout_minutes'] - 40)
 
     def test_each_part_keeps_its_cache_keys(self):
         def keys(job_id):
@@ -368,6 +370,14 @@ class VerdictTests(unittest.TestCase):
         out = io.StringIO()
         self.assertEqual(MG.main({'PART': 'app', 'MAC_JOB': 'success', 'OUTCOME': 'success'}, out), 0)
         self.assertNotIn('::error::', out.getvalue())
+
+    def test_the_reader_is_held_for_the_owners_tap(self):
+        # It decides two required checks and is read from the group's own commit, so a PR that makes it always pass
+        # must need the owner's tap, like the workflow that runs it (review of #6487).
+        import owner_tap_paths as tap
+        self.assertIn('scripts/merge_group_mac.py', tap.OWNER_TAP_FILES)
+        self.assertNotIn('scripts/merge_group_mac.py', tap.NOT_HELD)
+        self.assertTrue(tap.is_owner_tap('scripts/merge_group_mac.py'))
 
     def test_the_mac_job_name_is_the_workflows(self):
         self.assertEqual(JOBS[MAC_JOB]['name'], MG.MAC_JOB_NAME)
@@ -463,6 +473,15 @@ class NotifierReadsTheNewShapeTests(unittest.TestCase):
                                 log="fatal: unable to access 'https://download.onnxruntime.ai/pod.zip': SSL certificate "
                                     'problem: certificate has expired')
         self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told: setup retry')
+
+    def test_a_mac_job_cancelled_at_its_time_limit_is_a_cancel_retry_not_needs_fix(self):
+        # A hang: the job reaches `timeout-minutes` and Actions ends it `cancelled`; the step running then is
+        # `cancelled` too, not `failure`, and both checks read red over it.
+        github = notifier_world([('Set up job', 'success'), (self.APP_BUILD, 'success'),
+                                 ('Mac build (merge queue, no tests)', 'cancelled')], mac_conclusion='cancelled')
+        self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told: retry')
+        self.assertNotIn(('issues/7/labels', {'labels': ['needs-fix']}), github.posts)
+        self.assertFalse(any('own-failure' in body.get('body', '') for _, body in github.posts))
 
     def test_a_mac_job_that_failed_in_setup_is_a_setup_retry(self):
         github = notifier_world([('Set up job', 'success'), ('Run actions/checkout', 'failure')])
