@@ -445,8 +445,11 @@ final class AccessibilityFixProofTests: XCTestCase {
         }
         _ = try await mounted.waitForNode("Skip") { $0.identifier == "firstRun.skip" }
         _ = try await mounted.waitForNode("the pick's heading") { $0.label == "What do you want to hear first?" }
-        XCTAssertFalse(mounted.nodes().contains { $0.identifier == Self.libraryProbe },
-                       "The Library behind the pick screen is still in the accessibility tree")
+        let behind = mounted.nodes().filter {
+            $0.identifier == Self.libraryProbe || $0.identifier == Self.libraryTabProbe || $0.label == "Settings"
+        }
+        XCTAssertTrue(behind.isEmpty, "The Library behind the pick screen is still in the accessibility tree: "
+                      + "\(behind.map { "\($0.label ?? "")[\($0.identifier ?? "")]" })")
 
         guide.skip()
         _ = try await mounted.waitForNode("the Library after Skip") { $0.identifier == Self.libraryProbe }
@@ -463,6 +466,7 @@ final class AccessibilityFixProofTests: XCTestCase {
 
     private static let libraryProbe = "probe5695.library"
     private static let sheetProbe = "probe5695.sheet"
+    private static let libraryTabProbe = "probe5695.libraryTab"
 
     private static func firstRunPickRoot(presentsSheetFromLibrary: Bool) throws -> (FirstRunGuideModel, AnyView) {
         let name = "AccessibilityFixProofTests-5695-\(UUID().uuidString)"
@@ -471,14 +475,25 @@ final class AccessibilityFixProofTests: XCTestCase {
         let guide = FirstRunGuideModel(defaults: defaults)
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
         let drawer = CatalogDrawerModel(store: nil, subscriptions: { [] }, follow: { _ in "" })
-        let library = VStack {
-            Button("Library row") {}.accessibilityIdentifier(libraryProbe)
-            Spacer()
+        // The real Library sits in `ExperienceRootTabs`: a `.sidebarAdaptable` TabView, which UIKit hosts in its own tab
+        // controller, with a NavigationStack in each tab. A plain SwiftUI stack here let the first fix pass this test
+        // while the app's tree still listed the Library and its tab bar (the Test Desk's proof on #5695, 2026-12-18).
+        let library = TabView {
+            NavigationStack {
+                VStack {
+                    Button("Library row") {}.accessibilityIdentifier(libraryProbe)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .sheet(isPresented: .constant(presentsSheetFromLibrary)) {
+                    Button("Sheet row") {}.accessibilityIdentifier(sheetProbe)
+                }
+            }
+            .tabItem { Label("Library", systemImage: "books.vertical").accessibilityIdentifier(libraryTabProbe) }
+            NavigationStack { Text("Settings") }
+                .tabItem { Label("Settings", systemImage: "gear") }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .sheet(isPresented: .constant(presentsSheetFromLibrary)) {
-            Button("Sheet row") {}.accessibilityIdentifier(sheetProbe)
-        }
+        .tabViewStyle(.sidebarAdaptable)
         let root = library
             .firstRunPick(model: model)
             .environmentObject(guide)
@@ -599,7 +614,8 @@ struct MountedTree {
         previousKeyWindow?.makeKeyAndVisible()
     }
 
-    /// Every labelled or identified node: views, and the elements SwiftUI vends, which are not always views.
+    /// Every labelled or identified node: views, and the elements SwiftUI vends, which are not always views. A subtree
+    /// marked `accessibilityElementsHidden` is skipped, as VoiceOver skips it (#5695: the hidden tab controller).
     func nodes() -> [AccessibilityNode] {
         window.layoutIfNeeded()
         var found: [AccessibilityNode] = []
@@ -680,14 +696,14 @@ struct MountedTree {
     }
 
     private static func collect(_ node: NSObject, into found: inout [AccessibilityNode], visited: inout Set<ObjectIdentifier>) {
-        guard visited.insert(ObjectIdentifier(node)).inserted else { return }
+        guard visited.insert(ObjectIdentifier(node)).inserted, !node.accessibilityElementsHidden else { return }
         if let described = Self.node(for: node) { found.append(described) }
         for child in children(of: node) { collect(child, into: &found, visited: &visited) }
     }
 
     private static func firstElement(in node: NSObject, matching matches: (AccessibilityNode) -> Bool,
                                      visited: inout Set<ObjectIdentifier>) -> NSObject? {
-        guard visited.insert(ObjectIdentifier(node)).inserted else { return nil }
+        guard visited.insert(ObjectIdentifier(node)).inserted, !node.accessibilityElementsHidden else { return nil }
         if let described = Self.node(for: node), matches(described) { return node }
         for child in children(of: node) {
             if let found = firstElement(in: child, matching: matches, visited: &visited) { return found }
