@@ -39,7 +39,11 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         return SharedFileShare.Attachment(
             suggestedName: provider.suggestedName,
             typeExtensions: identifiers.compactMap { UTType($0)?.preferredFilenameExtension },
-            isAudioType: identifiers.contains { UTType($0)?.conforms(to: .audio) == true })
+            isAudioType: identifiers.contains { UTType($0)?.conforms(to: .audio) == true },
+            hasFileData: identifiers.contains { identifier in
+                guard let type = UTType(identifier) else { return false }
+                return type.conforms(to: .data) && !type.conforms(to: .url) && !type.conforms(to: .propertyList)
+            })
     }
 
     /// The type to load an attachment's file by: the one whose extension the file name ends in, else the first that is
@@ -59,6 +63,8 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
     private struct SeveralFilesReport: Sendable {
         var batchId: String?
         var sent = 0
+        /// The documents counted in `sent`, which reach the app only if the batch commits.
+        var batchedNames: [String] = []
         var failedNames: [String] = []
         var others = 0
         var routes: [ShareExtensionShareRecord.Candidate] = []
@@ -102,7 +108,12 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                     // The provider's file lasts only for this call, so the copy happens here.
                     let copied = url.map { (try? batch.add(from: $0, fileName: fileName)) != nil } ?? false
                     DispatchQueue.main.async {
-                        if copied { self.sent("document") } else { self.fail(fileName, route: "document") }
+                        if copied {
+                            self.report.batchedNames.append(fileName)
+                            self.sent("document")
+                        } else {
+                            self.fail(fileName, route: "document")
+                        }
                         next()
                     }
                 }
@@ -150,7 +161,7 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         }
 
         private func fail(_ name: String, route: String) {
-            report.failedNames.append(TranscriptImportMessage.displayName(for: name))
+            report.failedNames.append(SharedFileShare.shownName(name))
             note(route, "failed")
         }
 
@@ -160,7 +171,14 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         }
 
         private func finish() {
-            report.batchId = try? batch?.commit()
+            report.batchId = (try? batch?.commit()) ?? nil
+            // Copied documents reach the app only in a committed batch: if the commit failed (a full disk, say), they
+            // were not sent, and the card names them.
+            if report.batchId == nil, !report.batchedNames.isEmpty {
+                report.sent -= report.batchedNames.count
+                report.failedNames.append(contentsOf: report.batchedNames.map(SharedFileShare.shownName))
+                note("document", "failed_commit")
+            }
             completion(report)
         }
     }
@@ -171,7 +189,7 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
             route: "several_files",
             candidates: report.routes,
             handoffId: report.batchId,
-            errorCode: report.sent == 0 ? "nothing_sent" : nil
+            errorCode: report.sent == 0 ? "nothing_sent" : (report.failedNames.isEmpty ? nil : "some_not_sent")
         )
         if let containerURL = FileManager.default.containerURL(
             forSecurityApplicationGroupIdentifier: SourceLinkHandoffStore.appGroupIdentifier

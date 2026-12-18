@@ -21,11 +21,15 @@ public enum SharedFileShare {
         public var typeExtensions: [String]
         /// Whether any registered type conforms to `public.audio`.
         public var isAudioType: Bool
+        /// Whether any registered type is the file's own data, not only its address (`public.url`, `public.file-url`)
+        /// or a page's property list. A link whose suggested name ends in `.pdf` has none, and stays a link.
+        public var hasFileData: Bool
 
-        public init(suggestedName: String?, typeExtensions: [String], isAudioType: Bool = false) {
+        public init(suggestedName: String?, typeExtensions: [String], isAudioType: Bool = false, hasFileData: Bool = true) {
             self.suggestedName = suggestedName
             self.typeExtensions = typeExtensions
             self.isAudioType = isAudioType
+            self.hasFileData = hasFileData
         }
     }
 
@@ -50,6 +54,8 @@ public enum SharedFileShare {
 
     /// What one attachment is.
     public static func kind(of attachment: Attachment, index: Int = 0) -> Kind {
+        // Only data can be copied: an attachment that is only an address goes the one-item walk, which reads addresses.
+        guard attachment.hasFileData else { return .other }
         let name = sanitized(attachment.suggestedName ?? "")
         let nameExtension = (name as NSString).pathExtension.lowercased()
         let typeExtensions = attachment.typeExtensions.map { $0.lowercased() }
@@ -86,6 +92,13 @@ public enum SharedFileShare {
             words += others == 1 ? " 1 other thing in the share wasn't added." : " \(others) other things in the share weren't added."
         }
         return words
+    }
+
+    /// What the card calls a file that couldn't be copied: its name without the extension, as the app titles the item
+    /// ("Week 4 reading", not "Week 4 reading.docx"); the whole name when that leaves nothing.
+    public static func shownName(_ fileName: String) -> String {
+        let stem = (fileName as NSString).deletingPathExtension.trimmingCharacters(in: .whitespaces)
+        return TranscriptImportMessage.displayName(for: stem.isEmpty ? fileName : stem)
     }
 
     /// The card's words when no file of several could be copied.

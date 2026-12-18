@@ -126,6 +126,8 @@ final class SharedFileBatchTests: XCTestCase {
             ("a packet and a Word file", [A(suggestedName: "x.spokenmargins", typeExtensions: []), A(suggestedName: "b", typeExtensions: ["docx"])], true),
             ("two videos from Photos", [A(suggestedName: "IMG_1", typeExtensions: ["mp4"]), A(suggestedName: "IMG_2", typeExtensions: ["mov"])], false),
             ("two WAV recordings", [A(suggestedName: "a", typeExtensions: ["wav"], isAudioType: true), A(suggestedName: "b", typeExtensions: ["wav"], isAudioType: true)], false),
+            ("a PDF and its link titled like the file", [A(suggestedName: "a.pdf", typeExtensions: ["pdf"]), A(suggestedName: "a.pdf", typeExtensions: [], hasFileData: false)], false),
+            ("two files shared only by address", [A(suggestedName: "a.pdf", typeExtensions: [], hasFileData: false), A(suggestedName: "talk.m4a", typeExtensions: [], hasFileData: false)], false),
             ("two transcripts", [A(suggestedName: "a.vtt", typeExtensions: []), A(suggestedName: "b.SRT", typeExtensions: [])], true),
         ]
         for (label, attachments, expected) in cases {
@@ -224,5 +226,19 @@ final class SharedFileBatchTests: XCTestCase {
         XCTAssertEqual(SharedFileShare.sentText(sent: 2, failedNames: [], others: 2),
                        "Sent 2 files to Spoken Margins. 2 other things in the share weren't added.")
         XCTAssertNil(SharedFileShare.sentText(sent: 0, failedNames: ["a", "b"], others: 0))
+    }
+
+    /// A file named by `kind` (with the extension the type gave it) is called by its title on the card, as the app titles
+    /// the item; audit on 476d11e.
+    func testAFileThatCouldntBeCopiedIsCalledByItsTitle() {
+        guard case .document(let name) = SharedFileShare.kind(
+            of: SharedFileShare.Attachment(suggestedName: "Week 4 reading", typeExtensions: ["docx"]), index: 2) else {
+            return XCTFail("a Word reading is a document")
+        }
+        XCTAssertEqual(SharedFileShare.sentText(sent: 2, failedNames: [SharedFileShare.shownName(name)], others: 0),
+                       "Sent 2 files to Spoken Margins. Week 4 reading couldn't be copied.")
+        XCTAssertEqual(SharedFileShare.shownName("talk.m4a"), "talk")
+        XCTAssertEqual(SharedFileShare.shownName(".pdf"), ".pdf")
+        XCTAssertEqual(SharedFileShare.shownName("Notes v2.final.md"), "Notes v2.final")
     }
 }
