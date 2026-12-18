@@ -1102,6 +1102,49 @@ def journeys_never_booted(manifest: dict, summary: dict) -> bool:
     return boot_failed and not summary['journeys']
 
 
+SPINDUMP_PROCESS_RE = re.compile(r'^Process:\s+(.+?) \[(\d+)\](.*)$', re.M)
+SPINDUMP_WAIT_RE = re.compile(r'blocked by turnstile waiting for (.+?) \[(\d+)\]')
+
+
+def coreaudiod_stuck_on_suspended(spindump: str) -> Optional[str]:
+    """The suspended Mac process the Mac's own coreaudiod is waiting on in this spindump, or None.
+
+    On 2026-12-17 (run 1797528015-3b56a7a, #6335, #6336) coreaudiod's HAL threads waited on two suspended Mac
+    processes (AccessibilitySettingsSearchExtension, a WebKit GPU process) for about half an hour. Every simulator
+    audio start in that window hung: the app's main thread waited on its AudioQueue thread, which waited on Core
+    Audio, so each podcast start ended without sound and six failures were filed as app regressions that the desk
+    could not reproduce. XCTest's own spindump of the frozen app records the whole Mac, coreaudiod included."""
+    headers = list(SPINDUMP_PROCESS_RE.finditer(spindump))
+    suspended = {pid: name for name, pid, rest in (h.groups() for h in headers) if '(suspended)' in rest}
+    for index, header in enumerate(headers):
+        if header[1] != 'coreaudiod':
+            continue
+        end = headers[index + 1].start() if index + 1 < len(headers) else len(spindump)
+        for name, pid in SPINDUMP_WAIT_RE.findall(spindump[header.start():end]):
+            if pid in suspended:
+                return f'{suspended[pid]} [{pid}]'
+    return None
+
+
+def host_audio_wedge(attachments: list) -> Optional[str]:
+    """Why the Mac's Core Audio was stuck during a journeys run, read from the failing tests' spindumps, or None.
+
+    A spindump that can't be read proves nothing either way, so it is skipped rather than guessed at."""
+    for entry in attachments:
+        for name in entry.get('files', []):
+            if not Path(name).name.startswith('Spindump'):
+                continue
+            try:
+                blocker = coreaudiod_stuck_on_suspended(Path(name).read_text(errors='replace'))
+            except OSError:
+                continue
+            if blocker:
+                return (f"the Mac's Core Audio was stuck (coreaudiod waiting on the suspended {blocker} in the "
+                        f"spindump of {entry.get('test', 'a failing test')}), so every simulator audio start hung "
+                        'and the journeys that failed prove nothing about the app')
+    return None
+
+
 def plan_minutes(evidence: Path) -> dict:
     """Wall-clock minutes each plan took, from the step seconds in its verify-tests manifest (#3669), as
     {'app': .., 'screen tour': .., 'scripted journeys': ..}; a plan that did not run is left out. The app plan's
@@ -1178,19 +1221,26 @@ def run_journeys(ops: Ops, wt: Path, evidence: Path, fds: tuple) -> dict:
     nothing_ran = all(status in ('not_run',) + unseen for status in results.values())
     # A stop that left a gating journey unseen and none failed proves nothing either way: not a PASS, not a FAIL.
     cut_short = sorted(t for t, s in results.items() if t in gating and s in unseen) if journeys['stopped'] else []
-    inconclusive = boot_fault or nothing_ran or (cut_short and not gating_failed)
+    # A run with the Mac's Core Audio stuck is the Mac's fault, like a boot fault: INCONCLUSIVE, which gets one more
+    # run, and no issue filed against the app. A real failure in it shows again on that run.
+    audio_wedge = host_audio_wedge(journeys['attachments']) if gating_failed or probation_failed else None
+    inconclusive = boot_fault or nothing_ran or (cut_short and not gating_failed) or bool(audio_wedge)
     final = outcome('INCONCLUSIVE' if inconclusive else 'PASS', gating_failed=gating_failed,
                     probation_failed=probation_failed, retry_passes=journeys['retried'])
     errors = list(journeys['errors'])
     if boot_fault:
         errors.append(BOOT_FAULT_WORDS)
+    elif audio_wedge:
+        errors.append(audio_wedge)
     elif cut_short and final.verdict == 'INCONCLUSIVE':
         errors.append('the journeys run stopped before these gating journeys finished, so they were not verified: '
                       + ', '.join(cut_short))
     elif nothing_ran:
         errors.append('no scripted journey ran, so nothing was verified')
     # The streaks and the report's red lines read these: an unseen journey is a run it did not have, not a bad one.
-    seen = {t: 'not_run' if s in unseen else s for t, s in results.items()}
+    # A journey that failed while Core Audio was stuck is no more a bad run than an unseen one.
+    void = unseen + (('failed', 'missing') if audio_wedge else ())
+    seen = {t: 'not_run' if s in void else s for t, s in results.items()}
     return {'verdict': final.verdict, 'counts': journeys['counts'], 'failed': list(final.failing), 'confirmed': [],
             'flaky': list(final.retry_passes), 'journeys': seen, 'gating_failed': list(final.gating_failed),
             'probation_failed': list(final.probation_failed), 'attachments': journeys['attachments'],

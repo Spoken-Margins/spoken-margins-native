@@ -1246,6 +1246,64 @@ class ScriptedJourneyOutcomeTests(unittest.TestCase):
                       ops.posted[0])
         self.assertEqual(ops.filed, [])
 
+    # Trimmed from the spindump XCTest took of the frozen app in run 1797528015-3b56a7a (#6335): coreaudiod's HAL
+    # threads wait on two suspended Mac processes, and the app waits on its AudioQueue thread.
+    WEDGED = (
+        'Process:          SpokenMarginsApp [68532] [unique pid 8715320]\n'
+        '  Thread 0x441db10    DispatchQueue "com.apple.main-thread"(1)\n'
+        '     *154  psynch_mtxcontinue + 0 (blocked by turnstile waiting for SpokenMarginsApp [68532] [unique pid 8715320] thread 0x441ddac) 1-154\n'
+        'Process:          coreaudiod [827]\n'
+        '  Thread 0x441ddc0    DispatchQueue "HALS_System Concurrent Queue"(44)\n'
+        '     *148  ??? (kernel.release.t6000 + 615292) (blocked by turnstile waiting for AccessibilitySettingsSearchExtension [48759] [unique pid 8596243] thread 0x1) 1-148\n'
+        '     *6    ??? (kernel.release.t6000 + 615292) (blocked by turnstile waiting for com.apple.WebKit.GPU [32282] [unique pid 8679443] thread 0x2) 1-6\n'
+        'Process:          AccessibilitySettingsSearchExtension [48759] [unique pid 8596243] (suspended)\n'
+        'Process:          com.apple.WebKit.GPU [32282] [unique pid 8679443] (suspended)\n'
+    )
+
+    def test_coreaudiod_waiting_on_a_suspended_process_is_named_and_lookalikes_are_not(self):
+        healthy = self.WEDGED.replace(' (suspended)', '')
+        rows = {
+            'wedged': (self.WEDGED, 'AccessibilitySettingsSearchExtension [48759]'),
+            'blocker running, not suspended': (healthy, None),
+            # The app itself waiting on a suspended process is not Core Audio being stuck.
+            'only the app waits': (self.WEDGED.replace('Process:          coreaudiod [827]\n', ''), None),
+            'coreaudiod waits on a running process': (
+                self.WEDGED.replace('AccessibilitySettingsSearchExtension [48759] [unique pid 8596243] (suspended)',
+                                    'AccessibilitySettingsSearchExtension [48759] [unique pid 8596243]'),
+                'com.apple.WebKit.GPU [32282]'),
+            'empty': ('', None),
+            'not a spindump': ('garbage\n(suspended)\nblocked by turnstile waiting for x [1]', None),
+        }
+        for case, (text, expected) in rows.items():
+            with self.subTest(case):
+                self.assertEqual(run.coreaudiod_stuck_on_suspended(text), expected)
+
+    def failed_with_spindump(self, tmp, text):
+        spindump = Path(tmp) / 'Spindump.log'
+        spindump.write_text(text)
+        plan = self.journeys('failed', 'failed')
+        plan['status'] = 'failed_or_incomplete'
+        plan['steps'][0]['attachments'] = [{'test': self.GATING, 'files': [str(Path(tmp) / 'UI Snapshot'), str(spindump)]}]
+        return plan
+
+    def test_journeys_that_failed_while_core_audio_was_stuck_are_inconclusive_and_file_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ops, verdict = self.journeys_run([self.failed_with_spindump(tmp, self.WEDGED)])
+        self.assertEqual(verdict, 'INCONCLUSIVE')
+        report = ops.posted[0]
+        self.assertIn("the Mac's Core Audio was stuck (coreaudiod waiting on the suspended "
+                      'AccessibilitySettingsSearchExtension [48759]', report)
+        self.assertNotIn('failing:', report)
+        self.assertRegex(report, r'new red since the last cut \([^)]*\): none')
+        self.assertEqual((ops.comments, ops.diagnosed, ops.filed), ([], [], []))
+
+    def test_journeys_that_failed_with_core_audio_running_are_still_a_fail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ops, verdict = self.journeys_run([self.failed_with_spindump(tmp, self.WEDGED.replace(' (suspended)', ''))])
+        self.assertEqual(verdict, 'FAIL')
+        self.assertIn(f'failing: {JOURNEY}', ops.posted[0])
+        self.assertNotIn('Core Audio was stuck', ops.posted[0])
+
     def test_a_probation_journey_a_stop_cut_short_is_not_named_failed(self):
         ops, verdict = self.journeys_run([self.stopped('failed', 'missing', **{self.GATING: {'status': 'failed'}})])
         self.assertEqual(verdict, 'FAIL')
