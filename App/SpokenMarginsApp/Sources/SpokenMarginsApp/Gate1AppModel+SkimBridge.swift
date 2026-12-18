@@ -95,6 +95,8 @@ extension Gate1AppModel: SkimBridgeHost {
 
     var skimSourceIsPlaying: Bool { snapshot.status.isPlaybackActive }
 
+    var skimSourceMayReturnOnItsOwn: Bool { sourceMayReturnAfterSleepTimer }
+
     var skimCurrentMediaTimeMs: Int? { isTextReadingSnapshot ? snapshot.currentTextStart : snapshot.currentMediaTimeMs }
 
     var skimUsesTextPositions: Bool { isTextReadingSnapshot }

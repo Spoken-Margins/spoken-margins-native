@@ -148,6 +148,7 @@ extension Gate1AppModel {
         }
         if snapshot.status.isPlaybackActive {
             releaseOwnMarginReturn(); libraryAudioLoop.renderPolicy.noteListenerEngaged()
+            sleepTimerFade.sourceHold.sourcePlayed() // the listener took the source back after a sleep timer ended
             // The source is playing, so nothing is owed: a retry still waiting must not start it again after a Play and a
             // Pause in the same place, which the retry's own position check can't tell from "never touched" (#4110).
             Self.marginReturnResume.cancel()

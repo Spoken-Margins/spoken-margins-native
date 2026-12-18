@@ -8,6 +8,10 @@ extension Gate1AppModel {
 
     /// The last step of `resumePlayback()`, kept here so the hot file doesn't grow (#4110).
     func startSourceAgain(returningFromMargin: Bool) {
+        if returningFromMargin, !sourceMayReturnAfterSleepTimer {
+            recordDeveloperDiagnostic("sleepTimer.heldSource", ["route": "margin_return"])
+            return
+        }
         if returningFromMargin, resumeSourceAfterMargin() { return }
         // Play gives back a place a catch-up run kept, and says so in place of "Resumed." (#5238).
         let gaveBack = returningFromMargin ? false : settleCatchUpPlace(trigger: "play", reports: true)
@@ -65,6 +69,12 @@ extension Gate1AppModel {
         return true
     }
 
+    /// False after the sleep timer ended this session's listening and before the source played again: a voice or a
+    /// Skim summary ending leaves it paused. Every return the listener didn't ask for reads this one rule.
+    var sourceMayReturnAfterSleepTimer: Bool {
+        sleepTimerFade.sourceHold.allowsReturnOnItsOwn(sessionId: snapshot.sessionId)
+    }
+
     private func reportPausedAfterMargin() {
         reportFailure(
             "Playback paused after the Margin and could not resume. Tap Retry to carry on.",
@@ -84,5 +94,6 @@ extension Gate1AppModel {
             && pendingImportedCommentary == nil && playingImportedCommentary == nil && !marginVoiceIsHeldForRecording
             && marginMomentConductor?.isPlayingVoice != true && marginMomentConductor?.isVoicePaused != true
             && !ownMarginVoiceHasTransport && snapshot.skimBridgeState == nil
+            && sourceMayReturnAfterSleepTimer // a retry still waiting when the sleep timer ends gives up quietly
     }
 }

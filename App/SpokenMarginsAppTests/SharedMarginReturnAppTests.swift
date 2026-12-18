@@ -413,6 +413,55 @@ final class SharedMarginReturnAppTests: XCTestCase {
         XCTAssertEqual(model.snapshot.status, .paused)
     }
 
+    // Audit 2026-12-18: the same end of listening during a friend's Margin. The voice paused the source, so the timer had
+    // nothing to pause, and the voice's end used to start the episode again with no timer left.
+    func testASleepTimerThatRunsOutDuringAFriendsMarginLeavesTheSourcePausedWhenItEnds() async throws {
+        let fixture = try await ReturnFixture.make(sourcePlaying: true)
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+
+        model.armSleepTimer(.minutes15)
+        defer { model.cancelSleepTimer() }
+        guard case .armed(_, let deadline?, _) = model.sleepTimerState else {
+            return XCTFail("Expected armed sleep timer")
+        }
+        model.listenToImportedCommentary(layerID: fixture.layer.id, interjectionID: fixture.record.id)
+        XCTAssertEqual(model.snapshot.status, .paused)
+        model.reconcileSleepTimer(now: deadline.addingTimeInterval(1))
+        XCTAssertEqual(model.sleepTimerState, .inactive)
+
+        model.marginVoiceSharedPlaybackEnded() // what the voice player calls at the voice's natural end
+        XCTAssertNil(model.playingImportedCommentary)
+        XCTAssertEqual(model.snapshot.status, .paused, "the return runs at once in the end handler, so this is its result")
+    }
+
+    // Audit 2026-12-18: a Margin moment or a review brings the source back through `resumePlayback(returningFromMargin:)`
+    // (the conductor's source callback). After the timer ends that return is refused; once the listener plays the source
+    // again, a later Margin's return works as before.
+    func testAfterASleepTimerEndsAMarginReturnWaitsForTheListenerToPlay() async throws {
+        let fixture = try await ReturnFixture.make(sourcePlaying: true)
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+
+        model.armSleepTimer(.minutes15)
+        defer { model.cancelSleepTimer() }
+        guard case .armed(_, let deadline?, _) = model.sleepTimerState else {
+            return XCTFail("Expected armed sleep timer")
+        }
+        model.reconcileSleepTimer(now: deadline.addingTimeInterval(1))
+        XCTAssertEqual(model.snapshot.status, .paused)
+
+        model.resumePlayback(returningFromMargin: true)
+        XCTAssertEqual(model.snapshot.status, .paused, "a moment's voice ending after the timer ran out does not start the source")
+
+        model.resumePlayback()
+        try await fixture.waitUntil("the listener's Play starts the source") { model.snapshot.status.isPlaybackActive }
+        model.listenToImportedCommentary(layerID: fixture.layer.id, interjectionID: fixture.record.id)
+        XCTAssertEqual(model.snapshot.status, .paused)
+        model.marginVoiceSharedPlaybackEnded()
+        try await fixture.waitUntil("a later Margin brings the source back") { model.snapshot.status.isPlaybackActive }
+    }
+
     // #1538: an article has no media clock for later Margins to wait on, so the source resumes and nothing more starts.
     func testAnOwnMarginOnAnArticleBringsTheSourceBackWithoutAMarginMoment() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "margin-return-article-\(UUID().uuidString)")
