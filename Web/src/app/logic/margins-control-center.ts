@@ -313,6 +313,25 @@ export function pendingStart(atSeconds: number, time: number): 'wait' | 'play' |
   return time <= atSeconds + PENDING_GRACE_SECONDS ? 'play' : 'drop';
 }
 
+/** The Margin a tapped start waits for, and that Margin's moment as the start was tapped for it. */
+export interface StartAnchor {
+  id: string;
+  atSeconds: number;
+}
+
+/**
+ * A waiting start's step (`pendingStart`), with its Margin where this listener's copy has it. Placement (#6017) may
+ * find a friend's Margin seconds after the tap, at another moment than the one the start was tapped for (the sender's,
+ * on a share link's arrival): the start moves by as much as its Margin moved, `anchorNow` being that Margin's moment
+ * now. It never moves the playhead. When placement puts the Margin behind the playhead already, what should happen is
+ * an open question (#6417): until it is answered the start keeps the moment it was tapped for, as before (#6416).
+ */
+export function startStep(atSeconds: number, anchor: StartAnchor | undefined, anchorNow: number | undefined, time: number): 'wait' | 'play' | 'drop' {
+  if (!anchor || anchorNow === undefined || !Number.isFinite(anchorNow) || anchorNow === anchor.atSeconds) return pendingStart(atSeconds, time);
+  const step = pendingStart(atSeconds + (anchorNow - anchor.atSeconds), time);
+  return step === 'drop' ? pendingStart(atSeconds, time) : step;
+}
+
 /** How far from a start's own landing a seek may report and still be that landing (a browser rounds currentTime). */
 export const START_LANDING_SLACK_SECONDS = 0.5;
 
