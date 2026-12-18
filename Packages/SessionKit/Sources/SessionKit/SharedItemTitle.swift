@@ -8,19 +8,31 @@ import Foundation
 /// feed's episode, and the feed and search lookups compare titles. So the receiver puts its own titles through
 /// `bounded(_:)` before comparing them with a packet's, and a cut title still matches the listener's own full copy.
 public enum SharedItemTitle {
-    /// The longest title the packet reader accepts, in Characters.
-    public static let maximumCharacters = 500
+    /// The longest title a packet may carry. Readers count it four ways: Swift (this build and every shipped build) and
+    /// the Python tools count Characters, the web reader counts the browser's grapheme clusters (`Intl.Segmenter`, whose
+    /// Unicode version varies), and the JSON schema counts code points. A title of at most 500 Unicode scalars is at most
+    /// 500 of every one of them, so the cut is measured in scalars.
+    public static let maximumScalars = 500
     /// What a packet calls an item whose title is blank.
     public static let untitled = "Untitled"
 
-    /// A title as it is compared with a packet's: unchanged when it fits; past the limit, its first 500 Characters
-    /// (whole Characters, so an accent, a combining mark or an emoji is never split), with outer whitespace removed
-    /// before and after the cut. Blank stays blank, so two untitled items never match by title.
+    /// A title as it is compared with a packet's: unchanged when it is at most 500 Unicode scalars; otherwise, with outer
+    /// whitespace removed, the longest run of whole Characters from its start that is at most 500 scalars (so an accent,
+    /// a combining mark, a conjunct or an emoji is never split), trimmed again. Blank stays blank, so two untitled items
+    /// never match by title.
     public static func bounded(_ title: String) -> String {
-        guard title.count > maximumCharacters else { return title }
+        guard title.unicodeScalars.count > maximumScalars else { return title }
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.count > maximumCharacters else { return trimmed }
-        return String(trimmed.prefix(maximumCharacters)).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.unicodeScalars.count > maximumScalars else { return trimmed }
+        var scalars = 0
+        var end = trimmed.startIndex
+        for character in trimmed {
+            let next = scalars + character.unicodeScalars.count
+            guard next <= maximumScalars else { break }
+            scalars = next
+            end = trimmed.index(after: end)
+        }
+        return String(trimmed[..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// The title a packet carries: `bounded(_:)`, or `untitled` when that is blank, so every packet passes the reader.
