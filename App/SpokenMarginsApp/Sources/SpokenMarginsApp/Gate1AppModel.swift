@@ -2740,14 +2740,11 @@ final class Gate1AppModel: ObservableObject {
         }
     }
 
+    /// The Autoplay menu's on or off: a stop set counts as well as a friend's layer, or a choice made on an item with
+    /// only stops read back as Off at once (owner, 2026-12-18).
     var importedCommentaryAutoPlayEnabled: Bool {
-        let enabledLayers = selectedItem.importedCommentaryLayers.filter { layer in
-            Self.isImportedCommentaryLayerPlaybackEligible(
-                layer,
-                records: selectedItem.importedCommentaryInterjections[layer.id] ?? []
-            )
-        }
-        return !enabledLayers.isEmpty && enabledLayers.allSatisfy { $0.revealMode == .guided }
+        StopCues.autoplayIsOn(
+            layers: selectedItem.importedCommentaryLayers, recordsByLayerID: selectedItem.importedCommentaryInterjections)
     }
 
     nonisolated static func isImportedCommentaryLayerPlaybackEligible(
