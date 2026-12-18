@@ -65,6 +65,35 @@ final class StopCuesTests: XCTestCase {
         XCTAssertFalse(StopCues.autoplayIsOn(layers: off.layers, recordsByLayerID: off.records))
     }
 
+    /// Audit on e379294: a stop set added next to a friend's layer set to auto-play turned the menu Off.
+    func testANewStopSetTakesTheItemsAutoplay() throws {
+        let item = try LongEssay.item()
+        let friend = ImportedCommentaryLayer(
+            id: "friend", itemId: item.id, packageDigest: "sha256:friend", packageId: "p", itemIdentity: identity,
+            displayLabel: "Sam", importedAt: now, sourceResolutionStatus: .resolved, isEnabled: true, revealMode: .guided)
+        let margin = ImportedCommentaryInterjection(
+            id: "friend-1", layerId: "friend", packageScopedId: "m1", createdAt: now,
+            anchorEvidence: PortableAnchorEvidence(anchorType: .text, exactText: "x"), approvedTranscript: "Worth hearing",
+            resolution: ImportedAnchorResolution(evidenceClass: .articleTextVerified, localStartChar: 10, localEndChar: 20))
+        _ = try store.importCommentaryLayer(friend, interjections: [margin])
+        let before = try reload(item)
+        XCTAssertTrue(StopCues.autoplayIsOn(layers: before.layers, recordsByLayerID: before.records))
+
+        let stored = try storedStops()
+        XCTAssertNil(stored.layers.first { $0.isStopLayer }?.revealMode, "a new set has no choice of its own")
+        XCTAssertTrue(StopCues.autoplayIsOn(layers: stored.layers, recordsByLayerID: stored.records), "still On")
+        let prompts = StopCues.crossingPrompts(layers: stored.layers, recordsByLayerID: stored.records, durationMs: nil)
+        XCTAssertFalse(prompts.isEmpty)
+        XCTAssertTrue(prompts.allSatisfy { StopCues.revealMode(for: $0, includesHeard: false) == .guided }, "its stops are read")
+
+        // With the friend's layer off (tone), the new set reads Off and its stops get the tone.
+        try ImportedLayerChange.apply(toLayerWithId: "friend", on: store) { $0.revealMode = .companion }
+        let off = try reload(item)
+        XCTAssertFalse(StopCues.autoplayIsOn(layers: off.layers, recordsByLayerID: off.records))
+        XCTAssertTrue(StopCues.crossingPrompts(layers: off.layers, recordsByLayerID: off.records, durationMs: nil)
+            .allSatisfy { StopCues.revealMode(for: $0, includesHeard: false) == nil })
+    }
+
     func testAStopReachedInPlayIsOfferedAndReadAloud() throws {
         let stored = try storedStops()
         let prompts = StopCues.crossingPrompts(layers: stored.layers, recordsByLayerID: stored.records, durationMs: nil)

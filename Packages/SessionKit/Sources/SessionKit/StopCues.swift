@@ -21,17 +21,26 @@ public enum StopCues {
         layers: [ImportedCommentaryLayer], recordsByLayerID: [String: [ImportedCommentaryInterjection]]
     ) -> Bool {
         let following = layers.filter { followsAutoplay($0, records: recordsByLayerID[$0.id] ?? []) }
-        return !following.isEmpty && following.allSatisfy { $0.revealMode == .guided }
+        // A stop set nobody has chosen for yet (`revealMode` nil) takes the item's choice instead of voting Off: a set
+        // added next to a friend's layer set to auto-play must not turn the menu Off (audit on e379294).
+        let chosen = following.filter { !($0.isStopLayer && $0.revealMode == nil) }
+        guard !chosen.isEmpty else { return false }
+        return chosen.allSatisfy { $0.revealMode == .guided }
     }
 
     /// The open item's stops as prompts the playhead can cross: each placed stop of a live stop layer, in a copy the
     /// phone's voice reads (the listener's read-aloud choice set to on, in memory only). `excluding` is a stop the listener
     /// has just gone to: its own card is up, so reaching it again in the same move offers nothing.
+    ///
+    /// A stop set with no choice of its own acts on the item's (`autoplayIsOn`), in the prompt's copy of the layer only.
     public static func crossingPrompts(
         layers: [ImportedCommentaryLayer], recordsByLayerID: [String: [ImportedCommentaryInterjection]],
         durationMs: Int?, excluding: String? = nil
     ) -> [ImportedCommentaryPrompt] {
-        layers.filter(\.isStopLayer).flatMap { layer -> [ImportedCommentaryPrompt] in
+        let itemAutoplays = autoplayIsOn(layers: layers, recordsByLayerID: recordsByLayerID)
+        return layers.filter(\.isStopLayer).flatMap { stored -> [ImportedCommentaryPrompt] in
+            var layer = stored
+            if layer.revealMode == nil, itemAutoplays { layer.revealMode = .guided }
             let records = recordsByLayerID[layer.id] ?? []
             guard SharedMarginPrompts.isLayerPlaceEligible(layer, records: records) else { return [] }
             let placed = records

@@ -56,7 +56,10 @@ struct MarginsTabSource {
         self.itemId = itemId
         self.drafts = drafts
         let isOpenItem = itemId == model.selectedItem.id
-        textLength = isOpenItem ? model.selectedItem.lengthTextCharacterCount : nil
+        // The stored count, else the text itself (counted only when the count is missing, in the same Character units
+        // as a placement's offset).
+        textLength = !isOpenItem ? nil
+            : model.selectedItem.lengthTextCharacterCount ?? (model.selectedItem.text.isEmpty ? nil : model.selectedItem.text.count)
         chapters = isOpenItem ? model.selectedItem.chapters : []
         let own = MarginsControlCenter.ownIndex(ownRows) { $0.interjection }
         self.own = own
