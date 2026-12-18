@@ -889,7 +889,8 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
             if didAccess { url.stopAccessingSecurityScopedResource() }
         }
         guard !isPDF else { return nil }
-        let extractedText = try? String(contentsOf: url, encoding: .utf8)
+        // The one plain-text decoder (#6457): UTF-8, UTF-16 and Windows-1252 read; a binary file is still refused.
+        let extractedText = (try? Data(contentsOf: url)).flatMap(PlainTextFileDecoding.decode)
         guard let text = extractedText,
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return nil
