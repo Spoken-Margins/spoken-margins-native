@@ -247,7 +247,7 @@ extension Gate1AppModel {
         }
         do {
             switch walked.kind {
-            case .pdf, .text, .markdown:
+            case .pdf, .text, .markdown, .word:
                 return try await importCollectionDocument(url, itemID: job.itemID ?? Self.collectionImportItemID(), store: store)
             case .epub:
                 let item = try await requireLocalSourceImporter().importEPUB(from: url, itemId: job.itemID)
@@ -269,7 +269,8 @@ extension Gate1AppModel {
         }
     }
 
-    /// Text, Markdown and PDF, read and saved off the main actor the way a pick of them is, under the ID the record holds.
+    /// Text, Markdown, PDF and Word, read and saved off the main actor the way a pick of them is (a Word file through
+    /// `WordDocumentImport`, its original kept beside the item), under the ID the record holds.
     private func importCollectionDocument(_ url: URL, itemID: String, store: SQLiteSessionStore) async throws -> LibraryCollectionImport.Outcome {
         let request = ObsidianImportRequest(url: url, itemId: itemID)
         let originalStore = try? pdfOriginalStore()
