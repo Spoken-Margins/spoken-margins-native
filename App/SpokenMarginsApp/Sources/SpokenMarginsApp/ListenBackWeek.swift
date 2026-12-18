@@ -145,7 +145,8 @@ final class ListenBackWeek: ObservableObject {
     private func offerUnmadeWeek(model: Gate1AppModel) {
         if case .failed = card { return }
         let candidates = inputs(model: model, lookUpFiles: false).candidates
-        guard let plan = ListenBackPlanner.plan(candidates: candidates, now: Date(), heardMarginIds: history.heardMarginIds) else {
+        guard let plan = ListenBackPlanner.plan(
+            candidates: candidates, now: Date(), heardMarginIds: history.heardMarginIds, sortedMarginIds: sortedMarginIds) else {
             card = .hidden
             return
         }
@@ -355,7 +356,17 @@ final class ListenBackWeek: ObservableObject {
             return
         }
         var changed = episode
-        if snapshot.phase == .finished {
+        // Every Margin that has gone by is sorted (#6353): kept if Keep was tapped, let go otherwise.
+        let ended = snapshot.phase == .finished
+        let goneBy = episode.passedMarginIds(atMs: snapshot.currentMediaTimeMs ?? 0, ended: ended)
+        if !goneBy.isEmpty {
+            var sort = history.sort ?? ListenBackSort()
+            if sort.pass(goneBy, at: Date()) {
+                history.sort = sort
+                if !ended { saveHistory() }
+            }
+        }
+        if ended {
             if episode.heardAt == nil {
                 history.markHeard(at: Date())
                 history.episode?.pausedAtMs = nil
@@ -531,6 +542,66 @@ final class ListenBackWeek: ObservableObject {
         guard let ids = episode?.thoughtIds, !ids.isEmpty else { return [] }
         let wanted = Set(ids)
         return model.marginRows.filter { wanted.contains(ListenBackItem.marginKey($0.interjection)) }.sorted { $0.interjection.createdAt < $1.interjection.createdAt }
+    }
+
+    // MARK: Sorting on a walk (#6353)
+
+    /// Margins kept or gone by in the last two weeks: a week made now leaves them out.
+    private var sortedMarginIds: Set<String> {
+        var sort = history.sort ?? ListenBackSort()
+        sort.prune(now: Date())
+        return sort.sortedIds
+    }
+
+    func isKept(_ row: MarginRow) -> Bool { history.sort?.isKept(ListenBackItem.marginKey(row.interjection)) ?? false }
+
+    /// Keep, on the Margin being heard; a second tap takes it back.
+    func toggleKeep(_ row: MarginRow) {
+        var sort = history.sort ?? ListenBackSort()
+        sort.prune(now: Date())
+        sort.toggleKeep(ListenBackItem.marginKey(row.interjection), at: Date())
+        history.sort = sort
+        saveHistory()
+    }
+
+    /// Next: on to the next Margin's chapter; the one being heard goes by (let go, unless kept). On the last one, to the
+    /// end of the week.
+    func next(model: Gate1AppModel) {
+        guard let episode, isWeek(itemId: model.snapshot.itemId) else { return }
+        let at = model.snapshot.currentMediaTimeMs ?? 0
+        let target = episode.nextChapterStartMs(afterMs: at) ?? max(0, episode.durationMs - 500)
+        model.hangTelemetry.labels.scoped("listenBack.next") { _ = model.seekMedia(toMediaTimeMs: target) }
+    }
+
+    /// The Margins of this week kept so far, in play order.
+    func keptRows(model: Gate1AppModel) -> [MarginRow] {
+        guard let episode, let sort = history.sort else { return [] }
+        return episode.marginIds.filter(sort.isKept).compactMap { Self.row($0, in: model) }
+    }
+
+    /// The note of the week's kept Margins, written for the share sheet; nil when nothing was kept.
+    func keptNoteURL(model: Gate1AppModel) async -> URL? {
+        guard let episode else { return nil }
+        let entries = keptRows(model: model).map { row in
+            WeekKeptNote.Entry(
+                marginId: ListenBackItem.marginKey(row.interjection), sourceTitle: row.itemTitle,
+                placeLine: row.interjection.hasPlace ? row.placeDescription() : nil,
+                words: row.fullText, createdAt: row.interjection.createdAt)
+        }
+        let groups = episode.similarGroups ?? []
+        let outcome = await Task.detached(priority: .userInitiated) { () -> Result<URL?, Error> in
+            Result {
+                guard let file = WeekKeptNote.file(kept: entries, similarGroups: groups, weekStart: episode.weekStart, weekEnd: episode.weekEnd)
+                else { return nil }
+                return try MarginMarkdownShare.write(file, under: MarginMarkdownShare.shareDirectory)
+            }
+        }.value
+        switch outcome {
+        case .success(let url): return url
+        case .failure(let error):
+            model.reportFailure(error, context: "Making the note of your week failed")
+            return nil
+        }
     }
 
     // MARK: Preparing
@@ -714,13 +785,15 @@ final class ListenBackWeek: ObservableObject {
         playWhenReady = requested
         let inputs = inputs(model: model)
         let heard = history.heardMarginIds
+        let sorted = sortedMarginIds
         let previous = history
         let ownMargins = Self.ownMargins(model)
         let folder = ListenBackItem.folder(applicationSupport: support)
         let now = Date()
         // After a tap, "Getting it ready…" with Stop. Started by the tab, Ready with the counts it will have: they are
         // planned now from what the Margins say, and the card's minutes settle once the recordings are measured.
-        readyWhileMaking = ListenBackPlanner.plan(candidates: inputs.candidates, now: now, heardMarginIds: heard).map(Self.readyCard)
+        readyWhileMaking = ListenBackPlanner.plan(candidates: inputs.candidates, now: now, heardMarginIds: heard, sortedMarginIds: sorted)
+            .map(Self.readyCard)
         if requested {
             card = .preparing
         } else if let ready = readyWhileMaking {
@@ -730,7 +803,7 @@ final class ListenBackWeek: ObservableObject {
         // 2026-12-16). Asked now, on the main actor, from what is in memory; the voice itself runs off it, line by line.
         let lineVoice = WrittenMarginReadings.listenBackLineVoice()
         let work = Task.detached(priority: requested ? .userInitiated : .utility) {
-            await Self.make(inputs: inputs, heard: heard, previous: previous, ownMargins: ownMargins,
+            await Self.make(inputs: inputs, heard: heard, sorted: sorted, previous: previous, ownMargins: ownMargins,
                             folder: folder, store: store, now: now, lineVoice: lineVoice)
         }
         renderWork = work
@@ -793,7 +866,7 @@ final class ListenBackWeek: ObservableObject {
 
     /// Off the main thread: measures the recordings, plans, renders, saves the week's item and replaces the old one.
     private nonisolated static func make(
-        inputs: Inputs, heard: Set<String>, previous: ListenBackHistory, ownMargins: [Interjection],
+        inputs: Inputs, heard: Set<String>, sorted: Set<String>, previous: ListenBackHistory, ownMargins: [Interjection],
         folder: URL, store: SQLiteSessionStore, now: Date, lineVoice: ListenBackRenderer.LineVoice?
     ) async -> Outcome {
         var candidates = inputs.candidates
@@ -804,7 +877,9 @@ final class ListenBackWeek: ObservableObject {
                 candidates[index].replies[reply].voice = await measured(candidates[index].replies[reply].voice, url: inputs.friendVoices[id])
             }
         }
-        guard let plan = ListenBackPlanner.plan(candidates: candidates, now: now, heardMarginIds: heard) else { return .notEligible }
+        guard let plan = ListenBackPlanner.plan(candidates: candidates, now: now, heardMarginIds: heard, sortedMarginIds: sorted) else {
+            return .notEligible
+        }
         let token = String(UUID().uuidString.lowercased().prefix(8))
         let output = folder.appendingPathComponent(ListenBackItem.audioFileName(weekStart: plan.weekStart, token: token))
         let sources = ListenBackRenderer.Sources(
@@ -852,7 +927,8 @@ final class ListenBackWeek: ObservableObject {
             noLeadInMarginIds: plan.stops.compactMap { stop -> String? in
                 if case .none = stop.candidate.leadIn { return stop.candidate.marginId }
                 return nil
-            })
+            },
+            similarGroups: plan.similarGroups)
         // A paused week is remade from its next Margin on (Design), by the same decision the card shows
         // (`Episode.resumeIndex`).
         if let index = previous.episode?.resumeIndex(inRemakeFor: plan.weekStart, marginIds: plan.marginIds),

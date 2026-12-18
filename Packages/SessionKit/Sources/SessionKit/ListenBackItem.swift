@@ -185,11 +185,15 @@ public struct ListenBackHistory: Codable, Equatable, Sendable {
         /// Margins played with no lead-in: the Now pane opens on "Your Margin" for them (Design). Nil in a week made
         /// before it was kept.
         public var noLeadInMarginIds: [String]?
+        /// Margins on different items about the same thing, played together (`ListenBackPlan.similarGroups`, #6353). Nil in a
+        /// week made before they were kept.
+        public var similarGroups: [[String]]?
 
         public init(
             itemId: String, weekStart: Date, weekEnd: Date, madeAt: Date, marginIds: [String], fingerprints: [String: String],
             weekTotal: Int, sourceCount: Int, durationMs: Int, heardAt: Date? = nil, thoughtIds: [String] = [],
-            chapterStartsMs: [Int] = [], pausedAtMs: Int? = nil, voiceStartsMs: [Int] = [], noLeadInMarginIds: [String]? = nil
+            chapterStartsMs: [Int] = [], pausedAtMs: Int? = nil, voiceStartsMs: [Int] = [], noLeadInMarginIds: [String]? = nil,
+            similarGroups: [[String]]? = nil
         ) {
             self.itemId = itemId
             self.weekStart = weekStart
@@ -206,6 +210,7 @@ public struct ListenBackHistory: Codable, Equatable, Sendable {
             self.pausedAtMs = pausedAtMs
             self.voiceStartsMs = voiceStartsMs
             self.noLeadInMarginIds = noLeadInMarginIds
+            self.similarGroups = similarGroups
         }
 
         /// Whether `marginId` was played with no lead-in.
@@ -268,10 +273,13 @@ public struct ListenBackHistory: Codable, Equatable, Sendable {
     public var episode: Episode?
     /// Margins heard to the end of an earlier week: they score −5 so they don't repeat.
     public var heardMarginIds: Set<String>
+    /// How the week was sorted on a walk (#6353). Nil until the first Margin is kept or goes by.
+    public var sort: ListenBackSort?
 
-    public init(episode: Episode? = nil, heardMarginIds: Set<String> = []) {
+    public init(episode: Episode? = nil, heardMarginIds: Set<String> = [], sort: ListenBackSort? = nil) {
         self.episode = episode
         self.heardMarginIds = heardMarginIds
+        self.sort = sort
     }
 
     public static let fileName = "history.json"

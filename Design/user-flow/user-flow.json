@@ -2650,7 +2650,7 @@
   },
   {
    "id": "listen-back-week",
-   "name": "Listen back · Your week (a short episode of the week's standout Margins)",
+   "name": "Listen back · Your week (the week's Margins heard and sorted on a walk: Keep, or let it go)",
    "job": "find and hear my margins again",
    "distinct_because": "the only door that crosses items and picks; the others work inside one item",
    "use_cases": [
@@ -2674,7 +2674,7 @@
    },
    "output": {
     "kind": "in_app",
-    "what": "a rendered episode of the week's own Margins with lead-ins, heard in Now Playing; thoughts added while hearing it are Margins on their sources",
+    "what": "a rendered episode of the week's own Margins with lead-ins, Margins on different items about the same thing heard together, each kept or let go as it plays; thoughts added while hearing it are Margins on their sources; at the end one Markdown note of the kept Margins leaves through the share sheet (#6353)",
     "returns_via": null,
     "terminal": null
    },
@@ -2697,7 +2697,7 @@
     "design_ref": "#5630 Design 2026-12-08"
    },
    "status": "merged-unproven",
-   "notes": "ListenBackPlanner picks (no AI), ListenBackRenderer renders, ListenBackWeek coordinates; the week item is kept out of every Library list. Card shows with 3+ own Margins on 2+ days in the last 7.",
+   "notes": "ListenBackPlanner picks (no AI), ListenBackRenderer renders, ListenBackWeek coordinates; the week item is kept out of every Library list. Card shows with 3+ own Margins on 2+ days in the last 7. #6353: Keep/Next on the Now pane (ListenBackSort in history.json), SimilarMargins groups by shared content words with no model, WeekKeptNote writes the kept note.",
    "role": "step"
   },
   {

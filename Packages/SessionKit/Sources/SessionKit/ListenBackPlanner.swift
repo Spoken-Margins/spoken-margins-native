@@ -55,7 +55,7 @@ public struct ListenBackCandidate: Equatable, Sendable {
     public var isStarred: Bool
     public var leadIn: LeadIn
     public var replies: [Reply]
-    /// True when the source can't be played from here ("Keep listening here" is hidden): it was deleted, is an outside
+    /// True when the source can't be played from here ("Play from here" is hidden): it was deleted, is an outside
     /// book, or the Margin is on an AI reply.
     public var cannotKeepListening: Bool
 
@@ -123,6 +123,9 @@ public struct ListenBackPlan: Equatable, Sendable {
     public var parts: [Part]
     public var estimatedMs: Int
     public var sourceCount: Int
+    /// Margins on different items about the same thing, played one after another (`SimilarMargins`, #6353): each
+    /// thread's Margin ids in the order they play. Empty when nothing goes together.
+    public var similarGroups: [[String]] = []
 
     /// Every spoken line, in order: the week item's text, so a previous build shows the words.
     public var script: String {
@@ -183,11 +186,15 @@ public enum ListenBackPlanner {
 
     /// The plan, or nil when the week doesn't qualify.
     public static func plan(
-        candidates: [ListenBackCandidate], now: Date, heardMarginIds: Set<String> = [], calendar: Calendar = .current
+        candidates: [ListenBackCandidate], now: Date, heardMarginIds: Set<String> = [], sortedMarginIds: Set<String> = [],
+        calendar: Calendar = .current
     ) -> ListenBackPlan? {
         let (start, end) = window(now: now, calendar: calendar)
-        let week = candidates.filter { $0.createdAt >= start && $0.createdAt <= end }
-        guard isEligible(createdAt: week.map(\.createdAt), now: now, calendar: calendar) else { return nil }
+        let wholeWeek = candidates.filter { $0.createdAt >= start && $0.createdAt <= end }
+        guard isEligible(createdAt: wholeWeek.map(\.createdAt), now: now, calendar: calendar) else { return nil }
+        // Margins already sorted on a walk (kept or let go, #6353) don't come round again; the rest of the week does.
+        let week = wholeWeek.filter { !sortedMarginIds.contains($0.marginId) }
+        guard !week.isEmpty else { return nil }
 
         let scored = week.map { ($0, score($0, among: week, heardMarginIds: heardMarginIds)) }
         var chosen: [(ListenBackCandidate, Int)]
@@ -224,6 +231,24 @@ public enum ListenBackPlanner {
             if pa != pb { return pa < pb }
             return ca.createdAt != cb.createdAt ? ca.createdAt < cb.createdAt : ca.marginId < cb.marginId
         }
+        // Margins about the same thing on different items play one after another, from where the thread's first one
+        // falls (#6353). The week stays one straight episode: nothing jumps, the order is only chosen before it's made.
+        let groups = SimilarMargins.groups(chosen.map { .init(marginId: $0.0.marginId, itemId: $0.0.itemId, words: similarWords(of: $0.0.voice)) })
+        if !groups.isEmpty {
+            let threadOf = Dictionary(groups.enumerated().flatMap { index, ids in ids.map { ($0, index) } }, uniquingKeysWith: { a, _ in a })
+            let byId = Dictionary(chosen.map { ($0.0.marginId, $0) }, uniquingKeysWith: { a, _ in a })
+            var ordered: [(ListenBackCandidate, Int)] = []
+            var placed = Set<String>()
+            for entry in chosen where !placed.contains(entry.0.marginId) {
+                let ids = threadOf[entry.0.marginId].map { groups[$0] } ?? [entry.0.marginId]
+                for id in ids where !placed.contains(id) {
+                    if let member = byId[id] { ordered.append(member) }
+                    placed.insert(id)
+                }
+            }
+            chosen = ordered
+        }
+        let followers = Set(groups.flatMap { $0.dropFirst() })
 
         let sourceCount = Set(chosen.map(\.0.itemId)).count
         var parts: [ListenBackPlan.Part] = frameLines(marginCount: chosen.count, sourceCount: sourceCount).opening
@@ -235,6 +260,8 @@ public enum ListenBackPlanner {
             let id = candidate.marginId
             var stopParts: [ListenBackPlan.Segment] = []
             if candidate.itemId != lastItem {
+                // A thread's next Margin says why it comes now: "Goes with that one. Hard Fork."
+                if followers.contains(id) { stopParts.append(.line(goesWithLine)) }
                 stopParts.append(.line(sentence(candidate.sourceTitle)))
                 lastChapter = nil
             }
@@ -263,7 +290,8 @@ public enum ListenBackPlanner {
 
         return ListenBackPlan(
             weekStart: start, weekEnd: end, weekTotal: week.count, stops: stops, parts: parts,
-            estimatedMs: parts.reduce(0) { $0 + estimate($1.segment, plan: chosen.map(\.0)) }, sourceCount: sourceCount)
+            estimatedMs: parts.reduce(0) { $0 + estimate($1.segment, plan: chosen.map(\.0)) }, sourceCount: sourceCount,
+            similarGroups: groups)
     }
 
     /// "Planet Money · Ch. 3 · 21:03": the Timeline's title for a Margin's chapter.
@@ -282,6 +310,16 @@ public enum ListenBackPlanner {
     }
 
     public static let closingLine = "That's your week."
+    /// Spoken before a Margin that goes with the one just heard, on another item (#6353).
+    public static let goesWithLine = "Goes with that one."
+
+    /// A Margin's words for `SimilarMargins`: what was written, or what was said; nothing for a recording with no words yet.
+    static func similarWords(of voice: ListenBackCandidate.Voice) -> String {
+        switch voice {
+        case .written(let words): words
+        case .recorded(_, let words): words ?? ""
+        }
+    }
 
     static func wordCount(_ text: String) -> Int {
         text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).count
