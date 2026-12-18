@@ -72,7 +72,8 @@ public enum LinkedMarginNote {
         var lines = frontmatter(properties)
         lines += ["# " + named.title, "", fromLine(sourceLink: VaultNoteNames.link(sourceStem), margin: margin)]
         if let person { lines += ["About " + VaultNoteNames.link(person)] }
-        if let answers = SessionExportMarkdownRenderer.answersLine(margin, among: []) { lines.append(answers) }
+        // The same line plain notes and the handoff carry, so every note form ties an answer to its question (#6346).
+        if let reply = ExportReplyLink.line(margin.replyTo) { lines.append(reply) }
         lines += ["", withBlockID(words(margin), marginID: margin.id), ""]
         let before = margin.hasPlace ? SpeechTextNormalizer.removingLinkTitleRemnants(from: margin.anchorBefore) : ""
         let after = margin.hasPlace ? SpeechTextNormalizer.removingLinkTitleRemnants(from: margin.anchorAfter) : ""
@@ -109,7 +110,6 @@ public enum LinkedMarginNote {
         ]
         var lines = frontmatter(properties) + ["# " + title, ""]
         if let publisherStem { lines += ["From " + VaultNoteNames.link(publisherStem), ""] }
-        let shown = (margins ?? []).map(\.margin)
         for entry in margins ?? [] {
             let named = VaultNoteNames.marginTitle(
                 text: entry.margin.transcript, hasPlace: entry.margin.hasPlace,
@@ -117,7 +117,6 @@ public enum LinkedMarginNote {
             )
             lines += ["## " + named.title, "", fromLine(sourceLink: nil, margin: entry.margin)]
             if let person = entry.person { lines += ["About " + VaultNoteNames.link(person)] }
-            if let answers = SessionExportMarkdownRenderer.answersLine(entry.margin, among: shown) { lines.append(answers) }
             lines += ["", withBlockID(words(entry.margin), marginID: entry.margin.id), ""]
         }
         return lines.joined(separator: "\n")

@@ -4059,7 +4059,7 @@ public final class SessionEngine {
                         : nil,
                     noPlace: interjection.hasPlace ? nil : true,
                     sourceSegmentId: notePlacement?.segmentId,
-                    replyTo: ExportMarginReply.of(interjection, among: allInterjections)
+                    replyTo: interjection.replyTo.map(ExportReplyLink.init)
                 )
             }
         )

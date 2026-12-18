@@ -108,16 +108,13 @@
           "sourceCharOffset": { "type": ["integer", "null"], "minimum": 0 },
           "sourceSegmentId": { "type": ["string", "null"] },
           "replyTo": {
-            "description": "The Margin this one answers (#6346), by id only: absent for a Margin that answers nothing. parentInterjectionId is the answered Margin's id in this session, when it is the listener's own.",
-            "type": "object",
+            "type": ["object", "null"],
             "required": ["conversationId", "parentPackageDigest", "parentPackageScopedId"],
             "properties": {
-              "conversationId": { "type": "string", "minLength": 1 },
-              "parentPackageDigest": { "type": "string", "minLength": 1 },
-              "parentPackageScopedId": { "type": "string", "minLength": 1 },
-              "parentInterjectionId": { "type": ["string", "null"] }
-            },
-            "additionalProperties": false
+              "conversationId": { "type": "string" },
+              "parentPackageDigest": { "type": "string" },
+              "parentPackageScopedId": { "type": "string" }
+            }
           }
         }
       }

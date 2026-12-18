@@ -116,18 +116,39 @@ final class NowBackToPlayingLayoutTests: XCTestCase {
         // which are the dock and the band. The lowest edge is measured on each run from the row and every control it
         // holds (star, Play), never assumed to be one of them: the star sat under the words until #5643 moved it into
         // the place line, and a test that lined up the star's bottom then left the words hanging under the band (#5662).
+        //
+        // The listener's scroll is stood in for by a jump of the offset, which is not a drag: if a follow scroll the
+        // screen started is still moving, the jump ends it, the scroll view reports it came to rest, and the scene may
+        // read the lit sentence as still on screen and follow again (#6358, failed once in three main-t3 runs, passed on
+        // the retry). A listener's drag stops following whatever the screen was doing, so the jump is paired with
+        // `listenerScrolled()`, and both the place and Back to playing must hold together, steadily, before the checks.
         func rowBottom() -> CGFloat? { Self.lowestEdge(of: rowID, in: mounted.windowNodes()) }
-        let rowBottomBefore = try XCTUnwrap(rowBottom(), "\(place): the row went away before the scroll")
-        let scrollFrame = scrollView.convert(scrollView.bounds, to: mounted.window)
-        let rowBottomInContent = rowBottomBefore - scrollFrame.minY + scrollView.contentOffset.y
-        let target = CGPoint(x: scrollView.contentOffset.x,
-                             y: rowBottomInContent + 4 - scrollView.bounds.height + scrollView.adjustedContentInset.bottom)
-        scrollView.setContentOffset(target, animated: false)
-        try await pollUntil("\(place): the row's lowest edge reaches the bottom edge of what the scroll view shows",
-                            detail: { "row bottom \(String(describing: rowBottom())), shown "
-                                + "\(Self.shownFrame(of: scrollView, in: mounted.window))" }) {
+        func rowAtEdge() -> Bool {
             let edge = Self.shownFrame(of: scrollView, in: mounted.window).maxY - 4
             return rowBottom().map { abs($0 - edge) < 2 } ?? false
+        }
+        /// Puts the row's lowest edge 4 points above the bottom of what the scroll view shows. False while the row has no
+        /// frame for a moment (a re-layout as the band comes or goes); the poll below tries again.
+        @discardableResult
+        func scrollRowToEdge() -> Bool {
+            guard let rowBottomNow = rowBottom() else { return false }
+            let scrollFrame = scrollView.convert(scrollView.bounds, to: mounted.window)
+            let rowBottomInContent = rowBottomNow - scrollFrame.minY + scrollView.contentOffset.y
+            let target = CGPoint(x: scrollView.contentOffset.x,
+                                 y: rowBottomInContent + 4 - scrollView.bounds.height + scrollView.adjustedContentInset.bottom)
+            scrollView.setContentOffset(target, animated: false)
+            return true
+        }
+        _ = try XCTUnwrap(rowBottom(), "\(place): the row went away before the scroll")
+        scrollRowToEdge()
+        try await waitForScrollToSettle(scrollView)
+        try await pollUntil("\(place): the row's lowest edge holds at the bottom edge of what the scroll view shows, "
+                                + "with Back to playing offered", steadyPolls: 10,
+                            detail: { "row bottom \(String(describing: rowBottom())), shown "
+                                + "\(Self.shownFrame(of: scrollView, in: mounted.window)), \(sceneState())" }) {
+            if scene.state?.offersBackToPlaying != true { scene.listenerScrolled() }
+            if !rowAtEdge() { scrollRowToEdge() }
+            return scene.state?.offersBackToPlaying == true && backIsShown() && rowAtEdge()
         }
         XCTAssertEqual(scene.state?.offersBackToPlaying, true, "\(place): Back to playing must still be offered")
 

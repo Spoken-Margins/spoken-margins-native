@@ -102,46 +102,37 @@ public struct ExportInterjection: Codable, Equatable {
     public var noPlace: Bool? = nil
     /// A spoken note's sentence this Margin was placed on (#4782); nil when it sits on none, and for every other source.
     public var sourceSegmentId: String? = nil
-    /// The Margin this one answers (#6346), by id only; nil for a Margin that answers nothing, so its export stays as before.
-    public var replyTo: ExportMarginReply? = nil
+    /// Which shared Margin this one answers (#6346): the ids only, never the parent's words. Nil, so the key is left
+    /// out of the JSON, for a Margin that answers nothing, which then exports exactly as before.
+    public var replyTo: ExportReplyLink? = nil
 
     /// Whether this Margin has a place on its item (`Interjection.hasPlace`).
     public var hasPlace: Bool { noPlace != true }
 }
 
-/// Which Margin a reply answers, as the export gives it (#6346): the link the reply was recorded with, ids only. Nothing
-/// of the answered Margin's words goes with it.
-public struct ExportMarginReply: Codable, Equatable, Sendable {
+/// The parent a reply answers, as ids a note or an assistant can match to the parent's own export (#6346).
+public struct ExportReplyLink: Codable, Equatable {
     public var conversationId: String
-    /// The packet the answered Margin was shared in, and its id there (`MarginReplyLink`).
     public var parentPackageDigest: String
     public var parentPackageScopedId: String
-    /// The answered Margin's `id` when it is one of the listener's own Margins in this session (they answered a Margin
-    /// they had shared), so a reader of the export can find it there; nil when it is someone else's.
-    public var parentInterjectionId: String?
 
-    public init(
-        conversationId: String, parentPackageDigest: String, parentPackageScopedId: String, parentInterjectionId: String? = nil
-    ) {
+    public init(conversationId: String, parentPackageDigest: String, parentPackageScopedId: String) {
         self.conversationId = conversationId
         self.parentPackageDigest = parentPackageDigest
         self.parentPackageScopedId = parentPackageScopedId
-        self.parentInterjectionId = parentInterjectionId
     }
 
-    /// `margin`'s reply link, with its parent looked up among `sessionMargins` by the packets they were shared in. Nil
-    /// when it answers nothing, or names a stop, which no export or packet carries (#5475).
-    public static func of(_ margin: Interjection, among sessionMargins: [Interjection]) -> ExportMarginReply? {
-        guard let link = margin.replyTo, !link.namesAStop else { return nil }
-        let parent = sessionMargins.first { other in
-            other.id != margin.id && other.status == "active" && (other.sharedAs ?? []).contains(link.parent)
-        }
-        return ExportMarginReply(
+    public init(_ link: MarginReplyLink) {
+        self.init(
             conversationId: link.conversationId,
             parentPackageDigest: link.parentPackageDigest,
-            parentPackageScopedId: link.parentPackageScopedId,
-            parentInterjectionId: parent?.id
+            parentPackageScopedId: link.parentPackageScopedId
         )
+    }
+
+    /// The one line a note or handoff gives the parent, or nil when the Margin answers nothing.
+    static func line(_ link: ExportReplyLink?) -> String? {
+        link.map { "In reply to: \($0.parentPackageScopedId)" }
     }
 }
 
@@ -202,7 +193,7 @@ public enum SessionExportMarkdownRenderer {
         lines += ["# " + export.item.title, "", "Created: " + created]
         if let reference = export.item.externalReference { lines += ["Source: " + reference] }
         lines += ["Target: \(note.targetType) / \(note.targetId)", "Session: \(note.sessionId)", "Margin: \(note.id)"]
-        if let answers = answersLine(note, among: []) { lines.append(answers) }
+        if let reply = ExportReplyLink.line(note.replyTo) { lines.append(reply) }
         // A Margin on an AI reply sits in the reply, not in the source (#112).
         // A Margin moved from a live session with no stored position says so, and shows no passage (#4233).
         let position = note.hasPlace
@@ -238,21 +229,6 @@ public enum SessionExportMarkdownRenderer {
         let text = note.transcript ?? ""
         guard note.captureKind != .written, text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return text }
         return transcriptNotAvailableYet
-    }
-
-    /// The one line that says which Margin `margin` answers (#6346), or nil when it answers nothing. A parent among
-    /// `shown`, the Margins the same text prints, is named by its place there; one of the listener's own Margins that
-    /// isn't shown gets its link back into the app; someone else's is named by its packet ids. Never the parent's words.
-    static func answersLine(_ margin: ExportInterjection, among shown: [ExportInterjection]) -> String? {
-        guard let reply = margin.replyTo else { return nil }
-        guard let parentId = reply.parentInterjectionId else {
-            return "Answers: a shared Margin, \(reply.parentPackageScopedId) in packet \(reply.parentPackageDigest)"
-        }
-        if let parent = shown.first(where: { $0.id == parentId }) {
-            return "Answers: your Margin " + (parent.hasPlace ? "at " + markerPosition(parent) : noPlaceSaved)
-        }
-        let link = MarginDeepLink(sessionId: margin.sessionId, marginId: parentId).url.absoluteString
-        return "Answers: [your Margin](\(link))"
     }
 
     static let legacyHeadingPrefix = "Spoken Margins AI Handoff: "
@@ -377,7 +353,7 @@ public enum SessionExportMarkdownRenderer {
                 guard let id = entry.interjectionId, let interjection = interjectionsById[id] else { continue }
                 if interjection.targetType == InterjectionTargetType.item.rawValue {
                     guard !renderedSourceContext else { continue }
-                    appendContextualSourceInterjections(contextualSourceInterjections, among: export.interjections, to: &lines)
+                    appendContextualSourceInterjections(contextualSourceInterjections, to: &lines)
                     renderedSourceContext = true
                 } else {
                     guard renderedTurnContexts.insert(interjection.targetId).inserted else { continue }
@@ -385,7 +361,6 @@ public enum SessionExportMarkdownRenderer {
                     appendContextualTurnInterjections(
                         contextualTurnInterjections[interjection.targetId] ?? [interjection],
                         turn: turn,
-                        among: export.interjections,
                         to: &lines
                     )
                 }
@@ -407,7 +382,7 @@ public enum SessionExportMarkdownRenderer {
             let sourceInterjections = inSourceOrder(
                 timelineInterjections.filter { $0.targetType == InterjectionTargetType.item.rawValue }
             )
-            appendContextualSourceInterjections(sourceInterjections, among: export.interjections, to: &lines)
+            appendContextualSourceInterjections(sourceInterjections, to: &lines)
             let turnInterjections = Dictionary(
                 grouping: timelineInterjections.filter { $0.targetType != InterjectionTargetType.item.rawValue },
                 by: \.targetId
@@ -416,7 +391,6 @@ public enum SessionExportMarkdownRenderer {
                 appendContextualTurnInterjections(
                     turnInterjections[targetId] ?? [],
                     turn: turnsById[targetId],
-                    among: export.interjections,
                     to: &lines
                 )
             }
@@ -455,7 +429,6 @@ public enum SessionExportMarkdownRenderer {
 
     private static func appendContextualSourceInterjections(
         _ interjections: [ExportInterjection],
-        among shown: [ExportInterjection],
         to lines: inout [String]
     ) {
         appendContextualInterjections(
@@ -464,7 +437,6 @@ public enum SessionExportMarkdownRenderer {
             initialContextLabel: "Source context:",
             continuationLabel: "Source continues:",
             laterContextLabel: "Later source context:",
-            among: shown,
             to: &lines
         )
     }
@@ -472,7 +444,6 @@ public enum SessionExportMarkdownRenderer {
     private static func appendContextualTurnInterjections(
         _ interjections: [ExportInterjection],
         turn: ConversationTurn?,
-        among shown: [ExportInterjection],
         to lines: inout [String]
     ) {
         guard !interjections.isEmpty else { return }
@@ -490,7 +461,6 @@ public enum SessionExportMarkdownRenderer {
             initialContextLabel: "Turn context:",
             continuationLabel: "Turn continues:",
             laterContextLabel: "Later turn context:",
-            among: shown,
             to: &lines
         )
     }
@@ -571,7 +541,6 @@ public enum SessionExportMarkdownRenderer {
         initialContextLabel: String,
         continuationLabel: String,
         laterContextLabel: String,
-        among shown: [ExportInterjection],
         to lines: inout [String]
     ) {
         // A Margin with no place (#4233) is listed after the placed ones, by itself: it has no source passage to print
@@ -589,13 +558,13 @@ public enum SessionExportMarkdownRenderer {
         lines.append("### \(heading)")
         lines.append("")
         guard let first = interjections.first else {
-            for margin in unplaced { appendInterjectionMarker(margin, among: shown, to: &lines) }
+            for margin in unplaced { appendInterjectionMarker(margin, to: &lines) }
             return
         }
         if !first.anchorBefore.isEmpty {
             appendPassage(initialContextLabel, first.anchorBefore)
         }
-        appendInterjectionMarker(first, among: shown, to: &lines)
+        appendInterjectionMarker(first, to: &lines)
 
         var previous = first
         for current in interjections.dropFirst() {
@@ -628,27 +597,27 @@ public enum SessionExportMarkdownRenderer {
                     }
                 }
             }
-            appendInterjectionMarker(current, among: shown, to: &lines)
+            appendInterjectionMarker(current, to: &lines)
             previous = current
         }
 
         if !previous.anchorAfter.isEmpty {
             appendPassage(continuationLabel, previous.anchorAfter)
         }
-        for margin in unplaced { appendInterjectionMarker(margin, among: shown, to: &lines) }
+        for margin in unplaced { appendInterjectionMarker(margin, to: &lines) }
     }
 
-    /// `shown` are the Margins the same text prints, which `answersLine` names a reply's parent among.
     static func appendInterjectionMarker(
         _ interjection: ExportInterjection,
-        among shown: [ExportInterjection],
         to lines: inout [String]
     ) {
-        let position = interjection.hasPlace ? markerPosition(interjection) : "No place saved"
+        let position = interjection.hasPlace
+            ? interjection.mediaTimeMs.map(formattedMediaTime) ?? "\(interjection.roughPercent)%"
+            : "No place saved"
         lines.append("#### \(position) — Listener interjection")
         lines.append("")
-        if let answers = answersLine(interjection, among: shown) {
-            lines.append(answers)
+        if let reply = ExportReplyLink.line(interjection.replyTo) {
+            lines.append(reply)
             lines.append("")
         }
         if let transcript = interjection.transcript,
@@ -725,11 +694,6 @@ public enum SessionExportMarkdownRenderer {
 
     private static func title(for turn: ConversationTurn) -> String {
         ConversationTurnTitle.plain(turnType: turn.turnType)
-    }
-
-    /// A placed Margin's place as its marker heading prints it: its media time, else its percent.
-    private static func markerPosition(_ margin: ExportInterjection) -> String {
-        margin.mediaTimeMs.map(formattedMediaTime) ?? "\(margin.roughPercent)%"
     }
 
     private static func formattedMediaTime(_ mediaTimeMs: Int) -> String {
