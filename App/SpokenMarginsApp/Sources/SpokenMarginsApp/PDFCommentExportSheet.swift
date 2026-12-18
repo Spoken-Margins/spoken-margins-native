@@ -34,6 +34,14 @@ struct PDFCommentExportSheet: View {
 
     private var title: String { purpose == .paperBack ? PaperBack.title : export.document.sheetTitle }
 
+    /// The share sheet is gone (or reported a completed send): a sent copy tells the caller and closes this sheet.
+    private func finishShare() {
+        if let count = export.shareSheetClosed() {
+            onExported(count)
+            dismiss()
+        }
+    }
+
     var body: some View {
         NavigationStack {
             content
@@ -50,15 +58,15 @@ struct PDFCommentExportSheet: View {
                 .miniPlayerKeepOut()
         }
         .task { await export.load() }
-        .trackedSheet(item: $export.shareFile, onDismiss: {
-            // Every way the share sheet can close ends here, after it is gone.
-            if let count = export.shareSheetClosed() {
-                onExported(count)
-                dismiss()
-            }
-        }) { file in
+        .trackedSheet(item: $export.shareFile, onDismiss: finishShare) { file in
             #if canImport(UIKit)
-            PDFCommentShareView(file: file.url) { completed in export.shareSheetReported(completed: completed) }
+            PDFCommentShareView(file: file.url) { completed in
+                export.shareSheetReported(completed: completed)
+                // Save to Files closes the share sheet from UIKit, and the sheet's `onDismiss` was seen not to run
+                // (#5603, Test Desk on 8983132): the copy was saved, the sheet stayed and nothing was stamped. So a
+                // completed share finishes here too, once the share sheet has gone; `shareSheetClosed` runs only once.
+                if completed { Task { @MainActor in finishShare() } }
+            }
             #else
             EmptyView()
             #endif
