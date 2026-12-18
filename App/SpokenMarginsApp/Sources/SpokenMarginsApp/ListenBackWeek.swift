@@ -152,7 +152,7 @@ final class ListenBackWeek: ObservableObject {
         }
         // The same decision `make` takes when ▶ remakes it (`Episode.resumeIndex`): Paused at the Margin it will pick up
         // at, counted in the week it will make; Ready when it will start from the top.
-        if let index = history.episode?.resumeIndex(inRemakeFor: plan.weekStart, marginIds: plan.marginIds) {
+        if plan.sortedLeftOut == 0, let index = history.episode?.resumeIndex(inRemakeFor: plan.weekStart, marginIds: plan.marginIds) {
             card = .paused(number: index + 1, count: plan.marginIds.count)
             return
         }
@@ -931,7 +931,8 @@ final class ListenBackWeek: ObservableObject {
             similarGroups: plan.similarGroups)
         // A paused week is remade from its next Margin on (Design), by the same decision the card shows
         // (`Episode.resumeIndex`).
-        if let index = previous.episode?.resumeIndex(inRemakeFor: plan.weekStart, marginIds: plan.marginIds),
+        // Not when sorted Margins were left out: the remake holds only Margins still to hear, so it starts at its top.
+        if plan.sortedLeftOut == 0, let index = previous.episode?.resumeIndex(inRemakeFor: plan.weekStart, marginIds: plan.marginIds),
            let starts = history.episode?.chapterStartsMs, index < starts.count, starts[index] > 0 {
             history.episode?.pausedAtMs = starts[index]
         }

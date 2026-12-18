@@ -62,9 +62,18 @@ final class ListenBackSortTests: XCTestCase {
         XCTAssertEqual(plan.weekTotal, 2)
     }
 
-    func testAWeekAllSortedMakesNothing() {
-        XCTAssertNil(ListenBackPlanner.plan(
+    func testSortedMarginsLeftOutAreCounted() throws {
+        let plan = try XCTUnwrap(ListenBackPlanner.plan(candidates: week, now: now, sortedMarginIds: ["n1"], calendar: calendar))
+        XCTAssertEqual(plan.sortedLeftOut, 1)
+        XCTAssertEqual(try XCTUnwrap(ListenBackPlanner.plan(candidates: week, now: now, calendar: calendar)).sortedLeftOut, 0)
+    }
+
+    func testAWeekSortedToTheEndIsTheWholeWeekAgain() throws {
+        // A heard week has every Margin gone by; Play again (or a remake of a stale heard week) still plays it.
+        let plan = try XCTUnwrap(ListenBackPlanner.plan(
             candidates: week, now: now, sortedMarginIds: Set(week.map(\.marginId)), calendar: calendar))
+        XCTAssertEqual(Set(plan.marginIds), Set(week.map(\.marginId)))
+        XCTAssertEqual(plan.sortedLeftOut, 0)
     }
 
     func testKeepIsOneTapAndASecondTakesItBack() {
@@ -84,6 +93,7 @@ final class ListenBackSortTests: XCTestCase {
         XCTAssertEqual(episode.passedMarginIds(atMs: 45_000, ended: false), ["a"])
         XCTAssertEqual(episode.passedMarginIds(atMs: 0, ended: true), ["a", "b", "c"])
         XCTAssertEqual(episode.nextChapterStartMs(afterMs: 10_000), 30_000)
+        XCTAssertEqual(episode.nextChapterStartMs(afterMs: 500), 2_000, "Next in the opening lines goes to the first Margin")
         XCTAssertNil(episode.nextChapterStartMs(afterMs: 70_000))
         var sort = ListenBackSort()
         XCTAssertTrue(sort.pass(["a"], at: now))

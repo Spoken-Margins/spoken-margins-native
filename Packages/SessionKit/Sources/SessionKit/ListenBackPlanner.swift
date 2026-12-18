@@ -126,6 +126,9 @@ public struct ListenBackPlan: Equatable, Sendable {
     /// Margins on different items about the same thing, played one after another (`SimilarMargins`, #6353): each
     /// thread's Margin ids in the order they play. Empty when nothing goes together.
     public var similarGroups: [[String]] = []
+    /// How many of the week's Margins were left out as already sorted. When any were, the week holds only Margins still
+    /// to hear, so a remade paused week starts from its top rather than seeking past Margins never heard (#6353 review).
+    public var sortedLeftOut: Int = 0
 
     /// Every spoken line, in order: the week item's text, so a previous build shows the words.
     public var script: String {
@@ -192,9 +195,10 @@ public enum ListenBackPlanner {
         let (start, end) = window(now: now, calendar: calendar)
         let wholeWeek = candidates.filter { $0.createdAt >= start && $0.createdAt <= end }
         guard isEligible(createdAt: wholeWeek.map(\.createdAt), now: now, calendar: calendar) else { return nil }
-        // Margins already sorted on a walk (kept or let go, #6353) don't come round again; the rest of the week does.
-        let week = wholeWeek.filter { !sortedMarginIds.contains($0.marginId) }
-        guard !week.isEmpty else { return nil }
+        // Margins already sorted on a walk (kept or let go, #6353) don't come round again while the week holds others.
+        // A week sorted to the end is the whole week again, as a heard week was before: Play again still plays it.
+        let unsorted = wholeWeek.filter { !sortedMarginIds.contains($0.marginId) }
+        let week = unsorted.isEmpty ? wholeWeek : unsorted
 
         let scored = week.map { ($0, score($0, among: week, heardMarginIds: heardMarginIds)) }
         var chosen: [(ListenBackCandidate, Int)]
@@ -291,7 +295,7 @@ public enum ListenBackPlanner {
         return ListenBackPlan(
             weekStart: start, weekEnd: end, weekTotal: week.count, stops: stops, parts: parts,
             estimatedMs: parts.reduce(0) { $0 + estimate($1.segment, plan: chosen.map(\.0)) }, sourceCount: sourceCount,
-            similarGroups: groups)
+            similarGroups: groups, sortedLeftOut: wholeWeek.count - week.count)
     }
 
     /// "Planet Money · Ch. 3 · 21:03": the Timeline's title for a Margin's chapter.

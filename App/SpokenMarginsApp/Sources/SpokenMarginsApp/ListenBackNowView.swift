@@ -12,7 +12,6 @@ struct ListenBackNowView: View {
     @State private var noteURL: URL?
     @State private var makingNote = false
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let _ = playbackTick

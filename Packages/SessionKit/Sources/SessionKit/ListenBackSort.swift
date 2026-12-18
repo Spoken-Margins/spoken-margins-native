@@ -63,6 +63,8 @@ extension ListenBackHistory.Episode {
 
     /// Where Next goes from `ms`: the next Margin's chapter, or nil on the last one.
     public func nextChapterStartMs(afterMs ms: Int) -> Int? {
+        // During the opening lines, Next goes to the first Margin, not past it.
+        if let first = chapterStartsMs.first, ms < first { return first }
         let number = marginNumber(atMs: ms)
         return number < chapterStartsMs.count ? chapterStartsMs[number] : nil
     }
