@@ -71,11 +71,15 @@ enum NativePDFDocumentExtractor {
     /// Extracts from a file on disk, which PDFKit reads as it needs (a batch of large PDFs never holds their bytes). The
     /// caller hashes the same file (`SourceCatalogVerifier.sha256(ofFileAt:)`) and passes it, so the document records the
     /// hash of the file that is kept (#4338). Nil records none.
-    static func extractStructured(fromFile url: URL, sourceSHA256: String?) throws -> NativePDFStructuredImport {
+    /// `scannedPageProgress` hears (page being read, pages to read) while a scanned PDF's pages are read (#6408).
+    static func extractStructured(
+        fromFile url: URL, sourceSHA256: String?, scannedPageProgress: ScannedPageProgress? = nil
+    ) throws -> NativePDFStructuredImport {
         guard let document = PDFDocument(url: url) else {
             throw PDFStructuredTextExtractor.ExtractionError.unreadableDocument
         }
-        return try structuredExtraction(from: document, originalData: nil, sourceSHA256: sourceSHA256)
+        return try structuredExtraction(
+            from: document, originalData: nil, sourceSHA256: sourceSHA256, scannedPageProgress: scannedPageProgress)
     }
 
     /// Extracts from bytes already in memory (a downloaded PDF), and hands them back to be kept (#4338).
@@ -86,9 +90,17 @@ enum NativePDFDocumentExtractor {
         return try structuredExtraction(from: document, originalData: data, sourceSHA256: PDFOriginalStore.sha256(of: data))
     }
 
+    typealias ScannedPageProgress = @Sendable (_ page: Int, _ of: Int) -> Void
+
     private static func structuredExtraction(
-        from document: PDFDocument, originalData: Data?, sourceSHA256: String?
+        from document: PDFDocument, originalData: Data?, sourceSHA256: String?, scannedPageProgress: ScannedPageProgress? = nil
     ) throws -> NativePDFStructuredImport {
+        let scannedPages = pagesToReadFromPictures(in: document)
+        guard scannedPages.isEmpty else {
+            return try scannedExtraction(
+                from: document, pages: scannedPages, originalData: originalData, sourceSHA256: sourceSHA256,
+                progress: scannedPageProgress)
+        }
         let structured = try PDFStructuredTextExtractor.structuredDocument(from: document, sourceSHA256: sourceSHA256)
         return NativePDFStructuredImport(
             document: structured,
@@ -103,6 +115,88 @@ enum NativePDFDocumentExtractor {
             originalData: originalData,
             clips: structured.floats.isEmpty ? [:] : PDFClipRenderer.clips(for: structured.floats, in: document)
         )
+    }
+
+    /// The pages of a scanned PDF to read from their pictures (#6408), by `ScannedPDFText.pagesToRecognize`. Stops
+    /// counting once more than half the pages have a text layer, so a long PDF of text pays for only half its pages.
+    static func pagesToReadFromPictures(in document: PDFDocument) -> [Int] {
+        var counts: [Int] = []
+        var textPages = 0
+        for pageIndex in 0..<document.pageCount {
+            let count = ScannedPDFText.textLayerCharacterCount(document.page(at: pageIndex)?.string)
+            counts.append(count)
+            if count >= ScannedPDFText.minimumTextLayerCharacters {
+                textPages += 1
+                if textPages * 2 > document.pageCount { return [] }
+            }
+        }
+        return ScannedPDFText.pagesToRecognize(textLayerCharactersByPage: counts)
+    }
+
+    /// A scanned PDF (#6408): each picture page is drawn and read on the device, one at a time so memory stays flat on
+    /// a long scan, and the words become the document, page by page. Pages with a text layer keep it (a typed cover).
+    private static func scannedExtraction(
+        from document: PDFDocument, pages: [Int], originalData: Data?, sourceSHA256: String?, progress: ScannedPageProgress?
+    ) throws -> NativePDFStructuredImport {
+        let readPages = Set(pages)
+        let textLayer = readPages.count == document.pageCount
+            ? [] : ((try? PDFStructuredTextExtractor.structuredLines(from: document)) ?? [])
+        var recognizedPages: [Int: [ScannedPDFText.RecognizedLine]] = [:]
+        var readCount = 0
+        for (position, pageIndex) in pages.enumerated() {
+            if Task.isCancelled { throw CancellationError() }
+            progress?(position + 1, pages.count)
+            // A hot phone gets a breath between pages rather than a refusal: the listener asked for this import.
+            if [.serious, .critical].contains(ProcessInfo.processInfo.thermalState) { Thread.sleep(forTimeInterval: 1) }
+            guard let page = document.page(at: pageIndex), let lines = recognizedLines(on: page) else { continue }
+            readCount += 1
+            recognizedPages[pageIndex] = lines
+        }
+        var recognized = ScannedPDFText.documentLines(recognizedPages: recognizedPages)
+        PDFStructuredTextExtractor.markSoftHyphens(&recognized)
+        let lines = ScannedPDFText.merge(textLayer: textLayer, recognized: recognized, recognizedPages: readPages)
+        guard lines.contains(where: { ![.pageHeader, .pageFooter].contains($0.role) && !$0.text.isEmpty }) else {
+            throw PDFStructuredTextExtractor.ExtractionError.noExtractableText
+        }
+        let structured = StructuredDocumentBuilder.build(
+            lines: lines, engine: "pdfkit_vision", version: PDFStructuredTextExtractor.structuredExtractionVersion,
+            pageCount: document.pageCount, sourceSHA256: sourceSHA256, segmentPerPage: true)
+        return NativePDFStructuredImport(
+            document: structured,
+            title: PDFStructuredTextExtractor.itemTitle(for: document, structured: structured),
+            documentStructure: PDFDocumentStructure(
+                extractionEngine: .appleVision,
+                analysisStatus: readCount == pages.count ? .complete : .partial,
+                pageCount: document.pageCount,
+                analyzedPageCount: readCount,
+                bibliography: PDFStructuredTextExtractor.bibliography(for: document)
+            ),
+            originalData: originalData,
+            clips: structured.floats.isEmpty ? [:] : PDFClipRenderer.clips(for: structured.floats, in: document)
+        )
+    }
+
+    /// The lines Vision reads on one page's picture, nil when the page could not be drawn or read.
+    private static func recognizedLines(on page: PDFPage) -> [ScannedPDFText.RecognizedLine]? {
+        autoreleasepool {
+            guard let cgImage = renderedImage(for: page)?.cgImage else { return nil }
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.usesLanguageCorrection = true
+            request.automaticallyDetectsLanguage = true
+            do {
+                try VNImageRequestHandler(cgImage: cgImage, options: [:]).perform([request])
+            } catch {
+                return nil
+            }
+            return (request.results ?? []).compactMap { observation in
+                guard let text = cleaned(observation.topCandidates(1).first?.string), !text.isEmpty else { return nil }
+                let box = observation.boundingBox
+                return ScannedPDFText.RecognizedLine(
+                    text: text,
+                    bounds: PDFNormalizedRect(x: box.minX, y: box.minY, width: box.width, height: box.height))
+            }
+        }
     }
 
     static func tableAnnouncement(pageIndex: Int, rowCount: Int, columnCount: Int) -> String {
