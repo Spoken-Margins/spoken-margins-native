@@ -42,3 +42,7 @@ The first estimate is the quote's place in a timed transcript the item already h
 ## Not found
 
 The episode opens at the estimate, and the card says "About here. I couldn't hear these words." with the quote shown. This is the one place a stop is placed by a guess, because the listener tapped to go there.
+
+## In the app and for AIs
+
+The app opens a quote link only in a build with `SM_QUOTE_LINKS` (on in Debug, off in Release until the lawyer answers on public links); any other build hands the link to the web listener (`https://app.spokenmargins.com/q`, the fragment kept). `Gate1AppModel+QuoteLink.swift` opens the episode paused at the estimate, `QuoteLinkFinder` listens, `QuoteLinkCard` shows the card (its words are `QuoteLinkCardState`), and Keep stores the notes as an AI stop layer (`QuoteLinkStops`), which no packet, export or share link carries. The public page for AIs is `Site/ai/quote-links/`, and the setup prompt teaches the format in a build that opens it (`AssistantSetupPrompt.quoteLinkParagraph`).

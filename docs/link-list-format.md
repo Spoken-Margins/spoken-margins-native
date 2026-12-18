@@ -65,6 +65,8 @@ A list may carry the passages of a long item worth hearing, as "stops". Every fi
 6. Stops are stored as a silent stop set on the item, one per item and contributor (`StopLayerPlan`, SessionKitSharing): no new table, column or packet field. The same set twice is one set. A set from the same contributor replaces the older one on the Find the good parts sheet; on a list's arrival, an older live set is kept and the new one skipped. A stop set is never sent in a packet, an export or a share link, and is never offered a reply.
 7. On the Find the good parts sheet the reply is previewed before anything is stored. On every other route the list arrives as usual, then each entry's stops go on that entry's item, waiting for the item's text when it isn't on the phone yet (placed when it comes in, or at the next launch). A list with one untitled entry with stops is a reply for one item that came the long way, and opens the sheet's Preview for its item.
 
+A quote link (`https://spokenmargins.com/q#episode=…&quote=…&note=…`, #6376) is a short spelling of a one-entry list with stops for a podcast episode, placed by listening to the listener's copy instead of by text: its format and matching rule are [docs/quote-links.md](quote-links.md).
+
 ## Pasted text
 
 A listener can paste the whole reply from their own assistant, which is prose around one JSON block (`LinkListText` in SessionKit, #4683). The app reads pasted text as a link list only when it holds the marker `spoken-margins.link-list.` (case-sensitive). Text without the marker is never a list. Its one refusal is in item 8: a JSON list that lost its marker.
