@@ -168,6 +168,7 @@ final class QuoteLinkTests: XCTestCase {
     }
 
     private func json(_ path: String) throws -> [String: Any] {
-        try XCTUnwrap(try JSONSerialization.jsonObject(with: try TestInputs.data(.contracts, path)) as? [String: Any])
+        let data = try TestInputs.data(.contracts, path)
+        return try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 }
