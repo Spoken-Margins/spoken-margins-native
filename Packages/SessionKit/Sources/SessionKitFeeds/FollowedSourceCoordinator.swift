@@ -844,7 +844,8 @@ public actor FollowedSourceCoordinator {
                 firstSeenAt: FollowBaseline.firstSeenAt(existing: existing[id], followMoment: followMoment, now: seenAt)
             )
             // Where the episode came from, carried to the item it is added as (#5340).
-            if item.publisherBlocked { entry.publisherBlocked = true }
+            // false is an answer too: this read found no block, which lifts one the item carries (#6109).
+            entry.publisherBlocked = item.publisherBlocked
             if feedIsPrivate { entry.fromPrivateFeed = true }
             if !item.transcriptLinks.isEmpty { entry.transcriptLinks = item.transcriptLinks } // #6159
             if let chapters = item.descriptionChapters { entry.descriptionChapters = chapters } // #6304

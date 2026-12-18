@@ -1252,10 +1252,25 @@ public final class SessionEngine {
     }
 
     /// The held copy of an item just marked added again takes the stamp, so no later save of it takes it back off.
+    /// A feed block lifted by the re-add goes with it (#6109).
     private func keepHeldItemInStep(with item: Item) {
         guard currentItem?.id == item.id else { return }
         currentItem?.addedAgainAt = item.addedAgainAt
         currentItem?.sourceCompletedAt = item.sourceCompletedAt
+        currentItem?.publisherBlocked = item.publisherBlocked
+    }
+
+    /// Takes a feed block off an item after a fresh read of its own feed found none (#6109, "Check the feed again").
+    /// The item the engine holds, which may be playing, takes it too, so no later save of that copy puts it back.
+    /// Returns the saved item, or nil when there is no such item or it carried no block.
+    @discardableResult
+    public func liftPublisherBlock(itemId: String) throws -> Item? {
+        var item = try repository.loadItem(id: itemId)
+        guard item.publisherBlocked == true else { return nil }
+        item.publisherBlocked = nil
+        try saveItem(item)
+        if currentItem?.id == itemId { currentItem?.publisherBlocked = nil }
+        return item
     }
 
     private var importGateBusy = false
@@ -4783,6 +4798,12 @@ public final class SessionEngine {
         return trimmed
     }
 
+    /// Whether `candidate` came from reading `item`'s own feed, the only read that may take a block off (#6109).
+    static func isReadOfOwnFeed(_ candidate: LinkResolutionCandidate, item: Item) -> Bool {
+        guard candidate.sourceLink.role == "canonical_feed", let feed = nonEmpty(item.sourceURL) else { return false }
+        return FeedURLKey.make(candidate.sourceLink.url) == FeedURLKey.make(feed)
+    }
+
     private func reimportedItem(_ found: Item, from candidate: LinkResolutionCandidate, listenerAdded: Bool) -> Item {
         var existing = found
         // Explicit import also restores a trashed item, without rebuilding
@@ -4794,8 +4815,13 @@ public final class SessionEngine {
         if existing.showTitle == nil { existing.showTitle = Self.nonEmpty(candidate.showTitle) }
         if existing.publishedAt == nil { existing.publishedAt = Self.nonEmpty(candidate.publishedAt) }
         if existing.episodeLinks == nil, !candidate.episodeLinks.isEmpty { existing.episodeLinks = candidate.episodeLinks }
-        // A restriction only ever adds (#5340).
-        if candidate.publisherBlocked == true { existing.publisherBlocked = true }
+        // A restriction adds from any read (#5340), and comes off only when the item's own feed, read again, no longer
+        // carries it (#6109): a self-hosted feed blocked only to stay out of directories kept its audio out of every share.
+        if candidate.publisherBlocked == true {
+            existing.publisherBlocked = true
+        } else if existing.publisherBlocked == true, Self.isReadOfOwnFeed(candidate, item: existing) {
+            existing.publisherBlocked = nil
+        }
         // An episode the listener added again shows as just added and not finished, as an article does (#4178).
         // One the engine holds with its session still going is left as it is.
         if listenerAdded, !itemIdsStillListening.contains(existing.id) {
