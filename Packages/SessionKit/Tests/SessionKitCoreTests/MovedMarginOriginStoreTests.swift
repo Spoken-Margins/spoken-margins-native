@@ -103,8 +103,8 @@ final class MovedMarginOriginStoreTests: XCTestCase {
             "id", "itemId", "sessionId", "targetType", "targetId", "createdAt", "roughPercent", "anchor", "audioPath", "audioStatus",
             "transcriptionStatus", "transcript", "cleanedTranscript", "displayText", "status", "anchorContextStatus",
             "alignedTranscript", "podcastAnchorEvidence", "sourceExactEditionSHA256", "podcastAnchorEvidenceCaptureStatus",
-            "podcastAnchorEvidenceFailureReason", "isStarredForSharing", "privateSharingNote", "captureKind", "replyTo", "sharedAs", "paperRole",
-            "tidyDecision",
+            "podcastAnchorEvidenceFailureReason", "isStarredForSharing", "privateSharingNote", "captureKind", "friendReplyTo", "stopAnswer", "sharedAs",
+            "paperRole", "tidyDecision",
         ]
         XCTAssertEqual(stored, expected, "a stored property of Interjection has no key in the stored row (or one was removed)")
 
@@ -116,7 +116,9 @@ final class MovedMarginOriginStoreTests: XCTestCase {
         try store.saveMovedMarginOrigin(origin(withEverythingSimple))
         let json = try storedPayload(withEverythingSimple)
         let keys = Set(try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]).keys)
-        XCTAssertTrue(keys.isSubset(of: expected), "unexpected keys: \(keys.subtracting(expected))")
+        // The stored keys: a friend's link keeps its old key, `replyTo`; a decision's link is `stopAnswer` (#6345).
+        let expectedKeys = expected.subtracting(["friendReplyTo"]).union(["replyTo"])
+        XCTAssertTrue(keys.isSubset(of: expectedKeys), "unexpected keys: \(keys.subtracting(expectedKeys))")
         XCTAssertTrue(keys.isSuperset(of: ["id", "itemId", "sessionId", "roughPercent", "anchor", "isStarredForSharing", "privateSharingNote", "sharedAs"]))
         XCTAssertFalse(json.contains("movedOrigin"))
         XCTAssertFalse(json.contains("fromLiveSessionTitle"), "the origin is a row of its own")

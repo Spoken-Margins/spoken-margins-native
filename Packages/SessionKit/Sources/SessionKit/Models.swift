@@ -1391,8 +1391,29 @@ public struct Interjection: Codable, Equatable, Sendable {
     public var privateSharingNote: String? = nil
     /// Missing values predate written Margins and retain audio-recording semantics.
     public var captureKind: InterjectionCaptureKind? = nil
-    /// Set when this Margin answers someone's shared Margin (#472). Build 29 ignores it.
-    public var replyTo: MarginReplyLink? = nil
+    /// Set when this Margin answers someone's shared Margin (#472), or one of an assistant's decisions (#6345). Build 29
+    /// ignores it. Stored in two keys: a friend's Margin under `replyTo`, a decision (a stop) under `stopAnswer`, so a build
+    /// that predates decisions never finds a stop's digest in `replyTo` and puts it in a packet, which a recipient would
+    /// refuse whole. Everything in the app reads and writes this one property.
+    public var replyTo: MarginReplyLink? {
+        get { friendReplyTo ?? stopAnswer }
+        set {
+            if newValue?.namesAStop == true {
+                stopAnswer = newValue
+                friendReplyTo = nil
+            } else {
+                friendReplyTo = newValue
+                stopAnswer = nil
+            }
+        }
+    }
+    /// The stored link to a friend's Margin (key `replyTo`). Read `replyTo`.
+    private var friendReplyTo: MarginReplyLink? = nil
+    /// The stored link to the decision this Margin answers (#6345): its stop set's digest and stop. Local only; packets,
+    /// exports and older builds never read the key. Read `replyTo`, or `answersStop`.
+    private var stopAnswer: MarginReplyLink? = nil
+    /// The decision (a stop) this Margin answers, or nil.
+    public var answersStop: MarginReplyLink? { stopAnswer }
     /// The packets this Margin went out in, so replies that come back link to it. Never exported.
     public var sharedAs: [MarginPacketIdentity]? = nil
     /// The author's answer to the tidy version of this spoken Margin (#4339). Never exported. Build 29 ignores it.
@@ -1416,7 +1437,9 @@ public struct Interjection: Codable, Equatable, Sendable {
         case id, itemId, sessionId, targetType, targetId, createdAt, roughPercent, anchor, audioPath, audioStatus
         case transcriptionStatus, transcript, cleanedTranscript, displayText, status, anchorContextStatus
         case alignedTranscript, podcastAnchorEvidence, sourceExactEditionSHA256, podcastAnchorEvidenceCaptureStatus
-        case podcastAnchorEvidenceFailureReason, isStarredForSharing, privateSharingNote, captureKind, replyTo, sharedAs
+        case podcastAnchorEvidenceFailureReason, isStarredForSharing, privateSharingNote, captureKind, sharedAs
+        case friendReplyTo = "replyTo"
+        case stopAnswer
         case paperRole
         case tidyDecision
     }

@@ -29,12 +29,15 @@ public struct StopLayerReply: Equatable, Sendable {
     public struct Stop: Equatable, Sendable {
         /// The passage's opening words, NFC, trimmed, at most `maxQuoteCharacters`.
         public var quote: String
-        /// Why it's worth hearing, trimmed and cut at a word to `maxNoteCharacters`.
+        /// Why it's worth hearing, trimmed and cut at a word to `maxNoteCharacters`. For a decision, the question.
         public var note: String
+        /// The assistant's question on this stop (#6345), or nil for a plain stop. Never on a person's set.
+        public var decision: StopDecision?
 
-        public init(quote: String, note: String) {
+        public init(quote: String, note: String, decision: StopDecision? = nil) {
             self.quote = quote
             self.note = note
+            self.decision = decision
         }
     }
 
@@ -88,6 +91,9 @@ public struct StopLayerReply: Equatable, Sendable {
         self.entries = entries
     }
 
+    /// How many of the kept stops ask the listener something (#6345).
+    public var decisionCount: Int { entries.reduce(0) { $0 + $1.stops.filter { $0.decision != nil }.count } }
+
     /// How many stops the reply placed nothing yet: kept stops across entries.
     public var stopCount: Int { entries.reduce(0) { $0 + $1.stops.count } }
 
@@ -105,6 +111,7 @@ public struct StopLayerReply: Equatable, Sendable {
     /// Reads the stops of a parsed link list object (`LinkListFile.recognize` has already checked its `schemaVersion`).
     /// Nil when no entry carries a `stops` list.
     static func read(object: [String: Any], rawEntries: [Any]) -> StopLayerReply? {
+        let madeBy: Maker = (object["madeBy"] as? String)?.lowercased() == "person" ? .person : .ai
         var entries: [Entry] = []
         for raw in rawEntries {
             guard let fields = raw as? [String: Any], let rawStops = fields["stops"] as? [Any] else { continue }
@@ -112,6 +119,7 @@ public struct StopLayerReply: Equatable, Sendable {
             let title = (fields["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
             var stops: [Stop] = []
             var dropped: [DroppedStop] = []
+            var decisionIds: Set<String> = []
             for rawStop in rawStops {
                 let stopFields = rawStop as? [String: Any]
                 let note = (stopFields?["note"] as? String).flatMap(cleanNote)
@@ -124,7 +132,11 @@ public struct StopLayerReply: Equatable, Sendable {
                     continue
                 }
                 guard stops.count < maxStops else { continue }
-                stops.append(Stop(quote: quote, note: note))
+                // Decisions are only ever an assistant's (#6345): a person's set keeps the stop and drops the question.
+                let decision = madeBy == .ai
+                    ? StopDecision.read(stopFields?["decision"], number: stops.count + 1, taken: decisionIds) : nil
+                if let decision { decisionIds.insert(decision.id) }
+                stops.append(Stop(quote: quote, note: note, decision: decision))
             }
             entries.append(Entry(
                 url: (url?.isEmpty ?? true) ? nil : url,
@@ -135,7 +147,6 @@ public struct StopLayerReply: Equatable, Sendable {
         let by = (object["by"] as? String)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ") }
             .flatMap { $0.isEmpty ? nil : String($0.prefix(maxByCharacters)).trimmingCharacters(in: .whitespaces) }
-        let madeBy: Maker = (object["madeBy"] as? String)?.lowercased() == "person" ? .person : .ai
         return StopLayerReply(by: by, madeBy: madeBy, entries: entries)
     }
 

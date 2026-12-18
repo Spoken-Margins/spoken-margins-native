@@ -663,6 +663,9 @@ public struct ImportedCommentaryInterjection: Codable, Equatable, Sendable, Iden
     /// Local only: packets never carry it, the sender's `approvedTranscript` is never changed, and older builds
     /// ignore the key when they read the record.
     public var localTranscript: String?
+    /// The question this stop asks the listener, when it is one of an assistant's decisions (#6345). Only on a stop
+    /// layer's records; packets never carry it, and older builds ignore the key when they read the record.
+    public var decision: StopDecision?
 
     public init(
         id: String,
