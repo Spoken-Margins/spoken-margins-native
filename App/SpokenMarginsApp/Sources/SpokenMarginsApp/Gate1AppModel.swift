@@ -1019,11 +1019,11 @@ final class Gate1AppModel: ObservableObject {
         openReadyListeningEdition()
         marginOutput.start(); readwiseHighlightSync.start { [weak self] in self?.store }
         OnDeviceVoiceGovernor.app.setAppBackgrounded(false)
-        let refreshedAvailability = localFoundationModelClient.availability()
-        if refreshedAvailability != localFoundationModelAvailability {
+        let refreshedAvailability = localFoundationModelClient.availability() // the model is optional: a change in it never stops listening or recording (#6384)
+        if refreshedAvailability != localFoundationModelAvailability, let applyChange = onDeviceModelAvailabilityChange(to: refreshedAvailability) {
             localFoundationModelAvailability = refreshedAvailability
             diagnostics["localFoundationModelAvailability"] = refreshedAvailability.description
-            _ = rebuildEngineForCurrentSettings()
+            applyChange()
         }
         syncPlaybackProgressForLifecycle()
         gate2CompactControls.reconcileLiveActivities()
