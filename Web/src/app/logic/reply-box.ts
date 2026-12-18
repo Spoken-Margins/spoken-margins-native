@@ -27,6 +27,20 @@ export interface ReplyBox {
   post: string;
   /** The 32-byte AES-256-GCM key an answer is sealed with. */
   seal: Uint8Array;
+  /**
+   * An owner's audience link (#6012): answers reach the creator through Spoken Margins, which hears them too, so the
+   * words say so. Only the link server sets it (the `X-SM-Link-Audience` header on the reply part's answer, after it
+   * checked the owner's signature); nothing in the sealed part can.
+   */
+  audience?: true;
+}
+
+/** The header an audience link's reply part is served with (research/B4/server/internal/api/audience_upload.go). */
+export const LINK_AUDIENCE_HEADER = 'X-SM-Link-Audience';
+
+/** Whether a reply answer's audience header marks an audience link: a report count of 2 or more, and nothing else. */
+export function isAudienceHeader(value: string | null): boolean {
+  return value !== null && /^[1-9][0-9]?$/.test(value) && Number(value) >= 2;
 }
 
 /** A reply fetch that hasn't answered in this long counts as none, so the friend can always act (Default taken 16). */
@@ -102,13 +116,14 @@ export function replyBoxRowValue(kept: KeptReplyBox): Record<string, unknown> {
     seal: bytesBase64Url(box.seal),
     ...(kept.sender === undefined ? {} : { sender: kept.sender }),
     packetDigest: kept.packetDigest,
+    ...(box.audience ? { audience: true } : {}),
   };
 }
 
 /** Reads a stored reply box value back. Undefined for anything `replyBoxRowValue` wouldn't write, so a bad row is ignored. */
 export function readReplyBoxRow(value: unknown): KeptReplyBox | undefined {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
-  const { v, origin, linkId, box, post, seal, sender, packetDigest } = value as Record<string, unknown>;
+  const { v, origin, linkId, box, post, seal, sender, packetDigest, audience } = value as Record<string, unknown>;
   if (v !== 1 || typeof origin !== 'string' || typeof linkId !== 'string' || linkId === '') return undefined;
   if (typeof box !== 'string' || typeof post !== 'string' || typeof seal !== 'string') return undefined;
   if (!BOX_ID.test(box) || !POST_PROOF.test(post) || !SEAL_KEY.test(seal)) return undefined;
@@ -123,7 +138,7 @@ export function readReplyBoxRow(value: unknown): KeptReplyBox | undefined {
   if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.origin !== origin) return undefined;
   const key = base64UrlBytes(seal);
   if (!key || key.length !== KEY_LENGTH) return undefined;
-  return { box: { origin, linkId, box, post, seal: key }, sender, packetDigest };
+  return { box: { origin, linkId, box, post, seal: key, ...(audience === true && { audience: true as const }) }, sender, packetDigest };
 }
 
 /** Opens a sealed reply part under the link key. Undefined when it doesn't open or isn't a reply part. */
@@ -183,8 +198,11 @@ export function fetchReplyOutcome(
       });
       if (response.status === 404 || response.status === 410) return GONE;
       if (response.status !== 200) return UNREACHABLE;
+      const audience = isAudienceHeader(response.headers.get(LINK_AUDIENCE_HEADER));
       const opened = await openReplyPart(new Uint8Array(await response.arrayBuffer()), link.key);
-      return opened ? { kind: 'box', box: { origin: link.origin, linkId: link.id, ...opened } } : UNREACHABLE;
+      return opened
+        ? { kind: 'box', box: { origin: link.origin, linkId: link.id, ...opened, ...(audience && { audience: true as const }) } }
+        : UNREACHABLE;
     },
     ceilingMs,
     UNREACHABLE,

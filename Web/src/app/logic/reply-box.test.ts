@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { keyFromFragment } from '../../packet/share-link.ts';
 import { sealPart } from '../../cli/link-sealing.ts';
 import {
-  LINK_PART, REPLY_FETCH_CEILING_MS, fetchReplyBox, fetchReplyOutcome, openReplyPart, postAnswer, readReplyBoxRow, readReplyPart, replyBoxRowValue, replyFailureFor,
+  LINK_AUDIENCE_HEADER, LINK_PART, REPLY_FETCH_CEILING_MS, isAudienceHeader, fetchReplyBox, fetchReplyOutcome, openReplyPart, postAnswer, readReplyBoxRow, readReplyPart, replyBoxRowValue, replyFailureFor,
   sealAnswer, type ReplyBox,
 } from './reply-box.ts';
 
@@ -255,4 +255,18 @@ test('#5419: fetchReplyOutcome says "gone" only when the link\'s server answers 
   const opened = await fetchReplyOutcome(link, server(200, (await sealedHere()) as BodyInit).fetchImpl);
   assert.equal(opened.kind, 'box');
   assert.equal(opened.kind === 'box' && opened.box.box, vector.id);
+});
+
+test('#6012: the server\'s audience header marks an audience link, and the kept row remembers it', async () => {
+  for (const value of ['2', '3', '10', '99']) assert.equal(isAudienceHeader(value), true, value);
+  for (const value of [null, '', '0', '1', '03', '3 ', 'yes', '100', '-3']) assert.equal(isAudienceHeader(value), false, String(value));
+  const sealed = (await sealedHere()) as BodyInit;
+  const many = await fetchReplyOutcome(link, server(200, sealed, { [LINK_AUDIENCE_HEADER]: '3' }).fetchImpl);
+  assert.equal(many.kind === 'box' && many.box.audience, true);
+  const one = await fetchReplyOutcome(link, server(200, (await sealedHere()) as BodyInit).fetchImpl);
+  assert.equal(one.kind === 'box' && Object.hasOwn(one.box, 'audience'), false);
+  const kept = replyBoxRowValue({ box: { ...box, audience: true }, sender: 'Maya', packetDigest: 'a'.repeat(64) });
+  assert.equal(kept.audience, true);
+  assert.equal(readReplyBoxRow(kept)?.box.audience, true);
+  assert.equal(Object.hasOwn(replyBoxRowValue({ box, sender: 'Maya', packetDigest: 'a'.repeat(64) }), 'audience'), false);
 });

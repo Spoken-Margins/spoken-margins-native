@@ -37,6 +37,7 @@ import (
 	"time"
 
 	"spokenmargins.dev/bridge/internal/appattest"
+	"spokenmargins.dev/bridge/internal/audience"
 	"spokenmargins.dev/bridge/internal/clubs"
 	"spokenmargins.dev/bridge/internal/config"
 	"spokenmargins.dev/bridge/internal/links"
@@ -145,6 +146,10 @@ type Server struct {
 	// origins, answers 503 like the switch being off.
 	Relay *relay.Relay
 
+	// Audience checks the owner's signed uploads that make an audience link (#6012, internal/audience). Nil,
+	// or one with no key, refuses every audience upload; ordinary links are unchanged either way.
+	Audience *audience.Verifier
+
 	// LinkOrigins are the web app origins that may read the sealed packet
 	// and preview from another origin (#3013, link_cors.go). Empty, the
 	// default, sends no CORS headers anywhere.
@@ -187,7 +192,11 @@ type Server struct {
 	holdQuota        dayQuota
 	permits          permitBook
 	requestCounts    map[logKey]int
-	abuseCounts      map[abuseKey]int
+	// audienceReporters is, per audience link, the keyed hashes of the networks that have reported it
+	// (#6012, audience_reports.go). Memory only; a link's entry goes when it comes down.
+	audienceMu        sync.Mutex
+	audienceReporters map[string]map[string]time.Time
+	abuseCounts       map[abuseKey]int
 }
 
 func (s *Server) init() {

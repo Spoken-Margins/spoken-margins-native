@@ -6,7 +6,9 @@ import (
 	"io"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
 	"spokenmargins.dev/bridge/internal/weborigin"
 )
@@ -47,10 +49,10 @@ var landing = template.Must(template.New("landing").Parse(`<!doctype html>
 {{.PreviewTags}}
 <style>body{font:17px/1.6 system-ui,sans-serif;margin:0;background:#faf9f6;color:#252524}main{max-width:42rem;margin:auto;padding:1.5rem}article{margin:2rem 0;padding:1rem;background:white;border:1px solid #ddd;border-radius:.7rem}blockquote{margin:1rem 0;border-left:3px solid #aaa;padding-left:1rem}p{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#305d78}button,select{font:inherit;padding:.5rem;max-width:100%}small{color:#555}</style>
 <script type="module" src="/l/share-link-page.mjs"></script></head>
-<body><main><header><p>Spoken Margins</p><h1>Shared Margins</h1><p>These Margins are available for 30 days. Source audio is not served here.</p></header>
+<body><main><header><p>Spoken Margins</p><h1>Shared Margins</h1><p>{{if .Audience}}These Margins are here for {{.Days}} days.{{else}}These Margins are available for 30 days.{{end}} Source audio is not served here.</p></header>
 <section id="margins" data-link="{{.ID}}"{{if .WebURL}} data-web="{{.WebURL}}"{{end}}><p id="status" role="status"></p><noscript><p>Turn on JavaScript to read these Margins. They are sealed, and only your browser can open them with the key in the link.</p></noscript></section>
 <p><a href="{{.InstallURL}}" rel="noreferrer noopener">Get Spoken Margins</a></p>
-<details id="report"><summary>Report this link</summary><form method="post" action="/l/{{.ID}}/report"><h2>Report this link</h2><p>Anyone can report this link. It is taken down at once and nobody reads what it held.</p><p><label for="category">What is wrong?</label> <select id="category" name="category" required><option value="" selected disabled>Choose one</option><option value="intimate_images">Intimate content shared without consent</option><option value="abuse_material">Child sexual abuse material</option><option value="harassment">Harassment or defamation</option><option value="hateful_conduct">Hateful conduct</option><option value="copyright">Copyright (see the copyright page for a formal notice)</option><option value="other">Other</option></select></p><p><label for="link">Only for child sexual abuse material: paste the full link from the address bar, including the part after the #. Leave this empty for everything else.</label> <input id="link" name="link" type="text" maxlength="2048" autocomplete="off"></p> <button type="submit">Report this link</button></form></details>
+<details id="report"><summary>Report this link</summary><form method="post" action="/l/{{.ID}}/report"><h2>Report this link</h2>{{if .Audience}}<style>.rule{display:grid;grid-template-columns:3.5rem 1fr;gap:.4rem;align-items:start;margin:.6rem 0}.rule>span:first-child{display:flex;justify-content:center;padding-top:.35rem}</style><p class="rule"><span>{{.Dots}}</span><span>This link went to many listeners. It comes down when <strong>{{.Audience}} people</strong> report it.</span></p><p class="rule"><span><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d="M11 1 3 12h6l-1 7 8-11h-6z" fill="#305d78"/></svg></span><span>Child sexual abuse material or intimate content shared without consent: it comes down <strong>at once</strong>.</span></p>{{else}}<p>Anyone can report this link. It is taken down at once and nobody reads what it held.</p>{{end}}<p><label for="category">What is wrong?</label> <select id="category" name="category" required><option value="" selected disabled>Choose one</option><option value="intimate_images">Intimate content shared without consent</option><option value="abuse_material">Child sexual abuse material</option><option value="harassment">Harassment or defamation</option><option value="hateful_conduct">Hateful conduct</option><option value="copyright">Copyright (see the copyright page for a formal notice)</option><option value="other">Other</option></select></p><p><label for="link">Only for child sexual abuse material: paste the full link from the address bar, including the part after the #. Leave this empty for everything else.</label> <input id="link" name="link" type="text" maxlength="2048" autocomplete="off"></p> <button type="submit">Report this link</button></form></details>
 <footer><p>{{range $i, $l := .Policies}}{{if $i}} · {{end}}<a href="{{$l.Path}}">{{$l.Title}}</a>{{end}}</p></footer>
 </main></body></html>`))
 
@@ -72,10 +74,24 @@ var pageWebOrigin = regexp.MustCompile(`^https?://[a-z0-9.-]+(:[0-9]{1,5})?$`)
 // ValidWebOrigin reports whether s may be the web app origin a share page hands browsers to.
 func ValidWebOrigin(s string) bool { return weborigin.Valid(s) && pageWebOrigin.MatchString(s) }
 
-// Render writes the landing page shell for one link. webURL is the web app's origin, or empty for none.
+// Render writes the landing page shell for one ordinary link. webURL is the web app's origin, or empty for none.
 func Render(w io.Writer, id string, installURL string, webURL string) error {
+	return RenderLink(w, id, installURL, webURL, LinkInfo{})
+}
+
+// RenderLink is Render for a link whose own rules the page states (#6012): an audience link says how many
+// days it is here and how many reports take it down, never "at once" for every report. An ordinary link's
+// page is byte for byte today's.
+func RenderLink(w io.Writer, id string, installURL string, webURL string, info LinkInfo) error {
 	if !ValidID(id) || !ValidInstallURL(installURL) || (webURL != "" && !ValidWebOrigin(webURL)) {
 		return errors.New("links: invalid page configuration")
+	}
+	audience, days := 0, info.Days
+	if info.AudienceReports >= 2 {
+		audience = info.AudienceReports
+	}
+	if days <= 0 {
+		days = int(Lifetime / (24 * time.Hour))
 	}
 	return landing.Execute(w, struct {
 		ID          string
@@ -83,7 +99,10 @@ func Render(w io.Writer, id string, installURL string, webURL string) error {
 		WebURL      string
 		Policies    []PolicyLink
 		PreviewTags template.HTML
-	}{id, installURL, webURL, PolicyLinks, PreviewTags})
+		Audience    int
+		Days        int
+		Dots        template.HTML
+	}{id, installURL, webURL, PolicyLinks, PreviewTags, audience, days, template.HTML(ReportDots(0, audience))})
 }
 
 // Unavailable is why a share page has nothing to show. Not found, expired and taken down share one
@@ -135,4 +154,24 @@ func RenderUnavailable(w io.Writer, reason Unavailable, installURL string) error
 		Policies                  []PolicyLink
 		PreviewTags               template.HTML
 	}{words.Heading, words.Body, installURL, PolicyLinks, PreviewTags})
+}
+
+// ReportDots draws an audience link's report count as dots, count of reportsNeeded filled (#6012). It is hidden
+// from screen readers, because the words beside it say the same. It holds only numbers, so it needs no escaping.
+func ReportDots(count, reportsNeeded int) string {
+	if reportsNeeded <= 0 {
+		return ""
+	}
+	width := strconv.Itoa(reportsNeeded * 18)
+	var b strings.Builder
+	b.WriteString(`<svg aria-hidden="true" width="` + width + `" height="14" viewBox="0 0 ` + width + ` 14">`)
+	for i := 0; i < reportsNeeded; i++ {
+		fill := "none"
+		if i < count {
+			fill = "#305d78"
+		}
+		b.WriteString(`<circle cx="` + strconv.Itoa(i*18+7) + `" cy="7" r="5.5" fill="` + fill + `" stroke="#305d78" stroke-width="2"/>`)
+	}
+	b.WriteString(`</svg>`)
+	return b.String()
 }
