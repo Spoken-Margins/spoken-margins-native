@@ -303,3 +303,35 @@ final class FirstRunArticleSheetFitTests: XCTestCase {
         return renderer.uiImage?.size.height ?? 0
     }
 }
+
+/// Your AI's row labels at the largest text size (#6367): "Paste your AI's reply" ended in "…" and "Choose a file" broke
+/// inside a word at AX5, as system `Label`s beside their icons, even with #5682's vertical `fixedSize`.
+@MainActor
+final class YourAIRowLabelFitTests: XCTestCase {
+    /// About a Form row's content width on a 393 pt iPhone.
+    private static let width: CGFloat = 320
+
+    /// At AX5 the title takes more than one line under its icon, even where a container limits text to one line;
+    /// at the default size it is one line beside the icon, as before.
+    func testTheTitleWrapsInFullAtAX5AndStaysOneLineAtTheDefaultSize() {
+        let title = YourAIWords.pasteReply
+        let ax5 = DynamicTypeSize.accessibility5
+        let oneLine = height(of: Text("Paste"), size: ax5)
+        XCTAssertGreaterThan(oneLine, 0, "the one-line text did not render")
+        let stacked = height(of: YourAIRowLabel(title: title, systemImage: "doc.on.clipboard", stacked: true).lineLimit(1), size: ax5)
+        XCTAssertGreaterThan(stacked, oneLine * 2.5,
+                             "AX5: \"\(title)\" took \(stacked) pt, at most icon and one line (\(oneLine) pt): cut short")
+
+        let defaultLine = height(of: Text("Paste"), size: .large)
+        let defaultRow = height(of: YourAIRowLabel(title: title, systemImage: "doc.on.clipboard", stacked: false), size: .large)
+        XCTAssertGreaterThan(defaultRow, 0, "default size: the row did not render")
+        XCTAssertLessThan(defaultRow, defaultLine * 1.6, "default size: the row took \(defaultRow) pt, more than one line")
+    }
+
+    private func height(of view: some View, size: DynamicTypeSize) -> CGFloat {
+        let renderer = ImageRenderer(content: view.environment(\.dynamicTypeSize, size))
+        renderer.proposedSize = ProposedViewSize(width: Self.width, height: nil)
+        renderer.scale = 2
+        return renderer.uiImage?.size.height ?? 0
+    }
+}

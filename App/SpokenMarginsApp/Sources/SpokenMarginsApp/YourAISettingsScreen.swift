@@ -249,8 +249,7 @@ struct YourAISettingsScreen: View {
                     begin(model.importAIReplyFile(url))
                 }
             } label: {
-                Label(YourAIWords.chooseFile, systemImage: "doc")
-                    .fixedSize(horizontal: false, vertical: true)
+                YourAIRowLabel(title: YourAIWords.chooseFile, systemImage: "doc", stacked: dynamicTypeSize.isAccessibilitySize)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }
@@ -265,8 +264,7 @@ struct YourAISettingsScreen: View {
                         Text(status.hasFolder ? status.displayName : QuickFolderStatus.noneChosen)
                     }
                 } label: {
-                    Label(YourAIWords.quickFolder, systemImage: "folder")
-                        .fixedSize(horizontal: false, vertical: true)
+                    YourAIRowLabel(title: YourAIWords.quickFolder, systemImage: "folder", stacked: dynamicTypeSize.isAccessibilitySize)
                 }
                 .accessibilityIdentifier("yourAI.quickFolder")
                 QuickFolderPickerButton(
@@ -299,10 +297,10 @@ struct YourAISettingsScreen: View {
             } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        // At the largest text sizes the label wraps instead of ending in "…" (#5646); so does every
-                        // other row label on this screen.
-                        Label(paste == .reading ? YourAIWords.readingList : YourAIWords.pasteReply, systemImage: "doc.on.clipboard")
-                            .fixedSize(horizontal: false, vertical: true)
+                        // At the largest text sizes the label wraps in full instead of ending in "…" (#5646, #6367); so
+                        // does every other row label on this screen.
+                        YourAIRowLabel(title: paste == .reading ? YourAIWords.readingList : YourAIWords.pasteReply,
+                                       systemImage: "doc.on.clipboard", stacked: dynamicTypeSize.isAccessibilitySize)
                         // The old "Last list" row merged into this detail (#5604).
                         if let lastDetail {
                             Text(lastDetail)
@@ -392,5 +390,32 @@ struct YourAISettingsScreen: View {
         if calendar.isDateInToday(date) { return "today" }
         if calendar.isDateInYesterday(date) { return "yesterday" }
         return date.formatted(.dateTime.month(.abbreviated).day())
+    }
+}
+
+/// A row label on Your AI that always shows its whole title (#6367). A system `Label` in these Form rows still ended in
+/// "…" at AX5 with `.fixedSize(horizontal: false, vertical: true)` on it (#5682): "Paste your AI's r…", and "Choose a file"
+/// broke inside a word ("Cho / ose a fi…") because the icon column left the title too narrow. So the title is a plain
+/// `Text` with no line limit, beside its icon at ordinary sizes and under it at accessibility sizes, where it gets the
+/// row's full width.
+struct YourAIRowLabel: View {
+    let title: String
+    let systemImage: String
+    let stacked: Bool
+
+    var body: some View {
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+        layout {
+            Image(systemName: systemImage)
+                .accessibilityHidden(true)
+            Text(title)
+                .lineLimit(nil)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
