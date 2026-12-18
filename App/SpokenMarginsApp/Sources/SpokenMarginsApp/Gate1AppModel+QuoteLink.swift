@@ -189,8 +189,13 @@ extension Gate1AppModel {
             let result: QuoteLinkStops.KeepResult
             do {
                 result = try await StoreReader(store).read(priority: .userInitiated) { store in
-                    let identity = SharedItemIdentityBuilder.localIdentity(for: try store.loadItem(id: itemId))
-                    return try QuoteLinkStops.keep(link: link, itemId: itemId, identity: identity, first: first, store: store, now: Date())
+                    let item = try store.loadItem(id: itemId)
+                    let identity = SharedItemIdentityBuilder.localIdentity(for: item)
+                    // Stamped so the launch pass never re-places these time-placed notes by text.
+                    let edition = item.text.flatMap { $0.isEmpty ? nil : PortableArticleAnchorResolver.exactEditionSHA256($0) }
+                    return try QuoteLinkStops.keep(
+                        link: link, itemId: itemId, identity: identity, first: first, store: store, now: Date(),
+                        textEditionSHA256: edition)
                 }
             } catch {
                 self?.reportFailure(error, context: "Couldn't keep the link's notes", itemId: itemId)

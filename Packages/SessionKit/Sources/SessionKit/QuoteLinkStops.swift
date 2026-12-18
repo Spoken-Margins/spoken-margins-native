@@ -53,14 +53,18 @@ public enum QuoteLinkStops {
 
     /// The layer and its stops, as new records with id `layerId`.
     public static func records(
-        link: QuoteLink, itemId: String, identity: SharedItemIdentity, first: Place, layerId: String, now: Date
+        link: QuoteLink, itemId: String, identity: SharedItemIdentity, first: Place, layerId: String, now: Date,
+        textEditionSHA256: String? = nil
     ) -> (layer: ImportedCommentaryLayer, stops: [ImportedCommentaryInterjection]) {
         let digest = digest(itemId: itemId, link: link)
         let places = places(link: link, first: first)
-        let layer = ImportedCommentaryLayer(
+        var layer = ImportedCommentaryLayer(
             id: layerId, itemId: itemId, packageDigest: digest, packageId: digest, itemIdentity: identity,
             displayLabel: link.by, importedAt: now, integrityStatus: .integrityCheckedUnsigned,
             sourceResolutionStatus: places.isEmpty ? .unavailable : .resolved, isEnabled: true)
+        // Placed by time, not text: stamped with the item's current text edition (when it has text) so the launch pass
+        // (`StopLayerPlan.placeAllPending`) doesn't re-place these notes by text and lose their times.
+        layer.resolvedRecipientEditionSHA256 = textEditionSHA256
         let stops = keptStops(of: link).map { stop in
             ImportedCommentaryInterjection(
                 id: "\(layerId):stop-\(stop.number)", layerId: layerId, packageScopedId: "stop-\(stop.number)", createdAt: now,
@@ -94,7 +98,7 @@ public enum QuoteLinkStops {
     @discardableResult
     public static func keep(
         link: QuoteLink, itemId: String, identity: SharedItemIdentity, first: Place, store: ListeningSessionRepository,
-        now: Date, newLayerId: String = "link-notes-" + UUID().uuidString.lowercased()
+        now: Date, textEditionSHA256: String? = nil, newLayerId: String = "link-notes-" + UUID().uuidString.lowercased()
     ) throws -> KeepResult {
         let count = keptStops(of: link).count
         if var same = try store.loadImportedCommentaryLayer(packageDigest: digest(itemId: itemId, link: link)) {
@@ -104,7 +108,8 @@ public enum QuoteLinkStops {
             try store.saveImportedCommentaryLayer(same)
             return .restored(layerId: same.id, count: count)
         }
-        let made = records(link: link, itemId: itemId, identity: identity, first: first, layerId: newLayerId, now: now)
+        let made = records(link: link, itemId: itemId, identity: identity, first: first, layerId: newLayerId, now: now,
+                           textEditionSHA256: textEditionSHA256)
         switch try store.importCommentaryLayer(made.layer, interjections: made.stops) {
         case .duplicate(let existing): return .alreadyThere(layerId: existing)
         case .imported(let layerId, _): return .added(layerId: layerId, count: count)

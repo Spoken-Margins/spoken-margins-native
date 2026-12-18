@@ -1,5 +1,6 @@
 import Foundation
 import SessionKit
+import SessionKitSharing
 import XCTest
 
 /// #6376: the quote link card's words and states (Design "Screens"), and the kept notes' stop layer (Design "After Keep").
@@ -136,6 +137,19 @@ final class QuoteLinkCardStateTests: XCTestCase {
         XCTAssertEqual(records.stops.map(\.packageScopedId), ["stop-2"])
         XCTAssertNil(records.stops[0].resolution.localMediaTimeMs)
         XCTAssertEqual(records.stops[0].resolution.evidenceClass, .unresolved)
+    }
+
+    func testTheLaunchPassNeverRePlacesKeptNotesByText() throws {
+        // A podcast item that has text (a transcript) must keep its notes' times: the launch pass skips a layer
+        // stamped with the item's current edition.
+        let edition = PortableArticleAnchorResolver.exactEditionSHA256("some transcript text")
+        let records = QuoteLinkStops.records(link: try threeStops(), itemId: "item", identity: identity,
+                                             first: .init(mediaTimeMs: 5_000, heard: true), layerId: "L", now: Date(),
+                                             textEditionSHA256: edition)
+        XCTAssertFalse(StopLayerPlan.needsPlacement(records.layer, textEditionSHA256: edition))
+        let unstamped = QuoteLinkStops.records(link: try threeStops(), itemId: "item", identity: identity,
+                                               first: .init(mediaTimeMs: 5_000, heard: true), layerId: "L", now: Date())
+        XCTAssertTrue(StopLayerPlan.needsPlacement(unstamped.layer, textEditionSHA256: edition), "the case the stamp exists for")
     }
 
     func testTheDigestNamesTheItemAndTheLink() throws {
