@@ -67,8 +67,11 @@ struct ListenBackNowView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("listenBack.thread")
             }
+            // At accessibility sizes the card can fill the pane, which would push Keep and Next behind the player's dock
+            // (Test Desk look on b8d4275), so there they come first, above the card.
+            if typeSize.isAccessibilitySize { sortButtons(row) }
             marginCard(row, episode: episode, number: number, at: at)
-            sortButtons(row)
+            if !typeSize.isAccessibilitySize { sortButtons(row) }
             ForEach(ListenBackWeek.replies(to: row.interjection, in: model.sharedMarginRows), id: \.id) { reply in
                 replyCard(name: reply.layer.displayLabel ?? "A friend", words: reply.interjection.approvedTranscript)
             }
@@ -264,6 +267,25 @@ struct ListenBackNowView: View {
             }
             let groups = WeekKeptNote.groups(kept: entries, similarGroups: episode.similarGroups ?? [])
             let byKey = Dictionary(kept.map { (ListenBackItem.marginKey($0.interjection), $0) }, uniquingKeysWith: { a, _ in a })
+            // First, under the line that counts them: below the cards it sat behind the player's dock (Test Desk look on b8d4275).
+            Button {
+                guard !makingNote else { return }
+                makingNote = true
+                Task {
+                    noteURL = await week.keptNoteURL(model: model)
+                    makingNote = false
+                }
+            } label: {
+                Label("Make a note of \(kept.count) kept", systemImage: "doc.text")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(AppColors.primaryAction, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .disabled(makingNote)
+            .accessibilityHint("Shares one note of the Margins you kept, to your notes app")
+            .accessibilityIdentifier("listenBack.makeNote")
             ForEach(Array(groups.together.enumerated()), id: \.offset) { _, group in
                 eyebrow("GOES TOGETHER")
                 VStack(spacing: 6) {
@@ -284,24 +306,6 @@ struct ListenBackNowView: View {
                     if let row = byKey[entry.marginId] { keptCard(row) }
                 }
             }
-            Button {
-                guard !makingNote else { return }
-                makingNote = true
-                Task {
-                    noteURL = await week.keptNoteURL(model: model)
-                    makingNote = false
-                }
-            } label: {
-                Label("Make a note of \(kept.count) kept", systemImage: "doc.text")
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(AppColors.primaryAction, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-            .buttonStyle(.plain)
-            .disabled(makingNote)
-            .accessibilityHint("Shares one note of the Margins you kept, to your notes app")
-            .accessibilityIdentifier("listenBack.makeNote")
         }
     }
 

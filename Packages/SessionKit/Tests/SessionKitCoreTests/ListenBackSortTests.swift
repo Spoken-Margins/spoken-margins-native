@@ -161,6 +161,7 @@ final class ListenBackSortTests: XCTestCase {
         XCTAssertTrue(file.fileName.hasPrefix("Kept from my week "))
         XCTAssertTrue(file.fileName.hasSuffix(".md"))
         XCTAssertFalse(file.fileName.contains("/"))
+        XCTAssertEqual(file.fileName, "Kept from my week Dec 2 – 8.md")
         let md = file.markdown
         XCTAssertTrue(md.hasPrefix("# Kept from my week · "))
         let together = try XCTUnwrap(md.range(of: "## Goes together"))

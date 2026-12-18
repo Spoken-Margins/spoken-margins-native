@@ -65,7 +65,9 @@ public enum WeekKeptNote {
         if !alone.isEmpty {
             sections.append((together.isEmpty ? "" : "## Kept\n\n") + alone.map(block).joined(separator: "\n\n"))
         }
-        let fileName = "Kept from my week \(range).md"
+        // "Dec 12 – 18" in the file name, spaced as the Design has it (the episode title keeps "Dec 12–18").
+        let spaced = range.contains(" – ") ? range : range.replacingOccurrences(of: "–", with: " – ")
+        let fileName = "Kept from my week \(spaced).md"
             .replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
         return MarginMarkdownFile(fileName: fileName, markdown: sections.joined(separator: "\n\n") + "\n")
     }
