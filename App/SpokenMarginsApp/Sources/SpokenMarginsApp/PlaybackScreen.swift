@@ -416,6 +416,12 @@ struct PlaybackScreen: View {
         return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: Double(paneAreaHeight - dock)))
     }
 
+    /// The tallest the whole pinned slot may be: the card cap with the card's padding (#6352). Every card in the slot then
+    /// fits whole or scrolls, so nothing pinned can make the pane taller than its room.
+    private var pinnedSlotCap: CGFloat? {
+        pinnedCardCap.map { $0 + CGFloat(PlayerSplitLayout.pinnedCardPadding) }
+    }
+
     /// The Now, Timeline or Margins pane, with Next Margin over it and the cards pinned above it: the same in the stacked
     /// layout and in the landscape split's right-hand pane (#5490).
     private func paneStack(proxy: ScrollViewProxy) -> some View {
@@ -457,13 +463,21 @@ struct PlaybackScreen: View {
         // listen hides the top banner, so the tag must stay in sight on Timeline and Margins too (#430).
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
-                // A friend's Margin or a review has one fixed place above the title, never in the
-                // scrolling stack, so it can't scroll away or shove the header down (#3220, #1577).
-                if selectedPane == .now { PinnedMarginCardView() }
-                // A note read where it is cited: the same slot, never beside a friend's card (#3777).
-                if selectedPane == .now { FootnoteCardPinnedView() }
-                // The app's line before iOS asks about Speech Recognition; a friend's card keeps the slot first (#4715).
-                if selectedPane == .now { SpeechAskCardSlot() }
+                // The cards as a whole are held to the card cap and scroll past it (#6352): a card with no cap of its own
+                // (the speech ask, before it had one) filled the pane on its side at accessibility-large and pushed Back,
+                // the switch and Record off the screen. The scroll is there only while the cards overflow, so the Now
+                // pane stays the one scroll view a status-bar tap and the bar's edge effect find.
+                PinnedSlotHeightCap(maxHeight: pinnedSlotCap) {
+                    ViewThatFits(in: .vertical) {
+                        AnyView(pinnedSlotCards)
+                        ScrollView {
+                            // Behind its own `AnyView`, like the pane's other deep subtrees (#5993).
+                            AnyView(pinnedSlotCards)
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                    }
+                }
+                // Under the cards and outside their cap, so a card at its cap never pushes the tag out of sight (#430).
                 if !model.recordingNavigationIsLocked, let feedback = model.playbackFeedbackTag {
                     PlaybackFeedbackTagView(event: feedback.event, tag: feedback.tag)
                         .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 22)
@@ -478,6 +492,21 @@ struct PlaybackScreen: View {
             // Whether anything is pinned here: in a short window the dock then gives way to it, so a
             // friend's card keeps its Listen and Dismiss in view (#5483).
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedTopHeight = $0 }
+        }
+    }
+
+    /// The cards pinned over Now, top to bottom; at most one of the friend's card, the footnote card and the speech ask
+    /// shows at a time (`NowPinnedSlot`). The feedback tag is under them, outside their cap.
+    @ViewBuilder
+    private var pinnedSlotCards: some View {
+        VStack(spacing: 0) {
+            // A friend's Margin or a review has one fixed place above the title, never in the
+            // scrolling stack, so it can't scroll away or shove the header down (#3220, #1577).
+            if selectedPane == .now { PinnedMarginCardView() }
+            // A note read where it is cited: the same slot, never beside a friend's card (#3777).
+            if selectedPane == .now { FootnoteCardPinnedView() }
+            // The app's line before iOS asks about Speech Recognition; a friend's card keeps the slot first (#4715).
+            if selectedPane == .now { SpeechAskCardSlot() }
         }
     }
 
@@ -533,6 +562,10 @@ struct PlaybackScreen: View {
                                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 }
                                 }
                             }
+                            // On its side the pane is exactly as tall as its room beside the column (#6352): content
+                            // that asked for more made the whole row taller than the window, and Back, the switch and
+                            // Record went off the screen. Upright the pane keeps its own sizing.
+                            .modifier(SplitPaneHeightBound(bounded: activeSplit != nil))
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { paneAreaHeight = $0 }
                             .frame(width: activeSplit.map { CGFloat($0.paneWidth) })
                             // VoiceOver reads the pane and the switch under it before the column (#5490 Design, #5803).
