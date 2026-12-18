@@ -13,6 +13,7 @@ final class PlayQueueAppTests: XCTestCase {
         PlayQueueController.update(model) { $0.clear() }
         PlayQueueController.advanceInFlight = nil
         PlayQueueController.carriedSleepTimerItemId = nil
+        PlayQueueController.pendingStart = PlayQueuePendingStart()
         return model
     }
 
@@ -286,6 +287,8 @@ final class PlayQueueAppTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(model.snapshot.itemId, "item-pill", "the offline start was refused")
+        XCTAssertEqual(PlayQueueController.current(model).itemIds, [episode.id], "a refused start keeps its place in the queue")
+        XCTAssertNil(PlayQueueController.pendingStart.itemId)
         XCTAssertNil(PlayQueueController.carriedSleepTimerItemId, "a refused start leaves no carry behind")
         XCTAssertTrue(model.sleepTimerIsActive, "the timer still has time left")
 
@@ -419,8 +422,8 @@ final class PlayQueueAppTests: XCTestCase {
         model.snapshot = playing
         var finished = playing
         finished.phase = .finished
-        model.snapshot = finished // the edge: the advance pops B now and starts it after this change has settled
-        XCTAssertEqual(PlayQueueController.current(model).itemIds, [third], "the advance has popped B")
+        model.snapshot = finished // the edge: the advance chooses B now and starts it after this change has settled
+        XCTAssertEqual(PlayQueueController.current(model).itemIds, [second, third], "B stays queued until its start")
         XCTAssertNil(model.chapterRowQueuedNextId, "the row does not offer C while the advance is pending")
         model.playNextQueuedItem(expectedId: third)
         await Task.yield()

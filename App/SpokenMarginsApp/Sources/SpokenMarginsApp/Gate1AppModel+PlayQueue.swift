@@ -7,7 +7,7 @@ import SessionKit
 @MainActor
 enum PlayQueueController {
     private(set) static var queue: PlayQueue?
-    /// The item the queue's advance is starting, from the moment it leaves the queue until its start has run, started
+    /// The item the queue's advance is starting, from the moment the advance chooses it until its start has run, started
     /// or refused (#5736). Memory only: after a relaunch nothing is in flight. "Next" is held while it is set, so a tap in
     /// that gap can't start the item after it.
     static var advanceInFlight: String?
@@ -15,6 +15,9 @@ enum PlayQueueController {
     /// queue file. The first start of this item to reach a session keeps the timer and consumes the carry; a start of any
     /// other item, a later start, Turn Off and the timer's end clear it.
     static var carriedSleepTimerItemId: String?
+    /// The item the advance is starting, kept in the queue until its start reaches a session, so a refused start or a
+    /// quit in between never loses it. Memory only; the queue file's format is unchanged.
+    static var pendingStart = PlayQueuePendingStart()
 
     static func current(_ model: Gate1AppModel) -> PlayQueue {
         if let queue { return queue }
@@ -30,6 +33,15 @@ enum PlayQueueController {
         queue = value
         PlayQueueState.shared.itemIds = value.itemIds
         do { try store(model)?.save(value) } catch { model.diagnostics["playQueueSave"] = "failed: \(SafeErrorText.describe(error))" }
+    }
+
+    /// Applies a change from the pending start, writing the file only when the queue changed. Does nothing (and reads
+    /// nothing) while no start is pending, so a snapshot tick costs nothing.
+    static func settleStart(_ model: Gate1AppModel, _ change: (inout PlayQueuePendingStart, inout PlayQueue) -> Bool) {
+        guard pendingStart.itemId != nil else { return }
+        var value = current(model)
+        guard change(&pendingStart, &value) else { return }
+        update(model) { $0 = value }
     }
 
     /// Takes deleted items out of the queue and its file, so one imported again under the same id (a packet's id is
@@ -69,9 +81,9 @@ extension Gate1AppModel {
 
     /// The queued item the chapter row's "Next in queue" starts, or nil where it isn't offered (#3914). Not while a Skim
     /// summary plays: the slot is dimmed then even with a chapter ahead, and it must not turn into Next in queue
-    /// on an earlier chapter. Not while the queue is advancing by itself either: it has already taken the next item off
-    /// the queue and starts it a moment later, and a tap in that gap would start the item after it and lose it when the
-    /// advance's own start replaced it. A finished item the queue didn't advance from (a sleep timer held it, #5736, or a
+    /// on an earlier chapter. Not while the queue is advancing by itself either: it has chosen the next item and starts it
+    /// a moment later (the item stays queued until that start reaches a session), and a tap in that gap would start it
+    /// twice or race the advance's own start. A finished item the queue didn't advance from (a sleep timer held it, #5736, or a
     /// relaunch) offers Next, so the listener can start the morning's first item.
     var chapterRowQueuedNextId: String? {
         guard snapshot.skimBridgeState == nil, PlayQueueController.advanceInFlight == nil else { return nil }
@@ -151,6 +163,8 @@ extension Gate1AppModel {
     /// `playQueue.advance` (advanced, or skipped with its reason; no ids or titles), so an export says why a queue did
     /// not move on (#5358).
     func playQueueSnapshotChanged(from previous: SessionSnapshot, to current: SessionSnapshot) {
+        // The advance's item leaves the queue once a session of its own is seen (a routed Spoken Note's start comes later).
+        PlayQueueController.settleStart(self) { $0.snapshotChanged(&$1, itemId: current.itemId, sessionId: current.sessionId) }
         let available = Set(libraryItems.map(\.id))
         let isAvailable: (String) -> Bool = { available.contains($0) }
         let gate = SleepTimerPolicy.queueGate(state: sleepTimerState, now: Date())
@@ -165,8 +179,12 @@ extension Gate1AppModel {
             sleepTimerReachedItemEnd(gate)
             return
         }
+        // The item stays queued until its start reaches a session: a refused start (recording a Margin, a streamed-only
+        // episode offline) keeps its place, and a quit before the start leaves the file holding it.
         var next: String?
-        PlayQueueController.update(self) { next = $0.popNext(isAvailable: isAvailable) }
+        PlayQueueController.update(self) {
+            next = PlayQueueController.pendingStart.beginAdvance(in: &$0, isAvailable: isAvailable, replacing: current.sessionId)
+        }
         guard let next else { return }
         PlayQueueController.advanceInFlight = next
         PlayQueueController.carriedSleepTimerItemId = decision == .advanceCarryingSleepTimer ? next : nil
@@ -191,8 +209,9 @@ extension Gate1AppModel {
 
     /// The advance into `next` is over. A start that never reached a session (refused, or a Spoken Note's routed start
     /// that never came) leaves no carry behind, so a later start of that item clears the timer like any other (#5736
-    /// Behaviour 9; audit on 125b513).
+    /// Behaviour 9; audit on 125b513), and keeps the item's place in the queue; a started one leaves the queue.
     private func endQueueAdvance(_ next: String, started: Bool) {
+        PlayQueueController.settleStart(self) { $0.startEnded(next, started: started, in: &$1) }
         if PlayQueueController.advanceInFlight == next { PlayQueueController.advanceInFlight = nil }
         if !started, PlayQueueController.carriedSleepTimerItemId == next { PlayQueueController.carriedSleepTimerItemId = nil }
     }

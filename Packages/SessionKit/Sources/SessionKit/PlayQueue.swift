@@ -189,8 +189,8 @@ public enum PlayQueueAdvance {
         case sleepTimerChapter = "sleep_timer_chapter"
         case queueEmpty = "queue_empty"
         case noFinishEdge = "no_finish_edge"
-        /// The queued item was taken off the queue but did not start (recording a Margin, an episode that can't
-        /// play offline). Recorded by the app after its start, not by `decision`.
+        /// The queued item did not start (recording a Margin, an episode that can't play offline); it keeps its place
+        /// in the queue (`PlayQueuePendingStart`). Recorded by the app after its start, not by `decision`.
         case startRefused = "start_refused"
 
         init(_ reason: SleepTimerQueueGate.StopReason) {
@@ -201,6 +201,59 @@ public enum PlayQueueAdvance {
             case .chapter: self = .sleepTimerChapter
             }
         }
+    }
+}
+
+/// The queued item the queue's own advance is starting, kept in the queue until its start reaches a session. The advance
+/// used to take the item off the queue and write the file before starting it, so a refused start (an episode streamed
+/// only while offline, a Margin being recorded) or the app quitting in between lost the item for good, against the
+/// queue's rule that a refused start keeps its place. Memory only: the queue file's format is unchanged, and after a
+/// relaunch nothing is pending, so the item is simply still queued.
+public struct PlayQueuePendingStart: Equatable, Sendable {
+    /// The item being started, until its session is seen or its start ends.
+    public private(set) var itemId: String?
+    /// The session playing when the advance began (the one that finished). A snapshot of it is never the new start,
+    /// even when the queued item is the same item.
+    private var replacedSessionId: String?
+
+    public init() {}
+
+    /// Chooses the item the advance starts: the next queued item that still exists. Deleted ids ahead of it leave the
+    /// queue on the way, as `popNext` does, so one never jams it; the chosen item itself stays queued.
+    public mutating func beginAdvance(in queue: inout PlayQueue, isAvailable: (String) -> Bool, replacing sessionId: String?) -> String? {
+        while let first = queue.itemIds.first, !isAvailable(first) { queue.remove(first) }
+        itemId = queue.itemIds.first
+        replacedSessionId = itemId == nil ? nil : sessionId
+        return itemId
+    }
+
+    /// Called on each snapshot change. When the snapshot shows the pending item in a session other than the one it
+    /// replaced, its start has succeeded: it leaves the queue. Returns true when the queue changed.
+    public mutating func snapshotChanged(_ queue: inout PlayQueue, itemId snapshotItemId: String?, sessionId: String?) -> Bool {
+        guard let pending = itemId, snapshotItemId == pending,
+              let sessionId, sessionId != replacedSessionId else { return false }
+        return settle(pending, in: &queue)
+    }
+
+    /// The advance's start has run (or its ceiling passed for a start routed elsewhere). A started item leaves the
+    /// queue if a snapshot hasn't already taken it out; a refused one keeps its place. An end for another item changes
+    /// nothing. Returns true when the queue changed.
+    public mutating func startEnded(_ endedItemId: String, started: Bool, in queue: inout PlayQueue) -> Bool {
+        guard itemId == endedItemId else { return false }
+        guard started else {
+            itemId = nil
+            replacedSessionId = nil
+            return false
+        }
+        return settle(endedItemId, in: &queue)
+    }
+
+    private mutating func settle(_ started: String, in queue: inout PlayQueue) -> Bool {
+        itemId = nil
+        replacedSessionId = nil
+        guard queue.contains(started) else { return false }
+        queue.remove(started)
+        return true
     }
 }
 
