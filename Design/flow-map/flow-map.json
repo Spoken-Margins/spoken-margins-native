@@ -2500,7 +2500,7 @@
    "presentation": "screen swap",
    "file": "ExperienceItemDetailScreen.swift",
    "line": 481,
-   "anchor": "Button(\"Start New Session\") { model.startNewSession(id: model.s",
+   "anchor": "model.startNewSession(id: model.selectedItem.id)",
    "present_line": null,
    "condition": "",
    "notes": "-> PlaybackScreen. Really 2 taps: the confirm dialog comes first."
@@ -2626,7 +2626,7 @@
    "presentation": "screen swap",
    "file": "ExperienceItemDetailScreen.swift",
    "line": 1278,
-   "anchor": "Button { model.resumeSession(row.session) } label: {",
+   "anchor": "model.resumeSession(row.session)",
    "present_line": null,
    "condition": "",
    "notes": "screen = .playback (Gate1AppModel.swift:2095)."
