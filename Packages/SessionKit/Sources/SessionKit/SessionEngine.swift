@@ -4818,7 +4818,7 @@ public final class SessionEngine {
         let audio = Self.nonEmpty(candidate.audioURL)
         let guid = Self.nonEmpty(candidate.episodeGUID)
         let show = Self.foldedShowTitle(candidate.showTitle)
-        let title = Self.foldedEpisodeTitle(SharedItemTitle.bounded(candidate.title))
+        let title = Self.foldedEpisodeTitle(candidate.title)
         func isSameEpisode(_ item: Item) -> Bool {
             guard item.mediaType == podcast else { return false }
             if sourceIdentity != nil, item.media?.url.map({ item.id == Self.audioURLItemId($0) }) != true { return false }
@@ -4826,7 +4826,11 @@ public final class SessionEngine {
             if let guid, let storedGUID, storedGUID != guid { return false }
             let sameAddress = audio != nil && item.media?.url == audio
             let sameGUID = guid != nil && storedGUID == guid && show != nil && Self.foldedShowTitle(item.showTitle) == show
-            let sameTitle = title != nil && Self.foldedEpisodeTitle(SharedItemTitle.bounded(item.title)) == title
+            // Whole folded titles, or both cut as a packet cuts them (an item added from a packet holds the cut one).
+            let sameTitle = title != nil && SharedItemTitle.agree(item.title, candidate.title) { first, second in
+                let folded = Self.foldedEpisodeTitle(first)
+                return folded != nil && folded == Self.foldedEpisodeTitle(second)
+            }
             guard sameAddress || sameGUID else { return false }
             return sameTitle || (sameAddress && sameGUID)
         }
