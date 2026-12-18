@@ -832,14 +832,14 @@ struct LiveSessionView: View, Equatable {
             photo: photoAction,
             addIsDisabled: addIsDisabled,
             photoIsDisabled: photoIsDisabled,
-            paste: dockPaste(in: session))
+            paste: dockPaste(in: session, addIsDisabled: addIsDisabled))
     }
 
     // MARK: Pasted pictures (#6389)
 
     /// The dock's Paste key (#6389), or nil when it isn't offered. Kept out of `body`, whose one expression the compiler
     /// must type-check whole.
-    private func dockPaste(in session: LiveSession?) -> (([NSItemProvider]) -> Void)? {
+    private func dockPaste(in session: LiveSession?, addIsDisabled: Bool) -> (([NSItemProvider]) -> Void)? {
         guard !addIsDisabled, pasteOffered(at: .dock, in: session) else { return nil }
         return { pasteIntoNewMargin($0) }
     }
