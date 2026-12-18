@@ -100,8 +100,7 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                 }
                 provider.loadFileRepresentation(forTypeIdentifier: identifier) { url, _ in
                     // The provider's file lasts only for this call, so the copy happens here.
-                    var copied = false
-                    if let url { copied = (try? batch.add(from: url, fileName: fileName)) != nil }
+                    let copied = url.map { (try? batch.add(from: $0, fileName: fileName)) != nil } ?? false
                     DispatchQueue.main.async {
                         if copied { self.sent("document") } else { self.fail(fileName, route: "document") }
                         next()
@@ -115,9 +114,11 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                 }
                 let candidate = ProviderCandidate(provider: provider, identifier: identifier)
                 provider.loadFileRepresentation(forTypeIdentifier: identifier) { url, _ in
-                    var copied = false
+                    let copied: Bool
                     if let url, case .content = SourceLinkShareViewController.audioOutcome(copying: url, candidate: candidate) {
                         copied = true
+                    } else {
+                        copied = false
                     }
                     DispatchQueue.main.async {
                         if copied { self.sent("audio") } else { self.fail(name, route: "audio") }
@@ -132,11 +133,9 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                 guard let identifier else { fail(name, route: "packet"); step(index + 1); return }
                 let suggestedName = provider.suggestedName
                 provider.loadFileRepresentation(forTypeIdentifier: identifier) { url, _ in
-                    var copied = false
-                    if let url {
-                        copied = (try? SpokenMarginsPackageHandoffStore.appGroup().savePackage(
-                            from: url, suggestedFilename: suggestedName)) != nil
-                    }
+                    let copied = url.map {
+                        (try? SpokenMarginsPackageHandoffStore.appGroup().savePackage(from: $0, suggestedFilename: suggestedName)) != nil
+                    } ?? false
                     DispatchQueue.main.async {
                         if copied { self.sent("packet") } else { self.fail(name, route: "packet") }
                         next()

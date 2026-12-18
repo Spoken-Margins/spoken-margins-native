@@ -122,8 +122,10 @@ final class SharedFileBatchTests: XCTestCase {
             ("plain text with no name and a PDF", [A(suggestedName: nil, typeExtensions: ["txt"]), A(suggestedName: "a.pdf", typeExtensions: ["pdf"])], false),
             ("two PDFs", [A(suggestedName: "a.pdf", typeExtensions: ["pdf"]), A(suggestedName: "b.pdf", typeExtensions: ["pdf"])], true),
             ("two named text files", [A(suggestedName: "a.txt", typeExtensions: ["txt"]), A(suggestedName: "notes.md", typeExtensions: [])], true),
-            ("a PDF and an MP3", [A(suggestedName: "a.pdf", typeExtensions: ["pdf"]), A(suggestedName: "talk", typeExtensions: [], isAudioType: true)], true),
+            ("a PDF and an MP3", [A(suggestedName: "a.pdf", typeExtensions: ["pdf"]), A(suggestedName: "talk", typeExtensions: ["m4a"], isAudioType: true)], true),
             ("a packet and a Word file", [A(suggestedName: "x.spokenmargins", typeExtensions: []), A(suggestedName: "b", typeExtensions: ["docx"])], true),
+            ("two videos from Photos", [A(suggestedName: "IMG_1", typeExtensions: ["mp4"]), A(suggestedName: "IMG_2", typeExtensions: ["mov"])], false),
+            ("two WAV recordings", [A(suggestedName: "a", typeExtensions: ["wav"], isAudioType: true), A(suggestedName: "b", typeExtensions: ["wav"], isAudioType: true)], false),
             ("two transcripts", [A(suggestedName: "a.vtt", typeExtensions: []), A(suggestedName: "b.SRT", typeExtensions: [])], true),
         ]
         for (label, attachments, expected) in cases {

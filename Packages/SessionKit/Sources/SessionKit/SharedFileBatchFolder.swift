@@ -56,7 +56,8 @@ public enum SharedFileShare {
         if nameExtension == packetExtension || typeExtensions.contains(packetExtension) { return .packet }
         if audioExtensions.contains(nameExtension) { return .audio }
         if documentExtensions.contains(nameExtension) { return .document(fileName: name) }
-        if attachment.isAudioType || typeExtensions.contains(where: audioExtensions.contains) { return .audio }
+        // By type only when it is audio the app takes: a video's `mp4` or a `.wav` is not.
+        if attachment.isAudioType, typeExtensions.contains(where: audioExtensions.contains) { return .audio }
         guard let typeExtension = typeExtensions.first(where: {
             documentExtensions.contains($0) && !namedOnlyExtensions.contains($0)
         }) else { return .other }
