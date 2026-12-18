@@ -55,49 +55,61 @@ extension Gate1AppModel {
     func startTaster(itemId: String, listing: CatalogTasterListing) {
         // No handle is kept (the model file doesn't grow): an earlier taster's wait ends by itself once another item
         // plays ("moved_on") or its ceiling passes.
+        let note = listing.taster.note, packId = listing.pack.id
         Task { [weak self] in
-            await self?.landOnTasterStop(itemId: itemId, note: listing.taster.note, packId: listing.pack.id)
+            // Waits on state, never on a clock alone; each look is labelled for the hang probe (#2255).
+            var wait = TasterLandingWait(clock: ContinuousClock(), startCeiling: Self.tasterStartCeiling)
+            while !Task.isCancelled {
+                guard let self else { return }
+                let done = self.hangTelemetry.labels.scoped("taster.landing") {
+                    self.tasterLandingStep(&wait, itemId: itemId, note: note, packId: packId)
+                }
+                if done { return }
+                try? await Task.sleep(for: .milliseconds(150))
+            }
         }
         _ = startItem(id: itemId)
     }
 
-    /// Waits on state, never on a clock alone: the item playing, then its stop in Skim's list. The ceilings only end
-    /// a wait that will never be met.
-    private func landOnTasterStop(itemId: String, note: String, packId: String) async {
-        let clock = ContinuousClock()
-        var startDeadline = clock.now.advanced(by: Self.tasterStartCeiling)
+    /// What the landing wait remembers between looks.
+    struct TasterLandingWait {
+        let clock: ContinuousClock
+        var startDeadline: ContinuousClock.Instant
         var stopDeadline: ContinuousClock.Instant?
-        while !Task.isCancelled {
-            // Once it has played, the stop's ceiling holds in every state: a pause or another item never keeps the wait
-            // alive, and a much later resume never jumps the listener (review on #6005).
-            if let deadline = stopDeadline, clock.now >= deadline {
-                diagnostics["lastTasterLanding"] = "no_stop:\(packId)" // plays from where it started
-                return
-            }
-            let playing = snapshot.itemId == itemId && snapshot.status == .playing
-            if playing {
-                if let stop = tasterStop(itemId: itemId, note: note) {
-                    goToSilentSkimStop(stop, itemId: itemId)
-                    diagnostics["lastTasterLanding"] = "landed:\(packId)"
-                    return
-                }
-                let deadline = stopDeadline ?? clock.now.advanced(by: Self.tasterStopCeiling)
-                stopDeadline = deadline
-                if clock.now >= deadline {
-                    diagnostics["lastTasterLanding"] = "no_stop:\(packId)" // plays from where it started
-                    return
-                }
-            } else if stopDeadline != nil, snapshot.itemId != itemId, snapshot.status.isPlaybackActive {
-                diagnostics["lastTasterLanding"] = "moved_on:\(packId)" // the listener started something else
-                return
-            } else if pendingPlaybackAfterTerms != nil {
-                startDeadline = clock.now.advanced(by: Self.tasterStartCeiling) // the Terms sheet holds the start
-            } else if stopDeadline == nil, clock.now >= startDeadline {
-                diagnostics["lastTasterLanding"] = "not_started:\(packId)"
-                return
-            }
-            try? await Task.sleep(for: .milliseconds(150))
+        init(clock: ContinuousClock, startCeiling: Duration) {
+            self.clock = clock
+            startDeadline = clock.now.advanced(by: startCeiling)
         }
+    }
+
+    /// One look of the landing wait: the item playing, then its stop in Skim's list. True when the wait is over. The
+    /// ceilings only end a wait that will never be met.
+    private func tasterLandingStep(_ wait: inout TasterLandingWait, itemId: String, note: String, packId: String) -> Bool {
+        let now = wait.clock.now
+        // Once it has played, the stop's ceiling holds in every state: a pause or another item never keeps the wait
+        // alive, and a much later resume never jumps the listener (review on #6005).
+        if let deadline = wait.stopDeadline, now >= deadline {
+            diagnostics["lastTasterLanding"] = "no_stop:\(packId)" // plays from where it started
+            return true
+        }
+        let playing = snapshot.itemId == itemId && snapshot.status == .playing
+        if playing {
+            if let stop = tasterStop(itemId: itemId, note: note) {
+                goToSilentSkimStop(stop, itemId: itemId)
+                diagnostics["lastTasterLanding"] = "landed:\(packId)"
+                return true
+            }
+            if wait.stopDeadline == nil { wait.stopDeadline = now.advanced(by: Self.tasterStopCeiling) }
+        } else if wait.stopDeadline != nil, snapshot.itemId != itemId, snapshot.status.isPlaybackActive {
+            diagnostics["lastTasterLanding"] = "moved_on:\(packId)" // the listener started something else
+            return true
+        } else if pendingPlaybackAfterTerms != nil {
+            wait.startDeadline = now.advanced(by: Self.tasterStartCeiling) // the Terms sheet holds the start
+        } else if wait.stopDeadline == nil, now >= wait.startDeadline {
+            diagnostics["lastTasterLanding"] = "not_started:\(packId)"
+            return true
+        }
+        return false
     }
 
     /// The taster's silent stop in the playing item's Skim list: a stop-set Margin on this item, the one whose words are

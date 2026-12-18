@@ -560,13 +560,17 @@ struct FirstRunArticleSheet: View {
         Task { @MainActor in
             do {
                 let itemId = try await model.addTaster(listing)
-                startingTaster = nil
-                tasterToPlay = listing
-                itemToPlay = itemId
-                dismiss()
+                model.hangTelemetry.labels.scoped("firstRun.taster") {
+                    startingTaster = nil
+                    tasterToPlay = listing
+                    itemToPlay = itemId
+                    dismiss()
+                }
             } catch {
-                startingTaster = nil
-                tasterFailures[listing.id] = (error as? SourceLinkNotPlayableError)?.message ?? ListenerErrorText.message(for: error)
+                model.hangTelemetry.labels.scoped("firstRun.taster") {
+                    startingTaster = nil
+                    tasterFailures[listing.id] = (error as? SourceLinkNotPlayableError)?.message ?? ListenerErrorText.message(for: error)
+                }
             }
         }
     }
