@@ -19,8 +19,8 @@ settings:
     # it on so the lane compiles and tests the code. It writes the app's Info.plist key SMPhoneBuild, which both
     # phone builds check. An upload is a Release archive without the file, so nothing listed here reaches testers or
     # App Review (2026-10-17: gates are build-time). The one exception is the owner's own TestFlight build
-    # (.github/workflows/testflight-owner.yml, #6036): the phone build, exported internal-only to a group of one, which
-    # App Store Connect refuses to send to external testers or review.
+    # (.github/workflows/testflight-owner.yml, #6036): the phone build, given to a group of one. It is not exported internal-only, so
+    # it stays eligible for external release, but nothing sends it to testers without a maintainer's Approve.
     SM_PHONE_BUILD_CONDITIONS_YES: SM_LOCKED_MARGIN_SPIKE
     SM_PHONE_BUILD_CONDITIONS_NO: ""
     # Share-link creation (#2236), set when the app is built, never at run time (2026-10-17). It writes the app's
