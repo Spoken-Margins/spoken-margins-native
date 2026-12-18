@@ -1,7 +1,9 @@
 import Foundation
 import SessionKit
 import SessionKitAudio
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// Shorter pauses (#4779) and Without ums (#5342) for spoken notes: the listener's one choice for the app, and the job
 /// that makes a note's version. The job runs off the main actor (`SpokenNoteCleanPipeline`), one note at a time, newest first. When a

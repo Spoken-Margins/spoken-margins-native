@@ -1,6 +1,8 @@
 import SessionKit
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// The window around the playback screen, as measured from inside its navigation stack: what `PlayerSplitLayout`
 /// decides the landscape split from (#5490). The screen's size there is inside its safe area, and the navigation bar is

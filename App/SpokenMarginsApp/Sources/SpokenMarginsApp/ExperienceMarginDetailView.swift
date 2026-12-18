@@ -1,7 +1,9 @@
 import SessionKit
 import SessionKitAudio
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 struct ExperienceMarginDetailView: View {
     @EnvironmentObject private var model: Gate1AppModel

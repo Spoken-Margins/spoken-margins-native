@@ -1,7 +1,9 @@
 import SessionKit
 import SessionKitPersistence
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// Where a Timeline's table and figure pictures are read from, and which rows have one (#3895). Set once on the
 /// Timeline screen from a single listing of the item's clip folder, so a row asks a set, not the disk, and nothing is
@@ -141,6 +143,8 @@ struct TimelineClipPicture: View {
     }
 }
 
+// The full-screen viewer is a UIKit zoom view; the macOS render harness has no use for it.
+#if canImport(UIKit)
 /// A table or figure at full screen: pinch to zoom, double-tap to zoom in and back, Done (#3895).
 struct TimelineClipViewer: View {
     let selection: TimelineClipSelection
@@ -255,3 +259,4 @@ private final class ZoomScrollView: UIScrollView {
         contentSize = bounds.size
     }
 }
+#endif

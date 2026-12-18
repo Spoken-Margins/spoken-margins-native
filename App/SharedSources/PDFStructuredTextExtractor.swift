@@ -1,7 +1,9 @@
 import Foundation
 import PDFKit
 import SessionKit
+#if canImport(UIKit)
 import UIKit
+#endif
 
 struct PDFDetectedTableRegion: Equatable {
     var bounds: CGRect

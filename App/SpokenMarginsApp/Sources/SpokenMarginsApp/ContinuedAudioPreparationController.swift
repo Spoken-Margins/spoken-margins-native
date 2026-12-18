@@ -2,7 +2,9 @@
 import BackgroundTasks
 import Foundation
 import SessionKit
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// Keeps an explicit Make available offline run going after the listener puts the phone down (#905).
 ///

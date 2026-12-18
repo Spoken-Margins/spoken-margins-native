@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// #295 (found on the phone): a long title on Now Playing wrapped across five or more lines at
 /// the large serif size and pushed the rest of the screen down. The owner's rule (2026-09-30,

@@ -2,7 +2,9 @@ import Combine
 import SessionKit
 import SessionKitPersistence
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// What the Now tab's scene is doing, shared by the playback screen (which sees the scroll) and the passage (which
 /// draws the scene): the scene state and which sentences are on screen (#4453).

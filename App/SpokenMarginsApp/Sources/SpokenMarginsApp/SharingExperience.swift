@@ -4,7 +4,9 @@ import SessionKitAudio
 import SessionKitFeeds
 import SessionKitSharing
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 enum ShareMarginDraftFilter: String, CaseIterable, Identifiable {
     case all

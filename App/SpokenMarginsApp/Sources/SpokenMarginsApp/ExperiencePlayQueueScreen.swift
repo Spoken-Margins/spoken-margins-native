@@ -1,7 +1,9 @@
 import Combine
 import SessionKit
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// The play queue (#1990): what plays next, in order. Tap a row to play it now, drag to reorder (Edit), swipe to remove,
 /// Clear to empty it. It opens from the Library's "Play queue" row, which only shows while something is queued.

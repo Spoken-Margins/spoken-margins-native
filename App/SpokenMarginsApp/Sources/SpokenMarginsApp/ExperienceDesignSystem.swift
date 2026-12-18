@@ -1,6 +1,8 @@
 import SessionKit
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 struct ExperienceEditorialHeader: View {
     let eyebrow: String
@@ -443,7 +445,9 @@ extension View {
     /// list, not inside the field, because a toolbar declared in a List row may never reach the navigation stack. It
     /// resigns the first responder, so the text, the filters and the sort stay as they are. Not for a sheet whose
     /// navigation bar already has its own Done.
+    @ViewBuilder
     func searchKeyboardDoneBar() -> some View {
+        #if os(iOS)
         toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -453,6 +457,9 @@ extension View {
                 .accessibilityIdentifier("search.keyboard.done")
             }
         }
+        #else
+        self
+        #endif
     }
 }
 

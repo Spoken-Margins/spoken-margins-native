@@ -2,7 +2,9 @@ import Foundation
 import ImageIO
 import SessionKit
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 extension SourcePicture {
     /// The first frame, decoded no larger than `maxPixelSize` on its long side. Slow for a large picture: call it off
@@ -65,7 +67,7 @@ struct SourcePictureView: View {
         Group {
             switch phase {
             case .loaded(let data, let size):
-                AnimatedPictureRepresentable(data: data, maxPixelSize: maxPixelSize)
+                picture(data)
                     .aspectRatio(size.width / size.height, contentMode: .fit)
                     .accessibilityLabel(accessibilityText)
                     .accessibilityAddTraits(.isImage)
@@ -94,6 +96,18 @@ struct SourcePictureView: View {
         }
     }
 
+    @ViewBuilder
+    private func picture(_ data: Data) -> some View {
+        #if canImport(UIKit)
+        AnimatedPictureRepresentable(data: data, maxPixelSize: maxPixelSize)
+        #else
+        // macOS (the render harness only): the first frame as a still.
+        if let still = SourcePicture.stillImage(data, maxPixelSize: maxPixelSize) {
+            Image(decorative: still, scale: 1).resizable()
+        }
+        #endif
+    }
+
     private func placeholder(@ViewBuilder _ content: () -> some View) -> some View {
         AppColors.panel
             .aspectRatio(16 / 9, contentMode: .fit)
@@ -101,6 +115,7 @@ struct SourcePictureView: View {
     }
 }
 
+#if canImport(UIKit)
 /// Plays an animated picture one frame at a time with ImageIO, so a 700-frame GIF never sits decoded in memory, and
 /// only while the view is in a window. With Reduce Motion on it shows the first frame.
 private struct AnimatedPictureRepresentable: UIViewRepresentable {
@@ -209,6 +224,7 @@ final class AnimatedPictureView: UIView {
         isAnimating = false
     }
 }
+#endif
 
 /// A page's table as a grid: header row bold, cells scrolling sideways when the table is wider than the screen.
 struct SourceTableView: View {

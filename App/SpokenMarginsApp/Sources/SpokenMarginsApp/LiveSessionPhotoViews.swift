@@ -1,7 +1,9 @@
 import QuickLook
 import SessionKit
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// Loads the pictures of a live session's photo Margins for the screen (#2708). The read and the scaling run off the
 /// main actor (ImageIO's thumbnail call decodes only what the size needs); only the finished small picture comes

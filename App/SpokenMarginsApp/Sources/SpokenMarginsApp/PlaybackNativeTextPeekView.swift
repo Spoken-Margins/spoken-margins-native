@@ -1,6 +1,8 @@
 import SwiftUI
 import SessionKit
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// The existing source reader sheet, with one selectable chapter and an initial sentence scroll.
 ///

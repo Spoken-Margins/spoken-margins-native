@@ -1,6 +1,8 @@
 import SessionKit
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// A photo's picture, small: the 48 pt square beside a row's words, or the thumbnail above the recorder. A picture that
 /// can't be read shows a camera glyph instead, never a blank.

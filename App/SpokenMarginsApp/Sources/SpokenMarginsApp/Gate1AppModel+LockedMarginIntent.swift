@@ -3,7 +3,9 @@ import ActivityKit
 import AVFoundation
 import Foundation
 import SessionKit
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// Spike #3086: the Lock Screen record button runs here, in the app process, inside the intent's own run. It goes
 /// through the same compact-control path as every other Lock Screen command, then records what iOS allowed.

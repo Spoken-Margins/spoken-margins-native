@@ -2,7 +2,9 @@ import CryptoKit
 import Foundation
 import ImageIO
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// #246: podcast artwork for small list cells. The drawer loaded artwork with a bare
 /// `AsyncImage`: nothing was cached, so a row scrolled back into view downloaded again, and each

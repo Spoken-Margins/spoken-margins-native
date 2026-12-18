@@ -1,7 +1,9 @@
 import SessionKit
 import SessionKitFeeds
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// Follow papers (#4341), pushed from the Follow sheet's "Papers from Zotero or PubMed" row: a how-to, one paste field
 /// for a public Zotero group's collection or a PubMed search's Create RSS link (#5201), and, once the listener's own library is connected in Settings, Your collections to

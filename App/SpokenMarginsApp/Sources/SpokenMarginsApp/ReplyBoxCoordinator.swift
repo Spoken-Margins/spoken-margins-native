@@ -2,7 +2,9 @@ import Combine
 import Foundation
 import SessionKit
 import SessionKitPersistence
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// Whether this build's share links carry a reply box (#4675, `docs/design/reply-mailbox.md` change 3). `SM_LINK_REPLIES`
 /// follows `SM_SHARE_LINK_CREATION` in project.yml, set when the app is built and never at run time (2026-10-17); it

@@ -2,7 +2,9 @@ import AVFoundation
 import Foundation
 import SessionKit
 import SessionKitAudio
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// A friend's episode that can't play (a private feed, a removed episode): the voice reads each Margin's quote, or its
 /// place, and then the sender's Margin plays (owner, 2026-11-02, #3392). What is read, in what order, whether the

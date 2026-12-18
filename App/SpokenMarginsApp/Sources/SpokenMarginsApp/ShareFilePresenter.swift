@@ -1,6 +1,8 @@
 #if canImport(UIKit)
 import SessionKit
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// Hands a file (the listening-signals log, #483, or the diagnostics export, #903) to the iOS share sheet.
 /// Nothing is uploaded by the app.

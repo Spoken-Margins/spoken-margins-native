@@ -2,7 +2,9 @@ import AVFoundation
 import Foundation
 import SessionKit
 import SessionKitSupertonic
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// The Footnote card on the Now screen (#3777, Design PR 5): which note, if any, the narrator is reading where it is
 /// cited. The words are `FootnoteCard` and the plan rules behind it are `FootnoteNoteControls`, both in SessionKit; this

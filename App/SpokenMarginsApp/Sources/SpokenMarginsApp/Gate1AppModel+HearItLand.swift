@@ -1,7 +1,9 @@
 import Foundation
 import SessionKit
 import SessionKitAudio
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// What hear it land keeps between the save and the cards (#4713). A holder of its own, not a stored property of
 /// `Gate1AppModel` (a hot file at its ceiling), like `MarginEndPhraseStatus`. The rules are `HearItLandAftermath`, host-tested

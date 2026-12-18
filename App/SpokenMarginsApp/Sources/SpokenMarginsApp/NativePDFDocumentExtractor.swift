@@ -2,7 +2,9 @@ import Foundation
 import PDFKit
 import SessionKit
 import SessionKitPersistence
+#if canImport(UIKit)
 import UIKit
+#endif
 import Vision
 
 struct NativePDFImportExtraction: Sendable {

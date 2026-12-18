@@ -1,7 +1,9 @@
 import Foundation
 import PDFKit
 import SessionKit
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// Cuts the pictures of a PDF's tables and figures out of its pages at import (#3895). The PDF is not kept, so this is
 /// the only chance. What to cut and how big is `PDFClipGeometry`'s arithmetic; this only draws.

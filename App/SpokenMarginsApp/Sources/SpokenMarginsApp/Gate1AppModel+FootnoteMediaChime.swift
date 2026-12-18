@@ -2,7 +2,9 @@ import Foundation
 import SessionKit
 import SessionKitAudio
 import SessionKitPersistence
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// The footnotes of an article that plays its prepared audio as one file (#3777). Once every chunk is prepared, the
 /// article plays that file through the media player, not the on-device voice, so the voice's chime never ran: in "Chime

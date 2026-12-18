@@ -2,7 +2,9 @@ import MediaPlayer
 import SessionKit
 import SessionKitAudio
 import SessionKitFeeds
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// Puts the playing item's picture on the Lock Screen and Control Center card (#3864).
 ///

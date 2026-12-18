@@ -1,5 +1,7 @@
 import SessionKit
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// Keeps the adjustable scrubber and its read-only drawn Margin stacks as separate VoiceOver elements.
 @MainActor

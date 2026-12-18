@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 import SessionKit
 
 /// Where an edge swipe back stands, shared by the screen that moves (`edgeSwipeBack`) and the Library drawn under it

@@ -1,6 +1,8 @@
 import SessionKit
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// What the Now tab's cards read from and how big they may be (#4588): the item's clip folder, as the Timeline reads it,
 /// the width of the scene list and the height of the text area they sit in.

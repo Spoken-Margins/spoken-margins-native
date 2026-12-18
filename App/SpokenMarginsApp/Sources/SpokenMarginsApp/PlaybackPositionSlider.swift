@@ -1,6 +1,8 @@
 import SessionKit
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// Editing belongs to UIKit's accepted touch tracking, not SwiftUI's synthetic
 /// editing callbacks, which the device trace shows can reopen after a seek.

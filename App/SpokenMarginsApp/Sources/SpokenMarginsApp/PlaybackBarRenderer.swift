@@ -1,5 +1,7 @@
 import SessionKit
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// Draws the playback bar's chapter segments and Margin diamonds into layers (#428).
 ///

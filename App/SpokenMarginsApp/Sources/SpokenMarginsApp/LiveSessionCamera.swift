@@ -1,7 +1,9 @@
 import AVFoundation
 import SessionKit
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// What the live session needs to know about the camera (#2708): whether this device has one and whether Spoken
 /// Margins may use it, reduced to what `LiveSessionPhotoMargin.tap` decides on. The first use goes straight to the

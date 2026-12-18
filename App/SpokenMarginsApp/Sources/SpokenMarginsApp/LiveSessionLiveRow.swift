@@ -1,6 +1,8 @@
 import SessionKit
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// The sessions the Library's Live row shows (#2487 slice 1a): the running session, and sessions not yet saved,
 /// quick ones included, read from the session store off the main thread. A Margin from the Watch or the Lock Screen

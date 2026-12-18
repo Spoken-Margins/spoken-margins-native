@@ -1,6 +1,8 @@
 import SessionKit
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// A book club's own screen (#1799, Design "Club screen" and "Banners"), pushed from its row on Following: the header and
 /// faces line, one banner when the server or the club needs saying, each item's header with ▶ and its thread of Margins,

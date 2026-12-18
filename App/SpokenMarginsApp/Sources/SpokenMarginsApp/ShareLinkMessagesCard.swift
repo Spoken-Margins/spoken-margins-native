@@ -1,6 +1,8 @@
 import LinkPresentation
 import SessionKit
+#if canImport(UIKit)
 import UIKit
+#endif
 
 // The card Messages draws for a share link (#5625). A link is sealed (#805), so the server's preview is one generic card
 // for every link (#5271). Messages takes a card from the sender's phone instead when the link goes to it as a URL with

@@ -3,7 +3,9 @@ import Foundation
 import SessionKit
 import SessionKitAudio
 import SessionKitPersistence
+#if canImport(UIKit)
 import UIKit
+#endif
 
 extension Gate1AppModel {
     /// The app's model. A UI-test launch that asks for stand-in audio services

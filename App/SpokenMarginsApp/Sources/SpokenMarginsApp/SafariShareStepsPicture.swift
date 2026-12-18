@@ -1,6 +1,8 @@
 import SessionKit
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// Help's Safari Articles picture (#5527): Share, the Spoken Margins icon, In your Library. Only the app icon is
 /// filled, because it is what the listener looks for in the share row; the other two steps are plain glyphs so

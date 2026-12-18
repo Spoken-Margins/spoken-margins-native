@@ -1,5 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// The copy steps' pinned button in the app (#2998): "Open in Google Docs ↗" opens the Doc in Google Docs after closing
 /// the sheet it sits in, so the listener comes back to where they were when the copy arrives. Without Google Docs it reads
