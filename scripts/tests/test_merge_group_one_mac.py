@@ -1,0 +1,473 @@
+"""A merge group uses one hosted Mac, not two (#6486).
+
+Before: each merge group ran `hosted app: build (no tests)` and `hosted fast: Mac rest` as two jobs on `xcode-27`.
+Three groups at once asked for six Macs where the plan gives five, and 44 `Mac rest` jobs in 23.5 days were cancelled
+because no Mac came (a cancelled required check fails the group; 7 groups were otherwise green). Now the `mac-group`
+job does the app build and then `--plan mac-build` on one Mac, and the two required check names stay jobs of their
+own: in a merge group each is a Linux job that needs `mac-group` and reports its own part (scripts/merge_group_mac.py).
+On a PR push and a dispatch nothing changes.
+
+These tests evaluate the real hosted-portable.yml with ci_model's expression evaluator, so they read the file GitHub
+reads, not a copy of it.
+"""
+import io
+import itertools
+import os
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'scripts'))
+sys.path.insert(0, str(ROOT / 'scripts' / 'tests'))
+
+import ci_model as M  # noqa: E402
+import merge_group_mac as MG  # noqa: E402
+import merge_queue_dequeued as mq  # noqa: E402
+
+WORKFLOW = yaml.safe_load((ROOT / '.github/workflows/hosted-portable.yml').read_text())
+JOBS = WORKFLOW['jobs']
+APP_CHECK = 'hosted app: build (no tests)'
+MAC_REST_CHECK = 'hosted fast: Mac rest'
+MAC_JOB = 'mac-group'
+READ_STEP = 'Read the merge-group Mac job'
+
+
+def job_named(check):
+    found = [job_id for job_id, job in JOBS.items() if job.get('name') == check]
+    if len(found) != 1:
+        raise AssertionError(f'{check!r} is the name of {len(found)} jobs: {found}')
+    return found[0]
+
+
+def needs(job_id):
+    value = JOBS[job_id].get('needs') or []
+    return [value] if isinstance(value, str) else list(value)
+
+
+class _Cancelled(M.Expr):
+    """GitHub's expressions in a run that was cancelled: cancelled() is true and success() false."""
+
+    def call(self, name, args):
+        if name.lower() == 'cancelled':
+            return True
+        if name.lower() == 'success':
+            return False
+        return super().call(name, args)
+
+
+def condition(text, ctx, needs_results, cancelled=False):
+    if not cancelled:
+        return M.condition(text, ctx, needs_results)
+    status = {'success': False, 'failure': any(r == 'failure' for r in needs_results)}
+    if text is None or not re.search(r'\b(always|success|failure|cancelled)\(', text):
+        return False   # an implicit success(): never in a cancelled run
+    return M.truthy(_Cancelled(text, ctx, status).evaluate())
+
+
+def runner(job_id, ctx):
+    return M.render(str(JOBS[job_id].get('runs-on', '')), ctx).strip()
+
+
+def is_mac(label):
+    return not label.startswith('ubuntu')
+
+
+def graph(event, scope='success', mac='true', app='true', guards='success', cancelled=False):
+    """{job id: (ran or skipped, runner label)} for one run of hosted-portable.yml, every job that runs passing
+    unless the arguments say otherwise. `scope` and `guards` are those jobs' results when they run. `cancelled`: the run
+    is cancelled after `scope`, `guards` and `portable` ended (stop-macs-on-red, or a person), before the Mac job starts."""
+    payload = {}
+    if event == 'pull_request':
+        payload = {'pull_request': {'head': {'repo': {'full_name': M.REPO}, 'sha': 'h'}, 'base': {'sha': 'b'},
+                                    'number': 1}}
+    if event == 'merge_group':
+        payload = {'merge_group': {'head_sha': 'h', 'base_ref': 'refs/heads/main'}}
+    results = {}
+    pending = list(JOBS)
+    while pending:
+        for job_id in list(pending):
+            if any(n not in results for n in needs(job_id)):
+                continue
+            pending.remove(job_id)
+            ctx = {'github': {'event_name': event, 'event': payload, 'repository': M.REPO, 'ref': 'refs/heads/x'},
+                   'vars': M.SNAPSHOT['variables'], 'inputs': {'base': ''},
+                   'needs': {n: {'result': results[n][0], 'outputs': results[n][2]} for n in needs(job_id)}}
+            late = cancelled and job_id not in ('scope', 'guards', 'portable')   # cancelled after these ran
+            go = condition(JOBS[job_id].get('if'), ctx, [results[n][0] for n in needs(job_id)], late)
+            outputs = {}
+            result = 'skipped'
+            if go:
+                result = 'success'
+                if job_id == 'scope':
+                    result = scope
+                    outputs = {'mac': mac, 'app': app, 'docs_only': 'false'} if scope == 'success' else {}
+                elif job_id == 'guards':
+                    result = guards
+            results[job_id] = (result, runner(job_id, ctx) if go else '', outputs)
+    return {job_id: (result, label) for job_id, (result, label, _) in results.items()}
+
+
+def ran(result):
+    return result not in ('skipped',)
+
+
+class OneMacPerMergeGroupTests(unittest.TestCase):
+    def test_a_merge_group_starts_at_most_one_mac_job(self):
+        # Done-when 1: whatever scope says, and whatever `guards` ends with.
+        for scope, mac, app, guards in itertools.product(('success', 'failure'), ('true', 'false', ''),
+                                                         ('true', 'false', ''), ('success', 'failure', 'skipped')):
+            with self.subTest(scope=scope, mac=mac, app=app, guards=guards):
+                macs = [job for job, (result, label) in graph('merge_group', scope, mac, app, guards).items()
+                        if ran(result) and is_mac(label)]
+                self.assertLessEqual(len(macs), 1, macs)
+
+    def test_both_required_names_are_jobs_that_run_in_a_merge_group(self):
+        for check in (APP_CHECK, MAC_REST_CHECK):
+            with self.subTest(check=check):
+                result, _ = graph('merge_group')[job_named(check)]
+                self.assertTrue(ran(result))
+
+    def test_each_name_is_skipped_exactly_when_it_was_before(self):
+        # Done-when 2: a skipped required check passes, so each name must be skipped by scope in the same cases as
+        # before #6486. The app build: only when scope ran and said app=false, or scope did not pass. Mac rest: only
+        # when scope said mac=false (a failed scope job runs it, as before).
+        for scope, mac, app in itertools.product(('success', 'failure'), ('true', 'false', ''), ('true', 'false', '')):
+            with self.subTest(scope=scope, mac=mac, app=app):
+                jobs = graph('merge_group', scope, mac, app)
+                app_runs = scope == 'success' and app != 'false'
+                mac_runs = not (scope == 'success' and mac == 'false')
+                self.assertEqual(ran(jobs[job_named(APP_CHECK)][0]), app_runs)
+                self.assertEqual(ran(jobs[job_named(MAC_REST_CHECK)][0]), mac_runs)
+                self.assertEqual(ran(jobs[MAC_JOB][0]), app_runs or mac_runs, 'the Mac job runs when a part is in scope')
+
+    def test_in_a_merge_group_the_two_names_run_on_linux_and_need_the_mac_job(self):
+        jobs = graph('merge_group')
+        self.assertTrue(is_mac(jobs[MAC_JOB][1]), jobs[MAC_JOB])
+        for check in (APP_CHECK, MAC_REST_CHECK):
+            job_id = job_named(check)
+            with self.subTest(check=check):
+                self.assertIn(MAC_JOB, needs(job_id))
+                self.assertEqual(jobs[job_id][1], 'ubuntu-latest')
+
+    def test_a_cancelled_run_cannot_leave_a_name_skipped(self):
+        # A skipped required check passes: a run cancelled after `portable` passed must not let the group merge with
+        # neither Mac part run. So in a merge group the two names run whenever their part is in scope (`always()`),
+        # and read the Mac job, which then did not finish, as red. hosted-web's gate does the same (#6080).
+        jobs = graph('merge_group', cancelled=True)
+        self.assertFalse(ran(jobs[MAC_JOB][0]), 'the Mac job itself stops with the run')
+        for check in (APP_CHECK, MAC_REST_CHECK):
+            with self.subTest(check=check):
+                self.assertTrue(ran(jobs[job_named(check)][0]))
+
+    def test_each_name_reads_its_own_part_from_the_mac_job(self):
+        outputs = {key: str(value) for key, value in JOBS[MAC_JOB]['outputs'].items()}
+        steps = {step.get('id'): step for step in JOBS[MAC_JOB]['steps'] if step.get('id')}
+        app_step = steps[re.fullmatch(r"\$\{\{ steps\.([\w-]+)\.outcome \}\}", outputs['app']).group(1)]
+        guards_step = steps[re.fullmatch(r"\$\{\{ steps\.([\w-]+)\.outcome \}\}", outputs['guards']).group(1)]
+        self.assertIn('build-for-testing', app_step['run'])
+        self.assertIn('--plan mac-build', guards_step['run'])
+        for check, part in ((APP_CHECK, 'app'), (MAC_REST_CHECK, 'guards')):
+            job = JOBS[job_named(check)]
+            with self.subTest(check=check):
+                read = [step for step in job['steps'] if step.get('name') == READ_STEP]
+                self.assertEqual(len(read), 1)
+                step = read[0]
+                self.assertEqual(' '.join(str(step['if']).split()), "github.event_name == 'merge_group'")
+                env = {key: str(value) for key, value in step['env'].items()}
+                self.assertEqual(env['PART'], part)
+                self.assertEqual(env['MAC_JOB'], '${{ needs.mac-group.result }}')
+                self.assertEqual(env['OUTCOME'], '${{ needs.mac-group.outputs.%s }}' % part)
+                self.assertIn('scripts/merge_group_mac.py', step['run'])
+                # Its only other merge-group step checks the reader out (unnamed: a checkout failure is the runner's).
+                # Every other step is the PR or dispatch job's and does not run in a merge group, whatever came before.
+                ctx = {'github': {'event_name': 'merge_group'}, 'inputs': {'base': ''}}
+                merge_group_steps = []
+                for other in job['steps']:
+                    text = str(other.get('if', 'success()'))
+                    runs = any(M.truthy(M.Expr(text, ctx, {'success': s, 'failure': not s}).evaluate())
+                               for s in (True, False))
+                    if runs:
+                        merge_group_steps.append(other.get('name') or other.get('uses'))
+                self.assertEqual(len(merge_group_steps), 2, merge_group_steps)
+                self.assertTrue(merge_group_steps[0].startswith('actions/checkout@'), merge_group_steps)
+                self.assertEqual(merge_group_steps[1], READ_STEP)
+
+
+class PullRequestsAndDispatchesTests(unittest.TestCase):
+    """Nothing changes for a PR push or a dispatch: the same jobs run on the same runners (read on main at 7aef792)."""
+
+    PULL_REQUEST = {'portable': 'ubuntu-latest', 'scope': 'ubuntu-latest', 'owner-tap-alert': 'ubuntu-latest'}
+    DISPATCH = {'portable': 'ubuntu-latest', 'scope': 'ubuntu-latest', 'app-compile': 'xcode-27',
+                'mac-rest': 'xcode-27'}
+
+    def ran_on(self, event):
+        return {job: label for job, (result, label) in graph(event).items() if ran(result)}
+
+    def test_a_pull_request_runs_the_same_jobs(self):
+        self.assertEqual(self.ran_on('pull_request'), self.PULL_REQUEST)
+
+    def test_a_dispatch_runs_the_same_jobs_on_the_same_macs(self):
+        self.assertEqual(self.ran_on('workflow_dispatch'), self.DISPATCH)
+
+    def test_the_mac_job_runs_only_in_a_merge_group(self):
+        for event in ('pull_request', 'workflow_dispatch', 'push', 'schedule'):
+            with self.subTest(event=event):
+                self.assertFalse(ran(graph(event)[MAC_JOB][0]))
+
+
+class MacJobStepsTests(unittest.TestCase):
+    """The one Mac job: the app build, then the guard steps, each only when in scope; a failed app build does not hide
+    the guards' result (done-when 3)."""
+
+    steps = JOBS.get(MAC_JOB, {}).get('steps', [])
+
+    def by_id(self, step_id):
+        return next(step for step in self.steps if step.get('id') == step_id)
+
+    def evaluate(self, step, failed, outcomes, app_part='true', mac_part='true'):
+        ctx = {'env': {'APP_PART': app_part, 'MAC_PART': mac_part},
+               'steps': {k: {'outcome': v} for k, v in outcomes.items()}, 'github': {'event_name': 'merge_group'}}
+        text = step.get('if')
+        status = {'success': not failed, 'failure': failed}
+        if text is None:
+            return status['success']
+        if not re.search(r'\b(always|success|failure|cancelled)\(', str(text)):
+            return status['success'] and M.truthy(M.Expr(str(text), ctx, status).evaluate())
+        return M.truthy(M.Expr(str(text), ctx, status).evaluate())
+
+    def guard_steps(self):
+        build = next(i for i, step in enumerate(self.steps) if step.get('id') == 'app-build')
+        return [step for step in self.steps[build + 1:] if 'MAC_PART' in str(step.get('if', ''))
+                and 'failure()' not in str(step.get('if')) and 'always()' not in str(step.get('if'))]
+
+    def test_the_app_build_comes_first_then_the_guard_steps(self):
+        names = [str(step.get('id') or step.get('name') or step.get('uses')) for step in self.steps]
+        self.assertLess(names.index('app-build'), names.index('mac-build'))
+        self.assertTrue(self.guard_steps())
+
+    def test_the_guard_steps_run_after_a_failed_app_build(self):
+        for step in self.guard_steps():
+            with self.subTest(step=step.get('name') or step.get('uses')):
+                self.assertTrue(self.evaluate(step, failed=True, outcomes={'app-build': 'failure', 'lfs': 'success'}))
+                self.assertFalse(self.evaluate(step, failed=True, outcomes={'app-build': 'failure', 'lfs': 'success'},
+                                               mac_part='false'))
+
+    def test_a_failed_guard_step_stops_the_guard_steps_after_it(self):
+        guards = self.guard_steps()
+        first = guards[0]
+        for step in guards[1:]:
+            with self.subTest(step=step.get('name') or step.get('uses')):
+                outcomes = {'app-build': 'success', 'lfs': 'success', first['id']: 'failure'}
+                self.assertFalse(self.evaluate(step, failed=True, outcomes=outcomes))
+
+    def test_no_guard_step_runs_when_the_shared_setup_failed(self):
+        for step in self.guard_steps():
+            with self.subTest(step=step.get('name') or step.get('uses')):
+                self.assertFalse(self.evaluate(step, failed=True, outcomes={'lfs': 'failure'}))
+
+    def test_the_app_steps_run_only_with_the_app_part_in_scope(self):
+        build = self.by_id('app-build')
+        self.assertTrue(self.evaluate(build, failed=False, outcomes={}))
+        self.assertFalse(self.evaluate(build, failed=False, outcomes={}, app_part='false'))
+        self.assertFalse(self.evaluate(build, failed=True, outcomes={}), 'a failed shared setup stops the build')
+
+    def test_the_scope_parts_are_the_named_jobs_own_conditions(self):
+        env = {key: ' '.join(str(value).split()) for key, value in JOBS[MAC_JOB]['env'].items()}
+        self.assertEqual(env['APP_PART'],
+                         "${{ needs.scope.result == 'success' && needs.scope.outputs.app != 'false' }}")
+        self.assertEqual(env['MAC_PART'],
+                         "${{ needs.scope.result != 'skipped' && needs.scope.outputs.mac != 'false' }}")
+        for check, part in ((APP_CHECK, env['APP_PART']), (MAC_REST_CHECK, env['MAC_PART'])):
+            with self.subTest(check=check):
+                self.assertIn(part[4:-3].strip(), ' '.join(str(JOBS[job_named(check)]['if']).split()))
+
+    def test_the_parts_build_in_their_own_folders(self):
+        env = {key: str(value) for key, value in JOBS[MAC_JOB]['env'].items()}
+        for key in ('DERIVED', 'CAS', 'CAS_PACK', 'SPM'):
+            with self.subTest(key=key):
+                self.assertTrue(env[key].startswith('${{ github.workspace }}/.build/'), env[key])
+                self.assertNotIn('Packages/', env[key])
+        self.assertIn('-derivedDataPath "$DERIVED"', self.by_id('app-build')['run'])
+        self.assertNotIn('DERIVED', self.by_id('mac-build')['run'])
+        self.assertEqual(env['DERIVED'], str(JOBS['app-compile']['env']['DERIVED']))
+
+    def test_the_time_limit_covers_both_parts_and_each_part_keeps_its_own(self):
+        app = self.by_id('app-build')['timeout-minutes']
+        guards = self.by_id('mac-build')['timeout-minutes']
+        self.assertLessEqual(app, JOBS['app-compile']['timeout-minutes'])
+        self.assertLessEqual(guards, JOBS['mac-rest']['timeout-minutes'])
+        self.assertGreaterEqual(JOBS[MAC_JOB]['timeout-minutes'], app + guards + 10, 'room for set-up too')
+        # A hung job must end `cancelled` before the queue's own check timeout drops the group.
+        self.assertLess(JOBS[MAC_JOB]['timeout-minutes'],
+                        M.SNAPSHOT['ruleset']['merge_queue']['check_response_timeout_minutes'])
+
+    def test_each_part_keeps_its_cache_keys(self):
+        def keys(job_id):
+            return {str((step.get('with') or {}).get('path')): str((step.get('with') or {}).get('key'))
+                    for step in JOBS[job_id]['steps'] if str(step.get('uses', '')).startswith('actions/cache')}
+        mine = keys(MAC_JOB)
+        for job_id in ('app-compile', 'mac-rest'):
+            for path, key in keys(job_id).items():
+                with self.subTest(job=job_id, path=path):
+                    self.assertEqual(mine.get(path), key)
+
+    def test_the_mac_job_saves_no_cache(self):
+        # A merge group's ref is new each time and its caches are read by nothing (the queue restores main's), so
+        # the job only restores, and the group's code cannot write a cache entry.
+        for step in self.steps:
+            uses = str(step.get('uses', ''))
+            if uses.startswith('actions/cache'):
+                with self.subTest(path=(step.get('with') or {}).get('path')):
+                    self.assertTrue(uses.startswith('actions/cache/restore@'), uses)
+
+    def test_the_mac_job_has_the_read_only_token_and_no_secrets(self):
+        self.assertNotIn('permissions', JOBS[MAC_JOB])
+        self.assertNotIn('secrets.', yaml.safe_dump(JOBS[MAC_JOB]))
+        for check in (APP_CHECK, MAC_REST_CHECK):
+            self.assertNotIn('permissions', JOBS[job_named(check)])
+
+    def test_the_stop_jobs_still_cancel_the_whole_run(self):
+        for job_id in ('stop-macs-on-red', 'stop-on-guard-red'):
+            with self.subTest(job=job_id):
+                self.assertIn('gh run cancel "$RUN"', JOBS[job_id]['steps'][0]['run'])
+
+
+class VerdictTests(unittest.TestCase):
+    def test_a_part_passes_only_when_its_step_passed(self):
+        self.assertEqual(MG.verdict('app', 'success', 'success')[0], True)
+        self.assertEqual(MG.verdict('guards', 'failure', 'success', 'failure')[0], True)   # the app build failed
+        for mac_job, outcome in itertools.product(('success', 'failure', 'cancelled', 'skipped', ''),
+                                                  ('failure', 'cancelled', 'skipped', '')):
+            for part in ('app', 'guards'):
+                with self.subTest(part=part, mac_job=mac_job, outcome=outcome):
+                    self.assertFalse(MG.verdict(part, mac_job, outcome)[0])
+
+    def test_each_red_says_why(self):
+        self.assertIn('failed', MG.verdict('guards', 'failure', 'failure')[1])
+        self.assertIn('cancelled', MG.verdict('app', 'cancelled', '')[1])
+        self.assertIn('never started', MG.verdict('app', 'skipped', '')[1])
+        self.assertIn('because the app build failed', MG.verdict('guards', 'failure', 'skipped', 'failure')[1])
+        self.assertIn('earlier step', MG.verdict('app', 'failure', 'skipped')[1])
+        self.assertIn('disagree', MG.verdict('guards', 'success', 'skipped')[1])
+        self.assertFalse(MG.verdict('tests', 'success', 'success')[0])
+
+    def test_main_exits_red_with_an_error_line(self):
+        with tempfile.TemporaryDirectory() as folder:
+            summary = os.path.join(folder, 'summary.md')
+            out = io.StringIO()
+            code = MG.main({'PART': 'guards', 'MAC_JOB': 'failure', 'OUTCOME': 'failure', 'APP_OUTCOME': 'success',
+                            'GITHUB_STEP_SUMMARY': summary}, out)
+            self.assertEqual(code, 1)
+            self.assertTrue(out.getvalue().startswith('::error::'))
+            self.assertIn('guard steps', Path(summary).read_text())
+        out = io.StringIO()
+        self.assertEqual(MG.main({'PART': 'app', 'MAC_JOB': 'success', 'OUTCOME': 'success'}, out), 0)
+        self.assertNotIn('::error::', out.getvalue())
+
+    def test_the_mac_job_name_is_the_workflows(self):
+        self.assertEqual(JOBS[MAC_JOB]['name'], MG.MAC_JOB_NAME)
+
+
+class FakeGitHub:
+    def __init__(self, gets):
+        self.gets, self.posts, self.deletes, self.requeued = gets, [], [], 0
+        self.logs = {}
+
+    def get(self, path):
+        if path in self.gets:
+            return self.gets[path]
+        for prefix, value in self.gets.items():
+            if path.startswith(prefix) and not prefix.startswith('actions/jobs/'):
+                return value
+        return {}
+
+    def queue_heads(self):
+        return set()
+
+    def post(self, path, body):
+        self.posts.append((path, body))
+
+    def delete(self, path):
+        self.deletes.append(path)
+
+    def requeue(self, number):
+        self.requeued += 1
+        return True
+
+    def now(self):
+        return mq.datetime.datetime(2026, 12, 18, 5, 0, 0, tzinfo=mq.datetime.timezone.utc)
+
+    def log_tail(self, job_id):
+        return self.logs.get(job_id, '')
+
+
+HEAD = 'a' * 40
+
+
+def notifier_world(mac_steps, mac_conclusion='failure', log=''):
+    """A merge group whose two named checks are red at their read step, over a Mac job with `mac_steps`."""
+    reader = [('Set up job', 'success'), ('Run actions/checkout', 'success'), (READ_STEP, 'failure')]
+    jobs = {APP_CHECK: (101, 'failure', reader), MAC_REST_CHECK: (102, 'failure', reader),
+            MG.MAC_JOB_NAME: (103, mac_conclusion, mac_steps), 'hosted fast: portable': (104, 'success', [])}
+    gets = {'actions/runs?event=merge_group': {'workflow_runs': [
+        {'id': 9, 'head_sha': HEAD, 'head_branch': f'{mq.QUEUE_PREFIX}pr-7-x', 'created_at': '2026-12-18T04:00:00Z'}]},
+        f'commits/{HEAD}/check-runs': {'check_runs': [
+            {'id': job_id, 'name': name, 'conclusion': conclusion, 'completed_at': f'2026-12-18T04:{job_id - 50}:00Z',
+             'html_url': f'https://github.com/o/r/actions/runs/9/job/{job_id}',
+             'details_url': f'https://github.com/o/r/actions/runs/9/job/{job_id}'}
+            for name, (job_id, conclusion, _) in jobs.items()]},
+        'actions/runs/9/jobs': {'jobs': [{'name': name, 'conclusion': conclusion}
+                                         for name, (_, conclusion, _) in jobs.items()]},
+        'issues/7/comments': []}
+    for name, (job_id, _, steps) in jobs.items():
+        gets[f'actions/jobs/{job_id}'] = {'steps': [{'number': n, 'name': step, 'conclusion': conclusion}
+                                                    for n, (step, conclusion) in enumerate(steps, start=1)]}
+    github = FakeGitHub(gets)
+    github.logs[103] = log
+    return github
+
+
+def event():
+    return {'reason': 'CI_FAILURE', 'pull_request': {'number': 7, 'merged': False, 'head': {'sha': 'c' * 40},
+                                                     'labels': [{'name': 'automerge'}]}}
+
+
+class NotifierReadsTheNewShapeTests(unittest.TestCase):
+    """merge_queue_dequeued.py: the two named checks are gates over the one Mac job (done-when 4)."""
+
+    APP_BUILD = 'Build the app for the simulator (build-for-testing, no tests)'
+
+    def test_the_read_step_is_a_gate(self):
+        self.assertEqual(mq.step_kind(READ_STEP), 'gate')
+
+    def test_a_mac_job_that_never_got_a_mac_is_a_cancel(self):
+        # The 44 not-acquired cancels of #6486: before, `Mac rest` ended cancelled and the PR got the cancel retry.
+        # Now both names are red over a cancelled Mac job, and each must not count the other as a failure behind it.
+        github = notifier_world([], mac_conclusion='cancelled')
+        self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told: retry')
+        self.assertNotIn(('issues/7/labels', {'labels': ['needs-fix']}), github.posts)
+
+    def test_an_app_build_that_failed_a_compile_is_the_prs(self):
+        github = notifier_world([('Set up job', 'success'), (self.APP_BUILD, 'failure')],
+                                log="error: cannot find 'Foo' in scope\nProcess exit 1; Failed: build")
+        self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told')
+        self.assertIn(('issues/7/labels', {'labels': ['needs-fix']}), github.posts)
+
+    def test_an_app_build_that_failed_on_an_outside_download_is_a_setup_retry(self):
+        github = notifier_world([('Set up job', 'success'), (self.APP_BUILD, 'failure')],
+                                log="fatal: unable to access 'https://download.onnxruntime.ai/pod.zip': SSL certificate "
+                                    'problem: certificate has expired')
+        self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told: setup retry')
+
+    def test_a_mac_job_that_failed_in_setup_is_a_setup_retry(self):
+        github = notifier_world([('Set up job', 'success'), ('Run actions/checkout', 'failure')])
+        self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told: setup retry')
+
+
+if __name__ == '__main__':
+    unittest.main()

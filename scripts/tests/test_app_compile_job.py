@@ -8,7 +8,10 @@ JOB = WORKFLOW['jobs']['app-compile']
 
 
 def runs(event, app='true', scope='success', guards='success'):
-    condition = str(JOB['if']).replace('!cancelled() &&', '')  # the helper evaluates no function calls
+    # The helper evaluates no function calls. The status prefix only decides what a cancelled run does (#6486:
+    # `always()` in a merge group, test_merge_group_one_mac).
+    condition = ' '.join(str(JOB['if']).split()).replace(
+        "((github.event_name == 'merge_group' && always()) || !cancelled()) &&", '')
     return W.evaluate_condition(condition, github_event_name=event, needs_scope_result=scope, needs_scope_outputs_app=app,
                                 needs_guards_result=guards)
 
@@ -42,12 +45,18 @@ class AppCompileJobTests(unittest.TestCase):
         self.assertTrue(runs('workflow_dispatch', guards='skipped'))
 
     def test_it_is_compile_only_on_a_mac_and_cannot_wait_forever(self):
-        self.assertEqual(JOB['runs-on'], 'xcode-27')
+        # #6486: on a dispatch this job builds on a Mac; in a merge group `mac-group` runs the same build and this
+        # job, on Linux, reports it.
+        self.assertEqual(JOB['runs-on'], "${{ github.event_name == 'merge_group' && 'ubuntu-latest' || 'xcode-27' }}")
         self.assertLessEqual(JOB['timeout-minutes'], 45)
-        build = next(s['run'] for s in JOB['steps'] if 'xcodebuild' in str(s.get('run', '')))
-        self.assertIn('build-for-testing', build)
-        self.assertNotIn('test-without-building', build)
-        self.assertNotIn('simctl', build)
+        group = WORKFLOW['jobs']['mac-group']
+        builds = [next(s for s in job['steps'] if 'xcodebuild' in str(s.get('run', ''))) for job in (JOB, group)]
+        self.assertEqual(builds[0]['run'], builds[1]['run'], 'the merge group builds what a dispatch builds')
+        self.assertLessEqual(builds[1]['timeout-minutes'], 45)
+        for build in builds:
+            self.assertIn('build-for-testing', build['run'])
+            self.assertNotIn('test-without-building', build['run'])
+            self.assertNotIn('simctl', build['run'])
 
     def test_the_scope_job_publishes_the_app_answer(self):
         self.assertIn('app', WORKFLOW['jobs']['scope']['outputs'])

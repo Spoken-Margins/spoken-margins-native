@@ -85,6 +85,7 @@ NOT_HELD = {
     'scripts/conflict_resolver.py': MERGE_HELPER,
     'scripts/merge_audit.py': MERGE_HELPER,
     'scripts/merge_policy.py': MERGE_HELPER,
+    'scripts/merge_group_mac.py': MERGE_HELPER,
     'scripts/merge_queue_dequeued.py': MERGE_HELPER,
     'scripts/merge_queue_label_bridge.py': MERGE_HELPER,
     'scripts/open_cloud_prs.py': MERGE_HELPER,

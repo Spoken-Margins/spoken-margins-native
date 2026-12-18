@@ -26,11 +26,14 @@ WORKFLOWS = sorted(p.name for p in (ROOT / '.github' / 'workflows').glob('*.yml'
 # xcodebuild resolves packages into -clonedSourcePackagesDirPath (verify-tests.py adds it from SM_SPM_DIR).
 XCODEBUILD = re.compile(r'xcodebuild -project|main_t3\.py run|sm_integration_run|--plan app\b')
 # `swift build` and `swift test` resolve them into Packages/SessionKit/.build.
-SWIFTPM = re.compile(r'swift (build|test)\b|--plan fast-hosted-sessionkit|--plan fast-mac-rest|check-build29-database')
+SWIFTPM = re.compile(r'swift (build|test)\b|--plan fast-hosted-sessionkit|--plan fast-mac-rest|--plan mac-build\b|'
+                     r'check-build29-database')
 
 
 def is_hosted_mac(workflow_name: str, job_name: str, job: dict) -> bool:
-    return job.get('runs-on') == 'xcode-27'
+    # A runner chosen by event (#6486: a Mac on a dispatch, Linux in a merge group) counts: its Mac runs build.
+    runs_on = str(job.get('runs-on', ''))
+    return runs_on == 'xcode-27' or ('${{' in runs_on and "'xcode-27'" in runs_on)
 
 
 def run_text(job: dict) -> str:
@@ -70,7 +73,8 @@ class HostedSwiftJobsKeepTheirPackagesTests(unittest.TestCase):
         seen = {(w, j) for w, j, *_ in hosted_swift_jobs()}
         for expected in [('hosted-integration.yml', 'integration'),
                          ('hosted-portable.yml', 'sessionkit'), ('hosted-portable.yml', 'app-compile'),
-                         ('hosted-portable.yml', 'mac-rest'), ('shipped-build-compat.yml', 'compat'),
+                         ('hosted-portable.yml', 'mac-rest'), ('hosted-portable.yml', 'mac-group'),
+                         ('shipped-build-compat.yml', 'compat'),
                          ('hosted-app-macos.yml', 'app'), ('phone-build.yml', 'build'), ('main-t3.yml', 't3')]:
             with self.subTest(expected=expected):
                 self.assertIn(expected, seen, f'{expected} is not detected: its name or what it runs changed')

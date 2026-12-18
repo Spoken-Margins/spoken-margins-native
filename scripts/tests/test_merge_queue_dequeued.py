@@ -726,7 +726,7 @@ class StepTableTests(unittest.TestCase):
         'Is there a web app to test yet?': TEST, 'Install packages': PLAN, 'Build': TEST,
         'Install Playwright browsers': PLAN, 'Speech model cache': SETUP, 'Playwright suite': TEST,
         'List tests that passed on retry': TEST, 'Keep the Playwright report': TEST, 'Check the merge rules': TEST,
-        'Both halves passed': GATE,
+        'Both halves passed': GATE, 'Read the merge-group Mac job': GATE,
     }
 
     def steps(self):

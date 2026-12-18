@@ -97,7 +97,9 @@ PLAN_STEP_PREFIXES = ('Run actions/setup-',)
 # Steps that only pass on the verdict of jobs the same run already reported (#6080): hosted-web's `web` job is red when
 # a half of the Playwright suite is. Its failure is never judged itself; its run's other jobs are (failed_outside_pr).
 # A gate red only because a half was cancelled is a cancel (only_cancelled_gates), as the one web job was before.
-GATE_STEPS = frozenset({'Both halves passed'})
+# #6486: hosted-portable's two Mac checks in a merge group read the one `mac-group` job the same way; both go red
+# together when it was cancelled, so a gate never counts another gate as a failure behind it.
+GATE_STEPS = frozenset({'Both halves passed', 'Read the merge-group Mac job'})
 # Steps that can fail for the PR's reasons or the network's. They count as outside the PR only when the failing step's
 # log ends in a network error from a host outside GitHub (EXTERNAL_HOSTS): `tools` inside the Mac plan failed on
 # 2026-11-21 because download.onnxruntime.ai served a bad certificate (#4795), and that shows only in the step's log.
@@ -328,6 +330,7 @@ def failed_outside_pr(github, checks):
         return False, seen
     judged = {check.get('name') for check in checks}
     try:
+        steps = []
         for check in checks:
             job_id = job_id_of(check)
             if job_id is None:
@@ -335,10 +338,13 @@ def failed_outside_pr(github, checks):
             step = first_failed_step(github, job_id)
             if step is None:
                 return False, seen
+            steps.append((check, job_id, step))
+        gates = {check.get('name') for check, _, step in steps if step_kind(step) == 'gate'}
+        for check, job_id, step in steps:
             seen.append((check.get('name', '?'), step))
             kind = step_kind(step)
             if kind == 'gate':
-                behind = gate_run_jobs(github, check)
+                behind = gate_run_jobs(github, check, gates)
                 if behind is None:
                     return False, seen
                 failed = [job for job in behind if job.get('conclusion') in FAILED]
@@ -363,14 +369,15 @@ def first_failed_step(github, job_id):
     return min(failed, key=lambda step: step.get('number') or 0).get('name') or ''
 
 
-def gate_run_jobs(github, gate):
+def gate_run_jobs(github, gate, gates=()):
     """The other jobs of a gate's own run, read from the run, not the commit's check-run listing, whose first page of 100
-    may not hold them; None when the run can't be named."""
+    may not hold them; None when the run can't be named. The other gates being judged (`gates`, by name) are left
+    out: they are red on the same jobs, not a failure of their own (#6486)."""
     match = RUN_IN_URL.search(str(gate.get('details_url') or gate.get('html_url') or ''))
     if not match:
         return None
     jobs = github.get(f'actions/runs/{match.group(1)}/jobs?per_page=100').get('jobs') or []
-    return [job for job in jobs if job.get('name') != gate.get('name')]
+    return [job for job in jobs if job.get('name') != gate.get('name') and job.get('name') not in gates]
 
 
 def only_cancelled_gates(github, checks):
@@ -385,7 +392,7 @@ def only_cancelled_gates(github, checks):
             job_id = job_id_of(check)
             if job_id is None or step_kind(first_failed_step(github, job_id)) != 'gate':
                 return False
-            behind = gate_run_jobs(github, check)
+            behind = gate_run_jobs(github, check, {other.get('name') for other in checks})
             if behind is None or any(job.get('conclusion') in FAILED for job in behind) \
                     or not any(job.get('conclusion') == 'cancelled' for job in behind):
                 return False
