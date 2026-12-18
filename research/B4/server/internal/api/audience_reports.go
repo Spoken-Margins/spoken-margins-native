@@ -22,7 +22,7 @@ import (
 // "Different people" is told apart per link by the reporter's wider network: an IPv4 /16 or an IPv6 /48, so a
 // stranger who switches between addresses of one provider stays one reporter. The key is reports.Store.Handle
 // over the link id and that network, the same keyed hash (its key lives only in this process) the 7-day reason
-// window already uses, and it is kept here in memory only, per link, until the link comes down or ends. The
+// window already uses, and it is kept here in memory only, per link, until the link comes down or, within the hour, ends (ForgetEndedAudienceReporters). The
 // link's own meta.json keeps only the count. After a restart the keys are new, so a reporter can count again:
 // that errs towards taking the link down.
 
@@ -30,7 +30,12 @@ import (
 func audienceNet(host string) string {
 	a, err := netip.ParseAddr(host)
 	if err != nil {
-		return host
+		// clientNetOf gives an IPv6 client as its /64 already; widen that prefix like an address.
+		p, perr := netip.ParsePrefix(host)
+		if perr != nil {
+			return host
+		}
+		a = p.Addr()
 	}
 	a = a.Unmap().WithZone("")
 	if a.Is6() {
@@ -82,6 +87,8 @@ func (s *Server) forgetAudienceReporters(id string) {
 // link down as for any report. Otherwise it files the report, writes the "Report counted" page and answers true.
 func (s *Server) audienceReport(w http.ResponseWriter, r *http.Request, id string, d reportrules.Decision, reason string, now time.Time) (handled bool) {
 	if d.Category.ActsAtOnce() {
+		// The link comes down on this report, so who reported it before need not be kept.
+		s.forgetAudienceReporters(id)
 		return false
 	}
 	info, err := s.Links.Info(id, now)
@@ -138,4 +145,16 @@ func writeCountedPage(w http.ResponseWriter, id, ref string, count, reportsNeede
 	b.WriteString(`<p><small>A person reads every report within 3 business days.</small></p>`)
 	b.WriteString(policyFooter() + `</main></html>`)
 	io.WriteString(w, b.String())
+}
+
+// ForgetEndedAudienceReporters drops the reporter keys of every link no longer served: ended, taken down by
+// hand, or gone. smserver runs it hourly, so no key outlives its link by more than an hour.
+func (s *Server) ForgetEndedAudienceReporters(now time.Time) {
+	s.audienceMu.Lock()
+	defer s.audienceMu.Unlock()
+	for link := range s.audienceReporters {
+		if s.Links == nil || s.Links.Live(link, now) != nil {
+			delete(s.audienceReporters, link)
+		}
+	}
 }

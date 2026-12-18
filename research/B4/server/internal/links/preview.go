@@ -49,7 +49,7 @@ var landing = template.Must(template.New("landing").Parse(`<!doctype html>
 {{.PreviewTags}}
 <style>body{font:17px/1.6 system-ui,sans-serif;margin:0;background:#faf9f6;color:#252524}main{max-width:42rem;margin:auto;padding:1.5rem}article{margin:2rem 0;padding:1rem;background:white;border:1px solid #ddd;border-radius:.7rem}blockquote{margin:1rem 0;border-left:3px solid #aaa;padding-left:1rem}p{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#305d78}button,select{font:inherit;padding:.5rem;max-width:100%}small{color:#555}</style>
 <script type="module" src="/l/share-link-page.mjs"></script></head>
-<body><main><header><p>Spoken Margins</p><h1>Shared Margins</h1><p>{{if .Audience}}These Margins are here for {{.Days}} days.{{else}}These Margins are available for 30 days.{{end}} Source audio is not served here.</p></header>
+<body><main><header><p>Spoken Margins</p><h1>Shared Margins</h1><p>{{if .Audience}}{{.AudienceDays}}{{else}}These Margins are available for 30 days.{{end}} Source audio is not served here.</p></header>
 <section id="margins" data-link="{{.ID}}"{{if .WebURL}} data-web="{{.WebURL}}"{{end}}><p id="status" role="status"></p><noscript><p>Turn on JavaScript to read these Margins. They are sealed, and only your browser can open them with the key in the link.</p></noscript></section>
 <p><a href="{{.InstallURL}}" rel="noreferrer noopener">Get Spoken Margins</a></p>
 <details id="report"><summary>Report this link</summary><form method="post" action="/l/{{.ID}}/report"><h2>Report this link</h2>{{if .Audience}}<style>.rule{display:grid;grid-template-columns:3.5rem 1fr;gap:.4rem;align-items:start;margin:.6rem 0}.rule>span:first-child{display:flex;justify-content:center;padding-top:.35rem}</style><p class="rule"><span>{{.Dots}}</span><span>This link went to many listeners. It comes down when <strong>{{.Audience}} people</strong> report it.</span></p><p class="rule"><span><svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20"><path d="M11 1 3 12h6l-1 7 8-11h-6z" fill="#305d78"/></svg></span><span>Child sexual abuse material or intimate content shared without consent: it comes down <strong>at once</strong>.</span></p>{{else}}<p>Anyone can report this link. It is taken down at once and nobody reads what it held.</p>{{end}}<p><label for="category">What is wrong?</label> <select id="category" name="category" required><option value="" selected disabled>Choose one</option><option value="intimate_images">Intimate content shared without consent</option><option value="abuse_material">Child sexual abuse material</option><option value="harassment">Harassment or defamation</option><option value="hateful_conduct">Hateful conduct</option><option value="copyright">Copyright (see the copyright page for a formal notice)</option><option value="other">Other</option></select></p><p><label for="link">Only for child sexual abuse material: paste the full link from the address bar, including the part after the #. Leave this empty for everything else.</label> <input id="link" name="link" type="text" maxlength="2048" autocomplete="off"></p> <button type="submit">Report this link</button></form></details>
@@ -101,8 +101,22 @@ func RenderLink(w io.Writer, id string, installURL string, webURL string, info L
 		PreviewTags template.HTML
 		Audience    int
 		Days        int
-		Dots        template.HTML
-	}{id, installURL, webURL, PolicyLinks, PreviewTags, audience, days, template.HTML(ReportDots(0, audience))})
+		// AudienceDays says how long an audience link is up: its whole length on the day it is made, then the
+		// days left, so the page never promises more than the link has.
+		AudienceDays string
+		Dots         template.HTML
+	}{id, installURL, webURL, PolicyLinks, PreviewTags, audience, days, audienceDays(days, info.DaysLeft), template.HTML(ReportDots(0, audience))})
+}
+
+func audienceDays(days, left int) string {
+	switch {
+	case left <= 0 || left >= days:
+		return "These Margins are here for " + strconv.Itoa(days) + " days."
+	case left == 1:
+		return "These Margins are here until tomorrow."
+	default:
+		return "These Margins are here for " + strconv.Itoa(left) + " more days."
+	}
 }
 
 // Unavailable is why a share page has nothing to show. Not found, expired and taken down share one

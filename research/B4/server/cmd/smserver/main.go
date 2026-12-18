@@ -397,6 +397,7 @@ func serve(args []string) error {
 				if err := srv.Flush(); err != nil {
 					log.Printf("hourly flush failed: %v", err)
 				}
+				srv.ForgetEndedAudienceReporters(time.Now())
 				// Hourly, with a 23-hour limit, so no transcript outlives a day.
 				sweepTranscripts()
 			}

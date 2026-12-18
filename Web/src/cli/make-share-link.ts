@@ -4,7 +4,7 @@
 //
 //   scripts/make-share-link [--intro] <file.spokenmargins> [--server https://spokenmargins.com]
 //   scripts/make-share-link --audience [--days N] [--reports N] <file.spokenmargins> [--server …]
-//   scripts/make-share-link answers <link or link id> --out <folder> [--server …]
+//   scripts/make-share-link answers <link or link id> --out <folder>
 //   scripts/make-share-link audience-key
 //
 // `--audience` makes an audience link (#6012, audience.ts): for many listeners, signed with the owner's key so the
@@ -110,7 +110,8 @@ export async function makeShareLink(
   if (made.audience?.reports !== options.audience.reports || made.audience?.days !== options.audience.days || made.replyBox !== true) {
     throw new MakeShareLinkError(
       `The server made an ordinary link instead of an audience link (it is too old for audience links): ${made.id}. ` +
-        'Do not send it. One report takes it down, and it takes no answers.',
+        'Do not send it: it is live, one report takes it down, and it takes no answers. Take it down with its page\'s ' +
+          '"Report this link", or `smserver takedown` on the server.',
     );
   }
   const boxFile = keepBox(dir, {
@@ -159,8 +160,8 @@ async function answersCommand(args: string[]): Promise<number> {
   }
   const kept = readKeptBox(configDir(), linkIdOf(rest[0] as string));
   const got = await fetchAnswers(kept, out);
-  console.error(`${kept.title ?? kept.linkId}: ${got.written.length} new answers, ${got.total} in the box`);
-  console.error(`room for ${got.answersLeft} more answers (${got.megabytesLeft} MB)`);
+  console.error(`${kept.title ?? kept.linkId}: ${got.written.length} new ${got.written.length === 1 ? 'answer' : 'answers'}, ${got.total} in the box`);
+  console.error(`room for ${got.answersLeft} more ${got.answersLeft === 1 ? 'answer' : 'answers'} (${got.megabytesLeft} MB)`);
   if (got.readUntil) console.error(`answers can be fetched until ${got.readUntil}`);
   for (const file of got.written) console.log(file);
   return 0;
@@ -181,8 +182,8 @@ async function main(args: string[]): Promise<number> {
   let server = DEFAULT_SERVER;
   let intro = false;
   let audience = false;
-  let days = 30;
-  let reports = 3;
+  let days: number | undefined;
+  let reports: number | undefined;
   const files: string[] = [];
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--server') server = args[++i] ?? '';
@@ -195,14 +196,14 @@ async function main(args: string[]): Promise<number> {
       return 0;
     } else files.push(args[i] as string);
   }
-  if (files.length !== 1 || !server) {
+  if (files.length !== 1 || !server || (!audience && (days !== undefined || reports !== undefined))) {
     console.error(USAGE);
     return 2;
   }
   const path = files[0] as string;
   try {
     const made = await makeShareLink(new Uint8Array(readFileSync(path)), {
-      fileName: basename(path), server, intro, ...(audience && { audience: { days, reports } }),
+      fileName: basename(path), server, intro, ...(audience && { audience: { days: days ?? 30, reports: reports ?? 3 } }),
     });
     console.error(`${made.preview.source.title}: ${made.preview.margins.length} Margins with words, ${megabytes(made.sealedPacketBytes)} sealed`);
     if (made.expiresAt) console.error(`expires ${made.expiresAt}`);

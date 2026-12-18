@@ -193,7 +193,7 @@ type Server struct {
 	permits          permitBook
 	requestCounts    map[logKey]int
 	// audienceReporters is, per audience link, the keyed hashes of the networks that have reported it
-	// (#6012, audience_reports.go). Memory only; a link's entry goes when it comes down.
+	// (#6012, audience_reports.go). Memory only; a link's entry goes when it comes down, or within the hour after it ends.
 	audienceMu        sync.Mutex
 	audienceReporters map[string]map[string]time.Time
 	abuseCounts       map[abuseKey]int

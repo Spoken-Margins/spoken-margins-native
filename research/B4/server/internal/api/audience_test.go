@@ -292,3 +292,23 @@ func TestTheAudienceCountKeepsNothingAboutAReporterOnDisk(t *testing.T) {
 		}
 	}
 }
+
+func TestAudienceReportersOnOneIPv6SiteCountOnce(t *testing.T) {
+	owner := newOwnerKey(t)
+	c := audienceHarness(t, owner)
+	id, _ := c.uploaded(owner.signed(t, loadReplyVector(t), 15, 3, c.clock.Now(), nonce(t)))
+	steps := []struct{ addr, count string }{
+		{"[2001:db8:1:1::1]", "1 of 3"},
+		{"[2001:db8:1:2::7]", "1 of 3"}, // another /64 of the same /48: the same reporter
+		{"[2001:db8:2::1]", "2 of 3"},
+	}
+	for i, s := range steps {
+		code, body := postReport(c.h, id, harassment(), s.addr)
+		if code != 200 || !strings.Contains(body, "("+s.count+")") {
+			t.Fatalf("report %d from %s: HTTP %d, page %q", i, s.addr, code, body)
+		}
+	}
+	if linkIsDown(c.h, id) {
+		t.Fatal("two IPv6 sites took the audience link down")
+	}
+}

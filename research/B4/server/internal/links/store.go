@@ -518,7 +518,9 @@ func (s *Store) IsOpened(id, token string, now time.Time) bool {
 // LinkInfo is what a served link's own page needs to say about it (#6012): how many days it was made for,
 // and, for an audience link, how many reports from different people take it down.
 type LinkInfo struct {
-	Days            int
+	Days int
+	// DaysLeft is the whole days, rounded up, until the link ends.
+	DaysLeft        int
 	AudienceReports int
 	AudienceCount   int
 }
@@ -535,6 +537,8 @@ func (s *Store) Info(id string, now time.Time) (LinkInfo, error) {
 		return LinkInfo{}, ErrGone
 	}
 	info := LinkInfo{Days: int(meta.lifetime() / (24 * time.Hour))}
+	day := 24 * time.Hour
+	info.DaysLeft = int((meta.ExpiresAt.Sub(now) + day - 1) / day)
 	if meta.Audience != nil {
 		info.AudienceReports, info.AudienceCount = meta.Audience.Reports, meta.Audience.Count
 	}
