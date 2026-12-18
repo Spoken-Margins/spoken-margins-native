@@ -19,6 +19,10 @@ public struct SleepTimerSourceHold: Equatable, Sendable {
         case sourcePlayed
         /// The listener started a Margin's voice, a Margin moment or a review, or a recording, themselves.
         case listenerStartedMargin
+        /// The listener pressed Next chapter or Skim (in the app, the Live Activity, the Lock Screen). A summary it
+        /// starts, or one it skips, plays on at its landing place, as a plain chapter jump does, though the source
+        /// doesn't play until the summary ends.
+        case listenerNavigated
         /// The listener armed a new sleep timer.
         case timerArmed
         /// The open session is now `sessionId` (another item, a new session, or none).
@@ -38,7 +42,7 @@ public struct SleepTimerSourceHold: Equatable, Sendable {
         switch event {
         case .timerEnded(let sessionId):
             heldSessionId = sessionId
-        case .sourcePlayed, .listenerStartedMargin, .timerArmed:
+        case .sourcePlayed, .listenerStartedMargin, .listenerNavigated, .timerArmed:
             heldSessionId = nil
         case .sessionChanged(let sessionId):
             if sessionId != heldSessionId { heldSessionId = nil }

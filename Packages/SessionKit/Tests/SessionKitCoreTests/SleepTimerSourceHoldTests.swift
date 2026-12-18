@@ -35,6 +35,16 @@ final class SleepTimerSourceHoldTests: XCTestCase {
         XCTAssertTrue(hold.allowsReturnOnItsOwn(sessionId: "s1"), "the next morning's moment, started from the paused source, returns to it")
     }
 
+    /// Next chapter (or Skim) the next morning: its summary plays from the paused source and must play on at the chapter
+    /// start, as a plain jump does. The press never makes the source play before the summary ends, so `.sourcePlayed`
+    /// can't end the hold for it (audit of #6394).
+    func testANextChapterOrSkimPressEndsTheHoldSoItsSummaryPlaysOn() {
+        var hold = ended()
+        hold.note(.listenerNavigated)
+        XCTAssertFalse(hold.isHolding)
+        XCTAssertTrue(hold.allowsReturnOnItsOwn(sessionId: "s1"), "the summary the listener asked for lands and plays on")
+    }
+
     func testArmingANewTimerEndsTheHold() {
         var hold = ended()
         hold.note(.timerArmed)

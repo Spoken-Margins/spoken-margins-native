@@ -42,11 +42,14 @@ extension Gate1AppModel {
 
     func skimForward() {
         noteCatchUp(.scrub) // Skim puts the caught-up card away (#4785)
+        // A press during a summary completes it, and it plays on as it would have; a sleep timer's hold ends (#6391).
+        sleepTimerFade.sourceHold.note(.listenerNavigated)
         skimBridge.perform(direction: .forward)
     }
 
     func skimBackward() {
         noteCatchUp(.scrub)
+        sleepTimerFade.sourceHold.note(.listenerNavigated)
         skimBridge.perform(direction: .backward)
     }
 
