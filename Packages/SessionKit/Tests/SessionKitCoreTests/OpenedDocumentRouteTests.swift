@@ -37,8 +37,19 @@ final class OpenedDocumentRouteTests: XCTestCase {
     }
 
     func testAFileThatIsNotPlainTextKeepsItsOwnRoute() {
-        for name in ["a.spokenmargins", "paper.pdf", "book.epub", "episode.mp3", "edition.json", "photo.heic", "noextension", ""] {
+        for name in ["a.spokenmargins", "paper.pdf", "book.epub", "episode.mp3", "photo.heic", "noextension", ""] {
             XCTAssertNil(route(name, plainText: false), name)
+        }
+    }
+
+    /// A `.json` opened from Files, AirDrop or Mail goes to the one JSON route the Add sheet uses, where the file's own
+    /// `schemaVersion` (`LinkListPick`) decides between a link list and a Listening Edition, never the name (#6439).
+    func testAnOpenedJSONFileGoesToTheSameSchemaVersionSortAsAPickFromFiles() {
+        for name in ["list.json", "edition.json", "LIST.JSON", "my AI reply.Json", "a.b.json"] {
+            for plainText in [false, true] { XCTAssertEqual(route(name, plainText: plainText), .structuredJSON, name) }
+        }
+        for name in ["list.json.txt", "list.jsonl", "list.geojson", "json"] {
+            XCTAssertNotEqual(route(name, plainText: false), .structuredJSON, name)
         }
     }
 

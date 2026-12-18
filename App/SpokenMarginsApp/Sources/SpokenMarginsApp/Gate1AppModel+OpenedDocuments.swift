@@ -3,7 +3,7 @@ import SessionKit
 import UniformTypeIdentifiers
 
 /// Files another app opens in Spoken Margins: a `.vtt`, `.srt`, `.docx` or `.txt` from Files, Mail or an AirDrop, and a
-/// Listening Edition `.json` (#2997). Which files are taken, and every sentence, are SessionKit's
+/// `.json` link list or Listening Edition (#2997). Which files are taken, and every sentence, are SessionKit's
 /// (`OpenedDocumentRoute`, `TranscriptImportMessage`); this is the model's thin call, and it goes through the same one
 /// import as a pick from Files (`importFilesWithTranscriptRule`), so a file is never judged two ways.
 extension Gate1AppModel {
@@ -13,7 +13,6 @@ extension Gate1AppModel {
     /// progress is not disturbed. The import's own banner says what was added.
     func handleOpenedFile(_ url: URL) -> Bool {
         guard url.isFileURL else { return false }
-        if url.pathExtension.lowercased() == "json" { importListeningEditionFile(url); return true }
         let isPlainText = UTType(filenameExtension: url.pathExtension)?.conforms(to: .plainText) == true
         guard let route = OpenedDocumentRoute.route(forFileNamed: url.lastPathComponent, isPlainText: isPlainText) else {
             return false
@@ -23,8 +22,22 @@ extension Gate1AppModel {
             reportFailure(message)
         case .transcriptRule, .text:
             importOpenedDocument(url)
+        case .structuredJSON:
+            importOpenedJSON(url)
         }
         return true
+    }
+
+    /// A `.json` opened from Files, AirDrop or Mail goes through the Add sheet's one JSON route (#6439): a link list adds
+    /// its links (a titled one becomes a collection) and only a file that is not a link list reaches the edition import.
+    private func importOpenedJSON(_ url: URL) {
+        Task { @MainActor in
+            let result = await importJSONFiles([url])
+            for found in result.collections {
+                guard let file = found.url, let title = found.collectionTitle else { continue }
+                await importLinkListAsCollection(file, list: found.list, title: title)
+            }
+        }
     }
 
     /// The opened files waiting their turn, newest last. The system calls `handleIncomingURL` once per file, so several
