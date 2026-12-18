@@ -61,6 +61,19 @@ A week after the first script gates, the desk's daily hand-off on #184 counts tw
 
 The Test Desk drives the simulator with the iOS simulator tool (`mcp__Claude_Code_iOS_Simulator__control`), never with computer use, Device Hub or Simulator.app; it works with this repo's Xcode 27 (Build 34 baseline, 2026-10-16). Each journey runs in a helper agent of its own: see the journey skill, Driving.
 
+## Before arming several PRs nobody compiled: the batch compile check
+
+This is an optional tool, not a CI step and not a required check (owner, 2026-12-18, #6469). Use it on the owner's Mac when you are about to arm several app PRs and nobody compiled them. Since the per-PR app build went (#4572), the merge queue is the first place an app PR compiles, and one that doesn't compile fails every merge group it joins. On 2026-12-18 two such PRs caused 22 failed merge-group runs, at 25 to 60 hosted Mac minutes each.
+
+```
+scripts/batch_compile_check.py 6465 6452 6460
+scripts/batch_compile_check.py --armed
+```
+
+It merges each PR onto a fresh `origin/main` in a throwaway worktree, skips any PR that conflicts, and runs one simulator `build-for-testing` through `scripts/xcodebuild-lane`. That takes about three minutes. It prints one line per PR: compiles in the set, breaks the build (with the file and line), conflicts, or not included. Add `--bisect` to build once more without the PRs it blames, so you learn whether the rest compile; it never runs more than three builds. It refuses to start with less than 15 GB free (`--min-free-gb` changes that). It removes its worktree when it ends, and it never touches your checkout, a simulator or GitHub.
+
+What it shows: that these PRs compile together, with this Mac's Xcode. What it does not show: that they work, that their tests pass, or that the hosted runner's Xcode agrees. "Likely culprit" means the PR changed the file the error is in; an error in a file no PR touched is listed on its own line.
+
 ## Guard rails (deterministic, not advisory)
 
 - **Only the Test Desk boots simulators.** A1 installs a `PreToolUse` hook in the Mac's **user-level** settings (`~/.claude/settings.json`), so it applies to every session whatever branch it started on. It blocks `xcrun simctl boot|install|launch`, `xcodebuild test`, and `verify-tests.py --plan app|adapters|ui|release` unless the session is the Test Desk. Stream agents then *can't* start a simulator flood by accident. `AGENTS.md` sends `--plan app` through the lane for this reason.
