@@ -5493,7 +5493,7 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
         XCTAssertNotNil(gate.continuation)
         model.switchPendingVoiceCaptureToWrittenMargin()
         let draft = try XCTUnwrap(model.writtenMarginDraft)
-        try await gate.finishAndSettle(true)
+        try await gate.finishAndSettle(true, on: model)
         XCTAssertFalse(model.snapshot.isRecording)
         XCTAssertEqual(model.writtenMarginDraft?.captureID, draft.captureID)
         model.cancelWrittenMargin()
@@ -5501,7 +5501,7 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
         for _ in 0..<100 where gate.continuation == nil { await Task.yield() }
         XCTAssertNotNil(gate.continuation)
         model.cancelInterjection()
-        try await gate.finishAndSettle(true)
+        try await gate.finishAndSettle(true, on: model)
         XCTAssertFalse(model.snapshot.isRecording)
         XCTAssertFalse(model.recordingNavigationIsLocked)
         XCTAssertEqual(model.snapshot.status, .paused)
@@ -7461,15 +7461,14 @@ private final class MarginPermissionTestGate {
         continuation = nil
         pending?.resume(returning: granted)
     }
-    /// Answers the pending request and returns only once the answer is back in the app's hands, then gives the app's own
-    /// continuation (the grant handler) a generous run of hops. A fixed handful of yields let a handler that needed a few
-    /// more hops go unseen, and the "late grant changed nothing" checks passed anyway (#3714).
-    func finishAndSettle(_ granted: Bool) async throws {
+    /// Answers the pending request and returns only once the app has handled the answer (`settleMicrophoneAnswer`):
+    /// a recording started, a written Margin opened, or a stale answer dropped. A fixed run of yields let a handler that
+    /// needed more hops go unseen, and the "late grant changed nothing" checks passed anyway (#3714).
+    func finishAndSettle(_ granted: Bool, on model: Gate1AppModel) async throws {
         let before = answersReturned
         finish(granted)
-        for _ in 0..<1_000 where answersReturned == before { await Task.yield() }
+        await model.settleMicrophoneAnswer()
         XCTAssertEqual(answersReturned, before + 1, "the permission answer never reached the app")
-        for _ in 0..<200 { await Task.yield() }
     }
 }
 
@@ -7530,4 +7529,89 @@ private final class SameTitleFeedsURLProtocol: URLProtocol, @unchecked Sendable 
     }
 
     override func stopLoading() {}
+}
+
+/// #6338: a written first Margin ends the first-Margin prompt as a spoken one does. The onboarding steps, the voice
+/// choice and the saved-card state are the app's shared ones, so each test puts them back.
+@MainActor
+final class FirstWrittenMarginPromptAppTests: XCTestCase {
+    private var voicePreferences = VoicePreferencesSnapshot.capture()
+    private var priorOnboardingSteps: Any?
+    private var models: [Gate1AppModel] = []
+
+    override func setUp() {
+        super.setUp()
+        voicePreferences = VoicePreferencesSnapshot.capture()
+        priorOnboardingSteps = UserDefaults.standard.object(forKey: Gate1AppModel.onboardingStepsKey)
+        HearItLandState.shared.reset()
+    }
+
+    override func tearDown() {
+        models.forEach { $0.resetOnboardingProgressForTesting() }
+        models = []
+        HearItLandState.shared.reset()
+        if let priorOnboardingSteps {
+            UserDefaults.standard.set(priorOnboardingSteps, forKey: Gate1AppModel.onboardingStepsKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Gate1AppModel.onboardingStepsKey)
+        }
+        voicePreferences.restore()
+        super.tearDown()
+    }
+
+    /// A fresh listener on the seeded item, paused, with the first-Margin prompt due (#6338).
+    private func firstMarginPromptModel() -> Gate1AppModel {
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), recordingClient: NoopRecordingClient())
+        model.resetOnboardingProgressForTesting()
+        model.resetAndSeed()
+        model.declineCurrentTerms() // past the first-use voice choice, so the item starts
+        model.startItem(id: "item-pill")
+        model.pause()
+        XCTAssertTrue(promptDue(model), "the prompt is due before any Margin")
+        models.append(model)
+        return model
+    }
+
+    /// The prompt's own rule as Now Playing reads it, without the unit-test suppression.
+    private func promptDue(_ model: Gate1AppModel) -> Bool {
+        model.onboardingProgress.shouldShowFirstMarginPrompt(hasActiveSession: model.hasActiveSession, suppressed: false)
+    }
+
+    /// #6338: a written first Margin ended neither the "Say what you're thinking" prompt nor its ring, because only the
+    /// spoken save marked the first Margin. The saved card must still show for it.
+    func testAWrittenFirstMarginEndsTheFirstMarginPromptAndStillShowsItsCard() {
+        let model = firstMarginPromptModel()
+        model.beginWrittenMargin()
+        XCTAssertNotNil(model.writtenMarginDraft)
+        XCTAssertTrue(promptDue(model), "opening the pencil alone doesn't end the prompt")
+        model.saveWrittenMargin(text: "A first thought, in writing.")
+
+        XCTAssertNil(model.writtenMarginDraft)
+        XCTAssertTrue(model.isOnboardingStepComplete(.firstInterjection), "a written save is a first Margin")
+        XCTAssertFalse(promptDue(model), "the prompt ends with the save")
+        XCTAssertEqual(model.diagnostics["hearItLand"], "showWritten", "the first written save still shows its saved card")
+    }
+
+    /// #6338: Write instead, from the recorder, is a written save too.
+    func testAWrittenFirstMarginAfterSwitchingFromTheRecorderEndsThePrompt() {
+        let model = firstMarginPromptModel()
+        model.beginInterjection()
+        XCTAssertTrue(model.snapshot.isRecording)
+        model.switchRecordingToWrittenMargin()
+        XCTAssertNotNil(model.writtenMarginDraft)
+        model.saveWrittenMargin(text: "Better in writing.")
+
+        XCTAssertTrue(model.isOnboardingStepComplete(.firstInterjection))
+        XCTAssertFalse(promptDue(model))
+    }
+
+    /// #6338: a cancelled written Margin leaves the prompt as it was.
+    func testACancelledWrittenMarginLeavesTheFirstMarginPrompt() {
+        let model = firstMarginPromptModel()
+        model.beginWrittenMargin()
+        model.cancelWrittenMargin()
+
+        XCTAssertFalse(model.isOnboardingStepComplete(.firstInterjection))
+        XCTAssertTrue(promptDue(model))
+    }
 }

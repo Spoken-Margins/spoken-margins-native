@@ -326,7 +326,7 @@ extension Gate1AppModel {
     /// written Margin at the same place instead of leaving them on an error (#2852). A permission denied earlier
     /// keeps the recovery card (Write instead, Open Settings).
     private func requestMicrophoneThenRecord(requestedAt: Date, captureID voiceCaptureRequestID: UUID, fallsBackToWritten: Bool = false) {
-        Task {
+        microphoneAnswerHandling = Task {
             let granted = await requestMicrophonePermission()
             switch marginCapture.resolvePermission(for: voiceCaptureRequestID, granted: granted) {
             case .stale:
@@ -349,6 +349,16 @@ extension Gate1AppModel {
             case .granted:
                 startInterjectionRecording(requestedAt: requestedAt, captureID: voiceCaptureRequestID)
             }
+        }
+    }
+
+    /// Returns once the newest microphone answer has been handled (a recording started, a written Margin opened, a
+    /// denial shown, or a stale answer dropped), following requests that replace it. Production code never waits; tests do.
+    func settleMicrophoneAnswer() async {
+        while true {
+            let handling = microphoneAnswerHandling
+            await handling?.value
+            if handling == microphoneAnswerHandling { return }
         }
     }
 
@@ -585,6 +595,9 @@ extension Gate1AppModel {
             refreshMarginRowsInBackground(forItem: draft.capture.itemId)
             recordLandmarkClipsForNewestMargin() // #6017
             hearItLandAfterWrittenSave(itemId: draft.capture.itemId, atMs: draft.capture.anchor.mediaTimeMs) // card + "first Margin heard" (#4713, #4711)
+            // After the card: it reads "had saved before" first, as the spoken save does (#4713). A written save is a first
+            // Margin too, so the first-Margin prompt and its ring end with it (#6338).
+            recordSavedInterjectionForOnboarding()
             if draft.priorWasPlaying && snapshot.status == .paused {
                 AppHaptics.play(.warning)
                 reportWarning("Margin saved. Playback is paused; tap Play to continue.", savesMargin: true)

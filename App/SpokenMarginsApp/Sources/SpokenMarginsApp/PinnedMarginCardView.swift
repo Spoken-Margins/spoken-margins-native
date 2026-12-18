@@ -147,7 +147,7 @@ struct PinnedMarginCardBody: View {
     static let maxContentHeight: CGFloat = 380
 
     var body: some View {
-        HeightCap(maxHeight: min(Self.maxContentHeight, playerCap ?? Self.maxContentHeight)) {
+        PinnedCardHeightCap(maxHeight: min(Self.maxContentHeight, playerCap ?? Self.maxContentHeight)) {
             VStack(alignment: .leading, spacing: 8) {
                 // The words scroll inside the card once they would push it past its cap; the buttons are always whole.
                 ViewThatFits(in: .vertical) {
@@ -391,20 +391,5 @@ struct PinnedMarginCardBody: View {
         case .letFriendKnow: "paperplane"
         case .changeMarginDestination: "tray.full"
         }
-    }
-}
-
-/// Offers its content no more than `maxHeight` and is as tall as the content then is. `.frame(maxHeight:)` would instead
-/// stretch a short card to the whole height it is offered.
-private struct HeightCap: Layout {
-    let maxHeight: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let capped = ProposedViewSize(width: proposal.width, height: min(proposal.height ?? maxHeight, maxHeight))
-        return subviews.first?.sizeThatFits(capped) ?? .zero
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }

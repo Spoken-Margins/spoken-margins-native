@@ -93,40 +93,28 @@ struct SpeechAskCard: View {
 
     private var isLargeText: Bool { dynamicTypeSize >= .xLarge }
 
+    /// The player's cap on a pinned card's words and buttons (`pinnedCardCap`): 75% of the pane in the landscape split,
+    /// the room above the dock upright. Nil outside the player.
+    @Environment(\.pinnedCardCap) private var playerCap
+
+    /// The cap is for a card inside 12 pt of its own padding and 8 pt of the slot's, top and bottom
+    /// (`PlayerSplitLayout.pinnedCardPadding`); this card has 16 pt of its own, so its content gets 8 pt less.
+    private var contentCap: CGFloat? { playerCap.map { max($0 - 8, 0) } }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "text.bubble")
-                    .font(.title3)
-                    .foregroundStyle(AppColors.listeningAccent)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(wording.headline).font(.headline)
-                    if let detail = wording.detail {
-                        Text(detail)
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.85))
-                    }
+        // Like a friend's card (#5707): the words scroll inside the card once they would push it past the player's cap,
+        // and Yes and Not now are always whole. With no cap the card had no limit, and on an iPhone on its side at
+        // accessibility-large it filled the pane and pushed the player's controls off the screen (#6352).
+        PinnedCardHeightCap(maxHeight: contentCap) {
+            VStack(alignment: .leading, spacing: 8) {
+                ViewThatFits(in: .vertical) {
+                    words
+                    ScrollView { words }
+                        .scrollBounceBehavior(.basedOnSize)
                 }
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            }
-            let row = isLargeText ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
-            row {
-                Button { controller.yes(model: model) } label: {
-                    Text("Yes").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                .accessibilityLabel(wording.yesAccessibilityLabel)
-                .accessibilityIdentifier("speechAsk.yes")
-                Button { controller.notNow() } label: {
-                    Text("Not now").minimumTapTarget()
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.85))
-                .accessibilityLabel("Not now")
-                .accessibilityIdentifier("speechAsk.notNow")
+                buttons
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
             }
         }
         .foregroundStyle(.white)
@@ -137,5 +125,46 @@ struct SpeechAskCard: View {
         .onAppear { if controller.shouldAnnounceCard() { AccessibilityNotification.Announcement(wording.headline).post() } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("speechAsk.card")
+    }
+
+    /// The icon, the headline and the detail line.
+    private var words: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "text.bubble")
+                .font(.title3)
+                .foregroundStyle(AppColors.listeningAccent)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(wording.headline).font(.headline)
+                if let detail = wording.detail {
+                    Text(detail)
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.85))
+                }
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// Yes and Not now: side by side, stacked from `.xLarge` up.
+    private var buttons: some View {
+        let row = isLargeText ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
+        return row {
+            Button { controller.yes(model: model) } label: {
+                Text("Yes").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .accessibilityLabel(wording.yesAccessibilityLabel)
+            .accessibilityIdentifier("speechAsk.yes")
+            Button { controller.notNow() } label: {
+                Text("Not now").minimumTapTarget()
+            }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white.opacity(0.85))
+            .accessibilityLabel("Not now")
+            .accessibilityIdentifier("speechAsk.notNow")
+        }
     }
 }

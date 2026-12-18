@@ -99,6 +99,7 @@ NOT_HELD = {
     'scripts/ci_harness.py': REPORT,
     'scripts/ci_step_budgets.py': REPORT,
     'scripts/deploy_wait_alert.py': REPORT,
+    'scripts/dep_vuln_watch.py': REPORT,
     'scripts/flake_tally.py': REPORT,
     'scripts/flake_tally_report.py': REPORT,
     'scripts/interaction_limit_watch.py': REPORT,

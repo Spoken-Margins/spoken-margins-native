@@ -18,6 +18,10 @@ struct AIBriefFlow: View {
     let model: Gate1AppModel
     /// The tile the listener tapped. A stored flow for another job starts this one fresh.
     let tile: AIBriefJob.Tile
+    /// Play All hands its collection here and closes the sheet; the screen that presented the sheet plays it once the
+    /// sheet has gone (#6361). Playing starts the player, which takes the tabs and this sheet's presenter away: a play
+    /// started from inside the sheet left it orphaned over Now Playing, blank and deaf to Cancel, for about 40 seconds.
+    let playAfterClose: (AIBriefCollectionPlay) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -29,7 +33,6 @@ struct AIBriefFlow: View {
     @State private var copiedAgain = false
     @State private var isPreparingShare = false
     @State private var sharedWithoutSignals = false
-    @State private var pendingNewMarginsOffer: NewMarginsOfferRequest?
     /// Tidy's brief draws four of the listener's own show covers, from the artwork Following already keeps.
     @State private var artwork = FollowingArtworkCache()
     /// The notes a listener wrote on the Your AI screen before #5604 prefill the Crash course topic once (Default taken 10).
@@ -605,8 +608,8 @@ struct AIBriefFlow: View {
     // MARK: In your Library (#5604)
 
     /// After a paste that filled a Library collection: a check that rises in, "In your Library", the collection row (it
-    /// opens the collection in the Library), its first three entries, and a pinned Play All that plays it as the
-    /// collection row's own Play All does, then closes the sheet.
+    /// opens the collection in the Library), its first three entries, and a pinned Play All that closes the sheet
+    /// and has the screen under it play the collection as the row's own Play All does (#6361).
     private func libraryPage(_ collectionID: String) -> some View {
         let row = model.libraryCollectionRows.first { $0.collectionID == collectionID }
         let titles = (row?.progress.itemIDs ?? []).prefix(3).compactMap { id in model.libraryItems.first { $0.id == id }?.title }
@@ -704,20 +707,15 @@ struct AIBriefFlow: View {
             VStack {
                 primaryButton(AIBriefJob.playAll, symbol: "play.fill", id: "aiBrief.playAll", isEnabled: row?.playPlan != nil) {
                     guard let row, let plan = row.playPlan else { return }
-                    var askedFirst = false
-                    model.playCollection(plan, name: row.name) { request in
-                        pendingNewMarginsOffer = request
-                        askedFirst = true
-                    }
-                    // A friend's new Margins asked first stay on this sheet; otherwise it closes as the collection plays.
-                    if !askedFirst { finish() }
+                    // Closes first; a friend's new Margins are asked about on the screen under it (#6361).
+                    playAfterClose(AIBriefCollectionPlay(plan: plan, name: row.name))
+                    finish()
                 }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .background(.bar)
         }
-        .newMarginsOffer($pendingNewMarginsOffer)
     }
 
     // MARK: Buttons
@@ -897,3 +895,10 @@ private protocol AIBriefChoice: Hashable, RawRepresentable where RawValue == Str
 extension AIBriefJob.Level: AIBriefChoice {}
 extension AIBriefJob.Pace: AIBriefChoice {}
 extension AIBriefJob.FriendTime: AIBriefChoice {}
+
+/// The collection Your AI's "In your Library" Play All chose, played by the screen under the sheet once it has closed
+/// (#6361).
+struct AIBriefCollectionPlay: Equatable {
+    let plan: LibraryCollectionPlayPlan
+    let name: String
+}

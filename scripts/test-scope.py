@@ -524,6 +524,51 @@ def classify_path(root, path, diff_text='', build_script_paths=frozenset()):
     return Finding(path, 2, 'unknown', commands=T2_COMMANDS)
 
 
+# #6314: the app test classes that use a type a changed SessionKit source declares. reaching_classes follows app
+# sources only, so #6305 changed InterruptionBackgroundHold's behaviour, the scope named only SessionKit suites, and
+# MediaPlaybackInterruptionTests (which builds the hold with its own timings) first failed on main-t3. A class that
+# names a declared type directly is suggested; it is one hop, by name, and shares REACH_MAX_TESTS with reaching_classes.
+SESSIONKIT_SOURCES = SESSIONKIT + 'Sources/'
+
+
+def sessionkit_reaching_classes(root, changed, skip=(), budget=REACH_MAX_TESTS):
+    """([app test classes that name a type a changed SessionKit source declares], [(class, test count) over budget])."""
+    changed = [path for path in changed if path.startswith(SESSIONKIT_SOURCES) and path.endswith('.swift')]
+    if not changed:
+        return [], []
+    tests = swift_sources(root, APP_TESTS)
+    if not tests:
+        return [], []
+    names = set()
+    for path in changed:
+        try:
+            lines = strip_comments((root / path).read_text(errors='replace'))
+        except OSError:
+            continue
+        # Top-level types only: a nested `Outcome` or `Record` is too common a word to follow, and a test that uses one
+        # names the type around it.
+        for index, indent, name in member_declarations(lines):
+            if name and indent == 0 and re.match(r'\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:\w+\s+)*(?:struct|enum|class|protocol|actor)\s', lines[index]):
+                names.add(name)
+    words = {path: set(WORD.findall('\n'.join(lines))) for path, lines in tests.items()}
+    names = {name for name in names if sum(name in w for w in words.values()) <= REACH_FANOUT}
+    audio_diff = any(Path(path).name in SESSIONKIT_AUDIO_FILES or '/SessionKitAudio/' in path for path in changed)
+    classes = []
+    for path in sorted(tests):
+        if words[path] & names:
+            for name in TEST_CLASS.findall('\n'.join(tests[path])):
+                if name not in classes and name not in skip and (audio_diff or not REACH_AUDIO_DEVICE_CLASS.match(name)):
+                    classes.append(name)
+    counts, picked, left_out, total = test_counts(tests), [], [], 0
+    for name in classes:
+        if total + counts.get(name, 0) <= budget:
+            picked.append(name)
+            total += counts.get(name, 0)
+        else:
+            left_out.append((name, counts.get(name, 0)))
+    return picked, left_out
+
+
 def classify(paths, diffs=None, root=ROOT):
     diffs = diffs or {}
     scripts = build_scripts(root)
@@ -540,6 +585,15 @@ def classify(paths, diffs=None, root=ROOT):
         if note and note not in notes:
             notes.append(note)
     reach, left_out = reaching_classes(root, [f.path for f in findings if f.path.endswith('.swift')], skip=app_tests)
+    spent = sum(test_counts(swift_sources(root, APP_TESTS)).get(name, 0) for name in reach) if reach else 0
+    kit_reach, kit_left_out = sessionkit_reaching_classes(root, [f.path for f in findings], skip=app_tests + reach,
+                                                          budget=REACH_MAX_TESTS - spent)
+    if kit_reach:
+        app_tests.extend(name for name in kit_reach if name not in app_tests)
+        notes.append('Used by app tests (#6314): ' + ', '.join(kit_reach) + ' name a type this SessionKit change '
+                     'declares. Optional, never holds the merge (#4572); to run them: gh workflow run branch-t3.yml '
+                     f"--ref main -f branch=<branch> -f tests='{' '.join(kit_reach)}' -f pr=<n>.")
+    left_out = left_out + [entry for entry in kit_left_out if entry not in left_out]
     extra = [name for name in reach if name not in app_tests]
     if extra:
         app_tests.extend(extra)

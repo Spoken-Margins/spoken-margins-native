@@ -138,11 +138,14 @@ extension Gate1AppModel {
         let passes = sharedMarginPlacementPasses
         let hidden = hiddenSenders.current
         let generation = backgroundRefresh.beginItem()
+        let hold = itemReloadReadHold
         backgroundRefresh.holdItem(Task { [weak self] in
             let detail = await Task.detached(priority: .userInitiated) {
-                try? ItemDetailLoader.load(
+                let detail = try? ItemDetailLoader.load(
                     id: id, store: store, snapshotItemId: snapshotItemId,
                     snapshotSessionId: snapshotSessionId, placementPasses: passes, hiddenSenders: hidden)
+                await hold?()
+                return detail
             }.value
             guard let self, let detail, !Task.isCancelled,
                   self.backgroundRefresh.isCurrentItem(generation), self.activeItemId == id else { return }
@@ -229,7 +232,13 @@ extension Gate1AppModel {
     }
 
     func publishLibrary(_ data: LibraryReadSnapshot) {
-        let rows = LibraryRowBuilder.rows(from: data, context: startupAudioContext)
+        var rows = LibraryRowBuilder.rows(from: data, context: startupAudioContext)
+        // The store's place for the playing item can be behind the playhead: keep the session's, so the row doesn't
+        // step back from "11 min" to "12 min" when a read lands (#6276).
+        if snapshot.sessionId != nil {
+            rows.takeLivePlace(ofItem: snapshot.itemId, progressPercent: snapshot.sourceProgressPercent,
+                               mediaTimeMs: snapshot.currentMediaTimeMs)
+        }
         if libraryItems != rows { libraryItems = rows }
         if let stored = data.collections { libraryCollections.publish(stored, folders: data.libraryFolders) } // read with the rows, so the chips never snap in (#4343)
         let deleted = Self.recentlyDeletedRows(from: data)

@@ -606,5 +606,44 @@ class AppCompileScopeTests(unittest.TestCase):
         self.assertIn('app=true', bad)
 
 
+class SessionKitTypeUsedByAppTests(unittest.TestCase):
+    """#6314: #6305 changed InterruptionBackgroundHold in SessionKit, the scope named only SessionKit suites, and the app
+    test that builds the hold with its own timings (MediaPlaybackInterruptionTests) first failed on main-t3."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        self.write('Packages/SessionKit/Sources/SessionKit/InterruptionBackgroundHold.swift', (
+            'public final class InterruptionBackgroundHold {\n'
+            '    public enum Outcome { case held }\n'
+            '    public func interruptionBegan() {}\n}\n'))
+        self.write('App/SpokenMarginsAppTests/MediaPlaybackInterruptionTests.swift', (
+            'import XCTest\nfinal class MediaPlaybackInterruptionTests: XCTestCase {\n'
+            '    func testWatch() { _ = InterruptionBackgroundHold.self }\n}\n'))
+        self.write('App/SpokenMarginsAppTests/OutcomeTests.swift', (
+            'import XCTest\nfinal class OutcomeTests: XCTestCase {\n'
+            '    func testOther() { let Outcome = 1; _ = Outcome }\n}\n'))
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def write(self, path, text):
+        (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / path).write_text(text)
+
+    def test_an_app_test_that_names_a_changed_sessionkit_type_is_suggested_with_a_branch_t3_command(self):
+        result = scope.classify(['Packages/SessionKit/Sources/SessionKit/InterruptionBackgroundHold.swift'], None,
+                                root=self.root)
+        self.assertEqual(result['app_tests'], ['MediaPlaybackInterruptionTests'])
+        self.assertTrue(any('#6314' in note and "tests='MediaPlaybackInterruptionTests'" in note
+                            for note in result['notes']))
+
+    def test_a_sessionkit_test_change_suggests_no_app_tests(self):
+        self.write('Packages/SessionKit/Tests/SessionKitCoreTests/HoldTests.swift',
+                   'import XCTest\nfinal class HoldTests: XCTestCase {}\n')
+        result = scope.classify(['Packages/SessionKit/Tests/SessionKitCoreTests/HoldTests.swift'], None, root=self.root)
+        self.assertEqual(result['app_tests'], [])
+
+
 if __name__ == '__main__':
     unittest.main()

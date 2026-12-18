@@ -143,11 +143,15 @@ ADD_BUILD_PAUSE = 30
 ADD_BUILD_CEILING = 600  # assign's build was processed long before the Approve; ten minutes is ample
 
 
+ADD_422_TRIES = 10
+
+
 def add_build_to_group(asc, group_id, build_id, deadline, already=lambda: False, sleep=time.sleep,
                        clock=time.monotonic):
     """Adds the build to the group, again every ADD_BUILD_PAUSE seconds while Apple answers 404 (the build not known
     to the group endpoint yet), until DEADLINE on CLOCK. ALREADY is read before each try, so a build that automatic
     distribution put in the group meanwhile is not added twice. Any other answer, or a 404 at the deadline, fails."""
+    refused = 0
     while True:
         if already():
             return False
@@ -156,7 +160,14 @@ def add_build_to_group(asc, group_id, build_id, deadline, already=lambda: False,
                      {'data': [{'type': 'builds', 'id': build_id}]})
             return True
         except Failure as error:
-            if error.status != 404 or clock() >= deadline:
+            # 422 "Cannot add internal group to a build" (run 49771386380, Build 38.9): the same race from the other
+            # side, the build already in the group by automatic distribution but not yet readable there. Read again
+            # a few times (ALREADY) before giving up, instead of failing the run and skipping What to Test.
+            if error.status == 422 and 'internal group' in str(error):
+                refused += 1
+                if refused > ADD_422_TRIES:
+                    raise
+            elif error.status != 404 or clock() >= deadline:
                 raise
         sleep(ADD_BUILD_PAUSE)
 

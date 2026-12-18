@@ -36,6 +36,11 @@ struct YourAISettingsScreen: View {
     /// A pasted collection's follow preview, pushed on this screen's own stack (#5474). Not the catalog drawer: this
     /// screen is also pushed inside "Where should this go?", a sheet the root can't present the drawer over.
     @State private var collectionPreview: OPMLImportModel?
+    /// Play All in a job's "In your Library" page: played here once the job's sheet has gone (#6361), as
+    /// Save from Safari's sheet does, since playing takes away the tabs this screen and its sheet sit in.
+    @State private var collectionToPlay: AIBriefCollectionPlay?
+    /// A friend's new Margins in that collection, asked about here as the Library row asks (#474).
+    @State private var pendingNewMarginsOffer: NewMarginsOfferRequest?
 
     /// What the "Paste your AI's reply" row shows.
     private enum PasteRow: Equatable {
@@ -45,8 +50,13 @@ struct YourAISettingsScreen: View {
         case refused(String)
     }
 
-    init(model: Gate1AppModel) {
+    /// Set when this screen sits inside a sheet ("Where should this go?"): a job's Play All is handed to that sheet, which
+    /// closes and then plays (#6361). Nil in Settings, where this screen plays it itself.
+    let playsAfterHostCloses: ((AIBriefCollectionPlay) -> Void)?
+
+    init(model: Gate1AppModel, playsAfterHostCloses: ((AIBriefCollectionPlay) -> Void)? = nil) {
         self.model = model
+        self.playsAfterHostCloses = playsAfterHostCloses
         _quickAccess = ObservedObject(wrappedValue: model.quickAccess)
     }
 
@@ -85,12 +95,21 @@ struct YourAISettingsScreen: View {
                     .miniPlayerKeepOut()
             }
         }
-        .trackedSheet(isPresented: Binding(get: { briefTile != nil }, set: { if !$0 { briefTile = nil } })) {
+        .trackedSheet(isPresented: Binding(get: { briefTile != nil }, set: { if !$0 { briefTile = nil } }), onDismiss: {
+            guard let play = collectionToPlay else { return }
+            collectionToPlay = nil
+            if let playsAfterHostCloses {
+                playsAfterHostCloses(play)
+            } else {
+                model.playCollection(play.plan, name: play.name) { pendingNewMarginsOffer = $0 }
+            }
+        }) {
             if let briefTile {
-                AIBriefFlow(model: model, tile: briefTile)
+                AIBriefFlow(model: model, tile: briefTile, playAfterClose: { collectionToPlay = $0 })
                     .presentationDetents([.large])
             }
         }
+        .newMarginsOffer($pendingNewMarginsOffer)
     }
 
     /// Opens the waiting collection `key` that this screen's Paste row brought in.
@@ -230,8 +249,7 @@ struct YourAISettingsScreen: View {
                     begin(model.importAIReplyFile(url))
                 }
             } label: {
-                Label(YourAIWords.chooseFile, systemImage: "doc")
-                    .fixedSize(horizontal: false, vertical: true)
+                YourAIRowLabel(title: YourAIWords.chooseFile, systemImage: "doc", stacked: dynamicTypeSize.isAccessibilitySize)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }
@@ -246,8 +264,7 @@ struct YourAISettingsScreen: View {
                         Text(status.hasFolder ? status.displayName : QuickFolderStatus.noneChosen)
                     }
                 } label: {
-                    Label(YourAIWords.quickFolder, systemImage: "folder")
-                        .fixedSize(horizontal: false, vertical: true)
+                    YourAIRowLabel(title: YourAIWords.quickFolder, systemImage: "folder", stacked: dynamicTypeSize.isAccessibilitySize)
                 }
                 .accessibilityIdentifier("yourAI.quickFolder")
                 QuickFolderPickerButton(
@@ -280,10 +297,10 @@ struct YourAISettingsScreen: View {
             } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        // At the largest text sizes the label wraps instead of ending in "…" (#5646); so does every
-                        // other row label on this screen.
-                        Label(paste == .reading ? YourAIWords.readingList : YourAIWords.pasteReply, systemImage: "doc.on.clipboard")
-                            .fixedSize(horizontal: false, vertical: true)
+                        // At the largest text sizes the label wraps in full instead of ending in "…" (#5646, #6367); so
+                        // does every other row label on this screen.
+                        YourAIRowLabel(title: paste == .reading ? YourAIWords.readingList : YourAIWords.pasteReply,
+                                       systemImage: "doc.on.clipboard", stacked: dynamicTypeSize.isAccessibilitySize)
                         // The old "Last list" row merged into this detail (#5604).
                         if let lastDetail {
                             Text(lastDetail)
@@ -373,5 +390,32 @@ struct YourAISettingsScreen: View {
         if calendar.isDateInToday(date) { return "today" }
         if calendar.isDateInYesterday(date) { return "yesterday" }
         return date.formatted(.dateTime.month(.abbreviated).day())
+    }
+}
+
+/// A row label on Your AI that always shows its whole title (#6367). A system `Label` in these Form rows still ended in
+/// "…" at AX5 with `.fixedSize(horizontal: false, vertical: true)` on it (#5682): "Paste your AI's r…", and "Choose a file"
+/// broke inside a word ("Cho / ose a fi…") because the icon column left the title too narrow. So the title is a plain
+/// `Text` with no line limit, beside its icon at ordinary sizes and under it at accessibility sizes, where it gets the
+/// row's full width.
+struct YourAIRowLabel: View {
+    let title: String
+    let systemImage: String
+    let stacked: Bool
+
+    var body: some View {
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+        layout {
+            Image(systemName: systemImage)
+                .accessibilityHidden(true)
+            Text(title)
+                .lineLimit(nil)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .layoutPriority(1)
+        }
+        .accessibilityElement(children: .combine)
     }
 }

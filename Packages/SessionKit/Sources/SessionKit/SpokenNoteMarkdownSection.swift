@@ -71,7 +71,7 @@ enum SpokenNoteMarkdownSection {
                     paragraph.append(sentence.text)
                     guard let id = sentence.segmentId, let margins = marginsBySegment[id] else { continue }
                     flush()
-                    for margin in margins { SessionExportMarkdownRenderer.appendInterjectionMarker(margin, to: &lines) }
+                    for margin in margins { SessionExportMarkdownRenderer.appendInterjectionMarker(margin, among: interjections, to: &lines) }
                 }
                 flush()
             }
@@ -79,7 +79,7 @@ enum SpokenNoteMarkdownSection {
         if !unplaced.isEmpty {
             lines.append(unplacedHeading)
             lines.append("")
-            for margin in unplaced { SessionExportMarkdownRenderer.appendInterjectionMarker(margin, to: &lines) }
+            for margin in unplaced { SessionExportMarkdownRenderer.appendInterjectionMarker(margin, among: interjections, to: &lines) }
         }
     }
 }
