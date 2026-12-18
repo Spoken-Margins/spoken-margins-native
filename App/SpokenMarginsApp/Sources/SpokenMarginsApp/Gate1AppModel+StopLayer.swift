@@ -147,6 +147,7 @@ extension Gate1AppModel {
             GoodPartsAsk.clear(itemId: itemId)
             // A pasted list's reply: Your AI's paste row and Last list now say what the list added (#6373).
             if sheet.fromListArrival {
+                self.goodParts.storedArrivalSheetID = sheet.id
                 LinkListArrivalRecord(title: nil, date: Date(), summary: preview.addedSummary(itemTitle: sheet.title)).save()
             }
             self.goodParts.close()
@@ -157,13 +158,8 @@ extension Gate1AppModel {
 
     /// Not now: closes and writes nothing. The ask is forgotten only for a reply that was read (the listener declined it).
     func goodPartsNotNow() {
-        if let sheet = goodParts.sheet, case .preview(let preview) = sheet.phase {
-            GoodPartsAsk.clear(itemId: sheet.itemId)
-            // A pasted list's reply: Your AI's Last list stops saying "ready to add" for stops that were not stored (#6373).
-            if sheet.fromListArrival, preview.hasStopsToAdd {
-                LinkListArrivalRecord(title: nil, date: Date(), summary: preview.declinedSummary(itemTitle: sheet.title)).save()
-            }
-        }
+        // A pasted list's Preview writes "Not added" to Your AI's Last list as it closes (`GoodPartsModel.sheet`, #6373).
+        if let sheet = goodParts.sheet, case .preview = sheet.phase { GoodPartsAsk.clear(itemId: sheet.itemId) }
         goodParts.close()
     }
 

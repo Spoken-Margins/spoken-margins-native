@@ -533,16 +533,32 @@ final class LinkListArrivalAppTests: XCTestCase {
         XCTAssertEqual(try store.loadImportedCommentaryLayers(itemId: "item-greatwork").filter(\.isStopLayer).count, 1)
     }
 
-    /// A reply whose passages are not in the article adds nothing: the paste is refused with the preview's words.
-    func testAPastedReplyWithNoPassageFoundIsRefusedWithThoseWords() async throws {
+    /// A reply whose passages are not in the article adds nothing: the paste says "Nothing was added from that list." and
+    /// the Last list keeps the Preview's reason.
+    func testAPastedReplyWithNoPassageFoundSaysNothingWasAdded() async throws {
         let model = try modelWithEssay()
         let list = try essayReply(["Words that are nowhere in this essay at all, none of them"])
         let readID = model.linkListArrival.beginRead(.yourAI)
 
         await model.runPastedLinkList(list, readID: readID)
 
-        XCTAssertEqual(model.linkListArrival.phase,
-                       .refused("None of the passages were found in \u{201C}How to Do Great Work\u{201D}."))
+        XCTAssertEqual(model.linkListArrival.phase, .refused(LinkListArrivalPlan.nothingAddedMessage))
+        XCTAssertEqual(LinkListArrivalRecord.load()?.summary,
+                       "None of the passages were found in \u{201C}How to Do Great Work\u{201D}.")
+    }
+
+    /// ✕, a swipe down or Not now on a pasted list's Preview: the Last list says the stops were not added, never "ready to add".
+    func testClosingAPastedReplysPreviewWithoutAddSaysNotAdded() async throws {
+        let model = try modelWithEssay()
+        let list = try essayReply(["The first step is to decide what to work on"])
+        let readID = model.linkListArrival.beginRead(.yourAI)
+        await model.runPastedLinkList(list, readID: readID)
+        try await pollUntil { model.goodParts.sheet != nil }
+
+        model.goodParts.sheet = nil // what a swipe down does through the sheet's binding
+
+        XCTAssertEqual(LinkListArrivalRecord.load()?.summary,
+                       "Not added: 1 stop from Claude for \u{201C}How to Do Great Work\u{201D}.")
     }
 
     /// A list that truly changed nothing, and said why itself, still reads "Nothing was added from that list."

@@ -69,7 +69,20 @@ final class GoodPartsModel: ObservableObject {
         }
     }
 
-    @Published var sheet: Sheet?
+    @Published var sheet: Sheet? {
+        didSet { if let left = oldValue, left.id != sheet?.id { arrivalPreviewLeft(left) } }
+    }
+
+    /// The sheet whose stops Add stored, so its closing doesn't write "Not added" over the Last list (#6373).
+    var storedArrivalSheetID: UUID?
+
+    /// A pasted list's Preview left without Add, by Not now, ✕, a swipe down or a newer sheet: Your AI's Last list stops
+    /// saying "ready to add" for stops that were never stored (#6373).
+    private func arrivalPreviewLeft(_ left: Sheet) {
+        guard left.fromListArrival, case .preview(let preview) = left.phase, preview.hasStopsToAdd else { return }
+        guard storedArrivalSheetID != left.id else { storedArrivalSheetID = nil; return }
+        LinkListArrivalRecord(title: nil, date: Date(), summary: preview.declinedSummary(itemTitle: left.title)).save()
+    }
     /// A tap on Add is under way, so a second tap stores nothing more.
     @Published var isAdding = false
 

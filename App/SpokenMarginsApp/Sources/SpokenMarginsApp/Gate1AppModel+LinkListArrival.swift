@@ -115,11 +115,14 @@ extension Gate1AppModel {
             AIReplyExpectation.end()
             let summary = opened.preview.reviewSummary(itemTitle: opened.itemTitle)
             LinkListArrivalRecord(title: list.title, date: Date(), summary: summary).save()
-            // Passages not found, or the same stops already on: nothing to add, so the paste is refused with those words.
-            let addable = opened.preview.hasStopsToAdd
+            // Passages not found, or the same stops already on: nothing to add, so the paste reads "Nothing was added from
+            // that list." (#6373 Done when 2); the Last list keeps the Preview's own reason.
+            guard opened.preview.hasStopsToAdd else {
+                return LinkListArrivalResult(
+                    attempted: true, notTried: nil, allLanded: true, changedAnything: false, message: nil, kind: nil)
+            }
             return LinkListArrivalResult(
-                attempted: true, notTried: nil, allLanded: true, changedAnything: addable, message: summary,
-                kind: addable ? .success : .failure)
+                attempted: true, notTried: nil, allLanded: true, changedAnything: true, message: summary, kind: .success)
         }
         let plan = LinkListArrivalPlan.make(list: list, followedFeedKeys: followedFeedKeys, isOffline: connectivity.isOffline)
         guard plan.attempt == .attempt else { return .skipped(.offline) }
