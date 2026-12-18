@@ -139,17 +139,18 @@ final class QuoteLinkCardStateTests: XCTestCase {
         XCTAssertEqual(records.stops[0].resolution.evidenceClass, .unresolved)
     }
 
-    func testTheLaunchPassNeverRePlacesKeptNotesByText() throws {
-        // A podcast item that has text (a transcript) must keep its notes' times: the launch pass skips a layer
-        // stamped with the item's current edition.
-        let edition = PortableArticleAnchorResolver.exactEditionSHA256("some transcript text")
+    func testTheTextPlacementPassNeverRePlacesKeptNotes() throws {
+        // A podcast item that has, or later gets, text must keep its notes' times: the pass that places stop layers in
+        // an item's text skips a kept quote link whatever the edition.
         let records = QuoteLinkStops.records(link: try threeStops(), itemId: "item", identity: identity,
-                                             first: .init(mediaTimeMs: 5_000, heard: true), layerId: "L", now: Date(),
-                                             textEditionSHA256: edition)
+                                             first: .init(mediaTimeMs: 5_000, heard: true), layerId: "L", now: Date())
+        XCTAssertTrue(QuoteLinkStops.isTimePlaced(records.layer))
+        XCTAssertTrue(records.layer.isStopLayer)
+        let edition = PortableArticleAnchorResolver.exactEditionSHA256("some transcript text")
         XCTAssertFalse(StopLayerPlan.needsPlacement(records.layer, textEditionSHA256: edition))
-        let unstamped = QuoteLinkStops.records(link: try threeStops(), itemId: "item", identity: identity,
-                                               first: .init(mediaTimeMs: 5_000, heard: true), layerId: "L", now: Date())
-        XCTAssertTrue(StopLayerPlan.needsPlacement(unstamped.layer, textEditionSHA256: edition), "the case the stamp exists for")
+        var pending = records.layer
+        pending.sourceResolutionStatus = .pending
+        XCTAssertFalse(StopLayerPlan.needsPlacement(pending, textEditionSHA256: edition))
     }
 
     func testTheDigestNamesTheItemAndTheLink() throws {

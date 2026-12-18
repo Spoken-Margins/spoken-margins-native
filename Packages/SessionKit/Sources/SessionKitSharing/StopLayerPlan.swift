@@ -479,7 +479,7 @@ public enum StopLayerPlan {
     /// Whether a stored set needs placing against `textEditionSHA256` (the item's text now): it is waiting for its text,
     /// or it was placed on another edition of the text.
     public static func needsPlacement(_ layer: ImportedCommentaryLayer, textEditionSHA256: String?) -> Bool {
-        guard layer.isStopLayer, layer.deletedAt == nil, let textEditionSHA256 else { return false }
+        guard layer.isStopLayer, layer.deletedAt == nil, !QuoteLinkStops.isTimePlaced(layer), let textEditionSHA256 else { return false }
         if layer.sourceResolutionStatus == .pending { return true }
         return layer.resolvedRecipientEditionSHA256 != textEditionSHA256
     }
