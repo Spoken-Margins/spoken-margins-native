@@ -32,6 +32,72 @@ final class PlainTextFileDecodingTests: XCTestCase {
         }
     }
 
+    // Review rows (#6457): a UTF-8 file with a stray byte is repaired byte by byte, never re-read whole as Windows-1252.
+    private let utf8Body = "caf\u{E9} \u{2014} na\u{EF}ve r\u{E9}sum\u{E9}, cr\u{E8}me br\u{FB}l\u{E9}e"
+
+    func testValidUTF8WithOneStrayWindowsApostropheKeepsEveryOtherLetter() {
+        let data = Data(utf8Body.utf8) + Data([0x92]) + Data("s end".utf8)
+        XCTAssertEqual(PlainTextFileDecoding.decode(data), utf8Body + "\u{2019}s end")
+    }
+
+    func testValidUTF8WithOneByteThatIsNothingDropsOnlyThatByte() {
+        let data = Data(utf8Body.utf8) + Data([0xFF]) + Data(" end".utf8)
+        XCTAssertEqual(PlainTextFileDecoding.decode(data), utf8Body + " end")
+    }
+
+    func testValidUTF8WithAStrayNoBreakSpaceAndEllipsis() {
+        let data = Data(utf8Body.utf8) + Data([0xA0, 0x85])
+        XCTAssertEqual(PlainTextFileDecoding.decode(data), utf8Body + "\u{A0}\u{2026}")
+    }
+
+    func testMostlyASCIIWindows1252WithAFewAccentsReadsAsWindows1252() {
+        let bytes: [UInt8] = Array("The menu: caf".utf8) + [0xE9] + Array(" and cr".utf8) + [0xE8] + Array("me br".utf8) + [0xFB]
+            + Array("l".utf8) + [0xE9] + Array("e, all day.".utf8)
+        XCTAssertEqual(PlainTextFileDecoding.decode(Data(bytes)), "The menu: caf\u{E9} and cr\u{E8}me br\u{FB}l\u{E9}e, all day.")
+    }
+
+    func testPureWindows1252FrenchReadsAsWindows1252() {
+        let french = "\u{C9}t\u{E9} \u{E0} c\u{F4}t\u{E9} de la for\u{EA}t, o\u{F9} l\u{2019}on a d\u{E9}j\u{E0} mang\u{E9} \u{AB} na\u{EF}vement \u{BB}."
+        let data = french.data(using: .windowsCP1252)!
+        XCTAssertEqual(PlainTextFileDecoding.decode(data), french)
+    }
+
+    func testCJKUTF16WithoutABOMIsRefusedRatherThanGarbled() {
+        let cjk = String(repeating: "\u{65E5}\u{672C}\u{8A9E}\u{306E}\u{30C6}\u{30AD}\u{30B9}\u{30C8}\u{3067}\u{3059}\u{3002}", count: 6)
+        XCTAssertNil(PlainTextFileDecoding.decode(utf16(cjk, littleEndian: true, bom: false)))
+        XCTAssertNil(PlainTextFileDecoding.decode(utf16(cjk, littleEndian: false, bom: false)))
+        // With a BOM it is read.
+        XCTAssertEqual(PlainTextFileDecoding.decode(utf16(cjk, littleEndian: true, bom: true)), cjk)
+        XCTAssertEqual(PlainTextFileDecoding.decode(utf16(cjk, littleEndian: false, bom: true)), cjk)
+    }
+
+    func testKanaAndHangulUTF16WithoutABOMAreRefusedToo() {
+        let kana = String(repeating: "\u{3053}\u{308C}\u{306F}\u{3072}\u{3089}\u{304C}\u{306A}\u{306E}\u{3076}\u{3093}\u{3057}\u{3087}\u{3046}\u{3067}\u{3059}", count: 4)
+        let hangul = String(repeating: "\u{C548}\u{B155}\u{D558}\u{C138}\u{C694} \u{D55C}\u{AD6D}\u{C5B4} \u{BB38}\u{C11C}\u{C785}\u{B2C8}\u{B2E4}. ", count: 4)
+        for (name, text) in [("kana", kana), ("hangul", hangul)] {
+            for littleEndian in [true, false] {
+                XCTAssertNil(PlainTextFileDecoding.decode(utf16(text, littleEndian: littleEndian, bom: false)), "\(name) \(littleEndian)")
+            }
+        }
+    }
+
+    func testLongWestern1252AndASCIIAreNotTakenForAsianUTF16() {
+        let english = String(repeating: "The quick brown fox jumps over the lazy dog, and then naps. ", count: 20)
+        XCTAssertEqual(PlainTextFileDecoding.decode(Data(english.utf8)), english)
+        let french = String(repeating: "\u{C9}t\u{E9} \u{E0} c\u{F4}t\u{E9} de la for\u{EA}t, d\u{E9}j\u{E0} mang\u{E9}. ", count: 20)
+        XCTAssertEqual(PlainTextFileDecoding.decode(french.data(using: .windowsCP1252)!), french)
+    }
+
+    /// The share extension can't read `TranscriptImport`, so the text cap is its own constant, kept equal here.
+    func testTheTextCapIsTheTranscriptCap() {
+        XCTAssertEqual(PlainTextFileDecoding.maximumBytes, TranscriptImport.maximumBytes)
+    }
+
+    func testCJKInUTF8IsRead() {
+        let cjk = "\u{65E5}\u{672C}\u{8A9E}\u{306E}\u{30C6}\u{30AD}\u{30B9}\u{30C8}"
+        XCTAssertEqual(PlainTextFileDecoding.decode(Data(cjk.utf8)), cjk)
+    }
+
     func testLatin1BytesWindows1252LeavesUndefinedStillRead() {
         // 0x81 is undefined in Windows-1252, so the file reads as ISO Latin-1.
         let data = Data([0x43, 0x61, 0x66, 0xE9, 0x20, 0x81, 0x0A, 0x41])

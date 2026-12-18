@@ -890,6 +890,8 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         }
         guard !isPDF else { return nil }
         // The one plain-text decoder (#6457): UTF-8, UTF-16 and Windows-1252 read; a binary file is still refused.
+        // The app's 10 MB text cap, checked before the file is read into the extension's memory.
+        if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > PlainTextFileDecoding.maximumBytes { return nil }
         let extractedText = (try? Data(contentsOf: url)).flatMap(PlainTextFileDecoding.decode)
         guard let text = extractedText,
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
