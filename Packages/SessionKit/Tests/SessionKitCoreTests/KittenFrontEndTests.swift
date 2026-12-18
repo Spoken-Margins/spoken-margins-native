@@ -63,7 +63,8 @@ final class KittenFrontEndTests: XCTestCase {
     /// Money with a decimal or an abbreviated scale, a name and a year in parentheses, and an abbreviation that ends a
     /// sentence: the hand-written table of neighbouring inputs (`normalizer_table.json`), as the reference reads it.
     func testNormalizerTableMatchesTheReference() throws {
-        let vectors = try XCTUnwrap(json("test_normalizer_vectors.json")["normalized"] as? [String: String])
+        let table = try json("test_normalizer_vectors.json")
+        let vectors = try XCTUnwrap(table["normalized"] as? [String: String])
         XCTAssertGreaterThanOrEqual(vectors.count, 60)
         for (text, normalized) in vectors.sorted(by: { $0.key < $1.key }) {
             XCTAssertEqual(SpeechNormalizer.normalize(text), normalized, text)
