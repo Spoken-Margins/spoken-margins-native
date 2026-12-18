@@ -49,8 +49,8 @@ extension Gate1AppModel {
             Task { @MainActor in
                 _ = try? await Self.offMain { folder.delete(batch) }
                 guard let self else { imports.inFlight = nil; return }
-                hangTelemetry.labels.scoped("sharedFileBatch.finished") {
-                    diagnostics["lastSharedFileBatch"] = "\(batch.fileURLs.count):\(outcome.itemIds.count)"
+                self.hangTelemetry.labels.scoped("sharedFileBatch.finished") {
+                    self.diagnostics["lastSharedFileBatch"] = "\(batch.fileURLs.count):\(outcome.itemIds.count)"
                     imports.inFlight = nil
                 }
             }
