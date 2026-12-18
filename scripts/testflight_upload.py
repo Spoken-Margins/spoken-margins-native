@@ -92,6 +92,13 @@ def project_versions(project_yml, pbxproj):
     return int(build), version
 
 
+def versions_at(sha, run):
+    """(build, version) of SHA's project files, read with `git show`: `check` holds the App Store Connect key, so it
+    runs main's scripts and never checks out the commit it uploads (#6205 audit)."""
+    return project_versions(run('show', f'{sha}:project.yml'),
+                            run('show', f'{sha}:SpokenMarginsNative.xcodeproj/project.pbxproj'))
+
+
 def tag_numbers(tags):
     """{build number: tag} for every upload tag, whatever its version prefix: Apple's build numbers never repeat here."""
     found = {}
@@ -157,11 +164,10 @@ def summary_lines(build, version, sha, share_links, tag, lines, total):
     return [head, since] + [f'- {deploy_check.quiet(line)}' for line in lines]
 
 
-def plan(args, run=git, root=ROOT):
+def plan(args, run=git):
     if args.started_by == deploy_check.OWNER_LOGIN:
         raise Failure(SELF_STARTED.format(env=GATE_ENVIRONMENT, owner=deploy_check.OWNER_LOGIN))
-    build, version = project_versions((root / 'project.yml').read_text(),
-                                      (root / 'SpokenMarginsNative.xcodeproj/project.pbxproj').read_text())
+    build, version = versions_at(args.sha, run)
     refuse_used(build, run('tag', '--list', 'testflight/*').split())
     tag = last_upload_tag(args.sha, run)
     lines, total = changes_since(tag, args.sha, run)
@@ -205,7 +211,9 @@ def pick_commit(choice, head, run=git):
     approved, "unless I say otherwise, rather than just the latest main, which might sneak in issues").
 
     An empty CHOICE is the commit of his newest owner build. `main` is main's head (HEAD, the dispatched commit). Any
-    other value is a commit hash that must be in main's history. Every path then checks that the commit is main's own."""
+    other value is a commit hash. Every path then checks that main itself once pointed at the commit: its first-parent
+    line, not its whole history, which holds every commit of every merged PR branch, including states reverted before
+    the merge that no review saw as a whole tree (#6205 audit)."""
     choice = (choice or '').strip()
     if not choice:
         found = newest_owner_build(run)
@@ -214,18 +222,31 @@ def pick_commit(choice, head, run=git):
                           '`main` or to a commit hash on main.')
         tag, sha = found
         why = f'the commit of your newest owner build, {tag.split("/", 1)[1]}'
+        refuse_before_bump(tag, sha, run)
     elif choice == 'main':
         sha, why = head, 'the head of main, as you asked'
     elif re.fullmatch(r'[0-9a-f]{7,40}', choice):
         sha, why = run('rev-parse', '--verify', f'{choice}^{{commit}}').strip(), 'the commit you named'
     else:
         raise Failure(f'The commit input is {choice!r}: leave it empty, or use `main` or a commit hash.')
-    try:
-        run('merge-base', '--is-ancestor', sha, head)
-    except (Failure, subprocess.CalledProcessError) as error:
-        raise Failure(f'{sha[:9]} is not in main\'s history, so it is not uploaded.') from error
-    behind = run('rev-list', '--count', f'{sha}..{head}').strip()
-    return sha, f'{why}; main is {behind} commit(s) ahead of it' if behind != '0' else f'{why}; it is main\'s head'
+    line = run('rev-list', '--first-parent', head).split()
+    if sha not in line:
+        raise Failure(f'{sha[:9]} was never main\'s head: it is not a commit main itself pointed at (a merged PR\'s '
+                      'own branch commits are not), so it is not uploaded.')
+    behind = line.index(sha)
+    return sha, f'{why}; main is {behind} commit(s) ahead of it' if behind else f'{why}; it is main\'s head'
+
+
+def refuse_before_bump(tag, sha, run=git):
+    """An owner build cut between an upload and the PR that bumps the number still says the uploaded number; `plan`
+    would refuse it as a reused build and send him to bump a number main already bumped (#6205 audit)."""
+    build = versions_at(sha, run)[0]
+    uploads = tag_numbers(run('tag', '--list', 'testflight/*').split())
+    newest = max(uploads, default=None)
+    if newest is not None and build <= newest:
+        raise Failure(f'Your newest owner build, {tag.split("/", 1)[1]}, is from {sha[:9]}, which still says Build '
+                      f'{build}: it predates the bump past the last upload, {uploads[newest]}. Wait for the next '
+                      'owner build, or start the run with the commit input set to `main`.')
 
 
 def pick(args, run=git):

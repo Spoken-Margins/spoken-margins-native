@@ -3,9 +3,10 @@
 # Which commit (owner's call, 2026-12-12): what goes to testers is what he tested and approved, "unless I say otherwise,
 # rather than just the latest main, which might sneak in issues." By default the run archives the commit of his newest
 # owner build (owner-testflight/*, the build on his phone), not main's head. The `commit` input says otherwise: `main`
-# for main's head, or a commit hash. The commit must be in main's history and pass the same gate (#6028) as any other.
-# The workflow file and the first steps of `check` come from main's head; the jobs that plan, build and archive check
-# out the picked commit.
+# for main's head, or a commit hash. The commit must be one main itself pointed at (its first-parent line, never a
+# merged PR's own branch commit) and pass the same gate (#6028) as any other. `check` holds the App Store Connect key,
+# so it runs main's head's scripts and only reads the picked commit's project files with `git show`; `upload`, after
+# the tap, checks out and archives the picked commit (#6205 audit).
 #
 # Who starts it: the spoken-margins-agent App, never the owner's login (owner's call, 2026-11-23). The approval
 # environment prevents self-review, so GitHub refuses his approval on a run his login started, and cloud sessions act
@@ -64,7 +65,7 @@ on:
   workflow_dispatch:
     inputs:
       commit:
-        description: 'Commit to upload: empty = the commit of your newest owner build; `main` = main''s head; or a commit hash on main'
+        description: 'Commit to upload: empty = the commit of your newest owner build; `main` = main''s head; or the hash of a commit main pointed at'
         required: false
         type: string
         default: ''
@@ -115,11 +116,7 @@ jobs:
           CHOICE: ${{ inputs.commit }}
           HEAD_SHA: ${{ github.sha }}
         run: python3 scripts/testflight_upload.py pick --choice "$CHOICE" --head "$HEAD_SHA"
-      # From here on this job reads the picked commit's tree: its project.yml for the build number, its scripts.
-      - name: Switch to the picked commit
-        env:
-          SHA: ${{ steps.pick.outputs.sha }}
-        run: git checkout --detach "$SHA"
+      # This job holds the key, so it stays on main's head and reads the picked commit's project files with git show.
       - name: Build number and what would ship
         id: plan
         env:

@@ -394,7 +394,9 @@ class PickCommit(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.repo = Repo(Path(self.tmp.name))
         self.git = lambda *args: self.repo.run(*args)
+        self.write_build(41)
         self.repo.commit('start')
+        self.repo.run('tag', 'testflight/0.1-build-38')
         self.tested = self.repo.merge_pr(10, 'Tested change')
         self.repo.run('tag', '-a', 'owner-testflight/0.1-build-38.1', '-m', 'old', self.repo.run('rev-parse', 'HEAD~1').strip())
         self.repo.run('tag', '-a', 'owner-testflight/0.1-build-38.2', '-m', 'newest', self.tested)
@@ -403,6 +405,45 @@ class PickCommit(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def write_build(self, build):
+        folder = self.repo.folder
+        (folder / 'SpokenMarginsNative.xcodeproj').mkdir(exist_ok=True)
+        (folder / 'project.yml').write_text(f'    CURRENT_PROJECT_VERSION: "{build}"\n    MARKETING_VERSION: "0.1"\n')
+        (folder / 'SpokenMarginsNative.xcodeproj/project.pbxproj').write_text(
+            f'CURRENT_PROJECT_VERSION = {build};\nMARKETING_VERSION = 0.1;\n')
+        self.repo.run('add', '-A')
+
+    def test_a_commit_only_a_merged_branch_had_is_refused(self):
+        # #6205 audit: an ancestor test admits every commit of every merged PR branch, including states reverted
+        # before the merge that no review saw as a whole tree. Only commits main itself pointed at are allowed.
+        branch_commit = self.repo.run('rev-parse', f'{self.tested}^2').strip()
+        self.assertEqual(self.repo.run('log', '-1', '--format=%s', branch_commit).strip(), 'more work for 10')
+        with self.assertRaisesRegex(tu.Failure, 'never main'):
+            tu.pick_commit(branch_commit, self.head, self.git)
+        with self.assertRaisesRegex(tu.Failure, 'never main'):
+            tu.pick_commit(f'{branch_commit}'[:12], self.head, self.git)
+        self.assertEqual(tu.pick_commit(self.tested, self.head, self.git)[0], self.tested)
+
+    def test_an_owner_build_older_than_the_last_uploads_bump_is_refused_with_the_real_fix(self):
+        # #6205 audit: owner build cut from a commit that still says the number just uploaded.
+        self.repo.run('tag', 'testflight/0.1-build-41', self.head)
+        with self.assertRaisesRegex(tu.Failure, r'still says Build 41.*testflight/0\.1-build-41.*`main`') as caught:
+            tu.pick_commit('', self.head, self.git)
+        self.assertNotIn('Land a PR', str(caught.exception))
+        self.assertEqual(tu.pick_commit('main', self.head, self.git)[0], self.head)  # main still goes to `plan`
+
+    def test_plan_reads_the_picked_commits_build_number_without_checking_it_out(self):
+        # #6205 audit: `check` holds the App Store Connect key, so it runs main's scripts and only reads the picked
+        # commit's project files. The working tree here says 42; the picked commit says 41 (and this repository's own, 39).
+        self.write_build(42)
+        self.repo.commit('Bump to 42')
+        args = SimpleNamespace(sha=self.tested, share_links='on', started_by='spoken-margins-agent[bot]')
+        output = io.StringIO()
+        with unittest.mock.patch.dict('os.environ', {'GITHUB_OUTPUT': '', 'GITHUB_STEP_SUMMARY': ''}), \
+                contextlib.redirect_stdout(output):
+            tu.plan(args, run=self.git)
+        self.assertIn('build=41\n', output.getvalue())
 
     def test_by_default_it_is_the_commit_of_the_newest_owner_build_not_mains_head(self):
         sha, why = tu.pick_commit('', self.head, self.git)
@@ -422,7 +463,7 @@ class PickCommit(unittest.TestCase):
         self.repo.run('checkout', '-q', '-b', 'side', 'HEAD~2')
         stray = self.repo.commit('not on main')
         self.repo.run('checkout', '-q', 'main')
-        with self.assertRaisesRegex(tu.Failure, 'not in main'):
+        with self.assertRaisesRegex(tu.Failure, 'never main'):
             tu.pick_commit(stray, self.head, self.git)
 
     def test_junk_input_is_refused_and_no_owner_build_means_a_clear_refusal(self):
@@ -549,6 +590,15 @@ class Workflow(unittest.TestCase):
         pick = next(s for s in self.jobs['check']['steps'] if s.get('id') == 'pick')
         self.assertEqual(pick['env']['CHOICE'], '${{ inputs.commit }}')
         self.assertNotIn('${{', pick['run'], 'the input reaches the shell only through env')
+
+    def test_check_holds_the_key_so_it_runs_mains_scripts_and_never_the_picked_commits(self):
+        # #6205 audit: a checkout of the picked commit in `check` ran that commit's scripts with the key before the tap.
+        steps = self.jobs['check']['steps']
+        checkouts = [s for s in steps if 'checkout' in s.get('uses', '')]
+        self.assertEqual(len(checkouts), 1)
+        self.assertNotIn('ref', checkouts[0]['with'])
+        for step in steps:
+            self.assertNotRegex(step.get('run', ''), r'git\s+(checkout|switch|reset|worktree)')
 
     def test_check_refuses_a_run_started_by_the_owners_login(self):
         plan = next(s for s in self.jobs['check']['steps'] if s.get('id') == 'plan')
