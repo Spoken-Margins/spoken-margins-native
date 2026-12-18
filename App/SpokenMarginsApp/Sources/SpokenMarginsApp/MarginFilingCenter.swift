@@ -19,9 +19,9 @@ final class MarginFilingCenter: ObservableObject {
     @Published private(set) var projects: [GrownNotesDestination] = []
 
     private var store: MarginFilingStore?
-    /// False when `MarginFilings.json` exists but can't be read: nothing is filed or saved until it can, so the
-    /// listener's filings are never replaced by an empty book.
-    private var canSave = true
+    /// False until `MarginFilings.json` has been read, and for good when it exists but can't be read: nothing is filed or
+    /// saved until then, so the listener's filings are never replaced by an empty book.
+    private var canSave = false
     private var client: (any LocalFoundationModelClient)?
     private(set) weak var output: MarginOutputCoordinator?
     private var confirm: ((String, (() -> Void)?) -> Void)?
@@ -41,12 +41,9 @@ final class MarginFilingCenter: ObservableObject {
     /// Saves run one after another, so an older snapshot never lands after a newer one.
     private static let saveQueue = DispatchQueue(label: "MarginFilingCenter.save", qos: .utility)
 
-    init(store: MarginFilingStore? = try? MarginFilingStore(fileURL: MarginFilingStore.defaultFileURL())) {
-        self.store = store
-        load()
-    }
-
     private(set) var isConfigured = false
+    /// The file has been read: projects told before then wait, so a removal is never applied to an empty book.
+    private var isLoaded = false
 
     /// Called once the app model exists. `storeURL` is a test library's own file, so a test never reads or writes the
     /// listener's filings.
@@ -55,25 +52,31 @@ final class MarginFilingCenter: ObservableObject {
         confirm: @escaping (String, (() -> Void)?) -> Void
     ) {
         isConfigured = true
-        if let storeURL {
-            store = MarginFilingStore(fileURL: storeURL)
-            canSave = true
-            book = MarginFilingBook()
-            load()
-        }
+        let store = storeURL.map { MarginFilingStore(fileURL: $0) }
+            ?? (try? MarginFilingStore(fileURL: MarginFilingStore.defaultFileURL()))
+        self.store = store
         self.client = client
         self.output = output
         self.confirm = confirm
+        guard let store else { return }
+        // Read off the main thread (scripts/main_thread_reads.py); filing and asking start once it is in.
+        Task { [weak self] in
+            let read = await Task.detached(priority: .userInitiated) { () -> MarginFilingBook? in try? store.load() }.value
+            self?.finishLoad(read)
+        }
+    }
+
+    private func finishLoad(_ read: MarginFilingBook?) {
+        isLoaded = true
+        if let read {
+            book = read
+            canSave = true
+        }
         if let pending = pendingProjects {
             pendingProjects = nil
             setProjects(pending)
         }
         askSoon()
-    }
-
-    private func load() {
-        guard let store else { return }
-        do { book = try store.load() } catch { canSave = false }
     }
 
     private func save() {
@@ -108,7 +111,7 @@ final class MarginFilingCenter: ObservableObject {
 
     /// The projects changed (loaded, added, renamed, removed).
     func setProjects(_ all: [GrownNotesDestination]) {
-        guard isConfigured else {
+        guard isConfigured, isLoaded else {
             pendingProjects = all
             return
         }
@@ -225,7 +228,10 @@ final class MarginFilingCenter: ObservableObject {
                   let words = MarginProjectSuggestion.usableWords(Self.words(of: row))
             else { break }
             asked += 1
-            let prompt = MarginProjectSuggestion.prompt(itemTitle: row.itemTitle, words: words, projects: projects)
+            let title = row.itemTitle
+            let prompt = await Task.detached(priority: .utility) {
+                MarginProjectSuggestion.prompt(itemTitle: title, words: words, projects: projects)
+            }.value
             let projectID: String?
             do {
                 projectID = MarginProjectSuggestion.parse(try await client.suggestMarginProject(prompt: prompt), projects: projects)
