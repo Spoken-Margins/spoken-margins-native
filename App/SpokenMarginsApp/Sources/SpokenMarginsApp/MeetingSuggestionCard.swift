@@ -21,7 +21,7 @@ struct MeetingSuggestionCard: View {
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(60))
                     guard !Task.isCancelled else { return }
-                    calendar.refresh()
+                    calendar.refresh(replan: false)
                 }
             }
             .transition(.opacity)

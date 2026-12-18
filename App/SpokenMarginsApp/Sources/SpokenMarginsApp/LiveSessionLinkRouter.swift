@@ -49,6 +49,8 @@ final class LiveSessionLinkRouter: ObservableObject {
     private var shownLinkCover: UUID?
     /// The Record a Margin recording screen (`QuickMarginRecordingView`) is on screen (#4927).
     private var quickScreenShowing = false
+    /// The meeting cover whose meeting a screen has started (`claimMeeting`).
+    private var claimedMeetingCover: UUID?
 
     /// Takes a live-session link from `onOpenURL`; false for any other URL, which the model handles.
     func handle(_ url: URL) -> Bool {
@@ -102,10 +104,26 @@ final class LiveSessionLinkRouter: ObservableObject {
 
     /// Opens the live session screen on a calendar meeting (#6059), which it starts once the store has loaded. In the
     /// asking window (the card's), or every window (a reminder's, `window` nil). A cover already up is left as it is.
+    ///
+    /// Like a link's, a cover whose screen hasn't appeared after `presentationGrace` (another sheet or cover held the
+    /// root) is dropped, so it never comes up later and starts a session the listener didn't just ask for.
     func openMeeting(_ meeting: CalendarMeeting, window: UUID? = nil) {
         guard cover == nil else { return }
         pendingAction = nil
-        cover = Cover(window: window, meeting: meeting)
+        let presented = Cover(window: window, meeting: meeting)
+        cover = presented
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.presentationGrace)
+            self?.presentationGraceEnded(for: presented.id)
+        }
+    }
+
+    /// The meeting a screen opened on this cover may start, handed out once: with several windows each presents the
+    /// cover, and only the first screen to load starts the session.
+    func claimMeeting(_ meeting: CalendarMeeting) -> Bool {
+        guard let cover, cover.meeting == meeting, claimedMeetingCover != cover.id else { return false }
+        claimedMeetingCover = cover.id
+        return true
     }
 
     /// Opens the recording screen for Record a Margin with nothing running (#4927), over the root and in every window.

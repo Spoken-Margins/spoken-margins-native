@@ -37,7 +37,6 @@ struct LiveSessionView: View, Equatable {
     @ObservedObject private var links = LiveSessionLinkRouter.shared
     @ObservedObject private var capture = LiveSessionSpokenCapture.shared
     @ObservedObject private var shelf = OutsideBookShelf.shared
-    @ObservedObject private var calendar = CalendarLink.shared
 
     /// `sessionId` opens that session (from the Library's Live row); nil opens the running one, or the setup card.
     init(
@@ -148,7 +147,6 @@ struct LiveSessionView: View, Equatable {
     @State private var pendingPickUp: OutsideBookIndex.Entry?
     @State private var askedPickUp = false
     @State private var startedMeeting = false
-    @State private var showsCalendarLink = false
     @State private var asksFileNewBook = false
     @State private var fileNewBookTitle = ""
     // Ending
@@ -163,7 +161,10 @@ struct LiveSessionView: View, Equatable {
     private var isRunningScreen: Bool { controller.session != nil || !finish.showsSetup }
 
     private var linkLanding: LiveSessionLinkLanding {
-        LiveSessionLinkLanding.landing(openedByLink: openedByLink, didLoad: controller.didLoad, hasSession: controller.session != nil)
+        // A meeting's screen (#6059) waits like a link's until the store has loaded, so the start screen never flashes
+        // before the meeting's session starts.
+        if meeting != nil, !controller.didLoad, controller.session == nil { return .waiting }
+        return LiveSessionLinkLanding.landing(openedByLink: openedByLink, didLoad: controller.didLoad, hasSession: controller.session != nil)
     }
 
     /// The screen and its own sheets, split from `body` so the compiler type-checks each chain in reasonable time.
@@ -214,7 +215,7 @@ struct LiveSessionView: View, Equatable {
         .environment(\.miniPlayerClearance, 0)
         .onAppear {
             finish.screenAppeared()
-            if openedByLink { links.linkScreenAppeared() }
+            if openedByLink || meeting != nil { links.linkScreenAppeared() }
             // Coming back from under a cover (the writing screen, the camera) must not re-read the store: with no
             // requested id that reads only the running session, which an ended one is not (#3847).
             if controller.didLoad {
@@ -354,8 +355,7 @@ struct LiveSessionView: View, Equatable {
         // Outside books (#1989): the Pick up list, a book's start sheet, and a book picked up while another session runs.
         .onChange(of: shelf.index) { _, _ in askPickUpIfAsked() }
         .task { model.loadOutsideBookShelf() }
-        .task { calendar.refresh() }
-        .trackedSheet(isPresented: $showsCalendarLink) { CalendarLinkSheet() }
+
         .trackedSheet(item: $startSheet) { sheet in startSheetView(sheet) }
         .confirmationDialog(
             stillRunningTitle,
@@ -478,20 +478,18 @@ struct LiveSessionView: View, Equatable {
     private func startMeetingIfAsked() {
         guard let meeting, !startedMeeting, controller.didLoad else { return }
         startedMeeting = true
+        guard links.claimMeeting(meeting) else { return }
         isPractice = false
         controller.start(meeting: meeting)
     }
 
     private var startScreen: some View {
-        LiveSessionStartScreen(
+        LiveSessionCalendarStartScreen(
             pickUp: shelf.pickUp,
-            meetings: calendar.isLinked ? calendar.list : [],
-            offersCalendarLink: !calendar.isLinked,
             onMeeting: { chosen in
                 isPractice = false
                 controller.start(meeting: chosen)
             },
-            onLinkCalendar: { showsCalendarLink = true },
             onPickUp: { startSheet = .book(.pickUp($0)) },
             onNew: { chosen in
                 if OutsideBook.isBookKind(chosen) {

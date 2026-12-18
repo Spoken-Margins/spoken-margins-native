@@ -60,6 +60,7 @@ final class CalendarLink: ObservableObject {
     /// Forgets the link and everything kept with it, and cancels reminders (Done when 5). The iOS permission itself
     /// is the listener's to turn off in iOS Settings.
     func unlink() {
+        refreshing?.cancel()
         store.unlink()
         isLinked = false
         remindersOn = false
@@ -81,6 +82,7 @@ final class CalendarLink: ObservableObject {
     /// Turning reminders on asks iOS for notifications the first time; refused, they stay off and Settings says so.
     func setReminders(_ on: Bool) async {
         guard on else {
+            refreshing?.cancel()
             store.remindersOn = false
             remindersOn = false
             await Self.cancelReminders()
@@ -122,33 +124,38 @@ final class CalendarLink: ObservableObject {
     }
 
     /// Re-reads the calendar: on appear, on return to the app, when the calendar changes, and each minute while the
-    /// Library shows. A permission taken away in iOS Settings reads as not linked.
-    func refresh(now: Date = Date()) {
-        access = source.access
-        isLinked = store.isLinked && access == .granted
-        calendars = isLinked ? source.calendars() : []
+    /// Library shows (`replan` false: the card's tick re-plans no reminders). A permission taken away in iOS Settings
+    /// reads as not linked. Each property is set only when it changed, so a screen observing this redraws only then.
+    func refresh(now: Date = Date(), replan: Bool = true) {
+        Self.update(&access, source.access)
+        Self.update(&isLinked, store.isLinked && access == .granted)
+        Self.update(&calendars, isLinked ? source.calendars() : [])
         guard isLinked else {
-            card = nil
-            list = []
+            Self.update(&card, nil)
+            Self.update(&list, [])
             return
         }
         refreshing?.cancel()
         let excluded = store.excludedCalendarIds
         let hidden = store.hiddenMeetings(now: now), started = store.startedMeetings(now: now)
-        let reminders = store.remindersOn
-        refreshing = Task { [source] in
+        refreshing = Task { [source, store] in
             let window = CalendarMeetingSuggester.readWindow(now: now)
             let events = await source.events(from: window.from, to: window.to, excludedCalendarIds: excluded)
-            guard !Task.isCancelled else { return }
-            card = CalendarMeetingSuggester.card(from: events, now: now, hidden: hidden, started: started)
-            list = CalendarMeetingSuggester.list(from: events, now: now, started: started)
-            guard reminders else { return }
+            // Unlink or a calendar turned off while this read ran: its answer is stale.
+            guard !Task.isCancelled, store.isLinked, store.excludedCalendarIds == excluded else { return }
+            Self.update(&card, CalendarMeetingSuggester.card(from: events, now: now, hidden: hidden, started: started))
+            Self.update(&list, CalendarMeetingSuggester.list(from: events, now: now, started: started))
+            guard replan, store.remindersOn else { return }
             let ahead = await source.events(
                 from: now, to: now.addingTimeInterval(CalendarMeetingReminderPlan.horizon), excludedCalendarIds: excluded
             )
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, store.isLinked, store.remindersOn else { return }
             await Self.schedule(CalendarMeetingReminderPlan.plan(events: ahead, now: now, hidden: hidden, started: started))
         }
+    }
+
+    private static func update<Value: Equatable>(_ property: inout Value, _ value: Value) {
+        if property != value { property = value }
     }
 
     /// A reminder was tapped: start that meeting's session, if it is still on and nothing else runs.
@@ -165,7 +172,7 @@ final class CalendarLink: ObservableObject {
 
     // MARK: Reminders
 
-    static let meetingIdKey = "calendarMeetingId"
+    nonisolated static let meetingIdKey = "calendarMeetingId"
 
     private static func schedule(_ plan: [CalendarMeetingReminderPlan.Reminder]) async {
         let center = UNUserNotificationCenter.current()

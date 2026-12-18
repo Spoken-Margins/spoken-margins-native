@@ -198,3 +198,28 @@ struct LiveSessionStartScreen: View {
         .accessibilityIdentifier("liveSession.kind.\(tile.kind.rawValue)")
     }
 }
+
+/// The start screen with the calendar's meetings (#6059). Only this view observes the calendar link, so a calendar
+/// refresh redraws the start screen and never the running session's screen (#5918, #2831).
+struct LiveSessionCalendarStartScreen: View {
+    let pickUp: [OutsideBookIndex.Entry]
+    let onMeeting: (CalendarMeeting) -> Void
+    let onPickUp: (OutsideBookIndex.Entry) -> Void
+    let onNew: (ElsewhereKind) -> Void
+    @ObservedObject private var calendar = CalendarLink.shared
+    @State private var showsCalendarLink = false
+
+    var body: some View {
+        LiveSessionStartScreen(
+            pickUp: pickUp,
+            meetings: calendar.isLinked ? calendar.list : [],
+            offersCalendarLink: !calendar.isLinked,
+            onMeeting: onMeeting,
+            onLinkCalendar: { showsCalendarLink = true },
+            onPickUp: onPickUp,
+            onNew: onNew
+        )
+        .task { calendar.refresh() }
+        .trackedSheet(isPresented: $showsCalendarLink) { CalendarLinkSheet() }
+    }
+}
