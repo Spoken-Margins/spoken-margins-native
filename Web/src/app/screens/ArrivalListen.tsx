@@ -363,6 +363,7 @@ export function ArrivalListen(props: ArrivalListenProps) {
   const sendTo: SendTo | undefined = box
     ? {
         who: answerWho,
+        ...(box.box.audience && { audience: true }),
         fits: (m) => answerFitsBox(m, box),
         send: (m, name) => sendAnswer(NOTHING_KEPT, episodeFor(m), undefined, m, box, name),
         onSent: onAnswerSent,
@@ -459,7 +460,7 @@ export function ArrivalListen(props: ArrivalListenProps) {
                   extra={
                     sentIndex === index ? (
                       <div className="listen-sent">
-                        <SentCard who={answerWho} />
+                        <SentCard who={answerWho} audience={box?.box.audience === true} />
                       </div>
                     ) : offer?.index === index && !answering ? (
                       <AnswerOfferRow
