@@ -69,8 +69,9 @@ extension Gate1AppModel {
         return true
     }
 
-    /// False after the sleep timer ended this session's listening and before the source played again: a voice or a
-    /// Skim summary ending leaves it paused. Every return the listener didn't ask for reads this one rule.
+    /// False after the sleep timer ended this session's listening and before the listener started anything (Play, a
+    /// Margin, a moment or review, a recording, a new timer, another item): a voice or a Skim summary that was under way
+    /// ends and leaves it paused. Every return the listener didn't ask for reads this one rule (#6391).
     var sourceMayReturnAfterSleepTimer: Bool {
         sleepTimerFade.sourceHold.allowsReturnOnItsOwn(sessionId: snapshot.sessionId)
     }

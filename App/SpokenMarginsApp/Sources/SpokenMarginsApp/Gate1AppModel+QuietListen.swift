@@ -63,6 +63,7 @@ extension Gate1AppModel {
 
     /// The listener started a Margin themselves: a row's jump, "Skip to …", "Hear them in order", "Play this moment".
     func endQuietListenOnExplicitStart(itemId: String?) {
+        sleepTimerFade.sourceHold.note(.listenerStartedMargin) // and ends a sleep timer's hold on the source (#6391)
         guard let itemId, !itemId.isEmpty else { return }
         endQuietListen(itemId: itemId, reason: .explicitMarginStart)
     }

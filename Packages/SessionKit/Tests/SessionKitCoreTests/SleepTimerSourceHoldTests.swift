@@ -1,47 +1,86 @@
 import XCTest
 import SessionKit
 
-/// Once the sleep timer has ended the listening, nothing brings the source back on its own until it plays again.
-/// A friend's Margin, a Margin moment or review, or a Skim summary playing over the paused source used to start it
-/// again when it ended, with no timer left (audit 2026-12-18).
+/// Once the sleep timer has ended the listening, nothing that was under way brings the source back on its own; anything
+/// the listener starts afterwards ends the hold (#6391). One test per row of `SleepTimerSourceHold.note(_:)`.
 final class SleepTimerSourceHoldTests: XCTestCase {
+    private func ended(_ sessionId: String? = "s1") -> SleepTimerSourceHold {
+        var hold = SleepTimerSourceHold()
+        hold.note(.timerEnded(sessionId: sessionId))
+        return hold
+    }
+
     func testWithNoTimerEndedAVoiceMayBringTheSourceBack() {
         let hold = SleepTimerSourceHold()
+        XCTAssertFalse(hold.isHolding)
         XCTAssertTrue(hold.allowsReturnOnItsOwn(sessionId: "s1"))
     }
 
     func testATimerThatEndedKeepsTheSourcePausedWhenAVoiceEnds() {
-        var hold = SleepTimerSourceHold()
-        hold.timerEnded(sessionId: "s1")
+        let hold = ended()
+        XCTAssertTrue(hold.isHolding)
         XCTAssertFalse(hold.allowsReturnOnItsOwn(sessionId: "s1"))
         XCTAssertFalse(hold.allowsReturnOnItsOwn(sessionId: "s1"), "asking does not use the hold up: a review can end several voices")
     }
 
     func testTheSourcePlayingAgainEndsTheHold() {
-        var hold = SleepTimerSourceHold()
-        hold.timerEnded(sessionId: "s1")
-        hold.sourcePlayed()
+        var hold = ended()
+        hold.note(.sourcePlayed)
         XCTAssertTrue(hold.allowsReturnOnItsOwn(sessionId: "s1"), "the listener pressed Play: later Margins bring the source back as usual")
     }
 
-    func testTheHoldBelongsToTheSessionTheTimerEnded() {
-        var hold = SleepTimerSourceHold()
-        hold.timerEnded(sessionId: "s1")
-        XCTAssertTrue(hold.allowsReturnOnItsOwn(sessionId: "s2"), "another item opened since is not held")
+    func testAMarginMomentOrReviewTheListenerStartsEndsTheHold() {
+        var hold = ended()
+        hold.note(.listenerStartedMargin)
+        XCTAssertTrue(hold.allowsReturnOnItsOwn(sessionId: "s1"), "the next morning's moment, started from the paused source, returns to it")
+    }
+
+    func testArmingANewTimerEndsTheHold() {
+        var hold = ended()
+        hold.note(.timerArmed)
+        XCTAssertTrue(hold.allowsReturnOnItsOwn(sessionId: "s1"))
+    }
+
+    func testOpeningAnotherItemEndsTheHold() {
+        var hold = ended()
+        hold.note(.sessionChanged(to: "s2"))
+        XCTAssertFalse(hold.isHolding)
+        XCTAssertTrue(hold.allowsReturnOnItsOwn(sessionId: "s1"), "coming back to the first item later is not held either")
+    }
+
+    func testClosingTheSessionEndsTheHold() {
+        var hold = ended()
+        hold.note(.sessionChanged(to: nil))
+        XCTAssertTrue(hold.allowsReturnOnItsOwn(sessionId: "s1"))
+    }
+
+    func testTheSameSessionReportedAgainKeepsTheHold() {
+        var hold = ended()
+        hold.note(.sessionChanged(to: "s1"))
         XCTAssertFalse(hold.allowsReturnOnItsOwn(sessionId: "s1"))
     }
 
+    func testAVoiceTheAppStartsOnItsOwnKeepsTheHold() {
+        var hold = ended()
+        hold.note(.automaticVoiceStarted)
+        XCTAssertFalse(hold.allowsReturnOnItsOwn(sessionId: "s1"), "a card's auto-play or a review's next Margin was already under way")
+    }
+
+    func testTheHoldBelongsToTheSessionTheTimerEnded() {
+        let hold = ended()
+        XCTAssertTrue(hold.allowsReturnOnItsOwn(sessionId: "s2"))
+    }
+
     func testATimerEndingWithNoSessionHoldsNothing() {
-        var hold = SleepTimerSourceHold()
-        hold.timerEnded(sessionId: nil)
+        let hold = ended(nil)
+        XCTAssertFalse(hold.isHolding)
         XCTAssertTrue(hold.allowsReturnOnItsOwn(sessionId: nil))
         XCTAssertTrue(hold.allowsReturnOnItsOwn(sessionId: "s1"))
     }
 
     func testASecondEndingMovesTheHoldToTheNewSession() {
-        var hold = SleepTimerSourceHold()
-        hold.timerEnded(sessionId: "s1")
-        hold.timerEnded(sessionId: "s2")
+        var hold = ended("s1")
+        hold.note(.timerEnded(sessionId: "s2"))
         XCTAssertTrue(hold.allowsReturnOnItsOwn(sessionId: "s1"))
         XCTAssertFalse(hold.allowsReturnOnItsOwn(sessionId: "s2"))
     }

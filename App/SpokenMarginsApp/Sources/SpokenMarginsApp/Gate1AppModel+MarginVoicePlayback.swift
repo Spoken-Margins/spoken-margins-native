@@ -27,6 +27,7 @@ extension Gate1AppModel {
     func toggleInterjectionAudioPlayback(_ interjection: Interjection) {
         #if canImport(AVFoundation)
         guard interjection.captureKind != .written else { return }
+        sleepTimerFade.sourceHold.note(.listenerStartedMargin) // only the listener's tap lands here (#6391)
         if isPlayingInterjectionAudio(interjection) {
             stopInterjectionAudioPlayback()
             reportConfirmation("Stopped playing your Margin.")
@@ -88,8 +89,11 @@ extension Gate1AppModel {
         marginVoicePlayer.releasePlayer()
     }
 
-    func listenToPendingImportedCommentary() {
+    /// `byListener` is false only for the card's own auto-play, which carries on playback already under way, so a sleep
+    /// timer that ended keeps its hold; the listener's Listen ends it (#6391).
+    func listenToPendingImportedCommentary(byListener: Bool = true) {
         guard let prompt = pendingImportedCommentary else { return }
+        sleepTimerFade.sourceHold.note(byListener ? .listenerStartedMargin : .automaticVoiceStarted)
         listenToImportedCommentary(prompt)
     }
 
@@ -321,7 +325,7 @@ extension Gate1AppModel {
                 guard !Task.isCancelled, let self,
                       self.pendingImportedCommentary?.id == prompt.id else { return }
                 if autoPlays {
-                    self.hangTelemetry.labels.scoped("importedCommentaryAutoPlay") { self.listenToPendingImportedCommentary() }
+                    self.hangTelemetry.labels.scoped("importedCommentaryAutoPlay") { self.listenToPendingImportedCommentary(byListener: false) }
                 } else {
                     // A listener still touching the card, or with focus on it, keeps it (#3720).
                     try? await FeedbackBannerHold.marginCard.waitWhileHeld()

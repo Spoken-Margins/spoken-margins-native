@@ -84,6 +84,7 @@ extension Gate1AppModel {
     func armSleepTimer(_ mode: SleepTimerMode) {
         guard let state = SleepTimerPolicy.arm(mode, now: Date(), chapters: playingMediaChapters, currentMediaTimeMs: snapshot.currentMediaTimeMs) else { return }
         sleepTimerState = state
+        sleepTimerFade.sourceHold.note(.timerArmed) // a listener setting a new timer is awake: an earlier timer's hold ends
         startSleepTimerTicker()
         reconcileSleepTimer(now: Date())
     }
@@ -132,7 +133,7 @@ extension Gate1AppModel {
         case (.expired, _): return
         }
         cancelSleepTimer()
-        sleepTimerFade.sourceHold.timerEnded(sessionId: snapshot.sessionId) // a Margin playing at the end can't start it again
+        sleepTimerFade.sourceHold.note(.timerEnded(sessionId: snapshot.sessionId)) // a Margin playing at the end can't start it again
         // The chapter it was set for never came: the item ended first, so there is nothing to confirm.
         guard mode != .endOfChapter else { return }
         sleepTimerExpired(mode)
@@ -159,7 +160,7 @@ extension Gate1AppModel {
             if snapshot.status.isPlaybackActive { pause() }
             // A voice already playing over the paused source (a friend's Margin, a Margin moment, a Skim summary) still
             // owes it back when it ends; the hold refuses every such return until the listener plays it again.
-            sleepTimerFade.sourceHold.timerEnded(sessionId: snapshot.sessionId)
+            sleepTimerFade.sourceHold.note(.timerEnded(sessionId: snapshot.sessionId))
             releaseOwnMarginReturn()
             cancelSleepTimer() // after the pause, so the volume comes back for the next time the listener plays
             sleepTimerExpired(mode)
@@ -198,7 +199,7 @@ extension Gate1AppModel {
 final class SleepTimerFadeController {
     var ticker: Task<Void, Never>?
     var tracker = SleepTimerFadeTracker()
-    /// Set when the timer ends; no voice or summary starts the source again on its own until it plays.
+    /// Set when the timer ends; nothing already under way starts the source again until the listener starts something.
     var sourceHold = SleepTimerSourceHold()
     private var cuePlayer: AVAudioPlayer?
 
