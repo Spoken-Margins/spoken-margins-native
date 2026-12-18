@@ -20,6 +20,8 @@ SOURCES = ROOT / "App/SpokenMarginsApp/Sources/SpokenMarginsApp"
 # Sheet content views presented from a screen inside the tabs, and the file each lives in.
 TAB_SHEETS = {
     "AIBriefFlow": "AIBriefFlow.swift",  # Settings > Your AI, a job tile (#5604)
+    # Settings > More Places for Margins; it also pushes Your AI, whose Play All it hands on as an action (#6361).
+    "MarginDestinationSheet": "MarginDestinationSheet.swift",
 }
 
 # Model calls that start (or offer to start) an item, and so move the root to the player.

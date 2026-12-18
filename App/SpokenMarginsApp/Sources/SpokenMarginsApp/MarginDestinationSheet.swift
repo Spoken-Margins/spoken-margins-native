@@ -92,13 +92,13 @@ final class MarginDestinationPresenter: ObservableObject {
 
     /// Swipe-down records "skipped"; after an answer `skip` changes nothing. With nothing handed to the root but In the
     /// app, and the Margins left in the app, the card (or a banner) says where they are kept (#5554 Design, Screen 3).
-    func dismissed(model: Gate1AppModel, drawer: CatalogDrawerModel) {
+    func dismissed(model: Gate1AppModel, drawer: CatalogDrawerModel, offer: (NewMarginsOfferRequest) -> Void) {
         question.skip(context: context)
         let handed = pendingAction.map { $0 != .keepHere } ?? false
         if question.showsKeptNews(handedAction: handed, hasNotesFolder: model.marginOutput.hasNotesFolder) {
             model.showKeptInApp()
         }
-        if let action = pendingAction { model.runMarginDestinationAction(action, drawer: drawer) }
+        if let action = pendingAction { model.runMarginDestinationAction(action, drawer: drawer, offer: offer) }
         pendingAction = nil
     }
 }
@@ -113,6 +113,8 @@ struct MarginDestinationQuestionPresentation: ViewModifier {
     @StateObject private var changeSheet = MarginDestinationSettingsSheet()
     @ObservedObject private var reopen = MarginDestinationReopen.shared
     @Environment(\.scenePhase) private var scenePhase
+    /// A friend's new Margins in a collection Your AI's Play All handed over, asked about here once the sheet has gone.
+    @State private var pendingNewMarginsOffer: NewMarginsOfferRequest?
 
     /// Read from published state, so the loop below starts when the first Margin is heard and stops once asked.
     private var owed: Bool { presenter.isOwed(model: model) && !presenter.isPresented }
@@ -139,7 +141,7 @@ struct MarginDestinationQuestionPresentation: ViewModifier {
                 check()
             }
             .trackedSheet(isPresented: $presenter.isPresented, onDismiss: {
-                presenter.dismissed(model: model, drawer: catalogDrawer)
+                presenter.dismissed(model: model, drawer: catalogDrawer) { pendingNewMarginsOffer = $0 }
             }) {
                 MarginDestinationSheet(
                     question: presenter.question,
@@ -149,6 +151,7 @@ struct MarginDestinationQuestionPresentation: ViewModifier {
                     open: { presenter.pendingAction = $0 }
                 )
             }
+            .newMarginsOffer($pendingNewMarginsOffer)
             .modifier(MarginDestinationSettingsPresentation(model: model, sheet: changeSheet, followsGrowNotesRequests: false))
             .onChange(of: reopen.request) { _, _ in
                 guard !presenter.isPresented, !changeSheet.isPresented else { return }
@@ -217,10 +220,10 @@ final class MarginDestinationSettingsSheet: ObservableObject {
     }
 
     /// The sheet went: the row shows the stored answer, and an answer's root-level screen opens.
-    func dismissed(model: Gate1AppModel, drawer: CatalogDrawerModel) {
+    func dismissed(model: Gate1AppModel, drawer: CatalogDrawerModel, offer: (NewMarginsOfferRequest) -> Void) {
         value = MarginDestinationQuestion(defaults: defaults).morePlacesValue(hasNotesFolder: model.marginOutput.hasNotesFolder)
         // In the app from Settings shows nothing: the row's value is the confirmation (`runMarginDestinationAction`).
-        if let action = pendingAction { model.runMarginDestinationAction(action, drawer: drawer) }
+        if let action = pendingAction { model.runMarginDestinationAction(action, drawer: drawer, offer: offer) }
         pendingAction = nil
     }
 }
@@ -258,11 +261,13 @@ private struct MarginDestinationSettingsPresentation: ViewModifier {
     /// Settings' copy opens on Choose Notes Folder; the root's copy, for the kept card's Change (#5554), never does.
     var followsGrowNotesRequests = true
     @EnvironmentObject private var catalogDrawer: CatalogDrawerModel
+    /// A friend's new Margins in a collection Your AI's Play All handed over, asked about here once the sheet has gone.
+    @State private var pendingNewMarginsOffer: NewMarginsOfferRequest?
 
     func body(content: Content) -> some View {
         content
             .trackedSheet(isPresented: $sheet.isPresented, onDismiss: {
-                sheet.dismissed(model: model, drawer: catalogDrawer)
+                sheet.dismissed(model: model, drawer: catalogDrawer) { pendingNewMarginsOffer = $0 }
             }) {
                 MarginDestinationSheet(
                     question: sheet.question,
@@ -273,6 +278,7 @@ private struct MarginDestinationSettingsPresentation: ViewModifier {
                     open: { sheet.pendingAction = $0 }
                 )
             }
+            .newMarginsOffer($pendingNewMarginsOffer)
             // Settings' Choose Notes Folder / Add Destination open the "Grow your notes" screens (#6004).
             .onReceive(model.marginOutput.$growNotesRequest.dropFirst()) { _ in
                 guard followsGrowNotesRequests, !sheet.isPresented else { return }
@@ -388,8 +394,9 @@ struct MarginDestinationSheet: View {
                     GrowNotesFlow(model: model, marginOutput: marginOutput, fromSettings: context.fromSettings,
                                   hidesBack: opensOnNotes, done: { dismiss() })
                 case .yourAI:
-                    // The same screen as Settings › Your AI, so the answer sets the listener's AI up (#5610).
-                    YourAISettingsScreen(model: model)
+                    // The same screen as Settings › Your AI, so the answer sets the listener's AI up (#5610). A job's
+                    // Play All closes this sheet too and plays once it has gone (#6361).
+                    YourAISettingsScreen(model: model, playsAfterHostCloses: { hand(.playCollection($0)) })
                 case .person(let send, let findSomething, let note):
                     MarginDestinationPersonStep(
                         sendThisMargin: send, findSomething: findSomething, note: note,

@@ -50,8 +50,13 @@ struct YourAISettingsScreen: View {
         case refused(String)
     }
 
-    init(model: Gate1AppModel) {
+    /// Set when this screen sits inside a sheet ("Where should this go?"): a job's Play All is handed to that sheet, which
+    /// closes and then plays (#6361). Nil in Settings, where this screen plays it itself.
+    let playsAfterHostCloses: ((AIBriefCollectionPlay) -> Void)?
+
+    init(model: Gate1AppModel, playsAfterHostCloses: ((AIBriefCollectionPlay) -> Void)? = nil) {
         self.model = model
+        self.playsAfterHostCloses = playsAfterHostCloses
         _quickAccess = ObservedObject(wrappedValue: model.quickAccess)
     }
 
@@ -93,7 +98,11 @@ struct YourAISettingsScreen: View {
         .trackedSheet(isPresented: Binding(get: { briefTile != nil }, set: { if !$0 { briefTile = nil } }), onDismiss: {
             guard let play = collectionToPlay else { return }
             collectionToPlay = nil
-            model.playCollection(play.plan, name: play.name) { pendingNewMarginsOffer = $0 }
+            if let playsAfterHostCloses {
+                playsAfterHostCloses(play)
+            } else {
+                model.playCollection(play.plan, name: play.name) { pendingNewMarginsOffer = $0 }
+            }
         }) {
             if let briefTile {
                 AIBriefFlow(model: model, tile: briefTile, playAfterClose: { collectionToPlay = $0 })

@@ -205,6 +205,12 @@ public struct LibraryCollectionPlayPlan: Equatable, Sendable {
     /// The collection's items to put in front of the queue, in order. Never holds the start item.
     public var queuedItemIDs: [String]
 
+    public init(label: Label, startItemID: String, queuedItemIDs: [String]) {
+        self.label = label
+        self.startItemID = startItemID
+        self.queuedItemIDs = queuedItemIDs
+    }
+
     /// The plan for the collection's own ▶, or nil while it has no live item.
     public static func resume(_ progress: LibraryCollectionProgress) -> LibraryCollectionPlayPlan? {
         let entries = progress.entries
