@@ -269,7 +269,8 @@ protocol Gate2LiveActivityControlling: AnyObject {
         staleDate: Date?,
         sharedMarginPrompt: Gate2SharedMarginActivityPrompt?,
         upcomingSharedMargins: [Gate2LiveActivityNavigationEntry],
-        microphone: Gate2LiveActivityMicrophone
+        microphone: Gate2LiveActivityMicrophone,
+        marginStartOpensApp: Bool
     )
     func endAll()
     /// Ends every activity with its current content and lets iOS remove it at `date`, so the
@@ -315,6 +316,8 @@ final class Gate2CompactControlController {
     /// Every system remote command this controller's Now Playing receives, by name (#3650).
     var remoteCommandArrivalHandler: (@MainActor (String) -> Void)?
     private var nowPlayingEnabled = true
+    /// The playing item mixes with other apps' audio, on the listener's per-item choice (#6454).
+    private var mixesWithOtherAudio = false
     private var lastPublishedSnapshot: CompactControlSnapshot?
     private var latestAppSnapshot: SessionSnapshot?
     /// Where the model's Skim plans land (#115), carried to the Lock Screen with the snapshot.
@@ -565,6 +568,14 @@ final class Gate2CompactControlController {
         liveSpeechNowPlaying.cancelAudioSessionActivation()
     }
 
+    /// The item started or stopped mixing with other apps' audio. The card's mic then opens the app to start a
+    /// Margin, or starts it in place again (#6454).
+    func setMixesWithOtherAudio(_ mixes: Bool) {
+        guard mixesWithOtherAudio != mixes else { return }
+        mixesWithOtherAudio = mixes
+        publishCurrentSnapshot(force: true)
+    }
+
     func setNowPlayingEnabled(_ enabled: Bool) {
         guard nowPlayingEnabled != enabled else { return }
         nowPlayingEnabled = enabled
@@ -588,6 +599,7 @@ final class Gate2CompactControlController {
             "gate2SurfaceProfile": snapshot?.surfaceProfileId ?? "none",
             "gate2NowPlaying": liveSpeechNowPlaying.status,
             "gate2NowPlayingEnabled": nowPlayingEnabled ? "true" : "false",
+            "gate2MixesWithOtherAudio": mixesWithOtherAudio ? "true" : "false",
             "gate2NowPlayingLedger": NowPlayingInfoOwnership.shared.summary(),
             "gate2NowPlayingOwner": snapshot.map(Gate2LiveSpeechNowPlayingPolicy.isLiveSpeech) == true ? "live_speech_coordinator" : "media_coordinator",
             "gate2LastRemoteCommand": liveSpeechNowPlaying.lastRemoteCommand,
@@ -663,7 +675,10 @@ final class Gate2CompactControlController {
                 staleDate: staleDate,
                 sharedMarginPrompt: sharedMarginPrompt,
                 upcomingSharedMargins: upcomingSharedMargins,
-                microphone: microphone
+                microphone: microphone,
+                marginStartOpensApp: LiveActivityMarginStartPolicy.opensAppToStart(
+                    mixesWithOtherAudio: mixesWithOtherAudio, isRecording: snapshot.isRecording
+                )
             )
             liveActivityLifecycleStatus = staleDate == nil ? "live" : "paused_idle_deadline"
             if staleDate == nil {
@@ -849,7 +864,8 @@ final class Gate2LiveActivityController: Gate2LiveActivityControlling {
         staleDate: Date?,
         sharedMarginPrompt: Gate2SharedMarginActivityPrompt?,
         upcomingSharedMargins: [Gate2LiveActivityNavigationEntry],
-        microphone: Gate2LiveActivityMicrophone
+        microphone: Gate2LiveActivityMicrophone,
+        marginStartOpensApp: Bool
     ) {
         #if SPOKEN_MARGINS_LEGACY
         status = "unavailable_legacy"
@@ -912,7 +928,8 @@ final class Gate2LiveActivityController: Gate2LiveActivityControlling {
             availableCommands: Gate2LiveActivityPolicy.availableCommands(from: snapshot).map(\.rawValue),
             sharedMarginSenderLabel: sharedMarginPrompt.map { FriendArrivalWords.liveActivitySender(senderLabel: $0.senderLabel) },
             skimForwardDestinationMs: snapshot.skimForwardDestinationMs,
-            skimBackwardDestinationMs: snapshot.skimBackwardDestinationMs
+            skimBackwardDestinationMs: snapshot.skimBackwardDestinationMs,
+            marginStartOpensApp: marginStartOpensApp
         )
         activityTask = Task { @MainActor in
             await previousActivityTask?.value
