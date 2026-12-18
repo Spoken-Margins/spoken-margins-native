@@ -161,12 +161,12 @@ struct LiveSessionPastedPictureSlot: View {
     var body: some View {
         HStack(spacing: 12) {
             RoundedRectangle(cornerRadius: 8)
-                .stroke(onDark ? Color.white.opacity(0.3) : AppColors.border, lineWidth: 1)
+                .stroke(onDark ? AppColors.interjectText.opacity(0.35) : AppColors.border, lineWidth: 1)
                 .frame(width: 52, height: 72)
                 .overlay(
                     Image(systemName: "photo")
                         .font(.title3)
-                        .foregroundStyle(onDark ? Color.white.opacity(0.75) : AppColors.secondaryText))
+                        .foregroundStyle(onDark ? AppColors.interjectText : AppColors.secondaryText))
                 .accessibilityHidden(true)
             LiveSessionPasteKey(
                 side: 52, hint: LiveSessionPastedPicture.openMarginAccessibilityHint, identifier: identifier, onPaste: onPaste)
