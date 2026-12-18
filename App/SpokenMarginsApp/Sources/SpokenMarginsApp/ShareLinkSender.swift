@@ -343,9 +343,9 @@ final class ShareLinkSender: ObservableObject {
             return
         }
         let line = ShareLinkPlayCheck.line(for: outcome)
-        if line.reason.map(ShareLinkRepair.isRepairable) != true { clearRepair() }
+        if line?.reason.map(ShareLinkRepair.isRepairable) != true { clearRepair() }
         playCheckLine = line
-        lookUpRepairCause(for: line, linkID: id)
+        if let line { lookUpRepairCause(for: line, linkID: id) }
         guard playCheckLine?.isAnnounced == true, announcedLinkID != id else { return }
         if case .ready = state {
             announcementWaitsForSheet = true
