@@ -8,6 +8,7 @@
 // tab's entry across a reload, is never shown in the address bar, and is never sent anywhere; `forgetLaunchLink`
 // clears it once the arrival has stored the Margins or the friend left it, so a later reload opens the app.
 import { parseShareLink, type ParsedLink } from './logic/share-link.ts';
+import { parseQuoteLink, type QuoteLink, type QuoteRefusal } from './logic/quote-link.ts';
 
 const LINK_PATH = /\/l\/[A-Za-z0-9_-]{1,64}\/?$/;
 /** The field of `history.state` that holds the link's whole address, key included, while the arrival is open. */
@@ -50,5 +51,52 @@ export function forgetLaunchLink(): void {
   const state = stateObject();
   if (!(KEPT_LINK in state)) return;
   delete state[KEPT_LINK];
+  window.history.replaceState(Object.keys(state).length ? state : null, '', window.location.href);
+}
+
+// A quote link (#6376, docs/quote-links.md): `<app>/q#episode=…&at=…&quote=…`, which `spokenmargins.com/q` redirects
+// to with its `#` part kept. Read once before the app renders, as a share link is: the address bar gets the app's own
+// address back, and the link waits in this history entry's state until the card is kept or closed, so a reload that
+// Safari makes on its own opens the same episode and card again.
+const QUOTE_PATH = /\/q\/?$/;
+/** The field of `history.state` that holds a quote link's whole address while its card is open. */
+export const KEPT_QUOTE_LINK = 'smQuoteLink';
+
+export type QuoteLaunch =
+  | { kind: 'none' }
+  | { kind: 'link'; link: QuoteLink; fragment: string }
+  /** The link is refused whole: nothing opens and the listener reads why. */
+  | { kind: 'refused'; refusal: QuoteRefusal; href: string };
+
+function readQuote(href: string): QuoteLaunch {
+  const url = new URL(href);
+  // The page's own origin is where the site's redirect lands (app.spokenmargins.com, or a test server).
+  const parsed = parseQuoteLink(href, [url.origin]);
+  if (!parsed.ok) return { kind: 'refused', refusal: parsed.refusal, href };
+  return { kind: 'link', link: parsed.link, fragment: url.hash.replace(/^#/, '') };
+}
+
+export function takeQuoteLaunch(): QuoteLaunch {
+  const here = new URL(window.location.href);
+  if (QUOTE_PATH.test(here.pathname)) {
+    window.history.replaceState({ ...stateObject(), [KEPT_QUOTE_LINK]: here.href }, '', `${here.pathname.replace(QUOTE_PATH, '/')}#library`);
+    return readQuote(here.href);
+  }
+  const kept = stateObject()[KEPT_QUOTE_LINK];
+  if (typeof kept !== 'string') return { kind: 'none' };
+  try {
+    if (QUOTE_PATH.test(new URL(kept).pathname)) return readQuote(kept);
+  } catch {
+    // Not an address: dropped below.
+  }
+  forgetQuoteLaunch();
+  return { kind: 'none' };
+}
+
+/** The card was kept or closed (or the refusal read): a reload from here on opens the app. */
+export function forgetQuoteLaunch(): void {
+  const state = stateObject();
+  if (!(KEPT_QUOTE_LINK in state)) return;
+  delete state[KEPT_QUOTE_LINK];
   window.history.replaceState(Object.keys(state).length ? state : null, '', window.location.href);
 }

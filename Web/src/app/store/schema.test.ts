@@ -197,3 +197,12 @@ test('#5419: replyBox: rows pass into snapshot.replyBoxes as stored; settings ig
   assert.equal(readReplyBoxRows([]).constructor, undefined, 'no inherited value');
   assert.deepEqual(readSettings(rows.settings), { ...DEFAULT_SETTINGS, relayAllowed: true, relayAsked: true, playbackRate: 1.5 });
 });
+
+test('#6376: linkNotes: rows pass into snapshot.linkNotes as stored; settings ignore them', () => {
+  const value = { stops: [{ number: 2, note: 'n' }], keptAt: '2026-12-18T00:00:00Z' };
+  const rows = shapeOne();
+  rows.settings.push({ key: 'linkNotes:ep-1', value }, { key: 'linkNotes:', value: 'no id' });
+  const { snapshot } = upgrade(rows);
+  assert.deepEqual({ ...snapshot.linkNotes }, { 'ep-1': value });
+  assert.deepEqual(readSettings(rows.settings), { ...DEFAULT_SETTINGS, relayAllowed: true, relayAsked: true, playbackRate: 1.5 });
+});

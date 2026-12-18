@@ -33,6 +33,9 @@
 //    (logic/quiet-listen.ts). Defaults to none when missing; an older copy ignores it. Still shape 2.
 //    #3576: setting `skipSeconds`, how far Back and Forward jump (5, 10, 15 or 30; 15 when missing or anything else).
 //    An older copy ignores it. Still shape 2.
+//    #6376: one settings row per episode whose quote link's notes the listener kept, under the key
+//    `linkNotes:<episode id>`, read by `readKeptLinkNotes` (logic/quote-link.ts). Never in a packet, a share or a
+//    backup. An older copy ignores it. Still shape 2.
 import type { Episode, Margin, PlaybackPosition, Show } from '../../shared/model.ts';
 import { DEFAULT_SKIP_SECONDS, isSkipChoice } from '../logic/skip.ts';
 export const DB_VERSION = 1;
@@ -149,6 +152,9 @@ export type Dismissals = Readonly<Record<string, DismissedRow>>;
 /** The settings-store key prefix of an episode's kept reply box (#5419): `replyBox:<episode id>`. */
 export const REPLY_BOX_PREFIX = 'replyBox:';
 
+/** The settings-store key prefix of an episode's kept quote-link notes (#6376): `linkNotes:<episode id>`. */
+export const LINK_NOTES_PREFIX = 'linkNotes:';
+
 export interface Snapshot {
   shows: Show[];
   episodes: Episode[];
@@ -161,6 +167,8 @@ export interface Snapshot {
   dismissed: Dismissals;
   /** Kept reply boxes by episode id (#5419), the `replyBox:` rows' values as stored; reply-boxes.ts reads them. */
   replyBoxes?: Readonly<Record<string, unknown>>;
+  /** Kept quote-link notes by episode id (#6376), the `linkNotes:` rows' values as stored; quote-session.ts reads them. */
+  linkNotes?: Readonly<Record<string, unknown>>;
 }
 
 export interface SettingRow {
@@ -266,13 +274,22 @@ export function readDismissed(rows: readonly SettingRow[]): Dismissals {
 
 /** The `replyBox:<episode id>` rows' values by episode id (#5419), unread: `readReplyBoxRow` checks each. No prototype. */
 export function readReplyBoxRows(rows: readonly SettingRow[]): Readonly<Record<string, unknown>> {
-  const boxes: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+  return rowsWithPrefix(rows, REPLY_BOX_PREFIX);
+}
+
+/** The `linkNotes:<episode id>` rows' values by episode id (#6376), unread: `readKeptLinkNotes` checks each. No prototype. */
+export function readLinkNotesRows(rows: readonly SettingRow[]): Readonly<Record<string, unknown>> {
+  return rowsWithPrefix(rows, LINK_NOTES_PREFIX);
+}
+
+function rowsWithPrefix(rows: readonly SettingRow[], prefix: string): Readonly<Record<string, unknown>> {
+  const values: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
   for (const row of rows) {
-    if (typeof row.key !== 'string' || !row.key.startsWith(REPLY_BOX_PREFIX)) continue;
-    const id = row.key.slice(REPLY_BOX_PREFIX.length);
-    if (id) boxes[id] = row.value;
+    if (typeof row.key !== 'string' || !row.key.startsWith(prefix)) continue;
+    const id = row.key.slice(prefix.length);
+    if (id) values[id] = row.value;
   }
-  return boxes;
+  return values;
 }
 
 /**
@@ -291,6 +308,7 @@ export function upgrade(rows: StoredRows): Upgraded {
     library: readMembership(rows.settings),
     dismissed: readDismissed(rows.settings),
     replyBoxes: readReplyBoxRows(rows.settings),
+    linkNotes: readLinkNotesRows(rows.settings),
   };
   // 1 to 2 changed no record, only added the version row (and settings that default when missing).
   const writes = from < SCHEMA_VERSION ? [{ key: SCHEMA_KEY, value: SCHEMA_VERSION }] : [];
