@@ -63,6 +63,11 @@ struct MarginsTabRowView: View {
                     // Not under "margins.row.": J3 and J12 count a row's buttons by that prefix.
                     .accessibilityIdentifier("margins.more.\(identifier)")
             }
+            // Its project (#6061), on your own Margins in the player; never on a friend's, a stop or Listen Back's week.
+            if mode == .playback, row.isYours, !row.isStop, case .local(let marginID) = row.reference {
+                MarginFilingChip(marginID: marginID, surface: .listening)
+                    .padding(.top, 2)
+            }
         }
         .padding(.leading, 14)
         .padding(.vertical, 8)
