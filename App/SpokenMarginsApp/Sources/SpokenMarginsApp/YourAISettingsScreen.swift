@@ -36,6 +36,11 @@ struct YourAISettingsScreen: View {
     /// A pasted collection's follow preview, pushed on this screen's own stack (#5474). Not the catalog drawer: this
     /// screen is also pushed inside "Where should this go?", a sheet the root can't present the drawer over.
     @State private var collectionPreview: OPMLImportModel?
+    /// Play All in a job's "In your Library" page: played here once the job's sheet has gone (#6361), as
+    /// Save from Safari's sheet does, since playing takes away the tabs this screen and its sheet sit in.
+    @State private var collectionToPlay: AIBriefCollectionPlay?
+    /// A friend's new Margins in that collection, asked about here as the Library row asks (#474).
+    @State private var pendingNewMarginsOffer: NewMarginsOfferRequest?
 
     /// What the "Paste your AI's reply" row shows.
     private enum PasteRow: Equatable {
@@ -45,8 +50,13 @@ struct YourAISettingsScreen: View {
         case refused(String)
     }
 
-    init(model: Gate1AppModel) {
+    /// Set when this screen sits inside a sheet ("Where should this go?"): a job's Play All is handed to that sheet, which
+    /// closes and then plays (#6361). Nil in Settings, where this screen plays it itself.
+    let playsAfterHostCloses: ((AIBriefCollectionPlay) -> Void)?
+
+    init(model: Gate1AppModel, playsAfterHostCloses: ((AIBriefCollectionPlay) -> Void)? = nil) {
         self.model = model
+        self.playsAfterHostCloses = playsAfterHostCloses
         _quickAccess = ObservedObject(wrappedValue: model.quickAccess)
     }
 
@@ -85,12 +95,21 @@ struct YourAISettingsScreen: View {
                     .miniPlayerKeepOut()
             }
         }
-        .trackedSheet(isPresented: Binding(get: { briefTile != nil }, set: { if !$0 { briefTile = nil } })) {
+        .trackedSheet(isPresented: Binding(get: { briefTile != nil }, set: { if !$0 { briefTile = nil } }), onDismiss: {
+            guard let play = collectionToPlay else { return }
+            collectionToPlay = nil
+            if let playsAfterHostCloses {
+                playsAfterHostCloses(play)
+            } else {
+                model.playCollection(play.plan, name: play.name) { pendingNewMarginsOffer = $0 }
+            }
+        }) {
             if let briefTile {
-                AIBriefFlow(model: model, tile: briefTile)
+                AIBriefFlow(model: model, tile: briefTile, playAfterClose: { collectionToPlay = $0 })
                     .presentationDetents([.large])
             }
         }
+        .newMarginsOffer($pendingNewMarginsOffer)
     }
 
     /// Opens the waiting collection `key` that this screen's Paste row brought in.

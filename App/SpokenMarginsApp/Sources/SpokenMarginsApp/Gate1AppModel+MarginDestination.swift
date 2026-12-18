@@ -85,7 +85,10 @@ extension Gate1AppModel {
     }
 
     /// An answer's root-level screen, run after the sheet has gone (a sheet can't present over another root sheet).
-    func runMarginDestinationAction(_ action: MarginDestinationAction, drawer: CatalogDrawerModel) {
+    /// `offer` asks about a friend's new Margins before a handed Play All, as the Library row does (#474, #6361).
+    func runMarginDestinationAction(
+        _ action: MarginDestinationAction, drawer: CatalogDrawerModel, offer: (NewMarginsOfferRequest) -> Void
+    ) {
         switch action {
         case .keepHere:
             // The first-run presenter shows the kept news itself (`showsKeptNews`); from Settings the row's value is the
@@ -101,6 +104,9 @@ extension Gate1AppModel {
         case .meetings:
             // The meetings door (#4678): Live session's setup, with the 30-second practice. A running session opens instead.
             LiveSessionLinkRouter.shared.openSetup()
+        case .playCollection(let play):
+            // Your AI's Play All, from inside this sheet: played only now that the sheet has gone (#6361).
+            playCollection(play.plan, name: play.name, offer: offer)
         }
     }
 }
@@ -113,6 +119,8 @@ enum MarginDestinationAction: Equatable {
     case club
     /// "Meetings and calls" (#4678).
     case meetings
+    /// Play All on a Your AI job's "In your Library" page, opened from this sheet's Your AI step (#6361).
+    case playCollection(AIBriefCollectionPlay)
 }
 
 /// Whether the playback screen and its Now pane are showing (#5554). `selectedPane` is the screen's view state, so the

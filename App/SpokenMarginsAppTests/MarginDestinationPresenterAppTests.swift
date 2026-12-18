@@ -73,7 +73,7 @@ final class MarginDestinationPresenterAppTests: XCTestCase {
 
         // The listener swipes it away; a relaunch builds a new presenter over the same defaults.
         presenter.isPresented = false
-        presenter.dismissed(model: model, drawer: CatalogDrawerModel(store: nil, subscriptions: { [] }, follow: { _ in "" }))
+        presenter.dismissed(model: model, drawer: CatalogDrawerModel(store: nil, subscriptions: { [] }, follow: { _ in "" })) { _ in }
         let relaunched = MarginDestinationPresenter(defaults: defaults, isSuppressed: { false }, uiKitPresentation: { false })
         XCTAssertFalse(relaunched.isOwed(model: model), "shown counts as asked")
         checkCalm(relaunched, model)
@@ -150,7 +150,7 @@ final class MarginDestinationPresenterAppTests: XCTestCase {
         XCTAssertTrue(presenter.isPresented, "precondition: the sheet is up")
         close(presenter)
         presenter.isPresented = false
-        presenter.dismissed(model: model, drawer: drawer)
+        presenter.dismissed(model: model, drawer: drawer) { _ in }
         return presenter
     }
 
@@ -177,6 +177,28 @@ final class MarginDestinationPresenterAppTests: XCTestCase {
         _ = presentAndClose(model, defaults: makeDefaults()) { $0.pendingAction = .meetings }
         XCTAssertNotEqual(model.feedbackEvent?.message, "Kept in your Margins tab.")
         XCTAssertNil(HearItLandState.shared.aftermath.kept)
+    }
+
+    /// Your AI's Play All, opened from this sheet's Your AI step, is handed to the sheet and plays once it has closed
+    /// (#6361): playing while a sheet inside the tabs was still up left it orphaned over Now Playing.
+    func testAPlayAllHandedFromYourAIPlaysOnceTheSheetHasClosed() {
+        HearItLandState.shared.reset()
+        defer { HearItLandState.shared.reset() }
+        let model = freshModel(heard: true)
+        let plan = LibraryCollectionPlayPlan(label: .start, startItemID: "item-pill", queuedItemIDs: [])
+        var offered: NewMarginsOfferRequest?
+        let presenter = MarginDestinationPresenter(defaults: makeDefaults(), isSuppressed: { false }, uiKitPresentation: { false })
+        checkCalm(presenter, model)
+        XCTAssertTrue(presenter.isPresented, "precondition: the sheet is up")
+        XCTAssertFalse(model.hasActiveSession, "precondition: nothing plays yet")
+        presenter.pendingAction = .playCollection(AIBriefCollectionPlay(plan: plan, name: "Crash course"))
+        XCTAssertFalse(model.hasActiveSession, "handing it over plays nothing while the sheet is up")
+        presenter.isPresented = false
+        presenter.dismissed(model: model, drawer: drawer) { offered = $0 }
+        XCTAssertNil(offered, "the seeded item has no friend's Margins to ask about")
+        XCTAssertTrue(model.hasActiveSession, "the collection plays once the sheet has gone")
+        XCTAssertEqual(model.snapshot.itemId, "item-pill")
+        XCTAssertNil(HearItLandState.shared.aftermath.kept, "a handed play is no kept news")
     }
 
     /// With the written card on Now, In the app turns that card into the kept card, and no banner shows (#5554 Screen 4).

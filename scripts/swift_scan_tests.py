@@ -50,7 +50,7 @@ SCANS = (
     'test_selected_checkmarks_hidden', 'test_selected_trait', 'test_settings_info', 'test_notes_folder_row', 'test_settings_form_observation', 'test_server_contact_consent', 'test_sessionkit_test_inputs',
     'test_share_cleanup_words', 'test_share_export_glyphs', 'test_share_sheet_observation', 'test_share_link_flag_symbols', 'test_share_link_policy_pages', 'test_share_preview_no_packet_codes', 'test_share_review_card_words',
     'test_sharing_kit', 'test_shipped_compat_filter', 'test_siri_phrases', 'test_smallest_type_guard',
-    'test_swiftui_watchers_on_conditional', 'test_system_callback_isolation', 'test_tap_target_styles', 'test_task_cost_map', 'test_test_clock_ceilings',
+    'test_swiftui_watchers_on_conditional', 'test_system_callback_isolation', 'test_tab_sheet_plays_after_close', 'test_tap_target_styles', 'test_task_cost_map', 'test_test_clock_ceilings',
     'test_third_party_notices', 'test_tracked_presentations', 'test_type3_lookup_gate', 'test_ui_test_fold_labels', 'test_ui_test_guided_tour_fetch',
     'test_ui_test_hooks_debug_only', 'test_ui_test_pause_before_menu', 'test_ui_test_scroll_view_lookups', 'test_ui_test_waiter_messages', 'test_voiceover_label_nits',
     # This list's own guard, so a PR that adds a test reading App/ learns on its own check that it must list it.
