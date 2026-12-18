@@ -568,6 +568,7 @@ final class Gate2CompactControlTests: XCTestCase {
         )
         model.resetAndSeed()
         model.startItem(id: "item-pill")
+        XCTAssertGreaterThan(liveActivity.publishCallCount, 0)
         XCTAssertFalse(liveActivity.lastMarginStartOpensApp, "not mixing: the Margin starts on the Lock Screen")
 
         // What the per-item Mix control leaves behind once it has switched the audio (Gate1AppModel+MixWithOtherAudio).
@@ -580,6 +581,10 @@ final class Gate2CompactControlTests: XCTestCase {
         XCTAssertFalse(liveActivity.lastMarginStartOpensApp, "recording: Finish stays on the Lock Screen")
 
         model.dispatchGate2CompactCommand(.finishInterjection)
+        XCTAssertFalse(model.snapshot.isRecording)
+        model.updateGate2CompactState()
+        XCTAssertTrue(liveActivity.lastMarginStartOpensApp, "finished, still mixing: the next start opens the app again")
+
         model.mixesWithOtherAudio = false
         model.updateGate2CompactState()
         XCTAssertFalse(liveActivity.lastMarginStartOpensApp, "back to not mixing: the Margin starts on the Lock Screen again")
