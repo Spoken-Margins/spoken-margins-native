@@ -77,8 +77,16 @@ final class PlainTextFileDecodingTests: XCTestCase {
     }
 
     func testMostlyASCIIWindows1252WithAFewAccentsReadsAsWindows1252() {
-        let bytes: [UInt8] = Array("The menu: caf".utf8) + [0xE9] + Array(" and cr".utf8) + [0xE8] + Array("me br".utf8) + [0xFB]
-            + Array("l".utf8) + [0xE9] + Array("e, all day.".utf8)
+        // Built in steps: one long `+` chain of arrays is more than the type checker will solve in time.
+        var bytes: [UInt8] = Array("The menu: caf".utf8)
+        bytes += [0xE9]
+        bytes += Array(" and cr".utf8)
+        bytes += [0xE8]
+        bytes += Array("me br".utf8)
+        bytes += [0xFB]
+        bytes += Array("l".utf8)
+        bytes += [0xE9]
+        bytes += Array("e, all day.".utf8)
         XCTAssertEqual(PlainTextFileDecoding.decode(Data(bytes)), "The menu: caf\u{E9} and cr\u{E8}me br\u{FB}l\u{E9}e, all day.")
     }
 
