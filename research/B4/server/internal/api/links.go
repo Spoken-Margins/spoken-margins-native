@@ -219,6 +219,20 @@ func linkHeaders(w http.ResponseWriter) {
 // The page a friend opens in a browser. Every way it can fail answers a page in plain words, never the
 // API's JSON, which the apps keep on /preview and /packet (#3251). The status code still tells a caller
 // not found, gone and off apart; the words do not, so a taken-down link reads like an expired one.
+// liveLinkInfo answers as Store.Live, then reads what the landing page says about the link (#6012). A link
+// that ended between the two reads answers ErrGone, like any ended link.
+func (s *Server) liveLinkInfo(id string) (links.LinkInfo, error) {
+	now := s.Now()
+	if err := s.Links.Live(id, now); err != nil {
+		return links.LinkInfo{}, err
+	}
+	info, err := s.Links.Info(id, now)
+	if err != nil {
+		return links.LinkInfo{}, links.ErrGone
+	}
+	return info, nil
+}
+
 func (s *Server) getLink(w http.ResponseWriter, r *http.Request) {
 	linkHeaders(w)
 	if !s.linksUp() {
@@ -226,7 +240,8 @@ func (s *Server) getLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	if err := s.Links.Live(id, s.Now()); err != nil {
+	info, err := s.liveLinkInfo(id)
+	if err != nil {
 		switch {
 		case errors.Is(err, links.ErrNotFound):
 			s.linkUnavailablePage(w, r, http.StatusNotFound, links.UnavailableGone)
@@ -235,12 +250,6 @@ func (s *Server) getLink(w http.ResponseWriter, r *http.Request) {
 		default:
 			s.linkUnavailablePage(w, r, http.StatusInternalServerError, links.UnavailableError)
 		}
-		return
-	}
-	info, err := s.Links.Info(id, s.Now())
-	if err != nil {
-		// Live passed a moment ago; a link that ended between the two reads as any ended link.
-		s.linkUnavailablePage(w, r, http.StatusGone, links.UnavailableGone)
 		return
 	}
 	var page bytes.Buffer
