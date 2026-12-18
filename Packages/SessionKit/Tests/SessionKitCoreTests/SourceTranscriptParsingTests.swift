@@ -48,6 +48,25 @@ final class SourceTranscriptParsingTests: XCTestCase {
         XCTAssertEqual(timeline.segments.map(\.text), ["Kept"])
     }
 
+    /// A JSON transcript's integer times were used as they came: a start of `Int.max` trapped on `start + 1`, and a start
+    /// plus a duration past `Int.max` trapped too. An out-of-range time reads as no time (#6437).
+    func testAJSONCueTimeNearIntMaxNeverTraps() throws {
+        let json = """
+        [{"start_ms": 9223372036854775807, "text": "At Int.max"},
+         {"start_ms": 4611686018427387904, "duration_ms": 4611686018427387904, "text": "Sum past Int.max"},
+         {"start_ms": 1000, "end_ms": 9223372036854775807, "text": "End at Int.max"},
+         {"start_ms": -9223372036854775808, "text": "At Int.min"},
+         {"start_ms": 2000, "end_ms": 3000, "text": "Kept"}]
+        """
+        let timeline = try XCTUnwrap(parse(json))
+        let kept = try XCTUnwrap(timeline.segments.last)
+        XCTAssertEqual([kept.text, "\(kept.startMs)", "\(kept.endMs)"], ["Kept", "2000", "3000"])
+        for segment in timeline.segments {
+            XCTAssertLessThanOrEqual(segment.endMs, Int.max / 2, segment.text)
+            XCTAssertLessThan(segment.startMs, segment.endMs, segment.text)
+        }
+    }
+
     func testSRTCommaTimesAndCRLF() throws {
         let timeline = try XCTUnwrap(parse("1\r\n01:02:03,125 --> 01:02:04,500\r\nSRT line\r\n", type: "application/x-subrip", url: "https://example.test/a.srt"))
         XCTAssertEqual(timeline.segments.first?.startMs, 3_723_125)

@@ -153,8 +153,16 @@ public enum SourceTranscriptParsing {
         let hours = parts.count >= 3 ? Double(parts[parts.count - 3]) ?? 0 : 0
         let ms = ((hours * 3600) + (minutes * 60) + seconds) * 1000
         // `Int(_:)` traps on a time too large for an Int, or not a number at all (#6437): skip that cue instead.
-        guard ms.isFinite, abs(ms) < Double(Int.max) else { return nil }
+        guard ms.isFinite, abs(ms) <= Double(maxCueMs) else { return nil }
         return Int(ms)
+    }
+
+    /// The furthest a cue time can be from zero: far past any episode, and far enough below `Int.max` that a cue's end
+    /// (`start + 1`, or `start + duration`) can't overflow. A time from an untrusted transcript past it trapped (#6437).
+    static let maxCueMs = Int.max / 4
+
+    private static func bounded(_ ms: Int) -> Int? {
+        (-maxCueMs...maxCueMs).contains(ms) ? ms : nil
     }
 
     /// The unit a JSON key promises. `startTime` and `endTime` are seconds in the Podcasting 2.0
@@ -166,7 +174,7 @@ public enum SourceTranscriptParsing {
 
     private static func jsonTimeMs(in entry: [String: Any], keys: [(String, JSONTimeUnit)]) -> Int? {
         for (key, unit) in keys {
-            if let value = entry[key] { return jsonTimeMs(value, unit: unit) }
+            if let value = entry[key] { return jsonTimeMs(value, unit: unit).flatMap(bounded) }
         }
         return nil
     }
