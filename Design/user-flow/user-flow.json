@@ -2280,6 +2280,47 @@
    "distinct_because": "captures while the meeting happens; the others import afterward"
   },
   {
+   "id": "calendar-meeting-start",
+   "name": "Start a meeting's live session from the linked calendar",
+   "job": "start a meeting's live session",
+   "use_cases": [
+    "meetings"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "live-session"
+   ],
+   "before": "mt.none",
+   "after": "mt.captured",
+   "entry": {
+    "screen": "ExperienceLibraryScreen",
+    "taps_from_launch": 1,
+    "cite": "MeetingSuggestionCard.swift (Library card); LiveSessionStartScreen.swift (From your calendar); CalendarLinkViews.swift (Link sheet, Settings › Calendar)"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "a running live session named for the meeting, its people, call links and notes in the description",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "live-session"
+   ],
+   "fed_by": [],
+   "siblings": [],
+   "origin": {
+    "issue": "#6059",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#6059 Design 2026-12-18"
+   },
+   "status": "armed",
+   "notes": "Calendar read on the phone only (CalendarEventKitSource.swift); rules in SessionKit CalendarMeeting.swift. Link row on the Live session start screen and Settings › Connected Apps › Calendar; the Library card shows only after linking. Opt-in reminders a minute before (CalendarLink.swift).",
+   "role": "step",
+   "distinct_because": "starts the live session for the listener, named and described from the calendar"
+  },
+  {
    "id": "lock-screen-live-activity",
    "name": "Lock Screen Live Activity",
    "job": "control how it plays",

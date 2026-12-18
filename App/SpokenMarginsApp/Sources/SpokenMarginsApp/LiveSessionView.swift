@@ -26,6 +26,9 @@ struct LiveSessionView: View, Equatable {
     private let offersPractice: Bool
     /// Opened by a book's Start Session (the book page or its Library row, #1989): the Pick up sheet for that book opens.
     private let pickUpBookId: String?
+    /// Opened from a calendar meeting (#6059: the Library card, or a reminder): starts that meeting's session once the
+    /// store has loaded, unless one already runs, which then shows as it would.
+    private let meeting: CalendarMeeting?
     /// The presentation's dismiss, held rather than read from the environment: SwiftUI hands the screen a new one when its
     /// presenter redraws, which ran this whole body on each model publish (#5918). `keepsDismiss` below keeps it current.
     @State private var dismiss = PresentationDismiss()
@@ -34,14 +37,19 @@ struct LiveSessionView: View, Equatable {
     @ObservedObject private var links = LiveSessionLinkRouter.shared
     @ObservedObject private var capture = LiveSessionSpokenCapture.shared
     @ObservedObject private var shelf = OutsideBookShelf.shared
+    @ObservedObject private var calendar = CalendarLink.shared
 
     /// `sessionId` opens that session (from the Library's Live row); nil opens the running one, or the setup card.
-    init(model: Gate1AppModel, sessionId: String? = nil, openedByLink: Bool = false, offersPractice: Bool = false, pickUpBookId: String? = nil) {
+    init(
+        model: Gate1AppModel, sessionId: String? = nil, openedByLink: Bool = false, offersPractice: Bool = false,
+        pickUpBookId: String? = nil, meeting: CalendarMeeting? = nil
+    ) {
         self.model = model
         self.sessionId = sessionId
         self.openedByLink = openedByLink
         self.offersPractice = offersPractice
         self.pickUpBookId = pickUpBookId
+        self.meeting = meeting
         _controller = StateObject(wrappedValue: LiveSessionController(sessionId: sessionId))
         _feed = StateObject(wrappedValue: ScreenInputsFeed(model: model, read: ModelInputs.init))
     }
@@ -52,6 +60,7 @@ struct LiveSessionView: View, Equatable {
         #endif
         return lhs.model === rhs.model && lhs.sessionId == rhs.sessionId && lhs.openedByLink == rhs.openedByLink
             && lhs.offersPractice == rhs.offersPractice && lhs.pickUpBookId == rhs.pickUpBookId
+            && lhs.meeting == rhs.meeting
     }
 
     /// Everything this screen's body shows from the model. Buttons still read the model when they run.
@@ -138,6 +147,8 @@ struct LiveSessionView: View, Equatable {
     /// End It and Start: the book to pick up once the running session has ended.
     @State private var pendingPickUp: OutsideBookIndex.Entry?
     @State private var askedPickUp = false
+    @State private var startedMeeting = false
+    @State private var showsCalendarLink = false
     @State private var asksFileNewBook = false
     @State private var fileNewBookTitle = ""
     // Ending
@@ -225,6 +236,7 @@ struct LiveSessionView: View, Equatable {
             applyLink()
             closeIfTheLinkFoundNoSession()
             askPickUpIfAsked()
+            startMeetingIfAsked()
         }
         .onChange(of: controller.session?.id) { _, _ in
             showsEndCard = false
@@ -342,6 +354,8 @@ struct LiveSessionView: View, Equatable {
         // Outside books (#1989): the Pick up list, a book's start sheet, and a book picked up while another session runs.
         .onChange(of: shelf.index) { _, _ in askPickUpIfAsked() }
         .task { model.loadOutsideBookShelf() }
+        .task { calendar.refresh() }
+        .trackedSheet(isPresented: $showsCalendarLink) { CalendarLinkSheet() }
         .trackedSheet(item: $startSheet) { sheet in startSheetView(sheet) }
         .confirmationDialog(
             stillRunningTitle,
@@ -460,9 +474,24 @@ struct LiveSessionView: View, Equatable {
         Binding(get: { pickUpOverRunning != nil }, set: { if !$0 { pickUpOverRunning = nil } })
     }
 
+    /// The meeting this screen was opened for (#6059), started once the store has loaded and nothing runs.
+    private func startMeetingIfAsked() {
+        guard let meeting, !startedMeeting, controller.didLoad else { return }
+        startedMeeting = true
+        isPractice = false
+        controller.start(meeting: meeting)
+    }
+
     private var startScreen: some View {
         LiveSessionStartScreen(
             pickUp: shelf.pickUp,
+            meetings: calendar.isLinked ? calendar.list : [],
+            offersCalendarLink: !calendar.isLinked,
+            onMeeting: { chosen in
+                isPractice = false
+                controller.start(meeting: chosen)
+            },
+            onLinkCalendar: { showsCalendarLink = true },
             onPickUp: { startSheet = .book(.pickUp($0)) },
             onNew: { chosen in
                 if OutsideBook.isBookKind(chosen) {

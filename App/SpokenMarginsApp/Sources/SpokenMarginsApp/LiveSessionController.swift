@@ -113,10 +113,10 @@ final class LiveSessionController: ObservableObject {
     }
 
     /// `bookItemId` files the session under an outside book when it ends (#1989): a book on Pick up, or a new one that End
-    /// creates with `bookAuthor`.
+    /// creates with `bookAuthor`. `sessionDescription` and `statedStartedAt` come from a calendar meeting (#6059).
     func start(
         kind: ElsewhereKind, title: String, startPositionMs: Int?, startWhere: String?, startPlace: LiveSessionPlace? = nil,
-        bookItemId: String? = nil, bookAuthor: String? = nil
+        bookItemId: String? = nil, bookAuthor: String? = nil, sessionDescription: String? = nil, statedStartedAt: Date? = nil
     ) {
         // One session per screen: a second tap on Start or Try It for 30 Seconds starts nothing (#4678 Design, burst).
         guard session == nil else { return }
@@ -130,6 +130,8 @@ final class LiveSessionController: ObservableObject {
         started.startPlace = startPlace
         started.bookItemId = bookItemId
         started.bookAuthor = bookAuthor
+        if let sessionDescription { LiveSessionEdit.setDescription(sessionDescription, on: &started) }
+        if let statedStartedAt, statedStartedAt <= started.startedAt { started.statedStartedAt = statedStartedAt }
         session = started
         save()
         LiveSessionActivities.start(for: started)
@@ -192,6 +194,20 @@ final class LiveSessionController: ObservableObject {
     var resumeUntil: Date? {
         guard let session else { return nil }
         return LiveSessionWatchSessions.resumableUntil(id: session.id, sessions: [session.id: session])
+    }
+
+    /// Starts a meeting from the listener's calendar (#6059): named for it, its people, call links and notes in the
+    /// description, and for a meeting joined late its start and the meeting clock. False when a session already runs.
+    @discardableResult
+    func start(meeting: CalendarMeeting, now: Date = Date()) -> Bool {
+        guard session == nil else { return false }
+        let late = CalendarMeetingPrefill.joinedLate(meeting, now: now)
+        start(
+            kind: .meeting, title: meeting.title, startPositionMs: late?.clockMs, startWhere: nil,
+            sessionDescription: CalendarMeetingPrefill.sessionDescription(for: meeting), statedStartedAt: late?.statedStart
+        )
+        CalendarLink.shared.meetingStarted(meeting)
+        return session != nil
     }
 
     // MARK: Editing while it runs (#2832)

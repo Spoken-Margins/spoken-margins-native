@@ -27,6 +27,8 @@ final class LiveSessionLinkRouter: ObservableObject {
         var fromDoor = false
         /// A book's Start Session (its page or Library row, #1989): the Pick up sheet for this book.
         var pickUpBookId: String?
+        /// A calendar meeting to start (#6059): the Library's meeting card or a reminder.
+        var meeting: CalendarMeeting?
     }
 
     /// How long a link waits for a screen to load before it is dropped.
@@ -98,6 +100,14 @@ final class LiveSessionLinkRouter: ObservableObject {
         cover = Cover(window: window, pickUpBookId: bookItemId)
     }
 
+    /// Opens the live session screen on a calendar meeting (#6059), which it starts once the store has loaded. In the
+    /// asking window (the card's), or every window (a reminder's, `window` nil). A cover already up is left as it is.
+    func openMeeting(_ meeting: CalendarMeeting, window: UUID? = nil) {
+        guard cover == nil else { return }
+        pendingAction = nil
+        cover = Cover(window: window, meeting: meeting)
+    }
+
     /// Opens the recording screen for Record a Margin with nothing running (#4927), over the root and in every window.
     /// No link waits on it, so nothing closes it but the screen: `open` would drop the cover after `presentationGrace`,
     /// because this screen never registers as a running session screen.
@@ -138,7 +148,7 @@ final class LiveSessionLinkRouter: ObservableObject {
 
     /// Whether the cover's screen is a Live Activity link's, which closes when it finds no running session.
     static func opensAsLink(_ cover: Cover) -> Bool {
-        cover.sessionId == nil && !cover.fromDoor && !cover.quickRecording && cover.pickUpBookId == nil
+        cover.sessionId == nil && !cover.fromDoor && !cover.quickRecording && cover.pickUpBookId == nil && cover.meeting == nil
     }
 
     /// Hands over the waiting action once, unless it has waited too long.
@@ -174,7 +184,8 @@ private struct LiveSessionLinkCover: ViewModifier {
                         model: model, sessionId: cover.sessionId,
                         openedByLink: LiveSessionLinkRouter.opensAsLink(cover),
                         offersPractice: cover.fromDoor,
-                        pickUpBookId: cover.pickUpBookId
+                        pickUpBookId: cover.pickUpBookId,
+                        meeting: cover.meeting
                     ).equatable()
                 }
             }
