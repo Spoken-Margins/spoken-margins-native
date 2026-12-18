@@ -9,7 +9,8 @@ import SQLite3
 /// table: the Listen Back purge then read "no Margins" on a failed read and deleted the item with its Margins.
 ///
 /// The faults are real SQLite errors on the store's own connection: a progress handler interrupts the running
-/// statement (`SQLITE_INTERRUPT`), or a second connection holds the database in exclusive mode (`SQLITE_BUSY`).
+/// statement (`SQLITE_INTERRUPT`). A second connection holding the database in exclusive mode, the audit's sketch, can't
+/// take that lock while the store is open (it gets SQLITE_BUSY itself), so it can't force a reader's step to fail.
 final class StoreReadStepErrorTests: XCTestCase {
     private var path = ""
 
@@ -131,27 +132,5 @@ final class StoreReadStepErrorTests: XCTestCase {
         XCTAssertEqual(EpisodeMapJobCleanup.stillExpired([first], now: now, store: store), [])
         XCTAssertGreaterThan(fault.interrupts, 0)
         withExtendedLifetime(fault) {}
-    }
-
-    /// The auditor's case: another connection holds the database in exclusive mode, so the reader's first step is BUSY.
-    func testAReadBlockedByAnExclusiveLockThrows() throws {
-        let store = try SQLiteSessionStore(path: path)
-        let item = week()
-        try store.saveItem(item)
-        try store.saveInterjection(margin("ij-1", on: item.id))
-        XCTAssertEqual(try store.loadInterjections(itemId: item.id).count, 1)
-
-        var other: OpaquePointer?
-        XCTAssertEqual(sqlite3_open_v2(path, &other, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
-        defer { sqlite3_close(other) }
-        XCTAssertEqual(sqlite3_exec(other, "PRAGMA locking_mode=EXCLUSIVE;", nil, nil, nil), SQLITE_OK)
-        let locked = sqlite3_exec(other, "BEGIN EXCLUSIVE; UPDATE records SET updated_at = updated_at WHERE id = 'ij-1';", nil, nil, nil)
-        try XCTSkipIf(locked != SQLITE_OK, "the second connection could not take the exclusive lock (\(locked)); the interrupt tests cover the class")
-
-        // A fresh reader, so no page cache or open snapshot answers without touching the file.
-        store.readConnections?.close()
-        store.readConnections = ReadConnectionPool(path: path, limit: 2)
-        XCTAssertThrowsError(try store.loadInterjections(itemId: item.id), "a BUSY read must throw, not read as no Margins")
-        sqlite3_exec(other, "ROLLBACK;", nil, nil, nil)
     }
 }
