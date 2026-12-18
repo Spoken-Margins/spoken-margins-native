@@ -94,8 +94,7 @@ final class SpeechAskController: ObservableObject {
         defaults: UserDefaults = .standard,
         access: SpeechRecognitionAccessState = SpeechRecognitionAccess.state
     ) -> Bool {
-        SpeechAskWaitingList(stored: defaults.stringArray(forKey: SpeechAskWaitingList.storageKey))
-            .isWaiting(marginIdentity, access: access)
+        SpeechRecognitionAccess.marginIsWaitingForAnswer(marginIdentity, defaults: defaults, access: access)
     }
 
     /// The cheap answer comes first and `slotIsFree` is lazy: the Now pane redraws on every playback tick, and building the

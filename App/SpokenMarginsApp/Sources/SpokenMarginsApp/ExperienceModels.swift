@@ -14,7 +14,7 @@ struct MarginRow: Identifiable, Equatable, Sendable {
 
     static func waitsForAnswer(_ interjection: Interjection) -> Bool {
         interjection.captureKind != .written
-            && SpeechAskController.marginIsWaitingForAnswer(MarginIdentity.make(sessionId: interjection.sessionId, interjectionId: interjection.id))
+            && SpeechRecognitionAccess.marginIsWaitingForAnswer(MarginIdentity.make(sessionId: interjection.sessionId, interjectionId: interjection.id))
     }
 
     var id: String { MarginIdentity.make(sessionId: interjection.sessionId, interjectionId: interjection.id) }
