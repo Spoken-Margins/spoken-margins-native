@@ -195,20 +195,23 @@ extension Gate1AppModel {
         Task { @MainActor [weak self] in
             guard let self else { PlayQueueController.advanceInFlight = nil; return }
             // One pass over the queue: an item that can't start now keeps its place and the next one is tried, so it
-            // never blocks the items behind it; a refusal for every item (recording a Margin) stops at the first.
-            let last = PlayQueueAdvanceRun.run(choose: { refused in
-                guard !refused.isEmpty else { return first }
-                var next: String?
-                PlayQueueController.update(self) {
-                    next = PlayQueueController.pendingStart.beginAdvance(
-                        in: &$0, isAvailable: isAvailable, skipping: refused, replacing: replacing)
-                }
-                if let next {
-                    PlayQueueController.advanceInFlight = next
-                    PlayQueueController.carriedSleepTimerItemId = carriesTimer ? next : nil
-                }
-                return next
-            }, tryStart: { self.tryQueueAdvanceStart($0) })
+            // never blocks the items behind it; a refusal for every item (recording a Margin) stops at the first. The
+            // whole pass (the starts and the queue file it writes) is labelled, so a stall in it names the advance (#2255).
+            let last = hangTelemetry.labels.scoped("playQueueAdvance") {
+                PlayQueueAdvanceRun.run(choose: { refused in
+                    guard !refused.isEmpty else { return first }
+                    var next: String?
+                    PlayQueueController.update(self) {
+                        next = PlayQueueController.pendingStart.beginAdvance(
+                            in: &$0, isAvailable: isAvailable, skipping: refused, replacing: replacing)
+                    }
+                    if let next {
+                        PlayQueueController.advanceInFlight = next
+                        PlayQueueController.carriedSleepTimerItemId = carriesTimer ? next : nil
+                    }
+                    return next
+                }, tryStart: { self.tryQueueAdvanceStart($0) })
+            }
             guard let last else { return }
             recordDeveloperDiagnostic("playQueue.advance",
                                       (last.attempt == .started ? decision : .skipped(.startRefused)).diagnosticFields)
@@ -218,14 +221,14 @@ extension Gate1AppModel {
             // (`cancelSleepTimerUnlessCarried` ends the gap), with a ceiling so Next can't stay held if it never comes.
             // Past the ceiling the start is still watched for, so a late one takes the note out of the queue.
             try? await Task.sleep(for: .seconds(30))
-            endQueueAdvance(last.itemId, outcome: .awaitingRoutedStart)
+            hangTelemetry.labels.scoped("playQueueAdvance") { endQueueAdvance(last.itemId, outcome: .awaitingRoutedStart) }
         }
     }
 
     /// One start of the advance's pass: started, refused for this item only (the next one is tried), refused for every
     /// item (a Margin being recorded), or a Spoken Note handed to its chosen version's start.
     private func tryQueueAdvanceStart(_ next: String) -> PlayQueueAdvanceRun.Attempt {
-        hangTelemetry.labels.scoped("playQueueAdvance") { _ = startItem(id: next, trigger: .queueAdvance) }
+        _ = startItem(id: next, trigger: .queueAdvance) // labelled by the pass that calls this
         if snapshot.itemId == next { // `activeItemId` is set before a start that can still be refused
             endQueueAdvance(next, outcome: .started)
             return .started
