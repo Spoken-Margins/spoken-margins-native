@@ -93,8 +93,9 @@ def identity(url):
 
 
 # The Swift manifests swift_packages reads, so every remote package in them must have its own entry. The tools
-# package (#1873) builds on SessionKit by path and names no outside package today.
-SWIFT_MANIFESTS = ('Packages/SessionKit/Package.swift', 'Packages/SessionKitTools/Package.swift')
+# package (#1873) and the render spike build on SessionKit by path and name no outside package today.
+SWIFT_MANIFESTS = ('Packages/SessionKit/Package.swift', 'Packages/SessionKitTools/Package.swift',
+                   'Packages/RenderSpike/Package.swift')
 SWIFT_RESOLVED = ('Packages/SessionKit/Package.resolved', 'Packages/SessionKitTools/Package.resolved',
                   'SpokenMarginsNative.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved')
 
