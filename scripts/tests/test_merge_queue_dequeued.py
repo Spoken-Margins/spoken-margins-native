@@ -473,7 +473,9 @@ class SetupFailureTests(unittest.TestCase):
         for check in github.gets[f'commits/{LIVE}/check-runs']['check_runs']:
             check['details_url'] = check['html_url'] = f'https://github.com/o/r/actions/runs/9/job/{check["id"]}'
         github.gets['actions/runs/9/jobs'] = {'jobs': [{'name': self.GATE_NAME, 'conclusion': 'failure'}] + [
-            {'name': f'hosted web: Playwright {n} of 2', 'conclusion': c} for n, c in enumerate(halves, start=1)]}
+            # The real listing carries each job's steps; a half that never got a runner has none (#6486 reads them).
+            {'name': f'hosted web: Playwright {n} of 2', 'conclusion': c, 'steps': []}
+            for n, c in enumerate(halves, start=1)]}
         return github
 
     def test_the_web_gate_is_judged_by_its_halves_setup(self):

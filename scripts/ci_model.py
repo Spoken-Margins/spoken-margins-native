@@ -1285,12 +1285,18 @@ class FakeDequeueGitHub:
         w = self.w
         runs_jobs = re.match(r'actions/runs/(\d+)/jobs', path)
         if runs_jobs:  # a run's jobs, as merge_queue_dequeued.gate_was_cancelled reads them (#6080)
+            # Each with its id and steps, as the real listing has them: the notifier reads a cancelled job's failed
+            # steps, and a job whose steps it can't read is the PR's (#6486).
             run_id = int(runs_jobs.group(1))
             if hasattr(w, 'rows'):
-                return {'jobs': [{'name': r['name'], 'conclusion': r['conclusion']} for r in w.rows if r['run'] == run_id]}
+                return {'jobs': [{'id': r['id'], 'name': r['name'], 'conclusion': r['conclusion'],
+                                  'steps': self.get(f'actions/jobs/{r["id"]}')['steps']}
+                                 for r in w.rows if r['run'] == run_id]}
             run = w.runs[run_id - 1]
             jobs = w.tree.model['workflows'][run['workflow']]['jobs']
-            return {'jobs': [{'name': jobs[j]['check'], 'conclusion': r['result']} for j, r in run['jobs'].items()]}
+            # This world models no failed step inside a job.
+            return {'jobs': [{'name': jobs[j]['check'], 'conclusion': r['result'], 'steps': []}
+                             for j, r in run['jobs'].items()]}
         if path.startswith('actions/runs?event=merge_group'):
             return {'workflow_runs': [{'head_branch': 'gh-readonly-queue/main/pr-1-base', 'head_sha': r['sha'],
                                        'created_at': f'{r["id"]:06d}'} for r in w.runs if r['event'] == 'merge_group']}

@@ -419,10 +419,18 @@ class FakeGitHub:
 HEAD = 'a' * 40
 
 
-def notifier_world(mac_steps, mac_conclusion='failure', log=''):
-    """A merge group whose two named checks are red at their read step, over a Mac job with `mac_steps`."""
+def step_list(steps):
+    return [{'number': n, 'name': step, 'conclusion': conclusion} for n, (step, conclusion) in enumerate(steps, start=1)]
+
+
+def notifier_world(mac_steps, mac_conclusion='failure', log='', red=(APP_CHECK, MAC_REST_CHECK)):
+    """A merge group whose named checks `red` are red at their read step (the others passed), over a Mac job with
+    `mac_steps`. The run's job listing carries each job's id and steps, as the real API's does."""
     reader = [('Set up job', 'success'), ('Run actions/checkout', 'success'), (READ_STEP, 'failure')]
-    jobs = {APP_CHECK: (101, 'failure', reader), MAC_REST_CHECK: (102, 'failure', reader),
+    passed = [('Set up job', 'success'), ('Run actions/checkout', 'success'), (READ_STEP, 'success')]
+    jobs = {APP_CHECK: (101, 'failure' if APP_CHECK in red else 'success', reader if APP_CHECK in red else passed),
+            MAC_REST_CHECK: (102, 'failure' if MAC_REST_CHECK in red else 'success',
+                             reader if MAC_REST_CHECK in red else passed),
             MG.MAC_JOB_NAME: (103, mac_conclusion, mac_steps), 'hosted fast: portable': (104, 'success', [])}
     gets = {'actions/runs?event=merge_group': {'workflow_runs': [
         {'id': 9, 'head_sha': HEAD, 'head_branch': f'{mq.QUEUE_PREFIX}pr-7-x', 'created_at': '2026-12-18T04:00:00Z'}]},
@@ -431,12 +439,11 @@ def notifier_world(mac_steps, mac_conclusion='failure', log=''):
              'html_url': f'https://github.com/o/r/actions/runs/9/job/{job_id}',
              'details_url': f'https://github.com/o/r/actions/runs/9/job/{job_id}'}
             for name, (job_id, conclusion, _) in jobs.items()]},
-        'actions/runs/9/jobs': {'jobs': [{'name': name, 'conclusion': conclusion}
-                                         for name, (_, conclusion, _) in jobs.items()]},
+        'actions/runs/9/jobs': {'jobs': [{'id': job_id, 'name': name, 'conclusion': conclusion, 'steps': step_list(steps)}
+                                         for name, (job_id, conclusion, steps) in jobs.items()]},
         'issues/7/comments': []}
     for name, (job_id, _, steps) in jobs.items():
-        gets[f'actions/jobs/{job_id}'] = {'steps': [{'number': n, 'name': step, 'conclusion': conclusion}
-                                                    for n, (step, conclusion) in enumerate(steps, start=1)]}
+        gets[f'actions/jobs/{job_id}'] = {'steps': step_list(steps)}
     github = FakeGitHub(gets)
     github.logs[103] = log
     return github
@@ -486,6 +493,167 @@ class NotifierReadsTheNewShapeTests(unittest.TestCase):
     def test_a_mac_job_that_failed_in_setup_is_a_setup_retry(self):
         github = notifier_world([('Set up job', 'success'), ('Run actions/checkout', 'failure')])
         self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told: setup retry')
+
+
+# Each part of the Mac job ends one of these ways (audit of 83ca3bd: one part's setup or network failure hid the
+# other part's real failure, and the PR got a setup retry instead of `needs-fix`).
+#   success: its step passed. pr: its step failed on the PR's code (a compile error, a guard test).
+#   setup: a setup step before it failed (the part's step then skipped). network: its own step failed on an outside
+#   download (#4795). skipped: scope left it out. cancelled: the job was cancelled (no Mac, its time limit) while it ran.
+PART_ENDS = ('success', 'pr', 'setup', 'network', 'skipped', 'cancelled')
+APP_BUILD = 'Build the app for the simulator (build-for-testing, no tests)'
+GUARD_BUILD = 'Mac build (merge queue, no tests)'
+ONNX = "fatal: unable to access 'https://download.onnxruntime.ai/pod.zip': SSL certificate problem: certificate has expired"
+LOGS = {('app', 'pr'): "error: cannot find 'Foo' in scope\n** TEST BUILD FAILED **",
+        ('app', 'setup'): 'scripts/ci-cas-cache.sh: tar: unexpected end of archive',
+        ('guards', 'pr'): 'Process exit 1; Failed: test_round_trip at /w/ShippedReaderRoundTripTests.swift:40',
+        ('guards', 'setup'): 'Failed to restore: Cache service responded with 503'}
+
+
+def part_steps(part, end):
+    """The Mac job's steps for one part ending `end` (an empty list when the job never reached it)."""
+    step = APP_BUILD if part == 'app' else GUARD_BUILD
+    setup = 'Unpack the compilation cache' if part == 'app' else 'Run actions/cache/restore'
+    return {'success': [(step, 'success')], 'pr': [(step, 'failure')], 'network': [(step, 'failure')],
+            'setup': [(setup, 'failure'), (step, 'skipped')], 'skipped': [(step, 'skipped')],
+            'cancelled': [(step, 'cancelled')]}[end]
+
+
+def step_outcome(end):
+    """`steps.<id>.outcome` of the part's own step, as the Mac job hands it to the reader."""
+    return {'success': 'success', 'pr': 'failure', 'network': 'failure', 'setup': 'skipped', 'skipped': 'skipped',
+            'cancelled': 'cancelled'}[end]
+
+
+def combinations():
+    """Every pair of part ends the Mac job can produce: nothing runs after a cancel, and a job with both parts left
+    out by scope never starts."""
+    for app, guards in itertools.product(PART_ENDS, PART_ENDS):
+        if app == 'cancelled' and guards != 'cancelled':
+            continue
+        if app == guards == 'skipped':
+            continue
+        yield app, guards
+
+
+def expected_checks(app, guards):
+    """What each required check reports: green only when its own part's step passed; not run when scope left it out
+    (a skipped required check reads as before); red otherwise. Neither reads the other's part."""
+    return {part: ('not run' if end == 'skipped' else 'green' if end == 'success' else 'red')
+            for part, end in (('app', app), ('guards', guards))}
+
+
+def expected_notice(app, guards):
+    """What the dequeue notifier concludes about the group.
+    1. A PR failure in either part is the PR's (`needs-fix`), whatever the other part did, cancels included.
+    2. The job's log is read only up to its first error, so a plan step that failed after an earlier failed step
+       can't be read: it is the PR's (default-deny), even when it too was a network error.
+    3. Otherwise a cancel (no Mac, its time limit) is the cancel retry, and a setup or network failure the setup retry.
+    4. Nothing failed and nothing was cancelled: the group passes and nothing is said."""
+    if 'pr' in (app, guards):
+        return 'needs-fix'
+    if app in ('setup', 'network') and guards == 'network':
+        return 'needs-fix'
+    if 'cancelled' in (app, guards):
+        return 'cancel retry'
+    if {'setup', 'network'} & {app, guards}:
+        return 'setup retry'
+    return 'pass'
+
+
+def the_job(app, guards):
+    steps = [('Set up job', 'success'), ('Fetch LFS files', 'success')] + part_steps('app', app)
+    if app != 'cancelled':
+        steps += part_steps('guards', guards)
+    failed = 'failure' in (conclusion for _, conclusion in steps)
+    if failed:
+        steps += [('Keep the step logs', 'success')]
+    if 'cancelled' in (app, guards):
+        conclusion = 'cancelled'
+    else:
+        steps += [('Report time', 'success')]
+        conclusion = 'failure' if failed else 'success'
+    first = next((part for part, end in (('app', app), ('guards', guards)) if end in ('pr', 'setup', 'network')), None)
+    end = {'app': app, 'guards': guards}.get(first)
+    log = ONNX if end == 'network' else LOGS.get((first, end), '')
+    return steps, conclusion, log
+
+
+class EveryOutcomePairTests(unittest.TestCase):
+    """The two parts' every pair of ends: each check reports its own part, and a PR failure in either part is never
+    hidden by a setup, network or cancel in the other (audit of 83ca3bd). Default-deny: only an explicit pass passes."""
+
+    def test_each_check_reports_only_its_own_part(self):
+        for app, guards in combinations():
+            steps, conclusion, _ = the_job(app, guards)
+            want = expected_checks(app, guards)
+            for part, end in (('app', app), ('guards', guards)):
+                if end == 'skipped':
+                    continue   # its job's `if:` leaves it out, as before (OneMacPerMergeGroupTests)
+                outcome = '' if part == 'guards' and app == 'cancelled' else step_outcome(end)
+                with self.subTest(app=app, guards=guards, part=part):
+                    passed, line = MG.verdict(part, conclusion, outcome, step_outcome(app))
+                    self.assertEqual('green' if passed else 'red', want[part], line)
+
+    def test_the_notifier_never_lets_one_part_hide_the_others_failure(self):
+        for app, guards in combinations():
+            steps, conclusion, log = the_job(app, guards)
+            want = expected_notice(app, guards)
+            red = [name for name, end in ((APP_CHECK, app), (MAC_REST_CHECK, guards)) if end not in ('success', 'skipped')]
+            with self.subTest(app=app, guards=guards, want=want):
+                if want == 'pass':
+                    self.assertEqual((red, conclusion), ([], 'success'))
+                    continue
+                github = notifier_world(steps, mac_conclusion=conclusion, log=log, red=red)
+                told = mq.notify(github, event(), out=io.StringIO())
+                labelled = ('issues/7/labels', {'labels': ['needs-fix']}) in github.posts
+                got = ('needs-fix' if told == 'told' and labelled else 'setup retry' if told == 'told: setup retry'
+                       else 'cancel retry' if told == 'told: retry' else told)
+                self.assertEqual(got, want)
+
+    def test_the_audits_two_cases(self):
+        # The app build fails in setup, or on download.onnxruntime.ai, and the PR breaks a guard: `needs-fix`.
+        for app in ('setup', 'network'):
+            with self.subTest(app=app):
+                steps, conclusion, log = the_job(app, 'pr')
+                github = notifier_world(steps, mac_conclusion=conclusion, log=log)
+                self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told')
+                self.assertIn(('issues/7/labels', {'labels': ['needs-fix']}), github.posts)
+
+    def test_a_record_step_that_fails_after_a_setup_failure_stays_a_setup_retry(self):
+        steps = [('Set up job', 'success'), ('Unpack the compilation cache', 'failure'), (APP_BUILD, 'skipped'),
+                 ('Keep the step logs', 'failure'), ('Report time', 'success')]
+        github = notifier_world(steps, red=[APP_CHECK])
+        self.assertEqual(mq.notify(github, event(), out=io.StringIO()), 'told: setup retry')
+
+    def test_a_cancelled_job_whose_steps_cannot_be_read_is_the_prs(self):
+        github = notifier_world([], mac_conclusion='cancelled')
+        listing = github.gets['actions/runs/9/jobs']['jobs']
+        for job in listing:
+            if job['name'] == MG.MAC_JOB_NAME:
+                job.pop('steps'), job.pop('id')
+        self.assertFalse(mq.only_cancelled_gates(github, mq.failed_checks(github, HEAD)))
+        self.assertEqual(mq.failed_outside_pr(github, mq.failed_checks(github, HEAD))[0], False)
+
+    def test_every_step_that_runs_after_a_failure_is_a_record_or_setup_step_or_a_guard_step(self):
+        # A later failed step is read only when it is a record or setup step; a new step that runs after a failure must
+        # be decided here, so no part can again run behind another's failure unread.
+        after = set()
+        for path in sorted((ROOT / '.github/workflows').glob('*.yml')):
+            workflow = yaml.safe_load(path.read_text())
+            if 'merge_group' not in (workflow.get(True) or workflow.get('on') or {}):
+                continue
+            for job_id, job in workflow['jobs'].items():
+                for step in job.get('steps') or []:
+                    if re.search(r'always\(\)|!cancelled\(\)|failure\(\)', str(step.get('if', ''))):
+                        name = str(step.get('name') or 'Run ' + step['uses'].split('@')[0]).strip()
+                        if name not in mq.RECORD_STEPS and mq.step_kind(name + '@0') != 'setup':
+                            after.add((path.name, job_id, name))
+        self.assertEqual(sorted(after), sorted(('hosted-portable.yml', MAC_JOB, name) for name in (
+            'Run actions/setup-python', 'Python tools', 'Changed files', GUARD_BUILD)))
+        for _, _, name in after:
+            with self.subTest(name=name):
+                self.assertFalse(mq.job_failed_outside_pr(FakeGitHub({}), 103, ['Unpack the compilation cache', name]))
 
 
 if __name__ == '__main__':
