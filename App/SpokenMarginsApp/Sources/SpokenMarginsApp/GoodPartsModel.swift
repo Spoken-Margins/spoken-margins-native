@@ -22,10 +22,12 @@ final class GoodPartsModel: ObservableObject {
         let source: GoodPartsPrompt.Source
         let strip: GoodPartsStripModel
         var phase: Phase
+        /// Opened by a pasted list's reply for one item (#6373): Add writes Your AI's Last list ("3 stops added to …").
+        var fromListArrival = false
 
         init(
             itemId: String, title: String, kindLine: String, sourceLine: String, source: GoodPartsPrompt.Source,
-            strip: GoodPartsStripModel, phase: Phase
+            strip: GoodPartsStripModel, phase: Phase, fromListArrival: Bool = false
         ) {
             id = UUID()
             self.itemId = itemId
@@ -35,6 +37,7 @@ final class GoodPartsModel: ObservableObject {
             self.source = source
             self.strip = strip
             self.phase = phase
+            self.fromListArrival = fromListArrival
         }
 
         /// The same sheet in another phase.

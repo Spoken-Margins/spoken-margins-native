@@ -260,6 +260,28 @@ final class StopLayerPlanTests: XCTestCase {
         XCTAssertTrue(appendix.accessibilityLabel.hasPrefix("Stop 3, "))
     }
 
+    /// #6373: a pasted reply that opened Preview says what it holds, then what Add stored, never "Nothing was added".
+    func testPastedReplySummariesNameTheStopsAndTheItem() throws {
+        let item = try LongEssay.item()
+        let reply = try LongEssay.briefReply()
+        let preview = StopLayerPlan.preview(reply: reply, entry: reply.entries[0], item: item, existing: [])
+        XCTAssertTrue(preview.hasStopsToAdd)
+        XCTAssertEqual(preview.reviewSummary(itemTitle: "Great work"), "3 stops from Claude for \u{201C}Great work\u{201D}, ready to add.")
+        XCTAssertEqual(preview.addedSummary(itemTitle: "Great work"), "3 stops added to \u{201C}Great work\u{201D}.")
+        XCTAssertEqual(preview.addedSummary(itemTitle: item.title), "3 stops added to \u{201C}How Close Is Recursive Self-Improvement?\u{201D}.")
+
+        let missing = StopLayerReply(by: nil, entries: [StopLayerReply.Entry(url: nil, title: "x", stops: [
+            StopLayerReply.Stop(quote: "Words that are nowhere in this essay at all, none of them", note: "n")])])
+        let none = StopLayerPlan.preview(reply: missing, entry: missing.entries[0], item: item, existing: [])
+        XCTAssertFalse(none.hasStopsToAdd)
+        XCTAssertEqual(none.reviewSummary(itemTitle: "Great work"), "None of the passages were found in \u{201C}Great work\u{201D}.")
+
+        var already = preview
+        already.variant = .alreadyThere(layerId: "L")
+        XCTAssertFalse(already.hasStopsToAdd)
+        XCTAssertEqual(already.reviewSummary(itemTitle: "Great work"), "These stops are already on \u{201C}Great work\u{201D}.")
+    }
+
     func testNothingFound() throws {
         let item = try LongEssay.item()
         let reply = StopLayerReply(by: nil, entries: [StopLayerReply.Entry(url: nil, title: "x", stops: [
