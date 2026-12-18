@@ -35,23 +35,20 @@ on:
         description: 'Pull request number to comment on (optional; the job summary always has the result)'
         required: false
         default: ''
-      xcode:
-        description: 'PROBE: Xcode folder under /Applications'
-        required: false
-        default: 'Xcode_27.0.app'
 
 permissions:
   contents: read
 
 # A newer request for the same branch replaces an older one still running.
 concurrency:
-  group: probe-${{ github.run_id }}
+  group: branch-t3-${{ inputs.branch }}
   cancel-in-progress: true
 
 jobs:
   test:
     name: 'branch-t3: app tests on the branch'
     # Only from the trunk: the workflow file must be main's.
+    if: github.ref_name == (vars.SM_TRUNK || 'main')
     runs-on: xcode-27
     timeout-minutes: 180
     permissions:
@@ -61,7 +58,7 @@ jobs:
       # The result file, base64, for the report job (a small file: branch_t3.py cuts it to fit).
       result: ${{ steps.result.outputs.b64 }}
     env:
-      DEVELOPER_DIR: /Applications/${{ inputs.xcode }}/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
       SM_LANE_GITHUB_HOSTED: '1'
       SM_PLAN_TIMEOUT_SECONDS: '3600'
       SM_SPM_DIR: ${{ github.workspace }}/.build/spm
@@ -83,15 +80,6 @@ jobs:
           fi
       # The app targets iOS 26; the hosted image ships iOS 27 only. Downloads iOS 26.5 (about 2.5 min, 8.5 GB) unless the
       # image has an iOS 26 runtime, tries 3 times, and fails the run rather than test on iOS 27 (#5221).
-      - name: 'PROBE: Xcodes and CoreSimulator before'
-        run: |
-          set -x
-          xcode-select -p || true
-          ls -d /Applications/Xcode* || true
-          for x in /Applications/Xcode*.app; do /usr/bin/plutil -extract CFBundleShortVersionString raw "$x/Contents/Info.plist" 2>/dev/null; done || true
-          /usr/bin/plutil -extract CFBundleVersion raw /Library/Developer/PrivateFrameworks/CoreSimulator.framework/Resources/Info.plist || true
-          ps axo pid,lstart,command | grep -i -E 'CoreSimulatorService|simdiskimaged' | grep -v grep || true
-          xcrun simctl runtime list -v || true
       - name: Install the iOS 26 simulator runtime
         timeout-minutes: 40
         # The script comes from the workflow's own commit, so an older commit under test (a bisect probe, a branch that
@@ -170,21 +158,6 @@ jobs:
         run: |
           python3 scripts/branch_t3.py run --sha "$SHA" --tests "$TESTS" --out "$RUNNER_TEMP/branch-t3-result.json" \
             --evidence "$SM_LANE_EVIDENCE_DIR/branch-${SHA:0:7}"
-      - name: 'PROBE: runtime state after'
-        if: always()
-        run: |
-          d="$RUNNER_TEMP/lane-evidence/probe"; mkdir -p "$d"
-          {
-            /usr/bin/plutil -extract CFBundleVersion raw /Library/Developer/PrivateFrameworks/CoreSimulator.framework/Resources/Info.plist
-            ps axo pid,lstart,command | grep -i -E 'CoreSimulatorService|simdiskimaged' | grep -v grep
-            xcrun simctl runtime list -v
-            xcrun simctl list runtimes
-            mount | grep -i -E 'simruntime|CoreSimulator|Cryptex'
-          } > "$d/state.log" 2>&1 || true
-          cat "$d/state.log"
-          log show --last 3h --style compact --predicate 'process CONTAINS[c] "simdiskimaged" OR process == "CoreSimulatorService" OR subsystem BEGINSWITH "com.apple.CoreSimulator"' > "$d/coresim.log" 2>&1 || true
-          wc -l "$d/coresim.log"
-          grep -i -E 'unmount|eject|delet|remov|garbage|stale|error|fail|mount' "$d/coresim.log" | tail -150 || true
       - name: Hand the result to the report job
         id: result
         if: always()
