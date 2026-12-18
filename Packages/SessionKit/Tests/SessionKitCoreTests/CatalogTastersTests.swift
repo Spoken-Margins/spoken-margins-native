@@ -302,4 +302,27 @@ final class CatalogTastersTests: XCTestCase {
         XCTAssertEqual(ImportEnding.firstSourceIds(followed: followed, subscriptions: subscriptions), ["source-beta"])
         XCTAssertEqual(ImportEnding.firstSourceIds(followed: [], subscriptions: subscriptions), [])
     }
+
+    // MARK: Follow afterwards
+
+    func testTheSeededOfferNamesTheKnownFeedAndDropsOnceItIsFollowed() throws {
+        let evidence = try XCTUnwrap(CatalogFollowSeed.evidence(feedURL: " https://www.experimental-history.com/feed ", title: "Experimental History", kind: .articleFeed))
+        XCTAssertEqual(evidence.displayName, "Experimental History")
+        XCTAssertEqual(evidence.source.canonicalURL, "https://www.experimental-history.com/feed")
+        XCTAssertEqual(evidence.source.host, "www.experimental-history.com")
+        let offer = try XCTUnwrap(ManualFollowPolicy.offer(itemId: "item", mediaType: "text", candidates: [evidence]))
+        XCTAssertEqual(offer.title, "Follow Experimental History")
+        XCTAssertEqual(FollowedSourceMatching.uniqueUnfollowedCandidates([evidence], subscriptions: []).count, 1)
+        let followed = Self.subscription("source-real", feed: "https://www.experimental-history.com/feed")
+        XCTAssertEqual(FollowedSourceMatching.uniqueUnfollowedCandidates([evidence], subscriptions: [followed]), [],
+                       "once followed, by its own id, the seeded offer is gone")
+        XCTAssertEqual(CatalogFollowSeed.evidence(feedURL: "https://a.example/feed", title: "A", kind: .podcastFeed)?.source.id,
+                       CatalogFollowSeed.evidence(feedURL: "https://A.example/feed/", title: "A", kind: .podcastFeed)?.source.id)
+    }
+
+    func testNoSeedWithoutAFeedAddress() {
+        XCTAssertNil(CatalogFollowSeed.evidence(feedURL: "", title: "A", kind: .podcastFeed))
+        XCTAssertNil(CatalogFollowSeed.evidence(feedURL: "not a link", title: "A", kind: .podcastFeed))
+        XCTAssertEqual(CatalogFollowSeed.evidence(feedURL: "https://a.example/feed", title: "  ", kind: .podcastFeed)?.displayName, "a.example")
+    }
 }

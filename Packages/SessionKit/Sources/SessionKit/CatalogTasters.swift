@@ -66,3 +66,24 @@ public enum CatalogTasters {
             .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
     }
 }
+
+/// The item page's Follow offer for something heard without following (#6005): a taster's pack source, or the show an
+/// unfollowed Listen played. The app knows the feed already, so "Keep up with this source?" names it without a
+/// discovery. Following it goes through the ordinary follow of `source.canonicalURL`, which works out its own id.
+public enum CatalogFollowSeed {
+    public static let relation = "catalog_known_feed"
+
+    public static func evidence(feedURL: String, title: String, kind: SourceIdentityKind) -> SourceCandidateEvidence? {
+        let trimmed = feedURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let key = FeedURLKey.make(trimmed), let host = URLComponents(string: trimmed)?.host?.lowercased() else { return nil }
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sourceId = "catalog-seed-" + String(key.unicodeScalars.reduce(UInt64(0xcbf29ce484222325)) { ($0 ^ UInt64($1.value)) &* 0x100000001b3 }, radix: 16)
+        return SourceCandidateEvidence(
+            id: "candidate-\(sourceId)",
+            source: SourceIdentity(id: sourceId, kind: kind, canonicalURL: trimmed, host: host, title: name.isEmpty ? nil : name),
+            evidenceURL: trimmed,
+            relation: relation,
+            confidence: 1
+        )
+    }
+}
