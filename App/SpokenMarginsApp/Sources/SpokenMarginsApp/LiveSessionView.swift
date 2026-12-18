@@ -204,6 +204,7 @@ struct LiveSessionView: View, Equatable {
             }
         }
         .environment(\.miniPlayerClearance, 0)
+        .screenshotChecksSheet(on: .liveSession, isFree: screenshotChecksMayShow)
         // A copy made in another app posts no notification here: look again when the app comes forward (#6389).
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { pasteboard.refresh() }
@@ -214,6 +215,9 @@ struct LiveSessionView: View, Equatable {
         .onAppear {
             pasteboard.refresh()
             if let id = controller.session?.id { pasteboard.noteBaseline(forSession: id) }
+            // In front of the root's sheets: the screenshot check is asked from here while this screen is up (#5838).
+            ScreenshotChecksController.shared.host = .liveSession
+            ScreenshotChecksController.shared.openSession = controller
             finish.screenAppeared()
             if openedByLink { links.linkScreenAppeared() }
             // Coming back from under a cover (the writing screen, the camera) must not re-read the store: with no
@@ -229,7 +233,13 @@ struct LiveSessionView: View, Equatable {
             unregisterRunningScreen()
             // The disk observer is how a Watch End reaches this screen, so it stays while this screen is only under
             // one of its own covers. Every path that dismisses the whole screen runs with `cover == nil`.
-            if cover == nil { controller.stopPolling() }
+            if cover == nil {
+                controller.stopPolling()
+                ScreenshotChecksController.shared.host = .root // the screen itself is gone, not under its own cover
+                if ScreenshotChecksController.shared.openSession === controller {
+                    ScreenshotChecksController.shared.openSession = nil
+                }
+            }
             finish.screenGone(announce: announceSaved)
         }
         .onChange(of: links.pendingAction) { _, _ in applyLink() }
@@ -833,6 +843,12 @@ struct LiveSessionView: View, Equatable {
             addIsDisabled: addIsDisabled,
             photoIsDisabled: photoIsDisabled,
             paste: dockPaste(in: session, addIsDisabled: addIsDisabled))
+    }
+
+    /// "Keep these screenshots?" (#5838) waits while a Margin is being made here. Out of `body`, which the compiler
+    /// type-checks as one expression.
+    private var screenshotChecksMayShow: Bool {
+        cover == nil && !controller.isRecordingSpoken && !isTakingPhoto
     }
 
     // MARK: Pasted pictures (#6389)
