@@ -1037,7 +1037,7 @@
    "file": "Web/src/app/screens/AnswerOffer.tsx",
    "reachable": true,
    "note": "Full screen: the owner-approved Design/ink-journeys/index.html in a sandboxed frame, × ('Close'), and 'Get the app' pinned with 'After installing, open Cole's link again.' Where the app can't run: 'Spoken Margins is for iPhone and iPad.' Playback goes on underneath.",
-   "anchor": "<div className=\"pitch\" role=\"dialog\" aria-modal=\"true\" aria-label={words.pitchLabel} data-testid=\"pitch\">",
+   "anchor": "<Layer className=\"pitch\" label={words.pitchLabel} testId=\"pitch\"",
    "sharing": true,
    "capture": {
     "status": "pending",
