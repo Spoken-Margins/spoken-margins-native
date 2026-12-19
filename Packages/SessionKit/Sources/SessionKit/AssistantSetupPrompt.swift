@@ -198,6 +198,14 @@ public enum AssistantSetupPrompt {
         lines.append("  ]")
         lines.append("}")
         lines.append("```")
+        if offersStops { appendQuoteCheck(to: &lines) }
+    }
+
+    /// The quote checker's line under an example block that carries stops (#6472). Only an AI that can run code acts
+    /// on it; any other keeps the rule in words.
+    private static func appendQuoteCheck(to lines: inout [String]) {
+        lines.append("")
+        lines.append(GoodPartsPrompt.quoteCheckLine)
     }
 
     /// Text as it goes between double quotes in a prompt and its JSON: one line, and a `"`, a backslash or a backtick
@@ -297,6 +305,7 @@ public enum AssistantSetupPrompt {
         lines.append("  ]")
         lines.append("}")
         lines.append("```")
+        if offersStops { appendQuoteCheck(to: &lines) }
         lines.append("")
         lines.append("Rules: every link starts with https://. At most \(LinkListFile.maxEntries) entries. Put today's date in the title. Entries play in the order you list them.")
         lines.append("")
