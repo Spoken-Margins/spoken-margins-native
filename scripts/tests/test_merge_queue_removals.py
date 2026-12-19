@@ -333,6 +333,30 @@ class LabelRemovedTests(unittest.TestCase):
         bridge.main(['--repo', 'o/r', '--sweep'], github=BridgeSide(world), out=io.StringIO())
         self.assertEqual((world.auto, world.queued), (True, True))
 
+    @staticmethod
+    def queued_as_github_shows_it(world, enqueued_at):
+        """As GitHub answers once a PR is in the queue: `autoMergeRequest` null (all 17 queued PRs on 2026-12-19),
+        `enqueuedAt` when the queue took it, which can be after checks finished."""
+        world.auto, world.queued = None, True
+        plain = world.pr
+        world.pr = lambda: {**plain(), 'mergeQueueEntry': {'id': 'MQE_7', 'enqueuedAt': enqueued_at}}
+
+    def test_a_label_taken_off_before_github_queued_the_pr_still_takes_it_out(self):
+        # Audit of #6485, finding 3: set to merge at 09:00, label off at 09:05, queued when checks passed at 09:10.
+        world = World(labels=(), timeline=[labeled('automerge', '2026-12-18T08:59:00Z'),
+                                           {'__typename': 'AutoMergeEnabledEvent', 'createdAt': ARMED_AT},
+                                           labeled('automerge', '2026-12-18T09:05:00Z', 'UnlabeledEvent')])
+        self.queued_as_github_shows_it(world, '2026-12-18T09:10:00Z')
+        bridge.main(['--repo', 'o/r', '--sweep'], github=BridgeSide(world), out=io.StringIO())
+        self.assertFalse(world.queued)
+
+    def test_a_merge_tap_after_the_label_came_off_stays_queued_once_github_queued_it(self):
+        world = World(labels=(), timeline=[labeled('automerge', '2026-12-18T08:00:00Z'),
+                                           labeled('automerge', '2026-12-18T08:30:00Z', 'UnlabeledEvent'),
+                                           {'__typename': 'AutoMergeEnabledEvent', 'createdAt': ARMED_AT}])
+        self.queued_as_github_shows_it(world, '2026-12-18T09:10:00Z')
+        bridge.main(['--repo', 'o/r', '--sweep'], github=BridgeSide(world), out=io.StringIO())
+        self.assertTrue(world.queued)
 
 
 class ReviewTests(unittest.TestCase):

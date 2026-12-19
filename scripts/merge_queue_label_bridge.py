@@ -341,8 +341,18 @@ def with_older_events(github, pr):
 
 def label_removed_since_set(pr):
     """Whether an arming label came off after the PR was set to merge (#6453). This was the `unlabeled` event's job. A
-    merge set after the label came off is someone's own Merge tap, and stays."""
-    since = (pr.get('autoMergeRequest') or {}).get('enabledAt') or (pr.get('mergeQueueEntry') or {}).get('enqueuedAt')
+    merge set after the label came off is someone's own Merge tap, and stays.
+
+    When the merge was set: `autoMergeRequest.enabledAt` while it waits for checks; once GitHub has queued the PR that
+    reads null (checked live on 2026-12-19), so the latest AutoMergeEnabledEvent at or before `enqueuedAt`, and
+    `enqueuedAt` itself only for a PR queued straight away with no such event. Using `enqueuedAt` alone missed a label
+    taken off between the merge being set and GitHub queueing it (audit of #6485, finding 3)."""
+    since = (pr.get('autoMergeRequest') or {}).get('enabledAt')
+    enqueued = (pr.get('mergeQueueEntry') or {}).get('enqueuedAt')
+    if not since and enqueued:
+        since = max((item.get('createdAt') or '' for item in dequeued.timeline(pr)
+                     if item.get('__typename') == 'AutoMergeEnabledEvent' and (item.get('createdAt') or '') <= enqueued),
+                    default='') or enqueued
     removed = dequeued.latest_label_event(pr, 'UnlabeledEvent', (LABEL, OWNER_TAP))
     return bool(since and removed and removed > since)
 
