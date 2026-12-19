@@ -78,6 +78,56 @@ final class LiveSessionPositionMapTests: XCTestCase {
         XCTAssertNil(LiveSessionPositionMap.parse("chapter 4"))
     }
 
+    /// A long number typed or pasted into a clock field trapped on overflow and crashed the app (#6437). Its neighbours:
+    /// nothing past a week (`LiveSessionPlace.range(of: .time)`) is a time, and nothing traps.
+    func testAClockFieldRefusesWhatIsNoTimeAndNeverTraps() {
+        let week = 604_800_000
+        let rows: [(String, Int?)] = [
+            ("", nil),
+            ("   ", nil),
+            ("0", 0),
+            ("-5", nil),
+            ("-1:00", nil),
+            ("1:-5", nil),
+            ("10080", week), // a week of minutes
+            ("10081", nil),
+            ("168:00:00", week),
+            ("168:00:01", nil),
+            ("200000000000000", nil), // bare minutes that overflow
+            ("153722867280912930", nil), // just under Int.max / 60
+            ("99999999999999999999999", nil), // past Int
+            ("99999999999999999:00", nil), // minutes in m:ss that overflow
+            ("9999999999999999:00:00", nil), // hours that overflow
+            ("2562047788015216:00:00", nil), // hours just past Int.max / 3_600_000
+            ("0:99999999999999999:00", nil),
+            ("\u{0663}", nil), // Arabic-Indic three: a number, but not one Int reads
+            ("\u{0661}\u{0662}:\u{0663}\u{0660}", nil),
+            ("\u{00BD}", nil), // ½
+            ("0001:30", 90_000),
+            ("1:23:10", 4_990_000),
+        ]
+        for (typed, expected) in rows {
+            XCTAssertEqual(LiveSessionPositionMap.parse(typed), expected, typed)
+        }
+        for typed in ["200000000000000", "99999999999999999:00", "99999999999999999999999"] {
+            let read = LiveSessionWhere.interpret(clockText: typed, whereText: "", kind: .audiobook)
+            XCTAssertNil(read.positionMs, typed)
+        }
+    }
+
+    /// The same overflow in the transcript importer's clock readers and in a typed time place.
+    func testTranscriptClockReadersAndATypedTimePlaceNeverTrap() {
+        XCTAssertEqual(TranscriptImport.clockMs("00:00:03,500"), 3_500)
+        XCTAssertEqual(TranscriptImport.clockMs("1:02:03"), 3_723_000)
+        XCTAssertNil(TranscriptImport.clockMs("9999999999999999:00:00"))
+        XCTAssertNil(TranscriptImport.clockMs("99999999999999999:00"))
+        XCTAssertEqual(TranscriptImport.spelledMs("1 hour 2 minutes 3 seconds"), 3_723_000)
+        XCTAssertNil(TranscriptImport.spelledMs("9999999999999999 hours 0 seconds"))
+        XCTAssertEqual(LiveSessionPlace.parseWhole("90", defaultUnit: .time)?.value, 5_400_000)
+        XCTAssertNil(LiveSessionPlace.parseWhole("99999999999999999999999", defaultUnit: .time))
+        XCTAssertNil(LiveSessionPlace.parseWhole("10081", defaultUnit: .time))
+    }
+
     func testAMeetingClockAtTheStartSetsTheTranscriptZero() {
         let live = LiveSession(id: "m", kind: .meeting, startedAt: t0, startPositionMs: 120_000)
         let transcript = ImportedTranscript(format: .webVTT, cues: [TranscriptCue(startMs: 0, endMs: 1_000, text: "Hello there everyone")])

@@ -263,29 +263,30 @@ public enum SpokenMarginsPackageArchive {
                 throw SpokenMarginsPackageArchiveError.packageTooLarge
             }
             totalUncompressed = nextTotal
-            if entry.path == "manifest.json", entry.uncompressedSize > maximumManifestBytes {
-                throw SpokenMarginsPackageArchiveError.manifestTooLarge
-            }
-            if entry.path.hasPrefix("artifacts/"), entry.uncompressedSize > maximumArtifactBytes {
-                throw SpokenMarginsPackageArchiveError.invalidAsset(entry.path)
-            }
-            if entry.path.hasPrefix("assets/audio/"), entry.uncompressedSize > maximumAudioBytes {
-                throw SpokenMarginsPackageArchiveError.audioTooLarge(entry.path)
-            }
-            if entry.path.hasPrefix("assets/evidence/"), entry.uncompressedSize > maximumEvidenceBytes {
-                throw SpokenMarginsPackageArchiveError.invalidAsset(entry.path)
+            let (cap, tooLarge) = entrySizeLimit(for: entry.path)
+            if entry.uncompressedSize > cap {
+                throw tooLarge
             }
             if exceedsCompressionRatioLimit(
                 uncompressedSize: entry.uncompressedSize, compressedSize: entry.compressedSize
             ) {
                 throw SpokenMarginsPackageArchiveError.excessiveCompression(entry.path)
             }
+            // The header's size is only a claim: count what the entry really inflates to and stop at it.
+            var limit = ArchiveEntryByteLimit(declaredSize: entry.uncompressedSize, cap: cap)
+            var overLimit = false
             var data = Data()
             data.reserveCapacity(Int(entry.uncompressedSize))
             do {
-                _ = try archive.extract(entry) { data.append($0) }
+                _ = try archive.extract(entry) { chunk in
+                    guard limit.admit(chunk.count) else {
+                        overLimit = true
+                        throw tooLarge
+                    }
+                    data.append(chunk)
+                }
             } catch {
-                throw SpokenMarginsPackageArchiveError.malformedArchive
+                throw overLimit ? tooLarge : SpokenMarginsPackageArchiveError.malformedArchive
             }
             entryData[entry.path] = data
         }
@@ -1125,6 +1126,16 @@ public enum SpokenMarginsPackageArchive {
 
     /// The reader's zip-bomb check, shared with the writer so the two cannot drift apart (#946).
     /// A Margins backup `.zip` holds its packets to the same check (`MarginsBackupArchive`, #4719).
+    /// The most bytes an entry at `path` may hold, and the error a larger one is refused with: the per-kind caps, or the
+    /// whole packet's cap for any other allowed path.
+    private static func entrySizeLimit(for path: String) -> (cap: UInt64, error: SpokenMarginsPackageArchiveError) {
+        if path == "manifest.json" { return (maximumManifestBytes, .manifestTooLarge) }
+        if path.hasPrefix("artifacts/") { return (maximumArtifactBytes, .invalidAsset(path)) }
+        if path.hasPrefix("assets/audio/") { return (maximumAudioBytes, .audioTooLarge(path)) }
+        if path.hasPrefix("assets/evidence/") { return (maximumEvidenceBytes, .invalidAsset(path)) }
+        return (maximumPackageBytes, .packageTooLarge)
+    }
+
     static func exceedsCompressionRatioLimit(uncompressedSize: UInt64, compressedSize: UInt64) -> Bool {
         compressedSize > 0 && uncompressedSize / max(1, compressedSize) > maximumCompressionRatio
     }

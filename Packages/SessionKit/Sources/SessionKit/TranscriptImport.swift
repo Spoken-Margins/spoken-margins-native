@@ -217,7 +217,21 @@ public enum TranscriptImport {
         if whole.count == 2, whole[1] >= 60 { return nil }
         let hours = whole.count == 2 ? whole[0] : 0
         let minutes = whole.count == 2 ? whole[1] : whole[0]
-        return (hours * 3_600 + minutes * 60) * 1_000 + Int((seconds * 1_000).rounded())
+        return milliseconds(hours: hours, minutes: minutes, seconds: 0, plusMs: Int((seconds * 1_000).rounded()))
+    }
+
+    /// `hours`, `minutes`, `seconds` and `plusMs` in milliseconds, or nil when that doesn't fit in an `Int`. Unchecked, a
+    /// long number typed in a live session's clock field (or a time in an imported transcript) trapped on overflow and
+    /// crashed the app (#6437).
+    static func milliseconds(hours: Int, minutes: Int, seconds: Int, plusMs: Int = 0) -> Int? {
+        var total = 0
+        for (value, scale) in [(hours, 3_600_000), (minutes, 60_000), (seconds, 1_000), (plusMs, 1)] {
+            let (scaled, scaleOverflow) = value.multipliedReportingOverflow(by: scale)
+            let (sum, sumOverflow) = total.addingReportingOverflow(scaled)
+            guard !scaleOverflow, !sumOverflow else { return nil }
+            total = sum
+        }
+        return total
     }
 
     /// Teams .docx: `0 minutes 3 seconds`, `1 hour 2 minutes 3 seconds`, `45 seconds`.
@@ -225,7 +239,7 @@ public enum TranscriptImport {
         let pattern = #"^\s*(?:(\d+)\s+hours?\s*)?(?:(\d+)\s+minutes?\s*)?(?:(\d+)\s+seconds?)\s*$"#
         guard let match = firstMatch(pattern, in: token) else { return nil }
         let value = { (index: Int) -> Int in match[index].flatMap { Int($0) } ?? 0 }
-        return (value(1) * 3_600 + value(2) * 60 + value(3)) * 1_000
+        return milliseconds(hours: value(1), minutes: value(2), seconds: value(3))
     }
 
     static func timingLine(_ line: String) -> (start: Int, end: Int)? {

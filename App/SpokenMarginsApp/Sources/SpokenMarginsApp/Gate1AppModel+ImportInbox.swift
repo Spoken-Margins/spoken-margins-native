@@ -28,12 +28,14 @@ extension Gate1AppModel {
         do {
             for failed in try resolvedSourceLinkHandoffStore().failedHandoffs() {
                 failures.append((kind: "link", reason: failed.reason))
+                // Titled by what was shared, and never a container path (#6461).
+                let label = ImportInboxShareLabel(inputURL: failed.handoff.inputURL, sourceSurface: failed.handoff.sourceSurface)
                 entries.append(ImportInboxEntry(
                     id: "source:\(failed.id)",
                     payloadID: failed.id,
                     kind: .sourceLink,
-                    title: "Podcast or audio link",
-                    source: failed.handoff.inputURL,
+                    title: label.title,
+                    source: label.source,
                     reason: ImportInboxReason.plain(failed.reason)
                 ))
             }
