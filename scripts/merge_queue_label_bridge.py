@@ -348,7 +348,9 @@ def set_to_merge_at(pr):
     `enqueuedAt`, unless a disable or a removal from the queue came after that event (it belonged to an earlier arming,
     and this entry is a Merge tap queued straight away, which records no such event); otherwise `enqueuedAt` itself.
     Using `enqueuedAt` alone missed a label taken off between the merge being set and GitHub queueing it (audit of
-    #6485, finding 3); using any older event undid a Merge tap made after the label came off (its audit at 0185689)."""
+    #6485, finding 3); using any older event undid a Merge tap made after the label came off (its audit at 0185689).
+    GitHub records no AutoMergeDisabledEvent when auto-merge itself queues the PR: #6421's timeline on 2026-12-19 had two
+    auto-merge queueings (13:09Z and 20:23Z) and no disable event, so a disable here is someone's."""
     since = (pr.get('autoMergeRequest') or {}).get('enabledAt') or ''
     enqueued = (pr.get('mergeQueueEntry') or {}).get('enqueuedAt') or ''
     if since or not enqueued:
@@ -362,12 +364,48 @@ def set_to_merge_at(pr):
     return enqueued if not enabled or undone else enabled
 
 
+def membership_facts(pr):
+    """The facts `membership` decides on, read from the PR: arming now, when it was last set to merge, when an arming
+    label last came off, and the hand-off label with when it was added ('' when older than the timeline read)."""
+    handed = next((name for name in HANDOFF_LABELS if name in labels(pr)), '')
+    return {'armed': armed(pr), 'set_at': set_to_merge_at(pr),
+            'unarmed_at': dequeued.latest_label_event(pr, 'UnlabeledEvent', (LABEL, OWNER_TAP)),
+            'handed': handed, 'handed_at': handed and dequeued.latest_label_event(pr, 'LabeledEvent', (handed,))}
+
+
+def membership(facts):
+    """Whether an unarmed PR set to merge stays in the queue, as (verdict, why, act_at). Pure: the facts only.
+
+    Precedence, in this order (audits of #6485 at 0185689 and 3ea0bec: three defects came from branch order):
+      1. Armed now (`automerge`, `owner-tap`, or the owner's approval): 'arm'. The queueing path decides the rest.
+      2. Not set to merge (no auto-merge, not in the queue): 'none'.
+      3. Otherwise a person's newest act wins, both ways. The stop acts are an arming label coming off and a hand-off
+         label going on; the go act is the merge being set. If the newest stop is at least as new as the merge set (a
+         tie is a stop), 'take-out', with why and that act's time. A hand-off whose time is unknown (older than the
+         timeline read) is a stop that wins. If the merge set is newer than every stop, or there is no stop, 'keep':
+         someone's own Merge tap.
+    """
+    if facts['armed']:
+        return 'arm', '', ''
+    if not facts['set_at']:
+        return 'none', '', ''
+    stops = []
+    if facts['unarmed_at']:
+        stops.append((facts['unarmed_at'], f'`{LABEL}` or `{OWNER_TAP}` came off at {facts["unarmed_at"]}, after it '
+                                           'was set to merge'))
+    if facts['handed']:
+        stops.append((facts['handed_at'] or '9999',
+                      f'handed off (`{facts["handed"]}`) with no `{LABEL}` or `{OWNER_TAP}`'))
+    if stops:
+        at, why = max(stops)
+        if at >= facts['set_at']:
+            return 'take-out', why, (facts['handed_at'] or 'handoff') if at == '9999' else at
+    return 'keep', '', ''
+
+
 def label_removed_since_set(pr):
-    """Whether an arming label came off after the PR was set to merge (#6453). This was the `unlabeled` event's job. A
-    merge set after the label came off is someone's own Merge tap, and stays."""
-    since = set_to_merge_at(pr)
-    removed = dequeued.latest_label_event(pr, 'UnlabeledEvent', (LABEL, OWNER_TAP))
-    return bool(since and removed and removed > since)
+    """Whether the sweep must take this unarmed PR out (`membership`'s 'take-out'). Kept for its callers' name."""
+    return membership(membership_facts(pr))[0] == 'take-out'
 
 
 def say_taken_out(github, pr, at, why, out):
@@ -455,27 +493,17 @@ def queue(github, pr, out=sys.stdout, rearmed=False):
     if pr.get('state') != 'OPEN':
         print(f'#{number}: not open, nothing to do', file=out)
         return True
-    if not armed(pr):
-        handed = [name for name in HANDOFF_LABELS if name in labels(pr)]
-        if handed and (pr.get('autoMergeRequest') or pr.get('mergeQueueEntry')):
-            # A merge set after the hand-off is a person's own (a Merge tap); only an older one is undone.
-            handed_at = dequeued.latest_label_event(pr, 'LabeledEvent', (handed[0],))
-            if handed_at and set_to_merge_at(pr) > handed_at:
-                print(f'#{number}: set to merge after the `{handed[0]}` hand-off, by someone\'s own act; left alone',
-                      file=out)
-                return True
-            print(f'#{number}: handed off (`{handed[0]}`) with no `{LABEL}` or `{OWNER_TAP}`, taking it out', file=out)
-            ok = take_out(github, pr, out)
-            say_taken_out(github, pr, handed_at or 'handoff', f'it was handed off with `{handed[0]}` and no `{LABEL}`',
-                          out)
-            return ok
-        if label_removed_since_set(pr):
-            print(f'#{number}: `{LABEL}` or `{OWNER_TAP}` came off after it was set to merge, taking it out', file=out)
-            ok = take_out(github, pr, out)
-            removed = dequeued.latest_label_event(pr, 'UnlabeledEvent', (LABEL, OWNER_TAP))
-            say_taken_out(github, pr, removed, f'`{LABEL}` or `{OWNER_TAP}` came off at {removed}, after it was set to '
-                          'merge', out)
-            return ok
+    verdict, why, act_at = membership(membership_facts(pr))
+    if verdict == 'take-out':
+        print(f'#{number}: taking it out: {why}', file=out)
+        ok = take_out(github, pr, out)
+        say_taken_out(github, pr, act_at, why, out)
+        return ok
+    if verdict == 'keep':
+        print(f'#{number}: set to merge after any label came off or hand-off, by someone\'s own act; left alone',
+              file=out)
+        return True
+    if verdict == 'none':
         print(f'#{number}: no `{LABEL}` or `{OWNER_TAP}` label and no owner approval of the head, nothing to queue',
               file=out)
         return True
@@ -560,7 +588,9 @@ def sweep(github, out):
     waiting = [pr for pr in pulls if armed(pr)]
     print(f'{len(waiting)} open PRs carry `{LABEL}` or `{OWNER_TAP}` (or the owner\'s approval)', file=out)
     # With no `unlabeled` event any more (#6453), a PR whose arming label came off after it was set to merge.
-    leaving = [pr for pr in pulls if not armed(pr) and label_removed_since_set(pr)]
+    # Since #6453 the sweep also repeats a hand-off's take-out (lane_conflicts.py's one-PR dispatch can be lost), by the
+    # same rule as queue(): `membership`.
+    leaving = [pr for pr in pulls if membership(membership_facts(pr))[0] == 'take-out']
     results = []
     for pr in waiting + leaving:
         try:

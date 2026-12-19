@@ -398,12 +398,61 @@ class HandOffTests(unittest.TestCase):
     def test_a_merge_set_before_the_hand_off_is_taken_out_and_said(self):
         world = self.run_once('2026-12-18T09:10:00Z')
         self.assertIsNone(world.auto)
-        self.assertEqual(len([c for c in world.comments if 'handed off with `needs-mac`' in c['body']]), 1)
+        self.assertEqual(len([c for c in world.comments if 'handed off (`needs-mac`)' in c['body']]), 1)
 
     def test_a_merge_tap_after_the_hand_off_stays(self):
         world = self.run_once('2026-12-18T08:50:00Z')
         self.assertTrue(world.auto)
         self.assertEqual(world.comments, [])
+
+
+
+class MembershipTests(unittest.TestCase):
+    """`membership`: one rule for whether an unarmed PR set to merge stays in the queue (audits of #6485 at 0185689
+    and 3ea0bec). A person's newest act wins both ways; a tie is a stop; an unknown hand-off time is a stop."""
+
+    TIMES = ('', '2026-12-18T09:00:00Z', '2026-12-18T10:00:00Z', '2026-12-18T11:00:00Z')
+
+    def test_every_combination_follows_the_precedence(self):
+        import itertools
+        rows = 0
+        for armed, set_at, unarmed_at, handed, handed_at in itertools.product(
+                (True, False), self.TIMES, self.TIMES, ('', 'needs-mac', 'conflict-resolver'), self.TIMES):
+            if not handed and handed_at:
+                continue
+            facts = {'armed': armed, 'set_at': set_at, 'unarmed_at': unarmed_at, 'handed': handed,
+                     'handed_at': handed_at}
+            verdict, why, at = bridge.membership(facts)
+            rows += 1
+            with self.subTest(**facts):
+                if armed:
+                    self.assertEqual(verdict, 'arm')                       # 1. the labels now say go
+                elif not set_at:
+                    self.assertEqual(verdict, 'none')                      # 2. nothing to take out
+                else:
+                    stop_newer = (unarmed_at and unarmed_at >= set_at) or (handed and (not handed_at or handed_at >= set_at))
+                    self.assertEqual(verdict, 'take-out' if stop_newer else 'keep')   # 3. the newest act wins
+                    if verdict == 'take-out':
+                        self.assertTrue(why and at)
+                        newest = max(t for t in (unarmed_at, handed_at if handed else '') if t) if (unarmed_at or handed_at) else ''
+                        if handed and not handed_at:
+                            self.assertIn('handed off', why)
+                        elif newest:
+                            self.assertEqual(at, newest)
+        self.assertEqual(rows, 2 * 4 * 4 * (1 + 2 * 4))
+
+    def test_the_audit_scenario_armed_handed_off_pr_unarmed_is_taken_out(self):
+        # Audit of #6485 at 3ea0bec: `conflict-resolver` at 09:00, re-armed and set to merge by the bridge at 10:05,
+        # `automerge` off at 10:20. 3ea0bec left it queued ("left alone"); it must come out, and say so once.
+        world = World(labels=('conflict-resolver',), timeline=[
+            labeled('conflict-resolver', '2026-12-18T09:00:00Z'), labeled('automerge', '2026-12-18T10:00:00Z'),
+            {'__typename': 'AutoMergeEnabledEvent', 'createdAt': '2026-12-18T10:05:00Z'},
+            labeled('automerge', '2026-12-18T10:20:00Z', 'UnlabeledEvent')])
+        LabelRemovedTests.queued_as_github_shows_it(world, '2026-12-18T10:30:00Z')
+        for _ in range(2):
+            bridge.main(['--repo', 'o/r', '--sweep'], github=BridgeSide(world), out=io.StringIO())
+        self.assertFalse(world.queued)
+        self.assertEqual(len([c for c in world.comments if 'Taken out of the merge queue' in c['body']]), 1)
 
 
 class ReviewTests(unittest.TestCase):

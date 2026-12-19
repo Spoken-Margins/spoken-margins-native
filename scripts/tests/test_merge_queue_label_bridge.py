@@ -270,10 +270,13 @@ class RetitleTests(unittest.TestCase):
         self.assertEqual(run(github, '--pr', '7', '--action', 'labeled')[0], 0)
         self.assertEqual((github.merged, github.disabled, github.dequeued), ([7], [], []))
 
-    def test_the_sweep_never_takes_a_handed_off_pr_out(self):
+    def test_the_sweep_repeats_a_hand_offs_take_out(self):
+        # Until #6453 the sweep never took a PR out; now it repeats the hand-off's one-PR dispatch by `membership`'s
+        # rule (the hand-off time unknown here, so the hand-off wins). A merge set after the hand-off stays: see
+        # test_merge_queue_removals.MembershipTests.
         github = FakeGitHub({7: pr(7, armed=False, queued=True, extra=('needs-mac',))})
         self.assertEqual(run(github, '--sweep')[0], 0)
-        self.assertEqual((github.disabled, github.dequeued), ([], []))
+        self.assertEqual((github.disabled, github.dequeued), ([7], ['PR_7']))
 
     def test_an_ordinary_edit_of_a_queued_pr_changes_nothing(self):
         github = FakeGitHub({7: pr(7, queued=True)})
