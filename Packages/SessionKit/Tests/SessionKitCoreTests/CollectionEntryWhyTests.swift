@@ -33,6 +33,19 @@ final class CollectionEntryWhyTests: XCTestCase {
         XCTAssertNil(list.stopReply, "a list with whys and no stops is still a plain list")
     }
 
+    func testEveryRoutesRebuiltListKeepsTheLinesAndTheirWriter() throws {
+        let parsed = try list(crashCourse)
+        let plan = LinkListArrivalPlan.make(list: parsed, isOffline: false)
+        XCTAssertEqual(plan.itemList.by, "Claude", "paste, Quick Folder and Shortcuts build the collection from itemList")
+        XCTAssertEqual(plan.itemList.entries.compactMap(\.why).count, 2)
+        // The Shortcuts folder's fallback copy (no source bytes) reads back with the same lines and writer.
+        var bare = parsed
+        bare.sourceJSON = nil
+        guard case .linkList(let back) = LinkListFile.recognize(try LinkListHandoffFolder.encode(bare)) else { return XCTFail("must read back") }
+        XCTAssertEqual(back.entries.map(\.why), parsed.entries.map(\.why))
+        XCTAssertEqual(back.by, "Claude")
+    }
+
     func testAListWithoutWhyReadsAsBefore() throws {
         let plain = try list("""
         { "schemaVersion": "spoken-margins.link-list.v1", "title": "T", "entries": [ { "url": "https://example.org/a" } ] }

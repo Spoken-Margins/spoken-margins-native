@@ -148,6 +148,7 @@ final class LibraryCollectionModel: ObservableObject {
         case .success(let stored):
             onLocalWrite?()
             publish(stored ?? collections.filter { $0.id != collection.id })
+            entryWhys[collection.id] = nil // deleted with the collection in the store (#6467)
             return .saved
         }
     }
