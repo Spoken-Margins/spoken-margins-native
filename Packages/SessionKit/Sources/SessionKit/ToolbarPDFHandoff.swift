@@ -20,4 +20,30 @@ public enum ToolbarPDFHandoff {
         }
         return data
     }
+
+    /// The web address the handed-over file came from, kept as the item's source, as the link route kept it: the
+    /// same address, unchanged. Nil for anything but https with a host, and for an address carrying a user name or
+    /// password, which is never written anywhere new.
+    public static func webSourceAddress(_ address: String?) -> String? {
+        guard let address,
+              let components = URLComponents(string: address),
+              components.scheme?.lowercased() == "https",
+              let host = components.host, !host.isEmpty,
+              components.user == nil, components.password == nil else {
+            return nil
+        }
+        return address
+    }
+
+    /// `MarginPlacementCheck.sharedFilePrefix`, spelled out because the extension doesn't compile that file.
+    static let sharedFilePrefix = "shared-file://share-sheet/"
+
+    /// The source a shared PDF file records: its web address when it came from a page (#6520), so a PDF already in
+    /// the Library is found again by address and the item keeps its link; otherwise the share sheet's file address.
+    public static func recordedSourceAddress(fileURL: URL, webAddress: String?) -> String {
+        if let web = webSourceAddress(webAddress) { return web }
+        let encodedName = fileURL.lastPathComponent.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)
+            ?? "shared.pdf"
+        return sharedFilePrefix + encodedName
+    }
 }

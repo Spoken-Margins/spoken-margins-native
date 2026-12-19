@@ -90,7 +90,8 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
 
     /// The page's PDF saved to the App Group, with the handoff the app's shared-PDF import reads. Nil when the page sent
     /// none, the text is longer than the 15 MB cap allows (refused before decoding), the bytes aren't a PDF, or saving
-    /// failed. The file is named from the address's last part only.
+    /// failed. The file is named from the address's last part only. The handoff keeps the page's address, the one the
+    /// link route sent, so the item records it as its source (#6520); an older app ignores it and imports the file.
     private func pagePDFHandoff(
         _ pdfBase64: String?, from url: URL, store: SourceLinkHandoffStore
     ) -> (handoff: SourceLinkHandoff, fileURL: URL)? {
@@ -103,7 +104,8 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             id: "source-link-\(UUID().uuidString)",
             inputURL: fileURL.absoluteString,
             sourceSurface: "share_sheet_pdf_file",
-            startSession: true
+            startSession: true,
+            sourceAddress: ToolbarPDFHandoff.webSourceAddress(url.absoluteString)
         )
         return (handoff, fileURL)
     }
