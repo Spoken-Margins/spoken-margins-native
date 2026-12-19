@@ -705,16 +705,13 @@ public actor LiveSessionFileWorker {
         let fileManager = FileManager.default
         let captureId = WatchMarginTransfer.safeFileStem(transfer.id)
         if let entry = inbox.entry(captureId), entry.state == .incorporated {
-            let receipt = WatchMarginReceipt(captureId: captureId, sha256: entry.metadata.sha256, status: .duplicate)
-            return alreadyFiledAnswer(receipt, marginId: transfer.marginId)
+            return answerRepeat(transfer, entry: entry, landedAt: audioURL, now: now)
         }
         guard fileManager.fileExists(atPath: audioURL.path),
               let digest = try? WatchMarginFolderStore<WatchMarginInbox.Entry>.digest(of: audioURL) else {
-            // The build before this one may have moved the recording already; a repeat of a filed Margin is cleared.
-            if candidates().contains(where: { $0.marginIds.contains(transfer.marginId) }) {
-                return alreadyFiledAnswer(WatchMarginReceipt(captureId: captureId, sha256: "", status: .duplicate), marginId: transfer.marginId)
-            }
-            return nil
+            // The build before this one may have moved the recording already: answered by the one rule, with no copy to
+            // put back (#6532).
+            return watchVerdict(for: transfer, expected: transfer.sha256).answer
         }
         // The Watch's own checksum, when it sent one, so a damaged copy is caught and sent again (slice 1b).
         let metadata = WatchMarginTransferMetadata(
@@ -733,15 +730,29 @@ public actor LiveSessionFileWorker {
             marginId: transfer.marginId, markedAt: transfer.wallStart, clockOffset: offset, sessionId: transfer.sessionId,
             itemTarget: transfer.itemTarget
         )
+        // Deleted here, or already held: the one rule every answer goes through (#6532).
+        switch watchVerdict(for: transfer, expected: receipt.sha256, putBackFrom: inbox.audioURL(captureId), status: receipt.status) {
+        case let .answer(answer):
+            try? inbox.markIncorporated(captureId)
+            dropStoredAudio(inbox, captureId)
+            return answer
+        case let .differentCopy(answer):
+            // Nothing proves which copy is right: the inbox keeps the one that arrived, not marked dealt with.
+            return answer
+        case .wait:
+            return nil
+        case .notHeld:
+            break
+        }
         let decision = LiveSessionFiling.decide(incoming, sessions: candidates(), deletions: deletions, playerRuns: playerRuns, now: now)
         let hint = LiveSessionFiling.playingThen(
                 for: incoming, decision: decision, playerRuns: playerRuns, filesAttached: filesAttached)
         switch decision {
         case .alreadyFiled:
-            try? inbox.markIncorporated(captureId)
-            dropStoredAudio(inbox, captureId)
-            return alreadyFiledAnswer(receipt, marginId: transfer.marginId)
+            return nil // `watchVerdict` answered every Margin a session holds
         case let .rejected(reason):
+            // Refused: the audio goes, the Watch keeps its copy with Retry and Delete, and a repeat is refused again by
+            // `answerRepeat`, never answered "already filed" (#6532).
             try? inbox.markIncorporated(captureId)
             dropStoredAudio(inbox, captureId)
             return WatchMarginAnswer(receipt: receipt, outcome: .rejected, reason: reason.words)
@@ -750,13 +761,8 @@ public actor LiveSessionFileWorker {
         }
         // The recording goes where the app's Margin recorder keeps spoken Margins, before the Margin is filed.
         guard let stored = inbox.audioURL(captureId), let destination = recordingURL(for: transfer.audioPath) else { return nil }
-        do {
-            try fileManager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if fileManager.fileExists(atPath: destination.path) { try fileManager.removeItem(at: destination) }
-            try fileManager.copyItem(at: stored, to: destination)
-        } catch {
-            return nil
-        }
+        // In one step, so a crash mid-copy never leaves half a recording under its name (#6532).
+        guard (try? WatchRecordingHold.install(stored, at: destination)) != nil else { return nil }
         if case let .playerItem(itemId, positionMs) = decision {
             // Not cleared and not answered yet: the app writes it onto the item, or files it by the rest of the rule, and
             // only then calls `completePlacement`. If the app ends first, the recording is still here for the next pass.
@@ -840,9 +846,23 @@ public actor LiveSessionFileWorker {
         sessions().values.map(LiveSessionFiling.Candidate.init)
     }
 
-    private func alreadyFiledAnswer(_ receipt: WatchMarginReceipt, marginId: String) -> WatchMarginAnswer {
-        let holder = sessions().values.first { $0.margins.contains { $0.id == marginId } }
-        return WatchMarginAnswer(receipt: receipt, outcome: .alreadyFiled, sessionId: holder?.id, filedIn: holder.map(Self.name(of:)))
+    /// A copy of a capture the inbox already dealt with: filed, or refused and its audio thrown away. Answered by
+    /// `watchVerdict` like every other path; when the phone holds nothing for it, it is refused again, with the
+    /// reason when there is one, and the Watch keeps its copy (#6532).
+    private func answerRepeat(
+        _ transfer: WatchMarginTransfer, entry: WatchMarginInbox.Entry, landedAt audioURL: URL, now: Date
+    ) -> WatchMarginAnswer? {
+        let verdict = watchVerdict(for: transfer, expected: entry.metadata.sha256, putBackFrom: audioURL)
+        guard verdict == .notHeld else { return verdict.answer }
+        let receipt = WatchMarginReceipt(captureId: entry.captureId, sha256: entry.metadata.sha256, status: .duplicate)
+        let incoming = LiveSessionFiling.Incoming(
+            marginId: transfer.marginId, markedAt: transfer.wallStart, sessionId: transfer.sessionId, itemTarget: transfer.itemTarget)
+        let decision = LiveSessionFiling.decide(incoming, sessions: candidates(), deletions: deletions, playerRuns: [], now: now)
+        if case let .rejected(reason) = decision {
+            return WatchMarginAnswer(receipt: receipt, outcome: .rejected, reason: reason.words)
+        }
+        // Dealt with once and not held now. Filing it again could bring back a Margin the listener deleted.
+        return WatchMarginAnswer(receipt: receipt, outcome: .rejected, reason: WatchMarginAnswer.notOnIPhoneWords)
     }
 
     static func title(of session: LiveSession) -> String {

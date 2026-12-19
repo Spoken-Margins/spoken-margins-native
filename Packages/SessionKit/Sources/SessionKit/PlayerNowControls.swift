@@ -33,6 +33,10 @@ public enum PlayerNowControls {
 
         public static let empty = EndLine(markComplete: false, export: false, share: false)
         public var isEmpty: Bool { !markComplete && !export && !share }
+
+        /// Everything the line ever draws: the room it keeps before Mark complete is offered, so its arrival moves no
+        /// control (#6479).
+        public static let fullRoom = EndLine(markComplete: true, export: true, share: true)
     }
 
     /// - Parameters:

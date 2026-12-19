@@ -244,7 +244,7 @@
     "design_ref": null
    },
    "status": "merged-unproven",
-   "notes": "#4924 open, needs-owner, no Design comment. Shortcuts-only; no in-app entry or mention found.",
+   "notes": "#4924 open, needs-owner, no Design comment. Shortcuts-only; no in-app entry or mention found. \"Check the Picture Later\" (on Add Voice Margin and Add Margin, off by default) lists a kept picture for one \"Keep these screenshots?\" sheet the next time the app comes forward; Help \u203a Margins \u203a Margins from screenshots draws the screenshot shortcut (#5838, ScreenshotPictureChecks.swift).",
    "role": "step"
   },
   {
@@ -474,7 +474,7 @@
   {
    "id": "catalog-drawer",
    "name": "Browse podcasts and writers (catalog drawer, packs, Not for me)",
-   "job": "find new shows to follow",
+   "job": "find something to hear, then shows to follow",
    "use_cases": [
     "podcasts",
     "articles"
@@ -485,7 +485,7 @@
     "c.cold"
    ],
    "before": "pod.none",
-   "after": "pod.following",
+   "after": "c.first_sound",
    "entry": {
     "screen": "CatalogDrawerView",
     "taps_from_launch": 2,
@@ -493,13 +493,14 @@
    },
    "output": {
     "kind": "in_app",
-    "what": "followed shows; hidden sources list",
+    "what": "an episode or a taster article in the Library, nothing followed; followed shows; hidden sources list",
     "returns_via": null,
     "terminal": null
    },
    "feeds": [
     "following-new-episodes",
-    "not-for-me"
+    "not-for-me",
+    "follow-from-item"
    ],
    "fed_by": [
     "getting-started-rows"
@@ -511,11 +512,14 @@
     "issue": "#4285",
     "kind": "product",
     "designed": true,
-    "design_ref": "#4285 Design 2026-11-14"
+    "design_ref": "#4285 Design 2026-11-14; #6005 Design 2026-12-18"
    },
    "status": "shipped",
-   "notes": "Reached three ways: Following › + › Browse (FollowSheet.swift:66), Library › + › Find a Podcast tile (ExperienceAddSourceFlow.swift:277), and the first-run pick screen's 'A podcast' tile (FirstRunPickScreen.swift:218). Packs and Not for me came from #4285; the drawer itself predates it.",
-   "role": "step"
+   "notes": "Reached three ways: Following › + › Browse (FollowSheet.swift:66), Library › + › Find a Podcast tile (ExperienceAddSourceFlow.swift:277), and the first-run pick screen's 'A podcast' tile (FirstRunPickScreen.swift:218). Packs and Not for me came from #4285; the drawer itself predates it. #6005: every show row has + (follow outright) and Listen (plays the newest episode, follows nothing); each pack has a taster, a real article that opens at its best passage with one AI stop, between its card and Follow all. Import rows wait until the Library has something besides the Welcome, and the drawer's own import ends on 'Play the newest from <first show>'.",
+   "role": "step",
+   "passes": [
+    "pod.following"
+   ]
   },
   {
    "id": "clipboard-link-card",
@@ -869,7 +873,7 @@
     "design_ref": "#5602 Design 2026-12-01"
    },
    "status": "shipped",
-   "notes": "Overlay over the root (Gate1RootView.swift:64); owed only to a truly new install (FirstRunGuide.swift:15-31). A friend's file comes first. Skip lands on the Library with the tour card. Something shared before the first launch opens the pick on it (\"You sent this\"), #5626.",
+   "notes": "Overlay over the root (Gate1RootView.swift:64); owed only to a truly new install (FirstRunGuide.swift:15-31). A friend's file comes first. Skip lands on the Library with the tour card. Something shared before the first launch opens the pick on it (\"You sent this\"), #5626. #6005: 'An article' sheet lists the eight pack tasters under Paste and Save pages from Safari (\"Or hear a good part\"), hidden offline.",
    "role": "step"
   },
   {
@@ -880,7 +884,7 @@
     "podcasts",
     "articles"
    ],
-   "stage": "familiar",
+   "stage": "new",
    "shown_from": "new",
    "needs": [
     "art.added"
@@ -903,7 +907,8 @@
    ],
    "fed_by": [
     "add-paste-and-go",
-    "share-extension-and-safari"
+    "share-extension-and-safari",
+    "catalog-drawer"
    ],
    "siblings": [
     "catalog-drawer",
@@ -916,7 +921,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "ManualSourceFollowButton (Gate1RootView.swift:232) is placed on the item screen and again in Listening options via PlaybackFollowOptionsView.swift:8, with a 'Pending feed choices' list there too: two doors to the same follow inside one item. The banner after an add (#5876) offers Follow for a show's link: that button is an entry to this feature, not a new door.",
+   "notes": "ManualSourceFollowButton (Gate1RootView.swift:232) is placed on the item screen and again in Listening options via PlaybackFollowOptionsView.swift:8, with a 'Pending feed choices' list there too: two doors to the same follow inside one item. The banner after an add (#5876) offers Follow for a show's link: that button is an entry to this feature, not a new door. #6005: a new listener reaches it after an unfollowed Listen or a taster from the drawer; the offer is seeded with the show's or the pack source's feed, so it appears without a discovery.",
    "role": "step"
   },
   {
@@ -2275,7 +2280,7 @@
     "design_ref": "#1989 Design 2026-12-03"
    },
    "status": "merged-unproven",
-   "notes": "A tile in the Add sheet on a fresh install ('Margins on a meeting or book', ExperiencePresentation.swift:128). Also offered by the destination sheet's More to try 'meetings' row (MarginDestinationMoreToTry.swift:25). Held back in the first session (#5873): `FirstSession.shows` (Packages/SessionKit/Sources/SessionKit/FirstSession.swift). A session nobody ended ends itself 8 hours after its start, at its last Margin, and says \"Ended automatically\" (#5628, LiveSessionAutoEnd.swift); no Resume after it. The fourth kind is \"Lecture, video or something else\" (stored value `other`), titled \"Live session\". A picture copied during the session goes on a new Margin with the dock's Paste key, or onto a Margin being recorded or written, through the same photo rules as Photo (#6389, LiveSessionPastedPicture.swift); offered only in the kinds that offer Photo.",
+   "notes": "A tile in the Add sheet on a fresh install ('Margins on a meeting or book', ExperiencePresentation.swift:128). Also offered by the destination sheet's More to try 'meetings' row (MarginDestinationMoreToTry.swift:25). Held back in the first session (#5873): `FirstSession.shows` (Packages/SessionKit/Sources/SessionKit/FirstSession.swift). A session nobody ended ends itself 8 hours after its start, at its last Margin, and says \"Ended automatically\" (#5628, LiveSessionAutoEnd.swift); no Resume after it. The fourth kind is \"Lecture, video or something else\" (stored value `other`), titled \"Live session\". A picture copied during the session goes on a new Margin with the dock's Paste key, or onto a Margin being recorded or written, through the same photo rules as Photo (#6389, LiveSessionPastedPicture.swift); offered only in the kinds that offer Photo. Line Up also runs on the saved item (#6301): the item page's options menu offers \"Line Up with a Transcript\" for a session saved as its own item (not an outside book), then \"Line Up Again\" and \"Undo Line Up\" (ExperienceItemDetailScreen.lineUpMenuItems; LiveSessionItemLineUp moves the item's own Margins).",
    "role": "step",
    "distinct_because": "captures while the meeting happens; the others import afterward"
   },
@@ -2691,7 +2696,7 @@
   },
   {
    "id": "listen-back-week",
-   "name": "Listen back · Your week (a short episode of the week's standout Margins)",
+   "name": "Listen back · Your week (the week's Margins heard and sorted on a walk: Keep, or let it go)",
    "job": "find and hear my margins again",
    "distinct_because": "the only door that crosses items and picks; the others work inside one item",
    "use_cases": [
@@ -2715,7 +2720,7 @@
    },
    "output": {
     "kind": "in_app",
-    "what": "a rendered episode of the week's own Margins with lead-ins, heard in Now Playing; thoughts added while hearing it are Margins on their sources",
+    "what": "a rendered episode of the week's own Margins with lead-ins, Margins on different items about the same thing heard together, each kept or let go as it plays; thoughts added while hearing it are Margins on their sources; at the end one Markdown note of the kept Margins leaves through the share sheet (#6353)",
     "returns_via": null,
     "terminal": null
    },
@@ -2738,7 +2743,7 @@
     "design_ref": "#5630 Design 2026-12-08"
    },
    "status": "merged-unproven",
-   "notes": "ListenBackPlanner picks (no AI), ListenBackRenderer renders, ListenBackWeek coordinates; the week item is kept out of every Library list. Card shows with 3+ own Margins on 2+ days in the last 7.",
+   "notes": "ListenBackPlanner picks (no AI), ListenBackRenderer renders, ListenBackWeek coordinates; the week item is kept out of every Library list. Card shows with 3+ own Margins on 2+ days in the last 7. #6353: Keep/Next on the Now pane (ListenBackSort in history.json), SimilarMargins groups by shared content words with no model, WeekKeptNote writes the kept note.",
    "role": "step"
   },
   {
@@ -5814,6 +5819,52 @@
    "notes": "PR #5864 armed 2026-12-06, not on main. Same Zotero connection already used for following (#4341), so sending is a second job on one Settings screen.",
    "role": "step",
    "distinct_because": "a different destination: Zotero"
+  },
+  {
+   "id": "quote-link-arrival",
+   "name": "Quote link from your AI (opens a podcast at the quote)",
+   "job": "bring my ai's answer back into the app",
+   "use_cases": [
+    "your_ai",
+    "podcasts"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "ai.handed"
+   ],
+   "before": "ai.answer_in",
+   "after": "pod.listening",
+   "entry": {
+    "screen": "OUTSIDE_APP",
+    "taps_from_launch": null,
+    "cite": "Gate1AppModel.swift:1934"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "the episode on the player, paused at the quote found in the listener's copy (or 'About here' at the guess), with a card; Keep stores the link's notes as a stop layer",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "now-playing-player",
+    "skim"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "link-list-arrival",
+    "find-the-good-parts"
+   ],
+   "origin": {
+    "issue": "#6376",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#6376 Design 2026-12-18"
+   },
+   "status": "armed",
+   "notes": "One tap on a link the AI wrote in the chat (https://spokenmargins.com/q#episode=...&quote=...), docs/quote-links.md. A fifth door for this job (F4), with its reason: the other four (Your AI's Paste row, rules-paste-reply, pasted-assistant-response, the Library's AI reply card) carry whole lists that need a copy step; this one is one tap in the chat for one episode at one second, which no paste can match on a phone. Not a new format: a one-entry link list with stops (QuoteLink.linkListJSON). Behind SM_QUOTE_LINKS (Debug on, Release off); a build without it hands the link to the web listener (Gate1AppModel+QuoteLink.swift). The card is PlaybackQuoteLinkCard.swift in the Now tab's Nearby Margins slot (PlaybackNowView.swift).",
+   "role": "step",
+   "distinct_because": "one tap on a link in the AI's chat, for one moment in one episode, with no copy or paste"
   }
  ],
  "new_listener_path": {

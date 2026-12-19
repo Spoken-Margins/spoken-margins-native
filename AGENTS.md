@@ -100,7 +100,7 @@ Only a maintainer sets `human_validated`.
 
 Releases are a maintainer's act: nobody else archives, uploads, distributes or tags a build.
 
-One exception (#6036): `.github/workflows/testflight-owner.yml` archives, uploads and tags the maintainer's own builds twice a day with no approval. Each is uploaded internal-only, numbered `<highest upload>.<n>`, tagged `owner-testflight/`, and given only to the internal group "Owner builds", which holds the App Store Connect account holder alone; a run puts the holder back when they are missing, and uploads nothing when that does not read back or the group holds anyone else. Giving any build to other testers still waits for a maintainer's approval.
+One exception (#6036): `.github/workflows/testflight-owner.yml` archives, uploads and tags the maintainer's own builds twice a day with no approval. Each is uploaded the normal way, not internal-only (so it stays eligible for external release later), numbered `<highest upload>.<n>`, tagged `owner-testflight/`, and given only to the internal group "Owner builds", which holds the App Store Connect account holder alone; a run puts the holder back when they are missing, and uploads nothing when that does not read back or the group holds anyone else. Giving any build to other testers still waits for a maintainer's approval.
 
 The maintainer's own iPhone gets its everyday builds that way, from TestFlight (2026-12-12, #6203). No job on a Mac builds or installs a phone build on its own; a side-load from the Mac (`scripts/phone-build`, then the Desktop installer) is a by-hand fallback. [docs/device-validation.md](docs/device-validation.md#how-a-fix-reaches-the-owners-phone) says how a fix reaches the phone and how long it takes.
 

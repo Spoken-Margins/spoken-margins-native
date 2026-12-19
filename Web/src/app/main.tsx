@@ -1,11 +1,13 @@
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
-import { takeLaunchLink } from './launch-link.ts';
+import { takeLaunchLink, takeQuoteLaunch, type QuoteLaunch } from './launch-link.ts';
 import './styles.css';
 
 const launchLink = takeLaunchLink();
+// A share link wins; otherwise a quote link (#6376) opens its episode with its card.
+const quoteLaunch: QuoteLaunch = launchLink.kind === 'none' ? takeQuoteLaunch() : { kind: 'none' };
 const root = document.getElementById('root');
-if (root) createRoot(root).render(<App launchLink={launchLink} />);
+if (root) createRoot(root).render(<App launchLink={launchLink} quoteLaunch={quoteLaunch} />);
 
 // The service worker exists only in a build (`npm run build`); the dev server never registers one, so
 // development always sees fresh files.

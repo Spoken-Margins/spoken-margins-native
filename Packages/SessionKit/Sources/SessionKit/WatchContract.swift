@@ -48,6 +48,12 @@ public enum WatchContract {
     public static let filedIsNewsFor: TimeInterval = 30
     /// With the phone out of reach, a now-playing line older than this is not shown (#3494).
     public static let nowPlayingStaleAfter: TimeInterval = 60
+    /// With the phone in reach, a "playing" board older than this, by when the phone made it, is asked about again before
+    /// Record aims a Margin by it, and while the Watch app is in front: the phone sends a board only when something changes,
+    /// so an old one may come from a phone app that has since crashed or been ended (#6523).
+    public static let playingBoardRecheckAfter: TimeInterval = 30
+    /// How long Record waits for the phone's answer to that question before treating the old board as unknown (#6523).
+    public static let playingBoardRecheckWait: TimeInterval = 2
     /// A named session nobody ends closes itself this long after its start (DESIGN section 2 point 8).
     public static let autoEndAfter: TimeInterval = 8 * 60 * 60
 }
@@ -486,7 +492,19 @@ public struct WatchMarginAnswer: Codable, Equatable, Sendable {
         self.reason = reason
     }
 
-    /// The Watch may delete its copy only after this.
+    /// The phone has a recording by this id with other bytes; the Watch keeps its own.
+    public static let differentCopyWords = "Your iPhone has a different copy of this Margin."
+    /// The phone filed this Margin once but no longer has its recording, and filing it again could bring back a Margin
+    /// the listener deleted (#6532). The Watch keeps its copy, with Retry and Delete.
+    public static let notOnIPhoneWords = "Your iPhone no longer has this Margin."
+    /// The phone recorded this Margin's id as gone from its session. That happens when the listener deletes it, deletes
+    /// its session, or moves it onto an item (`LiveSessionFileWorker.removeMovedMargins`), and the phone's session store
+    /// cannot tell which: the item's copy lives only in the app's database, under a new id. So the words are true for all
+    /// three, and the Watch keeps its copy, with Retry and Delete (#6532).
+    public static let deletedOrMovedWords = "This Margin was deleted or moved on your iPhone."
+
+    /// The Watch may delete its copy only after this. The phone says "filed" or "already filed" only when it holds
+    /// these exact bytes in its recordings folder (#6532).
     public var confirmsFiled: Bool { receipt.confirmsDelivery && outcome != .rejected }
 
     /// "Filed in Budget meeting, about 1:10". Only ever built from the phone's answer.

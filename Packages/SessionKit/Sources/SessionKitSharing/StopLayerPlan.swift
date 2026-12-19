@@ -254,6 +254,35 @@ public enum StopLayerPlan {
         public var addedAnnouncement: String {
             "\(rows.count == 1 ? "1 stop" : "\(rows.count) stops") added. Skim forward goes to the next one."
         }
+
+        /// False when Add would store nothing new: no passage was found, or the same set is already on (#6373).
+        public var hasStopsToAdd: Bool {
+            if nothingFound { return false }
+            if case .alreadyThere = variant { return false }
+            return true
+        }
+
+        /// Your AI's result line and Last list (#6373) once a pasted reply opened this preview for `itemTitle`, before Add:
+        /// "3 stops from Claude for “Title”, ready to add.", or what the preview itself says when there is nothing to add.
+        /// Never "Nothing was added from that list.": the list was read and its preview is up.
+        public func reviewSummary(itemTitle: String) -> String {
+            let title = StopLayerPlan.quotedTitle(itemTitle)
+            if nothingFound { return "None of the passages were found in \(title)." }
+            if !hasStopsToAdd { return "These stops are already on \(title)." }
+            return "\(StopLayerPlan.setTitle(count: rows.count, contributor: contributorName)) for \(title), ready to add."
+        }
+
+        /// Your AI's Last list when the listener closed this preview with Not now (#6373):
+        /// "Not added: 3 stops from Claude for “Title”."
+        public func declinedSummary(itemTitle: String) -> String {
+            "Not added: \(StopLayerPlan.setTitle(count: rows.count, contributor: contributorName)) for \(StopLayerPlan.quotedTitle(itemTitle))."
+        }
+
+        /// Your AI's result line and Last list once Add stored this preview's stops on `itemTitle` (#6373):
+        /// "3 stops added to “Title”."
+        public func addedSummary(itemTitle: String) -> String {
+            "\(rows.count == 1 ? "1 stop" : "\(rows.count) stops") added to \(StopLayerPlan.quotedTitle(itemTitle))."
+        }
     }
 
     public static func setTitle(count: Int, contributor: String) -> String {
@@ -360,8 +389,11 @@ public enum StopLayerPlan {
         chapters.sorted { $0.startChar < $1.startChar }.last { $0.startChar <= offset }
     }
 
+    /// Whether `layer` is the stop set `reply`'s contributor already has on the item. A quote link's kept notes
+    /// (`QuoteLinkStops.isTimePlaced`, #6376) are their own set: they share the AI's maker and `by`, but a list's stops
+    /// must neither be skipped because of them nor replace them.
     private static func sameContributor(_ layer: ImportedCommentaryLayer, _ reply: StopLayerReply) -> Bool {
-        layer.stopMaker == reply.madeBy && (layer.displayLabel ?? "") == (reply.by ?? "")
+        !QuoteLinkStops.isTimePlaced(layer) && layer.stopMaker == reply.madeBy && (layer.displayLabel ?? "") == (reply.by ?? "")
     }
 
     static func stopNumber(_ record: ImportedCommentaryInterjection) -> Int {
@@ -479,7 +511,7 @@ public enum StopLayerPlan {
     /// Whether a stored set needs placing against `textEditionSHA256` (the item's text now): it is waiting for its text,
     /// or it was placed on another edition of the text.
     public static func needsPlacement(_ layer: ImportedCommentaryLayer, textEditionSHA256: String?) -> Bool {
-        guard layer.isStopLayer, layer.deletedAt == nil, let textEditionSHA256 else { return false }
+        guard layer.isStopLayer, layer.deletedAt == nil, !QuoteLinkStops.isTimePlaced(layer), let textEditionSHA256 else { return false }
         if layer.sourceResolutionStatus == .pending { return true }
         return layer.resolvedRecipientEditionSHA256 != textEditionSHA256
     }
@@ -600,13 +632,18 @@ public enum StopLayerPlan {
 
     // MARK: - The arrival line
 
+    /// An item's title in curly quotes for a one-line summary, cut to 40 characters.
+    public static func quotedTitle(_ title: String) -> String {
+        let short = title.count > 40 ? String(title.prefix(39)) + "…" : title
+        return "\u{201C}\(short)\u{201D}"
+    }
+
     /// " With 5 stops from Claude for “How Close Is…”." or " With stops from Claude for 2 articles.", appended to a list's
     /// arrival line; nil when the list attached no stops. "With", not "marked": placement may come later.
     public static func arrivalSuffix(reply: StopLayerReply, attached: [(title: String, count: Int)]) -> String? {
         guard !attached.isEmpty else { return nil }
         if attached.count == 1, let only = attached.first {
-            let title = only.title.count > 40 ? String(only.title.prefix(39)) + "…" : only.title
-            return " With \(setTitle(count: only.count, contributor: reply.contributorName)) for \u{201C}\(title)\u{201D}."
+            return " With \(setTitle(count: only.count, contributor: reply.contributorName)) for \(quotedTitle(only.title))."
         }
         return " With stops from \(reply.contributorName) for \(attached.count) articles."
     }

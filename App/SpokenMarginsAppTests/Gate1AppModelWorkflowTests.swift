@@ -92,7 +92,7 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
     /// Past half a second it prints the main thread's stack, so the lane log shows what the backlog is.
     private static func drainMainQueue(label: String) -> TimeInterval {
         let start = Date()
-        let watch = MainThreadStallWatch(label: label)
+        let watch = MainThreadStallWatch(label: "the drain \(label)")
         defer { watch.finish() }
         let drained = MainQueueDrainFlag()
         DispatchQueue.main.async { DispatchQueue.main.async { drained.done = true } }

@@ -108,10 +108,25 @@ extension Gate1AppModel {
     ) async -> LinkListArrivalResult {
         // A reply for one item that came back the long way (iOS ended the app during the chat, #5475): Find the good parts
         // opens on Preview for its item. An item not in the Library yet goes through the arrival, and its stops wait.
+        // It was read and its Preview is up, so Your AI says so and closes as added, never "Nothing was added" (#6373); the
+        // Last list records it now, as every attempted arrival is (#5472), and Add rewrites it to the stops it stored.
         if let reply = list.stopReply, reply.isPerItemReply(listTitle: list.title, listEntryCount: list.entries.count),
-           await openGoodPartsPreview(reply: reply, preferredItemId: nil) {
+           let opened = await presentGoodPartsPreview(reply: reply, preferredItemId: nil, fromListArrival: true) {
             AIReplyExpectation.end()
-            return LinkListArrivalResult(attempted: true, notTried: nil, allLanded: true, changedAnything: false, message: nil, kind: nil)
+            let summary = opened.preview.reviewSummary(itemTitle: opened.itemTitle)
+            // "Ready to add" holds only while the Preview can be up: a later run of the app reads "Not added" (#6373 audit).
+            LinkListArrivalRecord(
+                title: list.title, date: Date(), summary: summary,
+                ifThisRunEnds: opened.preview.hasStopsToAdd ? opened.preview.declinedSummary(itemTitle: opened.itemTitle) : nil
+            ).save()
+            // Passages not found, or the same stops already on: nothing to add, so the paste reads "Nothing was added from
+            // that list." (#6373 Done when 2); the Last list keeps the Preview's own reason.
+            guard opened.preview.hasStopsToAdd else {
+                return LinkListArrivalResult(
+                    attempted: true, notTried: nil, allLanded: true, changedAnything: false, message: nil, kind: nil)
+            }
+            return LinkListArrivalResult(
+                attempted: true, notTried: nil, allLanded: true, changedAnything: true, message: summary, kind: .success)
         }
         let plan = LinkListArrivalPlan.make(list: list, followedFeedKeys: followedFeedKeys, isOffline: connectivity.isOffline)
         guard plan.attempt == .attempt else { return .skipped(.offline) }
@@ -279,24 +294,25 @@ extension Gate1AppModel {
     func runPastedLinkList(_ list: LinkListFile, readID: Int, showsOwnArrival: Bool = false) async {
         let result = await runLinkListArrival(list, route: .pasteAndGo, showsOwnArrival: showsOwnArrival)
         sourceImportTask = nil
-        let outcome: LinkListArrivalState.Phase
+        let outcome = Self.pasteOutcome(result)
         // Ask the surface to open the collection only while it still waits; opening it warns if another preview is following.
         let aiListKey = result.aiListKey.flatMap { aiFollowListsModel.list(key: $0) == nil ? nil : $0 }
-        if !result.attempted {
-            outcome = .refused(result.notTried == .busy ? Self.collectionImportBusyMessage : Self.linkListOfflinePasteMessage)
-        } else if let message = result.message, result.kind == .failure {
-            outcome = .refused(message)
-        } else if result.message == nil, !result.changedAnything {
-            // The import said why itself (a banner); the sheet stays open.
-            outcome = .refused(Self.nothingAddedFromListMessage)
-        } else {
-            outcome = .added
-        }
         linkListArrival.finishRead(readID, outcome, aiListKey: outcome == .added ? aiListKey : nil,
                                    collectionID: outcome == .added ? result.collectionID : nil)
     }
 
     static let nothingAddedFromListMessage = LinkListArrivalPlan.nothingAddedMessage
+
+    /// What the pasting surface shows for an arrival's result: refused with its reason (the sheet stays open), or added.
+    static func pasteOutcome(_ result: LinkListArrivalResult) -> LinkListArrivalState.Phase {
+        if !result.attempted {
+            return .refused(result.notTried == .busy ? collectionImportBusyMessage : linkListOfflinePasteMessage)
+        }
+        if let message = result.message, result.kind == .failure { return .refused(message) }
+        // The import said why itself (a banner); the sheet stays open.
+        if result.message == nil, !result.changedAnything { return .refused(nothingAddedFromListMessage) }
+        return .added
+    }
 
     // MARK: - A reply from the listener's AI, on the Library card or the Your AI screen (#5472, Design 2c)
 
