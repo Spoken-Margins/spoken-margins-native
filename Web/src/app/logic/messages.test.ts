@@ -148,9 +148,21 @@ test('a post page read for its voice gets a page’s sentence, never a feed’s 
   assert.equal(page(new ReadHttpError(410, 'direct')), MESSAGES.pageGone);
   assert.equal(page(new ReadHttpError(403, 'direct')), MESSAGES.pageRefused);
   assert.equal(page(new ReadHttpError(500, 'direct')), MESSAGES.pageRefused);
-  for (const code of ['bad_url', 'port_refused', 'address_refused', 'too_many_redirects', 'type_refused', 'too_large', 'upstream_status', 'upstream_unreachable', 'timeout']) {
+  // Where trying again can help: the publisher's refusal or outage, or a slow site.
+  for (const code of ['upstream_status', 'upstream_unreachable', 'timeout']) {
     assert.equal(page(new ReadHttpError(502, 'relay', code)), MESSAGES.pageRelayFailed, code);
   }
+  // The relay's own size cap (5 MiB) is above the web app's (4 MiB): both say the page is too large.
+  assert.equal(page(new ReadHttpError(502, 'relay', 'too_large')), MESSAGES.pageTooLarge);
+  // A refusal fails the same way every time, so it never says to try again (#6561 audit).
+  for (const code of ['bad_url', 'port_refused', 'address_refused', 'origin_refused', 'loop_refused', 'too_many_redirects', 'type_refused', 'too_large']) {
+    const said = page(new ReadHttpError(code.endsWith('_refused') || code === 'bad_url' ? 403 : 502, 'relay', code));
+    assert.doesNotMatch(said, /try again/i, code);
+    assert.doesNotMatch(said, /RSS|feed/i, code);
+    if (code !== 'too_large') assert.equal(said, MESSAGES.pageRelayRefused, code);
+  }
+  // A code this page doesn't know yet may be anything, so it keeps the general sentence.
+  assert.equal(page(new ReadHttpError(502, 'relay', 'something_new')), MESSAGES.pageRelayFailed);
   // The server's own state reads the same for a page as for a feed.
   assert.equal(page(new ReadHttpError(503, 'relay', 'busy')), MESSAGES.relayBusy);
   assert.equal(page(new ReadHttpError(503, 'relay', 'disabled')), MESSAGES.relayOff);

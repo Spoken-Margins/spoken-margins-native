@@ -41,7 +41,10 @@ export const MESSAGES = Object.freeze({
   pageGone: 'Nothing is at that post’s address any more.',
   pageRefused: 'The post’s site wouldn’t give the web app its page. Try again later.',
   pageTooLarge: 'That post’s page is too large for the web app to read.',
+  // The publisher's refusal or outage, a slow site, or a reason this page doesn't know: trying again may help.
   pageRelayFailed: 'Our server couldn’t read that post’s page. Try again later.',
+  // A refused address, port, answer type or redirect chain: it fails the same way every time, so no "try again".
+  pageRelayRefused: 'Our server doesn’t read that post’s page, so the web app can’t play its voice.',
   // The usual case is a site that answered but doesn't let browsers read it, so "check you're online" would be wrong;
   // offline gets `offline` instead (plainError).
   relayUnreachable: 'This feed needs our server, and our server couldn’t be reached. Try again later.',
@@ -115,11 +118,20 @@ function relayStatus(status: number, code: string | undefined): string {
 /** The relay codes about the server itself, not about what it was asked to read: the same sentence for a feed or a page. */
 const SERVER_STATE_CODES = new Set(['busy', 'disabled', 'rate_limited']);
 
+/** The relay codes where the same page may read later: the publisher's refusal or outage, or a slow site. */
+const PAGE_RETRY_CODES = new Set(['upstream_status', 'upstream_unreachable', 'timeout']);
+
 /** A post page's read failed: page sentences, except where the server's own state is the news. */
 function pageReadError(error: ReadHttpError): string {
   if (error.via === 'direct') return error.status === 404 || error.status === 410 ? MESSAGES.pageGone : MESSAGES.pageRefused;
-  if (error.code === undefined || SERVER_STATE_CODES.has(error.code)) return relayStatus(error.status, error.code);
-  return MESSAGES.pageRelayFailed;
+  const code = error.code;
+  if (code === undefined || SERVER_STATE_CODES.has(code)) return relayStatus(error.status, code);
+  // The relay's cap (5 MiB) is above the web app's (4 MiB), so a big page can fail at either: one sentence for both.
+  if (code === 'too_large') return MESSAGES.pageTooLarge;
+  if (PAGE_RETRY_CODES.has(code)) return MESSAGES.pageRelayFailed;
+  // Every other known code is a refusal that retrying can't change; an unknown one may be anything, so it keeps
+  // the general sentence, as relayStatus does for a feed.
+  return Object.hasOwn(RELAY_CODES, code) ? MESSAGES.pageRelayRefused : MESSAGES.pageRelayFailed;
 }
 
 /**
