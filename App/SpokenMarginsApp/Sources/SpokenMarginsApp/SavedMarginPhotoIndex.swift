@@ -21,8 +21,8 @@ final class SavedMarginPhotoIndex: ObservableObject {
 
     init() {}
 
-    func photo(forMarginId id: String) -> SavedMarginPhoto? {
-        photos.photo(forMarginId: id)
+    func photo(itemId: String, savedId: String) -> SavedMarginPhoto? {
+        photos.photo(itemId: itemId, savedId: savedId)
     }
 
     /// The photo of `margin` only when it is the saved Margin a record links, never another Margin sharing its bare
