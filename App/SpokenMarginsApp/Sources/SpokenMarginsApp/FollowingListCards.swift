@@ -28,9 +28,21 @@ struct FollowingListCards: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let text = ListChangeCard.text(links: linksState.links, lists: listsState.lists) {
-                changeCard(text)
+            // Both arrive on their own (a list's links change, a suggestion is worked out): one that comes while
+            // Following shows waits for the next visit, so it never pushes the rows under it (#6512).
+            let changeText = ListChangeCard.text(links: linksState.links, lists: listsState.lists)
+            HoldsArrival(key: "following.changeCard", isPresent: changeText != nil) {
+                if let changeText { changeCard(changeText) }
             }
+            HoldsArrival(key: "following.ruleSuggestion", isPresent: !suggestionsState.suggestions.isEmpty) {
+                suggestionCard
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var suggestionCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
             if let suggestion = suggestionsState.suggestions.first {
                 RuleSuggestionCard(suggestion: suggestion, isBusy: isTurningOn) {
                     turnOn(suggestion)

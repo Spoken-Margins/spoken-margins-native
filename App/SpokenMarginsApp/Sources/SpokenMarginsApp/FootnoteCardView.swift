@@ -9,16 +9,19 @@ import SessionKit
 /// no playback tick moves this view: it asks the player twice a second, and only while a note could be playing.
 struct FootnoteCardPinnedView: View {
     @EnvironmentObject private var model: Gate1AppModel
+    /// The note the listener closed: the card floats over Now's rows, so it can be put away (#6512). Another note shows.
+    @State private var closed: FootnoteCard?
 
     var body: some View {
         Group {
             if model.footnoteCardMayShow {
                 TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                    if let card = model.footnoteCard {
+                    if let card = model.footnoteCard, card != closed {
                         let button = model.footnoteCardButton
                         FootnoteCardBody(
                             card: card, reading: model.footnoteCardIsReading, button: button,
-                            onButton: { if let button { model.footnoteCardButtonPressed(button) } })
+                            onButton: { if let button { model.footnoteCardButtonPressed(button) } },
+                            onClose: { closed = card })
                     }
                 }
             }
@@ -61,6 +64,8 @@ struct FootnoteCardBody: View {
     let reading: Bool
     var button: FootnoteCardButton?
     var onButton: () -> Void = {}
+    /// The ✕ that puts the card away; nil draws none (a layout test's card).
+    var onClose: (() -> Void)? = nil
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     /// The note's words, up to this many lines; the full note is in the text reader's notes chapter, so there is no
@@ -102,6 +107,7 @@ struct FootnoteCardBody: View {
                         .accessibilityIdentifier("footnoteCard.headline")
                     Spacer(minLength: 0)
                 }
+                .padding(.trailing, onClose == nil ? 0 : 28)
                 Text(card.body)
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.85))
@@ -116,6 +122,22 @@ struct FootnoteCardBody: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(card.voiceOverLabel)
             .accessibilityIdentifier("footnoteCard")
+            // The card floats over Now's rows, so it has a close of its own (#6512). Outside the note's one element, so
+            // VoiceOver reaches it after the note. The header leaves it room.
+            .overlay(alignment: .topTrailing) {
+                if let onClose {
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.85))
+                            .minimumTapTarget()
+                    }
+                    .buttonStyle(.plain)
+                    .offset(x: 12, y: -12)
+                    .accessibilityLabel("Close note card")
+                    .accessibilityIdentifier("footnoteCard.close")
+                }
+            }
             if let button {
                 Button(action: onButton) {
                     Label(button.title, systemImage: button.symbol)

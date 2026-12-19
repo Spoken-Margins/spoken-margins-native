@@ -139,7 +139,11 @@ struct ExperienceMarginsScreen: View, Equatable {
                     // A re-ask after Not now, when the listener typed in the search field below (#4715).
                     SpeechAskCardInList(surface: .margins)
                     // The week's Listen Back (#5630). Searching hides it; it ignores scope and chips.
-                    if inputs.query.text.isEmpty { ListenBackWeekCard(week: week) }
+                    // Made by async work after the screen opens: one made while the listener is here waits for the next
+                    // visit, so it never pushes the search box and the rows down (#6512).
+                    if inputs.query.text.isEmpty {
+                        HeldListenBackWeekCard(week: week)
+                    }
                     AppSearchField("Search your notes or a title", text: model.screenBinding(\.marginCollectionQuery.text), identifier: "margins.search.field")
                         .padding(.bottom, 12)
                     scopeRow(inputs)
@@ -158,6 +162,7 @@ struct ExperienceMarginsScreen: View, Equatable {
             .modifier(ListenBackWeekRefresh(model: model, week: week))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("margins.screen")
+            .arrivalVisit()
             // Typing in the search is reaching for text: a listener who said Not now is asked once more (#4715).
             .onChange(of: model.marginCollectionQuery.text) { old, new in
                 if old.isEmpty, !new.isEmpty { SpeechAskController.shared.reachedForText(on: .margins) }
@@ -1278,5 +1283,15 @@ private struct SentLinkLineView: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(line.accessibilityLabel)
         .accessibilityIdentifier("margins.sentLink.\(itemID)")
+    }
+}
+
+/// The week's card, held while the Margins tab shows (#6512): this Equatable screen doesn't watch the week, so the hold
+/// watches it here.
+private struct HeldListenBackWeekCard: View {
+    @ObservedObject var week: ListenBackWeek
+
+    var body: some View {
+        HoldsArrival(key: "margins.week", isPresent: week.card != .hidden) { ListenBackWeekCard(week: week) }
     }
 }

@@ -136,12 +136,6 @@ struct ExperienceLibraryScreen: View {
         NavigationStack {
             ScrollViewReader { proxy in
             List {
-                if clipboardLink.showsCard {
-                    ClipboardLinkOfferCard(clipboard: clipboardLink)
-                        .feedbackBannerKeepClear() // an "Added …" banner sits above the card, never on its Paste (#6208)
-                        .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
-                }
-
                 LiveSessionLiveRows() // a running or quick live session, on top (#2487 slice 1a)
                     .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
 
@@ -153,7 +147,12 @@ struct ExperienceLibraryScreen: View {
                 VStack(alignment: .leading, spacing: 8) {
                     controls
 
-                    if model.sourceLinksWaitingForNetwork > 0 {
+                    // The waiting and preparing lines come and go on their own (a connection back, audio prepared in the
+                    // background). Above the items they moved every row, so one arriving while the Library shows waits for
+                    // the listener's next visit, and one leaving keeps its room until then (#6512). A listener's own add
+                    // is answered by its "Added" banner (#6208).
+                    HoldsArrival(key: "library.waitingLinks", isPresent: model.sourceLinksWaitingForNetwork > 0,
+                                 keepsRoomWhenGone: true) {
                         PendingLinksWaitingLine(count: model.sourceLinksWaitingForNetwork)
                     }
 
@@ -167,8 +166,11 @@ struct ExperienceLibraryScreen: View {
                     // Above the items while audio is queued, so a listener sees it without scrolling past the list
                     // (#3215), and gone once nothing is, however much finished recently (#3764). It sits in this
                     // always-present row, so it comes and goes without a new row shifting the items.
-                    if let line = AudioPreparationQueueProjection.libraryStatusLine(queue: model.audioPreparationQueue) {
-                        LibraryPreparationLine(line: line) { isAudioPreparationQueuePresented = true }
+                    let preparation = AudioPreparationQueueProjection.libraryStatusLine(queue: model.audioPreparationQueue)
+                    HoldsArrival(key: "library.preparation", isPresent: preparation != nil, keepsRoomWhenGone: true) {
+                        if let preparation {
+                            LibraryPreparationLine(line: preparation) { isAudioPreparationQueuePresented = true }
+                        }
                     }
                 }
                 // When this row's height changes (the queue entry coming or going), the list's cell and its content
@@ -233,6 +235,24 @@ struct ExperienceLibraryScreen: View {
                     .miniPlayerKeepOut()
             }
             .miniPlayerKeepOut()
+            // The copied-link offer floats at the bottom, above the player's pill, with its own dismiss (#6512): it comes a
+            // moment after the app returns, and at the top of the list it pushed the search box, the chips and every row
+            // down under the listener's finger.
+            .overlay(alignment: .bottom) {
+                // Not while Select's bar holds the bottom: the card would cover it.
+                if clipboardLink.showsCard, !isSelecting {
+                    ClipboardLinkOfferCard(clipboard: clipboardLink)
+                        .padding(14)
+                        .background(AppColors.bone, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
+                        .feedbackBannerKeepClear() // an "Added …" banner never sits on its Paste (#6208)
+                        .padding(.horizontal, horizontalSizeClass == .regular ? 28 : 16)
+                        .padding(.bottom, 12)
+                        .frame(maxWidth: 620)
+                        .transition(.opacity)
+                }
+            }
+            .arrivalVisit(restartingOn: isEdgeSwipePreview)
             }
         }
         .accessibilityIdentifier("library.screen")
