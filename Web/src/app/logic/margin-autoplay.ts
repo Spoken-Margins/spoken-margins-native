@@ -51,6 +51,9 @@ export function playsAfterOthers(margin: Pick<Margin, 'atSeconds' | 'author'>, l
 /** The row words for such a Margin, the app's own (SharedMarginPlacementWording.playsAfterOthers). */
 export const AFTER_OTHERS_WORDS = 'Plays after the others';
 
+/** The row's start for such a Margin: it plays where the listener is, so nothing jumps. */
+export const AFTER_OTHERS_START = 'Play this Margin';
+
 /** Where a Margin sits, in words: its clock time, or "Plays after the others". The one place every screen asks. */
 export function marginClock(margin: Pick<Margin, 'atSeconds' | 'author'>, length: number | undefined): string {
   return playsAfterOthers(margin, length) ? AFTER_OTHERS_WORDS : formatClock(margin.atSeconds);

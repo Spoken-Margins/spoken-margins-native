@@ -14,7 +14,7 @@ import {
   AUTOPLAY_CHOICES, CONSTANTS, LABELS, autoplayTitle, threads, type Autoplay, type NextMargin, type Row,
 } from '../logic/margins-control-center.ts';
 import { plainError } from '../logic/messages.ts';
-import { AFTER_OTHERS_WORDS, firesByItself } from '../logic/margin-autoplay.ts';
+import { AFTER_OTHERS_START, AFTER_OTHERS_WORDS, firesByItself } from '../logic/margin-autoplay.ts';
 import { replyMarginName } from '../logic/reply-words.ts';
 import type { SecondListen } from '../logic/quiet-listen.ts';
 import { shownStar, starTapWrites } from '../logic/star.ts';
@@ -192,7 +192,7 @@ function MarginRowView({ row, parent, props }: { row: Row; parent: Row | undefin
           </button>
         )}
         {props.onReply && !own && stored && firesByItself(stored) && (
-          <button type="button" className="mc-reply-button" aria-label={replyMarginName(stored)} onClick={() => props.onReply?.(stored)} data-testid="mc-reply">
+          <button type="button" className="mc-reply-button" aria-label={replyMarginName(row.timeMs === null ? { author: stored.author, atSeconds: Number.NaN } : stored)} onClick={() => props.onReply?.(stored)} data-testid="mc-reply">
             Reply
           </button>
         )}
@@ -200,7 +200,7 @@ function MarginRowView({ row, parent, props }: { row: Row; parent: Row | undefin
         {!playing && (row.startHereMs !== null || row.timeMs === null) && (
           <button type="button" className="mc-start" onClick={() => props.onStart(row)}>
             {props.context === 'arrival' || row.timeMs === null ? <PlayIcon size={18} /> : ahead ? <SkipIcon /> : <SkipBackIcon />}
-            {LABELS.rowStart[props.context]}
+            {row.timeMs === null ? AFTER_OTHERS_START : LABELS.rowStart[props.context]}
           </button>
         )}
       </div>

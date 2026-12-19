@@ -257,7 +257,7 @@ export function MarginRow({
           </button>
         )}
         {replyable && (
-          <button type="button" className="margin-reply" aria-label={replyMarginName(margin)} disabled={replyDisabled} onClick={() => onReply(margin)}>
+          <button type="button" className="margin-reply" aria-label={replyMarginName(afterOthers ? { author: margin.author, atSeconds: Number.NaN } : margin)} disabled={replyDisabled} onClick={() => onReply(margin)}>
             Reply
           </button>
         )}
