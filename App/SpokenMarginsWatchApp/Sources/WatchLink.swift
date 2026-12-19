@@ -39,6 +39,8 @@ final class WatchLink: NSObject, ObservableObject {
     private var activationApplied = false
     /// When the phone last answered a hello with a fresh board, by the Watch's clock.
     private var lastHelloReplyAt: Date?
+    /// When the Watch last asked a reachable phone whether its old "playing" board still holds (#6523), by the Watch's clock.
+    private var lastBoardAskAt: Date?
 
     private override init() {
         super.init()
@@ -96,6 +98,7 @@ final class WatchLink: NSObject, ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(10))
                 self?.sendDue()
+                self?.recheckPlayingBoardIfDue()
             }
         }
     }
@@ -131,6 +134,25 @@ final class WatchLink: NSObject, ObservableObject {
     /// The item the phone is playing, when the board names one (#3494).
     func nowPlaying(now: Date) -> WatchNowPlaying? {
         model.nowPlaying(now: now, phoneReachable: isReachable)
+    }
+
+    /// The item Record aims a Margin at and pauses (#6523). With the phone in reach and a "playing" board too old to
+    /// trust, asks the phone first and waits up to `WatchContract.playingBoardRecheckWait` for its answer; a phone app
+    /// that crashed or was ended is woken by the question and answers with what it has now. No answer in time leaves the
+    /// old board as unknown, so the Margin is not aimed by a clock that may have run on from a dead phone.
+    func nowPlayingForRecord() async -> WatchNowPlaying? {
+        if model.playingBoardNeedsRecheck(now: Date(), phoneReachable: isReachable) {
+            let asked = Date()
+            // No question went out (WatchConnectivity not ready, or the phone just left reach): nothing to wait for.
+            if askForBoard(now: asked) {
+                let deadline = asked.addingTimeInterval(WatchContract.playingBoardRecheckWait)
+                // The phone's answer brings a board made just now, or one that names no playing item: either ends the wait.
+                while Date() < deadline, !Task.isCancelled, model.playingBoardNeedsRecheck(now: Date(), phoneReachable: isReachable) {
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+            }
+        }
+        return model.nowPlayingForRecord(now: Date(), phoneReachable: isReachable)
     }
 
     /// The item the phone has loaded, for the complication's one tap: with the phone out of reach, a board older than a
@@ -321,6 +343,29 @@ final class WatchLink: NSObject, ObservableObject {
     private func sendDiagnostics(_ report: WatchDiagnosticsReport) {
         send(.diagnostics(report))
         WatchDiagnostics.didSend(report)
+    }
+
+    /// While the Watch app is in front, asks a reachable phone about an old "playing" board at most once per
+    /// `WatchContract.playingBoardRecheckAfter`, so Home stops offering "On this episode" from a phone app that has since
+    /// ended (#6523). The question wakes such an app, and its answer is the board it has now.
+    private func recheckPlayingBoardIfDue() {
+        let now = Date()
+        guard model.playingBoardNeedsRecheck(now: now, phoneReachable: isReachable, lastAskedAt: lastBoardAskAt) else { return }
+        askForBoard(now: now)
+    }
+
+    /// A hello holding nothing, on the fast lane only: the phone answers it with its board and nothing else. It names no
+    /// held Margins and its reply skips the after-hello ledger step, so asking every 30 s never sends a Margin again; and it
+    /// stays off the sure lane, which would queue a copy for every question asked while the phone stays silent. False
+    /// when nothing was sent.
+    @discardableResult
+    private func askForBoard(now: Date) -> Bool {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated, WCSession.default.isReachable else {
+            return false
+        }
+        lastBoardAskAt = now
+        sendFast(envelope(.hello(holding: [])))
+        return true
     }
 
     private func sayHello() {
