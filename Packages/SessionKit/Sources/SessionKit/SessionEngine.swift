@@ -554,7 +554,7 @@ public final class SessionEngine {
     /// position at 0 is a fresh start, whatever the length.
     private func startsInTheLastInstantOfMedia(_ session: Session) -> Bool {
         guard session.currentTargetType == .transcriptBackedMedia || session.currentTargetType == .browserOwnedMedia,
-              !isPartialGeneratedTextPlayback(session),
+              !playsAPartialRender(session),
               let mediaTimeMs = session.position.mediaTimeMs, mediaTimeMs > 0,
               let durationMs = durableMediaDurationMs(for: session), durationMs > 0 else { return false }
         // A place past the stored length means the stored length is short of the real file (corrections under 1 s
@@ -625,6 +625,10 @@ public final class SessionEngine {
         } else {
             playbackURLOverrides[itemId] = nil
         }
+        return try replaceTransport(itemId: itemId, replaceActivePlayback: replaceActivePlayback, movingToMediaTimeMs: nil)
+    }
+
+    private func replaceTransport(itemId: String, replaceActivePlayback: Bool, movingToMediaTimeMs: Int?) throws -> SessionSnapshot {
         guard var session = currentSession,
               session.itemId == itemId,
               session.currentTargetType == .transcriptBackedMedia || session.currentTargetType == .browserOwnedMedia else {
@@ -638,6 +642,7 @@ public final class SessionEngine {
         }
         pinnedMediaTransport = nil
         session = try syncCurrentPositionFromAudio(session)
+        if let movingToMediaTimeMs { session = mediaSession(session, movedTo: movingToMediaTimeMs) }
         currentSession = session
         try persistSession(session)
         if snapshot.status.isPlaybackActive {
@@ -654,15 +659,25 @@ public final class SessionEngine {
     /// what the player and the Lock Screen use, and moves the session onto the file at the live place, as a finished
     /// download does (`updatePlaybackTransport`). A paused session plays the new file at its next play. Any other item,
     /// or a record with no file, is left alone.
+    ///
+    /// `atMediaTimeMs` sends the player there instead of the live place: the middle of a silence, so its landing (within
+    /// its seek tolerance, 250 ms either side) stays in that silence (`ListenBackOpening.landingMs`). A move that throws
+    /// leaves the session on the record it had, so the file it still plays is read as what it is.
     @discardableResult
-    public func extendGeneratedMedia(item: Item) throws -> SessionSnapshot {
+    public func extendGeneratedMedia(item: Item, atMediaTimeMs: Int? = nil) throws -> SessionSnapshot {
         guard ListenBackItem.isListenBack(mediaType: item.mediaType), let url = item.media?.url else { return snapshot }
+        let previous = currentItem
         if currentItem?.id == item.id { currentItem = item }
-        let moved = try updatePlaybackTransport(itemId: item.id, playbackURL: url, replaceActivePlayback: true)
+        playbackURLOverrides[item.id] = url
         // This session is pinned to the file now; a later session plays whatever file the item names then (a remake the
         // same day deletes this one), so no override is left behind.
-        playbackURLOverrides[item.id] = nil
-        return moved
+        defer { playbackURLOverrides[item.id] = nil }
+        do {
+            return try replaceTransport(itemId: item.id, replaceActivePlayback: true, movingToMediaTimeMs: atMediaTimeMs)
+        } catch {
+            currentItem = previous
+            throw error
+        }
     }
 
     /// Whether the media session on `itemId` streams: it plays the item's own address, or another address that is not a
@@ -4687,6 +4702,16 @@ public final class SessionEngine {
         return isPartialGeneratedTextMedia(item: item(for: session), timeline: sourceTranscriptTimeline(for: session))
     }
 
+    /// The session plays a file that is only the start of a longer one still being made: a starter narration, or the
+    /// weekly Listen Back's opening (#6498). Its end is where the rest goes on, so reaching it, or resuming in its last
+    /// instant, holds the place there instead of finishing the item.
+    private func playsAPartialRender(_ session: Session) -> Bool {
+        if isPartialGeneratedTextPlayback(session) { return true }
+        guard session.currentTargetType == .transcriptBackedMedia || session.currentTargetType == .browserOwnedMedia,
+              let item = item(for: session) else { return false }
+        return ListenBackItem.isOpening(item)
+    }
+
     private func generatedTextSourcePercent(for session: Session, textStart: Int?) -> Int {
         let text = item(for: session)?.text ?? ""
         return percent(for: max(0, min(textStart ?? session.position.charOffset, text.count)), text: text)
@@ -4958,7 +4983,7 @@ public final class SessionEngine {
         let position = playbackPosition(for: session)
         snapshot.sourceProgressPercent = progress.sourcePercent
         let completedFullTarget = playbackIsComplete(for: session)
-            && !isPartialGeneratedTextPlayback(session)
+            && !playsAPartialRender(session)
         snapshot.currentPlaybackProgressPercent = completedFullTarget ? 100 : progress.currentPercent
         snapshot.currentMediaTimeMs = position.mediaTimeMs
         snapshot.currentPlaybackDurationMs = position.durationMs
@@ -6675,7 +6700,7 @@ public final class SessionEngine {
             updated.phase = .finished
             updated.status = "finished"
         case .transcriptBackedMedia, .browserOwnedMedia:
-            if isPartialGeneratedTextPlayback(session) {
+            if playsAPartialRender(session) {
                 let duration = mediaDurationMs(for: session)
                 updated = mediaSession(session, movedTo: duration ?? session.position.mediaTimeMs ?? 0)
                 updated.phase = .itemPlayback

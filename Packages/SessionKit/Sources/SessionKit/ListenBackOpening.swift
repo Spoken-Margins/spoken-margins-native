@@ -21,11 +21,28 @@ public enum ListenBackOpening {
         return index
     }
 
-    /// The playhead is moved this far into a silence, and a move is safe only this close to that point: the player
-    /// may land up to 250 ms either side of where it is sent (its seek tolerance), so the aim is the middle of the
-    /// planner's 500 ms gap, and anything within 100 ms of it keeps the landing inside the silence.
+    /// The player is sent this far into a silence (`landingMs`): it may land up to `seekToleranceMs` either side of
+    /// where it is sent, so the aim is the middle of the planner's 500 ms gap, and the landing stays inside it. A
+    /// playing player moves only while it is within `aimSlackMs` of that point, so the old file is still in the same
+    /// silence when the new one takes over.
     public static let aimIntoQuietMs = 250
     public static let aimSlackMs = 100
+    /// The player's seek tolerance either side of a place it is sent to (`AVPlayer.seek(to:toleranceBefore:toleranceAfter:)`).
+    public static let seekToleranceMs = 250
+
+    /// Where a move sends the player: the middle of the silence it is in (or, past the opening's last silence at its
+    /// end, of that one), never the live place there, which may be up to `aimSlackMs` off the middle and, with the
+    /// seek tolerance, land in a word (audit on db41e25). Nil out of every silence: a paused player the listener left
+    /// mid-Margin resumes from where it is, as any resume does.
+    public static func landingMs(playheadMs: Int?, quietRangesMs: [Range<Int>]) -> Int? {
+        guard let playheadMs else { return nil }
+        let sorted = quietRangesMs.sorted { $0.lowerBound < $1.lowerBound }
+        if let range = sorted.first(where: { $0.lowerBound <= playheadMs && playheadMs <= $0.upperBound }) {
+            return aimPoint(in: range)
+        }
+        if let last = sorted.last, playheadMs > last.upperBound { return aimPoint(in: last) }
+        return nil
+    }
 
     public enum Handover: Equatable, Sendable {
         /// Move onto the whole week now.

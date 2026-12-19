@@ -43,8 +43,19 @@ public enum ListenBackItem {
     }
 
     /// Each render gets a file of its own (`token`), so a remake never writes over a file a player may still hold open.
-    public static func audioFileName(weekStart: Date, token: String, calendar: Calendar = .current) -> String {
-        "week-\(dayStamp(weekStart, calendar: calendar))-\(token).m4a"
+    /// An `opening` file (#6498) is the start of a week whose rest is still being made, and its name says so.
+    public static func audioFileName(weekStart: Date, token: String, opening: Bool = false, calendar: Calendar = .current) -> String {
+        "week-\(dayStamp(weekStart, calendar: calendar))-\(token)\(opening ? openingSuffix : "").m4a"
+    }
+
+    private static let openingSuffix = "-opening"
+
+    /// The week's record names only its opening's file (#6498): the file's end is where the rest goes on, not the end
+    /// of the week. The player holds there and never reads it as finished; the record that names the whole week's file
+    /// ends as any item does. By the file's name, so it travels with the record and needs no new field.
+    public static func isOpening(_ item: Item) -> Bool {
+        guard isListenBack(mediaType: item.mediaType), let stored = item.media?.url, let url = URL(string: stored) else { return false }
+        return url.deletingPathExtension().lastPathComponent.hasSuffix(openingSuffix)
     }
 
     public static func chapterId(marginId: String) -> String { chapterPrefix + marginId }

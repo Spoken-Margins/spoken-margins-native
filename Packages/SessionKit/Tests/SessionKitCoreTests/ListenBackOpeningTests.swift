@@ -104,6 +104,23 @@ final class ListenBackOpeningTests: XCTestCase {
         XCTAssertEqual(ListenBackOpening.handover(playheadMs: 900, isPlaying: true, rate: 1, quietRangesMs: [1_000..<1_200]), .wait(ms: 200))
     }
 
+    func testTheMoveLandsInTheMiddleOfTheSilenceNotAtTheLivePlace() {
+        // The live place may be 100 ms off the middle; with the player's 250 ms tolerance, sending it there could land
+        // 350 ms away, past a 500 ms silence's edge (audit on db41e25). The middle keeps every landing in the silence.
+        for at in [40_000, 40_150, 40_350, 40_500] {
+            let landing = ListenBackOpening.landingMs(playheadMs: at, quietRangesMs: quiet)
+            XCTAssertEqual(landing, 40_250, "\(at)")
+        }
+        let gap = 0..<ListenBackPlanner.gapMs
+        let aim = ListenBackOpening.landingMs(playheadMs: 100, quietRangesMs: [gap])
+        XCTAssertEqual(aim.map { $0 - ListenBackOpening.seekToleranceMs }, gap.lowerBound)
+        XCTAssertEqual(aim.map { $0 + ListenBackOpening.seekToleranceMs }, gap.upperBound)
+        // Run out past the file's end: the last silence. In a word, or with no place: the live place (nil).
+        XCTAssertEqual(ListenBackOpening.landingMs(playheadMs: 40_700, quietRangesMs: [10_000..<10_500] + quiet), 40_250)
+        XCTAssertNil(ListenBackOpening.landingMs(playheadMs: 12_000, quietRangesMs: [10_000..<10_500] + quiet))
+        XCTAssertNil(ListenBackOpening.landingMs(playheadMs: nil, quietRangesMs: quiet))
+    }
+
     // MARK: The history
 
     func testAnOpeningOnlyWeekSaysSoAndAnOlderHistoryReadsAsWhole() throws {
@@ -168,6 +185,90 @@ final class ListenBackOpeningTests: XCTestCase {
         XCTAssertEqual(audio.contexts.last??.playbackURL, remade)
     }
 
+    func testTheMoveSendsThePlayerToTheLandingNotTheLivePlace() throws {
+        let (opening, engine, audio, repository) = try openWeek(file: "week-2026-12-07-aaaa-opening.m4a", durationMs: 41_000)
+        var item = opening
+        audio.mediaTimeMs = 40_350
+        item.media?.url = URL(fileURLWithPath: "/tmp/week-2026-12-07-bbbb.m4a").absoluteString
+        item.media?.durationMs = 300_000
+        try repository.saveItem(item)
+        let moved = try engine.extendGeneratedMedia(item: item, atMediaTimeMs: 40_250)
+        XCTAssertEqual(audio.plays.last?.timeMs, 40_250)
+        XCTAssertEqual(moved.currentMediaTimeMs, 40_250)
+    }
+
+    // MARK: The opening's end is not the week's end (audit on db41e25)
+
+    func testTheOpeningsFileSaysSoByItsName() {
+        let monday = Date(timeIntervalSince1970: 1_796_947_200)
+        let name = ListenBackItem.audioFileName(weekStart: monday, token: "aaaa", opening: true, calendar: calendar)
+        XCTAssertTrue(name.hasPrefix("week-") && name.hasSuffix(".m4a"), name)
+        func item(_ file: String, mediaType: String = ListenBackItem.mediaType) -> Item {
+            Item(id: "listen-back-2026-12-07", title: "Your week", mediaType: mediaType, text: nil, externalReference: "w",
+                 status: "ready", media: ItemMedia(sourceType: .nativeMediaFile, url: URL(fileURLWithPath: "/tmp/\(file)").absoluteString))
+        }
+        XCTAssertTrue(ListenBackItem.isOpening(item(name)))
+        XCTAssertFalse(ListenBackItem.isOpening(item(ListenBackItem.audioFileName(weekStart: monday, token: "aaaa", calendar: calendar))))
+        XCTAssertFalse(ListenBackItem.isOpening(item(name, mediaType: "audio")))
+    }
+
+    func testAPlayWhileHeldInTheOpeningsLastSilenceNeverFinishesTheWeek() throws {
+        // Held 250 ms before the opening's end; the listener taps Play. The last-instant rule used to finish the item
+        // there: "That's your week" after one Margin, and Replay played it again.
+        let (_, engine, audio, _) = try openWeek(file: "week-2026-12-07-aaaa-opening.m4a", durationMs: 41_000)
+        audio.mediaTimeMs = 40_750
+        _ = try engine.pause()
+        let resumed = try engine.resumePlayback()
+        XCTAssertNotEqual(resumed.phase, .finished)
+        XCTAssertEqual(audio.plays.last?.timeMs, 40_750)
+
+        // It plays out to the file's end: held there, at the end, not finished.
+        audio.mediaTimeMs = 41_000
+        audio.complete = true
+        let ended = try engine.syncPlaybackProgress()
+        XCTAssertNotEqual(ended.phase, .finished)
+        XCTAssertEqual(ended.status, .paused)
+        XCTAssertEqual(ended.currentMediaTimeMs, 41_000)
+    }
+
+    func testTheWholeWeeksEndStillFinishesIt() throws {
+        let (_, engine, audio, _) = try openWeek(file: "week-2026-12-07-bbbb.m4a", durationMs: 41_000)
+        audio.mediaTimeMs = 40_750
+        _ = try engine.pause()
+        XCTAssertEqual(try engine.resumePlayback().phase, .finished)
+    }
+
+    func testAMoveThatFailsLeavesTheOpeningsRecordSoItsEndIsNotTheWeeksEnd() throws {
+        let (opening, engine, audio, repository) = try openWeek(file: "week-2026-12-07-aaaa-opening.m4a", durationMs: 41_000)
+        var item = opening
+        audio.mediaTimeMs = 40_250
+        item.media?.url = URL(fileURLWithPath: "/tmp/week-2026-12-07-bbbb.m4a").absoluteString
+        item.media?.durationMs = 300_000
+        try repository.saveItem(item)
+        audio.failPlays = true
+        XCTAssertThrowsError(try engine.extendGeneratedMedia(item: item, atMediaTimeMs: 40_250))
+        audio.failPlays = false
+        // The player is still on the opening's file, and its end must not read as the week heard.
+        audio.complete = true
+        XCTAssertNotEqual(try engine.syncPlaybackProgress().phase, .finished)
+    }
+
+    private func openWeek(file: String, durationMs: Int) throws
+        -> (Item, SessionEngine, ContextRecordingAudioClient, InMemorySessionRepository) {
+        let profile = RuntimeCapabilityProfile(
+            id: "week", displayName: "Week", capabilities: ["sync": ["canonical_persistence"], "playback": ["native_media"]])
+        let item = Item(
+            id: "listen-back-2026-12-07", title: "Your week", mediaType: ListenBackItem.mediaType, text: "Your week.",
+            externalReference: "listen-back-2026-12-07", status: "ready", externalReferenceType: ListenBackItem.referenceType,
+            media: ItemMedia(sourceType: .nativeMediaFile, url: URL(fileURLWithPath: "/tmp/\(file)").absoluteString,
+                             durationMs: durationMs, nativeMediaId: "listen-back-audio-w"))
+        let repository = InMemorySessionRepository(items: [item.id: item])
+        let audio = ContextRecordingAudioClient()
+        let engine = SessionEngine(profile: profile, repository: repository, audio: audio)
+        _ = try engine.startSession(itemId: item.id)
+        return (item, engine, audio, repository)
+    }
+
     func testAnotherItemIsLeftAlone() throws {
         let profile = RuntimeCapabilityProfile(
             id: "week", displayName: "Week", capabilities: ["sync": ["canonical_persistence"], "playback": ["native_media"]])
@@ -190,11 +291,15 @@ private final class ContextRecordingAudioClient: AudioPlaybackClient {
     var contexts: [PlaybackMediaContext?] = []
     var plays: [(targetId: String, timeMs: Int)] = []
     var mediaTimeMs: Int?
+    var complete = false
+    var failPlays = false
+    struct Refused: Error {}
 
     func configureMediaContext(_ context: PlaybackMediaContext?) throws { contexts.append(context) }
     func prepareSpeechText(_ text: String) throws -> String { SpeechTextNormalizer.normalize(text) }
     func play(targetId: String) throws {}
     func play(targetId: String, fromMediaTimeMs mediaTimeMs: Int) throws {
+        if failPlays { throw Refused() }
         self.mediaTimeMs = mediaTimeMs
         plays.append((targetId, mediaTimeMs))
     }
@@ -205,7 +310,7 @@ private final class ContextRecordingAudioClient: AudioPlaybackClient {
     func currentMediaTimeMs() -> Int? { mediaTimeMs }
     func currentPlaybackDurationMs() -> Int? { nil }
     func currentPlaybackPosition() -> PlaybackPosition? { nil }
-    func isPlaybackComplete(targetId: String) -> Bool { false }
+    func isPlaybackComplete(targetId: String) -> Bool { complete }
     func playbackStartStatus(targetId: String) -> PlaybackStartStatus { .confirmed }
     func isAwaitingRenderedAudio(targetId: String) -> Bool { false }
     func playbackTransportState(targetId: String) -> PlaybackTransportState? { nil }
