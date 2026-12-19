@@ -891,8 +891,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         } catch (error) {
           if (error instanceof PaidPostNoVoice) return 'paid';
           // The relay pop-up's "Not now", a dead page: one message, not a second "no voice" on top of it. A
-          // storage failure has already shown its own.
-          if (!(error instanceof NotSavedError)) toast(plainError(error), 'problem');
+          // storage failure has already shown its own. A page's sentences, not a feed's (#6558).
+          if (!(error instanceof NotSavedError)) toast(plainError(error, 'page'), 'problem');
           return 'stopped';
         } finally {
           setLoading(false);
