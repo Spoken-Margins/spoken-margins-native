@@ -452,9 +452,10 @@ def merged_fixes(pulls, ready, ctx):
     return found
 
 
-def merged_work(pulls):
-    """{issue: {pr, merged_at}}: the newest merged trunk PR that closes an issue or says `Part of #N` (#5443). None
-    when the closed-PR read failed, so a release then falls back to plain `ready`, as before."""
+def merged_work(pulls, api):
+    """{issue: {pr, merged_at}}, read with .get or []: the newest merged trunk PR that closes an issue or says
+    `Part of #N` (#5443) and changed more than documentation (#6619). None when the closed-PR read failed, so a release
+    then falls back to plain `ready`, as before."""
     if pulls is None:
         return None
     found = {}
@@ -463,9 +464,45 @@ def merged_work(pulls):
             continue
         text = f'{pull.get("title") or ""}\n{pull.get("body") or ""}'
         for number in {int(n) for n in sm_status.CLOSING.findall(text) + PART_OF.findall(text)}:
-            if number not in found or pull['merged_at'] > found[number]['merged_at']:
-                found[number] = {'pr': pull['number'], 'merged_at': pull['merged_at']}
-    return found
+            found.setdefault(number, []).append({'pr': pull['number'], 'merged_at': pull['merged_at']})
+    return LandedWork(api, found)
+
+
+def docs_only(files):
+    """Whether a PR's changed files are all documentation: under docs/ or ending in .md."""
+    names = [f.get('filename') or '' for f in files]
+    return bool(names) and all(name.startswith('docs/') or name.endswith('.md') for name in names)
+
+
+class LandedWork:
+    """merged_work's answer. A decisions PR says `Part of #N` and changes only docs/decisions.md (#6381 for #6376 on
+    2026-12-18), so the newest PR naming an issue is not its code: rule 18 set `ready` on #6608 because #6381 "merged
+    #6376's code". Each issue's PRs are read newest first, and the first that changed more than documentation is its
+    work. Files are read only for the issues asked about (claims and open blockers), one call per PR, cached; a PR
+    whose files can't be read doesn't count."""
+
+    def __init__(self, api, candidates):
+        self._api, self._candidates, self._answers, self._docs = api, candidates, {}, {}
+
+    def _is_docs(self, number):
+        if number not in self._docs:
+            try:
+                self._docs[number] = docs_only(self._api.get(f'pulls/{number}/files?per_page=100') or [])
+            except (sm_status.GitHubError, AttributeError, TypeError):
+                self._docs[number] = True
+        return self._docs[number]
+
+    def get(self, number, default=None):
+        if number not in self._answers:
+            newest_first = sorted(self._candidates.get(number, []), key=lambda c: c['merged_at'], reverse=True)
+            self._answers[number] = next((c for c in newest_first if not self._is_docs(c['pr'])), None)
+        return self._answers[number] if self._answers[number] is not None else default
+
+    def __getitem__(self, number):
+        found = self.get(number)
+        if found is None:
+            raise KeyError(number)
+        return found
 
 
 # ---- Drift between GitHub and the code (rules 9 to 11 and 13, report only) --------------------------------------------
@@ -1208,13 +1245,13 @@ def collect(api, now, snapshot=None, ops_api=None):
         drafts = stalled_prs(api, now)
     except (sm_status.GitHubError, KeyError, TypeError, ValueError):
         drafts = None
-    landed = merged_work(trunk_pulls) or {}
+    landed = merged_work(trunk_pulls, api) or {}
     claims = []
     for issue in in_progress:
         evidence = gather_claim(api, issue['number'], now, ctx)
         state, why, last = claim_state(evidence, now)
         # Only a PR merged since this claim began says its work landed: an older slice may be why it was claimed.
-        since_claim = landed.get(issue['number'])
+        since_claim = landed.get(issue['number']) if state == 'stale' else None   # only a release reads it
         if since_claim and not (evidence.get('label_since') and since_claim['merged_at'] >= evidence['label_since']):
             since_claim = None
         claims.append(dict(issue, state=state, why=why, last_seen=last, merged_pr=since_claim))
