@@ -32,6 +32,7 @@
 		50CB2702E8C858DA64B35EBB /* WatchContract.swift in Sources */ = {isa = PBXBuildFile; fileRef = 319720F5D1C48499C77B9EE3 /* WatchContract.swift */; };
 		545D2DA552D87F91ECB94A97 /* TranscriptHandoffFolder.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4496EC29B7D27207827F29D /* TranscriptHandoffFolder.swift */; };
 		5582E774F89977B1BEA8AD66 /* BundledJavaScript-NOTICES.txt in Resources */ = {isa = PBXBuildFile; fileRef = 9DCA8BA796D0A4F2D17C342F /* BundledJavaScript-NOTICES.txt */; };
+		55C079B996E489E154D8A07A /* SharedFileBatchFolder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 560D52A721FF5CC518CC1D21 /* SharedFileBatchFolder.swift */; };
 		5B04BF1EB67F10D7DE9C944B /* SharedPDFTooLarge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EADF0ADF906AD86C7BAA9FB /* SharedPDFTooLarge.swift */; };
 		5B4E03A859E5419E39089F1D /* GoogleDocExportFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = F880D283CD69EDE7CF89B1FB /* GoogleDocExportFetcher.swift */; };
 		5CB55322C5E78BE68FC70E90 /* WatchContractState.swift in Sources */ = {isa = PBXBuildFile; fileRef = C35CC3A6D5622D241C4A34DB /* WatchContractState.swift */; };
@@ -216,6 +217,7 @@
 		534726939CEC57D001157DD9 /* icon-48.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icon-48.png"; sourceTree = "<group>"; };
 		554AB90C8F67E25771B27AE9 /* ListenerErrorText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListenerErrorText.swift; sourceTree = "<group>"; };
 		560C4E54442E123E42855A02 /* SpokenMarginsAppTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = SpokenMarginsAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		560D52A721FF5CC518CC1D21 /* SharedFileBatchFolder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedFileBatchFolder.swift; sourceTree = "<group>"; };
 		56AD3FBAE5A4EBD7B16F6BFC /* icon-128.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icon-128.png"; sourceTree = "<group>"; };
 		57C1F61B420E53CF05698E57 /* icon-512.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icon-512.png"; sourceTree = "<group>"; };
 		5990E7D7943F6BA780972F84 /* MeetingDocTitle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingDocTitle.swift; sourceTree = "<group>"; };
@@ -540,6 +542,7 @@
 				5990E7D7943F6BA780972F84 /* MeetingDocTitle.swift */,
 				261FBCD93B6140C45A4FF81F /* PlainTextFileDecoding.swift */,
 				B7320FFAE0B872D361CC2789 /* SharedAudioHandoffFolder.swift */,
+				560D52A721FF5CC518CC1D21 /* SharedFileBatchFolder.swift */,
 				6EADF0ADF906AD86C7BAA9FB /* SharedPDFTooLarge.swift */,
 				45170E0354730F22BB2E258A /* SharedTextIntake.swift */,
 				C3F5228790D3E0C2E397EDB5 /* ToolbarPDFHandoff.swift */,
@@ -1114,6 +1117,7 @@
 				41572750371458FB46B2BF6C /* MeetingDocTitle.swift in Sources */,
 				9DF71AB10602E88078877626 /* PlainTextFileDecoding.swift in Sources */,
 				4107C26D658CC87B390521AA /* SharedAudioHandoffFolder.swift in Sources */,
+				55C079B996E489E154D8A07A /* SharedFileBatchFolder.swift in Sources */,
 				5B04BF1EB67F10D7DE9C944B /* SharedPDFTooLarge.swift in Sources */,
 				A2D0366161FA302E7139746D /* SharedTextIntake.swift in Sources */,
 				545D2DA552D87F91ECB94A97 /* TranscriptHandoffFolder.swift in Sources */,
