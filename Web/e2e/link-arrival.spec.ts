@@ -1050,6 +1050,43 @@ test('the sender’s Margin ending offers Answer <sender> in their card for 8 s 
   await context.close();
 });
 
+test('#6490: a friend’s episode heard to its end, every Margin heard, offers “A good part next” at the end of the Now page, and not before', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const page = await friendPage(context);
+  await page.clock.install();
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  const tasters = playing.getByRole('region', { name: 'A good part next' });
+  await expect(tasters).toHaveCount(0);
+  // The written Margin at 0:30, heard; its answer row runs out.
+  await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 28; });
+  await expect(playing.getByRole('region', { name: 'Answer Web fixture' })).toBeVisible({ timeout: 40_000 });
+  await runOutAnswerOffer(page);
+  // The spoken one at 2:05 still unheard: the end offers no tasters yet (the friend's Margins come first).
+  await hearSpokenMargin(page);
+  await runOutAnswerOffer(page);
+  await expect(playing.getByRole('region', { name: 'Answer Web fixture' })).toHaveCount(0);
+  await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = Math.max(0, a.duration - 0.3); });
+  await expect(tasters).toBeVisible({ timeout: 15_000 });
+  await expect(tasters.getByRole('listitem')).toHaveCount(2);
+  await expect(tasters.getByRole('link').first()).toHaveAttribute('href', /#:~:text=/);
+  await context.close();
+});
+
+test('#6490: at a friend’s episode’s end with one of their Margins still unheard, no tasters: the Margins come first', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const page = await friendPage(context);
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = Math.max(0, a.duration - 0.3); });
+  await expect.poll(() => page.getByTestId('audio').evaluate((a: HTMLAudioElement) => a.ended || a.duration - a.currentTime < 1)).toBe(true);
+  await expect(playing.getByTestId('elapsed')).not.toHaveText('0:00');
+  await expect(playing.getByRole('region', { name: 'A good part next' })).toHaveCount(0);
+  await context.close();
+});
+
 test('the Next Margin pill hides while Answer <sender> shows and comes back when the row leaves: one ask at a time (#5802)', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
   const page = await friendPage(context);

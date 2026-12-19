@@ -3977,3 +3977,70 @@ body:not(:has(.mini-player)) .toasts {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
+
+/* "A good part next" (#6490): the catalog's tasters at the end of what a friend was sent. Colour tokens only, so dark
+   mode follows the page; the note is plain muted text, not a Margin's look (a Margin is the friend's mark). */
+.friend-tasters {
+  margin: 20px 0 8px;
+}
+.friend-tasters h2 {
+  font: 600 0.8rem var(--ui);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+.friend-tasters ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.friend-taster {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+}
+.friend-taster p {
+  margin: 0;
+}
+.friend-taster-source {
+  font: 500 0.85rem var(--ui);
+  color: var(--muted);
+}
+.friend-taster-title {
+  font: 700 1.1rem/1.25 var(--display);
+  color: var(--ink);
+  margin: 2px 0 6px !important;
+}
+.friend-taster-note {
+  font: 400 0.92rem/1.4 var(--ui);
+  color: var(--muted);
+}
+.friend-taster-ai {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 6px;
+  border: 1px solid var(--orange-ink);
+  color: var(--orange-ink);
+  font: 700 0.65rem/1.5 var(--ui);
+  letter-spacing: 0.05em;
+  vertical-align: 1px;
+}
+.friend-taster-go {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 10px !important;
+  font: 400 0.85rem var(--ui);
+  color: var(--muted);
+}
+.friend-taster-open {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+}

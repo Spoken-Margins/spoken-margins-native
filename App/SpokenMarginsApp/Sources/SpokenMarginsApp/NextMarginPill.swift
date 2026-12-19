@@ -10,10 +10,18 @@ import SwiftUI
 ///    words and action.
 /// 4. At the item's end with something new to share: "Share replies with Shanti" or "Share your Margins", filled, which
 ///    opens the player's own Share (#6157). It comes before shape 3.
+/// 5. At a friend's item's end with nothing left to share back and none of their Margins unheard: "A good part next",
+///    which opens one or two of the catalog's tasters (#6490). Only where `offersEndTaster` (the pill over the panes).
 /// The tab's content scrolls under it.
 struct NextMarginPill: View {
     @EnvironmentObject private var model: Gate1AppModel
+    @EnvironmentObject private var catalogDrawer: CatalogDrawerModel
     @State private var playbackTick = 0 // the countdown follows the playhead (#2074)
+    /// Whether this pill may take its last shape, "A good part next" (#6490). Only the pill over the panes; the compact
+    /// dock's lane sizes itself from `isShowing`, which doesn't know the catalog.
+    let offersEndTaster: Bool
+    @State private var tasterSheet: [CatalogTasterListing]?
+    @State private var tasterAdded: (itemId: String, listing: CatalogTasterListing)?
     /// In the compact dock's lane (#5803) the pill keeps its last shape while the lane fades out. The pill follows the
     /// playback clock itself, so it turned empty a frame before the lane's fade began and the pill vanished in one frame
     /// (Test Desk on f6c8651, 4 of 4). The held pill takes no taps and VoiceOver skips it.
@@ -24,9 +32,10 @@ struct NextMarginPill: View {
     @State private var lastShown: NextMarginPillState = .hidden
 
     /// Spelled out: the private state above would make the memberwise initializer private.
-    init(holdsLastShapeWhileHidden: Bool = false, trailingMargin: CGFloat = NextMarginPillFrame.edgeMargin) {
+    init(holdsLastShapeWhileHidden: Bool = false, trailingMargin: CGFloat = NextMarginPillFrame.edgeMargin, offersEndTaster: Bool = false) {
         self.holdsLastShapeWhileHidden = holdsLastShapeWhileHidden
         self.trailingMargin = trailingMargin
+        self.offersEndTaster = offersEndTaster
     }
 
     /// The morph between the shapes: 0.25 s, instant under Reduce Motion (`withMotion`, `motionAnimation`).
@@ -35,7 +44,9 @@ struct NextMarginPill: View {
     var body: some View {
         let _ = playbackTick
         let source = MarginsTabSource(model: model)
-        let live: NextMarginPillState = model.recordingNavigationIsLocked ? .hidden : source.pillState(model: model)
+        let tasters = offersEndTaster ? FriendEndTasterOffer.listings(model: model, drawer: catalogDrawer) : []
+        let live: NextMarginPillState = model.recordingNavigationIsLocked
+            ? .hidden : source.pillState(model: model, offersTaster: !tasters.isEmpty)
         let state: NextMarginPillState = live == .hidden && holdsLastShapeWhileHidden ? lastShown : live
         Group {
             switch state {
@@ -43,6 +54,7 @@ struct NextMarginPill: View {
             case .next(let skip): onPill(skip, source: source)
             case .secondListen(let listen): secondListenPill(listen, source: source)
             case .share(let share): sharePill(share)
+            case .taster: tasterPill(tasters)
             case .hidden: EmptyView()
             }
         }
@@ -54,6 +66,16 @@ struct NextMarginPill: View {
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
         .onChange(of: live, initial: true) { _, shown in
             if holdsLastShapeWhileHidden, shown != .hidden { lastShown = shown }
+        }
+        // The catalog's bundled copy, read once without the network, so the end of a friend's item knows its tasters.
+        .task { if offersEndTaster { await catalogDrawer.loadSnapshot() } }
+        .trackedSheet(isPresented: Binding(get: { tasterSheet != nil }, set: { if !$0 { tasterSheet = nil } }), onDismiss: {
+            // The taster starts once its sheet has gone, at its passage (#6005's landing).
+            guard let added = tasterAdded else { return }
+            tasterAdded = nil
+            model.startTaster(itemId: added.itemId, listing: added.listing)
+        }) {
+            FriendEndTasterSheet(listings: tasterSheet ?? [], added: $tasterAdded)
         }
     }
 
@@ -73,6 +95,7 @@ struct NextMarginPill: View {
         case .next: 2
         case .secondListen: 3
         case .share: 4
+        case .taster: 5
         case .hidden: 0
         }
     }
@@ -170,6 +193,21 @@ struct NextMarginPill: View {
             ? "Opens your comments to check, then sends a copy of the paper with them"
             : "Opens the review of your Margins here, with Share ready")
         .accessibilityIdentifier("playback.endShare.pill")
+        .motionTransition(.move(edge: .bottom).combined(with: .opacity)) // rises in
+    }
+
+    // MARK: 5. At a friend's item's end: a good part next (#6490)
+
+    /// Opens the sheet with the tasters as they are now, so a row never changes under the listener's finger.
+    private func tasterPill(_ tasters: [CatalogTasterListing]) -> some View {
+        Button { tasterSheet = tasters } label: {
+            SecondListenPillLabel(title: FriendEndTasters.title, systemImage: "headphones")
+        }
+        .buttonStyle(.plain)
+        .accessibilityShowsLargeContentViewer { Label(FriendEndTasters.title, systemImage: "headphones") }
+        .accessibilityLabel(FriendEndTasters.title)
+        .accessibilityHint("Opens free articles that start at their best passage")
+        .accessibilityIdentifier("playback.friendEndTaster.pill")
         .motionTransition(.move(edge: .bottom).combined(with: .opacity)) // rises in
     }
 

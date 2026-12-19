@@ -9,6 +9,7 @@ import { useRestoreFocus } from '../focus.ts';
 import { BackIcon, CloseIcon, DownIcon, DownloadIcon, ForwardIcon, MicIcon, PauseIcon, PenIcon, PlayIcon, ShareIcon, StopIcon } from '../icons.tsx';
 import { withCopyLength } from '../logic/copy-length.ts';
 import { arrivedLengthNote, cueFor, friendMargins, leading, marginSenderName, possessive, senderName } from '../logic/arrival.ts';
+import { FriendEndTasters } from './FriendEndTasters.tsx';
 import { landingOffer, type Landing } from '../logic/import.ts';
 import { marginRows, nextMargin, opensOnMarginsTab, playQueue, startFor, unheardCount, type NextMargin, type Row } from '../logic/margins-control-center.ts';
 import { nextSpeed, timelineFraction, timelinePosts } from '../logic/library.ts';
@@ -636,6 +637,12 @@ export function NowPlaying({
             </>
           )}
         </section>
+        {/* "A good part next" (#6490): a friend's episode heard to its end, none of their Margins unheard (those come first,
+            as the second listen offers them) and nothing asked of them any more (#5802). Last on
+            the page, so its arrival moves nothing. */}
+        {atEnd && friendMargins(margins).length > 0 && unheard === 0 && !flow.offer && !flow.sent && !composer && (
+          <FriendEndTasters seed={episode.pageUrl ?? episode.audioUrl ?? episode.title} itemUrl={episode.pageUrl} />
+        )}
       </div>
       )}
 

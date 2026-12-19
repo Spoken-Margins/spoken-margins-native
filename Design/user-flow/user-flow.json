@@ -5966,6 +5966,54 @@
    "notes": "One tap on a link the AI wrote in the chat (https://spokenmargins.com/q#episode=...&quote=...), docs/quote-links.md. A fifth door for this job (F4), with its reason: the other four (Your AI's Paste row, rules-paste-reply, pasted-assistant-response, the Library's AI reply card) carry whole lists that need a copy step; this one is one tap in the chat for one episode at one second, which no paste can match on a phone. Not a new format: a one-entry link list with stops (QuoteLink.linkListJSON). Behind SM_QUOTE_LINKS (Debug on, Release off); a build without it hands the link to the web listener (Gate1AppModel+QuoteLink.swift). The card is PlaybackQuoteLinkCard.swift in the Now tab's Nearby Margins slot (PlaybackNowView.swift).",
    "role": "step",
    "distinct_because": "one tap on a link in the AI's chat, for one moment in one episode, with no copy or paste"
+  },
+  {
+   "id": "friend-end-tasters",
+   "name": "A good part next: tasters at the end of a friend's item (web arrival, app pill)",
+   "job": "find something to hear, then shows to follow",
+   "use_cases": [
+    "friends",
+    "articles"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "fr.friend_heard"
+   ],
+   "before": "fr.friend_heard",
+   "after": "c.first_sound",
+   "entry": {
+    "screen": "WebArrivalListen / Now pill",
+    "taps_from_launch": null,
+    "cite": "Web/src/app/screens/FriendEndTasters.tsx; App/SpokenMarginsApp/Sources/SpokenMarginsApp/FriendEndTasterSheet.swift"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "in the app: a taster article in the Library, opened at its passage with its note; on the web: the writer's own page at the passage",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "follow-from-item"
+   ],
+   "fed_by": [
+    "web-listener-arrival",
+    "friend-arrival-in-app"
+   ],
+   "siblings": [
+    "catalog-drawer",
+    "web-app-invite"
+   ],
+   "origin": {
+    "issue": "#6490",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "https://github.com/Spoken-Margins/spoken-margins-native/issues/6490"
+   },
+   "status": "armed",
+   "notes": "The same eight tasters as the drawer (#6005), two at a time by a stable hash of the item, never the item's own site or a page already in the Library (SessionKit FriendEndTasters, Web friend-end-tasters.ts). Last after the reply offer (#5802) and the friend's unheard Margins. The web can't read an article aloud, so there a taster opens the writer's page at the passage (text fragment); the web copy is generated from the site catalog (scripts/gen_web_tasters.py).",
+   "role": "step",
+   "distinct_because": "for a friend who has finished what they were sent, not a newcomer browsing"
   }
  ],
  "new_listener_path": {
