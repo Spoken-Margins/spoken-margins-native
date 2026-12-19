@@ -170,6 +170,15 @@ type Server struct {
 	ClubWritesPerIPPerHour int
 	ClubBytesPerIPPerHour  int64
 
+	// SpoolDir holds packet uploads while they arrive (upload_spool.go, #6537), as files unlinked the moment
+	// they are made. Empty means the system's temporary folder; the service passes a folder in its state
+	// directory, so the bytes go to disk and not to a memory-backed /tmp counted against its limit.
+	SpoolDir string
+	// UploadIdle and UploadCeiling bound a packet upload's reading: cut off after UploadIdle with no new
+	// byte, or UploadCeiling after it began. Zero means 30 s and 3 minutes.
+	UploadIdle    time.Duration
+	UploadCeiling time.Duration
+
 	once             sync.Once
 	ipSecret         []byte
 	mu               sync.Mutex
@@ -186,6 +195,7 @@ type Server struct {
 	linkSlots        chan struct{}
 	linkReports      map[linkReportKey]int
 	uploadSlots      chan struct{}
+	spoolSlots       chan struct{}
 	keyWindow        window
 	logMu            sync.Mutex
 	tokenQuota       dayQuota
@@ -223,6 +233,7 @@ func (s *Server) init() {
 		}
 		s.uploadSlots = make(chan struct{}, maxConcurrentUploads)
 		s.linkSlots = make(chan struct{}, 1)
+		s.spoolSlots = make(chan struct{}, spoolSlotCount)
 	})
 }
 
@@ -326,6 +337,10 @@ func (r *statusRecorder) WriteHeader(code int) {
 	r.status = code
 	r.ResponseWriter.WriteHeader(code)
 }
+
+// Unwrap lets http.ResponseController reach the connection, so a packet upload can move its deadlines
+// (upload_spool.go).
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 func latencyBucket(d time.Duration) string {
 	switch {

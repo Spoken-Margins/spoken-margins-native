@@ -262,6 +262,12 @@ func serve(args []string) error {
 	if len(ownerKeys) == 0 {
 		log.Print("audience: no owner key, audience links are off")
 	}
+	// Packet uploads arrive into files here, unlinked as they are made (#6537); in the state directory so
+	// they go to disk, not to a memory-backed /tmp counted against the service's memory limit.
+	spoolDir := filepath.Join(*stateDir, "spool")
+	if err := os.MkdirAll(spoolDir, 0o700); err != nil {
+		return err
+	}
 	srv := &api.Server{
 		Verifier:          &appattest.Verifier{Roots: pool, AppID: *appID, AllowDevelopment: *allowDev},
 		Store:             st,
@@ -284,6 +290,7 @@ func serve(args []string) error {
 		Relay:             feedRelay,
 		LinkOrigins:       webOrigins,
 		Audience:          audience.NewVerifier(ownerKeys),
+		SpoolDir:          spoolDir,
 	}
 	httpServer := &http.Server{
 		Addr:              *listen,
