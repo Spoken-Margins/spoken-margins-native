@@ -170,6 +170,11 @@ type Server struct {
 	ClubWritesPerIPPerHour int
 	ClubBytesPerIPPerHour  int64
 
+	// Pacing of a packet or post transfer (transfer.go). Zero means the Default values there.
+	TransferGrace time.Duration
+	TransferFloor int64
+	TransferMax   time.Duration
+
 	once             sync.Once
 	ipSecret         []byte
 	mu               sync.Mutex
@@ -321,6 +326,9 @@ type statusRecorder struct {
 	http.ResponseWriter
 	status int
 }
+
+// Unwrap lets http.ResponseController reach the connection, for the paced transfers (transfer.go).
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 func (r *statusRecorder) WriteHeader(code int) {
 	r.status = code

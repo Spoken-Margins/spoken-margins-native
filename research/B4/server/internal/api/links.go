@@ -74,6 +74,8 @@ func (s *Server) uploadLink(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusServiceUnavailable, "busy")
 		return
 	}
+	// Up to 20 MiB from a slow uplink: paced, not cut at the server-wide limit (transfer.go).
+	s.pacedBody(w, r)
 	// Bound multipart headers and framing too; ParseMultipartForm would spill
 	// oversized uploads to disk before enforcing the individual part limits.
 	r.Body = http.MaxBytesReader(w, r.Body, links.MaxPacketBytes+links.MaxPreviewBytes+(64<<10))
@@ -340,7 +342,8 @@ func (s *Server) getLinkPacket(w http.ResponseWriter, r *http.Request) {
 	s.setAudienceHeader(w, r.PathValue("id"))
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", `attachment; filename="shared.spokenmargins"`)
-	http.ServeContent(w, r, "", time.Time{}, f)
+	// Up to 20 MiB to a friend on a slow connection: paced, not cut at the server-wide limit (transfer.go).
+	http.ServeContent(s.pacedWriter(w), r, "", time.Time{}, f)
 }
 
 // Opened marks (#5275). A friend's browser or app posts the link's opened-token when they press Play or

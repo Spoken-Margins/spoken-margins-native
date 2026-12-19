@@ -275,6 +275,8 @@ func (s *Server) postClub(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusServiceUnavailable, "busy")
 		return
 	}
+	// A post or a reply of up to 20 MiB from a slow uplink: paced, not cut at the server-wide limit (transfer.go).
+	s.pacedBody(w, r)
 	r.Body = http.MaxBytesReader(w, r.Body, maxPost)
 	packet, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -347,5 +349,6 @@ func (s *Server) getClubItem(w http.ResponseWriter, r *http.Request) {
 	}
 	defer f.Close()
 	w.Header().Set("Content-Type", "application/octet-stream")
-	http.ServeContent(w, r, "", time.Time{}, f)
+	// Up to 20 MiB to a member on a slow connection: paced, not cut at the server-wide limit (transfer.go).
+	http.ServeContent(s.pacedWriter(w), r, "", time.Time{}, f)
 }
