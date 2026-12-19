@@ -79,10 +79,15 @@ struct DraftChangeStrip: View {
 /// asked for it, and Play on / Next change. After the last change it says so and offers the whole draft.
 struct DraftChangesCardView: View {
     @EnvironmentObject private var model: Gate1AppModel
+    @State private var playbackTick = 0 // the friend's card it gives way to comes and goes with the playhead (#2074)
 
     var body: some View {
+        let _ = playbackTick
         VStack(spacing: 0) {
-            if let active = model.draftChanges, active.run.itemId == model.snapshot.itemId {
+            // The slot's one rule (`NowPinnedSlot`): a friend's Margin card or a footnote card keeps it; the run waits.
+            if let active = model.draftChanges, active.run.itemId == model.snapshot.itemId,
+               NowPinnedSlot(friendsMarginCardShowing: model.pinnedMarginCard != nil, footnoteCardShowing: model.footnoteCard != nil,
+                             recordingIsLocked: false).isFreeForDraftChanges {
                 DraftChangesCardBody(
                     active: active,
                     onNext: { model.nextDraftChange() },
@@ -90,6 +95,7 @@ struct DraftChangesCardView: View {
                     onWholeDraft: { model.playWholeDraftAfterChanges() })
             }
         }
+        .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
     }
 }
 
@@ -113,6 +119,10 @@ struct DraftChangesCardBody: View {
         return found.first.map { ($0, found.count - 1) }
     }
 
+    /// The card keeps one shape for the whole run, so no button moves under the listener's finger while the run hops
+    /// between changes or finishes on its own (AGENTS.md, 2026-12-18, #6478): the title keeps room for its longest
+    /// wording, the buttons sit in one row above anything that comes and goes, and the Margin's words, or the end's
+    /// strip, draw in room kept below them from the first change.
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 6) {
@@ -120,49 +130,31 @@ struct DraftChangesCardBody: View {
                     .font(.footnote.weight(.semibold))
                     .textCase(.uppercase)
                     .foregroundStyle(.white)
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: run.isFinished ? "checkmark" : run.current.kind.symbol)
-                        .foregroundStyle(.white)
-                        .accessibilityHidden(true)
-                    Text(run.title)
-                        .font(.headline)
-                        .foregroundStyle(.white)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
+                KeepsRoom(alignment: .leading) {
+                    titleRow(symbol: "checkmark", title: Self.longestTitle(changeCount: run.changes.count))
+                } content: {
+                    titleRow(symbol: run.isFinished ? "checkmark" : run.current.kind.symbol, title: run.title)
                 }
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("now.draftChanges.title")
-            if let asking {
-                HStack(alignment: .top, spacing: 10) {
-                    RoundedRectangle(cornerRadius: 2).fill(AppColors.ochre).frame(width: 4)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(askingCaption(more: asking.more))
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.white)
-                        Text(asking.margin.words)
-                            .font(.footnote)
-                            .foregroundStyle(.white.opacity(0.85))
-                            .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 3)
-                            .truncationMode(.tail)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("now.draftChanges.margin")
+            KeepsRoom(alignment: .top) {
+                buttonRow(finished: false)
+            } content: {
+                buttonRow(finished: run.isFinished)
             }
-            if run.isFinished {
-                DraftChangeStrip(plan: active.plan).environment(\.colorScheme, .dark)
-                Button(action: onWholeDraft) {
-                    Label(ItemListeningChoices.wholeDraftTitle, systemImage: "play.fill").frame(maxWidth: .infinity)
+            KeepsRoom(alignment: .topLeading) {
+                ZStack(alignment: .topLeading) {
+                    marginRow(caption: askingCaption(more: 9), words: "")
+                    DraftChangeStrip(plan: active.plan)
                 }
-                .buttonStyle(ListeningPrimaryButtonStyle())
-                .accessibilityIdentifier("now.draftChanges.wholeDraft")
-            } else {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) { playOn; next }
-                    VStack(spacing: 8) { next; playOn }
+            } content: {
+                if run.isFinished {
+                    DraftChangeStrip(plan: active.plan).environment(\.colorScheme, .dark)
+                } else if let asking {
+                    marginRow(caption: askingCaption(more: asking.more), words: asking.margin.words)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("now.draftChanges.margin")
                 }
             }
         }
@@ -176,6 +168,61 @@ struct DraftChangesCardBody: View {
         .background(AppColors.listeningBackground)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("now.draftChanges.card")
+    }
+
+    /// The longest title a run can show, for the room the title keeps.
+    static func longestTitle(changeCount: Int) -> String {
+        let kinds: [DraftChange.Kind] = [.rewritten, .added, .moved, .cut]
+        let titles = kinds.map(\.title) + ["That's all \(changeCount) changes", "That's the one change"]
+        return titles.max { $0.count < $1.count } ?? ""
+    }
+
+    private func titleRow(symbol: String, title: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: symbol)
+                .foregroundStyle(.white)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(.white)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// Next change first (on top when they stack), Play on beside it; at the end Play the whole draft takes Next
+    /// change's place.
+    @ViewBuilder
+    private func buttonRow(finished: Bool) -> some View {
+        if finished {
+            Button(action: onWholeDraft) {
+                Label(ItemListeningChoices.wholeDraftTitle, systemImage: "play.fill").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(ListeningPrimaryButtonStyle())
+            .accessibilityIdentifier("now.draftChanges.wholeDraft")
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { playOn; next }
+                VStack(spacing: 8) { next; playOn }
+            }
+        }
+    }
+
+    private func marginRow(caption: String, words: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            RoundedRectangle(cornerRadius: 2).fill(AppColors.ochre).frame(width: 4)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(caption)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                Text(words)
+                    .font(.footnote)
+                    .foregroundStyle(.white.opacity(0.85))
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 3, reservesSpace: true)
+                    .truncationMode(.tail)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func askingCaption(more: Int) -> String {

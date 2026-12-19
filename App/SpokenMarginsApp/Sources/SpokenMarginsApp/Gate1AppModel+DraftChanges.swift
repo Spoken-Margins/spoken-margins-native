@@ -46,6 +46,8 @@ extension Gate1AppModel {
     /// The progress tick's look at the run: called with every new snapshot while the source plays.
     func observeDraftChanges(_ current: SessionSnapshot) {
         guard var active = draftChanges else { return }
+        // Another target on the same item (a spoken turn after a Margin) counts in its own text: wait for the draft.
+        if current.itemId == active.run.itemId, current.targetType != TargetType.itemTextTTS.rawValue { return }
         guard current.itemId == active.run.itemId, let offset = current.currentTextStart else {
             endDraftChanges("other_item")
             return

@@ -95,10 +95,7 @@ extension Gate1AppModel {
 
     /// The Library rows `DraftMatch.takesPart` would take: file text and PDFs, and pasted text (#6006).
     nonisolated static func takesPartInDrafts(_ row: LibraryItemRow) -> Bool {
-        switch (row.sourceReferenceType, row.mediaType) {
-        case ("file", "text"), ("file", "pdf"), ("manual", "text"): return true
-        default: return false
-        }
+        DraftMatch.takesPart(referenceType: row.sourceReferenceType, mediaType: row.mediaType, reference: row.sourceReference)
     }
 
     /// The documents "Make it a draft of…" offers: text imported from a file, newest drafts only, not this one's own.

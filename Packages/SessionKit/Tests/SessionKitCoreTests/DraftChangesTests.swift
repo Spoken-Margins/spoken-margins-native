@@ -292,7 +292,6 @@ final class DraftChangesTests: XCTestCase {
         }
         XCTAssertTrue(DraftMatch.takesPart(item("file", "text")))
         XCTAssertTrue(DraftMatch.takesPart(item("file", "pdf")))
-        XCTAssertTrue(DraftMatch.takesPart(item("manual", "text")))
         XCTAssertFalse(DraftMatch.takesPart(item("url", "text")))
         XCTAssertFalse(DraftMatch.takesPart(item("url", "pdf")))
         XCTAssertFalse(DraftMatch.takesPart(item("file", "audio")))
@@ -306,11 +305,30 @@ final class DraftChangesTests: XCTestCase {
         XCTAssertTrue(DraftMatch.takesPart(pdf(nil)))
     }
 
-    /// A quoted paragraph and the article it came from share all the paragraph's words, but neither is a draft of the other.
-    func testAnExcerptAndItsWholeDocumentAreNotAskedAbout() {
-        let excerpt = String(earlier.prefix(earlier.count / 3))
-        XCTAssertEqual(decide(earlier, title: "Whole", [candidate("q", title: "Quote", text: excerpt)]), .separate)
-        XCTAssertEqual(decide(excerpt, title: "Quote", [candidate("w", title: "Whole", text: earlier)]), .separate)
+    /// A draft that grew keeps the earlier draft's words: under another name it is still asked about (audit on #6483).
+    func testADraftThatGrewUnderAnotherNameIsAskedAbout() {
+        let grown = earlier + "\n\n" + earlier.replacingOccurrences(of: "canal", with: "towpath")
+        XCTAssertEqual(decide(grown, title: "Chapter 3, longer", [candidate("d1", title: "The Long Way Round", text: earlier)]),
+                       .askSimilar(about: "d1"))
+    }
+
+    /// A live session's transcript is "manual" text too, but it is no one's draft; only text pasted in the app is.
+    func testOnlyTextPastedInTheAppTakesPartNotALiveSessionsTranscript() {
+        func manual(_ reference: String?) -> Item {
+            Item(id: "x", title: "t", mediaType: "text", text: "t", externalReference: reference, status: "ready", externalReferenceType: "manual")
+        }
+        XCTAssertTrue(DraftMatch.takesPart(manual(DraftMatch.manualPasteReference)))
+        XCTAssertFalse(DraftMatch.takesPart(manual("live-session")))
+        XCTAssertFalse(DraftMatch.takesPart(manual(nil)))
+        XCTAssertFalse(DraftMatch.takesPart(referenceType: "file", mediaType: "pdf", reference: "https://arxiv.org/pdf/1.pdf"))
+    }
+
+    func testTheChangesCardWaitsForAFriendsCardOrAFootnoteAndHoldsTheSlotFromTheSpeechAsk() {
+        XCTAssertTrue(NowPinnedSlot(friendsMarginCardShowing: false, footnoteCardShowing: false, recordingIsLocked: false).isFreeForDraftChanges)
+        XCTAssertFalse(NowPinnedSlot(friendsMarginCardShowing: true, footnoteCardShowing: false, recordingIsLocked: false).isFreeForDraftChanges)
+        XCTAssertFalse(NowPinnedSlot(friendsMarginCardShowing: false, footnoteCardShowing: true, recordingIsLocked: false).isFreeForDraftChanges)
+        XCTAssertFalse(NowPinnedSlot(friendsMarginCardShowing: false, footnoteCardShowing: false, recordingIsLocked: false,
+                                     draftChangesCardShowing: true).isFreeForSpeechAsk)
     }
 
     func testTheAskedForWordsBannerNamesTheOtherDocument() {

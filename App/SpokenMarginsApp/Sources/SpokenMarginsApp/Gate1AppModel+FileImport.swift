@@ -37,7 +37,7 @@ extension Gate1AppModel {
                 title: enteredTitle.isEmpty ? parsed.title : enteredTitle,
                 mediaType: "text",
                 text: parsed.text,
-                externalReference: "manual-import",
+                externalReference: DraftMatch.manualPasteReference,
                 status: deterministicMap == nil ? "needs_listening_map" : "ready",
                 externalReferenceType: "manual"
             )

@@ -268,7 +268,9 @@ struct ExperienceItemDetailScreen: View {
           DraftLine(drafts: model.selectedItem.drafts) { showsDrafts = true }
           AnyView(hero)
           // Where this draft changed, and where the draft before it had Margins on revised passages (#6006).
-          if let changes = model.selectedItem.drafts.offeredChanges { DraftChangeStrip(plan: changes) }
+          if let changes = model.selectedItem.drafts.offeredChanges, model.draftChangesCanPlay(itemId: model.selectedItem.id) {
+              DraftChangeStrip(plan: changes) // only with the run it maps (Design: the strip shows only when the run is offered)
+          }
           if let question = model.selectedItem.drafts.question {
               DraftQuestionPanel(
                   itemId: model.selectedItem.id, question: question,

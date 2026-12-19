@@ -142,6 +142,52 @@ final class ButtonsStayPutTests: XCTestCase {
             .background(AppColors.listeningBackground)
     }
 
+    // MARK: - Hear what changed (#6006)
+
+    /// The run's card on Now: Next change and Play on stay put as the run hops from a change a Margin asked for to one none
+    /// did, and Play the whole draft takes Next change's height when the run finishes on its own. The view is pinned to the
+    /// bottom here, so a card that grew or shrank would move the buttons too.
+    func testTheChangesCardsButtonsStayPutAsTheRunHopsAndFinishes() async throws {
+        let margin = Interjection(
+            id: "m1", itemId: "d1", sessionId: "s", targetType: .item, targetId: "d1", createdAt: Date(), roughPercent: 0,
+            anchor: Anchor(anchorType: .text, startChar: 0, endChar: 10, anchorBefore: "", anchorAfter: "The canal"),
+            audioPath: "m1.m4a", audioStatus: "ready", transcriptionStatus: "transcribed",
+            transcript: "Do we need the whole history of the canal here, or only the part about the locks?",
+            cleanedTranscript: nil, displayText: nil, status: "active")
+        let changes = [
+            DraftChange(kind: .rewritten, start: 100, end: 200, playStart: 80, playEnd: 200, askingMarginIds: ["m1"]),
+            DraftChange(kind: .added, start: 400, end: 500, playStart: 380, playEnd: 500),
+        ]
+        let plan = DraftChangesPlan(changes: changes, textLength: 2_000, earlierDraftId: "d1", earlierDraftNumber: 1,
+                                    earlierMarginCount: 1, revisedMarginIds: ["m1"],
+                                    askingMargins: ["m1": .init(margin: margin)])
+        var run = try XCTUnwrap(DraftChangesRun(itemId: "d2", changes: changes))
+        _ = run.start()
+        let asked = run
+        _ = run.next()
+        let notAsked = run
+        _ = run.next()
+        let finished = run
+        XCTAssertTrue(finished.isFinished)
+        for window in [Self.phone, Self.small] {
+            for size in [DynamicTypeSize.large, .accessibility1, .accessibility5] {
+                let ids = ["now.draftChanges.next", "now.draftChanges.playOn"]
+                var hopping: [[CGRect]] = []
+                for state in [asked, notAsked] {
+                    hopping.append(try await frames(of: ids, in: DraftChangesCardBody(active: ActiveDraftChanges(run: state, plan: plan)),
+                                                    size: size, window: window))
+                }
+                for (index, id) in ids.enumerated() { assertSame(hopping.map { $0[index] }, id, size, window) }
+                let whole = try await frame(of: "now.draftChanges.wholeDraft",
+                                            in: DraftChangesCardBody(active: ActiveDraftChanges(run: finished, plan: plan)),
+                                            size: size, window: window)
+                let topButton = hopping[0].min { $0.minY < $1.minY }!
+                XCTAssertEqual(whole.minY, topButton.minY, accuracy: 0.5,
+                               "Play the whole draft is not where Next change was (\(size), \(window))")
+            }
+        }
+    }
+
     // MARK: - Mounting
 
     private struct ControlsMissing: Error {}
