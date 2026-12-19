@@ -48,6 +48,7 @@ import (
 	"spokenmargins.dev/bridge/internal/reports"
 	"spokenmargins.dev/bridge/internal/senders"
 	"spokenmargins.dev/bridge/internal/store"
+	"spokenmargins.dev/bridge/internal/sweep"
 	"spokenmargins.dev/bridge/internal/tokens"
 	"spokenmargins.dev/bridge/internal/weborigin"
 )
@@ -126,6 +127,23 @@ func parseRelayOrigins(s string) ([]string, error) {
 
 func configPath(public string) string {
 	return filepath.Join(public, filepath.FromSlash(strings.TrimPrefix(api.PathConfig, "/")))
+}
+
+// sweepLog logs what one cleanup did. When it failed or skipped entries, the line says how many and what kind
+// of failure, from sweep.Describe: never a path, a link or club id, an install or an address.
+func sweepLog(did, name string) func(int, error) {
+	return func(n int, err error) {
+		if n > 0 {
+			log.Printf(did, n)
+		}
+		var some *sweep.Error
+		if errors.As(err, &some) && !some.All() {
+			// Some entries are stuck; the rest were done.
+			log.Printf("%s: %s", name, sweep.Describe(err))
+		} else if err != nil {
+			log.Printf("%s failed: %s", name, sweep.Describe(err))
+		}
+	}
 }
 
 func serve(args []string) error {
@@ -317,11 +335,7 @@ func serve(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	sweepTranscripts := func() {
-		if n, err := mapStore.Sweep(time.Now(), maps.TranscriptMaxAge); err != nil {
-			log.Printf("maps: transcript sweep failed: %v", err)
-		} else if n > 0 {
-			log.Printf("maps: swept %d old transcripts", n)
-		}
+		sweepLog("maps: swept %d old transcripts", "maps: transcript sweep")(mapStore.Sweep(time.Now(), maps.TranscriptMaxAge))
 	}
 	sweepTranscripts()
 	if mapService != nil {
@@ -330,55 +344,23 @@ func serve(args []string) error {
 	go func() {
 		purgeOnce := func() {
 			if linkStore != nil {
-				if n, err := linkStore.Sweep(time.Now()); err != nil {
-					log.Print("links: daily sweep failed")
-				} else if n > 0 {
-					log.Printf("links: swept %d expired packets", n)
-				}
-				if n, err := linkStore.SweepHeld(time.Now()); err != nil {
-					log.Print("links: held-link sweep failed")
-				} else if n > 0 {
-					log.Printf("links: deleted %d held links at one year", n)
-				}
+				sweepLog("links: swept %d expired packets", "links: daily sweep")(linkStore.Sweep(time.Now()))
+				sweepLog("links: deleted %d held links at one year", "links: held-link sweep")(linkStore.SweepHeld(time.Now()))
 			}
 			if clubStore != nil {
-				if n, err := clubStore.Sweep(time.Now()); err != nil {
-					log.Print("clubs: daily sweep failed")
-				} else if n > 0 {
-					log.Printf("clubs: ended %d expired clubs", n)
-				}
-				if n, err := clubStore.SweepHeld(time.Now()); err != nil {
-					log.Print("clubs: held-club sweep failed")
-				} else if n > 0 {
-					log.Printf("clubs: deleted %d held clubs at one year", n)
-				}
+				sweepLog("clubs: ended %d expired clubs", "clubs: daily sweep")(clubStore.Sweep(time.Now()))
+				sweepLog("clubs: deleted %d held clubs at one year", "clubs: held-club sweep")(clubStore.SweepHeld(time.Now()))
 			}
 			if reportStore != nil {
 				cfg := reportrules.DefaultConfig()
-				if n, err := reportStore.Sweep(time.Now(), cfg.ReasonWindow, cfg.StrikeWindow); err != nil {
-					log.Print("reports: daily sweep failed")
-				} else if n > 0 {
-					log.Printf("reports: deleted %d records past 90 days", n)
-				}
+				sweepLog("reports: deleted %d records past 90 days", "reports: daily sweep")(reportStore.Sweep(time.Now(), cfg.ReasonWindow, cfg.StrikeWindow))
 			}
 			if senderStore != nil {
-				if n, err := senderStore.Sweep(reportrules.DefaultConfig(), time.Now()); err != nil {
-					log.Print("senders: daily sweep failed")
-				} else if n > 0 {
-					log.Printf("senders: deleted %d expired ties and settled senders", n)
-				}
+				sweepLog("senders: deleted %d expired ties and settled senders", "senders: daily sweep")(senderStore.Sweep(reportrules.DefaultConfig(), time.Now()))
 			}
-			if n, err := st.Purge(time.Now(), *idleDays); err != nil {
-				log.Printf("purge failed: %v", err)
-			} else if n > 0 {
-				log.Printf("purged %d idle install records", n)
-			}
+			sweepLog("purged %d idle install records", "purge")(st.Purge(time.Now(), *idleDays))
 			if issuer != nil {
-				if n, err := issuer.Prune(time.Now()); err != nil {
-					log.Printf("tokens: prune failed: %v", err)
-				} else if n > 0 {
-					log.Printf("tokens: pruned %d expired key months", n)
-				}
+				sweepLog("tokens: pruned %d expired key months", "tokens: prune")(issuer.Prune(time.Now()))
 			}
 			if _, err := store.PruneHourLog(filepath.Join(*stateDir, "abuse.log"), time.Now(), abuseLogDays); err != nil {
 				log.Printf("abuse log prune failed: %v", err)
