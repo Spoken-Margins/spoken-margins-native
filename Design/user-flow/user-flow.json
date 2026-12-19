@@ -5851,7 +5851,7 @@
    },
    "output": {
     "kind": "in_app",
-    "what": "the collection heard stop to stop across its sources: the stop card with Next Stop, Skim forward and next-track hop to the next source",
+    "what": "the collection heard stop to stop across its sources: the stop card with Next Stop, Skim forward and next-track hop to the next source; each source row shows the AI's one-line Why it chose it (#6467)",
     "returns_via": null,
     "terminal": null
    },

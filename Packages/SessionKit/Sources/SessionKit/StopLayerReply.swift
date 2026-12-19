@@ -152,9 +152,7 @@ public struct StopLayerReply: Equatable, Sendable {
                 stops: stops, dropped: dropped))
         }
         guard !entries.isEmpty else { return nil }
-        let by = (object["by"] as? String)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ") }
-            .flatMap { $0.isEmpty ? nil : String($0.prefix(maxByCharacters)).trimmingCharacters(in: .whitespaces) }
+        let by = cleanedBy(object["by"])
         let madeBy: Maker = (object["madeBy"] as? String)?.lowercased() == "person" ? .person : .ai
         return StopLayerReply(by: by, madeBy: madeBy, entries: entries)
     }
@@ -164,6 +162,14 @@ public struct StopLayerReply: Equatable, Sendable {
         guard let number = value as? NSNumber else { return false }
         // JSONSerialization gives true/false as a boolean NSNumber (type "c", on Apple's Foundation and Linux's), 1 as an integer.
         return String(cString: number.objCType) == "c" && number.boolValue
+    }
+
+    /// The list's `"by"` as the app shows it: trimmed, one line, cut to `maxByCharacters`; nil when not a string or empty.
+    /// The entries' `why` lines (#6467) name their writer with it too.
+    public static func cleanedBy(_ value: Any?) -> String? {
+        (value as? String)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ") }
+            .flatMap { $0.isEmpty ? nil : String($0.prefix(maxByCharacters)).trimmingCharacters(in: .whitespaces) }
     }
 
     /// The longest `at` a stop may give: 24 hours.

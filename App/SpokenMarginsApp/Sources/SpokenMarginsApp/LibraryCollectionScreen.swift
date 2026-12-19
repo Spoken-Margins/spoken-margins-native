@@ -165,12 +165,16 @@ struct LibraryCollectionScreen: View {
         .accessibilityIdentifier("library.collection.screen")
     }
 
-    /// The source's stops under its row: dots and "4 stops · 1 heard before" (#5872). Its own function so the list's
-    /// body type-checks in time.
+    /// The source's stops under its row: dots and "4 stops · 1 heard before" (#5872), then the AI's line on why it chose
+    /// the source (#6467). Its own function so the list's body type-checks in time.
     @ViewBuilder private func stopDots(for itemID: String, in trail: CollectionStopTrail?) -> some View {
         let source = trail?.sources.first { $0.itemID == itemID }
         if let source, let line = CollectionStopTrail.rowLine(source) {
             CollectionStopDotsRow(source: source, line: line)
+                .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 2)
+        }
+        if let why = model.libraryCollections.why(collectionID: collectionID, itemID: itemID) {
+            CollectionEntryWhyRow(why: why.why, by: why.by)
                 .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 2)
         }
     }

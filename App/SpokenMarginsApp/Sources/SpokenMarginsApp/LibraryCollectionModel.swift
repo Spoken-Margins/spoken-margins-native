@@ -21,6 +21,9 @@ final class LibraryCollectionModel: ObservableObject {
     }
     /// What each imported folder or link list remembers (#3769), keyed by its collection's ID; read with the Library.
     @Published private(set) var folders: [LibraryFolderRecord] = []
+    /// The AI's `why` line for each entry of a collection it made (#6467), keyed by the collection's ID; read with the
+    /// Library, so a collection's rows draw with their lines.
+    @Published private(set) var entryWhys: [String: CollectionEntryWhys] = [:]
     /// Each saved episode of a followed show, with its show's feed key (#5583): built off the main thread by
     /// `refreshFollowingCollectionMembers`, so a Following collection's saved episodes join it in the Library.
     @Published private(set) var followedItemFeeds: [String: FollowedItemFeed] = [:]
@@ -49,10 +52,23 @@ final class LibraryCollectionModel: ObservableObject {
     }
 
     /// The collections as the store has them after a Library read or a save.
-    func publish(_ stored: [ItemCollection], folders storedFolders: [LibraryFolderRecord]? = nil) {
+    func publish(
+        _ stored: [ItemCollection], folders storedFolders: [LibraryFolderRecord]? = nil, entryWhys storedWhys: [CollectionEntryWhys]? = nil
+    ) {
         if stored != collections { collections = stored }
         if !hasRead { hasRead = true }
         if let storedFolders, storedFolders != folders { folders = storedFolders }
+        if let storedWhys {
+            let keyed = Dictionary(storedWhys.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            if keyed != entryWhys { entryWhys = keyed }
+        }
+    }
+
+    /// The AI's line on why it chose the collection's item `itemID`, and who wrote it (#6467); nil when it gave none.
+    func why(collectionID: String, itemID: String) -> (why: String, by: String?)? {
+        guard let record = entryWhys[collectionID],
+              let why = record.why(forItem: itemID, folder: folders.first { $0.id == collectionID }) else { return nil }
+        return (why, record.by)
     }
 
     /// The saved episodes of followed shows, after a read (#5583).
