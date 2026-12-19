@@ -67,7 +67,10 @@ final class SupertonicClientHarness {
         pressureRenderer: (any BundledVoiceRendering)? = nil,
         queuedPlayerReader: SupertonicSpeechPlaybackClient.QueuedPlayerReader? = nil,
         postFirstAudio: @escaping FirstAudioPoster = { _ in }, // never the shared hub: other tests' cues listen to it
-        startsPlayers: Bool = true // false: the starter only records players, so none reaches `.playing` by itself
+        startsPlayers: Bool = true, // false: the starter only records players, so none reaches `.playing` by itself
+        diskCache: RenderedSpeechDiskCache? = nil,
+        renderAheadWindow: (@Sendable () -> TimeInterval?)? = nil,
+        handOverHold: HandOverBackgroundHold? = nil
     ) throws {
         root = FileManager.default.temporaryDirectory
             .appending(path: "supertonic-harness-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -85,6 +88,7 @@ final class SupertonicClientHarness {
         let sessionActivations = sessionActivations
         client = SupertonicSpeechPlaybackClient(
             renderer: renderer, voice: .m2, speed: 1, fallbackVoiceIdentifier: nil, fallbackRate: 0.5,
+            diskCache: diskCache,
             audioSessionNotificationCenter: notificationCenter,
             audioSessionActivator: { sessionActivations.add("activate") },
             audioPlayerStarter: { player, rate in
@@ -102,8 +106,10 @@ final class SupertonicClientHarness {
             // The activation timing is a diagnostic, not a stall; a slow simulator must not add it to the lists tests compare.
             onStall: { kind, _ in if kind != "supertonic.session_activate" { stallEvents.add(kind) } },
             stallRecoveryCooldown: stallRecoveryCooldown,
+            handOverHold: handOverHold,
             applicationIsActive: applicationIsActive,
-            applicationIsInBackground: applicationIsInBackground
+            applicationIsInBackground: applicationIsInBackground,
+            renderAheadWindow: renderAheadWindow ?? SupertonicSpeechPlaybackClient.defaultRenderAheadWindow
         )
         let rendersHandled = rendersHandled
         let chunkEndsHandled = chunkEndsHandled

@@ -19,8 +19,8 @@ settings:
     # it on so the lane compiles and tests the code. It writes the app's Info.plist key SMPhoneBuild, which both
     # phone builds check. An upload is a Release archive without the file, so nothing listed here reaches testers or
     # App Review (2026-10-17: gates are build-time). The one exception is the owner's own TestFlight build
-    # (.github/workflows/testflight-owner.yml, #6036): the phone build, exported internal-only to a group of one, which
-    # App Store Connect refuses to send to external testers or review.
+    # (.github/workflows/testflight-owner.yml, #6036): the phone build, given to a group of one. It is not exported internal-only, so
+    # it stays eligible for external release, but nothing sends it to testers without a maintainer's Approve.
     SM_PHONE_BUILD_CONDITIONS_YES: SM_LOCKED_MARGIN_SPIKE
     SM_PHONE_BUILD_CONDITIONS_NO: ""
     # Share-link creation (#2236), set when the app is built, never at run time (2026-10-17). It writes the app's
@@ -113,6 +113,10 @@ targets:
       # The welcome piece (#4712): recorded audio rendered on the Mac with Phonon, its text and chapter marks, so a
       # cold install hears it with no network and no Terms. Under 1 MB together (Cole, 2026-10-05).
       - path: App/SpokenMarginsApp/Resources/Welcome
+        type: folder
+        buildPhase: resources
+      # The first-run sample paper (#5603): a 6-page CC BY paper (254 KB) that opens with no network, and its licence.
+      - path: App/SpokenMarginsApp/Resources/SamplePaper
         type: folder
         buildPhase: resources
       - path: Contracts/voice-models/licenses
@@ -281,6 +285,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         NSCameraUsageDescription: Spoken Margins uses the camera only when you tap Photo, to take a picture of the page or board for your Margin. The picture stays on this device and is never sent with a shared Margin.
+        NSCalendarsFullAccessUsageDescription: Spoken Margins reads your calendar on this phone to offer a live session when a meeting is about to start, filled in with its name, who is there and the invite's notes. Nothing from your calendar is sent anywhere.
         NSMicrophoneUsageDescription: Spoken Margins records your spoken Margins while you listen. Recordings stay on your phone unless you choose to share them.
         NSSpeechRecognitionUsageDescription: Spoken Margins turns your spoken Margins into text so you can search and copy them.
         NSSupportsLiveActivities: true
@@ -419,6 +424,7 @@ targets:
       - path: App/SharedResources/BundledJavaScript-NOTICES.txt
         buildPhase: resources
       - path: Packages/SessionKit/Sources/SessionKit/ListenerErrorText.swift
+      - path: Packages/SessionKit/Sources/SessionKit/ToolbarPDFHandoff.swift
       - path: App/Gate2Shared/Sources/SourceLinkHandoff.swift
     settings:
       base:
@@ -448,6 +454,8 @@ targets:
       # Foundation-only and host-tested in SessionKit, where the app's drain reads the same folder.
       - path: Packages/SessionKit/Sources/SessionKit/TranscriptHandoffFolder.swift
       - path: Packages/SessionKit/Sources/SessionKit/TranscriptImportMessage.swift
+      # A shared .txt or .md file is read with the app's one plain-text decoder (#6457). Foundation-only, host-tested.
+      - path: Packages/SessionKit/Sources/SessionKit/PlainTextFileDecoding.swift
       # An MP3 or audiobook file is copied into the App Group unread (#5683), for the app's import from Files to add.
       - path: Packages/SessionKit/Sources/SessionKit/SharedAudioHandoffFolder.swift
       # Several files shared at once go into one batch the app imports as a several-file pick (#6406).

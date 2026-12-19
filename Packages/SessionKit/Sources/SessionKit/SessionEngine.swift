@@ -36,6 +36,11 @@ public final class SessionEngine {
     public private(set) var lastScheduledTranscriptionInterjectionId: String?
     /// The Margin the last `saveSpokenInterjection` stored, so a caller needs no read to learn what it saved (#4924).
     public private(set) var lastSavedSpokenInterjection: Interjection?
+    /// The Margin the current or last `finishInterjection` stored, as stored: with its own session, which for a thought
+    /// saved while the week plays is its source's, not the playing item's (#5630). Cleared as each finish starts, so a
+    /// finish that stores nothing never leaves an earlier Margin here. The app hands this to transcription
+    /// (`SavedMarginTranscription`) instead of guessing "the newest pending Margin in the playing session".
+    public private(set) var lastStoredMargin: Interjection?
     public private(set) var currentWatchPackage: WatchAudioPackage?
     public private(set) var lastResolvedMediaAnchor: MediaResolvedAnchor?
     public private(set) var lastQueuedWatchSyncEvent: WatchSyncEvent?
@@ -1269,6 +1274,35 @@ public final class SessionEngine {
         guard currentItem?.id == item.id else { return }
         currentItem?.addedAgainAt = item.addedAgainAt
         currentItem?.sourceCompletedAt = item.sourceCompletedAt
+    }
+
+    /// "Their paper" on the first-run sheet or the item's ⋯ menu (#5603): marks the item as someone else's paper, or
+    /// takes the mark off. The held copy changes with it, so no later save of the playing item takes the mark back off.
+    @discardableResult
+    public func setFeedbackPaper(itemId: String, _ on: Bool) throws -> Item? {
+        try changeItemKeepingHeldCopy(itemId: itemId) { $0.feedbackPaper = on ? true : nil }
+    }
+
+    /// The share sheet reported the copy with comments sent (#5603): "Send the paper back" waits for a newer Margin.
+    @discardableResult
+    public func markPaperSentBack(itemId: String, at date: Date? = nil) throws -> Item? {
+        let sentAt = date ?? now()
+        return try changeItemKeepingHeldCopy(itemId: itemId) { $0.paperSentBackAt = sentAt }
+    }
+
+    private func changeItemKeepingHeldCopy(itemId: String, _ change: (inout Item) -> Void) throws -> Item? {
+        var changed: Item?
+        try inRepositoryTransaction {
+            guard var item = try? repository.loadItem(id: itemId) else { return }
+            change(&item)
+            try saveItem(item)
+            changed = item
+        }
+        if let changed, currentItem?.id == itemId {
+            currentItem?.feedbackPaper = changed.feedbackPaper
+            currentItem?.paperSentBackAt = changed.paperSentBackAt
+        }
+        return changed
     }
 
     private var importGateBusy = false
@@ -2609,6 +2643,7 @@ public final class SessionEngine {
     ///   Margin a call or lost headphones ended (#771); the listener's Save resumes it.
     public func finishInterjection(audioRef: String?, resumesSource: Bool = true) throws -> SessionSnapshot {
         playbackRequestedAt = now(); defer { playbackRequestedAt = nil } // the resume's first audio counts from here (#357)
+        lastStoredMargin = nil
         guard var session = currentSession,
               let anchor = recordingAnchor,
               let targetType = recordingTargetType,
@@ -2705,6 +2740,7 @@ public final class SessionEngine {
         guard var pending = storedMarginFinish else {
             throw SessionKitError.invalidCommandForState("finishInterjection")
         }
+        lastStoredMargin = pending.interjection // stored: it counts even if a later step below fails
         var session = session
         if !pending.evidenceHandled {
             pending.evidenceHandled = true
@@ -3559,6 +3595,32 @@ public final class SessionEngine {
             interjection.tidyDecision = MarginTidyDecision(choice: .usedTidy, source: source, decidedAt: decidedAt)
         }
         return snapshot
+    }
+
+    /// "Fix the words" (#5603): the listener corrected a misheard word before sending a paper back. The text becomes what
+    /// the Margin shows and exports (`cleanedTranscript`, shown as `displayText`, as a tidy version is stored), and the
+    /// answer is recorded as a used tidy version with no source, so no tidy proposal is laid over their own fix; the
+    /// transcript and recording are kept, so "Use my original words" undoes it. Nothing is written unless the Margin still shows exactly `basedOn`, or
+    /// when `text` is empty. Returns whether the words were written.
+    @discardableResult
+    public func fixMarginWords(interjectionId: String, sessionId: String? = nil, text: String, basedOn: String) throws -> Bool {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty, !transcriptWasDeleted(interjectionId, sessionId) else { return false }
+        let decidedAt = now()
+        var written = false
+        try updateInterjection(interjectionId, sessionId: sessionId) { interjection in
+            guard MarginCommentPlan.commentWords(of: interjection) == basedOn.trimmingCharacters(in: .whitespacesAndNewlines)
+            else { return }
+            interjection.cleanedTranscript = words
+            interjection.displayText = words
+            // A spoken Margin records the fix as a used tidy version with no source, so its Tidy card says "Showing your
+            // fixed words" with "Use my original words" to undo it. A written Margin has no card and no other words.
+            if interjection.captureKind != .written {
+                interjection.tidyDecision = MarginTidyDecision(choice: .usedTidy, source: nil, decidedAt: decidedAt)
+            }
+            written = true
+        }
+        return written
     }
 
     /// "Keep mine": the Margin stays as spoken and is not offered a tidy version again, until its transcript changes.
@@ -4839,7 +4901,11 @@ public final class SessionEngine {
             if let guid, let storedGUID, storedGUID != guid { return false }
             let sameAddress = audio != nil && item.media?.url == audio
             let sameGUID = guid != nil && storedGUID == guid && show != nil && Self.foldedShowTitle(item.showTitle) == show
-            let sameTitle = title != nil && Self.foldedEpisodeTitle(item.title) == title
+            // Whole folded titles, or both cut as a packet cuts them (an item added from a packet holds the cut one).
+            let sameTitle = title != nil && SharedItemTitle.agree(item.title, candidate.title) { first, second in
+                let folded = Self.foldedEpisodeTitle(first)
+                return folded != nil && folded == Self.foldedEpisodeTitle(second)
+            }
             guard sameAddress || sameGUID else { return false }
             return sameTitle || (sameAddress && sameGUID)
         }

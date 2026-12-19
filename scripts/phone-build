@@ -1939,9 +1939,10 @@ def deliver(app: Path, info: dict, sha: str, stamp: str, log: Path, seconds: int
 
 
 def request_journeys(sha: str) -> None:
-    """Ask the Mac's integration tick to run the scripted journeys on the commit just built (#3669).
+    """Ask a GitHub-hosted Mac to run the scripted journeys on the commit just built (#3669, #4840).
 
-    A tip no longer gets them: the journeys run here, once per cut build, as `Lane report scripted-journeys-<sha7>`
+    Never on this Mac (owner, 2026-12-17): `--journeys-request` dispatches hosted-journeys.yml. A tip no longer gets
+    them: the journeys run once per cut build, as `Lane report scripted-journeys-<sha7>`
     on #184, which the plan reads on its next rewrite (`--plan-only`). Only the request is made, so the build
     never waits for them and a failed request never fails the build."""
     script = ROOT / 'ops' / 'testdesk' / 'sm_integration_run.py'

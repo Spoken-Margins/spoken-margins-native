@@ -158,9 +158,18 @@ extension Gate1AppModel {
         lastError = nil
 
         let originalStore = try? pdfOriginalStore()
+        // A scanned PDF is read page by page from its pictures (#6408); the import line counts the pages.
+        let scannedPageProgress: NativePDFDocumentExtractor.ScannedPageProgress = { [weak self] page, total in
+            Task { @MainActor in
+                guard let self, self.sourceImportProgressMessage != nil else { return }
+                let message = Self.scannedPageProgressMessage(page: page, of: total)
+                self.sourceImportProgressMessage = message
+                self.statusMessage = message
+            }
+        }
         sourceImportTask = Task { [weak self] in
             let batch = await Task.detached(priority: .userInitiated) {
-                await Self.prepareObsidianImports(requests, originalStore: originalStore)
+                await Self.prepareObsidianImports(requests, originalStore: originalStore, scannedPageProgress: scannedPageProgress)
             }.value
             scopedAccess.forEach { entry in
                 if entry.didAccess {
@@ -201,8 +210,14 @@ extension Gate1AppModel {
         }
     }
 
+    /// The import line while a scanned PDF's pages are read (#6408).
+    nonisolated static func scannedPageProgressMessage(page: Int, of total: Int) -> String {
+        "Reading page \(page) of \(total) from the page pictures…"
+    }
+
     nonisolated static func prepareObsidianImports(
-        _ requests: [ObsidianImportRequest], originalStore: PDFOriginalStore?
+        _ requests: [ObsidianImportRequest], originalStore: PDFOriginalStore?,
+        scannedPageProgress: NativePDFDocumentExtractor.ScannedPageProgress? = nil
     ) async -> ObsidianImportBatch {
         var prepared: [PreparedObsidianImport] = []
         var failures: [String] = []
@@ -213,7 +228,8 @@ extension Gate1AppModel {
             var stagedCopy: PDFOriginalStore.Staged?
             do {
                 let read = try await importableText(
-                    from: request.url, itemId: request.itemId, originalStore: originalStore, stagingFailures: &stagingFailures)
+                    from: request.url, itemId: request.itemId, originalStore: originalStore, stagingFailures: &stagingFailures,
+                    scannedPageProgress: scannedPageProgress)
                 stagedCopy = read.1
                 prepared.append(try SourceFileItemBuilder.prepare(
                     read.0, fileURL: request.url, itemId: request.itemId, createdAt: Date()
@@ -235,7 +251,8 @@ extension Gate1AppModel {
     /// text is read from the copy so the hash recorded on the document is the hash of the file that is kept. When no copy
     /// can be made, the text is read from the picked file as before and the import goes on without an original.
     private nonisolated static func importableText(
-        from url: URL, itemId: String, originalStore: PDFOriginalStore?, stagingFailures: inout [String]
+        from url: URL, itemId: String, originalStore: PDFOriginalStore?, stagingFailures: inout [String],
+        scannedPageProgress: NativePDFDocumentExtractor.ScannedPageProgress? = nil
     ) async throws -> (ImportedSourceText, PDFOriginalStore.Staged?) {
         if WordDocumentImport.handles(url) {
             // Read first, so a refused file stages nothing; the bytes go once it's read, and the batch holds only the copy.
@@ -243,15 +260,21 @@ extension Gate1AppModel {
             return (imported, stage(url, itemId: itemId, kind: .docx, originalStore: originalStore, failures: &stagingFailures))
         }
         guard url.pathExtension.lowercased() == "pdf" else {
-            return (ImportedSourceText(
-                text: try String(contentsOf: url, encoding: .utf8),
-                documentStructure: nil
-            ), nil)
+            // The one plain-text decoder (#6457): UTF-8, UTF-16 and Windows-1252 read; a binary file is refused as before.
+            // A generous ceiling, checked before the file is read; a refused file gets its own sentence (#6457).
+            if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > PlainTextFileDecoding.appMaximumBytes {
+                throw PlainTextFileRefusal(.tooLarge(megabytes: PlainTextFileDecoding.appMaximumBytes / 1_000_000), fileName: url.lastPathComponent)
+            }
+            guard let text = PlainTextFileDecoding.decode(try Data(contentsOf: url)) else {
+                throw PlainTextFileRefusal(.unreadable, fileName: url.lastPathComponent)
+            }
+            return (ImportedSourceText(text: text, documentStructure: nil), nil)
         }
         #if canImport(PDFKit)
         let staged = stage(url, itemId: itemId, kind: .pdf, originalStore: originalStore, failures: &stagingFailures)
         do {
-            let extracted = try NativePDFDocumentExtractor.extractStructured(fromFile: staged?.url ?? url, sourceSHA256: staged?.sha256)
+            let extracted = try NativePDFDocumentExtractor.extractStructured(
+                fromFile: staged?.url ?? url, sourceSHA256: staged?.sha256, scannedPageProgress: scannedPageProgress)
             return (ImportedSourceText(
                 text: extracted.document.text,
                 documentStructure: extracted.documentStructure,

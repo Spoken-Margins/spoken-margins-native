@@ -14,6 +14,7 @@
 		198C6F79A9F04D4B19F2A10B /* browserTextCapture.js in Resources */ = {isa = PBXBuildFile; fileRef = 98C26CB68BDFFFA8A1B7578B /* browserTextCapture.js */; };
 		1D558A9DAF393C1C59BA86EE /* BundledJavaScript-NOTICES.txt in Resources */ = {isa = PBXBuildFile; fileRef = 9DCA8BA796D0A4F2D17C342F /* BundledJavaScript-NOTICES.txt */; };
 		205189A37B2B08E1FAE0B0A2 /* icon-48.png in Resources */ = {isa = PBXBuildFile; fileRef = 534726939CEC57D001157DD9 /* icon-48.png */; };
+		234FFE7EE33D3A29EA8BFD2B /* ToolbarPDFHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3F5228790D3E0C2E397EDB5 /* ToolbarPDFHandoff.swift */; };
 		2822AE6642EE5669F2F33F4C /* Defuddle-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 8C1BFB86196C5C1BE2E52BEF /* Defuddle-LICENSE.txt */; };
 		28BF34C07DBB1E26551363BE /* substack-shared-text-post.html in Resources */ = {isa = PBXBuildFile; fileRef = AA3E54540069285190E19D1B /* substack-shared-text-post.html */; };
 		296D3E3B2A4A4E4370DB534A /* SourceLinkPreprocessor.js in Resources */ = {isa = PBXBuildFile; fileRef = C52D1CADC5773F67C398A2B2 /* SourceLinkPreprocessor.js */; };
@@ -49,6 +50,7 @@
 		68EFC63296D10802FDE30831 /* substack-shared-text-post.html in Resources */ = {isa = PBXBuildFile; fileRef = AA3E54540069285190E19D1B /* substack-shared-text-post.html */; };
 		6C2EE903F76657DD1D4F42FC /* ListenerErrorText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 554AB90C8F67E25771B27AE9 /* ListenerErrorText.swift */; };
 		6ECF01B58B7D627E98D4CF0C /* GoogleDocCopyStepsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E65ABD32023B87E177B038D /* GoogleDocCopyStepsView.swift */; };
+		6F5DFC5F4C769E46FE30EFBD /* SamplePaper in Resources */ = {isa = PBXBuildFile; fileRef = 450D9E2747B8329A14932166 /* SamplePaper */; };
 		71B86095F8D6F351C9B266F6 /* WatchOneTapRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60B1E4E7560C333DF4DBE526 /* WatchOneTapRecord.swift */; };
 		743C3A98AF0A4F6C6CEB0477 /* sharing-loop-sam-margin.spokenmargins in Resources */ = {isa = PBXBuildFile; fileRef = 12BCAD96EDD33184A779F29E /* sharing-loop-sam-margin.spokenmargins */; };
 		76005D25F3CFA0070E96DA24 /* ClipboardIntakeClassifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCF082C6D01456C6743B188A /* ClipboardIntakeClassifier.swift */; };
@@ -66,6 +68,7 @@
 		8ED0B846808331F1F9812086 /* maps in Resources */ = {isa = PBXBuildFile; fileRef = E0ABF1D829406CA5F06567CD /* maps */; };
 		907083EA86D05BC58D2D3A79 /* SessionKitAI in Frameworks */ = {isa = PBXBuildFile; productRef = E7C7184F382A54BFB372015B /* SessionKitAI */; };
 		93BDBE3759E50512647FCCB2 /* Defuddle-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 3D2052181FEAFB56EB0856FA /* Defuddle-LICENSE.txt */; };
+		9DF71AB10602E88078877626 /* PlainTextFileDecoding.swift in Sources */ = {isa = PBXBuildFile; fileRef = 261FBCD93B6140C45A4FF81F /* PlainTextFileDecoding.swift */; };
 		A2D0366161FA302E7139746D /* SharedTextIntake.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45170E0354730F22BB2E258A /* SharedTextIntake.swift */; };
 		A391E3C44188F2FE5A49C93B /* ptts in Frameworks */ = {isa = PBXBuildFile; productRef = 893FEBD7410AEC3A77FCF5FA /* ptts */; };
 		A469E0E81FDD0D6EC7A18332 /* GoogleDocCopyStepsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E65ABD32023B87E177B038D /* GoogleDocCopyStepsView.swift */; };
@@ -199,11 +202,13 @@
 		1EF39AB56D81B9CC450B08A2 /* emoji-article-crash-regression.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "emoji-article-crash-regression.txt"; sourceTree = "<group>"; };
 		1FB65F7C5B34151CFB025D14 /* licenses */ = {isa = PBXFileReference; lastKnownFileType = folder; name = licenses; path = "Contracts/voice-models/licenses"; sourceTree = SOURCE_ROOT; };
 		24A38466A3585C2A50A7F79A /* capabilities */ = {isa = PBXFileReference; lastKnownFileType = folder; name = capabilities; path = Contracts/fixtures/capabilities; sourceTree = SOURCE_ROOT; };
+		261FBCD93B6140C45A4FF81F /* PlainTextFileDecoding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlainTextFileDecoding.swift; sourceTree = "<group>"; };
 		319720F5D1C48499C77B9EE3 /* WatchContract.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchContract.swift; sourceTree = "<group>"; };
 		35008AA9EAA8179AA2B50C21 /* GoogleDocLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleDocLink.swift; sourceTree = "<group>"; };
 		36E0E49E13407DED3533C291 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 		3D2052181FEAFB56EB0856FA /* Defuddle-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Defuddle-LICENSE.txt"; sourceTree = "<group>"; };
 		3DFB70895F5471D1B12C9AFC /* WatchDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchDiagnostics.swift; sourceTree = "<group>"; };
+		450D9E2747B8329A14932166 /* SamplePaper */ = {isa = PBXFileReference; lastKnownFileType = folder; name = SamplePaper; path = App/SpokenMarginsApp/Resources/SamplePaper; sourceTree = SOURCE_ROOT; };
 		45170E0354730F22BB2E258A /* SharedTextIntake.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedTextIntake.swift; sourceTree = "<group>"; };
 		454A82B2CAACCCAED5C33E03 /* catalog.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = catalog.json; sourceTree = "<group>"; };
 		466DDA96AB529FEFB23D4BEE /* BundledJavaScript-NOTICES.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "BundledJavaScript-NOTICES.txt"; sourceTree = "<group>"; };
@@ -239,6 +244,7 @@
 		BF9501739D9C1D8AAED60132 /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
 		C271766FC941B68CA12F2DAC /* SessionKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = SessionKit; path = Packages/SessionKit; sourceTree = SOURCE_ROOT; };
 		C35CC3A6D5622D241C4A34DB /* WatchContractState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchContractState.swift; sourceTree = "<group>"; };
+		C3F5228790D3E0C2E397EDB5 /* ToolbarPDFHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolbarPDFHandoff.swift; sourceTree = "<group>"; };
 		C52D1CADC5773F67C398A2B2 /* SourceLinkPreprocessor.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = SourceLinkPreprocessor.js; sourceTree = "<group>"; };
 		C715B5A788ED6FA76A27C38E /* items */ = {isa = PBXFileReference; lastKnownFileType = folder; name = items; path = Contracts/fixtures/items; sourceTree = SOURCE_ROOT; };
 		D109062F36368F8DFC74747B /* SpokenMarginsWatchWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = SpokenMarginsWatchWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -445,6 +451,7 @@
 				E253416A15B5108380F819E8 /* Legal */,
 				1FB65F7C5B34151CFB025D14 /* licenses */,
 				E0ABF1D829406CA5F06567CD /* maps */,
+				450D9E2747B8329A14932166 /* SamplePaper */,
 				0B8C44619E7FAF16175EC2D7 /* Supertonic */,
 				13B8FED93087CC3C8B2ABB2B /* VoiceCatalog */,
 				D1EB6D8C5B105EBB5F051CDC /* Welcome */,
@@ -533,10 +540,12 @@
 				554AB90C8F67E25771B27AE9 /* ListenerErrorText.swift */,
 				4862005D70FCAAD37CE521AA /* LiveSessionMarkInbox.swift */,
 				5990E7D7943F6BA780972F84 /* MeetingDocTitle.swift */,
+				261FBCD93B6140C45A4FF81F /* PlainTextFileDecoding.swift */,
 				B7320FFAE0B872D361CC2789 /* SharedAudioHandoffFolder.swift */,
 				560D52A721FF5CC518CC1D21 /* SharedFileBatchFolder.swift */,
 				6EADF0ADF906AD86C7BAA9FB /* SharedPDFTooLarge.swift */,
 				45170E0354730F22BB2E258A /* SharedTextIntake.swift */,
+				C3F5228790D3E0C2E397EDB5 /* ToolbarPDFHandoff.swift */,
 				D4496EC29B7D27207827F29D /* TranscriptHandoffFolder.swift */,
 				E5AD04B5CEC7D78CB0C182A5 /* TranscriptImportMessage.swift */,
 				319720F5D1C48499C77B9EE3 /* WatchContract.swift */,
@@ -960,6 +969,7 @@
 				D73691C7F952FC9D27760936 /* Kitten in Resources */,
 				813ECE74F243D82C1C573696 /* Kokoro in Resources */,
 				E1A30C458CE0DA8DB0031D9C /* Legal in Resources */,
+				6F5DFC5F4C769E46FE30EFBD /* SamplePaper in Resources */,
 				BFAB396D17668E220C6104D8 /* Supertonic in Resources */,
 				CD45496AF323E47A44B24DB1 /* VoiceCatalog in Resources */,
 				625F347349DB0CCC66048253 /* Welcome in Resources */,
@@ -1076,6 +1086,7 @@
 			files = (
 				FEC26EFC1F60516C297C7F9C /* ListenerErrorText.swift in Sources */,
 				BF4CD875E4DFA95B3AB14636 /* SourceLinkHandoff.swift in Sources */,
+				234FFE7EE33D3A29EA8BFD2B /* ToolbarPDFHandoff.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1104,6 +1115,7 @@
 				4D8966E33B3E6983E1BC186C /* GoogleDocStepsPalette.swift in Sources */,
 				EDDCF26F9D6C48C4A0082CFC /* ListenerErrorText.swift in Sources */,
 				41572750371458FB46B2BF6C /* MeetingDocTitle.swift in Sources */,
+				9DF71AB10602E88078877626 /* PlainTextFileDecoding.swift in Sources */,
 				4107C26D658CC87B390521AA /* SharedAudioHandoffFolder.swift in Sources */,
 				55C079B996E489E154D8A07A /* SharedFileBatchFolder.swift in Sources */,
 				5B04BF1EB67F10D7DE9C944B /* SharedPDFTooLarge.swift in Sources */,

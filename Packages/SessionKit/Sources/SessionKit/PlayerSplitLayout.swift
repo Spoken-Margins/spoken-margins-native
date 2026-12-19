@@ -136,4 +136,22 @@ public enum PlayerSplitLayout {
     public static func pinnedCardMaxContentHeight(visiblePane: Double) -> Double {
         max(visiblePane - pinnedCardPadding, pinnedCardFloor)
     }
+
+    /// The most of the page the first-Margin prompt ("Say what you're thinking") may take when it is pinned above a text
+    /// item's page (#6368): 35%, its padding included, so the passage keeps nearly two thirds. At accessibility5 the
+    /// card had no cap, took about a third of an iPhone's screen and cut off its own words, and left a sliver of the
+    /// article above the dock (Test Desk on 2d259c93c, #5694 proof). Unlike a friend's card, it carries no words the
+    /// listener came for: one line to tap or dismiss.
+    public static let firstMarginPromptShare: Double = 0.35
+
+    /// The least height the pinned prompt is given: one accessibility-size headline line, the card's 12 pt padding and
+    /// the inset's 18 pt, so its tap target and X always show.
+    public static let firstMarginPromptFloor: Double = 96
+
+    /// The tallest the pinned first-Margin prompt may be, padding included, when `visiblePane` is the height of the page
+    /// the listener can see (above the dock upright; the pane under the switch on its side). Past it the card's words
+    /// scroll inside it.
+    public static func firstMarginPromptMaxHeight(visiblePane: Double) -> Double {
+        max(visiblePane * firstMarginPromptShare, firstMarginPromptFloor)
+    }
 }
