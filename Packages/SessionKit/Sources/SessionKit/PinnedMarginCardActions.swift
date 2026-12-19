@@ -26,6 +26,9 @@ extension PinnedMarginCard {
             case dismiss
             /// Hides the card for a Margin the listener went to that is never spoken; the source keeps playing (#4934).
             case dismissSilentMargin
+            /// Next Stop on a research collection's stop card (#5872): to the next AI stop, into the next source after a
+            /// source's last stop. Only a tap moves on; doing nothing keeps the source playing.
+            case nextStop
             /// "Start a minute earlier" (#4171): plays this Margin again after one more minute of the source
             /// (`StartEarlier`). Shown in a friend's run-up and while a friend's voice plays, never at AX3 and above.
             case startEarlier
@@ -134,7 +137,10 @@ extension PinnedMarginCard {
             return upNextAction(arrival: arrival, ahead: ahead).map { [$0] } ?? []
         case .silentHere:
             // No Next Margin: the Skim arrows sit right under the card.
-            return [Action(job: .dismissSilentMargin, title: "Dismiss", hint: "Hides this card. The \(ahead) keeps playing.", prominence: .quiet)]
+            let dismiss = Action(job: .dismissSilentMargin, title: "Dismiss", hint: "Hides this card. The \(ahead) keeps playing.", prominence: .quiet)
+            // On a collection's stop trail the card offers the next stop (#5872); none on the last stop.
+            guard let next = stopTrailNext else { return [dismiss] }
+            return [Action(job: .nextStop, title: next, hint: "Goes to the next stop. Nothing skips unless you tap.", prominence: .primary), dismiss]
         case .savedHere(_, .keptInApp):
             return [Action(
                 job: .changeMarginDestination, title: "Change",

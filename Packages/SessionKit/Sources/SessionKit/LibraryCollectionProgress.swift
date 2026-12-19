@@ -149,6 +149,15 @@ public struct LibraryCollectionProgress: Equatable, Sendable {
         return parts.joined(separator: " · ")
     }
 
+    /// A collection with AI stops reads "9 items · 23 stops from Claude": the stops line takes the unfinished count's
+    /// place (#5872 Design). Importing and empty collections read as `detailLine`.
+    public func detailLine(stopsLine: String) -> String {
+        if isImporting || entries.isEmpty { return detailLine }
+        var parts = [Self.itemsWords(itemCount), stopsLine]
+        if notAddedCount > 0 { parts.append(Self.notAddedWords(notAddedCount)) }
+        return parts.joined(separator: " · ")
+    }
+
     /// The listener's own Margins on the collection's items: "1 Margin", "5 Margins". Nil for none.
     public var marginLine: String? { LibraryRowWording.marginCountLine(margins) }
 

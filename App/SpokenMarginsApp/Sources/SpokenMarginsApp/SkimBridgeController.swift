@@ -88,9 +88,13 @@ protocol SkimBridgeHost: AnyObject {
     func skimRunMomentPress(_ press: SkimStopRouting.MomentPress)
     /// Goes to the stop: seeks to a chapter, or starts a Margin's lead-in through the Margin moment.
     func skimGo(to target: SkimStops.Target)
+    /// On a collection's stop trail, after a source's last stop: opens the next source at its first stop (#5872). False
+    /// off the trail, or with no stop ahead.
+    func skimGoToNextTrailStopInNextSource() -> Bool
 }
 
 extension SkimBridgeHost {
+    func skimGoToNextTrailStopInNextSource() -> Bool { false }
     var skimHiddenSenders: HiddenSenders { HiddenSenders() }
     var skimUsesTextPositions: Bool { false }
 
@@ -421,6 +425,11 @@ final class SkimBridgeController {
             }
             record(outcome, direction, detail: target.stop.id)
             host.skimGo(to: target)
+            return
+        }
+        // No stop ahead in this source, on a collection's stop trail: Skim forward hops to the next source's first stop (#5872).
+        if direction == .forward, host.skimGoToNextTrailStopInNextSource() {
+            record(.wentToSilentMargin, direction)
             return
         }
         switch resolution {

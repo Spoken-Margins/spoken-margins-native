@@ -136,7 +136,7 @@ extension Gate1AppModel {
             try recoverInterruptedAIJobs(store: store); settleOrphanedTranscriptions(store: store)
             placePendingStopsInBackground() // stop sets still waiting for their text, off the main thread (#5475)
             libraryItems = rows
-            if let stored = launchData.collections { libraryCollections.publish(stored, folders: launchData.libraryFolders) }
+            if let stored = launchData.collections { libraryCollections.publish(stored, folders: launchData.libraryFolders, entryWhys: launchData.collectionEntryWhys) }
             recentlyDeletedItems = deletedRows
             let availableItemIDs = Set(rows.map(\.id))
             var writtenMarginNotice: String?

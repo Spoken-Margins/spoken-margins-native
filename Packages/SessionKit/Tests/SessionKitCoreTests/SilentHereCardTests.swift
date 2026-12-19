@@ -101,3 +101,37 @@ final class SilentHereCardTests: XCTestCase {
         XCTAssertNil(VoiceOverAnnouncements.marginCard(from: key(card(), "a"), to: key(speaking, "a")))
     }
 }
+
+/// #5872: on a collection's stop trail the stop card counts the trail and offers Next Stop; off it, only Dismiss.
+final class StopTrailCardTests: XCTestCase {
+    private func card(next: String?, position: String? = nil) -> PinnedMarginCard {
+        PinnedMarginCard(subject: .friend("Claude"), stage: .silentHere(words: "Why it matters", isApproximate: true),
+                         position: position, noun: .episode, stopTrailNext: next)
+    }
+
+    func testOffTheTrailTheCardOnlyDismisses() {
+        XCTAssertEqual(card(next: nil).actions.map(\.job), [.dismissSilentMargin])
+    }
+
+    func testOnTheTrailNextStopLeadsAndDismissStays() {
+        let actions = card(next: "Skip to Next Stop", position: "Stop 2 of 5 \u{B7} Heard before").actions
+        XCTAssertEqual(actions.map(\.job), [.nextStop, .dismissSilentMargin])
+        XCTAssertEqual(actions.first?.title, "Skip to Next Stop")
+        XCTAssertEqual(actions.first?.prominence, .primary)
+        XCTAssertEqual(card(next: "Next Stop", position: "Stop 2 of 5").position, "Stop 2 of 5")
+    }
+
+    func testALandingCarriesTheTrailIntoItsCard() {
+        let trail = CollectionStopTrail(collectionID: "c", sources: [
+            .init(itemID: "a", isFinished: false, stops: [
+                .init(id: "s1", itemID: "a", position: 0, usesTextPositions: true, note: "one"),
+                .init(id: "s2", itemID: "a", position: 50, usesTextPositions: true, heard: true, note: "two"),
+            ]),
+        ])
+        XCTAssertEqual(trail.cardPosition(for: trail.stops[0]), "Stop 1 of 2")
+        XCTAssertEqual(trail.cardPosition(for: trail.stops[1]), "Stop 2 of 2 \u{B7} Heard before \u{B7} Last stop")
+        XCTAssertEqual(trail.nextTitle(for: trail.stops[0]), "Next Stop")
+        XCTAssertNil(trail.nextTitle(for: trail.stops[1]), "no Next Stop on the last stop")
+        XCTAssertEqual(trail.miniPlayerLine(for: trail.stops[1]), "Stop 2 of 2")
+    }
+}

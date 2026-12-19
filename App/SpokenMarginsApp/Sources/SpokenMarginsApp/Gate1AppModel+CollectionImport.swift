@@ -57,7 +57,8 @@ extension Gate1AppModel {
         _ url: URL, list: LinkListFile, title: String, collectionKey: String? = nil
     ) async -> LibraryCollectionImport.Summary? {
         let suggested = suggestShows(from: list)
-        let itemList = LinkListFile(title: list.title, entries: list.entries.filter { !$0.follow }, skipped: list.skipped)
+        var itemList = LinkListFile(title: list.title, entries: list.entries.filter { !$0.follow }, skipped: list.skipped)
+        itemList.by = list.by // who wrote the entries' why lines (#6467)
         guard !itemList.entries.isEmpty else {
             // No collection to make: only shows to follow, stops for things brought in as files or text (#5475), or both.
             // The stops still go on, and one banner says each.
@@ -134,7 +135,25 @@ extension Gate1AppModel {
             folders: libraryCollections.folders, collections: libraryCollections.collections,
             otherNames: followingNames, now: Date(),
             collectionID: "collection-\(UUID().uuidString)", makeItemID: Self.collectionImportItemID)
-        return await runCollectionImport(start, capture: capture, store: store, reportsBanner: reportsBanner, onboarding: onboarding)
+        let result = await runCollectionImport(start, capture: capture, store: store, reportsBanner: reportsBanner, onboarding: onboarding)
+        if let collectionID = result?.collectionID { await keepEntryWhys(list, collectionID: collectionID, store: store) }
+        return result
+    }
+
+    /// The list's `why` lines (#6467), kept beside its collection, off the main actor; the Library is read again so the
+    /// collection's rows show them. Nothing is written when the list carries none.
+    private func keepEntryWhys(_ list: LinkListFile, collectionID: String, store: SQLiteSessionStore) async {
+        guard list.entries.contains(where: { $0.why != nil }) else { return }
+        let saved = (try? await StoreReader(store).read(priority: .userInitiated) { store -> Bool in
+            // A collection deleted while it filled keeps no lines.
+            guard try store.loadItemCollections().contains(where: { $0.id == collectionID }) else { return false }
+            guard let record = CollectionEntryWhys.merging(
+                list, collectionID: collectionID, into: try store.loadCollectionEntryWhys(id: collectionID), now: Date()
+            ) else { return false }
+            try store.saveCollectionEntryWhys(record)
+            return true
+        }) ?? false
+        if saved { refreshLibraryRowsInBackground(mustPublish: true) } // a write the open screen must show
     }
 
     nonisolated static func collectionImportItemID() -> String { "item-collection-\(UUID().uuidString.lowercased())" }
