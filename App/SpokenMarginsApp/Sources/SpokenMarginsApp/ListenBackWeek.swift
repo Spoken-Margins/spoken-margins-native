@@ -879,9 +879,9 @@ final class ListenBackWeek: ObservableObject {
         openingWatch?.cancel()
         openingWatch = Task { [weak self, weak model] in
             while !Task.isCancelled {
-                guard let self, let model,
-                      let wait = model.hangTelemetry.labels.scoped("listenBack.handover", { self.stepOpening(model: model) })
-                else { return }
+                guard let self, let model else { return }
+                let wait = model.hangTelemetry.labels.scoped("listenBack.handover") { self.stepOpening(model: model) }
+                guard let wait else { return }
                 try? await Task.sleep(nanoseconds: UInt64(max(wait, 20)) * 1_000_000)
             }
         }
