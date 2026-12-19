@@ -71,6 +71,7 @@ enum PlayerRunController {
             guard let model = self.model else { return false }
             await model.launchLibraryRead.settled()
             if model.store != nil, !model.launchLibraryRead.isReading { return true }
+            if model.libraryAccessError != nil { return false } // the open failed: no point waiting out the ceiling
         }
         return self.model?.store != nil
     }
