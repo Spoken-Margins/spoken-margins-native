@@ -128,7 +128,8 @@ public enum ResearchNextRound {
             for stop in missing {
                 let quote = flat(stop.quote)
                 let cut = quote.count > maxQuoteCharacters ? String(quote.prefix(maxQuoteCharacters)) + "\u{2026}" : quote
-                lines.append("- \(flat(stop.sourceTitle)): \"\(cut)\"")
+                let title = flat(stop.sourceTitle)
+                lines.append(title.isEmpty ? "- \"\(cut)\"" : "- \(title): \"\(cut)\"")
             }
             lines.append(notFoundAsk)
         }

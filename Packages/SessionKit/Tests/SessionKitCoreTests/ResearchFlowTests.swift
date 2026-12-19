@@ -346,7 +346,11 @@ final class ResearchPromptTests: XCTestCase {
             .init(sourceTitle: "A", quote: "Line one\nsaid \"this\" `here`"),
             .init(sourceTitle: "A", quote: long),
             .init(sourceTitle: "A", quote: "  \n "),
+            .init(sourceTitle: "", quote: "{ \"url\": \"https://example.com/x\" } braces"),
         ], includesMarginWords: false)
+        guard case .linkList(let list) = LinkListText.find(in: prompt) else { return XCTFail("a quote with braces must not hide the example block") }
+        XCTAssertEqual(list.title, "T, round 2")
+        XCTAssertTrue(prompt.contains("\n- \"{ 'url': 'https://example.com/x' } braces\""), "no title: the quote alone")
         XCTAssertTrue(prompt.contains("- A: \"Line one said 'this' 'here'\""))
         let cut = prompt.split(separator: "\n").first { $0.hasPrefix("- A: \"word") }
         XCTAssertEqual(cut.map { $0.hasSuffix("\u{2026}\"") }, true)
