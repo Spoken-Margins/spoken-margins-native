@@ -10,7 +10,7 @@ struct PlaybackMarginTranscriptionStatusView: View {
         if let text = status.words {
             Label {
                 Text(text)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1) // the Now status line's room (#6512)
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
                 Image(systemName: status.attentionCount > 0 ? "exclamationmark.circle" : "clock")

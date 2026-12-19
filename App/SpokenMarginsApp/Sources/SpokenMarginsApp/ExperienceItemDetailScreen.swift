@@ -175,6 +175,7 @@ struct ExperienceItemDetailScreen: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("item.screen")
         .announcesScreenChange()
+        .arrivalVisit(restartingOn: model.selectedItem.id)
         .navigationTitle(outsideBookKind != nil ? "Book" : model.selectedItem.sourceNoun.capitalized)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -243,8 +244,13 @@ struct ExperienceItemDetailScreen: View {
           // title, and only the main button stays pinned, so the pinned area leaves room to read (#5110).
           // Below those sizes the layout pins every part, so the choices aren't worked out a second time.
           if ItemStartControlsLayout(accessibilityTextSize: dynamicTypeSize.isAccessibilitySize) != .allPinned {
+              // Above every section, so its lines and second choice leaving on their own (audio prepared) moved the whole
+              // page up: the block never gives back room this visit (#6512). Arrivals are not held, so the listener's own
+              // Prepare is answered at once; one arriving on its own mid-visit (a friend's Margins coming in while the page
+              // is open) still moves the page, a rare case left for the next pass.
               let inlineStart = startControls(.inline)
-              if inlineStart.drawsAnything {
+              HoldsArrival(key: "item.inlineStart", isPresent: inlineStart.drawsAnything, keepsRoomWhenGone: true,
+                           holdsArrivals: false) {
                   VStack(alignment: .leading, spacing: 8) { inlineStart }
               }
           }

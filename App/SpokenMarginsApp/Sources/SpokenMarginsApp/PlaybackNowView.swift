@@ -45,17 +45,11 @@ struct PlaybackNowView: View {
             : nil
 
         VStack(alignment: .leading, spacing: 8) {
-            if let sceneSummary {
-                Text(model.selectedItem.listeningMapFollowsChapters ? "In this chapter" : "In this scene") // #2060
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(AppColors.watchSecondary)
-                    .accessibilityAddTraits(.isHeader)
-                Text(sceneSummary)
-                    .font(.body)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("playback.now.sceneSummary")
-                    .padding(.bottom, 12)
-            }
+            // The summary keeps the room of the item's longest few from the start of the listen, so a scene passing
+            // changes its words and never moves Nearby Margins' rows (#6512). Empty before the first scene.
+            SceneSummaryRoom(
+                room: isSourceClock ? SceneSummarySelector.roomSummaries(in: model.selectedItem.listeningMapSummarySpans) : [],
+                summary: sceneSummary, followsChapters: model.selectedItem.listeningMapFollowsChapters)
             Text("Nearby Margins")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(AppColors.watchSecondary)

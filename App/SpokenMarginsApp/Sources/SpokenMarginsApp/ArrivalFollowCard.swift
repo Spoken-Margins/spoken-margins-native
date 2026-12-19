@@ -20,11 +20,12 @@ struct ArrivalFollowCard: View {
     }
 
     var body: some View {
-        // The "Finished" line is the stack's first row, always there while the item is finished, so the watchers below run.
-        // On a `Group` whose only child was the hidden card they never ran, so the card never came (#6255). Spacing 20 is
-        // the Now page's own, so the page looks as it did: the line, then the card when there is one, and no gap without.
-        VStack(alignment: .leading, spacing: 20) {
-            Text("Finished").font(.headline).foregroundStyle(AppColors.listeningAccent)
+        // An always-present, zero-height first row, so the watchers below run while the card is hidden: on a `Group`
+        // whose only child was the hidden card they never ran, so the card never came (#6255). It was the "Finished"
+        // line until #6512 moved that line into the Now status line and floated this card above the dock, where it
+        // arrives from async discovery without moving the page's rows.
+        VStack(alignment: .leading, spacing: 0) {
+            Color.clear.frame(height: 0).accessibilityHidden(true)
             if let candidate, !dismissed {
                 card(for: candidate.displayName)
             }

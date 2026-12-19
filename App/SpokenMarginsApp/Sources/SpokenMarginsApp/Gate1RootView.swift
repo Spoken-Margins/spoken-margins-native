@@ -89,6 +89,9 @@ struct Gate1RootView: View {
                 model.bootstrapLibraryAtLaunch { catalogDrawer.noteLaunch(of: model) }
             }
         }
+        // The sent-links file is read off the main thread at launch, not when Margins opens, so a group's "Sent to Ana"
+        // line is there on the tab's first frame instead of arriving under its heading and moving the rows (#6512).
+        .task { await SentLinkStatus.shared.load() }
         .firstLaunchWelcomeOrder(model: model, drawer: catalogDrawer).firstRunPick(model: model)
         .onChange(of: model.requestedExperienceRoot) { _, root in
             guard let root else { return }
