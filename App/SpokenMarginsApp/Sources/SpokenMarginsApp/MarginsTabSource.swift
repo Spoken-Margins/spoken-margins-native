@@ -316,9 +316,9 @@ struct MarginsTabSource {
         }
     }
 
-    /// The Next Margin pill's state for this item (`NextMarginPillState`): off, the countdown, the end's share callout, or
-    /// the second listen.
-    func pillState(model: Gate1AppModel) -> NextMarginPillState {
+    /// The Next Margin pill's state for this item (`NextMarginPillState`): off, the countdown, the end's share callout, the
+    /// second listen, or at a friend's item's end "A good part next" when `offersTaster` (#6490).
+    func pillState(model: Gate1AppModel, offersTaster: Bool = false) -> NextMarginPillState {
         if model.isQuietListen(itemId: itemId) { return .off }
         if let skip = nextSkip(playheadMs: model.snapshot.currentMediaTimeMs ?? 0, autoplay: model.marginsAutoplay) {
             return .next(skip)
@@ -338,6 +338,7 @@ struct MarginsTabSource {
             } ?? false) : nil
         return NextMarginPillState.resolve(
             isQuiet: false, nextSkip: nil, hasTimedMargins: countedRows.contains { $0.timeMs != nil }, reachedEnd: atEnd,
-            secondListen: listen, canStartSecondListen: listen.map { canStart($0) } ?? false, endShare: endShare)
+            secondListen: listen, canStartSecondListen: listen.map { canStart($0) } ?? false, endShare: endShare,
+            offersTaster: atEnd && offersTaster)
     }
 }

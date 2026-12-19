@@ -81,6 +81,28 @@ for (const kind of kinds) {
   });
 }
 
+test('#6490: once every Margin is heard and nothing is asked, “A good part next” offers two free articles, each opening the writer’s page at its passage', async ({ page }, info) => {
+  const card = await open(page, 'vectorarticle1');
+  const tasters = card.getByRole('region', { name: 'A good part next' });
+  await expect(tasters).toHaveCount(0);
+  await hearAll(page);
+  await expect(tasters).toBeVisible();
+  const items = tasters.getByRole('listitem');
+  await expect(items).toHaveCount(2);
+  for (const link of await tasters.getByRole('link').all()) {
+    await expect(link).toHaveAttribute('href', /^https:\/\/[^#]+#:~:text=.+/);
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link).toHaveAccessibleName(/^Read from that part: /);
+  }
+  // It sits above the app card, which comes at the same moment, so the card never pushes it.
+  const offer = card.getByRole('region', { name: 'Leave Margins on your own podcasts and articles' });
+  await expect(offer).toBeVisible();
+  const [tasterBox, offerBox] = [await tasters.boundingBox(), await offer.boundingBox()];
+  expect(tasterBox!.y).toBeLessThan(offerBox!.y);
+  await tasters.scrollIntoViewIfNeeded();
+  await shot(page, info, 'cannot-play-6490-tasters');
+});
+
 test('the voice reads the source’s words before each Margin, then the Margin', async ({ page }) => {
   await open(page, 'vectorbook01');
   await hearAll(page);

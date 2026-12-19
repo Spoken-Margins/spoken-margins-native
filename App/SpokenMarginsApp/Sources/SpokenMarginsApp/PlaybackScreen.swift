@@ -456,7 +456,7 @@ struct PlaybackScreen: View {
             dockHidden: timelineDock.hidesDock, onNow: selectedPane == .now)) : 0, for: .scrollContent)
         .overlay(alignment: .bottomTrailing) {
             if pillDrawnOverPane {
-                NextMarginPill()
+                NextMarginPill(offersEndTaster: true) // "A good part next" at a friend's item's end (#6490)
             }
         }
         // Pinned above every pane, not inside the Now pane's scrolling header: a failure about this
