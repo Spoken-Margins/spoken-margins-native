@@ -983,8 +983,11 @@ struct PlaybackScreen: View {
 
     /// The compact dock's time: the media's "30:25 / 41:36", an article's "49% · 6m left", or the percent bar's figures,
     /// whichever Now's scrubber shows; and the start's status ("Preparing voice…") in its place while it lasts.
+    ///
+    /// The status takes the short words the mini player uses ("Voice didn't start"): it is drawn in the time's own room so
+    /// it moves no control (#6479), and the full give-up words come with Retry in the banner (`PlaybackStartGaveUp`).
     private var compactTime: PlaybackCompactTime {
-        let status = model.playbackStartSlotText
+        let status = model.miniPlayerStartSlotText
         if model.isMediaPlaybackSnapshot, mediaDurationMs > 0 {
             let elapsed = Int(canonicalMediaSeconds * 1_000)
             return PlaybackCompactTime(

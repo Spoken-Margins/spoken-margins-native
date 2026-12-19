@@ -49,11 +49,11 @@ final class ButtonsStayPutTests: XCTestCase {
 
     func testCompactDockTransportAndAddAMarginStayWhenTheStartsStatusComesAndGoes() async throws {
         let ids = ["probe.back", "probe.play", "probe.forward", "probe.add"]
-        let statuses: [String?] = [nil, "Preparing voice…",
-                                   "The voice couldn't start. Tap play to try again, or choose another voice in Settings."]
+        // The waiting words and the short give-up words the dock draws (`miniPlayerStartSlotText`).
+        let statuses: [String?] = [nil, "Preparing voice…", "Voice didn't start", "Audio didn't load"]
         for window in [Self.phone, Self.small] {
             for size in [DynamicTypeSize.large, .accessibility1, .accessibility5] {
-                var frames: [[CGRect]] = []
+                var perStatus: [[CGRect]] = []
                 for status in statuses {
                     let dock = PlaybackCompactDock(
                         time: PlaybackCompactTime(text: "30:25 / 41:36", spoken: "30 minutes 25 seconds of 41 minutes 36 seconds",
@@ -72,10 +72,10 @@ final class ButtonsStayPutTests: XCTestCase {
                         Button {} label: { Label("Add a Margin", systemImage: "mic.fill").frame(maxWidth: .infinity, minHeight: 52) }
                             .accessibilityIdentifier("probe.add")
                     }
-                    frames.append(try await frames(of: ids, in: dock, size: size, window: window))
+                    perStatus.append(try await frames(of: ids, in: dock, size: size, window: window))
                 }
                 for (index, id) in ids.enumerated() {
-                    assertSame(frames.map { $0[index] }, id, size, window)
+                    assertSame(perStatus.map { $0[index] }, id, size, window)
                 }
             }
         }
@@ -93,7 +93,9 @@ final class ButtonsStayPutTests: XCTestCase {
             (nil, ItemListeningChoices(unheardFriendMargins: [friend, friend], hasFinishedSession: false,
                                        hasContinuationSession: true, isPreparingAudio: false)),
         ]
-        for size in [DynamicTypeSize.large, .accessibility3] {
+        // At the accessibility sizes only Play is pinned and the rest is in the scrolling content (#5110), so the
+        // default size is the one where the second choice shares the dock with Play.
+        for size in [DynamicTypeSize.large, .xxxLarge] {
             var frames: [CGRect] = []
             for (preparing, choices) in states {
                 let controls = VStack(spacing: 8) {
@@ -142,7 +144,9 @@ final class ButtonsStayPutTests: XCTestCase {
 
     // MARK: - Mounting
 
-    private func assertSame(_ frames: [CGRect], _ name: String, _ size: DynamicTypeSize, _ window: CGSize = phone,
+    private struct ControlsMissing: Error {}
+
+    private func assertSame(_ frames: [CGRect], _ name: String, _ size: DynamicTypeSize, _ window: CGSize = ButtonsStayPutTests.phone,
                             file: StaticString = #filePath, line: UInt = #line) {
         guard let first = frames.first else { return }
         for other in frames.dropFirst() {
@@ -183,6 +187,8 @@ final class ButtonsStayPutTests: XCTestCase {
             last = found
             return steady >= 2
         }
+        XCTAssertEqual(last.count, ids.count, "never found all of \(ids) on screen (\(size), \(size2))")
+        guard last.count == ids.count else { throw ControlsMissing() }
         return last
     }
 }
