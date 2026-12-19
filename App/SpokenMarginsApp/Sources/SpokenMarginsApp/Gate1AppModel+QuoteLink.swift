@@ -146,9 +146,10 @@ extension Gate1AppModel {
         }
         if recordingNavigationIsLocked || LiveSessionSpokenMargins.isRecordingOnPhone {
             if card.state.finding == .finding { aboutHere(listened: false) }
-            // Whatever place the episode had (a resumed session, or the item being recorded on), the next start cues it
-            // at the guess (`applyHeldQuoteLinkCue`, from `startItem`).
-            quoteLink.holdCue(itemId: itemId, atMs: opening.estimateMs)
+            // Another episode, whatever place it had, is cued at the guess the next time it starts (`applyHeldQuoteLinkCue`,
+            // from `startItem`). The episode being recorded on keeps the listener's place (Design addendum 2).
+            let isRecordedOn = hasActiveSession && snapshot.itemId == itemId
+            if !isRecordedOn { quoteLink.holdCue(itemId: itemId, atMs: opening.estimateMs) }
             reportConfirmation("Added \(opening.title). Open it after this Margin to hear the quote.")
             return
         }
@@ -267,7 +268,8 @@ extension Gate1AppModel {
 
     /// Called by `startItem` once the item has started: a link that came in during a recording cues it at the guess.
     func applyHeldQuoteLinkCue(itemId: String) {
-        guard let atMs = quoteLink.takeCue(for: itemId), hasActiveSession, snapshot.itemId == itemId else { return }
+        // Only once the item really started: a start the offline or Terms gate blocked keeps the cue for the next one.
+        guard hasActiveSession, snapshot.itemId == itemId, let atMs = quoteLink.takeCue(for: itemId) else { return }
         seekMedia(toMediaTimeMs: atMs)
     }
 }
