@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"spokenmargins.dev/bridge/internal/sweep"
 )
 
 const (
@@ -346,6 +348,8 @@ func (s *Store) deleteContent(id string) error {
 
 // Sweep uses the stored deadline, not access or modification times. Tombstones
 // remain so an expired id cannot turn into a misleading 404 after the sweep.
+// A folder it can't read or clear is counted and skipped, never a reason to stop: it returns how many links
+// it cleared and, when it skipped any, a *sweep.Error.
 func (s *Store) Sweep(now time.Time) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -354,13 +358,12 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 		return 0, err
 	}
 	n := 0
+	var skips sweep.Skips
 	for _, e := range entries {
 		if !ValidID(e.Name()) {
 			// An interrupted upload may leave a temporary directory. Avoid active writes.
 			if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) >= time.Hour {
-				if err := os.RemoveAll(filepath.Join(s.dir, e.Name())); err != nil {
-					return n, err
-				}
+				skips.Add(os.RemoveAll(filepath.Join(s.dir, e.Name())))
 			}
 			continue
 		}
@@ -381,7 +384,8 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 				}
 			}
 			if err := s.deleteContent(e.Name()); err != nil {
-				return n, err
+				skips.Add(err)
+				continue
 			}
 			// After the content is gone, so a mark that can't be dropped never keeps content past its life; the
 			// next sweep tries again.
@@ -389,11 +393,12 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 			if stored {
 				n++
 			}
-		} else if err != nil {
-			return n, err
+		} else {
+			// One unreadable link must not keep every link that sorts after it past its 30 days.
+			skips.Add(err)
 		}
 	}
-	return n, nil
+	return n, skips.Err()
 }
 
 // Takedown works from a separate CLI process too: publish the tombstone before

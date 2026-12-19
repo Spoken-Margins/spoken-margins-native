@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"spokenmargins.dev/bridge/internal/reportrules"
+	"spokenmargins.dev/bridge/internal/sweep"
 )
 
 var (
@@ -298,6 +299,7 @@ func (s *Store) Sweep(cfg reportrules.Config, now time.Time) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	deleted := 0
+	var skips sweep.Skips
 	binds, err := os.ReadDir(filepath.Join(s.dir, bindingsDir))
 	if err != nil {
 		return 0, err
@@ -332,6 +334,8 @@ func (s *Store) Sweep(cfg reportrules.Config, now time.Time) (int, error) {
 		handle = handle[:handleLen]
 		rec, err := s.load(handle)
 		if err != nil {
+			// Skipped before too, but in silence: count it, so the log says a file is stuck.
+			skips.Add(err)
 			continue
 		}
 		kept := rec.Links[:0:0]
@@ -349,12 +353,11 @@ func (s *Store) Sweep(cfg reportrules.Config, now time.Time) (int, error) {
 			continue
 		}
 		if changed {
-			if err := s.save(handle, rec); err != nil {
-				return deleted, err
-			}
+			// One file it can't save must not keep every later sender's old links.
+			skips.Add(s.save(handle, rec))
 		}
 	}
-	return deleted, nil
+	return deleted, skips.Err()
 }
 
 type binding struct {

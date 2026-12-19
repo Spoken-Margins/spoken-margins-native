@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"spokenmargins.dev/bridge/internal/sweep"
 )
 
 // MaxPerRequest is the most blinded messages one issuance request may carry.
@@ -360,18 +362,24 @@ func (i *Issuer) Prune(now time.Time) (int, error) {
 		sorted = append(sorted, m)
 	}
 	sort.Strings(sorted)
+	// A month it can't remove is counted and skipped, so it can't keep the months after it.
+	var skips sweep.Skips
+	pruned := 0
 	for _, m := range sorted {
 		i.mu.Lock()
 		delete(i.keys, m)
 		i.mu.Unlock()
 		if err := os.Remove(i.keyPath(m)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return 0, err
+			skips.Add(err)
+			continue
 		}
 		if err := os.RemoveAll(filepath.Join(i.dir, "spent", m)); err != nil {
-			return 0, err
+			skips.Add(err)
+			continue
 		}
+		pruned++
 	}
-	return len(sorted), nil
+	return pruned, skips.Err()
 }
 
 // Refused reports whether err from Redeem or Check is about the token

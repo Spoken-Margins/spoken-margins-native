@@ -41,6 +41,7 @@ import (
 	"time"
 
 	"spokenmargins.dev/bridge/internal/links"
+	"spokenmargins.dev/bridge/internal/sweep"
 )
 
 const (
@@ -635,7 +636,8 @@ func (s *Store) removeContent(id string, now time.Time) error {
 }
 
 // Sweep ends every club whose lifetime is over and clears what an interrupted write left behind. A club
-// that is gone keeps its tombstone. It returns how many clubs it ended.
+// that is gone keeps its tombstone. A club it can't read or end is counted and skipped, never a reason to
+// stop. It returns how many clubs it ended and, when it skipped any, a *sweep.Error.
 func (s *Store) Sweep(now time.Time) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -644,11 +646,13 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 		return 0, err
 	}
 	n := 0
+	var skips sweep.Skips
 	for _, e := range entries {
 		if !ValidID(e.Name()) {
 			if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) >= time.Hour {
 				if err := os.RemoveAll(s.path(e.Name())); err != nil {
-					return n, err
+					skips.Add(err)
+					continue
 				}
 				setTimes(dayOf(now), s.dir)
 			}
@@ -656,19 +660,21 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 		}
 		m, err := s.readMeta(e.Name())
 		if err != nil {
+			// Skipped before too, but in silence: count it, so the log says a club is stuck.
+			skips.Add(err)
 			continue
 		}
 		if m.State == stateGone {
 			// A takedown interrupted after its tombstone leaves content behind; finish it.
-			if err := s.removeContent(e.Name(), now); err != nil {
-				return n, err
-			}
+			skips.Add(s.removeContent(e.Name(), now))
 			continue
 		}
 		s.sweepTemps(e.Name(), now)
 		if s.expired(e.Name(), m, now) {
+			// One club that can't be ended must not keep every club that sorts after it.
 			if err := s.endLocked(e.Name(), m, now); err != nil {
-				return n, err
+				skips.Add(err)
+				continue
 			}
 			n++
 		}
@@ -676,7 +682,7 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 	// A takedown from the command line is another process, so this one's counter does not see it. Count the
 	// folder again, once a day, so the cap follows the disk.
 	s.recount()
-	return n, nil
+	return n, skips.Err()
 }
 
 // recount sets the total from the disk.

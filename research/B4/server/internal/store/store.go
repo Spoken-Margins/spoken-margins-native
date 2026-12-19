@@ -22,6 +22,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"spokenmargins.dev/bridge/internal/sweep"
 )
 
 var (
@@ -227,6 +229,8 @@ func (s *Store) Purge(now time.Time, idleDays int) (int, error) {
 		return 0, err
 	}
 	removed := 0
+	// One record it can't read or remove is counted and skipped, so it can't keep every later idle record.
+	var skips sweep.Skips
 	for _, e := range entries {
 		if !installFilePattern.MatchString(e.Name()) {
 			continue
@@ -234,17 +238,19 @@ func (s *Store) Purge(now time.Time, idleDays int) (int, error) {
 		p := filepath.Join(s.dir, "installs", e.Name())
 		data, err := os.ReadFile(p)
 		if err != nil {
-			return removed, err
+			skips.Add(err)
+			continue
 		}
 		var in Install
 		if json.Unmarshal(data, &in) != nil || in.LastSeenDay < cutoff {
 			if err := os.Remove(p); err != nil {
-				return removed, err
+				skips.Add(err)
+				continue
 			}
 			removed++
 		}
 	}
-	return removed, nil
+	return removed, skips.Err()
 }
 
 // Count returns how many installs are on record, for the owner's CLI.
