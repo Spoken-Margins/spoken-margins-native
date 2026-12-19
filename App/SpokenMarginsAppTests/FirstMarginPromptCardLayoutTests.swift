@@ -12,7 +12,9 @@ final class FirstMarginPromptCardLayoutTests: XCTestCase {
     /// The inset's own padding above and below the card (10 + 8).
     private static let insetPadding: CGFloat = 18
 
-    private func height(_ size: DynamicTypeSize, width: CGFloat = Self.width) -> CGFloat {
+    // A default argument can't name `Self` in a class (covariant Self), so the width is optional and falls back here.
+    private func height(_ size: DynamicTypeSize, width: CGFloat? = nil) -> CGFloat {
+        let width = width ?? Self.width
         let card = FirstMarginPromptCardBody(onTap: {}, onDismiss: {})
             .environment(\.dynamicTypeSize, size)
         let renderer = ImageRenderer(content: card)
