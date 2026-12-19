@@ -53,13 +53,14 @@ public enum DecisionAnswers {
         public var stopRecordId: String
         public var id: String { decision.id }
 
-        /// The line under the question on the sheet: `✓ "words"`, "Default · Ship Friday", "Not reached", "Open · no default".
+        /// The line under the question on the sheet: `✓ "words"` (the newest answer), "Default · Ship Friday", "Not reached",
+    /// "Open · no default".
         public var statusLine: String {
             switch state {
             case .answered:
                 guard let latest = answers.last else { return "Answered" }
                 guard let words = latest.words else { return "\u{2713} Answered by voice" }
-                return "\u{2713} \u{201C}\(words)\u{201D}" + (answers.count > 1 ? " +\(answers.count - 1) more" : "")
+                return "\u{2713} \u{201C}\(words)\u{201D}"
             case .defaultTaken: return "Default \u{00B7} \(decision.defaultOption ?? "")"
             case .open: return "Open \u{00B7} no default"
             case .notReached: return "Not reached"
@@ -79,13 +80,13 @@ public enum DecisionAnswers {
         related: [String: [ImportedCommentaryInterjection]],
         margins: [Interjection]
     ) -> [Row] {
+        // Only answers follow a question's id across rounds. Reached is the stop's own: a new round that kept an id is
+        // not reached because the last round was (it may name another default).
         var decisionIdByStop: [String: String] = [:]
-        var reachedIds: Set<String> = []
         for (digest, stops) in related {
             for stop in stops {
                 guard let decision = stop.decision else { continue }
                 decisionIdByStop[stopKey(digest, stop.packageScopedId)] = decision.id
-                if decision.reachedAt != nil { reachedIds.insert(decision.id) }
             }
         }
         var answersById: [String: [Answer]] = [:]
@@ -104,7 +105,7 @@ public enum DecisionAnswers {
             let answers = (answersById[decision.id] ?? [])
                 .map { reKind($0, decision: decision) }
                 .sorted { $0.createdAt < $1.createdAt }
-            let reached = decision.reachedAt != nil || reachedIds.contains(decision.id)
+            let reached = decision.reachedAt != nil
             let state: State
             if !answers.isEmpty { state = .answered }
             else if reached { state = decision.hasDefault ? .defaultTaken : .open }

@@ -14,11 +14,20 @@ extension StopDecision {
 
     /// Reads a stop's `decision` object. `number` is the stop's 1-based place among the entry's kept stops, the id used
     /// when the assistant gave none (or one this format doesn't take); `taken` are the ids already used in the entry, so a
-    /// repeated id falls back too. Nil when `raw` is not an object.
+    /// repeated id falls back too. Ids that differ only in case are one id. A fallback an earlier stop already named takes
+    /// `-2`, `-3`… until it is free, so no two questions share an id. Nil when `raw` is not an object.
     static func read(_ raw: Any?, number: Int, taken: Set<String>) -> StopDecision? {
         guard let fields = raw as? [String: Any] else { return nil }
-        var id = (fields["id"] as? String).flatMap(cleanId) ?? (fields["id"] as? Int).map(String.init) ?? ""
-        if id.isEmpty || taken.contains(id) { id = String(number) }
+        let used = Set(taken.map { $0.lowercased() })
+        var id = (fields["id"] as? String).flatMap(cleanId) ?? numberId(fields["id"]) ?? ""
+        if id.isEmpty || used.contains(id.lowercased()) {
+            id = String(number)
+            var suffix = 2
+            while used.contains(id.lowercased()) {
+                id = "\(number)-\(suffix)"
+                suffix += 1
+            }
+        }
         var options: [String] = []
         for rawOption in (fields["options"] as? [Any]) ?? [] {
             guard let option = (rawOption as? String).flatMap({ clean($0, max: maxOptionCharacters) }),
@@ -37,6 +46,18 @@ extension StopDecision {
             }
         }
         return StopDecision(id: id, options: options, defaultOption: defaultOption)
+    }
+
+    /// A whole-number id (`"id": 7`). A JSON `true` or `false` is no id: on Darwin it is an NSNumber that `as? Int` reads
+    /// as 1 or 0.
+    static func numberId(_ raw: Any?) -> String? {
+        guard let raw else { return nil }
+        #if canImport(ObjectiveC)
+        if CFGetTypeID(raw as CFTypeRef) == CFBooleanGetTypeID() { return nil }
+        #else
+        if raw is Bool { return nil }
+        #endif
+        return (raw as? Int).map(String.init)
     }
 
     /// Letters, digits, `-`, `_` and `.`, at most `maxIdCharacters`. Nil for anything else.

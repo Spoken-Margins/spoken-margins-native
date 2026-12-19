@@ -72,6 +72,31 @@ final class StopDecisionFormatTests: XCTestCase {
         XCTAssertEqual(reply.decisionCount, 2)
     }
 
+    /// A fallback id is never one an earlier stop already uses, and ids that differ only in case are one id (audit 3 on
+    /// 73adc31): stop 1 named "2" and stop 2 had none, so both were "2" and one answer counted for two questions.
+    func testAFallbackIdNeverTakesAnIdAlreadyUsed() throws {
+        let reply = try list([
+            stop(quote1, "One?", decision: #"{ "id": "2" }"#),
+            stop(quote2, "Two?", decision: #"{ "options": ["A", "B"] }"#),
+            stop(quote3, "Three?", decision: #"{ "id": "Q" }"#),
+            stop("The press note goes out the morning after the launch", "Four?", decision: #"{ "id": "q" }"#),
+            stop("Support hours stay the same through the first launch week", "Five?", decision: #"{ "id": "2-2" }"#),
+        ].joined(separator: ","))
+        let ids = try XCTUnwrap(reply.entries.first?.stops).compactMap(\.decision?.id)
+        XCTAssertEqual(ids, ["2", "2-2", "Q", "4", "5"])
+        XCTAssertEqual(Set(ids.map { $0.lowercased() }).count, ids.count, "every id is one question's")
+    }
+
+    #if canImport(ObjectiveC)
+    /// A JSON `true` is no id (it bridges to 1 through NSNumber on Darwin; Linux's reader can't tell it from 1).
+    func testABooleanIdFallsBack() throws {
+        let reply = try list([stop(quote1, "Plain", decision: nil), stop(quote2, "Two?", decision: #"{ "id": true }"#)].joined(separator: ","))
+        XCTAssertEqual(reply.entries.first?.stops.last?.decision?.id, "2", "the stop's number, not true read as 1")
+        let seven = try list(stop(quote1, "One?", decision: #"{ "id": 7 }"#))
+        XCTAssertEqual(seven.entries.first?.stops.first?.decision?.id, "7")
+    }
+    #endif
+
     func testAPersonsSetNeverAsks() throws {
         let reply = try list(stop(quote1, "One?", decision: #"{ "id": "q", "options": ["A", "B"] }"#), madeBy: "person")
         XCTAssertEqual(reply.entries.first?.stops.count, 1)
@@ -209,7 +234,7 @@ final class DecisionAnswersTests: XCTestCase {
         XCTAssertEqual(rows.map(\.decision.id), ["invites", "ship-date", "region", "press"], "reading order, plain stop left out")
         XCTAssertEqual(rows.map(\.state), [.answered, .defaultTaken, .open, .notReached])
         XCTAssertEqual(rows[0].answers.map(\.words), ["Yes, but keep the two teachers.", "Actually no"], "oldest first")
-        XCTAssertEqual(rows[0].statusLine, "\u{2713} \u{201C}Actually no\u{201D} +1 more")
+        XCTAssertEqual(rows[0].statusLine, "\u{2713} \u{201C}Actually no\u{201D}", "the newest answer, as the Design words it")
         XCTAssertEqual(rows[1].statusLine, "Default \u{00B7} Ship Friday")
         XCTAssertEqual(rows[2].statusLine, "Open \u{00B7} no default")
         XCTAssertEqual(rows[3].statusLine, "Not reached")
@@ -239,6 +264,15 @@ final class DecisionAnswersTests: XCTestCase {
         ])
         XCTAssertEqual(rows.first { $0.decision.id == "ship-date" }?.answers.map(\.words), ["B"])
         XCTAssertFalse(rows.contains { $0.decision.id == "gone" })
+    }
+
+    /// Reached is each stop's own (audit 2 on 73adc31): a new round that kept an id the listener passed in the last round
+    /// is not reached yet, so Send answers never reports a default the listener never heard.
+    func testANewRoundIsNotReachedBecauseTheLastRoundWas() throws {
+        let old = [record(1, at: 100, "Cut the list?", StopDecision(id: "invites", options: ["Yes", "No"], defaultOption: "Yes", reachedAt: now), layer: "old")]
+        let rows = DecisionAnswers.rows(records: set, related: [digest: set, oldDigest: old], margins: [])
+        XCTAssertEqual(rows.first { $0.decision.id == "invites" }?.state, .notReached)
+        XCTAssertFalse(DecisionAnswers.json(title: "Plan", url: nil, by: "Claude", rows: rows).contains("\"default\" : \"No\""))
     }
 
     /// Done when 4: an answer is tied to its question by what it names, not by where it was recorded. One saved after
