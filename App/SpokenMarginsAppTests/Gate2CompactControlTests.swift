@@ -553,6 +553,41 @@ final class Gate2CompactControlTests: XCTestCase {
         {"title":"Pill","chapterTitle":"Opening","status":"recording","phase":"recordingInterjection","progressPercent":42,"isRecording":true}
         """.utf8))
         XCTAssertEqual(legacy.microphone, .capturing, "a payload from before this field behaves as it did")
+        XCTAssertFalse(legacy.marginStartOpensApp, "a payload from before #6454 starts Margins in place, as it did")
+    }
+
+    /// #6454: mixed over music, the Lock Screen start can't take the session, so the card's mic opens the app. The
+    /// card follows the item's mix at once, and a Margin that records keeps its Finish in place.
+    func testLiveActivityMicOpensTheAppToStartWhileTheItemMixes() {
+        let liveActivity = RecordingLiveActivityController()
+        let controller = Gate2CompactControlController(liveActivity: liveActivity)
+        let model = Gate1AppModel(
+            audioPlaybackClient: NoopAudioPlaybackClient(),
+            recordingClient: NoopRecordingClient(),
+            gate2CompactControls: controller
+        )
+        model.resetAndSeed()
+        model.startItem(id: "item-pill")
+        XCTAssertGreaterThan(liveActivity.publishCallCount, 0)
+        XCTAssertFalse(liveActivity.lastMarginStartOpensApp, "not mixing: the Margin starts on the Lock Screen")
+
+        // What the per-item Mix control leaves behind once it has switched the audio (Gate1AppModel+MixWithOtherAudio).
+        model.mixesWithOtherAudio = true
+        model.updateGate2CompactState()
+        XCTAssertTrue(liveActivity.lastMarginStartOpensApp, "mixing: republished at once, the mic opens the app")
+
+        model.dispatchGate2CompactCommand(.beginInterjection)
+        XCTAssertTrue(model.snapshot.isRecording)
+        XCTAssertFalse(liveActivity.lastMarginStartOpensApp, "recording: Finish stays on the Lock Screen")
+
+        model.dispatchGate2CompactCommand(.finishInterjection)
+        XCTAssertFalse(model.snapshot.isRecording)
+        model.updateGate2CompactState()
+        XCTAssertTrue(liveActivity.lastMarginStartOpensApp, "finished, still mixing: the next start opens the app again")
+
+        model.mixesWithOtherAudio = false
+        model.updateGate2CompactState()
+        XCTAssertFalse(liveActivity.lastMarginStartOpensApp, "back to not mixing: the Margin starts on the Lock Screen again")
     }
 
     func testLiveActivityStopsSayingRecordWhenTheMicrophoneStops() {
@@ -1581,16 +1616,19 @@ private final class RecordingLiveActivityController: Gate2LiveActivityControllin
     private(set) var lastSharedMarginPrompt: Gate2SharedMarginActivityPrompt?
     private(set) var lastUpcomingSharedMargins: [Gate2LiveActivityNavigationEntry] = []
     private(set) var lastMicrophone = Gate2LiveActivityMicrophone.capturing
+    private(set) var lastMarginStartOpensApp = false
 
     func publish(
         _ snapshot: CompactControlSnapshot,
         staleDate: Date?,
         sharedMarginPrompt: Gate2SharedMarginActivityPrompt?,
         upcomingSharedMargins: [Gate2LiveActivityNavigationEntry],
-        microphone: Gate2LiveActivityMicrophone
+        microphone: Gate2LiveActivityMicrophone,
+        marginStartOpensApp: Bool
     ) {
         publishCallCount += 1
         lastMicrophone = microphone
+        lastMarginStartOpensApp = marginStartOpensApp
         lastStaleDate = staleDate
         lastSharedMarginPrompt = sharedMarginPrompt
         lastUpcomingSharedMargins = upcomingSharedMargins
