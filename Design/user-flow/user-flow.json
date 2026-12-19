@@ -244,7 +244,7 @@
     "design_ref": null
    },
    "status": "merged-unproven",
-   "notes": "#4924 open, needs-owner, no Design comment. Shortcuts-only; no in-app entry or mention found.",
+   "notes": "#4924 open, needs-owner, no Design comment. Shortcuts-only; no in-app entry or mention found. \"Check the Picture Later\" (on Add Voice Margin and Add Margin, off by default) lists a kept picture for one \"Keep these screenshots?\" sheet the next time the app comes forward; Help \u203a Margins \u203a Margins from screenshots draws the screenshot shortcut (#5838, ScreenshotPictureChecks.swift).",
    "role": "step"
   },
   {
