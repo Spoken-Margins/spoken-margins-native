@@ -14,7 +14,19 @@ extension Gate1AppModel {
     static let podcastTasterTranscriptMaxBytes = 4 * 1_024 * 1_024
 
     /// Adds the taster's episode (or finds it in the Library) and its one stop. Returns the item id; nothing starts.
+    /// Every failure reads the same to the listener: the row's one line says to try again.
     func addPodcastTaster(_ listing: CatalogTasterListing, episode: SourceCatalogTasterEpisode) async throws -> String {
+        do {
+            return try await addPodcastTasterSteps(listing, episode: episode)
+        } catch let error as SourceLinkNotPlayableError {
+            throw error
+        } catch {
+            diagnostics["lastTasterAdded"] = "\(listing.id):failed:\(type(of: error))"
+            throw SourceLinkNotPlayableError(Self.podcastTasterUnavailable)
+        }
+    }
+
+    private func addPodcastTasterSteps(_ listing: CatalogTasterListing, episode: SourceCatalogTasterEpisode) async throws -> String {
         let taster = listing.taster
         guard let url = URL(string: episode.feedURL.trimmingCharacters(in: .whitespacesAndNewlines)) else {
             throw SourceLinkNotPlayableError(Self.podcastTasterUnavailable)
@@ -36,11 +48,13 @@ extension Gate1AppModel {
         guard let itemId = try await addUnfollowedEpisode(entry, feedURL: url, showTitle: title, surface: "catalog_taster_episode") else {
             throw SourceLinkNotPlayableError(Self.podcastTasterUnavailable)
         }
+        // A feed that leaves out the length uses the catalog's minutes, so "about here" still lands near the passage.
+        let durationMs = feedItem.durationMs ?? (taster.minutes > 0 ? taster.minutes * 60_000 : nil)
         let transcriptMs = await Self.podcastTasterTranscriptMs(
-            quote: taster.quote, links: feedItem.transcriptLinks, itemId: itemId, durationMs: feedItem.durationMs)
+            quote: taster.quote, links: feedItem.transcriptLinks, itemId: itemId, durationMs: durationMs)
         let resolution = PodcastTasterPlacement.resolution(
             transcriptMs: transcriptMs, adsShiftTimes: episode.adsShiftTimes,
-            durationMs: feedItem.durationMs, startPercent: taster.startPercent)
+            durationMs: durationMs, startPercent: taster.startPercent)
         let stored = try await storePodcastTasterStop(itemId: itemId, taster: taster, resolution: resolution)
         if stored {
             refreshMarginRowsInBackground()
@@ -51,16 +65,28 @@ extension Gate1AppModel {
         return itemId
     }
 
-    /// Stores the taster's stop set, once: the same set tapped again is the same layer (put back if it was removed).
-    /// True when anything changed.
+    /// Stores the taster's stop set, once: the same set tapped again is the same layer (put back if it was removed),
+    /// and its stop moves only to a better place (`PodcastTasterPlacement.improves`). True when anything changed.
     private func storePodcastTasterStop(itemId: String, taster: SourceCatalogTaster, resolution: ImportedAnchorResolution) async throws -> Bool {
         let store = try requireStore()
         return try await StoreReader(store).read(priority: .userInitiated) { store in
             let digest = PodcastTasterStops.digest(itemId: itemId, taster: taster)
             if var same = try store.loadImportedCommentaryLayer(packageDigest: digest) {
-                guard !same.isLiveStopLayer else { return false }
-                same.deletedAt = nil
-                same.isEnabled = true
+                var changed = false
+                if !same.isLiveStopLayer {
+                    same.deletedAt = nil
+                    same.isEnabled = true
+                    changed = true
+                }
+                var stops = try store.loadImportedCommentaryInterjections(layerId: same.id)
+                if let index = stops.indices.first, PodcastTasterPlacement.improves(resolution, on: stops[index].resolution) {
+                    // The player places by the resolution; the anchor keeps the catalog's words and first guess.
+                    stops[index].resolution = resolution
+                    same.sourceResolutionStatus = .resolved
+                    try store.saveImportedCommentaryInterjection(stops[index])
+                    changed = true
+                }
+                guard changed else { return false }
                 try store.saveImportedCommentaryLayer(same)
                 return true
             }

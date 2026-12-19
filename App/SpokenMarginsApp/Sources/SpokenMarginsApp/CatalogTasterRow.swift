@@ -51,7 +51,9 @@ struct CatalogTasterRow: View, Equatable {
                     Text(line)
                         .font(.caption)
                         .foregroundStyle(AppColors.warningText)
-                        .lineLimit(2)
+                        // One line, as the meta line it replaces, so the row keeps its height (#6478).
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 } else {
                     HStack(spacing: 0) {
                         // The kind reads by shape (#6491): a waveform and "Episode" for an episode, a page for an article.

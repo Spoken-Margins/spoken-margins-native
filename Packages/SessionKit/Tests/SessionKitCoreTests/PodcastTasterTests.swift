@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import SessionKit
+@testable import SessionKitPersistence
 
 /// Episode tasters (#6491): the quote placed in the episode's own published transcript, the stop's place and kind, and
 /// the stop set the player's Skim and pinned card read.
@@ -132,6 +133,19 @@ final class PodcastTasterTests: XCTestCase {
     static let identity = SharedItemIdentity(
         itemType: .podcast, canonicalURL: "https://feeds.buzzsprout.com/1004689.rss", title: "Why the Internet Feels Like It’s Falling Apart")
 
+    func testATappedAgainTasterMovesOnlyToABetterPlace() {
+        let exact = PodcastTasterPlacement.resolution(transcriptMs: 60_000, adsShiftTimes: false, durationMs: nil, startPercent: 50)
+        let aboutHere = PodcastTasterPlacement.resolution(transcriptMs: 60_000, adsShiftTimes: true, durationMs: nil, startPercent: 50)
+        let guess = PodcastTasterPlacement.resolution(transcriptMs: nil, adsShiftTimes: false, durationMs: 600_000, startPercent: 50)
+        let none = PodcastTasterPlacement.resolution(transcriptMs: nil, adsShiftTimes: false, durationMs: nil, startPercent: 50)
+        XCTAssertTrue(PodcastTasterPlacement.improves(exact, on: guess))
+        XCTAssertTrue(PodcastTasterPlacement.improves(exact, on: aboutHere))
+        XCTAssertTrue(PodcastTasterPlacement.improves(guess, on: none))
+        XCTAssertFalse(PodcastTasterPlacement.improves(guess, on: exact), "a transcript that fails later keeps the good place")
+        XCTAssertFalse(PodcastTasterPlacement.improves(none, on: guess))
+        XCTAssertFalse(PodcastTasterPlacement.improves(exact, on: exact))
+    }
+
     func testTheStopIsASilentTimePlacedAIStopThePlayerCanLandOn() throws {
         for (resolution, approximate) in [
             (PodcastTasterPlacement.resolution(transcriptMs: 2_577_199, adsShiftTimes: false, durationMs: nil, startPercent: 61), false),
@@ -162,5 +176,32 @@ final class PodcastTasterTests: XCTestCase {
         edited.note = "Another note."
         XCTAssertNotEqual(one, PodcastTasterStops.digest(itemId: "item", taster: edited))
         XCTAssertTrue(one.hasPrefix(ImportedCommentaryLayer.stopLayerDigestPrefix(.ai)))
+    }
+
+    /// The review's blocker: a new edition of the episode file reset every podcast layer's placements, and the
+    /// placement pass then looked for sender words the taster never had, so the stop lost its time.
+    func testANewEditionAndThePlacementPassLeaveTheTastersStopWhereItIs() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try SQLiteSessionStore(path: root.appending(path: "store.sqlite").path)
+        let resolution = PodcastTasterPlacement.resolution(transcriptMs: 2_577_199, adsShiftTimes: false, durationMs: nil, startPercent: 61)
+        let made = PodcastTasterStops.records(
+            itemId: "item", identity: Self.identity, taster: Self.taster, resolution: resolution, layerId: "stops-1", now: Date(timeIntervalSince1970: 0))
+        try store.saveImportedCommentaryLayer(made.layer)
+        for stop in made.stops { try store.saveImportedCommentaryInterjection(stop) }
+        XCTAssertFalse(made.layer.awaitsPlacementPass, "no pass will come, so it must not show as being placed")
+
+        try store.invalidateImportedPodcastPlacements(itemId: "item", editionSHA256: "a-new-edition")
+
+        let layers = try store.loadImportedCommentaryLayers(itemId: "item")
+        let layer = try XCTUnwrap(layers.first)
+        XCTAssertEqual(layer.sourceResolutionStatus, .resolved)
+        let stop = try XCTUnwrap(store.loadImportedCommentaryInterjections(layerId: layer.id).first)
+        XCTAssertEqual(stop.resolution, resolution)
+        let work = ImportedPodcastPlacementPolicy.podcastLayerRecords(layers: layers) {
+            try? store.loadImportedCommentaryInterjections(layerId: $0.id)
+        }
+        XCTAssertTrue(work.isEmpty, "the placement pass never works on a taster's stop")
     }
 }

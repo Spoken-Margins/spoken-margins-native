@@ -53,6 +53,18 @@ public enum PodcastTasterPlacement {
 
     public static let algorithmVersion = "podcast-taster.v1"
 
+    /// Whether `new` places the stop better than the stored `old`: exact beats "about here", and any time beats none.
+    /// A taster tapped again replaces its stop only then, so a transcript that failed once is mended by a later tap
+    /// and a transcript that fails later never takes a good place away.
+    public static func improves(_ new: ImportedAnchorResolution, on old: ImportedAnchorResolution) -> Bool {
+        rank(new) > rank(old)
+    }
+
+    private static func rank(_ resolution: ImportedAnchorResolution) -> Int {
+        guard resolution.localMediaTimeMs != nil else { return 0 }
+        return resolution.evidenceClass == .transcriptVerified ? 2 : 1
+    }
+
     struct TimedWord: Equatable {
         let text: String
         let startMs: Int

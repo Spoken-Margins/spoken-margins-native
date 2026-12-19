@@ -56,7 +56,7 @@ extension Gate1AppModel {
     func startTaster(itemId: String, listing: CatalogTasterListing) {
         // No handle is kept (the model file doesn't grow): an earlier taster's wait ends by itself once another item
         // plays ("moved_on") or its ceiling passes.
-        let note = listing.taster.note, packId = listing.pack.id
+        let note = listing.taster.note, packId = listing.id
         Task { [weak self] in
             // Waits on state, never on a clock alone; each look is labelled for the hang probe (#2255).
             var wait = TasterLandingWait(clock: ContinuousClock(), startCeiling: Self.tasterStartCeiling)
