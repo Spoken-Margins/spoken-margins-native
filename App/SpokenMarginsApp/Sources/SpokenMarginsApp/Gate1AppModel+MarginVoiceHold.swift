@@ -50,9 +50,9 @@ extension Gate1AppModel {
     }
 
     /// A Margin was saved over your held own Margin: it doesn't play next when that Margin ends.
-    func noteMarginRecordedOverHeldOwnMargin(_ id: String?) {
-        guard let id else { return }
-        marginVoicePlayer.ownRecordedOverMarginIdentities.insert("\(snapshot.sessionId ?? "")::\(id)")
+    func noteMarginRecordedOverHeldOwnMargin(_ stored: Interjection?) {
+        guard let stored else { return }
+        marginVoicePlayer.ownRecordedOverMarginIdentities.insert("\(stored.sessionId)::\(stored.id)")
     }
 
     /// The recording is over (saved, cancelled, or never started): the voice it held plays on from where it stopped.

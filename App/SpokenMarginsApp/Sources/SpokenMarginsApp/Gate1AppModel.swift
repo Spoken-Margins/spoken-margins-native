@@ -1019,11 +1019,11 @@ final class Gate1AppModel: ObservableObject {
         openReadyListeningEdition()
         marginOutput.start(); readwiseHighlightSync.start { [weak self] in self?.store }
         OnDeviceVoiceGovernor.app.setAppBackgrounded(false)
-        let refreshedAvailability = localFoundationModelClient.availability()
-        if refreshedAvailability != localFoundationModelAvailability {
+        let refreshedAvailability = localFoundationModelClient.availability() // the model is optional: a change in it never stops listening or recording (#6384)
+        if refreshedAvailability != localFoundationModelAvailability, let applyChange = onDeviceModelAvailabilityChange(to: refreshedAvailability) {
             localFoundationModelAvailability = refreshedAvailability
             diagnostics["localFoundationModelAvailability"] = refreshedAvailability.description
-            _ = rebuildEngineForCurrentSettings()
+            applyChange()
         }
         syncPlaybackProgressForLifecycle()
         gate2CompactControls.reconcileLiveActivities()
@@ -2234,7 +2234,7 @@ final class Gate1AppModel: ObservableObject {
             reportSuccess("Compact control \(command.rawValue) \(result.delegatedToCanonicalRuntime ? "delegated" : "handled").")
             if command == .finishInterjection { reportMarginSaved(captureVerdict) }
         } catch {
-            if command == .finishInterjection { recordSpokenMarginSavedBeforeFailure(engine?.lastScheduledTranscriptionInterjectionId) }
+            if command == .finishInterjection { recordSpokenMarginSavedBeforeFailure(engine?.lastStoredMargin) }
             if command == .beginInterjection || command == .finishInterjection || command == .cancelInterjection {
                 streamingSpeechQueue.resumeAfterInterjection()
             }
@@ -2740,14 +2740,11 @@ final class Gate1AppModel: ObservableObject {
         }
     }
 
+    /// The Autoplay menu's on or off: a stop set counts as well as a friend's layer, or a choice made on an item with
+    /// only stops read back as Off at once (owner, 2026-12-18).
     var importedCommentaryAutoPlayEnabled: Bool {
-        let enabledLayers = selectedItem.importedCommentaryLayers.filter { layer in
-            Self.isImportedCommentaryLayerPlaybackEligible(
-                layer,
-                records: selectedItem.importedCommentaryInterjections[layer.id] ?? []
-            )
-        }
-        return !enabledLayers.isEmpty && enabledLayers.allSatisfy { $0.revealMode == .guided }
+        StopCues.autoplayIsOn(
+            layers: selectedItem.importedCommentaryLayers, recordsByLayerID: selectedItem.importedCommentaryInterjections)
     }
 
     nonisolated static func isImportedCommentaryLayerPlaybackEligible(

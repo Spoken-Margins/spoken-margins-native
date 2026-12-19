@@ -450,6 +450,8 @@ targets:
       - path: Packages/SessionKit/Sources/SessionKit/TranscriptImportMessage.swift
       # An MP3 or audiobook file is copied into the App Group unread (#5683), for the app's import from Files to add.
       - path: Packages/SessionKit/Sources/SessionKit/SharedAudioHandoffFolder.swift
+      # A shared PDF over the 50 MB limit ends the share with its own sentence (#6446). Foundation-only, host-tested.
+      - path: Packages/SessionKit/Sources/SessionKit/SharedPDFTooLarge.swift
       # A Google Doc link is tried once as a Word export on the share (#2998): the link rule, the fetch, Meet's short
       # titles and the copy steps' colours are Foundation-only and host-tested in SessionKit; the copy steps' view is the
       # app's own, compiled here too (SM_SHARE_EXTENSION keeps it from importing SessionKit).
