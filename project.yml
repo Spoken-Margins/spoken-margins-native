@@ -450,6 +450,8 @@ targets:
       # Foundation-only and host-tested in SessionKit, where the app's drain reads the same folder.
       - path: Packages/SessionKit/Sources/SessionKit/TranscriptHandoffFolder.swift
       - path: Packages/SessionKit/Sources/SessionKit/TranscriptImportMessage.swift
+      # A shared .txt or .md file is read with the app's one plain-text decoder (#6457). Foundation-only, host-tested.
+      - path: Packages/SessionKit/Sources/SessionKit/PlainTextFileDecoding.swift
       # An MP3 or audiobook file is copied into the App Group unread (#5683), for the app's import from Files to add.
       - path: Packages/SessionKit/Sources/SessionKit/SharedAudioHandoffFolder.swift
       # A shared PDF over the 50 MB limit ends the share with its own sentence (#6446). Foundation-only, host-tested.

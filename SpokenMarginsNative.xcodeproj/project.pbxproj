@@ -66,6 +66,7 @@
 		8ED0B846808331F1F9812086 /* maps in Resources */ = {isa = PBXBuildFile; fileRef = E0ABF1D829406CA5F06567CD /* maps */; };
 		907083EA86D05BC58D2D3A79 /* SessionKitAI in Frameworks */ = {isa = PBXBuildFile; productRef = E7C7184F382A54BFB372015B /* SessionKitAI */; };
 		93BDBE3759E50512647FCCB2 /* Defuddle-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 3D2052181FEAFB56EB0856FA /* Defuddle-LICENSE.txt */; };
+		9DF71AB10602E88078877626 /* PlainTextFileDecoding.swift in Sources */ = {isa = PBXBuildFile; fileRef = 261FBCD93B6140C45A4FF81F /* PlainTextFileDecoding.swift */; };
 		A2D0366161FA302E7139746D /* SharedTextIntake.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45170E0354730F22BB2E258A /* SharedTextIntake.swift */; };
 		A391E3C44188F2FE5A49C93B /* ptts in Frameworks */ = {isa = PBXBuildFile; productRef = 893FEBD7410AEC3A77FCF5FA /* ptts */; };
 		A469E0E81FDD0D6EC7A18332 /* GoogleDocCopyStepsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E65ABD32023B87E177B038D /* GoogleDocCopyStepsView.swift */; };
@@ -199,6 +200,7 @@
 		1EF39AB56D81B9CC450B08A2 /* emoji-article-crash-regression.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "emoji-article-crash-regression.txt"; sourceTree = "<group>"; };
 		1FB65F7C5B34151CFB025D14 /* licenses */ = {isa = PBXFileReference; lastKnownFileType = folder; name = licenses; path = "Contracts/voice-models/licenses"; sourceTree = SOURCE_ROOT; };
 		24A38466A3585C2A50A7F79A /* capabilities */ = {isa = PBXFileReference; lastKnownFileType = folder; name = capabilities; path = Contracts/fixtures/capabilities; sourceTree = SOURCE_ROOT; };
+		261FBCD93B6140C45A4FF81F /* PlainTextFileDecoding.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlainTextFileDecoding.swift; sourceTree = "<group>"; };
 		319720F5D1C48499C77B9EE3 /* WatchContract.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchContract.swift; sourceTree = "<group>"; };
 		35008AA9EAA8179AA2B50C21 /* GoogleDocLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleDocLink.swift; sourceTree = "<group>"; };
 		36E0E49E13407DED3533C291 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
@@ -533,6 +535,7 @@
 				554AB90C8F67E25771B27AE9 /* ListenerErrorText.swift */,
 				4862005D70FCAAD37CE521AA /* LiveSessionMarkInbox.swift */,
 				5990E7D7943F6BA780972F84 /* MeetingDocTitle.swift */,
+				261FBCD93B6140C45A4FF81F /* PlainTextFileDecoding.swift */,
 				B7320FFAE0B872D361CC2789 /* SharedAudioHandoffFolder.swift */,
 				6EADF0ADF906AD86C7BAA9FB /* SharedPDFTooLarge.swift */,
 				45170E0354730F22BB2E258A /* SharedTextIntake.swift */,
@@ -1105,6 +1108,7 @@
 				4D8966E33B3E6983E1BC186C /* GoogleDocStepsPalette.swift in Sources */,
 				EDDCF26F9D6C48C4A0082CFC /* ListenerErrorText.swift in Sources */,
 				41572750371458FB46B2BF6C /* MeetingDocTitle.swift in Sources */,
+				9DF71AB10602E88078877626 /* PlainTextFileDecoding.swift in Sources */,
 				4107C26D658CC87B390521AA /* SharedAudioHandoffFolder.swift in Sources */,
 				5B04BF1EB67F10D7DE9C944B /* SharedPDFTooLarge.swift in Sources */,
 				A2D0366161FA302E7139746D /* SharedTextIntake.swift in Sources */,
