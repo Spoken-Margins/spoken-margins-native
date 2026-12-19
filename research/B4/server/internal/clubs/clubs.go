@@ -28,6 +28,7 @@
 package clubs
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -355,6 +356,39 @@ func (s *Store) posts(id string) (infos []PostInfo, bytesHeld int64, count int) 
 	return infos, bytesHeld, len(infos)
 }
 
+// samePost finds a post of the box, live or disabled by a report, whose bytes are exactly packet. Every sealed post
+// carries a fresh 12-byte nonce and a tag over it, so two posts are byte-equal only when one is a retry of the other:
+// the nonce is the client-made id, and the server keeps nothing new to tell posts apart. Only files of the same size
+// are read.
+func (s *Store) samePost(id string, infos []PostInfo, packet []byte) (int, bool) {
+	size := int64(len(packet))
+	for _, info := range infos {
+		if info.Size == size && s.fileIs(s.path(id, "posts", strconv.Itoa(info.Seq)), packet) {
+			return info.Seq, true
+		}
+	}
+	entries, err := os.ReadDir(s.path(id, "disabled"))
+	if err != nil {
+		return 0, false
+	}
+	for _, e := range entries {
+		n, err := strconv.Atoi(e.Name())
+		if err != nil || n < 1 || strconv.Itoa(n) != e.Name() {
+			continue
+		}
+		if info, err := e.Info(); err == nil && info.Mode().IsRegular() && info.Size() == size && s.fileIs(s.path(id, "disabled", e.Name()), packet) {
+			return n, true
+		}
+	}
+	return 0, false
+}
+
+// fileIs reports whether the file at path holds exactly want.
+func (s *Store) fileIs(path string, want []byte) bool {
+	got, err := os.ReadFile(path)
+	return err == nil && bytes.Equal(got, want)
+}
+
 // contentBytes is what a club's header and posts hold.
 func (s *Store) contentBytes(id string) int64 {
 	var n int64
@@ -475,6 +509,12 @@ func (s *Store) Post(id, postProof string, packet []byte, now time.Time) (int, e
 		return 0, ErrUnsealed
 	}
 	infos, held, count := s.posts(id)
+	// A retry of a post the box already took (#6538): the page kept the sealed bytes after a send whose answer was
+	// lost, so the same bytes mean the same post. Its number answers again, before any cap, and nothing is stored.
+	if seq, ok := s.samePost(id, infos, packet); ok {
+		s.touch(id, m, now) // as a post does; a failed day mark only means the club may expire a day early
+		return seq, nil
+	}
 	size := int64(len(packet))
 	if count >= maxPosts || held+s.disabledBytes(id)+size > maxBytes {
 		return 0, ErrClubFull
