@@ -47,6 +47,14 @@ public struct SavedMarginPhotos: Equatable, Sendable {
 
     public func photo(forMarginId id: String) -> SavedMarginPhoto? { byMarginId[id] }
 
+    /// The photo of `margin`, only when it is the very Margin a record links: one the live-session placer wrote on
+    /// its item, whose item holds that id. Margin ids are numbered per session, so a bare-id lookup would put a
+    /// session's photo on every other Margin in the Library with the same id (#6435).
+    public func photo(for margin: Interjection) -> SavedMarginPhoto? {
+        guard LiveSessionMarginPlacer.placed(margin), marginIdsByItem[margin.itemId]?.contains(margin.id) == true else { return nil }
+        return byMarginId[margin.id]
+    }
+
     /// Adds the record's photos, replacing whatever that item had before.
     ///
     /// A live Margin counts only when its photo keeps the rules (`validPhoto`) and its id is a key in
