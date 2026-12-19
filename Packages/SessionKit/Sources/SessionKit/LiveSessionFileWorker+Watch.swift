@@ -50,23 +50,54 @@ extension LiveSessionFileWorker {
     /// because the listener deleted it here, or nil when the phone doesn't have it yet, so the Watch sends it again.
     func answerForHeld(id: String) -> WatchMarginAnswer? {
         let transfer = WatchMarginTransfer(id: id, wallStart: Date(timeIntervalSince1970: 1), durationMs: 0)
+        let sha = openWatchInbox()?.entry(transfer.captureId)?.metadata.sha256 ?? ""
+        return watchVerdict(for: transfer, expected: sha).answer
+    }
+
+    /// What the phone holds for one Watch Margin, decided in one order for every path that answers the Watch: a hello,
+    /// a Margin's details, a fresh copy, a repeat of a capture already dealt with, and a repeat whose file is gone
+    /// (#6532). The order:
+    ///
+    /// 1. Deleted on the phone: refused. First, because deleting a Margin or its session leaves its recording file
+    ///    on disk (only photos are removed), so the file alone would say "already filed" for something deleted.
+    /// 2. Neither held by a session nor dealt with by the inbox: `.notHeld`, for the caller to file or refuse.
+    /// 3. The recording in place with these bytes: "already filed". A Margin a session holds first gets its recording
+    ///    put back from `source` when it went missing or is half a copy (`WatchRecordingHold.ensure`).
+    /// 4. Other bytes in place: refused as a different copy, and the caller keeps the copy that arrived.
+    /// 5. A session holds it but its recording is not in place: `.wait`, no answer, so the Watch sends it again.
+    ///
+    /// `expected` is the checksum the phone recorded for this capture (empty when it never kept one).
+    func watchVerdict(
+        for transfer: WatchMarginTransfer, expected: String, putBackFrom source: URL? = nil,
+        status: WatchMarginReceipt.Status = .duplicate
+    ) -> WatchVerdict {
         let captureId = transfer.captureId
-        let sha = openWatchInbox()?.entry(captureId)?.metadata.sha256 ?? ""
+        let receipt = WatchMarginReceipt(captureId: captureId, sha256: expected, status: status)
         if deletions.marginIds.contains(transfer.marginId) {
-            return WatchMarginAnswer(
-                receipt: WatchMarginReceipt(captureId: captureId, sha256: sha, status: .duplicate), outcome: .rejected,
-                reason: LiveSessionFiling.RejectReason.marginDeleted.words
-            )
+            return .answer(WatchMarginAnswer(
+                receipt: receipt, outcome: .rejected, reason: LiveSessionFiling.RejectReason.marginDeleted.words))
         }
-        guard let holder = sessions().values.first(where: { $0.margins.contains { $0.id == transfer.marginId } }) else { return nil }
-        // "Already filed" lets the Watch delete its copy: only with the recording in place (#6532). Otherwise no answer,
-        // and the Watch sends it again, which puts the recording back.
-        guard case let .held(heldSha) = WatchRecordingHold.check(recordingURL(for: transfer.audioPath), expected: sha) else { return nil }
-        return WatchMarginAnswer(
-            receipt: WatchMarginReceipt(captureId: captureId, sha256: heldSha, status: .duplicate), outcome: .alreadyFiled,
-            sessionId: holder.id, filedIn: Self.name(of: holder),
-            positionMs: holder.margins.first { $0.id == transfer.marginId }?.sessionOffsetMs
-        )
+        let holder = sessions().values.first { $0.margins.contains { $0.id == transfer.marginId } }
+        let dealtWith = openWatchInbox()?.entry(captureId)?.state == .incorporated
+        guard holder != nil || dealtWith else { return .notHeld }
+        let destination = recordingURL(for: transfer.audioPath)
+        // Only a Margin a session holds gets a recording put back: one dealt with and held by none (refused, or on an
+        // episode) is answered by what is there.
+        let hold = holder == nil
+            ? WatchRecordingHold.check(destination, expected: expected)
+            : WatchRecordingHold.ensure(destination, from: source, expected: expected, watchSent: transfer.sha256)
+        switch hold {
+        case let .held(sha):
+            return .answer(WatchMarginAnswer(
+                receipt: WatchMarginReceipt(captureId: captureId, sha256: sha, status: status), outcome: .alreadyFiled,
+                sessionId: holder?.id, filedIn: holder.map(Self.name(of:)),
+                positionMs: holder?.margins.first { $0.id == transfer.marginId }?.sessionOffsetMs
+            ))
+        case .different:
+            return .differentCopy(WatchMarginAnswer(receipt: receipt, outcome: .rejected, reason: WatchMarginAnswer.differentCopyWords))
+        case .missing:
+            return holder == nil ? .notHeld : .wait
+        }
     }
 
     /// The listener deleted a waiting Margin on the Watch: a copy that arrives later is refused, and one the phone
@@ -80,5 +111,24 @@ extension LiveSessionFileWorker {
         holder.margins.removeAll { $0.id == marginId }
         noteUnseen(from: all[holder.id] ?? holder, to: holder)
         try? persist([holder])
+    }
+}
+
+/// `LiveSessionFileWorker.watchVerdict`: what the phone can say about one Watch Margin from what it holds now.
+enum WatchVerdict: Equatable {
+    /// Final: "already filed" with the recording in place, or refused because the listener deleted it here.
+    case answer(WatchMarginAnswer)
+    /// Refused: another recording is in place. The phone keeps the copy that arrived.
+    case differentCopy(WatchMarginAnswer)
+    /// A session holds it but its recording is not in place: no answer yet, so the Watch sends it again.
+    case wait
+    /// Not held and not dealt with: the caller files it (a first arrival) or refuses it (a repeat).
+    case notHeld
+
+    var answer: WatchMarginAnswer? {
+        switch self {
+        case let .answer(answer), let .differentCopy(answer): answer
+        case .wait, .notHeld: nil
+        }
     }
 }

@@ -175,7 +175,54 @@ final class WatchRefusedRetryTests: XCTestCase {
         XCTAssertEqual(reply.answers, [], "unanswered, so the Watch sends the recording again")
     }
 
-    // MARK: Putting a recording in place never leaves half a file or loses one (review of #6557)
+    // MARK: Deletions come first, on every path (review of #6557)
+
+    /// Filed, its answer lost, then the listener deleted the Margin on the phone. Deleting a Margin leaves its recording
+    /// file on disk, so a check of the file alone would say "already filed" for something deleted.
+    private func filedThenDeleted(_ margin: WatchMarginTransfer) async throws -> LiveSessionFileWorker {
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
+        try await worker.save(LiveSession(id: "live", startedAt: t0), generation: 1)
+        try deliver(worker, margin)
+        _ = await worker.fileWatchInbox(now: t0.addingTimeInterval(20)) // its answer was lost
+        await worker.forgetMargin(id: margin.marginId)
+        let destination = try XCTUnwrap(worker.recordingURL(for: margin.audioPath))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: destination.path), "the recording stays after the delete")
+        return worker
+    }
+
+    func testARepeatOfAMarginDeletedAfterFilingIsRefusedNotAlreadyFiled() async throws {
+        let margin = spoken("m1", at: 10)
+        let worker = try await filedThenDeleted(margin)
+        try deliver(worker, margin)
+        let again = try onlyAnswer(await worker.fileWatchInbox(now: t0.addingTimeInterval(30)))
+        XCTAssertFalse(again.confirmsFiled)
+        XCTAssertEqual(again.reason, LiveSessionFiling.RejectReason.marginDeleted.words)
+    }
+
+    func testHelloAndARepeatGiveTheSameAnswerForADeletedMargin() async throws {
+        let margin = spoken("m1", at: 10)
+        let worker = try await filedThenDeleted(margin)
+        let hello = WatchEnvelope(seq: 1, sentAt: t0, clock: nil, message: .hello(holding: ["m1"]))
+        let reply = await worker.applyWatch(hello, now: t0.addingTimeInterval(25))
+        try deliver(worker, margin)
+        let again = try onlyAnswer(await worker.fileWatchInbox(now: t0.addingTimeInterval(30)))
+        let helloAnswer = try XCTUnwrap(reply.answers.first)
+        XCTAssertEqual(helloAnswer.outcome, again.outcome)
+        XCTAssertEqual(helloAnswer.reason, again.reason)
+    }
+
+    // MARK: Putting a recording back never leaves half a file or loses one (review of #6557)
+
+    /// A session that already holds Margin `margin` (filed before), with the inbox knowing nothing of it.
+    private func workerHolding(_ margin: WatchMarginTransfer) async throws -> LiveSessionFileWorker {
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
+        var session = LiveSession(id: "live", startedAt: t0)
+        var held = LiveSessionMargin(id: margin.marginId, text: "", markedAt: margin.wallStart)
+        held.audioPath = margin.audioPath
+        session.margins.append(held)
+        try await worker.save(session, generation: 1)
+        return worker
+    }
 
     private func plant(_ text: String, at url: URL) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -185,6 +232,54 @@ final class WatchRefusedRetryTests: XCTestCase {
     private func files(besides url: URL) throws -> [String] {
         let names = try FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)
         return names.filter { $0 != url.lastPathComponent }.sorted()
+    }
+
+    func testAHalfCopiedRecordingIsReplacedByAWholeCopyAndKeptAside() async throws {
+        let margin = spoken("m1", at: 10)
+        let worker = try await workerHolding(margin)
+        let destination = try XCTUnwrap(worker.recordingURL(for: margin.audioPath))
+        try plant("audi", at: destination) // the app died mid-copy
+
+        try deliver(worker, margin)
+        let answer = try onlyAnswer(await worker.fileWatchInbox(now: t0.addingTimeInterval(30)))
+        XCTAssertEqual(answer.outcome, .alreadyFiled)
+        XCTAssertEqual(answer.receipt.sha256, margin.sha256)
+        XCTAssertEqual(try Data(contentsOf: destination), Data("audio-m1".utf8))
+        let aside = try files(besides: destination)
+        XCTAssertEqual(aside.count, 1, "the file it replaced is kept, not overwritten: \(aside)")
+    }
+
+    func testARepeatReplacesAHalfCopiedRecordingToo() async throws {
+        let margin = spoken("m1", at: 10)
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
+        try await worker.save(LiveSession(id: "live", startedAt: t0), generation: 1)
+        try deliver(worker, margin)
+        _ = await worker.fileWatchInbox(now: t0.addingTimeInterval(20))
+        let destination = try XCTUnwrap(worker.recordingURL(for: margin.audioPath))
+        try plant("audi", at: destination)
+
+        try deliver(worker, margin)
+        let answer = try onlyAnswer(await worker.fileWatchInbox(now: t0.addingTimeInterval(30)))
+        XCTAssertEqual(answer.outcome, .alreadyFiled)
+        XCTAssertEqual(try Data(contentsOf: destination), Data("audio-m1".utf8))
+    }
+
+    func testADifferentRecordingIsNeverOverwrittenWithoutAChecksumAndTheInboxKeepsItsCopy() async throws {
+        // A Watch that sent no checksum: nothing proves the new copy is the right one.
+        let margin = WatchMarginTransfer(id: "m1", wallStart: t0.addingTimeInterval(10), durationMs: 2_000)
+        let worker = try await workerHolding(margin)
+        let destination = try XCTUnwrap(worker.recordingURL(for: margin.audioPath))
+        try plant("another recording", at: destination)
+
+        try deliver(worker, margin)
+        let answer = try onlyAnswer(await worker.fileWatchInbox(now: t0.addingTimeInterval(30)))
+        XCTAssertEqual(answer.outcome, .rejected)
+        XCTAssertEqual(answer.reason, WatchMarginAnswer.differentCopyWords)
+        XCTAssertEqual(try Data(contentsOf: destination), Data("another recording".utf8))
+        let inbox = try WatchMarginInbox(directory: try XCTUnwrap(worker.receivedDirectory))
+        XCTAssertNotEqual(inbox.entry(margin.captureId)?.state, .incorporated, "not marked dealt with")
+        let stored = try XCTUnwrap(inbox.audioURL(margin.captureId))
+        XCTAssertEqual(try Data(contentsOf: stored), Data("audio-m1".utf8), "the inbox keeps the arriving copy")
     }
 
     func testAnInterruptedCopyLeavesTheDestinationAsItWasAndNoHalfFile() throws {
