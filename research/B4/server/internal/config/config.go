@@ -43,10 +43,11 @@ const (
 	ServiceRelay          = "relay"
 	ServiceClubs          = "clubs"
 	ServiceReplies        = "replies"
+	ServiceStories        = "stories"
 )
 
 // KnownServices are the switches the owner can flip.
-var KnownServices = []string{ServiceLinks, ServiceAttest, ServiceBridge, ServiceMaps, ServiceTokens, ServiceMapUploadToken, ServiceRelay, ServiceClubs, ServiceReplies}
+var KnownServices = []string{ServiceLinks, ServiceAttest, ServiceBridge, ServiceMaps, ServiceTokens, ServiceMapUploadToken, ServiceRelay, ServiceClubs, ServiceReplies, ServiceStories}
 
 type Service struct {
 	Enabled bool `json:"enabled"`

@@ -47,6 +47,8 @@ import (
 	"spokenmargins.dev/bridge/internal/reports"
 	"spokenmargins.dev/bridge/internal/senders"
 	"spokenmargins.dev/bridge/internal/store"
+	"spokenmargins.dev/bridge/internal/storekit"
+	"spokenmargins.dev/bridge/internal/stories"
 	"spokenmargins.dev/bridge/internal/tokens"
 )
 
@@ -142,6 +144,12 @@ type Server struct {
 	// A club request carries no install identity: the club's proof is its only credential.
 	Clubs *clubs.Store
 
+	// Stories stores private stories (#851, stories.go). Nil answers 503 like the stories switch being off.
+	// StoreKit verifies Apple's signed purchases and app transactions; nil turns unlocks off and lets a story
+	// be made without an app transaction (the test setup).
+	Stories  *stories.Store
+	StoreKit *storekit.Verifier
+
 	// Relay fetches feeds and pages for the web app (#2985). Nil, or no
 	// origins, answers 503 like the switch being off.
 	Relay *relay.Relay
@@ -169,6 +177,8 @@ type Server struct {
 	// network cannot fill the clubs folder in less than a day. Reads are not counted, as link reads are not.
 	ClubWritesPerIPPerHour int
 	ClubBytesPerIPPerHour  int64
+	// StoryWritesPerIPPerHour caps story requests per client network and hour, zero meaning 60.
+	StoryWritesPerIPPerHour int
 
 	once             sync.Once
 	ipSecret         []byte
@@ -181,6 +191,7 @@ type Server struct {
 	linkReportWindow window
 	linkOpenedWindow window
 	clubWindow       window
+	storyWindow      window
 	clubReportWindow window
 	clubBytes        byteWindow
 	linkSlots        chan struct{}
@@ -280,6 +291,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+PathClubs+"/{id}/close", s.closeReplyBox)
 	mux.HandleFunc("GET /c/club-page.mjs", s.getClubScript)
 	mux.HandleFunc("GET /c/{id}", s.getClubPage)
+	s.storyRoutes(mux)
 	if len(s.LinkOrigins) > 0 {
 		// Registered only with origins listed, so an empty list leaves
 		// OPTIONS answering 405 as it always has.
@@ -303,6 +315,9 @@ var loggedRoutes = map[string]bool{
 // logRoute is the route name the request log may record for path.
 func logRoute(path string) string {
 	if route, ok := isClubRoute(path); ok {
+		return route
+	}
+	if route, ok := isStoryRoute(path); ok {
 		return route
 	}
 	switch {
