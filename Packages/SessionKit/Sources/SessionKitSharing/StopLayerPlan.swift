@@ -360,8 +360,11 @@ public enum StopLayerPlan {
         chapters.sorted { $0.startChar < $1.startChar }.last { $0.startChar <= offset }
     }
 
+    /// Whether `layer` is the stop set `reply`'s contributor already has on the item. A quote link's kept notes
+    /// (`QuoteLinkStops.isTimePlaced`, #6376) are their own set: they share the AI's maker and `by`, but a list's stops
+    /// must neither be skipped because of them nor replace them.
     private static func sameContributor(_ layer: ImportedCommentaryLayer, _ reply: StopLayerReply) -> Bool {
-        layer.stopMaker == reply.madeBy && (layer.displayLabel ?? "") == (reply.by ?? "")
+        !QuoteLinkStops.isTimePlaced(layer) && layer.stopMaker == reply.madeBy && (layer.displayLabel ?? "") == (reply.by ?? "")
     }
 
     static func stopNumber(_ record: ImportedCommentaryInterjection) -> Int {
