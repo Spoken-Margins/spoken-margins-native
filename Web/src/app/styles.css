@@ -3347,6 +3347,19 @@ body:not(:has(.mini-player)) .toasts {
   color: var(--ink);
 }
 
+/* On a link sent to many listeners (#6012): who hears an answer, said beside the composer before Send. */
+.who-hears {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.who-hears svg {
+  flex: none;
+  margin-top: 2px;
+}
+
 /* Every composer opens in the dock's place (#5802), so Send is never out of view. Not modal; the page above scrolls. */
 .np-dock-composing {
   max-height: 72vh;

@@ -41,7 +41,11 @@ struct MarginsTabRowView: View {
     static let unheardBlue = AppColors.unheard
 
     private var row: MarginsControlCenter.Row { entry.row }
-    private var isHeard: Bool { row.hearing == .heard && !isPlaying }
+    /// A stop is stored as heard from the moment it is added (#5475), so its row never says "Heard": it would claim the
+    /// listener reached a stop they haven't (owner, 2026-12-18).
+    private var isHeard: Bool { row.hearing == .heard && !isPlaying && !row.isStop }
+    /// "Not read aloud" is a friend's silent Margin. A stop is read aloud when the listener reaches it with Autoplay on.
+    private var saysNotReadAloud: Bool { goesTo && !row.isStop }
     private var isUnheard: Bool { row.hearing == .unheard && !isPlaying }
 
     var body: some View {
@@ -108,7 +112,8 @@ struct MarginsTabRowView: View {
 
     /// The header wraps at large text rather than cut the name or the time (#5643: the line never truncates). It is one
     /// `Text`, so it wraps only between words: as an `HStack` of separate texts squeezed beside the star and Jump it split
-    /// words into letters at accessibility5 ("yo / u", "1:4 / 9", #5623, #5775). The row's label is on its button.
+    /// words into letters at accessibility5 ("yo / u", "1:4 / 9", #5623, #5775). The row's label is on its button. Its
+    /// size stops at xxxLarge (set by `marginHeaderLine`), so a long name can't take three lines (#5775).
     private var header: some View {
         HStack(spacing: 6) {
             if isUnheard {
@@ -130,7 +135,7 @@ struct MarginsTabRowView: View {
         if let ms = row.timeMs { parts.append(Text(MarginReplyWords.clock(milliseconds: ms))) }
         if hasNoPlace { parts.append(Text(MarginRowWording.noPlace)) }
         if let placeText { parts.append(Text(placeText)) }
-        if goesTo { parts.append(Text(SilentMarginWords.notReadAloudSuffix.trimmingCharacters(in: CharacterSet(charactersIn: " ·")))) }
+        if saysNotReadAloud { parts.append(Text(SilentMarginWords.notReadAloudSuffix.trimmingCharacters(in: CharacterSet(charactersIn: " ·")))) }
         if isPlaying {
             parts.append(Text("\(Image(systemName: "waveform")) Playing").foregroundStyle(AppColors.listeningAccent).fontWeight(.semibold))
         } else if isHeard {
@@ -250,10 +255,10 @@ struct MarginsTabRowView: View {
         if let placeText { parts.append(placeText) }
         switch row.hearing {
         case .unheard: parts.append("Unheard")
-        case .heard: parts.append("Heard")
+        case .heard: if !row.isStop { parts.append("Heard") }
         case .yours: if row.isStarred { parts.append("Starred") }
         }
-        if goesTo { parts.append("Not read aloud") }
+        if saysNotReadAloud { parts.append("Not read aloud") }
         if isPlaying { parts.append("Playing") }
         switch row.words {
         case .text(let text):

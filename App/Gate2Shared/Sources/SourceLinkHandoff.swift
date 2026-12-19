@@ -203,6 +203,8 @@ public struct SourceLinkHandoffStore: @unchecked Sendable {
 
     /// Copies a share-extension file representation into the App Group while
     /// the provider URL is still valid. The main app performs all PDF parsing.
+    /// The 50 MB bound is a backstop: the share extension checks
+    /// `SharedPDFTooLarge` first, so the listener reads why (#6446).
     public func savePDF(from sourceURL: URL, suggestedFilename: String? = nil) throws -> URL {
         let values = try sourceURL.resourceValues(forKeys: [.fileSizeKey])
         if let fileSize = values.fileSize, fileSize > 50 * 1_024 * 1_024 {
