@@ -133,7 +133,9 @@ def fetch(workdir, remote, base, prs, token=None, log=print):
     # Last run's refs and any worktree a killed run left behind.
     for ref in git(workdir, 'for-each-ref', '--format=%(refname)', 'refs/lane-conflicts/').stdout.split():
         git(workdir, 'update-ref', '-d', ref, check=False)
-    for stale in Path(tempfile.gettempdir()).glob('sm-lane-merge-*'):
+    # Only this cache's own merge trees (#6492): another run with another cache, such as a second test process,
+    # may be mid-merge in one of its own, and the system temp folder is shared with all of them.
+    for stale in merge_root(workdir).glob('sm-lane-merge-*'):
         shutil.rmtree(stale, ignore_errors=True)
     git(workdir, 'worktree', 'prune', check=False)
     git(workdir, 'fetch', '-q', '--no-tags', 'origin', f'+refs/heads/{base}:refs/lane-conflicts/base', auth=token)
@@ -148,13 +150,26 @@ def fetch(workdir, remote, base, prs, token=None, log=print):
     return git(workdir, 'rev-parse', 'refs/lane-conflicts/base').stdout.strip(), fetched
 
 
+def merge_root(workdir):
+    """Where a cache's merge trees go: a folder beside the cache, never the shared system temp folder (#6492).
+
+    The sweep clears every leftover tree here before it starts. With the trees in the system temp folder, one run
+    deleted another run's tree mid-merge, so the other read a real conflict as "could not check": the cause of
+    test_lane_conflicts failing whenever two test runs shared a machine.
+    """
+    workdir = Path(workdir).resolve()  # absolute: git adds the tree with the cache as its cwd
+    return workdir.parent / f'{workdir.name}.merge-trees'
+
+
 def conflicts_with(workdir, base_sha, head_sha):
     """The files that conflict when head_sha is merged onto base_sha, [] for a clean merge.
 
     Raises when git fails for any other reason, so a doubtful run never reads as a conflict.
     """
     workdir = Path(workdir)
-    tree = Path(tempfile.mkdtemp(prefix='sm-lane-merge-'))
+    root = merge_root(workdir)
+    root.mkdir(parents=True, exist_ok=True)
+    tree = Path(tempfile.mkdtemp(prefix='sm-lane-merge-', dir=root))
     try:
         git(workdir, 'worktree', 'add', '-q', '--detach', str(tree), base_sha)
         merged = git(tree, 'merge', '--no-commit', '--no-ff', head_sha, check=False)
