@@ -19,22 +19,29 @@ public enum ScannedPDFText {
         }
     }
 
-    /// The pages to read from their pictures, given each page's text layer. A page is a picture when its text layer
-    /// is empty, or is short and the same short text sits on other short pages too (a stamp over every scan). A short
-    /// page of its own words (a slide, a poem, a chapter opener) is text. A PDF is read this way only when half or more
-    /// of its pages are pictures, so a PDF of text with a few figure pages keeps its exact text, and a scan with a
-    /// typed cover page is still read. Empty means: use the text layer as it is.
-    public static func pagesToRecognize(textLayerByPage texts: [String?]) -> [Int] {
+    /// The pages to read from their pictures, given each page's text layer and whether the page draws a picture. A page
+    /// is a picture when its text layer is empty, or when it draws a picture and its short text is the same short text
+    /// that sits on other short pages too (a stamp over every scan). A short page of its own words (a slide, a poem, a
+    /// chapter opener) is text, and so is a short page with no picture under its words, however alike its neighbours
+    /// read: a collection whose story pages differ only by their numbers was read as a scan and lost its chapters
+    /// (#6603). A PDF is read this way only when half or more of its pages are pictures, so a PDF of text with a few
+    /// figure pages keeps its exact text, and a scan with a typed cover page is still read. Empty means: use the text
+    /// layer as it is.
+    public static func pagesToRecognize(textLayerByPage texts: [String?], drawsPictureByPage pictures: [Bool]) -> [Int] {
         guard !texts.isEmpty else { return [] }
         let counts = texts.map(textLayerCharacterCount)
+        func drawsPicture(_ index: Int) -> Bool { index < pictures.count && pictures[index] }
         let short = texts.indices.filter { counts[$0] < minimumTextLayerCharacters }
+        // Only short pages that are empty or draw a picture can be scans; typed short pages don't raise the bar a stamp
+        // must clear, or a scan with a few typed pages among it would go unread.
+        let candidates = short.filter { counts[$0] == 0 || drawsPicture($0) }
         var stampPages: [String: Int] = [:]
-        for index in short where counts[index] > 0 { stampPages[stampKey(texts[index]), default: 0] += 1 }
-        let pictures = short.filter { index in
-            counts[index] == 0 || (stampPages[stampKey(texts[index])] ?? 0) >= max(2, (short.count + 1) / 2)
+        for index in candidates where counts[index] > 0 { stampPages[stampKey(texts[index]), default: 0] += 1 }
+        let picturePages = candidates.filter { index in
+            counts[index] == 0 || (stampPages[stampKey(texts[index])] ?? 0) >= max(2, (candidates.count + 1) / 2)
         }
-        guard pictures.count * 2 >= texts.count else { return [] }
-        return pictures
+        guard picturePages.count * 2 >= texts.count else { return [] }
+        return picturePages
     }
 
     /// A short text layer with its numbers and spacing taken out, so the same stamp on pages 3 and 4 matches.

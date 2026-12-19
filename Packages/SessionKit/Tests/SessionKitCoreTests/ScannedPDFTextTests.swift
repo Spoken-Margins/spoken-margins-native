@@ -14,32 +14,58 @@ final class ScannedPDFTextTests: XCTestCase {
     private let stamp = "This material may be protected by copyright law (Title 17 U.S. Code). Licensed to one student."
 
     func testAPDFOfOnlyPicturesIsReadOnEveryPage() {
-        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [nil, "", " \n"]), [0, 1, 2])
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [nil, "", " \n"], drawsPictureByPage: [true, true, true]), [0, 1, 2])
     }
 
     func testAStampOverEachScanStillCountsAsAPicture() {
         XCTAssertLessThan(ScannedPDFText.textLayerCharacterCount(stamp), ScannedPDFText.minimumTextLayerCharacters)
-        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [stamp, stamp + " 2", stamp]), [0, 1, 2])
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [stamp, stamp + " 2", stamp], drawsPictureByPage: [true, true, true]), [0, 1, 2])
     }
 
     func testATypedCoverPageBeforeAScanReadsOnlyTheScannedPages() {
-        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [page, "", stamp, stamp]), [1, 2, 3])
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [page, "", stamp, stamp], drawsPictureByPage: [false, true, true, true]), [1, 2, 3])
     }
 
     func testAPDFOfTextWithAFewFigurePagesKeepsItsTextLayer() {
-        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [page, "Figure 2", page, page, ""]), [])
-        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [page]), [])
-        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: []), [])
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [page, "Figure 2", page, page, ""], drawsPictureByPage: [false, true, false, false, true]), [])
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [page], drawsPictureByPage: [false]), [])
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [], drawsPictureByPage: []), [])
     }
 
     func testShortPagesOfTheirOwnWordsAreTextNotPictures() {
         // A slide deck or a book of poems: every page short, each in its own words.
         let slides = ["Why we sleep", "Memory and the hippocampus", "Naps help 1", "Questions?"]
-        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: slides), [])
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: slides, drawsPictureByPage: slides.map { _ in true }), [])
+    }
+
+    func testShortPagesThatDifferOnlyByNumberAreTextWhenTheyDrawNoPicture() {
+        // A collection with a printed contents page, then one short page per story: "Story 1" to "Story 20" read alike
+        // once their numbers are taken out, but no page draws a picture, so none is a scan (#6603).
+        let contents = "Collected Stories " + (1...20).map { "Story \($0)" }.joined(separator: " ")
+        let stories = (1...20).map { "Story \($0) This is the readable body of Story \($0), with enough ordinary prose." }
+        let texts = [contents] + stories
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: texts, drawsPictureByPage: texts.map { _ in false }), [])
+        // The same pages over scans are stamped scans, and are read.
+        XCTAssertEqual(
+            ScannedPDFText.pagesToRecognize(textLayerByPage: texts, drawsPictureByPage: [false] + stories.map { _ in true }),
+            Array(1...20))
+    }
+
+    func testAStampWithNoPictureUnderItIsText() {
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [stamp, stamp, stamp], drawsPictureByPage: [false, false, false]), [])
+    }
+
+    func testTypedShortPagesAmongStampedScansDontHideTheScans() {
+        // Two bare scans, two stamped scans and three short typed pages: the typed pages must not raise the bar.
+        let typed = ["Contents", "Preface", "Index"]
+        XCTAssertEqual(
+            ScannedPDFText.pagesToRecognize(
+                textLayerByPage: ["", "", stamp, stamp] + typed, drawsPictureByPage: [true, true, true, true, false, false, false]),
+            [0, 1, 2, 3])
     }
 
     func testHalfPicturesIsRead() {
-        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [page, nil]), [1])
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [page, nil], drawsPictureByPage: [false, false]), [1])
     }
 
     func testCharacterCountIgnoresSpacesAndLineBreaks() {
