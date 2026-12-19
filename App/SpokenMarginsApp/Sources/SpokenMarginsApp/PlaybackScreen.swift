@@ -1140,12 +1140,12 @@ struct PlaybackScreen: View {
                 // is always there, because a button that shows nothing gets no appear or change callbacks (#2968).
                 let completion = model.playbackCompletionPresence
                 marginRow.background { PlaybackMarkCompleteDiagnostics(presence: completion) }
-                if rows.contains(.markComplete) { nowEndLineView(nowEndLine(completion: completion)) }
+                if rows.contains(.markComplete) { nowEndLineSlot(nowEndLine(completion: completion)) }
             } else {
                 // #142: once finished, the same spoken + written row as during playback, so the flow is finish, add a
                 // recap Margin, then Export or Share on the end line under it (#6166).
                 marginRow
-                if model.snapshot.phase == .finished, !compact { nowEndLineView(nowEndLine(completion: .notYet)) }
+                if model.snapshot.phase == .finished, !compact { nowEndLineSlot(nowEndLine(completion: .notYet)) }
             }
         }
         if rows.contains(.returnToSourceLine) {
@@ -1184,6 +1184,18 @@ struct PlaybackScreen: View {
     /// 44 pt icons (VoiceOver still says "Export" and "Share Margins") and the line stops growing at accessibility3, the
     /// cap the old row under play had (#5501); there "Mark complete" may wrap to two lines rather than be cut. Fixed
     /// layouts, not ViewThatFits: the bounded dock measures its rows.
+    ///
+    /// The line keeps the room of all three from the first moment of the item (#6479): Mark complete arriving at three
+    /// quarters, with Export and Share, rose Add a Margin and the pencil a row under the listener's finger mid-listen. Now
+    /// the room is empty until then and nothing above it moves; a dock taller by one quiet row is the cost.
+    private func nowEndLineSlot(_ line: PlayerNowControls.EndLine) -> some View {
+        KeepsRoom {
+            nowEndLineView(.fullRoom)
+        } content: {
+            nowEndLineView(line)
+        }
+    }
+
     @ViewBuilder
     private func nowEndLineView(_ line: PlayerNowControls.EndLine) -> some View {
         if !line.isEmpty {

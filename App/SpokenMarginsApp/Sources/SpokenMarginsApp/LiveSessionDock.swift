@@ -139,12 +139,14 @@ struct LiveSessionDock: View {
                             .foregroundStyle(.white)
                             .lineLimit(1)
                             .minimumScaleFactor(0.5)
-                        if let caption = line.caption {
-                            Text(caption)
-                                .font(.caption)
-                                .foregroundStyle(AppColors.watchSecondary)
-                                .lineLimit(1)
-                        }
+                        // The caption's line is kept when there is none, so its coming and going with the clock
+                        // never moves the pane switch above the row (#6479).
+                        Text(line.caption ?? " ")
+                            .font(.caption)
+                            .foregroundStyle(AppColors.watchSecondary)
+                            .lineLimit(1)
+                            .opacity(line.caption == nil ? 0 : 1)
+                            .accessibilityHidden(line.caption == nil)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -157,7 +159,9 @@ struct LiveSessionDock: View {
     }
 
     /// Resume replaces End once the session has ended, for the 10 minutes after it (#2883), the same as the Watch's
-    /// and the Lock Screen card's. It goes when the window closes, without the screen redrawing for another reason.
+    /// and the Lock Screen card's. It goes when the window closes, without the screen redrawing for another reason, and
+    /// leaves its room behind: at the accessibility sizes, where it has a line of its own, the row shrank and the pane
+    /// switch above it dropped under the listener's finger (#6479). The listener's own End may change the row.
     @ViewBuilder
     private var endOrResume: some View {
         if isRunning {
@@ -179,6 +183,14 @@ struct LiveSessionDock: View {
                     .foregroundStyle(AppColors.onEvergreen)
                     .accessibilityLabel("Resume session")
                     .accessibilityIdentifier("liveSession.resume")
+                } else {
+                    Button {} label: {
+                        Label("Resume", systemImage: "play.circle").frame(minHeight: 44).padding(.horizontal, 6)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(true)
+                    .hidden()
+                    .accessibilityHidden(true)
                 }
             }
         }
