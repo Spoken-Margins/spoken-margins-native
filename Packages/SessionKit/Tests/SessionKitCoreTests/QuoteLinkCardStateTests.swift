@@ -34,6 +34,16 @@ final class QuoteLinkCardStateTests: XCTestCase {
                        "About here. I couldn't hear these words.")
     }
 
+    /// Addendum point 2: a link that came in during a recording was never listened for, so the card never says it
+    /// couldn't hear the words.
+    func testAQuoteNothingListenedForIsThePlainAboutHere() throws {
+        let state = QuoteLinkCardState(link: try threeStops(), finding: .aboutHere(atMs: 1_390_000, listened: false))
+        XCTAssertEqual(state.statusText, "About here.")
+        XCTAssertTrue(state.accessibilityLabel.hasSuffix(". About here."), state.accessibilityLabel)
+        XCTAssertFalse(state.accessibilityLabel.contains("Couldn't hear"))
+        XCTAssertEqual(state.keep, .keep)
+    }
+
     func testANoteOnlyLinkIsNeverListenedForAndOpensAtItsPlace() throws {
         let noteOnly = try link("episode=https%3A%2F%2Fa.example%2Fep.mp3&at=90&note=Why")
         XCTAssertFalse(QuoteLinkCardState.listensFor(noteOnly))

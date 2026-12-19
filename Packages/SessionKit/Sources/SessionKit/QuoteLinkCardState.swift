@@ -9,8 +9,9 @@ public struct QuoteLinkCardState: Equatable, Sendable {
         /// Heard: the cue is at the quote's real start.
         case found(startMs: Int)
         /// Not heard within the reach, ambiguous, Low Data Mode, Speech Recognition not allowed, or Play tapped first:
-        /// the cue stays at the estimate.
-        case aboutHere(atMs: Int)
+        /// the cue stays at the estimate. `listened` false: nothing was listened to (the link came in during a Margin
+        /// recording or a live session), so the card says the plain "About here.", never that it couldn't hear the words.
+        case aboutHere(atMs: Int, listened: Bool = true)
     }
 
     /// The Keep control in the card's top row.
@@ -24,7 +25,7 @@ public struct QuoteLinkCardState: Equatable, Sendable {
 
     public static let findingWords = "Finding these words…"
     public static let aboutHereWords = "About here. I couldn't hear these words."
-    /// A note-only link (no quote to listen for) at its `at`.
+    /// A note-only link (no quote to listen for) at its `at`, or a quote nothing listened for.
     public static let aboutHereNoQuoteWords = "About here."
 
     public var by: String?
@@ -82,8 +83,15 @@ public struct QuoteLinkCardState: Equatable, Sendable {
         switch finding {
         case .finding: return Self.findingWords
         case .found(let startMs): return "Starts at \(Self.clock(startMs))"
-        case .aboutHere: return quote == nil ? Self.aboutHereNoQuoteWords : Self.aboutHereWords
+        case .aboutHere: return triedToHear ? Self.aboutHereWords : Self.aboutHereNoQuoteWords
         }
+    }
+
+    /// Whether "couldn't hear these words" is true: there was a quote, and the phone listened for it.
+    private var triedToHear: Bool {
+        guard quote != nil else { return false }
+        if case .aboutHere(_, let listened) = finding { return listened }
+        return true
     }
 
     /// "2 more link notes · 31:05, 47:40"; "1 more link note · 31:05"; only the count when no stop has a place or when
@@ -116,7 +124,7 @@ public struct QuoteLinkCardState: Equatable, Sendable {
         switch finding {
         case .finding: parts.append("Finding these words.")
         case .found(let startMs): parts.append("Starts at \(Self.spokenClock(startMs)).")
-        case .aboutHere: parts.append(quote == nil ? "About here." : "About here. Couldn't hear these words.")
+        case .aboutHere: parts.append(triedToHear ? "About here. Couldn't hear these words." : "About here.")
         }
         return parts.joined(separator: " ")
     }

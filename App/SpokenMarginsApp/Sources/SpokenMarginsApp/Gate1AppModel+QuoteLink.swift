@@ -22,7 +22,7 @@ extension Gate1AppModel {
         #if SM_QUOTE_LINKS
         switch QuoteLink.parse(url) {
         case .failure(let refusal):
-            // Default taken: the failure banner, not the packet failure sheet.
+            // The failure banner, not the packet failure sheet (Design addendum on #6376, point 1).
             reportFailure("Couldn't open this link. \(refusal.words)")
         case .success(let link):
             startQuoteLinkArrival(link)
@@ -138,12 +138,16 @@ extension Gate1AppModel {
                                       isKept: opening.isKept))
         quoteLink.show(card)
 
-        // A Margin recording or a live session keeps going: the episode is added, the card waits for it, and nothing
-        // is cued under the recording (Design "Starting states").
+        // A Margin recording or a live session keeps going: the episode is added, the card waits for it at the guess,
+        // and nothing is cued under the recording (Design addendum, point 2). Nothing was listened to, so the card says
+        // the plain "About here.", never "I couldn't hear these words". A new episode's saved paused session
+        // (`openQuoteLinkEpisode`) is at the guess, so opening it later cues it there.
         // A card that can't listen says "About here" at once rather than "Finding" for ever.
-        func aboutHere() { quoteLink.settle(itemId: itemId, .aboutHere(atMs: opening.estimateMs)) }
+        func aboutHere(listened: Bool = true) {
+            quoteLink.settle(itemId: itemId, .aboutHere(atMs: opening.estimateMs, listened: listened))
+        }
         if recordingNavigationIsLocked || LiveSessionSpokenMargins.isRecordingOnPhone {
-            if card.state.finding == .finding { aboutHere() }
+            if card.state.finding == .finding { aboutHere(listened: false) }
             reportConfirmation("Added \(opening.title). Open it after this Margin to hear the quote.")
             return
         }
