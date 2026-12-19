@@ -536,6 +536,8 @@ struct PlaybackScreen: View {
             if selectedPane == .now { PinnedMarginCardView() }
             // A note read where it is cited: the same slot, never beside a friend's card (#3777).
             if selectedPane == .now { FootnoteCardPinnedView() }
+            // "Hear what changed" (#6006): which change of how many, and the Margin that asked for it.
+            if selectedPane == .now { DraftChangesCardView() }
             // The app's line before iOS asks about Speech Recognition; a friend's card keeps the slot first (#4715).
             if selectedPane == .now { SpeechAskCardSlot() }
         }
