@@ -18,8 +18,8 @@ It looks for twenty things:
   2. the Mac idle while Mac-only `ready` issues exist: no `where:mac` issue is in progress and not stale
   3. stale claims: an open `in-progress` issue with no comment, no commit on a `ws/<n>-` branch and no newly added
      label inside 6 hours, and whose claiming thread isn't active (owner's housekeeping call 2026-10-14). An open PR
-     naming it keeps it on its own only when armed, waiting on the owner's tap or with the Mac finisher; any other
-     open PR counts only by a commit or comment inside the 6 hours (#5699)
+     naming it keeps it on its own only when armed or labelled `owner-tap`/`needs-owner-tap`; any other open PR
+     (a `needs-mac` one too) counts only by a commit, comment or Mac finisher step inside the 6 hours (#5699)
   4. armed PRs red on their head (from the PR snapshot, scripts/sm_status.py)
   5. open PRs with a `/lane T4` request unanswered for over an hour, or the Mac tick's `Test Desk: GO`, with no
      Test Desk seen working for an hour
@@ -299,19 +299,26 @@ def claim_state(evidence, now, window=STALE_AFTER):
 
 
 def pr_holds_claim(row):
-    """Why an open PR keeps its issue's claim alive on its own, or '' (#5699). Armed, waiting on the owner's tap, or
-    handed to the Mac finisher: someone is moving it or it waits on him. Any other open PR (unarmed, a draft, dropped by
-    the queue: rule 16's kinds) counts only through a commit or comment inside the window, so a throwaway or dropped PR
-    no longer holds an issue `in-progress` for weeks (#3713 by #4695, #4438 by #4441)."""
+    """Why an open PR keeps its issue's claim alive on its own, or '' (#5699). Armed, or labelled as waiting on the
+    owner's tap: the labels rule 16 calls unarmed on purpose (UNARMED_ON_PURPOSE), so never one of its stalled kinds.
+    Any other open PR (unarmed, a draft, dropped by the queue, with the Mac finisher, an unlabelled owner-tap diff)
+    counts only through a commit, comment or finisher step inside the window, so a throwaway or dropped PR no longer
+    holds an issue `in-progress` for weeks (#3713 by #4695, #4438 by #4441). The owner-tap scope flag doesn't count on
+    its own: it is set only when the diff was readable, so one failed read would flip a claim (audit on 9bed581)."""
     if row.get('draft'):
         return ''
     if row.get('armed'):
         return 'is armed'
-    if row.get('tapped') or row.get('tap_listed') or any(f.get('code') == 'owner-tap' for f in row.get('flags') or []):
+    if row.get('tapped') or row.get('tap_listed'):
         return "waits on the owner's tap"
-    if 'needs-mac' in (row.get('labels') or []) or row.get('mac'):
-        return 'is with the Mac finisher'
     return ''
+
+
+def pr_signs_of_life(row, last_comment):
+    """A quiet PR's dated signs of life the snapshot already holds: its newest comment, and for a `needs-mac` PR the
+    hand-off and the finisher's last step (sm_status.mac_handoff)."""
+    mac = row.get('mac') or {}
+    return [t for t in (last_comment.get(row['number']), mac.get('since'), mac.get('finisher_active_at')) if t]
 
 
 def gather_claim(api, number, now, ctx):
@@ -319,7 +326,7 @@ def gather_claim(api, number, now, ctx):
     prs = ctx.get('prs_for_issue', {}).get(number) or []
     live = [(row, pr_holds_claim(row)) for row in prs if pr_holds_claim(row)]
     quiet = [row for row in prs if not pr_holds_claim(row)]
-    pr_comments = [ctx['last_comment'].get(row['number']) for row in quiet]
+    pr_comments = [t for row in quiet for t in pr_signs_of_life(row, ctx['last_comment'])]
     evidence = {'number': number, 'last_comment_at': ctx['last_comment'].get(number),
                 'open_pr': live[0][0]['number'] if live else None, 'open_pr_why': live[0][1] if live else None,
                 'quiet_prs': [row['number'] for row in quiet],

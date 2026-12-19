@@ -533,13 +533,37 @@ class StalledPrsReleaseClaims(unittest.TestCase):
         self.assertEqual(found['state'], 'active')
         self.assertIn('is armed', found['why'])
 
-    def test_a_pr_waiting_on_the_owner_or_the_mac_finisher_holds_it(self):
-        waiting = [dict(pr(4897, 3713, armed=False), tap_listed=True),
-                   dict(pr(4897, 3713, armed=False), tapped=True),
-                   dict(pr(4897, 3713, armed=False), flags=[{'code': 'owner-tap', 'severity': 'look', 'detail': 'x'}]),
-                   dict(pr(4897, 3713, armed=False), labels=['needs-mac'])]
-        for row in waiting:
+    def test_a_pr_labelled_for_the_owners_tap_holds_it(self):
+        # The labels rule 16 calls unarmed on purpose (UNARMED_ON_PURPOSE): such a PR is never one of its stalled kinds.
+        for row in (dict(pr(4897, 3713, armed=False), tap_listed=True), dict(pr(4897, 3713, armed=False), tapped=True)):
             with self.subTest(row=row):
+                found = self.claim_of(row)
+                self.assertEqual(found['state'], 'active')
+                self.assertIn("owner's tap", found['why'])
+
+    def test_the_owner_tap_scope_flag_alone_does_not_hold_it(self):
+        # Audit on 9bed581, findings 1 and 2: rule 16 calls an unlabelled `.github/` PR stalled after a quiet week, and
+        # the flag is only set when the diff was readable, so one failed diff read flipped the claim to stale. Now the
+        # flag never counts and whether the scope was read changes nothing: both rows are judged by activity alone.
+        tap = {'code': 'owner-tap', 'severity': 'look', 'detail': 'x'}
+        unknown = {'code': 'scope-unknown', 'severity': 'look', 'detail': 'x'}
+        for flags in ([tap], [unknown]):
+            with self.subTest(flags=flags):
+                self.assertEqual(self.claim_of(dict(pr(4897, 3713, armed=False), flags=flags))['state'], 'stale')
+                self.assertEqual(self.claim_of(dict(pr(4897, 3713, armed=False), flags=flags),
+                                               dates={'feed1234': at(hours=2)})['state'], 'active')
+
+    def test_a_quiet_pr_with_the_mac_finisher_no_longer_holds_it(self):
+        # Audit on 9bed581, finding 1: an unarmed `needs-mac` PR the finisher never touched held the claim for weeks.
+        row = dict(pr(4897, 3713, armed=False), labels=['needs-mac'], mac={'since': at(days=9), 'finisher_active_at': None})
+        found = self.claim_of(row)
+        self.assertEqual(found['state'], 'stale')
+        self.assertIn('#4897', found['why'])
+
+    def test_the_mac_finisher_acting_inside_the_window_holds_it(self):
+        for mac in ({'since': at(days=3), 'finisher_active_at': at(hours=1)}, {'since': at(hours=2), 'finisher_active_at': None}):
+            with self.subTest(mac=mac):
+                row = dict(pr(4897, 3713, armed=False), labels=['needs-mac'], mac=mac)
                 self.assertEqual(self.claim_of(row)['state'], 'active')
 
     def test_an_unarmed_pr_with_a_fresh_commit_or_comment_holds_it(self):
