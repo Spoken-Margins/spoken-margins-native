@@ -79,12 +79,17 @@ public struct StopLayerReply: Equatable, Sendable {
     /// The contributor's name from `by`, or nil.
     public var by: String?
     public var madeBy: Maker
+    /// Whether the listener wants these stops' notes read aloud when playback reaches them (`true`) or only shown, with
+    /// the tone and the card (`false`), as they told their AI (#6476). Nil when the reply doesn't say: the set then
+    /// follows the item's Autoplay, as before. Read from the list's optional `readAloud`; older builds ignore it.
+    public var readAloud: Bool?
     /// Only the entries that carried a `stops` list, in the reply's order.
     public var entries: [Entry]
 
-    public init(by: String? = nil, madeBy: Maker = .ai, entries: [Entry]) {
+    public init(by: String? = nil, madeBy: Maker = .ai, readAloud: Bool? = nil, entries: [Entry]) {
         self.by = by
         self.madeBy = madeBy
+        self.readAloud = readAloud
         self.entries = entries
     }
 
@@ -94,12 +99,28 @@ public struct StopLayerReply: Equatable, Sendable {
     /// The name a stop layer goes by: `by`, else "your AI" (or "a friend" for a person's set with no name).
     public var contributorName: String { by ?? (madeBy == .person ? "a friend" : "your AI") }
 
+    /// The Autoplay a stop set from this reply starts with: read aloud (`.guided`), shown with the tone (`.companion`, what
+    /// the Autoplay menu's Off writes), or nil to follow the item's choice.
+    public var revealMode: ImportedCommentaryRevealMode? {
+        readAloud.map { $0 ? .guided : .companion }
+    }
+
     /// A reply that came back the long way for one item (iOS ended the app during the chat, so it arrived through Paste &
     /// go or the Library card instead of the sheet): one entry, with stops, and no list `title`. It opens Preview for its
     /// item instead of arriving as a brief.
     public func isPerItemReply(listTitle: String?, listEntryCount: Int) -> Bool {
         let titled = !(listTitle?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         return !titled && entries.count == 1 && listEntryCount <= 1 && !(entries.first?.stops.isEmpty ?? true)
+    }
+
+    /// `readAloud` only when it is a JSON `true` or `false`. Anything else (a string, a number, null) is no choice, so a
+    /// reply that spells it oddly still adds its stops and follows the item's Autoplay.
+    static func readAloud(_ value: Any?) -> Bool? {
+        guard let number = value as? NSNumber else { return nil }
+        // JSONSerialization hands back true/false as a boolean NSNumber (type "c", on Apple's Foundation and on Linux's),
+        // and 0 or 1 as an integer one: only the first counts.
+        guard String(cString: number.objCType) == "c" else { return nil }
+        return number.boolValue
     }
 
     /// Reads the stops of a parsed link list object (`LinkListFile.recognize` has already checked its `schemaVersion`).
@@ -136,7 +157,7 @@ public struct StopLayerReply: Equatable, Sendable {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ") }
             .flatMap { $0.isEmpty ? nil : String($0.prefix(maxByCharacters)).trimmingCharacters(in: .whitespaces) }
         let madeBy: Maker = (object["madeBy"] as? String)?.lowercased() == "person" ? .person : .ai
-        return StopLayerReply(by: by, madeBy: madeBy, entries: entries)
+        return StopLayerReply(by: by, madeBy: madeBy, readAloud: readAloud(object["readAloud"]), entries: entries)
     }
 
     /// The quote as it is looked for: NFC (a reply's decomposed accents match the article's composed ones), trimmed,

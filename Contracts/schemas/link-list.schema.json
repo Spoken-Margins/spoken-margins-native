@@ -11,6 +11,7 @@
     "followList": { "type": "string" },
     "by": { "type": "string", "maxLength": 40 },
     "madeBy": { "enum": ["ai", "person"] },
+    "readAloud": { "type": "boolean", "description": "How the list's stops sound when reached (#6476): true reads each note aloud, false only shows it with the tone. Absent: the item's Autoplay." },
     "entries": {
       "type": "array",
       "minItems": 1,
