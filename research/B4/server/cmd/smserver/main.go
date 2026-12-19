@@ -285,17 +285,8 @@ func serve(args []string) error {
 		LinkOrigins:       webOrigins,
 		Audience:          audience.NewVerifier(ownerKeys),
 	}
-	httpServer := &http.Server{
-		Addr:              *listen,
-		Handler:           srv.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       60 * time.Second,
-		MaxHeaderBytes:    16 << 10,
-		// The standard library's own error log can include peer addresses.
-		ErrorLog: log.New(discard{}, "", 0),
-	}
+	// Every route gets the server's short timeouts; the packet and post routes pace their own (transfer.go).
+	httpServer := api.NewHTTPServer(*listen, srv.Handler(), api.DefaultTimeouts)
 
 	if mapService != nil {
 		mapService.Enabled = func() bool {
@@ -428,10 +419,6 @@ func (a appendFile) Write(p []byte) (int, error) {
 	defer f.Close()
 	return f.Write(p)
 }
-
-type discard struct{}
-
-func (discard) Write(p []byte) (int, error) { return len(p), nil }
 
 func block(cmd string, args []string) error {
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
