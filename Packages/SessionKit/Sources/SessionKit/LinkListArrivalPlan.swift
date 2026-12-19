@@ -45,12 +45,18 @@ public struct LinkListArrivalPlan: Equatable, Sendable {
     /// Entries the list had that the app will not take (not https, no link).
     public let skipped: [LinkListFile.SkippedEntry]
     public let attempt: Attempt
+    /// The list's `by`: who wrote its entries' `why` lines (#6467). Carried to `itemList` so the collection names them.
+    public var by: String?
 
     public var isTitled: Bool { title != nil }
     public var hasLinks: Bool { !links.isEmpty }
 
     /// The list narrowed to what is added as items, in the form the importers take.
-    public var itemList: LinkListFile { LinkListFile(title: title, entries: links, skipped: skipped) }
+    public var itemList: LinkListFile {
+        var list = LinkListFile(title: title, entries: links, skipped: skipped)
+        list.by = by
+        return list
+    }
 
     /// - Parameters:
     ///   - followedFeedKeys: `FeedURLKey`s of the shows the listener already follows; a follow entry for one is dropped.
@@ -73,7 +79,8 @@ public struct LinkListArrivalPlan: Equatable, Sendable {
             followURLs: followURLs,
             followList: followList,
             skipped: list.skipped,
-            attempt: isOffline ? .waitOffline : .attempt)
+            attempt: isOffline ? .waitOffline : .attempt,
+            by: list.by)
     }
 
     /// `linklist:` plus the lowercase hex SHA-256 of the list's title (or nothing) and each entry's link, joined by

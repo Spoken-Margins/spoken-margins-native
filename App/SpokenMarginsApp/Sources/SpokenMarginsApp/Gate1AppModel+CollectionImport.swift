@@ -57,7 +57,8 @@ extension Gate1AppModel {
         _ url: URL, list: LinkListFile, title: String, collectionKey: String? = nil
     ) async -> LibraryCollectionImport.Summary? {
         let suggested = suggestShows(from: list)
-        let itemList = LinkListFile(title: list.title, entries: list.entries.filter { !$0.follow }, skipped: list.skipped)
+        var itemList = LinkListFile(title: list.title, entries: list.entries.filter { !$0.follow }, skipped: list.skipped)
+        itemList.by = list.by // who wrote the entries' why lines (#6467)
         guard !itemList.entries.isEmpty else {
             // No collection to make: only shows to follow, stops for things brought in as files or text (#5475), or both.
             // The stops still go on, and one banner says each.
@@ -152,7 +153,7 @@ extension Gate1AppModel {
             try store.saveCollectionEntryWhys(record)
             return true
         }) ?? false
-        if saved { refreshLibraryRowsInBackground() }
+        if saved { refreshLibraryRowsInBackground(mustPublish: true) } // a write the open screen must show
     }
 
     nonisolated static func collectionImportItemID() -> String { "item-collection-\(UUID().uuidString.lowercased())" }
