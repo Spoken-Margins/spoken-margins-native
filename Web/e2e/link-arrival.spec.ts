@@ -960,6 +960,8 @@ test('Get the app on the app card opens the join page and closes the card: it st
 });
 
 test('the sender’s Margin ending offers Answer <sender> in their card for 8 s while the episode plays on; then the app card reaches a friend who never replied (#5802)', async ({ browser }) => {
+  // Seconds of real playback: a hosted Mac's media clock has run at 0.38x (#6568).
+  test.setTimeout(90_000);
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
   const page = await friendPage(context);
   await page.clock.install();
@@ -976,7 +978,7 @@ test('the sender’s Margin ending offers Answer <sender> in their card for 8 s 
   await expect(playing.getByText(/add a Margin of your own/)).toHaveCount(0);
   // Playback goes on under the offer, and the app card waits for it (one ask at a time).
   const at = await audioTime(page);
-  await expect.poll(() => audioTime(page), { timeout: 5_000 }).toBeGreaterThan(at + 1);
+  await expect.poll(() => audioTime(page), { timeout: 15_000 }).toBeGreaterThan(at + 1);
   await expect(playing.getByRole('region', { name: APP_CARD })).toHaveCount(0);
   // Ignored, it folds away; the friend never answered, and the app card comes once.
   await runOutAnswerOffer(page);
@@ -1060,7 +1062,7 @@ test('the answer offer’s mic pauses the episode where it is, with no jump back
   await expect(playing.getByRole('tab', { name: 'Now' })).toHaveCount(0);
   await playing.getByRole('button', { name: 'Cancel' }).click();
   await expect(playing.getByRole('tab', { name: 'Now' })).toBeVisible();
-  await expect.poll(() => audioTime(page), { timeout: 5_000 }).toBeGreaterThan(at + 1);
+  await expect.poll(() => audioTime(page), { timeout: 15_000 }).toBeGreaterThan(at + 1);
   await context.close();
 });
 

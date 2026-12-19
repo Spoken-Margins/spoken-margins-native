@@ -176,7 +176,7 @@ test('Episode first, Margins later: crossing a Margin plays nothing, and the pil
   await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => {
     a.currentTime = 27;
   });
-  await expect.poll(() => audioTime(page), { timeout: 15_000 }).toBeGreaterThan(31.5);
+  await expect.poll(() => audioTime(page), { timeout: 40_000 }).toBeGreaterThan(31.5);
   await expect(playing.getByTestId('arrived-margin')).toHaveCount(0);
   await expect(playing.getByTestId('margin-cue')).toHaveCount(0);
   await expect(off).toBeVisible();
