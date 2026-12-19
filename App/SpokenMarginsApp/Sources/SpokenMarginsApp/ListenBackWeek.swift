@@ -64,9 +64,10 @@ final class ListenBackWeek: ObservableObject {
     /// The week was playing at the last snapshot, so a resume (from anywhere: the card, Now Playing, the mini-player,
     /// the Lock Screen) is seen as it happens.
     private var wasActive = false
-    /// Where the last snapshot of this week's file stood, so a Margin goes by only when playback moves on from its
-    /// chapter into the next one, never on a scrub (#6353, audit on 6ebb5d4). Tied to the file it was read on.
-    private var lastHeard: (madeAt: Date, ms: Int)?
+    /// Where the last snapshot of this week's file stood, when, and whether it was playing at what speed, so a Margin goes
+    /// by only when playing moves on from its chapter, never on a drag or a skip (#6353, audits on 6ebb5d4 and c43fab8).
+    /// Tied to the file it was read on.
+    private var lastHeard: (madeAt: Date, ms: Int, at: Date, playing: Bool, rate: Double)?
 
     var episode: ListenBackHistory.Episode? { history.episode }
 
@@ -361,10 +362,13 @@ final class ListenBackWeek: ObservableObject {
         var changed = episode
         // Every Margin that has gone by is sorted (#6353): kept if Keep was tapped, let go otherwise.
         let ended = snapshot.phase == .finished
-        let at = snapshot.currentMediaTimeMs ?? 0
-        let from = lastHeard?.madeAt == episode.madeAt ? lastHeard?.ms : nil
-        lastHeard = (episode.madeAt, at)
-        pass(episode.passedMarginIds(fromMs: from, toMs: at, ended: ended), save: !ended)
+        let playheadMs = snapshot.currentMediaTimeMs ?? 0
+        let now = Date()
+        let last = lastHeard?.madeAt == episode.madeAt ? lastHeard : nil
+        lastHeard = (episode.madeAt, playheadMs, now, active, snapshot.playbackRate)
+        let playable = ListenBackSort.playableMs(elapsed: last.map { now.timeIntervalSince($0.at) } ?? 0, wasPlaying: last?.playing ?? false,
+                                                 rate: max(last?.rate ?? 1, snapshot.playbackRate))
+        pass(episode.passedMarginIds(fromMs: last?.ms, toMs: playheadMs, ended: ended, playableMs: playable), save: !ended)
         if ended {
             if episode.heardAt == nil {
                 history.markHeard(at: Date())
@@ -582,8 +586,8 @@ final class ListenBackWeek: ObservableObject {
         if save { saveHistory() }
     }
 
-    /// The week's kept Margins: the ones it plays, in play order, then any kept earlier this week that a remade week
-    /// left out (`Episode.keptMarginIds`).
+    /// The week's kept Margins: the ones it plays, in play order, then any kept earlier on this walk that a remake left
+    /// out (`Episode.keptMarginIds`).
     func keptRows(model: Gate1AppModel) -> [MarginRow] {
         guard let episode, let sort = history.sort, !sort.kept.isEmpty else { return [] }
         var rows: [String: MarginRow] = [:]
@@ -940,7 +944,9 @@ final class ListenBackWeek: ObservableObject {
                 if case .none = stop.candidate.leadIn { return stop.candidate.marginId }
                 return nil
             },
-            similarGroups: plan.similarGroups)
+            similarGroups: plan.similarGroups,
+            // A remake of a walk not heard to its end keeps what was kept on it; a new walk starts with none (audit on c43fab8).
+            carriedKeptMarginIds: ListenBackHistory.Episode.keptCarried(replacing: previous.episode, sort: previous.sort))
         // A paused week is remade from its next Margin on (Design), by the same decision the card shows
         // (`Episode.resumeIndex`).
         // Not when sorted Margins were left out: the remake holds only Margins still to hear, so it starts at its top.

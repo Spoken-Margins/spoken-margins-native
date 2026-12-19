@@ -51,21 +51,33 @@ public struct ListenBackSort: Codable, Equatable, Sendable {
     public static func endLine(heard: Int, kept: Int) -> String {
         "\(heard) heard · " + (kept == 0 ? "none kept" : "\(kept) kept")
     }
+
+    /// How far playing could have moved the playhead in `elapsed` seconds since the last reading, for
+    /// `Episode.passedMarginIds`: the time at the speed it plays, when it was playing, plus room for a reading that comes
+    /// late. A drag or a skip moves it further. Readings come about once a second while playing; when they come further
+    /// apart (in the background), the allowance grows with them, so a Margin heard through still goes by.
+    public static func playableMs(elapsed: TimeInterval, wasPlaying: Bool, rate: Double) -> Int {
+        let slackMs = 1_500
+        guard wasPlaying, elapsed > 0, elapsed.isFinite else { return slackMs }
+        return Int(elapsed * 1_000 * max(rate, 1)) + slackMs
+    }
 }
 
 extension ListenBackHistory.Episode {
-    /// The Margin that went by as playback moved from `fromMs` to `toMs`: the one whose chapter it just left for the
-    /// next one, or the last one when the week ends from inside its chapter. A jump of more than one chapter (a scrub,
-    /// or the end reached by dragging) lets nothing go: a Margin is let go only when heard to its end or passed with
-    /// Next (audit on 6ebb5d4). Nothing before the first reading (`fromMs` nil) goes by.
-    public func passedMarginIds(fromMs: Int?, toMs: Int, ended: Bool) -> [String] {
+    /// The Margins that went by as playback moved from `fromMs` to `toMs`: the ones whose chapters it left by playing
+    /// through them, or the last one when the week ends from inside its chapter. `playableMs` is how far playing could have
+    /// moved the playhead since `fromMs` (`ListenBackSort.playableMs`); a move further than that is a drag or a skip, and
+    /// lets nothing go, even into the very next Margin (audits on 6ebb5d4 and c43fab8): a Margin is let go only when
+    /// heard to its end or passed with Next. Nothing before the first reading (`fromMs` nil) goes by.
+    public func passedMarginIds(fromMs: Int?, toMs: Int, ended: Bool, playableMs: Int) -> [String] {
         guard let fromMs, !marginIds.isEmpty, !chapterStartsMs.isEmpty else { return [] }
-        let from = marginNumber(atMs: fromMs)
         // Before the first chapter is still the opening, not Margin 1 heard.
         if let first = chapterStartsMs.first, fromMs < first { return [] }
+        let from = marginNumber(atMs: fromMs)
         let to = ended ? marginIds.count + 1 : marginNumber(atMs: toMs)
-        guard to == from + 1, from >= 1, from <= marginIds.count else { return [] }
-        return [marginIds[from - 1]]
+        let moved = (ended ? max(toMs, durationMs) : toMs) - fromMs
+        guard to > from, from >= 1, from <= marginIds.count, moved >= 0, moved <= playableMs else { return [] }
+        return Array(marginIds[(from - 1)..<min(to - 1, marginIds.count)])
     }
 
     /// The Margin being heard at `ms`, for Next: it goes by when Next is tapped on it. Nil in the opening lines.
@@ -75,20 +87,31 @@ extension ListenBackHistory.Episode {
         return number <= marginIds.count ? marginIds[number - 1] : nil
     }
 
-    /// The week's kept Margins for its end and its note: the ones it plays, in play order, then any kept earlier in the
-    /// same week that a remade week left out (it leaves sorted Margins out), oldest first, so a remake never loses
-    /// one (audit on 6ebb5d4). `createdAt` gives a kept Margin's date, nil when the Margin is gone.
+    /// The week's kept Margins for its end and its note: the ones it plays, in play order, then the ones kept earlier on
+    /// this walk that a remake left out (`carriedKeptMarginIds`), oldest first, so a remake never loses one (audit on
+    /// 6ebb5d4). Keeps from an earlier walk heard to its end are not this walk's (audit on c43fab8). `createdAt` gives a
+    /// kept Margin's date, nil when the Margin is gone.
     public func keptMarginIds(sort: ListenBackSort, createdAt: (String) -> Date?) -> [String] {
         let playing = marginIds.filter(sort.isKept)
         let inWeek = Set(playing)
         var dated: [(id: String, at: Date)] = []
-        for id in sort.kept.keys where !inWeek.contains(id) {
-            guard let at = createdAt(id), at >= weekStart, at <= weekEnd else { continue }
+        for id in Set(carriedKeptMarginIds ?? []) where !inWeek.contains(id) && sort.isKept(id) {
+            guard let at = createdAt(id) else { continue }
             dated.append((id, at))
         }
         dated.sort { $0.at == $1.at ? $0.id < $1.id : $0.at < $1.at }
-        let earlier = dated.map(\.id)
-        return playing + earlier
+        return playing + dated.map(\.id)
+    }
+
+    /// What a week made to replace `previous` carries as kept (`carriedKeptMarginIds`): everything kept on its walk, when
+    /// that walk wasn't heard to its end; nil when it was, or there was none, so a new walk starts with nothing kept.
+    public static func keptCarried(replacing previous: ListenBackHistory.Episode?, sort: ListenBackSort?) -> [String]? {
+        guard let previous, previous.heardAt == nil, let sort else { return nil }
+        var carried: [String] = []
+        for id in (previous.carriedKeptMarginIds ?? []) + previous.marginIds where sort.isKept(id) && !carried.contains(id) {
+            carried.append(id)
+        }
+        return carried.isEmpty ? nil : carried
     }
 
     /// Where Next goes from `ms`: the next Margin's chapter, or nil on the last one.

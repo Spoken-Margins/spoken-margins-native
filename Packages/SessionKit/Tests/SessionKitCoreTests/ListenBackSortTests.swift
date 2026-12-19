@@ -89,11 +89,12 @@ final class ListenBackSortTests: XCTestCase {
         let episode = ListenBackHistory.Episode(
             itemId: "w", weekStart: now, weekEnd: now, madeAt: now, marginIds: ["a", "b", "c"], fingerprints: [:],
             weekTotal: 3, sourceCount: 3, durationMs: 90_000, chapterStartsMs: [2_000, 30_000, 60_000])
-        XCTAssertEqual(episode.passedMarginIds(fromMs: nil, toMs: 45_000, ended: false), [], "no earlier reading")
-        XCTAssertEqual(episode.passedMarginIds(fromMs: 500, toMs: 3_000, ended: false), [], "the opening into Margin 1")
-        XCTAssertEqual(episode.passedMarginIds(fromMs: 10_000, toMs: 20_000, ended: false), [])
-        XCTAssertEqual(episode.passedMarginIds(fromMs: 29_800, toMs: 30_100, ended: false), ["a"], "heard to its end")
-        XCTAssertEqual(episode.passedMarginIds(fromMs: 89_000, toMs: 90_000, ended: true), ["c"], "the week ends in c")
+        let playing = ListenBackSort.playableMs(elapsed: 1, wasPlaying: true, rate: 1)
+        XCTAssertEqual(episode.passedMarginIds(fromMs: nil, toMs: 45_000, ended: false, playableMs: playing), [], "no earlier reading")
+        XCTAssertEqual(episode.passedMarginIds(fromMs: 500, toMs: 3_000, ended: false, playableMs: 2_500), [], "the opening into Margin 1")
+        XCTAssertEqual(episode.passedMarginIds(fromMs: 10_000, toMs: 20_000, ended: false, playableMs: 11_500), [])
+        XCTAssertEqual(episode.passedMarginIds(fromMs: 29_800, toMs: 30_100, ended: false, playableMs: playing), ["a"], "heard to its end")
+        XCTAssertEqual(episode.passedMarginIds(fromMs: 89_000, toMs: 90_000, ended: true, playableMs: playing), ["c"], "the week ends in c")
         XCTAssertEqual(episode.marginIdHeard(atMs: 45_000), "b", "Next lets go the one being heard")
         XCTAssertNil(episode.marginIdHeard(atMs: 500), "Next in the opening lets nothing go")
         XCTAssertEqual(episode.nextChapterStartMs(afterMs: 10_000), 30_000)
@@ -110,9 +111,66 @@ final class ListenBackSortTests: XCTestCase {
         let episode = ListenBackHistory.Episode(
             itemId: "w", weekStart: now, weekEnd: now, madeAt: now, marginIds: ["a", "b", "c", "d"], fingerprints: [:],
             weekTotal: 4, sourceCount: 4, durationMs: 120_000, chapterStartsMs: [2_000, 30_000, 60_000, 90_000])
-        XCTAssertEqual(episode.passedMarginIds(fromMs: 5_000, toMs: 95_000, ended: false), [], "dragged from a to d")
-        XCTAssertEqual(episode.passedMarginIds(fromMs: 95_000, toMs: 35_000, ended: false), [], "dragged back")
-        XCTAssertEqual(episode.passedMarginIds(fromMs: 5_000, toMs: 120_000, ended: true), [], "dragged to the end")
+        let playing = ListenBackSort.playableMs(elapsed: 1, wasPlaying: true, rate: 1)
+        XCTAssertEqual(episode.passedMarginIds(fromMs: 5_000, toMs: 95_000, ended: false, playableMs: playing), [], "dragged from a to d")
+        XCTAssertEqual(episode.passedMarginIds(fromMs: 95_000, toMs: 35_000, ended: false, playableMs: playing), [], "dragged back")
+        XCTAssertEqual(episode.passedMarginIds(fromMs: 5_000, toMs: 120_000, ended: true, playableMs: playing), [], "dragged to the end")
+    }
+
+    /// A drag or a +15 s skip into the very next Margin, or from inside the last one to the end, lets nothing go either
+    /// (audit on c43fab8): the one left was not heard to its end.
+    func testADragIntoTheNextMarginLetsNoneGo() {
+        let episode = ListenBackHistory.Episode(
+            itemId: "w", weekStart: now, weekEnd: now, madeAt: now, marginIds: ["a", "b", "c", "d"], fingerprints: [:],
+            weekTotal: 4, sourceCount: 4, durationMs: 120_000, chapterStartsMs: [2_000, 30_000, 60_000, 90_000])
+        let playing = ListenBackSort.playableMs(elapsed: 1, wasPlaying: true, rate: 1)
+        XCTAssertEqual(episode.passedMarginIds(fromMs: 35_000, toMs: 65_000, ended: false, playableMs: playing), [], "dragged from b into c")
+        XCTAssertEqual(episode.passedMarginIds(fromMs: 50_000, toMs: 65_000, ended: false, playableMs: playing), [], "+15 s from late in b")
+        XCTAssertEqual(episode.passedMarginIds(fromMs: 95_000, toMs: 120_000, ended: true, playableMs: playing), [], "dragged from d to the end")
+        XCTAssertEqual(episode.passedMarginIds(fromMs: 50_000, toMs: 65_000, ended: false,
+                                               playableMs: ListenBackSort.playableMs(elapsed: 60, wasPlaying: false, rate: 1)), [],
+                       "paused a minute in b, then dragged into c")
+    }
+
+    /// Readings far apart (the app in the background on a walk) still let go every Margin played through, at any speed.
+    func testMarginsPlayedThroughBetweenSparseReadingsGo() {
+        let episode = ListenBackHistory.Episode(
+            itemId: "w", weekStart: now, weekEnd: now, madeAt: now, marginIds: ["a", "b", "c", "d"], fingerprints: [:],
+            weekTotal: 4, sourceCount: 4, durationMs: 120_000, chapterStartsMs: [2_000, 30_000, 60_000, 90_000])
+        XCTAssertEqual(episode.passedMarginIds(fromMs: 25_000, toMs: 65_000, ended: false,
+                                               playableMs: ListenBackSort.playableMs(elapsed: 40, wasPlaying: true, rate: 1)), ["a", "b"])
+        XCTAssertEqual(episode.passedMarginIds(fromMs: 29_000, toMs: 31_900, ended: false,
+                                               playableMs: ListenBackSort.playableMs(elapsed: 1, wasPlaying: true, rate: 2)), ["a"], "at 2x")
+        XCTAssertEqual(episode.passedMarginIds(fromMs: 110_000, toMs: 0, ended: true,
+                                               playableMs: ListenBackSort.playableMs(elapsed: 10, wasPlaying: true, rate: 1)), ["d"],
+                       "the end reached by playing, whatever the finished reading's clock says")
+        XCTAssertEqual(ListenBackSort.playableMs(elapsed: 5, wasPlaying: false, rate: 2), 1_500, "a paused player moves nothing")
+    }
+
+    /// A week made after an earlier walk was heard to its end counts only what is kept on this walk (audit on c43fab8):
+    /// a Margin kept on Monday's walk, in Monday's note, is not "1 kept" on Thursday's.
+    func testANewWeekCarriesNoKeepsFromAFinishedWalk() {
+        let start = now.addingTimeInterval(-7 * 86_400)
+        let episode = ListenBackHistory.Episode(
+            itemId: "w2", weekStart: start, weekEnd: now, madeAt: now, marginIds: ["b", "c"], fingerprints: [:],
+            weekTotal: 3, sourceCount: 2, durationMs: 60_000, chapterStartsMs: [2_000, 30_000])
+        let sort = ListenBackSort(kept: ["x": now.addingTimeInterval(-3 * 86_400)], passed: ["x": now.addingTimeInterval(-3 * 86_400)])
+        let created = ["x": start.addingTimeInterval(86_400)]
+        XCTAssertEqual(episode.keptMarginIds(sort: sort) { created[$0] }, [], "x was kept on the earlier, finished walk")
+    }
+
+    /// What a new week carries as kept: the replaced week's keeps when its walk wasn't finished, nothing when it was.
+    func testOnlyAnUnfinishedWalkCarriesItsKeeps() {
+        var old = ListenBackHistory.Episode(
+            itemId: "w1", weekStart: now, weekEnd: now, madeAt: now, marginIds: ["a", "b", "c"], fingerprints: [:],
+            weekTotal: 3, sourceCount: 3, durationMs: 90_000, carriedKeptMarginIds: ["z", "a"])
+        let sort = ListenBackSort(kept: ["a": now, "c": now, "z": now, "elsewhere": now])
+        XCTAssertEqual(ListenBackHistory.Episode.keptCarried(replacing: old, sort: sort), ["z", "a", "c"],
+                       "a remake of an unfinished walk carries all its keeps, including the ones it carried")
+        XCTAssertNil(ListenBackHistory.Episode.keptCarried(replacing: old, sort: ListenBackSort()))
+        XCTAssertNil(ListenBackHistory.Episode.keptCarried(replacing: nil, sort: sort))
+        old.heardAt = now
+        XCTAssertNil(ListenBackHistory.Episode.keptCarried(replacing: old, sort: sort), "a walk heard to its end carries nothing")
     }
 
     /// A remade week leaves sorted Margins out, but the ones kept earlier this week still reach its end and its note
@@ -121,14 +179,15 @@ final class ListenBackSortTests: XCTestCase {
         let start = now.addingTimeInterval(-7 * 86_400)
         let episode = ListenBackHistory.Episode(
             itemId: "w", weekStart: start, weekEnd: now, madeAt: now, marginIds: ["m5", "m6", "m8"], fingerprints: [:],
-            weekTotal: 9, sourceCount: 3, durationMs: 90_000, chapterStartsMs: [2_000, 30_000, 60_000])
+            weekTotal: 9, sourceCount: 3, durationMs: 90_000, chapterStartsMs: [2_000, 30_000, 60_000],
+            carriedKeptMarginIds: ["m3", "m1", "gone", "untaken", "m6"])
         let sort = ListenBackSort(kept: ["m3": now, "m1": now, "m6": now, "gone": now, "old": now], passed: ["m1": now, "m3": now])
         let created: [String: Date] = [
             "m1": start.addingTimeInterval(3_600), "m3": start.addingTimeInterval(86_400), "m6": start.addingTimeInterval(2 * 86_400),
-            "old": start.addingTimeInterval(-86_400),
+            "old": start.addingTimeInterval(-86_400), "untaken": start,
         ]
         XCTAssertEqual(episode.keptMarginIds(sort: sort) { created[$0] }, ["m6", "m1", "m3"],
-                       "the week's own first, then earlier kept ones oldest first; deleted and older ones left out")
+                       "the week's own first, then the walk's earlier keeps oldest first; deleted, taken back and other walks' left out")
     }
 
     func testOldAnswersArePruned() {
