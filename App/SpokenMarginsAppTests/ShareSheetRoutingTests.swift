@@ -128,11 +128,14 @@ final class ShareSheetRoutingTests: XCTestCase {
         return url
     }
 
-    /// A file shared from Files or Mail: the provider offers the file under its type, with its name.
+    /// A file shared from Files or Mail: the provider offers the file under its type, with its name. Files sets the name;
+    /// `NSItemProvider(contentsOf:)` alone names an `.m4b` "protected MPEG-4 audio", so the test sets it the same way.
     private func fileProvider(_ name: String, contents: Data) throws -> NSItemProvider {
         let source = try folder("source-\(UUID().uuidString)").appendingPathComponent(name)
         try contents.write(to: source)
-        return try XCTUnwrap(NSItemProvider(contentsOf: source))
+        let provider = try XCTUnwrap(NSItemProvider(contentsOf: source))
+        provider.suggestedName = name
+        return provider
     }
 
     /// A link shared as `public.url` alone.
