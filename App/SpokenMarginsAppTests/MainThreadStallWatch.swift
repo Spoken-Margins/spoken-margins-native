@@ -2,7 +2,8 @@ import Darwin
 import Foundation
 @testable import SpokenMarginsApp
 
-/// Prints the main thread's stack every half second until `finish()` is called, at most four times (#2195).
+/// Prints the main thread's stack every half second until `finish()` is called, at most four times (#2195). `after` delays
+/// the first print, so a step that normally ends sooner prints nothing and only a stuck one leaves its stack (#6511).
 final class MainThreadStallWatch: @unchecked Sendable {
     private let lock = NSLock()
     private var finished = false
@@ -11,11 +12,11 @@ final class MainThreadStallWatch: @unchecked Sendable {
     private let mainThread: pthread_t
 
     /// Call on the main thread.
-    init(label: String) {
+    init(label: String, after delay: TimeInterval = 0.5) {
         dispatchPrecondition(condition: .onQueue(.main))
         self.label = label
         mainThread = pthread_self()
-        schedule(after: 0.5, remaining: 4)
+        schedule(after: delay, remaining: 4)
     }
 
     func finish() { lock.withLock { finished = true } }
@@ -25,7 +26,7 @@ final class MainThreadStallWatch: @unchecked Sendable {
             guard remaining > 0, !lock.withLock({ finished }) else { return }
             let frames = MainThreadStackSampler.sample(mainThread)
             let elapsed = String(format: "%.2f", Date().timeIntervalSince(start))
-            print("Main thread stack \(elapsed) s into the drain \(label) (#2195):\n" + frames.joined(separator: "\n"))
+            print("Main thread stack \(elapsed) s into \(label) (#2195):\n" + frames.joined(separator: "\n"))
             schedule(after: 0.5, remaining: remaining - 1)
         }
     }

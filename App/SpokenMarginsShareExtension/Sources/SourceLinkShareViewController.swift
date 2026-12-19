@@ -285,15 +285,20 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         // as a string below, so its title comes from its first words, not a temporary file name.
         if candidateType?.conforms(to: .text) == true, SharedTextIntake.namesTextFile(candidate.provider.suggestedName) {
             candidate.provider.loadFileRepresentation(forTypeIdentifier: candidate.identifier) { url, _ in
-                if let url,
-                   let payload = browserPayloadFromFile(
-                       url,
-                       identifier: candidate.identifier,
-                       suggestedName: candidate.provider.suggestedName
-                   ) {
-                    report(.content(.browserText(payload)))
-                } else {
-                    loadCandidateItem(candidate, detail: detail, report: report)
+                do {
+                    if let url,
+                       let payload = try browserPayloadFromFile(
+                           url,
+                           identifier: candidate.identifier,
+                           suggestedName: candidate.provider.suggestedName
+                       ) {
+                        report(.content(.browserText(payload)))
+                    } else {
+                        loadCandidateItem(candidate, detail: detail, report: report)
+                    }
+                } catch {
+                    // A text file too large or in an encoding the decoder won't read says so (#6457).
+                    report(.failed(error))
                 }
             }
             return
@@ -733,7 +738,8 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                 if url.pathExtension.lowercased() == "pdf" {
                     return persistedPDFImport(from: url)
                 }
-                return browserPayloadFromFile(url, identifier: identifier).map(SharedImport.browserText)
+                // A refusal on this route falls back to the walk; the named-file route above says the sentence (#6457).
+                return (try? browserPayloadFromFile(url, identifier: identifier)).map(SharedImport.browserText)
             }
             return validatedWebURL(url).map { sharedURLImport($0, forcePDF: presentsPDF) }
         }
@@ -932,7 +938,7 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         _ url: URL,
         identifier: String,
         suggestedName: String? = nil
-    ) -> BrowserTextSharePayload? {
+    ) throws -> BrowserTextSharePayload? {
         let fileExtension = url.pathExtension.lowercased()
         let declaredType = UTType(identifier)
         let isPDF = fileExtension == "pdf" || declaredType?.conforms(to: .pdf) == true
@@ -942,11 +948,15 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
             if didAccess { url.stopAccessingSecurityScopedResource() }
         }
         guard !isPDF else { return nil }
-        let extractedText = try? String(contentsOf: url, encoding: .utf8)
-        guard let text = extractedText,
-              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return nil
+        // The one plain-text decoder (#6457). The extension's 10 MB cap is checked before the file is read into its
+        // memory; a file over it, or one the decoder won't read, ends the share with its own sentence.
+        let shownName = suggestedName ?? url.lastPathComponent
+        if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > PlainTextFileDecoding.shareExtensionMaximumBytes {
+            throw PlainTextFileRefusal(.tooLargeToShare(megabytes: PlainTextFileDecoding.shareExtensionMaximumBytes / 1_000_000), fileName: shownName)
         }
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        guard let text = PlainTextFileDecoding.decode(data) else { throw PlainTextFileRefusal(.unreadable, fileName: shownName) }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         let isMarkdown = fileExtension == "md" || fileExtension == "markdown"
         let sourceFileName = suggestedName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
             ? suggestedName!

@@ -373,9 +373,9 @@ struct LibraryCollectionScreen: View {
         Button {
             if let plan = row.playPlan { model.playCollection(plan, name: row.name) { pendingNewMarginsOffer = $0 } }
         } label: {
-            Label(row.playPlan?.label.rawValue ?? LibraryCollectionPlayPlan.Label.start.rawValue,
-                  systemImage: row.playPlan?.label == .playAgain ? "arrow.counterclockwise" : "play.fill")
-                .fixedSize(horizontal: false, vertical: true)
+            // The whole title at every size (#6404): a system Label ended "Add to Que…" at AX5.
+            WholeTitleLabel(row.playPlan?.label.rawValue ?? LibraryCollectionPlayPlan.Label.start.rawValue,
+                            systemImage: row.playPlan?.label == .playAgain ? "arrow.counterclockwise" : "play.fill")
         }
         .buttonStyle(PrimaryButtonStyle())
         .disabled(row.playPlan == nil)
@@ -384,8 +384,7 @@ struct LibraryCollectionScreen: View {
         Button {
             model.queueCollection(row.progress)
         } label: {
-            Label(LibraryBulkAction.addToQueue.title, systemImage: LibraryBulkAction.addToQueue.symbol)
-                .fixedSize(horizontal: false, vertical: true)
+            WholeTitleLabel(LibraryBulkAction.addToQueue.title, systemImage: LibraryBulkAction.addToQueue.symbol)
                 .frame(minHeight: 44)
         }
         .buttonStyle(.bordered)

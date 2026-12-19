@@ -341,7 +341,10 @@ final class AppColorUsageGuardTests: XCTestCase {
         "listeningAccent@0.55": .noText,
         // #5736: the sleep timer's stop preview strip, the part of each queued item that won't play (listening text at 16%,
         // as the Design draws it); a 10 pt capsule, no text.
-        "text@0.16": .noText
+        "text@0.16": .noText,
+        // #6005: the outline of the drawer's round + Follow button (`CatalogFollowCircle`); its glyph is evergreen on
+        // softGreen inside the ring, never on the 1 pt stroke.
+        "evergreen@0.35": .noText
     ]
 
     func testEveryTintTheAppDrawsIsClassified() throws {

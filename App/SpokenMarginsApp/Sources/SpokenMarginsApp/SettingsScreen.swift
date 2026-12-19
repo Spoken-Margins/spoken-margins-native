@@ -601,6 +601,11 @@ struct SettingsScreen: View, Equatable {
                 Label("Zotero", systemImage: "text.book.closed")
             }
             .accessibilityIdentifier("settings.zotero.row")
+            // #6059: a linked calendar suggests starting a live session for a meeting, filled in from the event.
+            NavigationLink { CalendarSettingsScreen().miniPlayerKeepOut() } label: {
+                Label("Calendar", systemImage: "calendar")
+            }
+            .accessibilityIdentifier("settings.calendar.row")
             NavigationLink { ReadLaterScreen().miniPlayerKeepOut() } label: {
                 Label("Read Later Services", systemImage: "bookmark")
             }

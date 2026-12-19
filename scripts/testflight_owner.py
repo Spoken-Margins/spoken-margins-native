@@ -15,7 +15,8 @@ Commands (the workflow runs them in this order):
          holder. Puts the account holder back in a group that lacks them, and fails unless that reads back. Never
          removes anyone from a group that exists.
   archive  Checks the archive: this commit, this build number, the phone build's settings.
-  export-check  The export options are the upload's, marked internal-only (Apple then refuses external testing).
+  export-check  The export options are the upload's, not marked internal-only (an owner build stays eligible for
+         external testing; nothing sends it there without the testers workflow and his Approve).
   wait   After the upload: waits until App Store Connect has processed the build, adds it to the group of one if
          automatic distribution did not, and checks it is in no other group.
   notes  After `wait`: sets the build's What to Test (#6250), the merged PRs since the last owner build, the changes
@@ -607,8 +608,8 @@ def notes(args, asc=None, gh=gh_api, sleep=time.sleep):
 
 def archive_problems(plist, build, sha):
     """An owner build is the phone build (the phone build file in Config/: SMPhoneBuild, share links and clubs on), so the
-    owner's phone loses nothing it had from the Desktop install. Only the internal-only export, which Apple refuses to
-    send to external testers or review, lets these flags reach App Store Connect."""
+    owner's phone loses nothing it had from the Desktop install. The release gate (release_gate.py) decides on those
+    flags when a build is given to an external group, so uploading them is safe."""
     import release_gate
     problems = []
     if str(plist.get('CFBundleVersion')) != str(build):
@@ -647,10 +648,11 @@ def archive(args):
 
 
 def export_options_problems(owner_plist, upload_plist):
-    """The owner export is the upload export with testFlightInternalTestingOnly true, and nothing else changed."""
+    """The owner export is the upload export, never internal-only (owner's call, 2026-11-05 and 2026-12-18: every
+    upload stays eligible for external release; only adding a build to an external group starts Apple's review)."""
     problems = []
-    if owner_plist.get('testFlightInternalTestingOnly') is not True:
-        problems.append('the owner export options must set testFlightInternalTestingOnly to true')
+    if owner_plist.get('testFlightInternalTestingOnly') is True:
+        problems.append('the owner export options must not set testFlightInternalTestingOnly to true')
     others = {k for k in set(owner_plist) | set(upload_plist) if k != 'testFlightInternalTestingOnly'
               and owner_plist.get(k) != upload_plist.get(k)}
     if others:

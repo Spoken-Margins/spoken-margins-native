@@ -14,7 +14,8 @@ public enum ListeningReviewLoader {
         for itemId in ListeningReviewFile.itemIDsInPeriod(items: items, sessions: sessions, now: now, purpose: purpose) {
             margins += try store.loadInterjections(itemId: itemId)
         }
-        let tallies = try store.loadSharedMarginTallies()
+        // Friends' counts only add to the review: one that keeps failing to read is left out, as before #6386.
+        let tallies = try StoreReadRetry.retrying(orIfStillFailing: [:]) { try store.loadSharedMarginTallies() }
         return ListeningReviewInput(
             now: now,
             items: items,

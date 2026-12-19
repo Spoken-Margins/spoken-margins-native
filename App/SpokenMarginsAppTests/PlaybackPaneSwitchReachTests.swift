@@ -190,6 +190,12 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             let upright = window.size.height > window.size.width
             for size in Self.sizes + (upright ? [.xxxLarge] : []) where size.isAccessibilitySize || upright {
                 let place = "a friend's card, \(window.name), \(size)"
+                // #6511: on main-t3 (912095e) this test once hung until its time allowance killed it, with no word of which
+                // window and size. Each case now names itself, and one still running after 15 s (they take under 2 s, and
+                // 40 s only while failing) prints the main thread's stack, so the next hang says where it is stuck.
+                print("Reach test case: \(place)")
+                let stall = MainThreadStallWatch(label: place, after: 15)
+                defer { stall.finish() }
                 let model = size == .xxxLarge
                     ? makePodcastModelWithAFriendsCard(saying: String(repeating: "A friend's long words about this part. ", count: 7))
                     : makePodcastModelWithAFriendsCard()
