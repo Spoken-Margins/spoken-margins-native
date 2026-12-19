@@ -4,15 +4,19 @@ import Foundation
 /// Folder and the share sheet all read text through it, so a file never reads in one and fails in another.
 ///
 /// The encoding is decided by how the bytes look, never by one failed attempt:
-/// - A BOM says UTF-8 or UTF-16. UTF-16 with no BOM is read when the zero bytes of ASCII text all sit on one byte
-///   parity (Latin text). UTF-16 with no BOM and few zero bytes (Chinese, Japanese, Korean) is not read: when it looks
-///   so it is refused rather than garbled, since which parity is which can't be told reliably.
+/// - A BOM says UTF-8 or UTF-16; what follows a UTF-16 BOM must read as text (a binary file or UTF-32 behind FF FE is
+///   refused). UTF-16 with no BOM is read when the zero bytes of ASCII text all sit on one byte parity (Latin text).
+///   UTF-16 with no BOM and few zero bytes (Chinese, Japanese, Korean) is not read: when it is shown to be so it is
+///   refused rather than garbled, since which parity is which can't be told reliably.
 /// - Otherwise the bytes are scanned as UTF-8 once. Valid UTF-8 reads as it is. A file whose valid multi-byte UTF-8
-///   sequences outnumber its invalid bytes at least three to one is UTF-8 with damage: only the bad bytes are
-///   repaired, each read as its Windows-1252 character (U+FFFD for the five 1252 leaves undefined), never dropped, and
-///   a sequence cut off by the end of the file is dropped. The rest of the file keeps every letter. Windows-1252 text almost never forms a valid UTF-8 sequence by chance (it takes an
-///   accented capital followed by a symbol, such as "Ã©"), so three to one leaves a wide margin either way.
-/// - Bytes that look like Chinese, Japanese or Korean UTF-16 with no BOM (`looksLikeUnmarkedAsianUTF16`) are refused.
+///   sequences outnumber its invalid bytes at least three to one, or whose valid three- and four-byte sequences are at
+///   least as many as its invalid bytes, is UTF-8 with damage: only the bad bytes are repaired, each read as its
+///   Windows-1252 character (U+FFFD for the five 1252 leaves undefined), never dropped, and a sequence cut off by the
+///   end of the file is dropped. The rest of the file keeps every letter. Windows-1252 text almost never forms a valid
+///   UTF-8 sequence by chance (it takes an accented capital followed by a symbol, such as "Ã©"), and a three-byte one
+///   only as mojibake ("â€™"), so a single curly apostrophe next to one stray byte stays UTF-8.
+/// - Chinese, Japanese or Korean UTF-16 with no BOM is refused only on evidence for that reading and against a Western
+///   one (`looksLikeUnmarkedAsianUTF16`); when both are possible the file reads as Western text.
 /// - Anything else is Windows-1252 (U+FFFD for a byte it leaves undefined), but only when at
 ///   most 30% of its bytes are above ASCII, as in Western text; a file of 32 bytes or more over that is refused, which
 ///   also refuses other legacy encodings (Cyrillic, CJK) instead of garbling them. Mac Roman can't be told from
@@ -35,8 +39,8 @@ public enum PlainTextFileDecoding {
     public static func decode(_ data: Data) -> String? {
         let bytes = [UInt8](data)
         if bytes.starts(with: [0xEF, 0xBB, 0xBF]) { return decodeSingleByteFamily(bytes[3...]) }
-        if bytes.starts(with: [0xFF, 0xFE]) { return decodeUTF16(bytes[2...], littleEndian: true) }
-        if bytes.starts(with: [0xFE, 0xFF]) { return decodeUTF16(bytes[2...], littleEndian: false) }
+        if bytes.starts(with: [0xFF, 0xFE]) { return decodeMarkedUTF16(bytes[2...], littleEndian: true) }
+        if bytes.starts(with: [0xFE, 0xFF]) { return decodeMarkedUTF16(bytes[2...], littleEndian: false) }
         if let littleEndian = unmarkedUTF16Order(bytes[...]) { return decodeUTF16(bytes[...], littleEndian: littleEndian) }
         return decodeSingleByteFamily(bytes[...])
     }
@@ -53,7 +57,9 @@ public enum PlainTextFileDecoding {
     private static func decodeSingleByteFamily(_ bytes: ArraySlice<UInt8>) -> String? {
         if looksBinary(bytes) { return nil }
         let scan = scanUTF8(bytes)
-        if scan.invalidBytes == 0 || (scan.validMultiByte > 0 && scan.validMultiByte >= 3 * scan.invalidBytes) {
+        let damagedUTF8 = scan.validMultiByte > 0
+            && (scan.validMultiByte >= 3 * scan.invalidBytes || scan.validLongSequences >= scan.invalidBytes)
+        if scan.invalidBytes == 0 || damagedUTF8 {
             return String(decoding: scan.repaired, as: UTF8.self)
         }
         if looksLikeUnmarkedAsianUTF16(bytes) { return nil }
@@ -78,8 +84,11 @@ public enum PlainTextFileDecoding {
 
     /// One pass over the bytes as UTF-8: the count of valid multi-byte sequences, the count of bytes that are not
     /// valid UTF-8, and the bytes with each invalid one repaired (`windows1252Scalar`).
-    private static func scanUTF8(_ bytes: ArraySlice<UInt8>) -> (validMultiByte: Int, invalidBytes: Int, repaired: [UInt8]) {
+    private static func scanUTF8(
+        _ bytes: ArraySlice<UInt8>
+    ) -> (validMultiByte: Int, validLongSequences: Int, invalidBytes: Int, repaired: [UInt8]) {
         var valid = 0
+        var validLong = 0
         var invalid = 0
         var out: [UInt8] = []
         out.reserveCapacity(bytes.count)
@@ -91,6 +100,7 @@ public enum PlainTextFileDecoding {
             if length > 1 {
                 out.append(contentsOf: bytes[index..<(index + length)])
                 valid += 1
+                if length >= 3 { validLong += 1 }
                 index += length
             } else if let cut = truncatedTail(bytes, at: index), cut >= 2 {
                 // A sequence cut off by the end of the file (an em dash's first two bytes, say): dropped, the rest stays
@@ -103,7 +113,7 @@ public enum PlainTextFileDecoding {
                 index += 1
             }
         }
-        return (valid, invalid, out)
+        return (valid, validLong, invalid, out)
     }
 
     /// The length of the well-formed UTF-8 sequence at `index` (Unicode Table 3-7), or 0 when there is none.
@@ -162,52 +172,73 @@ public enum PlainTextFileDecoding {
         return Double(controls) > 0.05 * Double(sample.count)
     }
 
-    /// Chinese, Japanese or Korean UTF-16 with no BOM. Each character's high byte sits on one byte parity and comes from a
-    /// small set (00, 30-33 for kana and punctuation, 4E-9F for CJK ideographs, AC-D7 for Hangul, FF for full-width
-    /// forms); in single-byte text both parities look alike. So either signal, in a sample of 16 to 1,000 bytes:
-    /// - one parity is 95% or more from that set and the other at least 15 points less (ideographs, Hangul), or
-    /// - one parity's commonest byte is from that set and is 40% or more of it, over twice the other parity's commonest
-    ///   (kana, whose high byte is 30).
-    /// Western text can fill one parity from that set too: its letters a-z sit in 4E-9F and Windows-1252's curly quotes,
-    /// dashes and ellipsis in 80-9F ("our new spa café", "it’s fine… don’t"; audit on 19f6fe4). So the first signal
-    /// needs a hit that is not an ASCII letter (41-5A, 61-7A), and the other parity under 75% printable ASCII, as the low
-    /// bytes of real Asian UTF-16 are (spread over 00-FF); the second needs a commonest byte that is not an ASCII letter.
-    /// Under 16 bytes (fewer than eight characters) nothing is detected: such a file reads as Windows-1252, garbled.
+    /// Chinese, Japanese or Korean UTF-16 with no BOM, decided on evidence for that reading, never on a count of
+    /// suspicious bytes. Both must hold:
+    /// 1. It reads as Asian UTF-16: an even number of bytes, 16 or more (eight characters; a shorter file can't be told),
+    ///    and in one byte order no lone surrogate and 90% or more of its characters in the CJK, kana, Hangul, full-width
+    ///    or CJK punctuation blocks (`asianBlocks`).
+    /// 2. It can't be Western text: read as Windows-1252 it has a control byte other than tab, line feed, form feed and
+    ///    carriage return, or no space, tab or line break at all.
+    /// When both readings are possible the file is Western text and imports: a refused Western file is the common harm
+    /// (audits on 19f6fe4 and 1f67e0e). Pairs of Latin letters are CJK ideographs as UTF-16 ("our new spa café" reads
+    /// as eight of them), so 1 alone never refuses a file. A short CJK file whose bytes happen to hold a space, tab or
+    /// line break and no control byte reads as Windows-1252, garbled; with a BOM it reads.
     private static func looksLikeUnmarkedAsianUTF16(_ bytes: ArraySlice<UInt8>) -> Bool {
-        let sample = bytes.prefix(1_000)
-        guard sample.count >= 16 else { return false }
-        func isAsianHighByte(_ byte: UInt8) -> Bool {
-            byte == 0x00 || (0x30...0x33).contains(byte) || (0x4E...0x9F).contains(byte) || (0xAC...0xD7).contains(byte) || byte == 0xFF
-        }
-        func isASCIILetter(_ byte: UInt8) -> Bool { (0x41...0x5A).contains(byte) || (0x61...0x7A).contains(byte) }
-        var hits = [0, 0]
-        var nonLetterHits = [0, 0]
-        var asciiText = [0, 0]
-        var counts = [0, 0]
-        var frequency = [[Int]](repeating: [Int](repeating: 0, count: 256), count: 2)
-        for (offset, byte) in sample.enumerated() {
-            let parity = offset % 2
-            counts[parity] += 1
-            frequency[parity][Int(byte)] += 1
-            if (0x20...0x7E).contains(byte) || byte == 0x09 || byte == 0x0A || byte == 0x0D { asciiText[parity] += 1 }
-            if isAsianHighByte(byte) {
-                hits[parity] += 1
-                if !isASCIILetter(byte) { nonLetterHits[parity] += 1 }
+        guard bytes.count >= 16, bytes.count % 2 == 0 else { return false }
+        let sample: [UInt8] = Array(bytes.prefix(1_000))
+        if readsAsWesternText(sample) { return false }
+        return readsAsAsianUTF16(sample, littleEndian: true) || readsAsAsianUTF16(sample, littleEndian: false)
+    }
+
+    /// Western text has a space, tab or line break, and no other control byte.
+    private static func readsAsWesternText(_ sample: [UInt8]) -> Bool {
+        var spaced = false
+        for byte in sample {
+            if byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D {
+                spaced = true
+            } else if (byte < 0x20 && byte != 0x0C) || byte == 0x7F {
+                return false
             }
         }
-        let share: [Double] = [Double(hits[0]) / Double(counts[0]), Double(hits[1]) / Double(counts[1])]
-        for parity in 0...1 where share[parity] >= 0.95 && share[parity] - share[1 - parity] >= 0.15 {
-            let otherReadsAsText = Double(asciiText[1 - parity]) >= 0.75 * Double(counts[1 - parity])
-            if nonLetterHits[parity] > 0 && !otherReadsAsText { return true }
+        return spaced
+    }
+
+    /// The blocks Chinese, Japanese and Korean text is written in: Hangul Jamo, the CJK punctuation of General
+    /// Punctuation (dashes, quotes, ellipsis), CJK radicals, CJK symbols, kana, Bopomofo, Hangul compatibility Jamo,
+    /// ideographs (with extension A and the compatibility block), Hangul syllables, vertical and full-width forms.
+    private static let asianBlocks: [ClosedRange<UInt16>] = [
+        0x1100...0x11FF, 0x2010...0x2027, 0x2030...0x203B, 0x2E80...0x2FDF, 0x3000...0x31FF, 0x3400...0x4DBF,
+        0x4E00...0x9FFF, 0xA960...0xA97F, 0xAC00...0xD7AF, 0xF900...0xFAFF, 0xFE30...0xFE4F, 0xFF00...0xFFEF,
+    ]
+
+    /// The sample read as UTF-16 in one byte order has no lone surrogate and 90% or more of its characters in `asianBlocks`
+    /// (a surrogate pair, an ideograph outside the basic plane, counts as one of them).
+    private static func readsAsAsianUTF16(_ sample: [UInt8], littleEndian: Bool) -> Bool {
+        var units: [UInt16] = []
+        var index = 0
+        while index + 1 < sample.count {
+            let first = UInt16(sample[index])
+            let second = UInt16(sample[index + 1])
+            units.append(littleEndian ? first | second << 8 : first << 8 | second)
+            index += 2
         }
-        for parity in 0...1 {
-            let top = frequency[parity].indices.max { frequency[parity][$0] < frequency[parity][$1] } ?? 0
-            let topByte = UInt8(top)
-            let topShare = Double(frequency[parity][top]) / Double(counts[parity])
-            let otherTopShare = Double(frequency[1 - parity].max() ?? 0) / Double(counts[1 - parity])
-            if isAsianHighByte(topByte), !isASCIILetter(topByte), topShare >= 0.4, topShare > 2 * otherTopShare { return true }
+        guard !units.isEmpty else { return false }
+        var asian = 0
+        var position = 0
+        while position < units.count {
+            let unit = units[position]
+            if (0xD800...0xDBFF).contains(unit) {
+                if position + 1 == units.count { break } // the sample ends inside a pair
+                guard (0xDC00...0xDFFF).contains(units[position + 1]) else { return false }
+                asian += 2
+                position += 2
+                continue
+            }
+            if (0xDC00...0xDFFF).contains(unit) { return false }
+            if asianBlocks.contains(where: { $0.contains(unit) }) { asian += 1 }
+            position += 1
         }
-        return false
+        return Double(asian) >= 0.9 * Double(units.count)
     }
 
     /// UTF-16 with no BOM: 30% or more of the first 1,000 bytes are zero, and every zero is on even offsets
@@ -224,6 +255,23 @@ public enum PlainTextFileDecoding {
         if evenZeros == 0 { return true }
         if oddZeros == 0 { return false }
         return nil
+    }
+
+    /// UTF-16 after its BOM, or nil when what follows is not text: more than 5% of its characters are control characters
+    /// other than tab, line feed, form feed, carriage return and escape, or unpaired surrogates. A binary file that starts
+    /// with FF FE or FE FF, and UTF-32 LE (FF FE 00 00, every other character U+0000), are refused, not read.
+    private static func decodeMarkedUTF16(_ bytes: ArraySlice<UInt8>, littleEndian: Bool) -> String? {
+        let text = decodeUTF16(bytes, littleEndian: littleEndian)
+        var bad = 0
+        var total = 0
+        for scalar in text.unicodeScalars {
+            total += 1
+            let value = scalar.value
+            let isControl = (value < 0x20 && value != 0x09 && value != 0x0A && value != 0x0C && value != 0x0D && value != 0x1B)
+                || value == 0x7F
+            if isControl || value == 0xFFFD { bad += 1 }
+        }
+        return Double(bad) > 0.05 * Double(total) ? nil : text
     }
 
     private static func decodeUTF16(_ bytes: ArraySlice<UInt8>, littleEndian: Bool) -> String {

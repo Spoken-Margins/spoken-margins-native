@@ -129,12 +129,68 @@ final class PlainTextFileDecodingTests: XCTestCase {
         let phrases: [String] = [
             "our new spa caf\u{E9}", "cat sun fun run big red hat Sm\u{F6}rg\u{E5}sbord", "pi\u{F1}ata, jalape\u{F1}o.",
             "it\u{2019}s fine\u{2026} don\u{2019}t", "\u{201C}Okay\u{201D} \u{2013} no\u{2026} we\u{2019}re", "\u{2018}no\u{2019}.", "Zo\u{EB}\u{2019}s",
+            "2 p\u{E2}t\u{E9}s\n1 d\u{EE}ner\n", "\u{C8}ve a p\u{E2}t\u{E9}s b\u{E9}b\u{E9}s", "10 000 \u{20AC} 200 300 \u{20AC} 2000\n",
             "\u{E9}", "a\u{E9}", "caf\u{E9}", "na\u{EF}ve", "Zo\u{EB} ok", "fun caf\u{E9}", "our caf\u{E9}",
         ]
         for phrase in phrases {
             let data: Data = phrase.data(using: .windowsCP1252)!
             XCTAssertEqual(PlainTextFileDecoding.decode(data), phrase, phrase)
         }
+    }
+
+    /// Generated Western text of 1 to 64 bytes (words, digits, prices, curly quotes, dashes, ellipsis, accented letters
+    /// and capitals, joined by spaces, tabs, commas and line breaks): none is refused or changed. Files of 32 bytes or
+    /// more with over 30% non-ASCII bytes are left out: the 30% rule refuses those on purpose.
+    func testGeneratedShortWesternTextIsNeverRefused() {
+        let tokens: [String] = [
+            "2", "10", "300", "0,50", "1.", "3/4", "100%", "(1)", "2000", "\u{20AC}5", "\u{A3}3", "caf\u{E9}", "p\u{E2}t\u{E9}s",
+            "\u{C8}ve", "\u{C7}a", "d\u{EE}ner", "na\u{EF}ve", "Zo\u{EB}\u{2019}s", "jalape\u{F1}o", "\u{D6}lm\u{FC}hle", "\u{2014}",
+            "\u{2013}", "\u{2026}", "\u{201C}Okay\u{201D}", "\u{2018}no\u{2019}", "it\u{2019}s", "our", "new", "spa", "the", "menu",
+            "B\u{E9}b\u{E9}", "\u{C9}t\u{E9}", "x", "\u{C0} la", "N\u{B0}3",
+        ]
+        let separators: [String] = [" ", " ", " ", "\n", ", ", "\t", "\r\n"]
+        var seed: UInt64 = 6460
+        func next(_ bound: Int) -> Int {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int((seed >> 33) % UInt64(bound))
+        }
+        var checked = 0
+        for _ in 0..<4_000 {
+            var text: String = tokens[next(tokens.count)]
+            let more: Int = next(16)
+            for _ in 0..<more { text += separators[next(separators.count)] + tokens[next(tokens.count)] }
+            guard let data = text.data(using: .windowsCP1252), data.count <= 64 else { continue }
+            let highBytes: Int = data.filter { $0 >= 0x80 }.count
+            if data.count >= 32 && Double(highBytes) > 0.3 * Double(data.count) { continue }
+            checked += 1
+            XCTAssertEqual(PlainTextFileDecoding.decode(data), text, text)
+        }
+        XCTAssertGreaterThan(checked, 1_000)
+    }
+
+    /// Siblings named by the audits: what follows a UTF-16 BOM must be text, and one valid curly apostrophe next to one
+    /// stray byte stays UTF-8.
+    func testABinaryFileOrUTF32BehindAUTF16BOMIsRefused() {
+        let png: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52]
+        var behindLittle: [UInt8] = [0xFF, 0xFE]
+        behindLittle += png
+        var behindBig: [UInt8] = [0xFE, 0xFF]
+        behindBig += png
+        XCTAssertNil(PlainTextFileDecoding.decode(Data(behindLittle)))
+        XCTAssertNil(PlainTextFileDecoding.decode(Data(behindBig)))
+        var utf32: [UInt8] = [0xFF, 0xFE, 0x00, 0x00]
+        for scalar in "hello there".unicodeScalars {
+            let value: UInt32 = scalar.value
+            utf32 += [UInt8(value & 0xFF), UInt8((value >> 8) & 0xFF), 0x00, 0x00]
+        }
+        XCTAssertNil(PlainTextFileDecoding.decode(Data(utf32)))
+    }
+
+    func testOneValidCurlyApostropheAndOneStrayByteStayUTF8() {
+        var bytes: [UInt8] = Array("don\u{2019}t stop".utf8)
+        bytes += [0x92]
+        bytes += Array("s end".utf8)
+        XCTAssertEqual(PlainTextFileDecoding.decode(Data(bytes)), "don\u{2019}t stop\u{2019}s end")
     }
 
     func testShortASCIIUTF8AndUTF16FilesRead() {
