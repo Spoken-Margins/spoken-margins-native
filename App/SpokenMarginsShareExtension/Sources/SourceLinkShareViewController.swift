@@ -76,6 +76,9 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
     /// The Google Doc export under way (#2998), held so Done or the 8 s ceiling can end it; it finishes only once.
     private var googleDocTask: Task<Void, Never>?
     private var googleDocFinished = false
+    /// A claimed Doc export is being copied on `handoffQueue`; Done waits for it (#6534).
+    private var googleDocCopying = false
+    private var closeAfterGoogleDocCopy = false
     private var stepsHost: UIViewController?
 
     override func viewDidLoad() {
@@ -656,8 +659,17 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         googleDocFinished = true
         googleDocTask?.cancel()
         guard !didCompleteRequest else { return }
+        // A claimed Doc copy runs to its end first: closed mid-copy, the extension could end with both the Word file and
+        // the link it replaces, and the app would add the Doc twice (#6534).
+        if googleDocCopying {
+            closeAfterGoogleDocCopy = true
+            return
+        }
         didCompleteRequest = true
-        extensionContext?.completeRequest(returningItems: nil)
+        // The request completes once every write queued before it (the hand-off, the share record) is done (#6534).
+        Self.handoffQueue.async {
+            DispatchQueue.main.async { self.extensionContext?.completeRequest(returningItems: nil) }
+        }
     }
 
     // MARK: Google Docs (#2998)
@@ -691,7 +703,7 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                 defer { try? FileManager.default.removeItem(at: folder) }
                 return claimed ? Self.keepGoogleDocExport(result, handoffId: handoffId, store: store) : nil
             }
-            if let finish { self?.showGoogleDocFinish(finish) }
+            if let finish { self?.endGoogleDocCopy(finish) }
         }
     }
 
@@ -706,7 +718,18 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
     private func claimGoogleDocFinish() -> Bool {
         guard !googleDocFinished, !didCompleteRequest else { return false }
         googleDocFinished = true
+        googleDocCopying = true
         return true
+    }
+
+    /// The claimed copy is done: shows its end, or closes the card when Done came during it.
+    private func endGoogleDocCopy(_ finish: GoogleDocFinish) {
+        googleDocCopying = false
+        if closeAfterGoogleDocCopy {
+            close()
+        } else {
+            showGoogleDocFinish(finish)
+        }
     }
 
     /// Keeps the Word file, or removes the link handoff when the copy steps or a size refusal replace it. Never on main.
