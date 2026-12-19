@@ -156,7 +156,9 @@ public enum AIBriefJob {
     public static let courseTopicPlaceholder = "Soil"
     public static let courseTopicExamples = ["Soil", "The French Revolution", "How chips are made", "Bird song", "Jazz harmony", "Tax basics"]
     public static let levelQuestion = "Where are you starting?"
-    public static let paceQuestion = "How should it come?"
+    public static let paceQuestion = "How much time do you have?"
+    /// Under the topic field: a syllabus or reading list is a starting point too (Cole, 2026-12-07, #5872).
+    public static let courseTopicSyllabusHint = "Or attach a syllabus in your AI's chat."
 
     /// Where the listener starts. Nothing is picked at first: a wrong guess changes the whole course (Default taken 7).
     public enum Level: String, Codable, CaseIterable, Equatable, Sendable {
@@ -181,25 +183,49 @@ public enum AIBriefJob {
         }
     }
 
-    /// How the course comes. "All at once" is picked at first; "Every morning" is the daily brief (Default taken 2).
+    /// How much time the course fills. "About an hour" is picked at first; "Every morning" is the daily brief (Default
+    /// taken 2). "A long day" is the 4 to 6 hour research queue skimmed at its stops (#5872). Raw values are stored.
     public enum Pace: String, Codable, CaseIterable, Equatable, Sendable {
         case allAtOnce
         case longWeekend
+        case longDay
         case everyMorning
 
         public var title: String {
             switch self {
-            case .allAtOnce: "All at once"
-            case .longWeekend: "A long weekend"
+            case .allAtOnce: "About an hour"
+            case .longWeekend: "An afternoon"
+            case .longDay: "A long day"
             case .everyMorning: "Every morning"
             }
         }
 
         public var detail: String {
             switch self {
+            case .allAtOnce: "The best few sources, in order"
+            case .longWeekend: "About three hours"
+            case .longDay: "Four to six hours, skimmed at the stops"
+            case .everyMorning: "A fresh 20 minutes each day"
+            }
+        }
+
+        /// How much, on the brief's footnote.
+        public var footnote: String {
+            switch self {
             case .allAtOnce: "About an hour, in order"
             case .longWeekend: "About three hours, in order"
-            case .everyMorning: "A fresh 20 minutes each day"
+            case .longDay: "Four to six hours, with stops"
+            case .everyMorning: "About 20 minutes"
+            }
+        }
+
+        /// The time the prompt gives the AI.
+        public var budget: String {
+            switch self {
+            case .allAtOnce: "about an hour"
+            case .longWeekend: "about three hours"
+            case .longDay: "four to six hours of sources, which I'll skim at your stops"
+            case .everyMorning: "a fresh 20 minutes each day"
             }
         }
     }
@@ -292,7 +318,7 @@ public enum AIBriefJob {
         case .crashCourse:
             answers.pace == .everyMorning
                 ? "About 20 minutes · today's brief in your Library"
-                : "\(answers.pace.detail) · a collection in your Library"
+                : "\(answers.pace.footnote) · a collection in your Library"
         case .friend: "\(answers.friendTime.detail) · a collection in your Library"
         case .tidy: "Shows you already follow · a collection on Following"
         }
@@ -312,6 +338,23 @@ public enum AIBriefJob {
 
     public static let copyBrief = "Copy brief to my AI"
     public static let shareBrief = "Share, with my listening history"
+    /// The Crash course's one send (#5872): the brief and the what-I've-heard file in one share sheet.
+    public static let sendToMyAI = "Send to My AI"
+    public static let copyBriefOnly = "Copy Brief Only"
+    /// The Crash course brief's title and its first row's detail: "Know the basics · a long day" (#5872 Design, mockup 4).
+    public static let crashCourseBriefTitle = "Your crash course brief"
+    public static func crashCourseTopicDetail(_ answers: AIBriefAnswers) -> String {
+        [answers.level?.title, answers.pace.title.lowercased()].compactMap { $0 }.joined(separator: " \u{B7} ")
+    }
+    /// The brief's ⋯ menu, which holds Copy Brief Only.
+    public static let moreActions = "More"
+    public static let heardTitle = "What you've heard"
+    public static let marginWordsTitle = "My Margins' words"
+
+    /// The brief's heard row: "14 in 6 months · titles, how far", or "Nothing heard yet" (the file isn't attached then).
+    public static func heardLine(items: Int) -> String {
+        items == 0 ? "Nothing heard yet" : "\(items) in 6 months \u{B7} titles, how far"
+    }
     public static let copyAgain = "Copy brief again"
     public static let copiedAgain = "Copied"
     public static let pasteReply = "Paste your AI's reply"

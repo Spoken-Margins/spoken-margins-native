@@ -48,6 +48,8 @@ public struct SilentMarginLanding: Equatable, Sendable {
     public private(set) var isDismissed = false
     /// "3 of 5" for a stop from a stop layer (#5475): its place within its set. Nil for a Margin.
     public var stopPosition: String?
+    /// The card's Next Stop title while on a collection's stop trail (`CollectionStopTrail.nextTitle`, #5872).
+    public var stopTrailNext: String?
 
     public init(
         itemId: String, marginId: String, subject: PinnedMarginCard.Subject, words: String?, isApproximate: Bool,
@@ -182,7 +184,9 @@ public struct SilentMarginLanding: Equatable, Sendable {
     }
 
     private func card(words: String?, noun: SourceNoun) -> PinnedMarginCard {
-        PinnedMarginCard(subject: subject, stage: .silentHere(words: words, isApproximate: isApproximate), position: stopPosition, noun: noun)
+        PinnedMarginCard(
+            subject: subject, stage: .silentHere(words: words, isApproximate: isApproximate), position: stopPosition, noun: noun,
+            stopTrailNext: stopTrailNext)
     }
 
     /// Whether the card still shows with the source at `playhead` (in `unit`): from `seekSlackMs` before the first note to

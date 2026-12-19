@@ -97,7 +97,6 @@ struct PlaybackScreen: View {
     @Namespace private var transportNamespace
     @State private var splitTitleHeights = PlayerSplitColumnTitleHeights()
     @State private var selectedInterjection: Interjection?
-    @State private var isPastingAssistantResponse = false
     @State private var mediaScrubState = PlaybackScrubState()
     @State private var textScrubState = PlaybackScrubState()
     @State private var isSleepTimerPresented = false
@@ -111,7 +110,7 @@ struct PlaybackScreen: View {
     @AppStorage(GoodPartsLabs.defaultsKey) private var goodPartsLabsOn = false
     @Environment(\.openURL) private var openURL
 
-    private enum OptionsDestination { case item, timeline, margins, paste, sourceText, findGoodParts }
+    private enum OptionsDestination { case item, timeline, margins, sourceText, findGoodParts }
     @State private var timelinePull = TimelinePullHolder()
     @State private var playbackTick = 0 // bumped by each progress tick, so this screen follows the clock (#2074)
     @StateObject private var nowScene: NowSceneController
@@ -739,10 +738,6 @@ struct PlaybackScreen: View {
             .scrollDismissesKeyboard(.interactively)
             .trackedSheet(item: $selectedInterjection) { interjection in
                 ExperienceMarginDetailView(row: MarginRow(interjection: interjection, itemTitle: model.selectedItem.title, sessionDate: nil))
-                    .environmentObject(model)
-            }
-            .trackedSheet(isPresented: $isPastingAssistantResponse) {
-                PastedAssistantResponseView(isPresented: $isPastingAssistantResponse)
                     .environmentObject(model)
             }
             .trackedSheet(item: $sourceTextTarget) { target in
@@ -1500,7 +1495,6 @@ struct PlaybackScreen: View {
         case .item: model.openCurrentPlaybackItem()
         case .timeline: openTimeline()
         case .margins: model.openMargins()
-        case .paste: isPastingAssistantResponse = true
         case .sourceText: openSourceText()
         case .findGoodParts: model.openFindGoodParts()
         }
@@ -1872,6 +1866,15 @@ struct PlaybackScreen: View {
                 .font(.subheadline)
                 .foregroundStyle(AppColors.watchSecondary)
                 .accessibilityIdentifier("playback.showTitle")
+        }
+
+        // On Play the Stops: which collection, and which of its sources this is (#5872 Design, mockup 5).
+        if let trailLine = model.stopTrailSourceLine {
+            Text(trailLine)
+                .font(.subheadline)
+                .foregroundStyle(AppColors.watchSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("playback.stopTrailSource")
         }
     }
 
@@ -2904,22 +2907,13 @@ struct PlaybackScreen: View {
                     Image(systemName: "info.circle")
                         .accessibilityHidden(true)
                     Spacer()
+                    // No paste here (#5872): an AI's reply comes back through one route, Your AI's paste and the
+                    // Library's Paste, so the first listen carries no second door back.
                     Text("Conversation")
                         .font(.headline)
-                    Button {
-                        if isPlaybackOptionsPresented { closeOptions(to: .paste) }
-                        else { isPastingAssistantResponse = true }
-                    } label: {
-                        Image(systemName: "plus")
-                            .frame(width: 34, height: 34)
-                    }
-                    .buttonStyle(IconButtonStyle())
-                    .disabled(!model.hasActiveSession)
-                    .accessibilityLabel("Paste Assistant Response")
-                    .accessibilityIdentifier("conversation.pasteResponse.button")
                 }
                 if model.selectedItem.turns.isEmpty {
-                    Text("Generate an on-device summary, or paste a response from another chatbot.")
+                    Text("Generate an on-device summary.")
                         .foregroundStyle(AppColors.secondaryText)
                 } else {
                     ForEach(model.selectedItem.turns, id: \.id) { turn in
@@ -3037,64 +3031,6 @@ private struct GuidedOnboardingPlaybackCard: View {
                 .accessibilityIdentifier("onboarding.finish.button")
         case .inactive:
             EmptyView()
-        }
-    }
-}
-
-private struct PastedAssistantResponseView: View {
-    @EnvironmentObject private var model: Gate1AppModel
-    @Binding var isPresented: Bool
-    @FocusState private var isFocused: Bool
-
-    var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    Button {
-                        model.importPastedAssistantResponse(autoPlay: true)
-                        isPresented = false
-                    } label: {
-                        Label("Import And Play", systemImage: "play.fill")
-                    }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .disabled(model.pastedAssistantResponse.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .accessibilityIdentifier("pasteResponse.importPlay.button")
-
-                    Button {
-                        model.importPastedAssistantResponse(autoPlay: false)
-                        isPresented = false
-                    } label: {
-                        Label("Import", systemImage: "plus")
-                    }
-                    .buttonStyle(SecondaryButtonStyle())
-                    .disabled(model.pastedAssistantResponse.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .accessibilityIdentifier("pasteResponse.import.button")
-                }
-                TextEditor(text: $model.pastedAssistantResponse)
-                    .font(.body)
-                    .frame(height: 180)
-                    .padding(8)
-                    .inputEditorBackground()
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppColors.border))
-                    .focused($isFocused)
-                    .accessibilityLabel("Assistant response text")
-                    .accessibilityIdentifier("pasteResponse.editor")
-                Spacer()
-            }
-            .padding(20)
-            .navigationTitle("Paste Response")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Close") { isPresented = false }
-                        .accessibilityIdentifier("pasteResponse.close.button")
-                }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Done") { isFocused = false }
-                }
-            }
-            .onAppear { isFocused = true }
         }
     }
 }

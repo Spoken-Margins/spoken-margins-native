@@ -581,7 +581,10 @@ struct ExperienceItemDetailScreen: View {
                 Text("\(model.selectedItem.title) can be restored from Settings.")
             }
             .confirmationDialog("Start a separate listening session?", isPresented: $confirmsNewSession) {
-                Button("Start New Session") { model.startNewSession(id: model.selectedItem.id) }
+                Button("Start New Session") {
+                    model.noteItemStartForStopTrail(id: model.selectedItem.id, trigger: .play) // ends Play the Stops (#5872)
+                    model.startNewSession(id: model.selectedItem.id)
+                }
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Your existing listening position and Margins remain in their current session.")
@@ -1378,7 +1381,10 @@ struct ExperienceItemDetailScreen: View {
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityIdentifier("session.inspect.\(row.session.id)")
-                                Button { model.resumeSession(row.session) } label: {
+                                Button {
+                                    model.noteItemStartForStopTrail(id: row.session.itemId, trigger: .play) // #5872
+                                    model.resumeSession(row.session)
+                                } label: {
                                     Image(systemName: "play.fill").frame(width: 44, height: 44)
                                 }
                                 .buttonStyle(.bordered)
