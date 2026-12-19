@@ -111,12 +111,19 @@ class Groups(unittest.TestCase):
             with self.subTest(n=len(groups)), self.assertRaisesRegex(tt.Failure, 'one external group with a public link'):
                 tt.pick_groups(groups)
 
-    def test_two_public_groups_resolve_by_the_friends_beta_name_and_two_named_alike_are_refused(self):
-        other = group('g-pub2', 'Second link', public=True)
-        self.assertEqual(tt.pick_groups(GROUPS + [other])[1]['id'], 'g-pub')
-        self.assertEqual(tt.pick_groups([group('g-x', ' friends BETA ', public=True), other] + GROUPS[:2])[1]['id'], 'g-x')
+    def test_two_public_groups_resolve_by_the_join_page_link_and_two_alike_are_refused(self):
+        code = tt.join_code()
+        self.assertTrue(code)  # the real join page carries the invitation
+        def linked(gid, link):
+            g = group(gid, 'x', public=True)
+            g['attributes']['publicLink'] = link
+            return g
+        mine, other = linked('g-mine', f'https://testflight.apple.com/join/{code}'), linked('g-other', 'https://testflight.apple.com/join/zzzz')
+        self.assertEqual(tt.pick_groups(GROUPS[:2] + [other, mine])[1]['id'], 'g-mine')
         with self.assertRaisesRegex(tt.Failure, 'found 2'):
-            tt.pick_groups(GROUPS + [group('g-dup', 'Friends beta', public=True)])
+            tt.pick_groups(GROUPS[:2] + [other, linked('g-o2', 'https://testflight.apple.com/join/yyyy')])
+        with self.assertRaisesRegex(tt.Failure, 'found 2'):
+            tt.pick_groups(GROUPS[:2] + [mine, linked('g-dup', f'https://testflight.apple.com/join/{code}')])
 
     def test_an_internal_group_with_a_public_link_is_not_the_friends_beta(self):
         groups = [group('g-int', 'Team', internal=True, public=True), GROUPS[2]]
