@@ -33,6 +33,7 @@ TREE_PATH = re.compile(r'''["'](?:App|Packages)(?:/[^"'\n]*)?["']''')
 LOADED = re.compile(r'''^\s*(?:import|from)\s+([A-Za-z_]\w*)|["']([\w-]+)\.py["']''', re.M)
 
 SCANS = (
+    'test_calendar_privacy_guard',
     'test_accent_color_wiring', 'test_app_shortcuts_bundle', 'test_release_launch', 'test_adaptive_stack_fit', 'test_app_test_negative_sleeps', 'test_app_test_poll_loops',
     'test_article_entry_followups', 'test_baseline_build_34', 'test_core_env_skips', 'test_beat_kindle_job_table', 'test_building_md',
     'test_book_session_sheets_a11y', 'test_camera_wording', 'test_collection_word', 'test_container_identifiers', 'test_dark_environment_sheets', 'test_dark_plate_toolbar_glass', 'test_dark_toolbar_background_visible', 'test_designated_agent_links',
@@ -63,6 +64,8 @@ CONTRACTS = ('checks contracts, fixtures or catalog data, not a rule on the Swif
              'step validates the tree')
 NOT_SCANS = {
     'test_main_t3': PIPELINE,
+    'test_batch_compile_check': ('tests the optional batch compile check (#6469); App/ paths appear only in made-up '
+                                 'xcodebuild error lines and in a throwaway git repository it builds'),
     'test_dep_vuln_watch': ('tests the weekly dependency vulnerability watch (#6273); it reads only the bundled '
                             'JavaScript notices under App/, never Swift source'),
     'test_testflight_owner': ('tests the owner TestFlight upload (#6036); App/ and Packages/ appear in it and in '

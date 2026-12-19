@@ -53,15 +53,15 @@ extension Gate1AppModel {
             run { engine in
                 let heldOwn = heldMarginVoice?.kind == .own
                 snapshot = try engine.finishInterjection(audioRef: nil, resumesSource: false)
-                if heldOwn { noteMarginRecordedOverHeldOwnMargin(engine.lastScheduledTranscriptionInterjectionId) }
+                let stored = engine.lastStoredMargin // with its own session: a week thought is filed on its source's (#5630)
+                if heldOwn { noteMarginRecordedOverHeldOwnMargin(stored) }
                 refreshSelectedItemInBackground()
                 recordSavedInterjectionForOnboarding()
-                let interjection = latestInterjectionNeedingTranscription()
                 transcribeAndRecordSavedSpokenMargin()
-                if let id = engine.lastScheduledTranscriptionInterjectionId, let sessionId = snapshot.sessionId {
-                    cutShortMarks().set(event == .routeLost ? .headphonesDisconnected : .interrupted, sessionId: sessionId, interjectionId: id)
+                if let stored {
+                    cutShortMarks().set(event == .routeLost ? .headphonesDisconnected : .interrupted, sessionId: stored.sessionId, interjectionId: stored.id)
                 }
-                diagnostics["lastMarginCutShort"] = "\(interjection?.id ?? "unknown") \(cause) \(String(format: "%.1f", seconds ?? 0))s"
+                diagnostics["lastMarginCutShort"] = "\(stored?.id ?? "unknown") \(cause) \(String(format: "%.1f", seconds ?? 0))s"
                 reportWarning(event == .routeLost
                     ? "Margin saved. It stopped when your headphones disconnected. Tap Play to continue."
                     : "Margin saved. A call or Siri cut it short.")

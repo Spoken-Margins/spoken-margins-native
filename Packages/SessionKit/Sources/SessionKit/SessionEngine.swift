@@ -36,6 +36,11 @@ public final class SessionEngine {
     public private(set) var lastScheduledTranscriptionInterjectionId: String?
     /// The Margin the last `saveSpokenInterjection` stored, so a caller needs no read to learn what it saved (#4924).
     public private(set) var lastSavedSpokenInterjection: Interjection?
+    /// The Margin the current or last `finishInterjection` stored, as stored: with its own session, which for a thought
+    /// saved while the week plays is its source's, not the playing item's (#5630). Cleared as each finish starts, so a
+    /// finish that stores nothing never leaves an earlier Margin here. The app hands this to transcription
+    /// (`SavedMarginTranscription`) instead of guessing "the newest pending Margin in the playing session".
+    public private(set) var lastStoredMargin: Interjection?
     public private(set) var currentWatchPackage: WatchAudioPackage?
     public private(set) var lastResolvedMediaAnchor: MediaResolvedAnchor?
     public private(set) var lastQueuedWatchSyncEvent: WatchSyncEvent?
@@ -456,6 +461,19 @@ public final class SessionEngine {
             return
         }
         try audio.pause()
+    }
+
+    /// A written Margin is open. Navigation, and so a stop for an engine rebuild, is refused until Save or Cancel.
+    public var hasOpenWrittenCapture: Bool { pendingWrittenInterjection != nil }
+
+    /// Takes a profile that differs from the current one only in its `ai` capabilities (Apple's on-device model became
+    /// ready or stopped being ready, #6384), without stopping anything: every command reads `profile` when it runs.
+    /// Returns false and changes nothing for any other difference, which needs a new engine.
+    @discardableResult
+    public func adoptProfileChangingOnlyAI(_ replacement: RuntimeCapabilityProfile) -> Bool {
+        guard replacement.differsOnlyInAI(from: profile) else { return false }
+        profile = replacement
+        return true
     }
 
     /// The system ended an interruption and asks the item to resume while a written Margin is open. Navigation is refused
@@ -2596,6 +2614,7 @@ public final class SessionEngine {
     ///   Margin a call or lost headphones ended (#771); the listener's Save resumes it.
     public func finishInterjection(audioRef: String?, resumesSource: Bool = true) throws -> SessionSnapshot {
         playbackRequestedAt = now(); defer { playbackRequestedAt = nil } // the resume's first audio counts from here (#357)
+        lastStoredMargin = nil
         guard var session = currentSession,
               let anchor = recordingAnchor,
               let targetType = recordingTargetType,
@@ -2692,6 +2711,7 @@ public final class SessionEngine {
         guard var pending = storedMarginFinish else {
             throw SessionKitError.invalidCommandForState("finishInterjection")
         }
+        lastStoredMargin = pending.interjection // stored: it counts even if a later step below fails
         var session = session
         if !pending.evidenceHandled {
             pending.evidenceHandled = true
@@ -4826,7 +4846,11 @@ public final class SessionEngine {
             if let guid, let storedGUID, storedGUID != guid { return false }
             let sameAddress = audio != nil && item.media?.url == audio
             let sameGUID = guid != nil && storedGUID == guid && show != nil && Self.foldedShowTitle(item.showTitle) == show
-            let sameTitle = title != nil && Self.foldedEpisodeTitle(item.title) == title
+            // Whole folded titles, or both cut as a packet cuts them (an item added from a packet holds the cut one).
+            let sameTitle = title != nil && SharedItemTitle.agree(item.title, candidate.title) { first, second in
+                let folded = Self.foldedEpisodeTitle(first)
+                return folded != nil && folded == Self.foldedEpisodeTitle(second)
+            }
             guard sameAddress || sameGUID else { return false }
             return sameTitle || (sameAddress && sameGUID)
         }

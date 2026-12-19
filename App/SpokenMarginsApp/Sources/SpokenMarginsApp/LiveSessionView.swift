@@ -26,6 +26,9 @@ struct LiveSessionView: View, Equatable {
     private let offersPractice: Bool
     /// Opened by a book's Start Session (the book page or its Library row, #1989): the Pick up sheet for that book opens.
     private let pickUpBookId: String?
+    /// Opened from a calendar meeting (#6059: the Library card, or a reminder): starts that meeting's session once the
+    /// store has loaded, unless one already runs, which then shows as it would.
+    private let meeting: CalendarMeeting?
     /// The presentation's dismiss, held rather than read from the environment: SwiftUI hands the screen a new one when its
     /// presenter redraws, which ran this whole body on each model publish (#5918). `keepsDismiss` below keeps it current.
     @State private var dismiss = PresentationDismiss()
@@ -33,15 +36,22 @@ struct LiveSessionView: View, Equatable {
     @StateObject private var feed: ScreenInputsFeed<ModelInputs>
     @ObservedObject private var links = LiveSessionLinkRouter.shared
     @ObservedObject private var capture = LiveSessionSpokenCapture.shared
+    /// The clipboard facts that decide whether Paste shows (#6389).
+    @ObservedObject private var pasteboard = LiveSessionPasteboardWatch.shared
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var shelf = OutsideBookShelf.shared
 
     /// `sessionId` opens that session (from the Library's Live row); nil opens the running one, or the setup card.
-    init(model: Gate1AppModel, sessionId: String? = nil, openedByLink: Bool = false, offersPractice: Bool = false, pickUpBookId: String? = nil) {
+    init(
+        model: Gate1AppModel, sessionId: String? = nil, openedByLink: Bool = false, offersPractice: Bool = false,
+        pickUpBookId: String? = nil, meeting: CalendarMeeting? = nil
+    ) {
         self.model = model
         self.sessionId = sessionId
         self.openedByLink = openedByLink
         self.offersPractice = offersPractice
         self.pickUpBookId = pickUpBookId
+        self.meeting = meeting
         _controller = StateObject(wrappedValue: LiveSessionController(sessionId: sessionId))
         _feed = StateObject(wrappedValue: ScreenInputsFeed(model: model, read: ModelInputs.init))
     }
@@ -52,6 +62,7 @@ struct LiveSessionView: View, Equatable {
         #endif
         return lhs.model === rhs.model && lhs.sessionId == rhs.sessionId && lhs.openedByLink == rhs.openedByLink
             && lhs.offersPractice == rhs.offersPractice && lhs.pickUpBookId == rhs.pickUpBookId
+            && lhs.meeting == rhs.meeting
     }
 
     /// Everything this screen's body shows from the model. Buttons still read the model when they run.
@@ -138,6 +149,7 @@ struct LiveSessionView: View, Equatable {
     /// End It and Start: the book to pick up once the running session has ended.
     @State private var pendingPickUp: OutsideBookIndex.Entry?
     @State private var askedPickUp = false
+    @State private var startedMeeting = false
     @State private var asksFileNewBook = false
     @State private var fileNewBookTitle = ""
     // Ending
@@ -152,7 +164,10 @@ struct LiveSessionView: View, Equatable {
     private var isRunningScreen: Bool { controller.session != nil || !finish.showsSetup }
 
     private var linkLanding: LiveSessionLinkLanding {
-        LiveSessionLinkLanding.landing(openedByLink: openedByLink, didLoad: controller.didLoad, hasSession: controller.session != nil)
+        // A meeting's screen (#6059) waits like a link's until the store has loaded, so the start screen never flashes
+        // before the meeting's session starts.
+        if meeting != nil, !controller.didLoad, controller.session == nil { return .waiting }
+        return LiveSessionLinkLanding.landing(openedByLink: openedByLink, didLoad: controller.didLoad, hasSession: controller.session != nil)
     }
 
     /// The screen and its own sheets, split from `body` so the compiler type-checks each chain in reasonable time.
@@ -201,9 +216,18 @@ struct LiveSessionView: View, Equatable {
             }
         }
         .environment(\.miniPlayerClearance, 0)
+        // A copy made in another app posts no notification here: look again when the app comes forward (#6389).
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { pasteboard.refresh() }
+        }
+        .onChange(of: controller.session?.id) { _, id in
+            if let id { pasteboard.noteBaseline(forSession: id) }
+        }
         .onAppear {
+            pasteboard.refresh()
+            if let id = controller.session?.id { pasteboard.noteBaseline(forSession: id) }
             finish.screenAppeared()
-            if openedByLink { links.linkScreenAppeared() }
+            if openedByLink || meeting != nil { links.linkScreenAppeared() }
             // Coming back from under a cover (the writing screen, the camera) must not re-read the store: with no
             // requested id that reads only the running session, which an ended one is not (#3847).
             if controller.didLoad {
@@ -225,6 +249,7 @@ struct LiveSessionView: View, Equatable {
             applyLink()
             closeIfTheLinkFoundNoSession()
             askPickUpIfAsked()
+            startMeetingIfAsked()
         }
         .onChange(of: controller.session?.id) { _, _ in
             showsEndCard = false
@@ -283,28 +308,7 @@ struct LiveSessionView: View, Equatable {
             if !recording && cover == .liveRecording { cover = nil }
             if !recording && isPractice { practiceSpokenFinished += 1 }
         }
-        // The practice ends itself at 30 seconds, or as soon as a Margin still being spoken or written then is filed.
-        .task(id: practiceWatchId) {
-            guard isPractice else { return }
-            var dueSince: Date?
-            while !Task.isCancelled, isPractice, controller.isRunning {
-                if LiveSessionPractice.shouldEnd(
-                    elapsedMs: controller.elapsedMs(at: Date()),
-                    isRecording: controller.isRecordingSpoken || cover == .liveWriting
-                ) {
-                    // A spoken Margin just finished may still be on its way in: wait for it, at most 3 seconds (a
-                    // cancelled one never arrives).
-                    let due = dueSince ?? Date()
-                    dueSince = due
-                    let spokenIn = controller.session?.margins.filter(\.isSpoken).count ?? 0
-                    if spokenIn >= practiceSpokenFinished || Date().timeIntervalSince(due) >= 3 {
-                        endPractice()
-                        return
-                    }
-                }
-                try? await Task.sleep(for: .milliseconds(250))
-            }
-        }
+        .task(id: practiceWatchId) { await watchPractice() }
         .trackedFullScreenCover(item: $cover) { cover in
             switch cover {
             case .liveRecording: recordingScreen
@@ -342,6 +346,7 @@ struct LiveSessionView: View, Equatable {
         // Outside books (#1989): the Pick up list, a book's start sheet, and a book picked up while another session runs.
         .onChange(of: shelf.index) { _, _ in askPickUpIfAsked() }
         .task { model.loadOutsideBookShelf() }
+
         .trackedSheet(item: $startSheet) { sheet in startSheetView(sheet) }
         .confirmationDialog(
             stillRunningTitle,
@@ -460,9 +465,22 @@ struct LiveSessionView: View, Equatable {
         Binding(get: { pickUpOverRunning != nil }, set: { if !$0 { pickUpOverRunning = nil } })
     }
 
+    /// The meeting this screen was opened for (#6059), started once the store has loaded and nothing runs.
+    private func startMeetingIfAsked() {
+        guard let meeting, !startedMeeting, controller.didLoad else { return }
+        startedMeeting = true
+        guard links.claimMeeting(meeting) else { return }
+        isPractice = false
+        controller.start(meeting: meeting)
+    }
+
     private var startScreen: some View {
-        LiveSessionStartScreen(
+        LiveSessionCalendarStartScreen(
             pickUp: shelf.pickUp,
+            onMeeting: { chosen in
+                isPractice = false
+                controller.start(meeting: chosen)
+            },
             onPickUp: { startSheet = .book(.pickUp($0)) },
             onNew: { chosen in
                 if OutsideBook.isBookKind(chosen) {
@@ -840,8 +858,118 @@ struct LiveSessionView: View, Equatable {
             record: beginRecording, write: { beginWriting() },
             photo: photoAction,
             addIsDisabled: addIsDisabled,
-            photoIsDisabled: photoIsDisabled)
+            photoIsDisabled: photoIsDisabled,
+            paste: dockPaste(in: session, addIsDisabled: addIsDisabled))
     }
+
+    // MARK: Pasted pictures (#6389)
+
+    /// The dock's Paste key (#6389), or nil when it isn't offered. Kept out of `body`, whose one expression the compiler
+    /// must type-check whole.
+    private func dockPaste(in session: LiveSession?, addIsDisabled: Bool) -> (([NSItemProvider]) -> Void)? {
+        guard !addIsDisabled, pasteOffered(at: .dock, in: session) else { return nil }
+        return { pasteIntoNewMargin($0) }
+    }
+
+    /// The open recorder's or write sheet's Paste slot (#6389), or nil when it isn't offered.
+    private var openMarginPaste: (([NSItemProvider]) -> Void)? {
+        guard pasteOffered(at: .openMargin, in: controller.session) else { return nil }
+        return { pasteIntoOpenMargin($0) }
+    }
+
+    /// The practice ends itself at 30 seconds, or as soon as a Margin still being spoken or written then is filed. Out
+    /// of `body` so its one expression stays small enough to type-check (Xcode 27 timed out on it, branch-t3 3c1040c).
+    private func watchPractice() async {
+        guard isPractice else { return }
+        var dueSince: Date?
+        while !Task.isCancelled, isPractice, controller.isRunning {
+            if LiveSessionPractice.shouldEnd(
+                elapsedMs: controller.elapsedMs(at: Date()),
+                isRecording: controller.isRecordingSpoken || cover == .liveWriting
+            ) {
+                // A spoken Margin just finished may still be on its way in: wait for it, at most 3 seconds (a
+                // cancelled one never arrives).
+                let due = dueSince ?? Date()
+                dueSince = due
+                let margins: [LiveSessionMargin] = controller.session?.margins ?? []
+                let spokenIn: Int = margins.filter { $0.isSpoken }.count
+                if spokenIn >= practiceSpokenFinished || Date().timeIntervalSince(due) >= 3 {
+                    endPractice()
+                    return
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+    }
+
+    /// Whether Paste shows at `place` now: SessionKit's rule over the clipboard's facts and this screen's state.
+    private func pasteOffered(at place: LiveSessionPastedPicture.Place, in session: LiveSession?) -> Bool {
+        guard let session else { return false }
+        let hasPhoto: Bool = switch place {
+        case .dock: writingPhoto != nil || capture.photo != nil
+        case .openMargin: cover == .liveWriting ? writingPhoto != nil : capture.photo != nil
+        }
+        let facts = pasteboard.facts(
+            session: session, isRunning: controller.isRunning, isRecording: controller.isRecordingSpoken,
+            isCapturingPhoto: isTakingPhoto, hasPhotoWaiting: hasPhoto)
+        return LiveSessionPastedPicture.offers(at: place, facts)
+    }
+
+    /// Paste from the dock: the same as a camera photo once the picture is in hand. The place is fixed at this tap, the
+    /// picture is read and fitted off the main actor, and the recorder opens with it above (or the writing sheet, when
+    /// the microphone can't start or the session ended meanwhile).
+    private func pasteIntoNewMargin(_ providers: [NSItemProvider]) {
+        guard !feed.inputs.recordingNavigationIsLocked, pasteOffered(at: .dock, in: controller.session) else { return }
+        photoTappedAt = Date() // the place is fixed at this tap
+        isTakingPhoto = true
+        pasteboard.didPaste()
+        dismissKeyboard()
+        pauseSource()
+        Task {
+            guard let staged = await stagePasted(providers) else {
+                isTakingPhoto = false
+                pasteboard.pastedMarginWasCancelled()
+                controller.errorMessage = LiveSessionPastedPicture.couldNotUseLine
+                return
+            }
+            openRecorder(with: staged)
+        }
+    }
+
+    /// Paste beside the empty picture slot of a Margin already being recorded or written: the picture joins it, and the
+    /// Margin keeps the place it began at.
+    private func pasteIntoOpenMargin(_ providers: [NSItemProvider]) {
+        guard pasteOffered(at: .openMargin, in: controller.session), let sessionId = controller.session?.id else { return }
+        let writing = cover == .liveWriting
+        // The Margin the picture is for: a sheet cancelled and opened again while the picture is read is another one.
+        let writingBegan = writingStartedAt
+        pasteboard.didPaste()
+        Task {
+            guard let staged = await stagePasted(providers) else {
+                // Said on the open Margin itself: an alert under its screen would be lost.
+                pasteboard.pastedMarginWasCancelled()
+                if writing { writingNotice = LiveSessionPastedPicture.couldNotUseLine } else { capture.notice = LiveSessionPastedPicture.couldNotUseLine }
+                return
+            }
+            if writing, cover == .liveWriting, writingStartedAt == writingBegan, writingPhoto == nil {
+                writingPhoto = staged
+            } else if !writing, capture.attachPhoto(staged, to: sessionId) {
+                // The recording took it.
+            } else {
+                // The Margin closed, or took a picture another way, while this one was read: it isn't kept.
+                controller.discardPhoto(staged)
+                pasteboard.pastedMarginWasCancelled()
+            }
+        }
+    }
+
+    private func stagePasted(_ providers: [NSItemProvider]) async -> LiveSessionPhotoStore.Staged? {
+        guard let data = await LiveSessionPasteboardWatch.pictureData(from: providers),
+              let store = LiveSessionPhotoIntake.store else { return nil }
+        return await LiveSessionPhotoIntake.stage(data, in: store)
+    }
+
+
 
     /// The existing mini player above the dock while an item is playing. Its mic files on the item (this screen closes
     /// so the item's recording shows); Add a Margin files on the session.
@@ -917,6 +1045,7 @@ struct LiveSessionView: View, Equatable {
     }
 
     private func startRecordingIfIdle() {
+        pasteboard.anotherMarginBegan()
         // A Margin being written is not interrupted by a Lock Screen link: its screen can't give way to a recording.
         // A camera that is open, or a photo waiting for its words, keeps its screen: a link can't swap it away (#2708).
         guard controller.isRunning, !controller.isRecordingSpoken, cover != .liveWriting, cover != .camera,
@@ -987,6 +1116,7 @@ struct LiveSessionView: View, Equatable {
     /// Photo, from the dock. Never a dead tap: with no camera or a camera that is off the listener is told, and told what
     /// to do instead. The first use goes straight to iOS's own camera question; nothing of ours comes before it.
     private func beginPhoto() {
+        pasteboard.anotherMarginBegan()
         guard let session = controller.session, LiveSessionPhotoMargin.offers(session.kind),
               LiveSessionPhotoMargin.isEnabled(
                 isRunning: controller.isRunning, isRecording: controller.isRecordingSpoken,
@@ -1072,6 +1202,7 @@ struct LiveSessionView: View, Equatable {
             cover = .liveWriting
         case .discard:
             controller.discardPhoto(staged)
+            pasteboard.pastedMarginWasCancelled() // a pasted picture with no Margin to join is offered again
             cover = nil
         }
     }
@@ -1111,6 +1242,7 @@ struct LiveSessionView: View, Equatable {
         guard cover != .liveWriting else { return }
         dismissKeyboard()
         pauseSource()
+        if writingPhoto == nil { pasteboard.anotherMarginBegan() } // a fresh Margin, not a picture's
         writingStartedAt = startedAt ?? Date()
         if hasSheetOrAlertUp {
             present(.liveWriting)
@@ -1133,7 +1265,9 @@ struct LiveSessionView: View, Equatable {
                 writingPhoto = photo
                 writingNotice = nil
             },
-            kind: controller.session?.kind ?? .meeting
+            kind: controller.session?.kind ?? .meeting,
+            onCancelled: { pasteboard.pastedMarginWasCancelled() },
+            paste: openMarginPaste
         )
         .environmentObject(model)
     }
@@ -1166,12 +1300,14 @@ struct LiveSessionView: View, Equatable {
                 if let photo = writingPhoto { controller.discardPhoto(photo) }
                 writingPhoto = nil
                 writingNotice = nil
+                pasteboard.pastedMarginWasCancelled()
                 cover = nil
             },
             photo: writingPhoto,
             notice: writingNotice,
             endedLine: controller.endedLine,
-            refused: writingRefused
+            refused: writingRefused,
+            paste: openMarginPaste
         )
         .environmentObject(model)
     }

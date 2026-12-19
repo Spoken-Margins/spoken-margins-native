@@ -6185,6 +6185,56 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
         XCTAssertTrue(model.selectedItem.text.contains("A readable PDF paragraph for Spoken Margins."))
     }
 
+    /// A scanned reading, pages that are only pictures, was refused as "only pictures of pages" (#6408). Now its
+    /// pages are read on the device and the words become the item, with each page's words kept on that page.
+    func testScannedPDFOfPagePicturesImportsItsWords() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appending(path: "spoken-margins-scan-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appending(path: "Course Pack Scan.pdf")
+        let pageSize = CGSize(width: 612, height: 792)
+        // Each page is one picture of printed text, as a copier makes it: no text layer at all.
+        func pagePicture(_ sentence: String) -> UIImage {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 2
+            return UIGraphicsImageRenderer(size: pageSize, format: format).image { context in
+                UIColor.white.setFill()
+                context.fill(CGRect(origin: .zero, size: pageSize))
+                (sentence as NSString).draw(
+                    in: CGRect(x: 60, y: 120, width: 492, height: 400),
+                    withAttributes: [.font: UIFont.systemFont(ofSize: 28), .foregroundColor: UIColor.black])
+            }
+        }
+        let pictures = [pagePicture("Memory gets stronger during sleep."), pagePicture("Students remember more after a nap.")]
+        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: pageSize))
+        try renderer.writePDF(to: file) { context in
+            for picture in pictures {
+                context.beginPage()
+                picture.draw(in: CGRect(origin: .zero, size: pageSize))
+            }
+        }
+        let document = try XCTUnwrap(PDFDocument(url: file))
+        XCTAssertEqual(NativePDFDocumentExtractor.pagesToReadFromPictures(in: document), [0, 1], "no text layer on either page")
+
+        let extracted = try NativePDFDocumentExtractor.extractStructured(fromFile: file, sourceSHA256: nil)
+        let lower = extracted.document.text.lowercased()
+        XCTAssertTrue(lower.contains("stronger during sleep"), extracted.document.text)
+        XCTAssertTrue(lower.contains("remember more after"), extracted.document.text)
+        XCTAssertEqual(extracted.document.segments.compactMap(\.pageIndex), [0, 1], "each page keeps its own passage")
+        XCTAssertEqual(extracted.documentStructure.analyzedPageCount, 2)
+
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
+        model.resetAndSeed()
+        model.importObsidianMarkdownFiles(urls: [file])
+        // Reading page pictures takes seconds on a cold simulator; the deadline is only a ceiling.
+        try await waitFor("scanned PDF import to finish", timeoutNanoseconds: 60_000_000_000) {
+            !model.isImportingSources
+        }
+        XCTAssertNil(model.lastError)
+        XCTAssertTrue(model.selectedItem.text.lowercased().contains("stronger during sleep"), model.selectedItem.text)
+    }
+
     func testFilesPDFImportUsesExtractionV2AndKeepsTheAppendix() async throws {
         // v1 cut everything after the references heading, appendix included (#215).
         // Extraction v2 keeps it all in Item.text and labels the references instead.
