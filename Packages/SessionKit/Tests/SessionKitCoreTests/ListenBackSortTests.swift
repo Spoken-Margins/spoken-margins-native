@@ -89,9 +89,13 @@ final class ListenBackSortTests: XCTestCase {
         let episode = ListenBackHistory.Episode(
             itemId: "w", weekStart: now, weekEnd: now, madeAt: now, marginIds: ["a", "b", "c"], fingerprints: [:],
             weekTotal: 3, sourceCount: 3, durationMs: 90_000, chapterStartsMs: [2_000, 30_000, 60_000])
-        XCTAssertEqual(episode.passedMarginIds(atMs: 10_000, ended: false), [])
-        XCTAssertEqual(episode.passedMarginIds(atMs: 45_000, ended: false), ["a"])
-        XCTAssertEqual(episode.passedMarginIds(atMs: 0, ended: true), ["a", "b", "c"])
+        XCTAssertEqual(episode.passedMarginIds(fromMs: nil, toMs: 45_000, ended: false), [], "no earlier reading")
+        XCTAssertEqual(episode.passedMarginIds(fromMs: 500, toMs: 3_000, ended: false), [], "the opening into Margin 1")
+        XCTAssertEqual(episode.passedMarginIds(fromMs: 10_000, toMs: 20_000, ended: false), [])
+        XCTAssertEqual(episode.passedMarginIds(fromMs: 29_800, toMs: 30_100, ended: false), ["a"], "heard to its end")
+        XCTAssertEqual(episode.passedMarginIds(fromMs: 89_000, toMs: 90_000, ended: true), ["c"], "the week ends in c")
+        XCTAssertEqual(episode.marginIdHeard(atMs: 45_000), "b", "Next lets go the one being heard")
+        XCTAssertNil(episode.marginIdHeard(atMs: 500), "Next in the opening lets nothing go")
         XCTAssertEqual(episode.nextChapterStartMs(afterMs: 10_000), 30_000)
         XCTAssertEqual(episode.nextChapterStartMs(afterMs: 500), 2_000, "Next in the opening lines goes to the first Margin")
         XCTAssertNil(episode.nextChapterStartMs(afterMs: 70_000))
@@ -99,6 +103,32 @@ final class ListenBackSortTests: XCTestCase {
         XCTAssertTrue(sort.pass(["a"], at: now))
         XCTAssertFalse(sort.pass(["a"], at: now), "nothing new, so nothing to save")
         XCTAssertEqual(sort.sortedIds, ["a"])
+    }
+
+    /// A scrub over several Margins lets none of them go (audit on 6ebb5d4): they were never heard.
+    func testScrubbingPastMarginsLetsNoneGo() {
+        let episode = ListenBackHistory.Episode(
+            itemId: "w", weekStart: now, weekEnd: now, madeAt: now, marginIds: ["a", "b", "c", "d"], fingerprints: [:],
+            weekTotal: 4, sourceCount: 4, durationMs: 120_000, chapterStartsMs: [2_000, 30_000, 60_000, 90_000])
+        XCTAssertEqual(episode.passedMarginIds(fromMs: 5_000, toMs: 95_000, ended: false), [], "dragged from a to d")
+        XCTAssertEqual(episode.passedMarginIds(fromMs: 95_000, toMs: 35_000, ended: false), [], "dragged back")
+        XCTAssertEqual(episode.passedMarginIds(fromMs: 5_000, toMs: 120_000, ended: true), [], "dragged to the end")
+    }
+
+    /// A remade week leaves sorted Margins out, but the ones kept earlier this week still reach its end and its note
+    /// (audit on 6ebb5d4).
+    func testKeptMarginsLeftOutOfARemadeWeekStillCount() {
+        let start = now.addingTimeInterval(-7 * 86_400)
+        let episode = ListenBackHistory.Episode(
+            itemId: "w", weekStart: start, weekEnd: now, madeAt: now, marginIds: ["m5", "m6", "m8"], fingerprints: [:],
+            weekTotal: 9, sourceCount: 3, durationMs: 90_000, chapterStartsMs: [2_000, 30_000, 60_000])
+        let sort = ListenBackSort(kept: ["m3": now, "m1": now, "m6": now, "gone": now, "old": now], passed: ["m1": now, "m3": now])
+        let created: [String: Date] = [
+            "m1": start.addingTimeInterval(3_600), "m3": start.addingTimeInterval(86_400), "m6": start.addingTimeInterval(2 * 86_400),
+            "old": start.addingTimeInterval(-86_400),
+        ]
+        XCTAssertEqual(episode.keptMarginIds(sort: sort) { created[$0] }, ["m6", "m1", "m3"],
+                       "the week's own first, then earlier kept ones oldest first; deleted and older ones left out")
     }
 
     func testOldAnswersArePruned() {
@@ -190,5 +220,6 @@ final class ListenBackSortTests: XCTestCase {
     func testLinkTargetsAreSafe() {
         XCTAssertEqual(WeekKeptNote.linkSafe("Ep. 12 | The [Big] #One"), "Ep. 12 The Big One")
         XCTAssertEqual(WeekKeptNote.linkSafe("  "), "Untitled")
+        XCTAssertEqual(WeekKeptNote.linkSafe("AC/DC: The\r\nStory\\Part\rTwo"), "AC DC The Story Part Two")
     }
 }

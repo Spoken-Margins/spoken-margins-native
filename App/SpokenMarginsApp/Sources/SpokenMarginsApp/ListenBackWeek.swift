@@ -64,6 +64,9 @@ final class ListenBackWeek: ObservableObject {
     /// The week was playing at the last snapshot, so a resume (from anywhere: the card, Now Playing, the mini-player,
     /// the Lock Screen) is seen as it happens.
     private var wasActive = false
+    /// Where the last snapshot of this week's file stood, so a Margin goes by only when playback moves on from its
+    /// chapter into the next one, never on a scrub (#6353, audit on 6ebb5d4). Tied to the file it was read on.
+    private var lastHeard: (madeAt: Date, ms: Int)?
 
     var episode: ListenBackHistory.Episode? { history.episode }
 
@@ -358,14 +361,10 @@ final class ListenBackWeek: ObservableObject {
         var changed = episode
         // Every Margin that has gone by is sorted (#6353): kept if Keep was tapped, let go otherwise.
         let ended = snapshot.phase == .finished
-        let goneBy = episode.passedMarginIds(atMs: snapshot.currentMediaTimeMs ?? 0, ended: ended)
-        if !goneBy.isEmpty {
-            var sort = history.sort ?? ListenBackSort()
-            if sort.pass(goneBy, at: Date()) {
-                history.sort = sort
-                if !ended { saveHistory() }
-            }
-        }
+        let at = snapshot.currentMediaTimeMs ?? 0
+        let from = lastHeard?.madeAt == episode.madeAt ? lastHeard?.ms : nil
+        lastHeard = (episode.madeAt, at)
+        pass(episode.passedMarginIds(fromMs: from, toMs: at, ended: ended), save: !ended)
         if ended {
             if episode.heardAt == nil {
                 history.markHeard(at: Date())
@@ -569,14 +568,27 @@ final class ListenBackWeek: ObservableObject {
     func next(model: Gate1AppModel) {
         guard let episode, isWeek(itemId: model.snapshot.itemId) else { return }
         let at = model.snapshot.currentMediaTimeMs ?? 0
+        if let heard = episode.marginIdHeard(atMs: at) { pass([heard], save: true) }
         let target = episode.nextChapterStartMs(afterMs: at) ?? max(0, episode.durationMs - 500)
         model.hangTelemetry.labels.scoped("listenBack.next") { _ = model.seekMedia(toMediaTimeMs: target) }
     }
 
-    /// The Margins of this week kept so far, in play order.
+    /// Marks Margins as gone by (let go unless kept); saves only when something new was marked.
+    private func pass(_ marginIds: [String], save: Bool) {
+        guard !marginIds.isEmpty else { return }
+        var sort = history.sort ?? ListenBackSort()
+        guard sort.pass(marginIds, at: Date()) else { return }
+        history.sort = sort
+        if save { saveHistory() }
+    }
+
+    /// The week's kept Margins: the ones it plays, in play order, then any kept earlier this week that a remade week
+    /// left out (`Episode.keptMarginIds`).
     func keptRows(model: Gate1AppModel) -> [MarginRow] {
-        guard let episode, let sort = history.sort else { return [] }
-        return episode.marginIds.filter(sort.isKept).compactMap { Self.row($0, in: model) }
+        guard let episode, let sort = history.sort, !sort.kept.isEmpty else { return [] }
+        var rows: [String: MarginRow] = [:]
+        for id in sort.kept.keys { rows[id] = Self.row(id, in: model) }
+        return episode.keptMarginIds(sort: sort) { rows[$0]?.interjection.createdAt }.compactMap { rows[$0] }
     }
 
     /// The note of the week's kept Margins, written for the share sheet; nil when nothing was kept.

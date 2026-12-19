@@ -78,7 +78,8 @@ public enum WeekKeptNote {
 
     /// A title as a `[[link]]` target: the characters a link can't hold become spaces.
     static func linkSafe(_ title: String) -> String {
-        let cleaned = title.map { "[]|#^\n".contains($0) ? " " : String($0) }.joined()
+        // Link syntax, any line break ("\r\n" is one Character), and path characters Obsidian reads as folders.
+        let cleaned = title.map { $0.isNewline || "[]|#^/\\:".contains($0) ? " " : String($0) }.joined()
         let collapsed = cleaned.split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ")
         return collapsed.isEmpty ? "Untitled" : collapsed
     }

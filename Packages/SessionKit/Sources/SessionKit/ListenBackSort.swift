@@ -54,11 +54,41 @@ public struct ListenBackSort: Codable, Equatable, Sendable {
 }
 
 extension ListenBackHistory.Episode {
-    /// The Margins gone by at `ms`: every one whose chapter has ended, or all of them once the week has ended.
-    public func passedMarginIds(atMs ms: Int, ended: Bool) -> [String] {
-        if ended { return marginIds }
-        guard !chapterStartsMs.isEmpty else { return [] }
-        return Array(marginIds.prefix(max(0, marginNumber(atMs: ms) - 1)))
+    /// The Margin that went by as playback moved from `fromMs` to `toMs`: the one whose chapter it just left for the
+    /// next one, or the last one when the week ends from inside its chapter. A jump of more than one chapter (a scrub,
+    /// or the end reached by dragging) lets nothing go: a Margin is let go only when heard to its end or passed with
+    /// Next (audit on 6ebb5d4). Nothing before the first reading (`fromMs` nil) goes by.
+    public func passedMarginIds(fromMs: Int?, toMs: Int, ended: Bool) -> [String] {
+        guard let fromMs, !marginIds.isEmpty, !chapterStartsMs.isEmpty else { return [] }
+        let from = marginNumber(atMs: fromMs)
+        // Before the first chapter is still the opening, not Margin 1 heard.
+        if let first = chapterStartsMs.first, fromMs < first { return [] }
+        let to = ended ? marginIds.count + 1 : marginNumber(atMs: toMs)
+        guard to == from + 1, from >= 1, from <= marginIds.count else { return [] }
+        return [marginIds[from - 1]]
+    }
+
+    /// The Margin being heard at `ms`, for Next: it goes by when Next is tapped on it. Nil in the opening lines.
+    public func marginIdHeard(atMs ms: Int) -> String? {
+        guard let first = chapterStartsMs.first, ms >= first else { return nil }
+        let number = marginNumber(atMs: ms)
+        return number <= marginIds.count ? marginIds[number - 1] : nil
+    }
+
+    /// The week's kept Margins for its end and its note: the ones it plays, in play order, then any kept earlier in the
+    /// same week that a remade week left out (it leaves sorted Margins out), oldest first, so a remake never loses
+    /// one (audit on 6ebb5d4). `createdAt` gives a kept Margin's date, nil when the Margin is gone.
+    public func keptMarginIds(sort: ListenBackSort, createdAt: (String) -> Date?) -> [String] {
+        let playing = marginIds.filter(sort.isKept)
+        let inWeek = Set(playing)
+        var dated: [(id: String, at: Date)] = []
+        for id in sort.kept.keys where !inWeek.contains(id) {
+            guard let at = createdAt(id), at >= weekStart, at <= weekEnd else { continue }
+            dated.append((id, at))
+        }
+        dated.sort { $0.at == $1.at ? $0.id < $1.id : $0.at < $1.at }
+        let earlier = dated.map(\.id)
+        return playing + earlier
     }
 
     /// Where Next goes from `ms`: the next Margin's chapter, or nil on the last one.
