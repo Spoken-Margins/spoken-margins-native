@@ -7185,6 +7185,9 @@ public final class SessionEngine {
         if unsavedProgressSessionId == stamped.id { unsavedProgressSessionId = nil }
         if stamped.completionPercent >= ItemFinishedRule.listenedPercent,
            completionPercentIsMeasured(stamped),
+           // The end of a partial render (the week's opening, #6498) is not the item heard, and reloading the stored
+           // record here would swap in a longer one the player isn't on yet (audit on db41e25).
+           !playsAPartialRender(stamped),
            var item = try? repository.loadItem(id: stamped.itemId),
            item.sourceCompletedAt == nil,
            // A session finished before the item was added again, saved once more as it closes, isn't new listening.

@@ -215,7 +215,7 @@ final class ListenBackOpeningTests: XCTestCase {
     func testAPlayWhileHeldInTheOpeningsLastSilenceNeverFinishesTheWeek() throws {
         // Held 250 ms before the opening's end; the listener taps Play. The last-instant rule used to finish the item
         // there: "That's your week" after one Margin, and Replay played it again.
-        let (_, engine, audio, _) = try openWeek(file: "week-2026-12-07-aaaa-opening.m4a", durationMs: 41_000)
+        let (opening, engine, audio, repository) = try openWeek(file: "week-2026-12-07-aaaa-opening.m4a", durationMs: 41_000)
         audio.mediaTimeMs = 40_750
         _ = try engine.pause()
         let resumed = try engine.resumePlayback()
@@ -229,6 +229,8 @@ final class ListenBackOpeningTests: XCTestCase {
         XCTAssertNotEqual(ended.phase, .finished)
         XCTAssertEqual(ended.status, .paused)
         XCTAssertEqual(ended.currentMediaTimeMs, 41_000)
+        // Nor is the item counted as listened to at 99% of its opening.
+        XCTAssertNil(try repository.loadItem(id: opening.id).sourceCompletedAt)
     }
 
     func testTheWholeWeeksEndStillFinishesIt() throws {

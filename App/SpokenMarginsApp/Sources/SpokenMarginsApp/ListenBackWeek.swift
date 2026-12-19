@@ -958,8 +958,10 @@ final class ListenBackWeek: ObservableObject {
                 model.pause()
             }
             if heldForRest {
+                // Failed too: the watch goes on all the same, so a play from the Lock Screen or the mini-player is held
+                // again with the card saying why, until ▶ on the card makes the week again (review of fb6c072).
                 card = restFailure.map { .failed(reason: $0) } ?? .preparing
-                return restFailure == nil ? 300 : nil
+                return 300
             }
             if case .wait(let ms) = ListenBackOpening.handover(
                 playheadMs: at, isPlaying: playing, rate: snapshot.playbackRate, quietRangesMs: opening.quietRangesMs) {
@@ -967,6 +969,8 @@ final class ListenBackWeek: ObservableObject {
             }
             return 300
         }
+        // A Margin being recorded holds the player where it is: the move waits for it (review of fb6c072).
+        if model.recordingNavigationIsLocked { return 500 }
         if heldForRest || !playing {
             // Paused (held, at the file's end, or by the listener): the move is silent, so it happens now, and a held
             // week plays on.
@@ -996,6 +1000,7 @@ final class ListenBackWeek: ObservableObject {
         let landing = opening.flatMap {
             ListenBackOpening.landingMs(playheadMs: model.snapshot.currentMediaTimeMs, quietRangesMs: $0.quietRangesMs)
         }
+        openingWatch?.cancel()
         openingWatch = nil
         opening = nil
         madeRest = nil
