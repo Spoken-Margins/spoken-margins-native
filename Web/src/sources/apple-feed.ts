@@ -4,6 +4,7 @@
 //
 // The match is by title, and only when it is certain: a title that names exactly one feed item. Two items with the same title
 // (a rebroadcast, a re-upload) are never told apart by a guess, so neither is played. Plain TypeScript, no DOM.
+import { titlesAgree } from '../packet/title.ts';
 import type { Episode } from '../shared/model.ts';
 
 /**
@@ -32,6 +33,9 @@ export function titleKey(title: string): string {
 export function episodeInFeed(episodes: readonly Episode[], title: string): Episode | undefined {
   const key = titleKey(title);
   if (key === '' || !/[\p{L}\p{N}]/u.test(key)) return undefined;
-  const same = episodes.filter((episode) => titleKey(episode.title) === key);
+  // The title is a packet's, which a sender cuts past 500 characters (#6455): a feed item agrees with it whole, or once both
+  // are cut by the same rule, as the app compares (`SharedItemTitle.agree`).
+  const sameKey = (a: string, b: string): boolean => titleKey(a) === titleKey(b);
+  const same = episodes.filter((episode) => titlesAgree(episode.title, title, sameKey));
   return same.length === 1 && same[0]?.audioUrl ? same[0] : undefined;
 }
