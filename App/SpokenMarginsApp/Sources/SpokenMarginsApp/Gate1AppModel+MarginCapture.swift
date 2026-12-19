@@ -504,7 +504,7 @@ extension Gate1AppModel {
         // voice stopped, so this runs once. After the shield above, so the second tap of a double-tapped Save, landing
         // on the pencil as her voice resumes, still does nothing (audit on 604a142). A stop's Margin answers no one
         // (#5475), so it keeps the refusal below.
-        if explicitReply == nil, let playing = playingImportedCommentary, !playing.layer.isStopLayer {
+        if explicitReply == nil, let playing = playingImportedCommentary, !playing.layer.isStopLayer || playing.interjection.decision != nil {
             return replyToSharedMargin(playing.interjection, in: playing.layer, inWriting: true)
         }
         guard snapshot.skimBridgeState == nil, playingImportedCommentary == nil else {

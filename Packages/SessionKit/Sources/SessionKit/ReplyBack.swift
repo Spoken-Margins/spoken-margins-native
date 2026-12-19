@@ -94,7 +94,8 @@ public struct ReplyBackOffer: Equatable, Sendable {
         for margin in localMargins.sorted(by: madeBefore)
         // `sharedAs` is written when the packet file is built, before anything leaves the phone, so it can't tell a
         // reply that was sent from one whose Share sheet was cancelled. A reply stays on offer.
-        where margin.status == "active" && margin.targetType == .item {
+        // An answer to an assistant's decision goes back only through Send answers (#6345), never to a friend.
+        where margin.status == "active" && margin.targetType == .item && margin.answersStop == nil {
             if let link = margin.replyTo, let layer = layerByDigest[link.parentPackageDigest] {
                 replies.append(margin)
                 if !answered.contains(where: { $0.id == layer.id }) { answered.append(layer) }

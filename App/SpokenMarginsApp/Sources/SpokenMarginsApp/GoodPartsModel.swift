@@ -69,6 +69,15 @@ final class GoodPartsModel: ObservableObject {
     @Published var sheet: Sheet?
     /// A tap on Add is under way, so a second tap stores nothing more.
     @Published var isAdding = false
+    /// The open set's decisions and what was answered (#6345), read after the sheet opens on Manage. Nil with none.
+    @Published var answers: Answers?
+
+    /// An assistant's decisions on the Manage sheet: one row each, and Send answers goes to `by`.
+    struct Answers: Equatable, Sendable {
+        let layerId: String
+        let by: String
+        let rows: [DecisionAnswers.Row]
+    }
 
     var isPresented: Bool { sheet != nil }
 
@@ -79,6 +88,7 @@ final class GoodPartsModel: ObservableObject {
 
     func close() {
         sheet = nil
+        answers = nil
         isAdding = false
         waitingSheetID = nil
     }

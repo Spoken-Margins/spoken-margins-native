@@ -272,18 +272,29 @@ public struct MarginReplyDraft: Equatable, Sendable {
     /// Where the sender was in their source when they left the Margin, for naming one that has no words (#3890).
     public let parentTimeMs: Int?
 
-    /// Nil for a stop (#5475): it came from no one's packet, so nothing answers it, from any route (the reply button, a
-    /// moment's or the shared player's 20 s window, a reopened draft).
-    public init?(parent: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer) {
-        guard !layer.isStopLayer else { return nil }
+    /// Whether the parent is one of an assistant's decisions (#6345): the answer goes back to the assistant, never in a packet.
+    public let answersDecision: Bool
+    /// The decision's place among its set's decisions, in reading order ("2 of 3"); nil for a reply, or a set of one.
+    public let decisionPlace: DecisionAnswers.Place?
+
+    /// Nil for a plain stop (#5475): it came from no one's packet, so nothing answers it, from any route (the reply button,
+    /// a moment's or the shared player's 20 s window, a reopened draft). A decision is the one stop that takes an answer
+    /// (#6345); its link names the stop and is stored apart from friend replies (`Interjection.answersStop`). `siblings`
+    /// are the stops of the parent's set, for the decision's "2 of 3".
+    public init?(parent: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer, siblings: [ImportedCommentaryInterjection] = []) {
+        guard !layer.isStopLayer || parent.decision != nil else { return nil }
+        answersDecision = layer.isStopLayer
+        decisionPlace = layer.isStopLayer ? DecisionAnswers.place(of: parent, among: siblings) : nil
         link = parent.replyLink(in: layer)
         parentSenderLabel = MarginLayerSynthesis.label(layer.displayLabel)
         parentText = parent.approvedTranscript
         parentTimeMs = parent.anchorEvidence.mediaTimeMs.flatMap { $0 >= 0 ? $0 : nil }
     }
 
-    /// One line for the recording and writing screens (`MarginReplyWords.replyingCaption`).
+    /// One line for the recording and writing screens (`MarginReplyWords.replyingCaption`); for a decision, the Design's
+    /// caption "✦ Answering Claude · 2 of 3", with the question on a line of its own.
     public var caption: String {
-        MarginReplyWords.replyingCaption(senderLabel: parentSenderLabel, parentText: parentText, parentTimeMs: parentTimeMs)
+        if answersDecision { return MarginReplyWords.answeringCaption(by: parentSenderLabel, place: decisionPlace) }
+        return MarginReplyWords.replyingCaption(senderLabel: parentSenderLabel, parentText: parentText, parentTimeMs: parentTimeMs)
     }
 }

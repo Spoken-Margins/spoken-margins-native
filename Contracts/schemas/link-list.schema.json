@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://spokenmargins.local/schemas/link-list.schema.json",
   "title": "LinkList",
-  "description": "A Spoken Margins link list from a listener's own AI (docs/link-list-format.md), with the optional followList of #5474 and the optional stops of #5475. The reader is more forgiving than this schema: unknown keys are ignored, an entry it can't use is skipped and named, and a stop missing its words is listed as not added.",
+  "description": "A Spoken Margins link list from a listener's own AI (docs/link-list-format.md), with the optional followList of #5474 and the optional stops of #5475 and their optional decisions of #6345. The reader is more forgiving than this schema: unknown keys are ignored, an entry it can't use is skipped and named, and a stop missing its words is listed as not added.",
   "type": "object",
   "required": ["schemaVersion", "entries"],
   "properties": {
@@ -28,7 +28,16 @@
               "required": ["quote", "note"],
               "properties": {
                 "quote": { "type": "string", "minLength": 24, "maxLength": 1000 },
-                "note": { "type": "string" }
+                "note": { "type": "string" },
+                "decision": {
+                  "description": "Optional (#6345): the stop asks the listener something, and its note is the question. A build that predates it reads a plain stop.",
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string", "maxLength": 40, "pattern": "^[A-Za-z0-9._-]+$" },
+                    "options": { "type": "array", "maxItems": 4, "items": { "type": "string", "maxLength": 40 } },
+                    "default": { "type": "string", "maxLength": 80 }
+                  }
+                }
               }
             }
           }

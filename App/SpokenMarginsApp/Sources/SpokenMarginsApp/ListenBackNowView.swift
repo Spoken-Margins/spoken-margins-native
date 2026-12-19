@@ -130,6 +130,7 @@ struct ListenBackNowView: View {
     }
 
     private func leadInNoun(_ row: MarginRow) -> String {
+        if row.interjection.answersStop != nil { return "The answer" } // to an assistant's question (#6345)
         if row.interjection.replyTo != nil { return "The reply" }
         switch model.libraryItems.first(where: { $0.id == row.interjection.itemId })?.mediaType.lowercased() {
         case "podcast", "audiobook": return "The episode"

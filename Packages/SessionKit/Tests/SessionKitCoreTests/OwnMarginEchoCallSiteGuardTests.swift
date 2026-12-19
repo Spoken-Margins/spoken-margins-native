@@ -54,6 +54,10 @@ final class OwnMarginEchoCallSiteGuardTests: XCTestCase {
             "a club post (#1799): finds an earlier import of the same packet by digest, and the item a new layer landed on; it counts no Margins, and the listener's own post is caught by its sender id first"),
         "Gate1AppModel+StopLayer.swift placePendingStopsInBackground": (.readsToWrite,
             "places each stop set (#5475) still waiting for its text; it returns only the ids of items that changed, no Margins"),
+        "Gate1AppModel+StopDecision.swift markDecisionReached": (.readsToWrite,
+            "saves one stop record's reached mark by id (#6345)"),
+        "Gate1AppModel+StopDecision.swift loadDecisionAnswers": (.notAListenerSurface,
+            "reads only the assistant's stop sets (no friend's layer) to list its decisions on the Manage sheet (#6345); own copies can't be among them"),
     ]
 
     func testEveryAppReadOfImportedMarginsFromTheStoreIsClassified() throws {

@@ -72,6 +72,18 @@ public enum MarginReplyWords {
     /// With words: `Replying to Sam: “first words…”`. With none (a voice Margin sent without a transcript, whose words are
     /// the stand-in `SharedMarginPlaceholderWords` recognises): `Replying to Sam's Margin at 1:45`, or without the time when the
     /// sender's isn't known. Never the stand-in itself, and never a quote inside the quote.
+    /// "✦ Answering Claude · 2 of 3" over an answer to an assistant's decision (#6345 Design, "Recording screen"); the
+    /// question goes on its own line under it. No place for a set of one.
+    public static func answeringCaption(by: String?, place: DecisionAnswers.Place?) -> String {
+        let head = "\u{2726} Answering \(name(by))"
+        guard let place else { return head }
+        return "\(head) \u{00B7} \(place.number) of \(place.count)"
+    }
+
+    /// The switch on an answer's recording and writing screens: on, the Margin answers the question; off, it is an
+    /// ordinary Margin.
+    public static let answerThisQuestionTitle = "Answer this question"
+
     public static func replyingCaption(senderLabel: String?, parentText: String, parentTimeMs: Int?) -> String {
         guard let excerpt = excerpt(of: parentText) else {
             let time = parentTimeMs.map { " at \(clock(milliseconds: $0))" } ?? ""

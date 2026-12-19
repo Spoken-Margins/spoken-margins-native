@@ -22,6 +22,7 @@ extension Gate1AppModel {
         if let live = liveStopSet(in: item, layerId: layerId) {
             let managed = StopLayerPlan.managed(layer: live.layer, records: live.records, item: goodPartsItemText(item))
             goodParts.sheet = GoodPartsModel.Sheet(sheet, phase: .manage(managed))
+            loadDecisionAnswers(for: live.layer, itemId: item.id) // its decisions, read off the main thread (#6345)
         } else if let ask = GoodPartsAsk.recent(itemId: item.id) {
             goodParts.sheet = GoodPartsModel.Sheet(sheet, phase: .paste(askedAt: ask.askedAt))
         } else {

@@ -21,25 +21,9 @@ extension Gate1AppModel {
     /// The same for a Margin and its layer, as a playing friend's Margin holds them (#6157: Write while it plays).
     func replyToSharedMargin(_ margin: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer, inWriting: Bool) {
         guard !rejectNavigationOrSessionMutationWhileRecording("reply_to_shared_margin") else { return }
-        guard !layer.isStopLayer else { return } // no reply to a stop (#5475): it came from no one's packet
-        guard let itemID = layer.itemId else {
-            reportFailure("The source for this shared Margin isn't in your Library.")
-            return
-        }
-        guard let place = SharedMarginReplyPlace(margin) else {
-            reportFailure("This shared Margin has no position in your copy, so a reply can't be placed.")
-            return
-        }
-        endMarginMoment()
-        if playingImportedCommentary != nil { stopImportedCommentaryPlayback(resumeSource: false) }
-        if snapshot.itemId != itemID || !hasActiveSession { startItem(id: itemID) }
-        guard snapshot.itemId == itemID else { return }
-        switch place {
-        case .media(let timeMs): guard seekMedia(toMediaTimeMs: timeMs) else { return }
-        case .text(let charOffset): guard seekText(toCharOffset: charOffset) else { return }
-        }
-        screen = .playback
-        guard let reply = MarginReplyDraft(parent: margin, in: layer) else { return }
+        // No reply to a stop (#5475): it came from no one's packet. An assistant's question is answered the same way (#6345).
+        guard !layer.isStopLayer || margin.decision != nil, moveToReplyPlace(of: margin, in: layer) else { return }
+        guard let reply = MarginReplyDraft(parent: margin, in: layer, siblings: decisionSiblings(layer)) else { return }
         if inWriting {
             beginWrittenMargin(answering: reply)
             return
@@ -48,6 +32,29 @@ extension Gate1AppModel {
         beginInterjection()
         // The tap was refused (a save under way, Skim): nothing will clear the link, so it goes now.
         if !isRequestingRecordingPermission && !snapshot.isRecording { marginCapture.setPendingReply(nil) }
+    }
+
+    /// Opens `margin`'s item at its place on the player, so what the listener says or writes next is anchored to the
+    /// moment it answers. False, with the reason reported, when it can't.
+    func moveToReplyPlace(of margin: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer) -> Bool {
+        guard let itemID = layer.itemId else {
+            reportFailure("The source for this shared Margin isn't in your Library.")
+            return false
+        }
+        guard let place = SharedMarginReplyPlace(margin) else {
+            reportFailure("This shared Margin has no position in your copy, so a reply can't be placed.")
+            return false
+        }
+        endMarginMoment()
+        if playingImportedCommentary != nil { stopImportedCommentaryPlayback(resumeSource: false) }
+        if snapshot.itemId != itemID || !hasActiveSession { startItem(id: itemID) }
+        guard snapshot.itemId == itemID else { return false }
+        switch place {
+        case .media(let timeMs): guard seekMedia(toMediaTimeMs: timeMs) else { return false }
+        case .text(let charOffset): guard seekText(toCharOffset: charOffset) else { return false }
+        }
+        screen = .playback
+        return true
     }
 
     /// Every active Margin of `itemId` in thread order, for the lists and the Timeline.
@@ -94,6 +101,8 @@ extension Gate1AppModel {
     /// The shared Margin a Margin started now answers: the one playing over it or heard in the last few seconds.
     func sharedMarginThisMarginAnswers() -> MarginReplyDraft? {
         guard let itemId = snapshot.itemId else { return nil }
+        // An assistant's question on the card when the Margin starts is the one it answers (#6345, tie rule of #6350).
+        if let shown = decisionCardReply { return shown }
         return marginCapture.sharedReplyMemory.reply(forItem: itemId, at: Date())
     }
 
@@ -132,7 +141,7 @@ extension Gate1AppModel {
     func restoredReplyChoice(for link: MarginReplyLink?) -> MarginReplyChoice {
         guard let link else { return MarginReplyChoice() }
         for row in sharedMarginRows {
-            if let draft = MarginReplyDraft(parent: row.interjection, in: row.layer), draft.link == link {
+            if let draft = MarginReplyDraft(parent: row.interjection, in: row.layer, siblings: decisionSiblings(row.layer)), draft.link == link {
                 return MarginReplyChoice(suggested: draft)
             }
         }

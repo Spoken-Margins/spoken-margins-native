@@ -132,6 +132,12 @@ public struct WrittenMarginReading: Sendable, Equatable {
     /// The reading for a friend's Margin, or nil when it has a recording to play instead. The one place that builds it.
     public static func of(_ margin: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer) -> WrittenMarginReading? {
         guard margin.isWritten else { return nil }
+        // An assistant's decision is read as its question, its choices and what happens if the listener says nothing
+        // (#6345): "Claude asks: …". The stored note stays the question.
+        if layer.isStopLayer, let decision = margin.decision {
+            let words = DecisionAnswers.spokenParts(by: layer.stopContributorName, question: margin.approvedTranscript, decision: decision)
+            return WrittenMarginReading(intro: words.intro, text: words.text, itemId: layer.itemId ?? "")
+        }
         return WrittenMarginReading(intro: intro(senderName: layer.displayLabel), text: margin.approvedTranscript, itemId: layer.itemId ?? "")
     }
 }

@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://spokenmargins.local/schemas/decision-answers.schema.json",
+  "title": "DecisionAnswers",
+  "description": "The JSON block Send answers shares (#6345, docs/link-list-format.md, Decisions): every decision of one stop set, tied to its id, with one state. No times, places or other listening data.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "document",
+    "by",
+    "decisions"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": "spoken-margins.decision-answers.v1"
+    },
+    "document": {
+      "type": "object",
+      "required": [
+        "title"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      }
+    },
+    "by": {
+      "type": "string"
+    },
+    "decisions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "question",
+          "state"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "question": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "answered",
+              "default_taken",
+              "open",
+              "not_reached"
+            ]
+          },
+          "default": {
+            "type": "string",
+            "description": "The default that stands, only with state default_taken."
+          },
+          "answers": {
+            "type": "array",
+            "description": "Oldest first; the last is the listener's final word.",
+            "items": {
+              "type": "object",
+              "required": [
+                "kind"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "words": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "voice",
+                    "written",
+                    "choice"
+                  ]
+                },
+                "wordsPending": {
+                  "type": "boolean",
+                  "description": "A voice answer not written out yet."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

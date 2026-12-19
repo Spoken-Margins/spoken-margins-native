@@ -1,6 +1,7 @@
 import SwiftUI
 import SessionKit
 import SessionKitPersistence
+import SessionKitSharing
 
 /// The listener's Margins, grouped by item, and the Margins friends shared.
 ///
@@ -578,7 +579,11 @@ struct ExperienceMarginsScreen: View, Equatable {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(row.needsAttention ? AppColors.coral : AppColors.text)
                         .multilineTextAlignment(.leading)
-                    if row.interjection.replyTo != nil {
+                    if row.interjection.answersStop != nil {
+                        Label("Answer to a question", systemImage: "checkmark.bubble")
+                            .font(.caption)
+                            .foregroundStyle(AppColors.secondaryText)
+                    } else if row.interjection.replyTo != nil {
                         Label("Reply to a shared Margin", systemImage: "arrowshape.turn.up.left")
                             .font(.caption)
                             .foregroundStyle(AppColors.secondaryText)
@@ -604,7 +609,7 @@ struct ExperienceMarginsScreen: View, Equatable {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(row.interjection.replyTo == nil ? "My Margin" : "My reply to a shared Margin"). \(row.captionDescription().trimmingCharacters(in: CharacterSet(charactersIn: "."))). \(row.needsAttention && row.preview == row.attentionDescription ? "" : "\(row.preview). ")\(itemTitle).")
+        .accessibilityLabel("\(Self.ownRowKind(row.interjection)). \(row.captionDescription().trimmingCharacters(in: CharacterSet(charactersIn: "."))). \(row.needsAttention && row.preview == row.attentionDescription ? "" : "\(row.preview). ")\(itemTitle).")
         // The star and the photo on the row are pictures; the listener hears them as the row's value.
         .accessibilityValue(MarginRowAccessibility.value(
             starred: row.interjection.isStarredForSharing == true,
@@ -997,7 +1002,7 @@ struct SharedMarginDetailView: View {
     /// The model's current copy, so placement progress updates while the sheet is open (#872).
     private var current: SharedMarginRow { model.sharedMarginRows.first { $0.id == row.id } ?? row }
 
-    private enum ReplyKind { case voice, written }
+    private enum ReplyKind: Equatable { case voice, written, choice(String) }
 
     /// The Margin this one answers, when this Margin is itself a reply and the parent is in the Library (#473).
     private var parentContext: MarginThreadPresentation.ParentContext? {
@@ -1007,6 +1012,13 @@ struct SharedMarginDetailView: View {
 
     private var isReplyWithoutParent: Bool {
         row.interjection.replyLinks?.isEmpty == false && parentContext == nil
+    }
+
+    /// "✦ Claude asks · 9 min in" for an assistant's decision; nil for any other Margin.
+    private var decisionEyebrow: String? {
+        guard row.layer.isStopLayer, row.interjection.decision != nil else { return nil }
+        let by = SilentMarginLanding.subject(for: row.layer).name ?? "Your AI"
+        return DecisionAnswers.askingEyebrow(by: by, minutesIn: row.interjection.resolution.localStartChar.map(StopLayerPlan.minutesIn(offset:)))
     }
 
     /// The sheet closes first and the recorder opens when it has gone, as Open Item does.
@@ -1019,8 +1031,15 @@ struct SharedMarginDetailView: View {
         NavigationStack {
             List {
                 Section {
-                    Label("Shared · \(row.collectionLabel)", systemImage: row.layer.isStopLayer ? "sparkles" : "person.2")
-                        .font(.subheadline)
+                    if let eyebrow = decisionEyebrow {
+                        // "✦ Claude asks · 9 min in" over the question (#6345 Design, "Margins tab row sheet").
+                        Text(eyebrow)
+                            .font(.subheadline)
+                            .accessibilityIdentifier("sharedMargin.decision.eyebrow")
+                    } else {
+                        Label("Shared · \(row.collectionLabel)", systemImage: row.layer.isStopLayer ? "sparkles" : "person.2")
+                            .font(.subheadline)
+                    }
                     Text(row.interjection.shownTranscript)
                         .font(.system(.title3, design: .serif))
                         .textSelection(.enabled)
@@ -1069,6 +1088,27 @@ struct SharedMarginDetailView: View {
                             .accessibilityIdentifier("sharedMargin.replyWritten.button")
                     } footer: {
                         Text("Your reply is saved at this moment and goes out with the Margins. Their recording is not sent again.")
+                    }
+                }
+                // An assistant's question is answered here too (#6345): the answer stays on this phone until Send answers.
+                if current.layer.itemId != nil, current.layer.isStopLayer, current.interjection.decision != nil,
+                   SharedMarginReplyPlace(current.interjection) != nil {
+                    Section {
+                        // The choices, tappable as on the card: the default first, marked by its filled dot and its words.
+                        ForEach(current.interjection.decision.map(DecisionAnswers.choices) ?? []) { choice in
+                            Button(choice.title, systemImage: choice.isDefault ? "largecircle.fill.circle" : "circle") {
+                                pendingReply = .choice(choice.title)
+                                dismiss()
+                            }
+                            .accessibilityLabel(choice.accessibilityLabel)
+                            .accessibilityIdentifier("sharedMargin.decision.choice.\(choice.isDefault ? "default" : choice.title)")
+                        }
+                        Button("Answer", systemImage: "mic.fill") { reply(inWriting: false) }
+                            .accessibilityIdentifier("sharedMargin.answer.button")
+                        Button("Answer in writing", systemImage: "square.and.pencil") { reply(inWriting: true) }
+                            .accessibilityIdentifier("sharedMargin.answerWritten.button")
+                    } footer: {
+                        Text("Your answer is saved at this moment and stays on this phone until you send your answers.")
                     }
                 }
                 Section {
@@ -1137,7 +1177,11 @@ struct SharedMarginDetailView: View {
                 if shouldOpenItem, let itemID = row.layer.itemId { model.openItemFromTap(id: itemID) }
                 if goesToMargin { model.goToSharedMargin(current) }
                 goesToMargin = false
-                if let pendingReply { model.replyToSharedMargin(current, inWriting: pendingReply == .written) }
+                switch pendingReply {
+                case .choice(let words)?: model.answerDecisionAtItsPlace(current.interjection, in: current.layer, words: words)
+                case .voice?, .written?: model.replyToSharedMargin(current, inWriting: pendingReply == .written)
+                case nil: break
+                }
                 pendingReply = nil
             }
         }
@@ -1278,5 +1322,14 @@ private struct SentLinkLineView: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(line.accessibilityLabel)
         .accessibilityIdentifier("margins.sentLink.\(itemID)")
+    }
+}
+
+extension ExperienceMarginsScreen {
+    /// What VoiceOver calls one of the listener's own rows: an answer to an assistant's question (#6345), a reply, or a Margin.
+    static func ownRowKind(_ margin: Interjection) -> String {
+        if margin.answersStop != nil { return "My answer to a question" }
+        if margin.replyTo != nil { return "My reply to a shared Margin" }
+        return "My Margin"
     }
 }

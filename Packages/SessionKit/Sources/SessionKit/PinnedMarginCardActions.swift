@@ -36,6 +36,10 @@ extension PinnedMarginCard {
             /// "Change" on the kept card (#5554): reopens "Where should your Margins go?" in its Settings form over Now
             /// Playing. The view draws it on the headline row, never in the button row.
             case changeMarginDestination
+            /// One of an assistant's choices on its decision's card (#6345): saves a written answer of those words.
+            case answer(String)
+            /// Deletes the answer just saved from a decision's card (`Decision.undoMarginId`), within its 5 s.
+            case undoAnswer
 
             /// Held while a Margin is being recorded (`recordingNavigationIsLocked`): drawn dimmed, not hidden.
             public var followsNavigationLock: Bool { self == .goToNextMargin || self == .startEarlier }
@@ -96,9 +100,39 @@ extension PinnedMarginCard {
             hint: "Plays one more minute of the \(noun.inSentence) before this Margin.", prominence: .secondary)
     }
 
+    /// A decision's card (#6345): its choices, the default first and primary, then the card's one way out. Nil for every
+    /// other card, and for a decision once a choice is tapped (then only the way out stays).
+    private func decisionActions(ahead: String) -> [Action]? {
+        guard let decision, subject.isStop else { return nil }
+        let exit: Action
+        switch stage {
+        case .waitingForTap:
+            exit = Action(job: .dismiss, title: "Dismiss", hint: "Leaves this question unanswered.", prominence: .quiet)
+        case .silentHere:
+            exit = Action(job: .dismissSilentMargin, title: "Dismiss", hint: "Hides this card. The \(ahead) keeps playing.", prominence: .quiet)
+        case .speaking, .reading, .voicePaused, .loading:
+            exit = Action(job: .skipThisMargin, title: "Skip", hint: "Stops reading the question and carries on with the \(ahead).", prominence: .quiet)
+        default:
+            return nil
+        }
+        guard decision.answeredWith == nil else {
+            guard decision.undoMarginId != nil else { return [exit] }
+            return [Action(job: .undoAnswer, title: "Undo", hint: "Deletes this answer.", prominence: .secondary), exit]
+        }
+        let ordered = decision.options.filter { $0 == decision.defaultOption } + decision.options.filter { $0 != decision.defaultOption }
+        let choices = ordered.map { option in
+            Action(
+                job: .answer(option), title: option,
+                hint: option == decision.defaultOption ? "The default. Answers with these words." : "Answers with these words.",
+                prominence: option == decision.defaultOption ? .primary : .secondary)
+        }
+        return choices + [exit]
+    }
+
     /// The card's buttons, left to right. Empty when nothing on the card has anywhere to go.
     public var actions: [Action] {
         let ahead = noun.inSentence
+        if let decisionActions = decisionActions(ahead: ahead) { return decisionActions }
         let skip = Action(job: .skipThisMargin, title: "Skip this Margin", hint: "Stops this Margin and carries on with the \(ahead).", prominence: .secondary)
         let stop = Action(
             job: .stopReview, title: "Stop Margins",

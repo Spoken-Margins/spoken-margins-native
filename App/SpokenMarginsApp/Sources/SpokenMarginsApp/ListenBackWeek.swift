@@ -675,7 +675,7 @@ final class ListenBackWeek: ObservableObject {
 
     /// The friend's Margin an own Margin answers, when it is in this Library.
     private static func parent(of margin: Interjection, in shared: [SharedMarginRow]) -> SharedMarginRow? {
-        guard let link = margin.replyTo else { return nil }
+        guard margin.answersStop == nil, let link = margin.replyTo else { return nil } // an answer to a question is no friend's reply (#6345)
         return shared.first {
             $0.interjection.packageScopedId == link.parentPackageScopedId && $0.layer.packageDigest == link.parentPackageDigest
                 && $0.layer.itemId == margin.itemId

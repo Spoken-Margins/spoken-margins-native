@@ -182,6 +182,49 @@ public struct PinnedMarginCard: Equatable, Sendable {
     /// (`MarginMomentSequence.startEarlierPlan`, or `StartEarlier.plan` for a Margin playing by itself). The card adds the
     /// button only in the stages the Design names, and never for the listener's own Margin or a can't-play listening.
     public let canStartEarlier: Bool
+    /// The question when the card is about one of an assistant's decisions (#6345): its choices become the card's
+    /// buttons, and the headline says the assistant asks. Nil for every other card.
+    public var decision: Decision?
+
+    /// An assistant's question on the card (#6345, Design "Screens"). The default is the one primary choice.
+    public struct Decision: Equatable, Sendable {
+        public var question: String
+        public var options: [String]
+        public var defaultOption: String?
+        /// The choice the listener just tapped: the choices give way to "✓ Answered: …".
+        public var answeredWith: String?
+        /// The answer just saved from this card, while Undo can still delete it (`answerUndoSeconds`). Nil otherwise.
+        public var undoMarginId: String?
+
+        public init(question: String, options: [String], defaultOption: String?, answeredWith: String? = nil, undoMarginId: String? = nil) {
+            self.question = question
+            self.options = options
+            self.defaultOption = defaultOption
+            self.answeredWith = answeredWith
+            self.undoMarginId = undoMarginId
+        }
+
+        /// The card's line under the headline: the question, or what was answered, or (no default) that it stays open.
+        public var line: String {
+            if let answeredWith { return "\(question) \u{2713} Answered: \(answeredWith)" }
+            if defaultOption == nil { return "\(question) No default: stays open until you answer." }
+            return question
+        }
+    }
+
+    /// How long a decision's card stays after a choice is tapped, with Undo (#6345 Design, "Choice tapped").
+    public static let answerUndoSeconds: TimeInterval = 5
+
+    /// This decision's card once `words` are saved as the answer `marginId` (#6345 Design, "Choice tapped"): the same
+    /// headline and question, the choices given way to "✓ Answered: …", and Undo beside the way out. The card no longer
+    /// waits for a tap or reads, so it stands like a card Skim landed on. Nil for any card that asks nothing.
+    public func answered(with words: String, marginId: String) -> PinnedMarginCard? {
+        guard var decision else { return nil }
+        decision.answeredWith = decision.options.first { StopDecision.key($0) == StopDecision.key(words) } ?? words
+        decision.undoMarginId = marginId
+        return PinnedMarginCard(subject: subject, stage: .silentHere(words: nil, isApproximate: false), position: position, noun: noun,
+                                decision: decision)
+    }
 
     /// "Skip to the Margins" and a can't-play listening are a review: the Margins follow one another and Next Margin moves
     /// between them. "Play this moment" is a moment. A Margin that plays when the episode reaches it is in no run.
@@ -190,8 +233,9 @@ public struct PinnedMarginCard: Equatable, Sendable {
     public init(
         subject: Subject, stage: Stage, position: String? = nil, voiceTime: String? = nil,
         noun: SourceNoun = .episode, nextPress: NextMarginPress = .unavailable, run: Run = .none,
-        chainsWithoutLeadIn: Bool = false, targetLeadInMs: Int? = nil, canStartEarlier: Bool = false
+        chainsWithoutLeadIn: Bool = false, targetLeadInMs: Int? = nil, canStartEarlier: Bool = false, decision: Decision? = nil
     ) {
+        self.decision = decision
         self.targetLeadInMs = targetLeadInMs.map(SenderLeadIn.clamped)
         self.canStartEarlier = canStartEarlier
         self.run = run
@@ -238,6 +282,14 @@ public struct PinnedMarginCard: Equatable, Sendable {
     /// The card's headline (it wraps rather than being cut, #5707): "Margin from Cole", "Margin from Cole in 0:08".
     public var headline: String {
         let title = subject.title
+        // An assistant's question: "Claude asks · 2 of 3" while it is up, whatever the voice is doing (#6345).
+        if decision != nil, subject.isStop {
+            switch stage {
+            case .speaking, .reading, .voicePaused, .loading, .waitingForTap, .silentHere:
+                return "\(subject.name ?? "Your AI") asks" + (position.map { " \u{00B7} \($0)" } ?? "")
+            default: break
+            }
+        }
         switch stage {
         case .speaking, .reading: return title
         case .voicePaused: return "\(title) is paused"
@@ -291,6 +343,12 @@ public struct PinnedMarginCard: Equatable, Sendable {
     /// The second line, which says what the source is doing, so the card keeps one shape in every stage.
     public var detail: String {
         let heading = self.noun.capitalized
+        if let decision, subject.isStop {
+            switch stage {
+            case .speaking, .reading, .voicePaused, .loading, .waitingForTap, .silentHere: return decision.line
+            default: break
+            }
+        }
         switch stage {
         case .speaking: return voiceTime.map { "\($0) · \(heading) paused while it plays." } ?? "\(heading) paused while it plays."
         case .reading: return "Your phone's voice is reading \(subject.wordsOwner)."
