@@ -1036,6 +1036,32 @@ public final class SessionEngine {
         return snapshot
     }
 
+    /// The clock a friend's Margin on `itemId` is placed on in the current session (`SharedMarginSessionPlace`, #6459), or
+    /// nil when the session isn't playing that item's source. An article's narration (prepared, or the publisher's
+    /// recording) gives the map `seekText` uses, so Skim, Now and the Margins list find a text-matched Margin at the time
+    /// its passage is heard. Reads the timeline this engine already holds while the narration plays; only a first ask
+    /// reads storage.
+    public func sharedMarginClock(itemId: String) -> SharedMarginClock? {
+        guard let session = currentSession, session.itemId == itemId else { return nil }
+        switch session.currentTargetType {
+        case .itemTextTTS:
+            return .text
+        case .transcriptBackedMedia:
+            let item = currentItem?.id == itemId ? currentItem : nil
+            guard isTextBackedMedia(item) else { return .media }
+            if let publisher = publisherPlayback[itemId] { // as `seekText` asks it
+                return .narration(SharedMarginNarrationMap(publisher: publisher))
+            }
+            let cached = transcriptTimelineCache.flatMap { $0.itemId == itemId ? $0.timeline : nil }
+            guard let timeline = cached ?? storedTranscriptTimeline(itemId: itemId) else { return nil }
+            return .narration(SharedMarginNarrationMap(timeline: timeline))
+        case .browserOwnedMedia:
+            return .media
+        default:
+            return nil
+        }
+    }
+
     @discardableResult
     public func seekText(toCharOffset charOffset: Int) throws -> SessionSnapshot {
         try requireNavigationAllowed("seekText")
