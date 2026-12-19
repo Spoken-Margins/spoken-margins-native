@@ -203,6 +203,9 @@ extension Gate1AppModel {
         // Link lists the Shortcuts action saved (#4683). After the share pass has released its gate, so a long list never
         // holds up a Safari share.
         await drainLinkListHandoffs()
+        // Several files shared at once (#6406), imported as a several-file pick from Files, once the link lists have let
+        // go of the import slot.
+        await importSharedFileBatches()
     }
 
     private func drainPendingHandoffsOnce() async {
