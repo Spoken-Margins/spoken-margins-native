@@ -63,6 +63,24 @@ final class SavedMarginPhotosTests: XCTestCase {
         XCTAssertNil(photos.photo(forMarginId: "live-a"), "the live id is not a saved Margin's id")
     }
 
+    /// #6435: the screens look a photo up by the Margin itself, which matches only the saved Margin the record links:
+    /// in the item's live-session session. Another Margin with the same bare id (another session, another item) has none.
+    func testTheLookupByMarginMatchesOnlyTheLinkedMargin() {
+        let photos = SavedMarginPhotos(records: [record(
+            itemId: "item-1", margins: [margin("live-a", withPhoto: true)], links: ["live-a": "saved-a"])])
+        var linked = interjection(displayText: nil, cleaned: nil, transcript: "x")
+        linked.id = "saved-a"
+        linked.sessionId = LiveSessionMarginPlacer.sessionId(itemId: "item-1")
+        XCTAssertEqual(photos.photo(for: linked)?.photo, photo(margin: "live-a"))
+        var otherSession = linked
+        otherSession.sessionId = "session-item-1-playback"
+        XCTAssertNil(photos.photo(for: otherSession), "another session's Margin with the same id")
+        var otherItem = linked
+        otherItem.itemId = "item-2"
+        otherItem.sessionId = LiveSessionMarginPlacer.sessionId(itemId: "item-2")
+        XCTAssertNil(photos.photo(for: otherItem), "another item's live-session Margin with the same id")
+    }
+
     func testARecordWithoutLinksAddsNothing() {
         let photos = SavedMarginPhotos(records: [record(itemId: "item-1", margins: [margin("live-a", withPhoto: true)], links: nil)])
         XCTAssertNil(photos.photo(forMarginId: "live-a"))

@@ -1205,7 +1205,7 @@ struct ExperienceItemDetailScreen: View {
     private func ownMarginRow(_ row: MarginRow) -> some View {
         // A live-session photo sits on the right at standard sizes and under the words at accessibility sizes, so the
         // words keep the row's width (#4180). No photo, no slot.
-        let photo = photoIndex.photo(forMarginId: row.interjection.id)
+        let photo = photoIndex.photo(for: row.interjection)
         let drafts = model.selectedItem.drafts
         let revisedIn = drafts.revisedInByMarginId[row.interjection.id]
         return Button { openRecentMargin(row) } label: {

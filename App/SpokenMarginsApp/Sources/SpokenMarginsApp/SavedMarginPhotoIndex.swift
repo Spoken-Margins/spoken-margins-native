@@ -25,6 +25,12 @@ final class SavedMarginPhotoIndex: ObservableObject {
         photos.photo(forMarginId: id)
     }
 
+    /// The photo of `margin` only when it is the saved Margin a record links, never another Margin sharing its bare
+    /// id (#6435). Screens use this one.
+    func photo(for margin: Interjection) -> SavedMarginPhoto? {
+        photos.photo(for: margin)
+    }
+
     /// A session was saved and its record written: its photos show on the item's first draw, with no file read.
     func add(_ record: LiveSessionRecord) {
         photos.add(record)
@@ -59,5 +65,5 @@ final class SavedMarginPhotoIndex: ObservableObject {
 /// composite "session::margin" id and is not the key.
 @MainActor
 func photoThumbnail(_ index: SavedMarginPhotoIndex, for row: MarginRow) -> AnyView? {
-    index.photo(forMarginId: row.interjection.id).map { AnyView(LiveSessionPhotoThumbnail(source: .kept($0.photo))) }
+    index.photo(for: row.interjection).map { AnyView(LiveSessionPhotoThumbnail(source: .kept($0.photo))) }
 }
