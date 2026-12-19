@@ -10,11 +10,14 @@ import '../../src/app/styles.css';
 function PitchScene() {
   const [card, setCard] = useState(true);
   const [pitch, setPitch] = useState(false);
+  const [presses, setPresses] = useState(0);
+  const canGetApp = new URLSearchParams(location.search).get('app') !== 'no';
   return (
     <div role="dialog" aria-modal="true" aria-label="Episode">
-      <button type="button" className="play-button" aria-label="Play">
+      <button type="button" className="play-button" aria-label="Play" onClick={() => setPresses((n) => n + 1)}>
         Play
       </button>
+      <output data-testid="presses">{presses}</output>
       {card && (
         <section aria-label="App card">
           <button
@@ -28,7 +31,7 @@ function PitchScene() {
           </button>
         </section>
       )}
-      {pitch && <Pitch who="Maya" canGetApp onClose={() => setPitch(false)} />}
+      {pitch && <Pitch who="Maya" canGetApp={canGetApp} onClose={() => setPitch(false)} />}
     </div>
   );
 }

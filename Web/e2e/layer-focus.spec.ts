@@ -72,3 +72,63 @@ for (const how of ['Escape', 'Close'] as const) {
     await expect(page.getByRole('button', { name: 'Play' })).toBeFocused();
   });
 }
+
+test('while a layer is open the page behind is inert, focus that lands outside comes back, and inert is undone on close', async ({ page }) => {
+  await open(page, 'layer');
+  const before = page.getByRole('button', { name: 'Before' });
+  const opener = page.getByRole('button', { name: 'Open layer' });
+  await opener.focus();
+  await page.keyboard.press('Enter');
+  const layer = page.getByRole('dialog', { name: 'Test layer' });
+  await expect(layer.getByRole('button', { name: 'First' })).toBeFocused();
+  await expect(before).toHaveJSProperty('inert', true);
+  // Something drawn after the layer opened is not inert: focusing it from a script still lands back in the layer.
+  await page.evaluate(() => {
+    const late = document.createElement('button');
+    late.textContent = 'Late';
+    document.body.append(late);
+    late.focus();
+  });
+  await expect(layer.getByRole('button', { name: 'First' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(layer).toHaveCount(0);
+  await expect(before).toHaveJSProperty('inert', false);
+  await expect(opener).toBeFocused();
+});
+
+test('with no Get the app, Tab through the ink animations frame never leaves See what it does (#6582)', async ({ page }) => {
+  await open(page, 'pitch&app=no');
+  await page.getByRole('button', { name: 'See what it does' }).focus();
+  await page.keyboard.press('Enter');
+  const pitch = page.getByRole('dialog', { name: 'What Spoken Margins does' });
+  await expect(pitch.locator('iframe')).toBeAttached();
+  await expect(pitch.getByRole('link', { name: 'Get the app' })).toHaveCount(0);
+  const insidePitch = () => page.evaluate(() => Boolean(document.querySelector('[data-testid="pitch"]')?.contains(document.activeElement)));
+  let backToClose = false;
+  for (let i = 0; i < 40 && !backToClose; i += 1) {
+    await page.keyboard.press('Tab');
+    expect(await insidePitch(), `focus left the layer after Tab ${i + 1}`).toBe(true);
+    backToClose = await pitch.getByRole('button', { name: 'Close' }).evaluate((el) => el === document.activeElement);
+    if (i > 0) expect(await page.getByTestId('presses').textContent()).toBe('0');
+  }
+  expect(backToClose, 'Tab came round to Close').toBe(true);
+});
+
+test('a held Enter on Close puts focus on Play only once it is up, and never presses Play (#6582)', async ({ page }) => {
+  await open(page, 'pitch');
+  await page.getByRole('button', { name: 'See what it does' }).focus();
+  await page.keyboard.press('Enter');
+  const pitch = page.getByRole('dialog', { name: 'What Spoken Margins does' });
+  await expect(pitch.getByRole('button', { name: 'Close' })).toBeFocused();
+  await page.keyboard.down('Enter');
+  await expect(pitch).toHaveCount(0);
+  // Two frames on, past the one focus used to come back in, the key repeats while held: nothing has focus yet, so
+  // nothing is pressed.
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await expect(page.getByRole('button', { name: 'Play' })).not.toBeFocused();
+  await page.keyboard.up('Enter');
+  await expect(page.getByRole('button', { name: 'Play' })).toBeFocused();
+  await expect(page.getByTestId('presses')).toHaveText('0');
+});
