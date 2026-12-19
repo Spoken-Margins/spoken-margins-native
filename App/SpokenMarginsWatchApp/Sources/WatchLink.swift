@@ -348,14 +348,18 @@ final class WatchLink: NSObject, ObservableObject {
     }
 
     fileprivate func apply(_ answer: WatchMarginAnswer) {
-        switch ledger.apply(answer, now: Date()) {
+        let effect = ledger.apply(answer, now: Date())
+        // The ledger that no longer holds it is written before its recording goes, on the same serial queue: an app
+        // ended between the two leaves a spare file, never a held Margin with no recording, which no send and no
+        // hello could clear (#6521).
+        saveState()
+        switch effect {
         case .filed(let fileName):
             files.removeRecording(named: fileName)
             if WKApplication.shared().applicationState == .active { WKInterfaceDevice.current().play(.click) }
         case .willResend, .rejected, .ignored:
             break
         }
-        saveState()
     }
 
     fileprivate func apply(board: WatchBoard) {
@@ -388,8 +392,14 @@ final class WatchLink: NSObject, ObservableObject {
         let known = Set(ledger.held.map(\.fileName))
         let orphans = await files.orphanRecordings(excluding: known)
         guard !orphans.isEmpty else { return }
+        var spare: [String] = []
         for orphan in orphans {
             let id = orphan.url.deletingPathExtension().lastPathComponent
+            // Filed or deleted, and the app ended before its recording went (#6521): not a Margin to send again.
+            if ledger.isSettled(id) {
+                spare.append(orphan.url.lastPathComponent)
+                continue
+            }
             guard ledger.held(id) == nil else { continue }
             let transfer = WatchMarginTransfer(
                 id: id, wallStart: orphan.createdAt, durationMs: WatchContract.milliseconds(seconds: orphan.duration), sha256: orphan.sha256
@@ -397,6 +407,7 @@ final class WatchLink: NSObject, ObservableObject {
             ledger.record(transfer, fileName: orphan.url.lastPathComponent, now: Date())
         }
         saveState()
+        for name in spare { files.removeRecording(named: name) }
         sendDue()
     }
 }
