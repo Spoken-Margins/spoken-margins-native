@@ -48,6 +48,10 @@ parts = [
     f"    /// What can introduce a year.\n    static let yearCue = {q(normalize.YEAR_CUE)}\n",
     words("alwaysSpell", sorted(normalize.ALWAYS_SPELL), "Words spelled out letter by letter."),
     table("currency", normalize.CURRENCY, "Currency symbols to their plural unit."),
+    table("scaleAbbreviations", normalize.SCALE_ABBREV, "Scales abbreviated after an amount ('bn', 'M') to their word."),
+    words("namedThings", sorted(normalize.NAMED_THINGS), "Words that head a named thing with a year: '(Vision 2030)' is spoken."),
+    f"    /// Capitalised words after which an abbreviation's full stop also ends the sentence.\n"
+    f"    static let sentenceStarters = {q(normalize.SENTENCE_STARTERS)}\n",
     pairs("symbols", normalize.SYMBOLS.items(), "Symbols to the words they are read as, in the reference's order."),
     table("numberWords", frontend.NUMBER_WORDS, "Number words in the forms Kitten heard in training."),
     words("tensWords", sorted(frontend.TENS_WORDS), "Tens words that join a following digit word."),
