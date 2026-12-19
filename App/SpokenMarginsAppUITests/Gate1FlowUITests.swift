@@ -1094,7 +1094,9 @@ final class Gate1FlowUITests: XCTestCase {
             onEndLine.tap()
             return
         }
-        let more = element("playback.paneMenu.button")
+        // A top-bar item: its Group and its Button share the identifier in one frame, so the Button is asked for by
+        // type, as the Library is (#6333, #6627).
+        let more = app.buttons["playback.paneMenu.button"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 5), "The ⋯ at the top right is missing")
         more.tap()
         let export = app.buttons["playback.paneMenu.export"]
