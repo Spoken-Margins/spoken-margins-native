@@ -1585,6 +1585,7 @@ final class Gate1AppModel: ObservableObject {
             case .resume(let continuation): resumeSession(continuation)
             case .startNew: startNewSession(id: id)
             }
+            applyHeldQuoteLinkCue(itemId: id) // #6376: a quote link that came in during a recording
             return action
         } catch {
             reportFailure(error, context: "Continue listening failed")

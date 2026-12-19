@@ -63,6 +63,20 @@ final class QuoteLinkArrival: ObservableObject {
         listening?.cancel()
         listening = nil
         card = nil
+        pendingCue = nil
+    }
+
+    /// A link that came in during a recording (Design addendum, point 2): where its episode is cued the next time the
+    /// listener starts it, whatever place it had before. Cleared by ✕, the next link, or once used.
+    private(set) var pendingCue: (itemId: String, atMs: Int)?
+
+    func holdCue(itemId: String, atMs: Int) { pendingCue = (itemId, atMs) }
+
+    /// The held cue for `itemId`, taken once.
+    func takeCue(for itemId: String) -> Int? {
+        guard let cue = pendingCue, cue.itemId == itemId, card?.itemId == itemId else { return nil }
+        pendingCue = nil
+        return cue.atMs
     }
 
     var isFinding: Bool { card?.state.finding == .finding }
