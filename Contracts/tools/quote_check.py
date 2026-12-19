@@ -164,7 +164,8 @@ def _compact_count(quote: str, text: str) -> int:
 
 def check(text: str, quote: str) -> str:
     """`found`, `not found`, `ambiguous` or `too short`: what Spoken Margins does with this quote as a stop in `text`."""
-    text = unicodedata.normalize('NFC', text)
+    # Only the quote is made NFC (`StopLayerReply.cleanQuote`). The text stays as it is: Foundation's `range(of:)`
+    # treats composed and decomposed accents as equal, so only the exact search compares an NFC copy of it.
     quote = unicodedata.normalize('NFC', quote).strip()
     if not quote:
         return NOT_FOUND
@@ -172,7 +173,7 @@ def check(text: str, quote: str) -> str:
     if len(clusters) < MIN_QUOTE_CHARACTERS:
         return TOO_SHORT
     quote = ''.join(clusters[:MAX_QUOTE_CHARACTERS]).strip()
-    if _exact_count(quote, text) == 1:
+    if _exact_count(quote, unicodedata.normalize('NFC', text)) == 1:
         return FOUND
     words = _token_count(quote, text)
     if words == 1:
