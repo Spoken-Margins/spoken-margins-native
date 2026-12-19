@@ -188,6 +188,8 @@ struct LiveSessionDock: View {
                         Label("Resume", systemImage: "play.circle").frame(minHeight: 44).padding(.horizontal, 6)
                     }
                     .buttonStyle(.borderedProminent)
+                    .tint(AppColors.evergreen)
+                    .foregroundStyle(AppColors.onEvergreen)
                     .disabled(true)
                     .hidden()
                     .accessibilityHidden(true)
