@@ -127,10 +127,11 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 }
 
 type quoteReply struct {
-	Placed  bool   `json:"placed"`
-	StartMs *int64 `json:"startMs"`
-	Reason  string `json:"reason"`
-	Error   string `json:"error"`
+	Placed   bool   `json:"placed"`
+	StartMs  *int64 `json:"startMs"`
+	Reason   string `json:"reason"`
+	Error    string `json:"error"`
+	AudioURL string `json:"audioUrl"`
 }
 
 func postQuote(t *testing.T, h *harness, body string) (int, quoteReply, string) {
@@ -205,6 +206,11 @@ func TestQuoteFoundAndNotFound(t *testing.T) {
 	if code != 200 || !reply.Placed || reply.StartMs == nil || *reply.StartMs < quoteAtMs-500 || *reply.StartMs > quoteAtMs+500 {
 		t.Fatalf("found: %d %s", code, raw)
 	}
+	// The copy it landed on is plain http here, which a page can't play: no
+	// address, so a browser on another copy says "About here".
+	if reply.AudioURL != "" {
+		t.Fatalf("an http copy was named: %s", raw)
+	}
 	// A guess 100 s late is found by the one wider read.
 	code, reply, raw = postQuote(t, h, quoteBody(target, quoteSaid, 400_000))
 	if code != 200 || !reply.Placed || *reply.StartMs < quoteAtMs-500 || *reply.StartMs > quoteAtMs+500 {
@@ -212,7 +218,7 @@ func TestQuoteFoundAndNotFound(t *testing.T) {
 	}
 	e.served.Store(0)
 	code, reply, raw = postQuote(t, h, quoteBody(target, "nuclear fusion will power every home in europe within the next decade", 200_000))
-	if code != 200 || reply.Placed || reply.Reason != "notHeard" || reply.StartMs != nil {
+	if code != 200 || reply.Placed || reply.Reason != "notHeard" || reply.StartMs != nil || reply.AudioURL != "" {
 		t.Fatalf("not found: %d %s", code, raw)
 	}
 	if n := e.served.Load(); n > quote.DefaultMaxBytes {

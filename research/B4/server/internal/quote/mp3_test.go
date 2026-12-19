@@ -202,6 +202,10 @@ func TestLocateFindsTheQuoteNearTheGuess(t *testing.T) {
 	if !a.Placed || a.StartMs < 299_500 || a.StartMs > 300_500 {
 		t.Fatalf("answer %+v", a)
 	}
+	// The time is in the copy the reads landed on, not the address asked.
+	if a.AudioURL != "https://cdn.example/final.mp3" {
+		t.Fatalf("placed in %q, not the final copy", a.AudioURL)
+	}
 	if e.heardMs > 61_000 {
 		t.Fatalf("found in the first window, but %d ms were transcribed", e.heardMs)
 	}
@@ -354,5 +358,25 @@ func TestQuoteFinderSourceWritesNoFiles(t *testing.T) {
 	}
 	if scanned < 7 {
 		t.Fatalf("scanned only %d files", scanned)
+	}
+}
+
+// Only an address a web page may play goes back to the browser.
+func TestPlayableAddress(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://cdn.example/final.mp3?token=a": "https://cdn.example/final.mp3?token=a",
+		"https://cdn.example:8443/a.mp3":        "https://cdn.example:8443/a.mp3",
+		"http://cdn.example/a.mp3":              "",
+		"HTTPS://cdn.example/a.mp3":             "https://cdn.example/a.mp3",
+		"https://user:pw@cdn.example/a.mp3":     "",
+		"https:///a.mp3":                        "",
+		"/a.mp3":                                "",
+		"javascript:alert(1)":                   "",
+		"":                                      "",
+		"https://cdn.example/%zz":               "",
+	} {
+		if got := PlayableAddress(raw); got != want {
+			t.Errorf("%q: got %q, want %q", raw, got, want)
+		}
 	}
 }

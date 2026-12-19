@@ -19,7 +19,9 @@ import (
 // PathQuote finds where a quote starts in the web listener's own copy of an
 // episode (#6376, docs/quote-links.md): POST {url, quote, atMs, durationMs?}.
 // The browser plays the episode itself and sends the final audio address it
-// landed on; the server range-reads about a minute of that copy through the
+// landed on (or, under the relay's consent, the tracker address it couldn't
+// follow, and the answer names the copy the server landed on); the server
+// range-reads about a minute of that copy through the
 // relay's SSRF-guarded client, transcribes it on this box (quote.Whisper,
 // pipes only), and answers a time or why not. Nothing is kept: the request
 // log names this path only, and no address, quote, time or transcript is
@@ -49,6 +51,12 @@ type quoteAnswer struct {
 	Placed  bool   `json:"placed"`
 	StartMs *int64 `json:"startMs,omitempty"`
 	Reason  string `json:"reason,omitempty"`
+	// AudioURL is the copy StartMs is a time in (quote.Answer.AudioURL), sent
+	// only when placed and only as an https address a page may play. The web
+	// listener moves its player to it before it says "Starts at" when it asked
+	// with an address it couldn't follow itself; with none it says "About here".
+	// It is the address the browser sent, after the host's own redirects.
+	AudioURL string `json:"audioUrl,omitempty"`
 	// Error names a refused or failed read (relay codes such as
 	// address_refused), so the web app can tell them apart; never the address.
 	Error string `json:"error,omitempty"`
@@ -175,7 +183,7 @@ func (s *Server) quoteFind(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case answer.Placed:
-		writeJSON(w, http.StatusOK, quoteAnswer{Placed: true, StartMs: &answer.StartMs})
+		writeJSON(w, http.StatusOK, quoteAnswer{Placed: true, StartMs: &answer.StartMs, AudioURL: quote.PlayableAddress(answer.AudioURL)})
 	case answer.Reason == quote.ReasonBusy:
 		busy(w)
 	default:

@@ -297,8 +297,12 @@ export type CopyOutcome =
   | { kind: 'failed' };
 
 export type PlacementStep =
-  /** POST this address with the quote. */
-  | { kind: 'ask'; url: string }
+  /**
+   * POST this address with the quote. `copy` says whose copy the answer's time is in: `players` when the address is the
+   * one the player plays; `servers` when it is a tracker address the browser couldn't follow, which the server follows
+   * to its own copy (perhaps with other dynamic ads), named in the answer (`foundMove`).
+   */
+  | { kind: 'ask'; url: string; copy: 'players' | 'servers' }
   /** Show "Find the exact spot": the relay's consent would let the server follow the hop. */
   | { kind: 'offer-relay' }
   | { kind: 'about-here' };
@@ -311,8 +315,8 @@ export type PlacementStep =
  */
 export function placementStep(copy: CopyOutcome, settings: { relayAllowed: boolean; relayConfigured: boolean }): PlacementStep {
   if (!settings.relayConfigured) return { kind: 'about-here' };
-  if (copy.kind === 'copy') return { kind: 'ask', url: copy.url };
-  if (copy.kind === 'blocked') return settings.relayAllowed ? { kind: 'ask', url: copy.original } : { kind: 'offer-relay' };
+  if (copy.kind === 'copy') return { kind: 'ask', url: copy.url, copy: 'players' };
+  if (copy.kind === 'blocked') return settings.relayAllowed ? { kind: 'ask', url: copy.original, copy: 'servers' } : { kind: 'offer-relay' };
   return { kind: 'about-here' };
 }
 
@@ -329,7 +333,24 @@ export function quoteRequestBody(input: { url: string; quote: string; atMs: numb
   });
 }
 
-export type QuoteAnswer = { placed: true; startMs: number } | { placed: false; reason: string };
+/** `audioUrl`: the copy the server's time is in, after the host's redirects, when it named a playable one. */
+export type QuoteAnswer = { placed: true; startMs: number; audioUrl?: string } | { placed: false; reason: string };
+
+/** The longest copy address the page takes from the server's answer. */
+const MAX_COPY_URL_LENGTH = 4_096;
+
+/** An address the page may move its player to: absolute https, a host, no user info. Undefined otherwise. */
+export function playableCopyUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length === 0 || value.length > MAX_COPY_URL_LENGTH) return undefined;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return undefined;
+  }
+  if (url.protocol !== 'https:' || url.hostname === '' || url.username !== '' || url.password !== '') return undefined;
+  return url.href;
+}
 
 /** The server's answer. Anything but a 200 with a usable time is "not placed": 503 switched off, 429 busy, an error. */
 export function readQuoteAnswer(status: number, body: unknown): QuoteAnswer {
@@ -338,9 +359,28 @@ export function readQuoteAnswer(status: number, body: unknown): QuoteAnswer {
   if (status !== 200) return { placed: false, reason };
   const start = record.startMs;
   if (record.placed === true && typeof start === 'number' && Number.isFinite(start) && start >= 0 && start <= MAX_AT_MS) {
-    return { placed: true, startMs: Math.round(start) };
+    const audioUrl = playableCopyUrl(record.audioUrl);
+    return { placed: true, startMs: Math.round(start), ...(audioUrl !== undefined && { audioUrl }) };
   }
   return { placed: false, reason };
+}
+
+export type FoundMove =
+  /** The time is in the copy the player plays: seek there. */
+  | { kind: 'seek'; startMs: number }
+  /** The time is in the server's copy: move the player to it first, and say "Starts at" only once it is there. */
+  | { kind: 'swap-then-seek'; url: string; startMs: number }
+  /** Not placed, or placed in a copy the player can't move to: a confident time would be wrong. */
+  | { kind: 'about-here' };
+
+/**
+ * What a placed answer does to the player. A dynamic-ad host can serve the server and the browser different ads, so a
+ * time from the server's own copy (`copy: 'servers'`) holds only once the player plays that same copy.
+ */
+export function foundMove(answer: QuoteAnswer, copy: 'players' | 'servers'): FoundMove {
+  if (!answer.placed) return { kind: 'about-here' };
+  if (copy === 'players') return { kind: 'seek', startMs: answer.startMs };
+  return answer.audioUrl !== undefined ? { kind: 'swap-then-seek', url: answer.audioUrl, startMs: answer.startMs } : { kind: 'about-here' };
 }
 
 /**

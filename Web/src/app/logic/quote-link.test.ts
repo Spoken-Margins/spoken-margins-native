@@ -10,6 +10,7 @@ import {
   keptLinkNotes,
   linkNoteRows,
   maySeekToFound,
+  foundMove,
   parseAt,
   parseQuoteLink,
   placementStep,
@@ -126,9 +127,10 @@ test('link notes list stops 2 to 5 with "about" times; diamonds follow the card'
 test('placement: the pinned copy is asked with no consent; a blocked hop needs the relay; anything else is about here', () => {
   const on = { relayAllowed: true, relayConfigured: true };
   const off = { relayAllowed: false, relayConfigured: true };
-  assert.deepEqual(placementStep({ kind: 'copy', url: 'https://cdn.example/a.mp3' }, off), { kind: 'ask', url: 'https://cdn.example/a.mp3' });
+  assert.deepEqual(placementStep({ kind: 'copy', url: 'https://cdn.example/a.mp3' }, off), { kind: 'ask', url: 'https://cdn.example/a.mp3', copy: 'players' });
   assert.deepEqual(placementStep({ kind: 'blocked', original: 'https://track.example/a.mp3' }, off), { kind: 'offer-relay' });
-  assert.deepEqual(placementStep({ kind: 'blocked', original: 'https://track.example/a.mp3' }, on), { kind: 'ask', url: 'https://track.example/a.mp3' });
+  // The server follows the tracker to its own copy: the answer's time is in that copy, not the player's.
+  assert.deepEqual(placementStep({ kind: 'blocked', original: 'https://track.example/a.mp3' }, on), { kind: 'ask', url: 'https://track.example/a.mp3', copy: 'servers' });
   assert.deepEqual(placementStep({ kind: 'failed' }, on), { kind: 'about-here' });
   // A build with no server can't ask anything.
   assert.deepEqual(placementStep({ kind: 'copy', url: 'https://cdn.example/a.mp3' }, { relayAllowed: true, relayConfigured: false }), { kind: 'about-here' });
@@ -148,12 +150,30 @@ test('the answer: found only for a 200 with a time; busy, off, errors and nonsen
   assert.deepEqual(readQuoteAnswer(200, { placed: true }), { placed: false, reason: 'http-200' });
   assert.deepEqual(readQuoteAnswer(200, { placed: true, startMs: -1 }), { placed: false, reason: 'http-200' });
   assert.deepEqual(readQuoteAnswer(200, null), { placed: false, reason: 'http-200' });
+  // The copy the server read comes back only as an address a page may play.
+  assert.deepEqual(readQuoteAnswer(200, { placed: true, startMs: 5, audioUrl: 'https://cdn.example/final.mp3?t=1' }), { placed: true, startMs: 5, audioUrl: 'https://cdn.example/final.mp3?t=1' });
+  for (const audioUrl of ['http://cdn.example/a.mp3', 'javascript:alert(1)', 'https://u:p@cdn.example/a.mp3', '/a.mp3', '', 7, `https://cdn.example/${'a'.repeat(5_000)}`]) {
+    assert.deepEqual(readQuoteAnswer(200, { placed: true, startMs: 5, audioUrl }), { placed: true, startMs: 5 }, String(audioUrl).slice(0, 40));
+  }
   assert.deepEqual(stateAfterAnswer({ placed: true, startMs: 5 }, 9), { kind: 'found', startMs: 5 });
   assert.deepEqual(stateAfterAnswer({ placed: false, reason: 'ambiguous' }, 9), { kind: 'about-here', atMs: 9 });
   // Play pressed before the answer: nothing jumps once the listener is listening.
   assert.deepEqual(stateAfterAnswer('played', 9), { kind: 'about-here', atMs: 9 });
   assert.equal(maySeekToFound(true), true);
   assert.equal(maySeekToFound(false), false);
+});
+
+test('a time in the server’s own copy moves the player to that copy first, or says about here', () => {
+  const placed = { placed: true as const, startMs: 1_492_400 };
+  // The player asked with its own copy: the time is in it.
+  assert.deepEqual(foundMove(placed, 'players'), { kind: 'seek', startMs: 1_492_400 });
+  assert.deepEqual(foundMove({ ...placed, audioUrl: 'https://cdn.example/b.mp3' }, 'players'), { kind: 'seek', startMs: 1_492_400 });
+  // A tracker the browser couldn't follow: its dynamic ads may differ, so the player moves to the server's copy.
+  assert.deepEqual(foundMove({ ...placed, audioUrl: 'https://cdn.example/b.mp3' }, 'servers'), { kind: 'swap-then-seek', url: 'https://cdn.example/b.mp3', startMs: 1_492_400 });
+  // No copy named: a confident time would be in another copy.
+  assert.deepEqual(foundMove(placed, 'servers'), { kind: 'about-here' });
+  assert.deepEqual(foundMove({ placed: false, reason: 'notHeard' }, 'players'), { kind: 'about-here' });
+  assert.deepEqual(foundMove({ placed: false, reason: 'notHeard' }, 'servers'), { kind: 'about-here' });
 });
 
 test('an Apple page or a post is a page to look up; any other address is the audio', () => {

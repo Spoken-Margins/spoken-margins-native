@@ -27,6 +27,8 @@ const bytes = wav(180);
 async function serveEpisode(page: Page, cors: boolean): Promise<void> {
   await page.route('https://audio.test/**', (route) => {
     if (!cors && route.request().resourceType() === 'fetch') return route.abort('failed');
+    // A copy that is gone by the time the page moves to it.
+    if (route.request().url().includes('/gone/')) return route.fulfill({ status: 404, body: '' });
     const headers: Record<string, string> = { 'content-type': 'audio/wav', 'accept-ranges': 'bytes', 'access-control-allow-origin': '*' };
     const range = /bytes=(\d+)-(\d*)/.exec(route.request().headers()['range'] ?? '');
     if (!range) return route.fulfill({ status: 200, body: bytes, headers: { ...headers, 'content-length': String(bytes.length) } });
@@ -129,9 +131,10 @@ test('Play before the answer stops the wait: about here, and the answer that com
   expect(await audioTime(page)).toBeLessThan(90);
 });
 
-test('a show whose hop the browser can’t read offers the relay’s consent, then finds the spot', async ({ page }) => {
+/** Opens a show whose hop the browser can't read, and says yes to the relay's consent on "Find the exact spot". */
+async function findThroughTheServer(page: Page, answer: object): Promise<Array<Record<string, unknown>>> {
   await serveEpisode(page, false);
-  const asked = await quoteRoute(page, 200, { placed: true, startMs: 95_000 });
+  const asked = await quoteRoute(page, 200, answer);
   await page.goto(LINK);
   const card = page.getByTestId('quote-card');
   await expect(card.getByTestId('quote-state')).toHaveText('About here. I couldn’t hear these words.');
@@ -140,9 +143,39 @@ test('a show whose hop the browser can’t read offers the relay’s consent, th
   await card.getByRole('button', { name: 'Find the exact spot' }).click();
   const consent = page.getByRole('dialog', { name: 'Read this feed through our server?' });
   await consent.getByRole('button', { name: 'Use the server' }).click();
-  await expect(card.getByTestId('quote-state')).toHaveText('Starts at 1:35');
-  expect(asked).toHaveLength(1);
+  await expect.poll(() => asked.length).toBe(1);
   expect(asked[0]).toMatchObject({ url: AUDIO, quote: QUOTE });
+  return asked;
+}
+
+// The server follows the tracker to its own copy, whose dynamic ads may differ from the browser's: the time holds only
+// in that copy, so the player moves to it before the card says "Starts at".
+test('a show whose hop the browser can’t read offers the relay’s consent, then moves to the server’s copy and finds the spot', async ({ page }) => {
+  const final = 'https://audio.test/cdn/episode-12-final.mp3';
+  await findThroughTheServer(page, { placed: true, startMs: 95_000, audioUrl: final });
+  const card = page.getByTestId('quote-card');
+  await expect(card.getByTestId('quote-state')).toHaveText('Starts at 1:35');
+  await expect(page.getByTestId('audio')).toHaveAttribute('src', final);
+  await expect.poll(() => audioTime(page)).toBeCloseTo(95, 0);
+  expect(await audioPaused(page)).toBe(true);
+});
+
+test('a server time with no copy named is about here: the player’s copy may have other ads', async ({ page }) => {
+  await findThroughTheServer(page, { placed: true, startMs: 95_000 });
+  const card = page.getByTestId('quote-card');
+  await expect(card.getByTestId('quote-state')).toHaveText('About here. I couldn’t hear these words.');
+  await expect(page.getByTestId('audio')).toHaveAttribute('src', AUDIO);
+  await expect.poll(() => audioTime(page)).toBeCloseTo(60, 0);
+  expect(await audioPaused(page)).toBe(true);
+});
+
+test('a server copy that won’t load is about here, back on the original copy, still paused', async ({ page }) => {
+  await findThroughTheServer(page, { placed: true, startMs: 95_000, audioUrl: 'https://audio.test/gone/episode-12.mp3' });
+  const card = page.getByTestId('quote-card');
+  await expect(card.getByTestId('quote-state')).toHaveText('About here. I couldn’t hear these words.');
+  await expect(page.getByTestId('audio')).toHaveAttribute('src', AUDIO);
+  await expect.poll(() => audioTime(page)).toBeCloseTo(60, 0);
+  expect(await audioPaused(page)).toBe(true);
 });
 
 test('a refused link opens nothing and says why', async ({ page }) => {

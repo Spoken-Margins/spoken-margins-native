@@ -10,6 +10,7 @@ import { episodeVoice } from '../logic/playability.ts';
 import {
   diamonds,
   FIND_EXACT_WORDS,
+  foundMove,
   initialCardState,
   keptLinkNotes,
   LINKED_EPISODE_TITLE,
@@ -31,6 +32,7 @@ import {
   stateAfterAnswer,
   stateWords,
   type KeptLinkNotes,
+  type QuoteAnswer,
   type QuoteCardState,
   type QuoteLink,
 } from '../logic/quote-link.ts';
@@ -110,7 +112,7 @@ export function QuoteLinkArrival({ launch, onOpened }: { launch: QuoteLaunch; on
   const request = useRef<AbortController | undefined>(undefined);
   const pendingSeek = useRef<{ episodeId: string; seconds: number } | undefined>(undefined);
   const ask = useCallback(
-    (current: QuoteArrival, url: string) => {
+    (current: QuoteArrival, url: string, copy: 'players' | 'servers') => {
       const quote = current.link.stops[0]?.quote;
       const guess = openAtMs(current.link);
       if (!quote || !RELAY_ORIGIN) {
@@ -123,7 +125,7 @@ export function QuoteLinkArrival({ launch, onOpened }: { launch: QuoteLaunch; on
       setQuoteState(current.episodeId, { kind: 'finding' });
       const durationSeconds = player.measuredLengthSeconds ?? player.episode?.durationSeconds;
       void (async () => {
-        let next: QuoteCardState;
+        let answer: QuoteAnswer;
         try {
           const response = await fetch(quoteRouteUrl(RELAY_ORIGIN), {
             method: 'POST',
@@ -139,18 +141,30 @@ export function QuoteLinkArrival({ launch, onOpened }: { launch: QuoteLaunch; on
           } catch {
             body = undefined;
           }
-          next = stateAfterAnswer(readQuoteAnswer(response.status, body), guess);
+          answer = readQuoteAnswer(response.status, body);
         } catch {
           if (controller.signal.aborted) return;
-          next = stateAfterAnswer({ placed: false, reason: 'offline' }, guess);
+          answer = { placed: false, reason: 'offline' };
         }
-        const still = currentQuoteArrival();
-        if (controller.signal.aborted || !still || still.episodeId !== current.episodeId || still.state?.kind !== 'finding') return;
+        const stillFinding = () => {
+          const still = currentQuoteArrival();
+          return !controller.signal.aborted && still?.episodeId === current.episodeId && still.state?.kind === 'finding';
+        };
+        if (!stillFinding()) return;
+        // A time in the server's own copy (a tracker the browser couldn't follow) holds only once the player plays that
+        // copy: its dynamic ads may differ. The player moves first; if it can't, the card says "About here".
+        const move = foundMove(answer, copy);
+        let next: QuoteCardState = move.kind === 'about-here' ? { kind: 'about-here', atMs: guess } : { kind: 'found', startMs: move.startMs };
+        if (move.kind === 'swap-then-seek') {
+          const moved = await player.adoptCopy(current.episodeId, move.url, url);
+          if (!stillFinding()) return;
+          if (!moved) next = { kind: 'about-here', atMs: guess };
+        }
         if (next.kind === 'found') pendingSeek.current = { episodeId: current.episodeId, seconds: next.startMs / 1_000 };
         setQuoteState(current.episodeId, next);
       })();
     },
-    [player.measuredLengthSeconds, player.episode],
+    [player.measuredLengthSeconds, player.episode, player.adoptCopy],
   );
 
   useEffect(() => {
@@ -162,7 +176,7 @@ export function QuoteLinkArrival({ launch, onOpened }: { launch: QuoteLaunch; on
     asked.current = key;
     const step = placementStep(settled.outcome, { relayAllowed: data.settings.relayAllowed, relayConfigured: RELAY_ORIGIN !== '' });
     const guess = openAtMs(arrival.link);
-    if (step.kind === 'ask') ask(arrival, step.url);
+    if (step.kind === 'ask') ask(arrival, step.url, step.copy);
     else setQuoteState(arrival.episodeId, { kind: 'about-here', atMs: guess, ...(step.kind === 'offer-relay' && { offerRelay: true }) });
   }, [arrival, player.copySettled, data.settings.relayAllowed, ask]);
 
@@ -206,7 +220,7 @@ export function QuoteLinkArrival({ launch, onOpened }: { launch: QuoteLaunch; on
         const changes = settingsAfterAnswer(data.settings, yes);
         if (changes.relayAsked !== undefined) await data.setSetting('relayAsked', changes.relayAsked);
         if (changes.relayAllowed !== undefined) await data.setSetting('relayAllowed', changes.relayAllowed);
-        if (yes) ask(current, original);
+        if (yes) ask(current, original, 'servers');
       })();
     });
     return () => onFindExact(undefined);

@@ -3,6 +3,7 @@ package quote
 import (
 	"context"
 	"errors"
+	"net/url"
 )
 
 // Locating a quote in the listener's copy for the web listener (#6376,
@@ -55,6 +56,22 @@ type Answer struct {
 	Placed  bool
 	StartMs int64
 	Reason  string
+	// AudioURL is the copy StartMs is a time in: the final address the reads
+	// landed on after the host's redirects. A browser that asked with an
+	// address it couldn't follow itself (a tracker hop with no CORS) plays
+	// another copy, perhaps with other dynamic ads, until it moves to this one.
+	// Set only when placed.
+	AudioURL string
+}
+
+// PlayableAddress is raw when a web page may play it: an absolute https
+// address with a host and no user info. Anything else is "".
+func PlayableAddress(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Opaque != "" {
+		return ""
+	}
+	return u.String()
 }
 
 const (
@@ -140,7 +157,7 @@ func (l *Locator) Locate(ctx context.Context, req Request) (Answer, error) {
 	}
 	switch outcome.Kind {
 	case Found:
-		return Answer{Placed: true, StartMs: int64(outcome.StartMs)}, nil
+		return Answer{Placed: true, StartMs: int64(outcome.StartMs), AudioURL: run.url}, nil
 	case Ambiguous:
 		return Answer{Reason: ReasonAmbiguous}, nil
 	case TooShort:
