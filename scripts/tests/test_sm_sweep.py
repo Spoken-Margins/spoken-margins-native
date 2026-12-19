@@ -933,6 +933,73 @@ class ScheduleGapTests(unittest.TestCase):
         self.assertNotIn('schedule-gap', rules(sweep.decide(facts)[0]))
 
 
+
+def startup_run(workflow, event, minutes, conclusion='startup_failure'):
+    """A run as `actions/runs` lists it (the fields rule 21 reads, shaped like the 2026-12-18 listing)."""
+    return {'name': workflow.removesuffix('.yml'), 'path': f'.github/workflows/{workflow}', 'event': event,
+            'status': 'completed', 'conclusion': conclusion, 'created_at': at(minutes=minutes)}
+
+
+class StartupFailureTests(unittest.TestCase):
+    """Rule 21 (#6453): four workflows ended `startup_failure` on every `pull_request_target` run for 16 days."""
+
+    def router(self, failed, per_workflow):
+        router = world()
+        router.on(r'^actions/runs\?', lambda path: {'total_count': len(failed), 'workflow_runs': failed})
+
+        def runs(path):     # rule 15 reads every event (no `event=`); rule 21 reads one
+            event = re.search(r'event=(\w+)', path)
+            key = (re.search(r'workflows/([\w.-]+)/', path).group(1), event and event.group(1))
+            return {'workflow_runs': per_workflow.get(key, [])}
+        router.on(r'^actions/workflows/([\w.-]+)/runs', runs)
+        return router
+
+    def the_outage(self):
+        """2026-12-18: the bridge failing at startup on every PR-event run, beside a workflow that failed once."""
+        failed = [startup_run('merge-queue-label-bridge.yml', 'pull_request_target', m) for m in (2, 9, 30, 50)]
+        failed += [startup_run('signoff-check.yml', 'pull_request_target', m) for m in (3, 40, 70)]
+        failed += [startup_run('hosted-web.yml', 'pull_request', 12)]
+        per = {('merge-queue-label-bridge.yml', 'pull_request_target'): failed[:3],
+               ('signoff-check.yml', 'pull_request_target'): failed[4:7],
+               ('hosted-web.yml', 'pull_request'): [failed[7], startup_run('hosted-web.yml', 'pull_request', 20,
+                                                                          'success')]}
+        return failed, per
+
+    def test_the_outage_is_flagged_red_naming_each_workflow_and_event(self):
+        failed, per = self.the_outage()
+        facts = facts_of(self.router(failed, per))
+        self.assertEqual([(r['workflow'], r['event'], r['count']) for r in facts['startup_failures']],
+                         [('merge-queue-label-bridge.yml', 'pull_request_target', 4),
+                          ('signoff-check.yml', 'pull_request_target', 3)])
+        action = next(a for a in sweep.decide(facts)[0] if a['rule'] == 'startup-failure')
+        self.assertIn('merge-queue-label-bridge.yml on `pull_request_target`: 4 in 24 hours', action['detail'])
+        self.assertNotIn('hosted-web.yml', action['detail'])
+
+    def test_a_workflow_that_recovered_is_not_flagged(self):
+        failed, per = self.the_outage()
+        per[('signoff-check.yml', 'pull_request_target')] = [startup_run('signoff-check.yml', 'pull_request_target', 1,
+                                                                         'success')] + failed[4:6]
+        names = [r['workflow'] for r in facts_of(self.router(failed, per))['startup_failures']]
+        self.assertEqual(names, ['merge-queue-label-bridge.yml'])
+
+    def test_it_asks_only_for_the_last_day(self):
+        failed, per = self.the_outage()
+        router = self.router(failed, per)
+        seen = []
+        original = router.get
+        router.get = lambda path: (seen.append(path), original(path))[1]
+        sweep.collect(router, NOW, snapshot(()))
+        listing = next(p for p in seen if p.startswith('actions/runs?'))
+        self.assertIn('status=startup_failure', listing)
+        self.assertIn('created=%3E%3D' + at(hours=24).replace(':', '%3A'), listing)
+
+    def test_no_failures_is_quiet_and_an_unreadable_listing_is_not_clean(self):
+        facts = facts_of(self.router([], {}))
+        self.assertEqual(facts['startup_failures'], [])
+        self.assertNotIn('startup-failure', rules(sweep.decide(facts)[0]))
+        self.assertIsNone(facts_of(world())['startup_failures'])   # no route for actions/: every read raises
+
+
 def open_pull(number, title='Some change', draft=True, base='main', sha=None, labels=(), body='', association='OWNER'):
     return {'number': number, 'title': title, 'draft': draft, 'base': {'ref': base}, 'state': 'open', 'body': body,
             'author_association': association, 'user': {'login': 'someone'},
