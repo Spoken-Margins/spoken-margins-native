@@ -112,6 +112,71 @@ final class ScannedPDFTextTests: XCTestCase {
         XCTAssertEqual(roles.last, .body)
     }
 
+    // A two-page scan (#6519): a repeat can only be on two pages, so both must carry the same words at the same edge.
+    private let head = "Chapter 3 · Memory and Sleep"
+
+    func testARunningHeadOnBothPagesOfATwoPageScanIsFurniture() {
+        let lines = ScannedPDFText.documentLines(recognizedPages: [
+            0: [line("\(head) 41", y: 0.95), line("Body one.", y: 0.5), line("41", x: 0.48, y: 0.03, width: 0.04)],
+            1: [line("\(head) 42", y: 0.95), line("Body two.", y: 0.5), line("42", x: 0.48, y: 0.03, width: 0.04)],
+        ])
+        XCTAssertEqual(lines.map(\.role), [.pageHeader, .body, .pageFooter, .pageHeader, .body, .pageFooter])
+    }
+
+    func testARunningFooterOnBothPagesOfATwoPageScanIsFurniture() {
+        let lines = ScannedPDFText.documentLines(recognizedPages: [
+            0: [line("Body one.", y: 0.5), line("Licensed to one student", y: 0.03)],
+            1: [line("Body two.", y: 0.5), line("Licensed to one student", y: 0.03)],
+        ])
+        XCTAssertEqual(lines.map(\.role), [.body, .pageFooter, .body, .pageFooter])
+    }
+
+    func testTwoPageScanEdgeLinesThatDifferOrSwitchEdgesAreBody() {
+        // Different top lines: each page opens with its own words.
+        let differ = ScannedPDFText.documentLines(recognizedPages: [
+            0: [line("The first page opens here.", y: 0.95)],
+            1: [line("The second page opens here.", y: 0.95)],
+        ])
+        XCTAssertEqual(differ.map(\.role), [.body, .body])
+        // The same words at the top of one page and the bottom of the other are not a running head.
+        let switched = ScannedPDFText.documentLines(recognizedPages: [
+            0: [line(head, y: 0.95), line("Body one.", y: 0.5)],
+            1: [line("Body two.", y: 0.5), line(head, y: 0.03)],
+        ])
+        XCTAssertEqual(switched.map(\.role), [.body, .body, .body, .body])
+        // The same words twice at the top of one page of two: still one page, not a repeat.
+        let onePageTwice = ScannedPDFText.documentLines(recognizedPages: [
+            0: [line(head, y: 0.97), line(head, y: 0.93), line("Body one.", y: 0.5)],
+            1: [line("Body two.", y: 0.5)],
+        ])
+        XCTAssertEqual(onePageTwice.map(\.role), [.body, .body, .body, .body])
+        // Short top lines (under four letters) are too little to call a repeat.
+        let short = ScannedPDFText.documentLines(recognizedPages: [
+            0: [line("Ok.", y: 0.95)],
+            1: [line("Ok.", y: 0.95)],
+        ])
+        XCTAssertEqual(short.map(\.role), [.body, .body])
+    }
+
+    func testAOnePageScanHasNoRunningHead() {
+        let lines = ScannedPDFText.documentLines(recognizedPages: [
+            0: [line(head, y: 0.95), line("Body.", y: 0.5), line("7", x: 0.48, y: 0.03, width: 0.04)],
+        ])
+        XCTAssertEqual(lines.map(\.role), [.body, .body, .pageFooter])
+    }
+
+    func testOnThreePagesAHeadOnOnlyTwoIsStillBodyAndEitherEdgeCounts() {
+        // Three or more pages behave as before: a repeat needs three pages, at either edge.
+        let two = ScannedPDFText.documentLines(recognizedPages: [
+            0: [line(head, y: 0.95)], 1: [line(head, y: 0.95)], 2: [line("Body three.", y: 0.5)],
+        ])
+        XCTAssertEqual(two.map(\.role), [.body, .body, .body])
+        let mixed = ScannedPDFText.documentLines(recognizedPages: [
+            0: [line(head, y: 0.95)], 1: [line(head, y: 0.03)], 2: [line(head, y: 0.95)],
+        ])
+        XCTAssertEqual(mixed.map(\.role), [.pageHeader, .pageFooter, .pageHeader])
+    }
+
     func testANumberInTheMiddleOfThePageIsBody() {
         XCTAssertEqual(ScannedPDFText.documentLines(recognizedPages: [0: [line("1984", y: 0.5)]]).map(\.role), [.body])
     }
