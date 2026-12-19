@@ -8,14 +8,18 @@ import { forgetQuoteLaunch, type QuoteLaunch } from '../launch-link.ts';
 import { findSameEpisode } from '../logic/import.ts';
 import { episodeVoice } from '../logic/playability.ts';
 import {
+  cardLabel,
   diamonds,
   FIND_EXACT_WORDS,
   foundMove,
   initialCardState,
   keptLinkNotes,
   LINKED_EPISODE_TITLE,
+  linkNoteCount,
   linkNoteRows,
+  linkNotesDigest,
   maySeekToFound,
+  moreLine,
   openAtMs,
   OPEN_IN_APP_WORDS,
   placementStep,
@@ -32,6 +36,7 @@ import {
   stateAfterAnswer,
   stateWords,
   type KeptLinkNotes,
+  type LinkNoteRow,
   type QuoteAnswer,
   type QuoteCardState,
   type QuoteLink,
@@ -48,15 +53,17 @@ import {
   setQuoteState,
   useKeptLinkNotes,
   useQuoteArrival,
+  type KeptEntry,
   type QuoteArrival,
 } from '../quote-session.ts';
 import { RELAY_ORIGIN } from '../services.ts';
 import { useUi } from '../ui.tsx';
-import { formatClock } from '../../shared/clock.ts';
 import type { Episode, Show } from '../../shared/model.ts';
 
 /** How long the card waits for the player's copy to settle before it says "About here" (the pin gives up at 10 s). */
 const COPY_WAIT_MS = 15_000;
+/** How long the card waits for the server's answer before it says "About here" and offers Keep. */
+const QUOTE_ANSWER_WAIT_MS = 20_000;
 /** The site's own address for a quote link: what the iPhone app opens as a universal link. */
 const APP_LINK_BASE = 'https://spokenmargins.com/q';
 
@@ -124,6 +131,14 @@ export function QuoteLinkArrival({ launch, onOpened }: { launch: QuoteLaunch; on
       request.current = controller;
       setQuoteState(current.episodeId, { kind: 'finding' });
       const durationSeconds = player.measuredLengthSeconds ?? player.episode?.durationSeconds;
+      // A server that never answers ends at "About here", as one that refuses does; Keep then shows.
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, QUOTE_ANSWER_WAIT_MS);
+      /** Aborted by a newer request, Play or leaving: not by the wait running out. */
+      const cancelled = () => controller.signal.aborted && !timedOut;
       void (async () => {
         let answer: QuoteAnswer;
         try {
@@ -141,14 +156,16 @@ export function QuoteLinkArrival({ launch, onOpened }: { launch: QuoteLaunch; on
           } catch {
             body = undefined;
           }
-          answer = readQuoteAnswer(response.status, body);
+          answer = timedOut ? { placed: false, reason: 'timeout' } : readQuoteAnswer(response.status, body);
         } catch {
-          if (controller.signal.aborted) return;
-          answer = { placed: false, reason: 'offline' };
+          if (cancelled()) return;
+          answer = { placed: false, reason: timedOut ? 'timeout' : 'offline' };
+        } finally {
+          clearTimeout(timer);
         }
         const stillFinding = () => {
           const still = currentQuoteArrival();
-          return !controller.signal.aborted && still?.episodeId === current.episodeId && still.state?.kind === 'finding';
+          return !cancelled() && still?.episodeId === current.episodeId && still.state?.kind === 'finding';
         };
         if (!stillFinding()) return;
         // A time in the server's own copy (a tracker the browser couldn't follow) holds only once the player plays that
@@ -300,13 +317,16 @@ function DiamondIcon({ dashed = false }: { dashed?: boolean }) {
 /** The card above the scrubber (screens 7 and 8), for the episode a quote link opened. */
 export function QuoteCard({ episodeId }: { episodeId: string }) {
   const arrival = useQuoteArrival();
+  const keptHere = useKeptLinkNotes(episodeId);
   const { toast } = useUi();
   if (!arrival || arrival.episodeId !== episodeId || !arrival.state) return null;
   const { link, state } = arrival;
   const first = link.stops[0];
-  const spoken = state.kind === 'found'
-    ? `Starts at ${formatClock(state.startMs / 1_000)}.`
-    : state.kind === 'finding' ? 'Finding these words.' : 'About here. Couldn’t hear these words.';
+  const digest = linkNotesDigest(link);
+  // The same link's notes already on this episode: "Kept", inert. No notes to keep: no Keep (QuoteLinkCardState.keep).
+  const alreadyKept = keptHere?.some((entry) => entry.digest === digest) === true;
+  const count = linkNoteCount(link);
+  const more = moreLine(link.stops);
   const close = () => {
     forgetQuoteLaunch();
     setQuoteArrival(undefined);
@@ -314,30 +334,32 @@ export function QuoteCard({ episodeId }: { episodeId: string }) {
   const keep = async () => {
     const notes: KeptLinkNotes = keptLinkNotes(link, state, new Date().toISOString());
     try {
-      await keepLinkNotes(episodeId, notes);
+      await keepLinkNotes(episodeId, digest, notes);
     } catch {
       toast('The link’s notes weren’t kept in this browser.', 'problem');
       return;
     }
     close();
-    const count = notes.stops.length;
-    toast(`${count} link ${count === 1 ? 'note' : 'notes'} kept`, 'info', {
+    const kept = notes.stops.length;
+    toast(`${kept} link ${kept === 1 ? 'note' : 'notes'} kept`, 'info', {
       label: 'Undo',
-      run: () => dropLinkNotes(episodeId).catch(() => toast('The link’s notes couldn’t be removed.', 'problem')),
+      run: () => dropLinkNotes(episodeId, digest).catch(() => toast('The link’s notes couldn’t be removed.', 'problem')),
     });
   };
   return (
-    <section
-      className="quote-card"
-      data-testid="quote-card"
-      aria-label={first?.quote ? `Quote the link says is from ${link.by ?? 'someone'}: ${first.quote}. ${spoken}` : `Link note. ${spoken}`}
-    >
+    <section className="quote-card" data-testid="quote-card" aria-label={cardLabel(link, state)}>
       <div className="quote-card-top">
         <p className="quote-eyebrow">{quoteEyebrow(link.by)}</p>
-        {state.kind !== 'finding' && (
-          <button type="button" className="quote-keep" aria-label="Keep the link’s notes on this episode" onClick={() => void keep()}>
-            Keep
-          </button>
+        {alreadyKept ? (
+          <span className="quote-keep quote-kept" data-testid="quote-kept">
+            Kept
+          </span>
+        ) : (
+          state.kind !== 'finding' && count > 0 && (
+            <button type="button" className="quote-keep" aria-label="Keep the link’s notes on this episode" onClick={() => void keep()}>
+              Keep
+            </button>
+          )
         )}
         <button type="button" className="quote-close" aria-label="Dismiss the link’s notes" onClick={close}>
           <span aria-hidden="true">✕</span>
@@ -349,8 +371,14 @@ export function QuoteCard({ episodeId }: { episodeId: string }) {
       {first?.note && <p className={first.quote ? 'quote-note' : 'quote-note quote-note-alone'}>{first.note}</p>}
       <p className={`quote-state quote-state-${state.kind}`} role="status" data-testid="quote-state">
         <StateGlyph state={state} />
-        <span>{stateWords(state)}</span>
+        <span>{stateWords(state, first?.quote !== undefined)}</span>
       </p>
+      {more && (
+        <p className="quote-more" data-testid="quote-more">
+          <DiamondIcon />
+          <span>{more}</span>
+        </p>
+      )}
       {state.kind === 'about-here' && state.offerRelay && (
         <button type="button" className="button quote-find" onClick={findExactSpot}>
           {FIND_EXACT_WORDS}
@@ -371,25 +399,34 @@ export function QuoteOpenInApp({ episodeId }: { episodeId: string }) {
   );
 }
 
-/** Where the scrubber's diamonds sit: the open card's stops, or the notes kept on this episode. */
-function noteStops(arrival: QuoteArrival | undefined, kept: KeptLinkNotes | undefined, episodeId: string): { stops: QuoteLink['stops']; state: QuoteCardState | undefined } | undefined {
-  if (arrival && arrival.episodeId === episodeId) return { stops: arrival.link.stops, state: arrival.state };
-  if (kept) return { stops: kept.stops, state: kept.firstStartMs !== undefined ? { kind: 'found', startMs: kept.firstStartMs } : undefined };
-  return undefined;
+/**
+ * Where the scrubber's diamonds sit: the open card's stops, then the notes of every other link kept on this episode.
+ * `key` tells apart the same stop number from two links.
+ */
+function noteSets(arrival: QuoteArrival | undefined, kept: readonly KeptEntry[] | undefined, episodeId: string): Array<{ key: string; stops: QuoteLink['stops']; state: QuoteCardState | undefined }> {
+  const open = arrival && arrival.episodeId === episodeId ? arrival : undefined;
+  const openDigest = open ? linkNotesDigest(open.link) : undefined;
+  const sets: Array<{ key: string; stops: QuoteLink['stops']; state: QuoteCardState | undefined }> = [];
+  if (open && openDigest) sets.push({ key: openDigest, stops: open.link.stops, state: open.state });
+  for (const entry of kept ?? []) {
+    if (entry.digest === openDigest) continue;
+    sets.push({ key: entry.digest, stops: entry.notes.stops, state: entry.notes.firstStartMs !== undefined ? { kind: 'found', startMs: entry.notes.firstStartMs } : undefined });
+  }
+  return sets;
 }
 
 /** Hollow diamonds on the scrubber, one per link note with a time. For pointing at only: the list below names them. */
 export function QuoteDiamonds({ episodeId, duration }: { episodeId: string; duration: number | undefined }) {
   const arrival = useQuoteArrival();
   const kept = useKeptLinkNotes(episodeId);
-  const notes = noteStops(arrival, kept, episodeId);
-  if (!notes || !duration) return null;
-  const marks = diamonds(notes.stops, notes.state).filter((d) => d.atSeconds <= duration);
+  if (!duration) return null;
+  const marks = noteSets(arrival, kept, episodeId).flatMap((set) =>
+    diamonds(set.stops, set.state).filter((d) => d.atSeconds <= duration).map((d) => ({ ...d, key: `${set.key}-${d.number}` })));
   if (marks.length === 0) return null;
   return (
     <div className="quote-diamonds" aria-hidden="true" data-testid="quote-diamonds">
       {marks.map((mark) => (
-        <span key={mark.number} className="quote-diamond" data-at={mark.atSeconds} style={{ left: `${(mark.atSeconds / duration) * 100}%` }}>
+        <span key={mark.key} className="quote-diamond" data-at={mark.atSeconds} style={{ left: `${(mark.atSeconds / duration) * 100}%` }}>
           <DiamondIcon dashed={mark.dashed} />
         </span>
       ))}
@@ -398,25 +435,33 @@ export function QuoteDiamonds({ episodeId, duration }: { episodeId: string; dura
 }
 
 /**
- * "Link notes", where Now Playing lists the episode's Margins: stops 2 to 5 while the card is open, every kept stop
- * after Keep. A web address in a note stays plain text.
+ * "Link notes", where Now Playing lists the episode's Margins: stops 2 to 5 while the card is open, and every kept stop
+ * of every link kept on the episode (the open link's own once kept), in time order. A web address in a note stays plain
+ * text.
  */
 export function LinkNotesSection({ episodeId }: { episodeId: string }) {
   const arrival = useQuoteArrival();
   const kept = useKeptLinkNotes(episodeId);
   const open = arrival && arrival.episodeId === episodeId ? arrival : undefined;
-  const rows = open
-    ? linkNoteRows(open.link.stops)
-    : kept
-      ? linkNoteRows(kept.stops, { includeFirst: true, ...(kept.firstStartMs !== undefined && { firstStartMs: kept.firstStartMs }) })
-      : [];
+  const openDigest = open ? linkNotesDigest(open.link) : undefined;
+  // The open link, already kept (its card says "Kept"), lists as kept.
+  const openIsKept = kept?.some((entry) => entry.digest === openDigest) === true;
+  const rows: Array<LinkNoteRow & { key: string }> = [];
+  if (open && openDigest && !openIsKept) rows.push(...linkNoteRows(open.link.stops).map((row) => ({ ...row, key: `${openDigest}-${row.number}` })));
+  for (const entry of kept ?? []) {
+    if (entry.digest === openDigest && !openIsKept) continue;
+    const { stops, firstStartMs } = entry.notes;
+    rows.push(...linkNoteRows(stops, { includeFirst: true, ...(firstStartMs !== undefined && { firstStartMs }) }).map((row) => ({ ...row, key: `${entry.digest}-${row.number}` })));
+  }
   if (rows.length === 0) return null;
+  // Time order; a note with no time after the timed ones, in the order kept.
+  const ordered = rows.map((row, index) => ({ row, index })).sort((a, b) => (a.row.atMs ?? Infinity) - (b.row.atMs ?? Infinity) || a.index - b.index);
   return (
     <section className="link-notes" aria-labelledby="link-notes-title" data-testid="link-notes">
       <h3 id="link-notes-title">Link notes</h3>
       <ol className="link-notes-list">
-        {rows.map((row) => (
-          <li key={row.number} className="link-note">
+        {ordered.map(({ row }) => (
+          <li key={row.key} className="link-note">
             <DiamondIcon />
             <span className="link-note-when">{row.when ?? ''}</span>
             <span className="link-note-text">{row.text}</span>

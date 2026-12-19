@@ -218,13 +218,56 @@ export type QuoteCardState =
 
 export const FINDING_WORDS = 'Finding these words…';
 export const ABOUT_HERE_WORDS = 'About here. I couldn’t hear these words.';
+/** A note-only link, or a first quote refused for its length: nothing to hear (`QuoteLinkCardState.aboutHereNoQuoteWords`). */
+export const ABOUT_HERE_NO_QUOTE_WORDS = 'About here.';
 export const FIND_EXACT_WORDS = 'Find the exact spot';
 export const OPEN_IN_APP_WORDS = 'Open in the Spoken Margins app ›';
 
-export function stateWords(state: QuoteCardState): string {
+/** The state line (`QuoteLinkCardState.statusText`). `hasQuote`: the first stop has a quote to listen for. */
+export function stateWords(state: QuoteCardState, hasQuote = true): string {
   if (state.kind === 'finding') return FINDING_WORDS;
   if (state.kind === 'found') return `Starts at ${formatClock(state.startMs / 1_000)}`;
-  return ABOUT_HERE_WORDS;
+  return hasQuote ? ABOUT_HERE_WORDS : ABOUT_HERE_NO_QUOTE_WORDS;
+}
+
+/** "24 minutes 52", "1 hour 2 minutes 3" (`QuoteLinkCardState.spokenClock`). */
+export function spokenClock(ms: number): string {
+  const total = Math.floor(Math.max(0, ms) / 1_000);
+  const hours = Math.floor(total / 3_600);
+  const minutes = Math.floor((total % 3_600) / 60);
+  const words: string[] = [];
+  if (hours > 0) words.push(hours === 1 ? '1 hour' : `${hours} hours`);
+  words.push(minutes === 1 ? '1 minute' : `${minutes} minutes`);
+  words.push(String(total % 60));
+  return words.join(' ');
+}
+
+/**
+ * What a screen reader reads for the card (`QuoteLinkCardState.accessibilityLabel`): "Quote the link says is from
+ * Claude: <quote>. Starts at 24 minutes 52."; "from a link" without `by`; "Note …" with no quote.
+ */
+export function cardLabel(link: QuoteLink, state: QuoteCardState): string {
+  const quote = link.stops[0]?.quote;
+  const source = link.by ? `the link says is from ${link.by}` : 'from a link';
+  const head = quote ? `Quote ${source}: ${quote}.` : `Note ${source}.`;
+  const tail = state.kind === 'finding'
+    ? 'Finding these words.'
+    : state.kind === 'found'
+      ? `Starts at ${spokenClock(state.startMs)}.`
+      : quote ? 'About here. Couldn’t hear these words.' : 'About here.';
+  return `${head} ${tail}`;
+}
+
+/**
+ * "2 more link notes · 31:05, 47:40"; "1 more link note · 31:05"; only the count when no later stop has a time or when
+ * `compact`. Undefined for a link with one stop (`QuoteLinkCardState.moreLine`).
+ */
+export function moreLine(stops: readonly QuoteStop[], compact = false): string | undefined {
+  const later = stops.slice(1);
+  if (later.length === 0) return undefined;
+  const head = later.length === 1 ? '1 more link note' : `${later.length} more link notes`;
+  const times = later.flatMap((stop) => (stop.atMs === undefined ? [] : [formatClock(stop.atMs / 1_000)]));
+  return compact || times.length === 0 ? head : `${head} · ${times.join(', ')}`;
 }
 
 /** Where the episode opens: the first stop's `at`, else the start. */
@@ -420,7 +463,48 @@ export function quoteEpisodeAddress(episode: string, isLookupPage: (url: string)
   return isLookupPage(episode) ? { pageUrl: episode } : { audioUrl: episode };
 }
 
-// Keep: the link's notes stay on the episode in this browser (never in a share, a packet or a backup).
+// Keep: the link's notes stay on the episode in this browser (never in a share, a packet or a backup). Each link kept
+// on an episode is its own row, `linkNotes:<episode id>:<digest>`, so keeping a second link never replaces the first and
+// Undo takes away only the link it undoes (`QuoteLinkStops.digest`: the same link kept twice is one row).
+
+/** How many of the link's stops Keep stores: those with a note (`QuoteLinkStops.keptStops`). */
+export function linkNoteCount(link: QuoteLink): number {
+  return link.stops.filter((stop) => stop.note !== undefined).length;
+}
+
+/**
+ * Names a link's notes on an episode: a hash of `by` and every stop's number, quote and note, as `QuoteLinkStops.digest`
+ * reads them. 14 hex digits (53 bits); it only has to tell apart the links kept on one episode in one browser.
+ */
+export function linkNotesDigest(link: Pick<QuoteLink, 'by' | 'stops'>): string {
+  const text = ['quote-link', link.by ?? '', ...link.stops.map((stop) => `${stop.number}\u001f${stop.quote ?? ''}\u001f${stop.note ?? ''}`)].join('\u001e');
+  // cyrb53 (public domain): two 32-bit lanes mixed into 53 bits.
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ code, 2_654_435_761);
+    h2 = Math.imul(h2 ^ code, 1_597_334_677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2_246_822_507) ^ Math.imul(h2 ^ (h2 >>> 13), 3_266_489_909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2_246_822_507) ^ Math.imul(h1 ^ (h1 >>> 13), 3_266_489_909);
+  return (4_294_967_296 * (2_097_151 & h2) + (h1 >>> 0)).toString(16).padStart(14, '0');
+}
+
+const DIGEST = /^[0-9a-f]{14}$/;
+
+/** The part of a `linkNotes:` row's key after the prefix: `<episode id>:<digest>`. */
+export function linkNotesKey(episodeId: string, digest: string): string {
+  return `${episodeId}:${digest}`;
+}
+
+/** Reads a `linkNotes:` row's key (after the prefix). Undefined for anything else; an episode id may hold colons. */
+export function readLinkNotesKey(key: string): { episodeId: string; digest: string } | undefined {
+  const colon = key.lastIndexOf(':');
+  if (colon <= 0) return undefined;
+  const digest = key.slice(colon + 1);
+  return DIGEST.test(digest) ? { episodeId: key.slice(0, colon), digest } : undefined;
+}
 
 export interface KeptLinkNotes {
   by?: string;
@@ -433,7 +517,8 @@ export interface KeptLinkNotes {
 export function keptLinkNotes(link: QuoteLink, state: QuoteCardState | undefined, now: string): KeptLinkNotes {
   return {
     ...(link.by !== undefined && { by: link.by }),
-    stops: link.stops.map((stop) => ({ ...stop })),
+    // Only the stops with a note, as the app keeps them: the toast's count and the kept list agree.
+    stops: link.stops.filter((stop) => stop.note !== undefined).map((stop) => ({ ...stop })),
     ...(state?.kind === 'found' && { firstStartMs: state.startMs }),
     keptAt: now,
   };

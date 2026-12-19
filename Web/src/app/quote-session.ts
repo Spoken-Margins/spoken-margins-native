@@ -3,11 +3,12 @@
 // One quote arrival at a time: the episode it opened, the link, and the card's state. `QuoteLinkArrival` (App.tsx) writes
 // it and runs the placement; Now Playing reads it to draw the card, the diamonds and the "Link notes" section.
 //
-// Keep stores the link's notes on that episode as a `linkNotes:<episode id>` settings row, beside the Margins but never
-// one of them: they are not Margins, so no share, packet, backup or export carries them. ✕ drops the card and the notes
-// from this listen, and a kept row stays until Undo.
+// Keep stores the link's notes on that episode as a `linkNotes:<episode id>:<digest>` settings row, one per link
+// (`linkNotesDigest`), beside the Margins but never one of them: they are not Margins, so no share, packet, backup or
+// export carries them. Keeping a second link adds a row; the same link kept again is the same row. ✕ drops the card and
+// the notes from this listen, and a kept row stays until Undo, which takes away only that link's row.
 import { useSyncExternalStore } from 'react';
-import { readKeptLinkNotes, type KeptLinkNotes, type QuoteCardState, type QuoteLink } from './logic/quote-link.ts';
+import { linkNotesKey, readKeptLinkNotes, readLinkNotesKey, type KeptLinkNotes, type QuoteCardState, type QuoteLink } from './logic/quote-link.ts';
 import { putMany, remove } from './store/db.ts';
 import { LINK_NOTES_PREFIX } from './store/schema.ts';
 
@@ -19,8 +20,24 @@ export interface QuoteArrival {
   state: QuoteCardState | undefined;
 }
 
+/** One link's notes kept on an episode, named by the link's digest. */
+export interface KeptEntry {
+  digest: string;
+  notes: KeptLinkNotes;
+}
+
 let arrival: QuoteArrival | undefined;
-const kept = new Map<string, KeptLinkNotes>();
+/** By episode id: that episode's kept links, oldest first. Each list is replaced whole, so a screen sees a change. */
+const kept = new Map<string, readonly KeptEntry[]>();
+const putKept = (episodeId: string, entry: KeptEntry) => {
+  const others = (kept.get(episodeId) ?? []).filter((e) => e.digest !== entry.digest);
+  kept.set(episodeId, [...others, entry].sort((a, b) => a.notes.keptAt.localeCompare(b.notes.keptAt)));
+};
+const dropKept = (episodeId: string, digest: string) => {
+  const rest = (kept.get(episodeId) ?? []).filter((e) => e.digest !== digest);
+  if (rest.length) kept.set(episodeId, rest);
+  else kept.delete(episodeId);
+};
 const listeners = new Set<() => void>();
 const notify = () => {
   for (const listener of listeners) listener();
@@ -59,30 +76,35 @@ export function findExactSpot(): void {
   findExact?.();
 }
 
-/** Brings back the notes kept in storage, from the snapshot's `linkNotes:` rows, before the first screen draws. */
+/**
+ * Brings back the notes kept in storage, from the snapshot's `linkNotes:` rows (keyed `<episode id>:<digest>`), before
+ * the first screen draws. A row whose key or value doesn't read is left alone.
+ */
 export function restoreLinkNotes(rows: Readonly<Record<string, unknown>> | undefined): void {
   if (!rows) return;
-  for (const [episodeId, value] of Object.entries(rows)) {
+  for (const [key, value] of Object.entries(rows)) {
+    const named = readLinkNotesKey(key);
     const notes = readKeptLinkNotes(value);
-    if (notes) kept.set(episodeId, notes);
+    if (named && notes) putKept(named.episodeId, { digest: named.digest, notes });
   }
   notify();
 }
 
 /** Keeps a link's notes on the episode. Throws when the browser didn't store them, so the card can say so. */
-export async function keepLinkNotes(episodeId: string, notes: KeptLinkNotes): Promise<void> {
-  await putMany('settings', [{ key: `${LINK_NOTES_PREFIX}${episodeId}`, value: notes }]);
-  kept.set(episodeId, notes);
+export async function keepLinkNotes(episodeId: string, digest: string, notes: KeptLinkNotes): Promise<void> {
+  await putMany('settings', [{ key: `${LINK_NOTES_PREFIX}${linkNotesKey(episodeId, digest)}`, value: notes }]);
+  putKept(episodeId, { digest, notes });
   notify();
 }
 
-/** Undo of Keep: the notes go; the episode stays. */
-export async function dropLinkNotes(episodeId: string): Promise<void> {
-  await remove('settings', `${LINK_NOTES_PREFIX}${episodeId}`);
-  kept.delete(episodeId);
+/** Undo of Keep: that link's notes go; other links' notes and the episode stay. */
+export async function dropLinkNotes(episodeId: string, digest: string): Promise<void> {
+  await remove('settings', `${LINK_NOTES_PREFIX}${linkNotesKey(episodeId, digest)}`);
+  dropKept(episodeId, digest);
   notify();
 }
 
-export function useKeptLinkNotes(episodeId: string | undefined): KeptLinkNotes | undefined {
+/** The links whose notes are kept on the episode, oldest first. */
+export function useKeptLinkNotes(episodeId: string | undefined): readonly KeptEntry[] | undefined {
   return useSyncExternalStore(subscribe, () => (episodeId === undefined ? undefined : kept.get(episodeId)));
 }

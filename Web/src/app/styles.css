@@ -3574,6 +3574,16 @@ body:not(:has(.mini-player)) .toasts {
   line-height: 1.35;
 }
 
+.quote-kept {
+  display: inline-flex;
+  align-items: center;
+  cursor: default;
+}
+
+.quote-kept::after {
+  content: none;
+}
+
 .quote-note {
   margin: 0;
   color: var(--muted);
@@ -3593,6 +3603,15 @@ body:not(:has(.mini-player)) .toasts {
   margin: 0;
   font-size: 0.9375rem;
   font-weight: 600;
+}
+
+.quote-more {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--tint);
+  font-size: 0.9375rem;
 }
 
 .quote-state-about-here {

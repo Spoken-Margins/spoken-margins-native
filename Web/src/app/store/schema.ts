@@ -33,9 +33,9 @@
 //    (logic/quiet-listen.ts). Defaults to none when missing; an older copy ignores it. Still shape 2.
 //    #3576: setting `skipSeconds`, how far Back and Forward jump (5, 10, 15 or 30; 15 when missing or anything else).
 //    An older copy ignores it. Still shape 2.
-//    #6376: one settings row per episode whose quote link's notes the listener kept, under the key
-//    `linkNotes:<episode id>`, read by `readKeptLinkNotes` (logic/quote-link.ts). Never in a packet, a share or a
-//    backup. An older copy ignores it. Still shape 2.
+//    #6376: one settings row per quote link whose notes the listener kept on an episode, under the key
+//    `linkNotes:<episode id>:<digest>` (`linkNotesDigest`, logic/quote-link.ts), read by `readKeptLinkNotes`. Never in
+//    a packet, a share or a backup. An older copy ignores it. Still shape 2.
 import type { Episode, Margin, PlaybackPosition, Show } from '../../shared/model.ts';
 import { DEFAULT_SKIP_SECONDS, isSkipChoice } from '../logic/skip.ts';
 export const DB_VERSION = 1;
@@ -152,7 +152,7 @@ export type Dismissals = Readonly<Record<string, DismissedRow>>;
 /** The settings-store key prefix of an episode's kept reply box (#5419): `replyBox:<episode id>`. */
 export const REPLY_BOX_PREFIX = 'replyBox:';
 
-/** The settings-store key prefix of an episode's kept quote-link notes (#6376): `linkNotes:<episode id>`. */
+/** The settings-store key prefix of a quote link's notes kept on an episode (#6376): `linkNotes:<episode id>:<digest>`. */
 export const LINK_NOTES_PREFIX = 'linkNotes:';
 
 export interface Snapshot {
@@ -167,7 +167,7 @@ export interface Snapshot {
   dismissed: Dismissals;
   /** Kept reply boxes by episode id (#5419), the `replyBox:` rows' values as stored; reply-boxes.ts reads them. */
   replyBoxes?: Readonly<Record<string, unknown>>;
-  /** Kept quote-link notes by episode id (#6376), the `linkNotes:` rows' values as stored; quote-session.ts reads them. */
+  /** Kept quote-link notes by `<episode id>:<digest>` (#6376), the `linkNotes:` rows' values as stored; quote-session.ts reads them. */
   linkNotes?: Readonly<Record<string, unknown>>;
 }
 
@@ -277,7 +277,7 @@ export function readReplyBoxRows(rows: readonly SettingRow[]): Readonly<Record<s
   return rowsWithPrefix(rows, REPLY_BOX_PREFIX);
 }
 
-/** The `linkNotes:<episode id>` rows' values by episode id (#6376), unread: `readKeptLinkNotes` checks each. No prototype. */
+/** The `linkNotes:<episode id>:<digest>` rows' values by the key after the prefix (#6376), unread: quote-session.ts checks each. No prototype. */
 export function readLinkNotesRows(rows: readonly SettingRow[]): Readonly<Record<string, unknown>> {
   return rowsWithPrefix(rows, LINK_NOTES_PREFIX);
 }

@@ -2,15 +2,21 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  ABOUT_HERE_NO_QUOTE_WORDS,
   ABOUT_HERE_WORDS,
+  cardLabel,
   CANONICAL_QUOTE_PREFIX,
   cleanNote,
   diamonds,
   initialCardState,
   isQuoteLinkAddress,
   keptLinkNotes,
+  linkNoteCount,
   linkNoteRows,
+  linkNotesDigest,
+  linkNotesKey,
   maySeekToFound,
+  moreLine,
   foundMove,
   parseAt,
   parseQuoteLink,
@@ -20,8 +26,10 @@ import {
   quoteRequestBody,
   quoteShown,
   readKeptLinkNotes,
+  readLinkNotesKey,
   readQuoteAnswer,
   stateAfterAnswer,
+  spokenClock,
   stateWords,
   type QuoteLink,
   type QuoteRefusal,
@@ -103,6 +111,9 @@ test('the card’s words: provenance hedged, the quote in curly quotes, the stat
   assert.equal(stateWords({ kind: 'found', startMs: 1_492_400 }), 'Starts at 24:52');
   assert.equal(stateWords({ kind: 'about-here', atMs: 1_390_000 }), ABOUT_HERE_WORDS);
   assert.equal(ABOUT_HERE_WORDS, 'About here. I couldn’t hear these words.');
+  // Nothing to hear (a note-only link, a refused first quote): the plain words, as the app says them.
+  assert.equal(stateWords({ kind: 'about-here', atMs: 1_390_000 }, false), ABOUT_HERE_NO_QUOTE_WORDS);
+  assert.equal(ABOUT_HERE_NO_QUOTE_WORDS, 'About here.');
 });
 
 const QUOTE = 'nobody expected the batteries to carry texas that winter the grid operators had written them off';
@@ -205,4 +216,44 @@ test('kept notes list every stop, the first at the start the server found', () =
   const stops = [{ number: 1, atMs: 1_390_000, quote: QUOTE }, { number: 2, atMs: 1_865_000, note: 'n' }];
   assert.deepEqual(linkNoteRows(stops, { includeFirst: true, firstStartMs: 1_492_000 }).map((r) => r.when), ['24:52', 'about 31:05']);
   assert.deepEqual(linkNoteRows(stops, { includeFirst: true }).map((r) => r.when), ['about 23:10', 'about 31:05']);
+});
+
+test('the card read aloud: the spoken clock, "from a link" without by, the plain about here with no quote', () => {
+  assert.equal(spokenClock(1_492_400), '24 minutes 52');
+  assert.equal(spokenClock(3_723_000), '1 hour 2 minutes 3');
+  assert.equal(spokenClock(61_000), '1 minute 1');
+  const withQuote = link([{ number: 1, atMs: 1, quote: QUOTE }]);
+  assert.equal(cardLabel(withQuote, { kind: 'found', startMs: 1_492_000 }), `Quote the link says is from Claude: ${QUOTE}. Starts at 24 minutes 52.`);
+  assert.equal(cardLabel(withQuote, { kind: 'about-here', atMs: 1 }), `Quote the link says is from Claude: ${QUOTE}. About here. Couldn’t hear these words.`);
+  assert.equal(cardLabel({ episode: 'https://example.com/a.mp3', stops: [{ number: 1, atMs: 1, note: 'n' }] }, { kind: 'about-here', atMs: 1 }), 'Note from a link. About here.');
+  assert.equal(cardLabel({ episode: 'https://example.com/a.mp3', stops: [{ number: 1, quote: QUOTE }] }, { kind: 'finding' }), `Quote from a link: ${QUOTE}. Finding these words.`);
+});
+
+test('the more line names the later stops and their times, as the app draws it', () => {
+  const three = [{ number: 1, quote: QUOTE }, { number: 2, atMs: 1_865_000, note: 'a' }, { number: 3, atMs: 2_860_000, note: 'b' }];
+  assert.equal(moreLine(three), '2 more link notes · 31:05, 47:40');
+  assert.equal(moreLine(three, true), '2 more link notes');
+  assert.equal(moreLine(three.slice(0, 2)), '1 more link note · 31:05');
+  assert.equal(moreLine([{ number: 1, note: 'a' }, { number: 2, note: 'b' }, { number: 4, note: 'c' }]), '2 more link notes');
+  assert.equal(moreLine([{ number: 1, note: 'a' }]), undefined);
+  assert.equal(moreLine([]), undefined);
+});
+
+test('Keep counts and stores only the stops with a note, and names each link apart', () => {
+  // quote2 of three words with no note2: refused, nothing to keep for it.
+  const notes = link([{ number: 1, atMs: 1, quote: QUOTE, note: 'why' }, { number: 2, atMs: 5, quoteRefused: true }]);
+  assert.equal(linkNoteCount(notes), 1);
+  assert.deepEqual(keptLinkNotes(notes, undefined, 't').stops.map((stop) => stop.number), [1]);
+  assert.equal(linkNoteCount(link([{ number: 1, quote: QUOTE }])), 0, 'no Keep for a link with no notes');
+
+  const a = linkNotesDigest(notes);
+  assert.match(a, /^[0-9a-f]{14}$/);
+  assert.equal(linkNotesDigest(notes), a, 'the same link is the same row');
+  assert.notEqual(linkNotesDigest({ ...notes, by: 'Other' }), a);
+  assert.notEqual(linkNotesDigest(link([{ number: 1, atMs: 1, quote: QUOTE, note: 'why not' }, { number: 2, atMs: 5, quoteRefused: true }])), a);
+  // The key keeps an episode id with colons whole.
+  const episodeId = 'link:quote#https://a.example/ep.mp3';
+  assert.deepEqual(readLinkNotesKey(linkNotesKey(episodeId, a)), { episodeId, digest: a });
+  assert.equal(readLinkNotesKey(episodeId), undefined, 'a key with no digest reads as none');
+  assert.equal(readLinkNotesKey(`:${a}`), undefined);
 });

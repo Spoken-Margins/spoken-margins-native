@@ -81,6 +81,9 @@ test('found: the episode opens paused, the card says where the quote starts, and
   await expect.poll(() => audioTime(page)).toBeCloseTo(95, 0);
   expect(await audioPaused(page)).toBe(true);
   await expect(page.getByTestId('elapsed')).toHaveText('1:35');
+  // The card's more line and its reading, as the app's card has them.
+  await expect(card.getByTestId('quote-more')).toHaveText('1 more link note · 2:30');
+  await expect(card).toHaveAttribute('aria-label', `Quote the link says is from Claude: ${QUOTE}. Starts at 1 minute 35.`);
 
   // Stops 2 to 5 list under "Link notes", an address in a note as plain text, and a diamond marks each on the bar.
   const notes = page.getByTestId('link-notes');
@@ -191,4 +194,66 @@ test('a refused link opens nothing and says why', async ({ page }) => {
   await expect(sheet).toHaveCount(0);
   await expect(page.getByTestId('quote-card')).toHaveCount(0);
   expect(asked).toBe(0);
+});
+
+const KEEP = 'Keep the link’s notes on this episode';
+
+test('two links kept on one episode are two sets; the same link again says Kept; Undo takes away only its own link', async ({ page }) => {
+  await serveEpisode(page, true);
+  await quoteRoute(page, 429, { placed: false, reason: 'busy' });
+  const card = page.getByTestId('quote-card');
+  const notes = page.getByTestId('link-notes');
+
+  await page.goto(LINK);
+  await card.getByRole('button', { name: KEEP }).click();
+  await expect(page.getByText('2 link notes kept')).toBeVisible();
+  await expect(notes.locator('.link-note')).toHaveCount(2);
+
+  // A second link for the same episode: a note with no quote, so nothing to hear and the plain "About here.".
+  await page.goto(`${STUB}/q#episode=${encodeURIComponent(AUDIO)}&at=0:30&note=A+second+thought.&by=Claude`);
+  await expect(card.getByTestId('quote-state')).toHaveText('About here.');
+  await expect(card).toHaveAttribute('aria-label', 'Note the link says is from Claude. About here.');
+  await card.getByRole('button', { name: KEEP }).click();
+  await expect(page.getByText('1 link note kept')).toBeVisible();
+  await expect(notes.locator('.link-note')).toHaveCount(3);
+
+  // Undo of the second keeps the first link's notes.
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(notes.locator('.link-note')).toHaveCount(2);
+  await expect(notes.getByText('A second thought.')).toHaveCount(0);
+
+  // The first link again: "Kept", inert, and its notes listed once.
+  await page.goto(LINK);
+  await expect(card.getByTestId('quote-kept')).toHaveText('Kept');
+  await expect(card.getByRole('button', { name: KEEP })).toHaveCount(0);
+  await expect(notes.locator('.link-note')).toHaveCount(2);
+});
+
+test('a link with no notes has nothing to keep', async ({ page }) => {
+  await serveEpisode(page, true);
+  await quoteRoute(page, 429, { placed: false, reason: 'busy' });
+  await page.goto(`${STUB}/q#episode=${encodeURIComponent(AUDIO)}&at=1:00&quote=${QUOTE.replace(/ /g, '+')}`);
+  const card = page.getByTestId('quote-card');
+  await expect(card.getByTestId('quote-state')).toHaveText('About here. I couldn’t hear these words.');
+  await expect(card).toHaveAttribute('aria-label', `Quote from a link: ${QUOTE}. About here. Couldn’t hear these words.`);
+  await expect(card.getByRole('button', { name: KEEP })).toHaveCount(0);
+  await expect(card.getByTestId('quote-more')).toHaveCount(0);
+});
+
+test('a server that never answers ends at about here after 20 s, and Keep shows', async ({ page }) => {
+  await serveEpisode(page, true);
+  let asked = 0;
+  await page.route(QUOTE_ROUTE, () => {
+    asked += 1; // never answered
+  });
+  await page.clock.install();
+  await page.goto(LINK);
+  const card = page.getByTestId('quote-card');
+  await expect.poll(() => asked).toBe(1);
+  await expect(card.getByTestId('quote-state')).toHaveText('Finding these words…');
+  await page.clock.fastForward(19_000);
+  await expect(card.getByTestId('quote-state')).toHaveText('Finding these words…');
+  await page.clock.fastForward(2_000);
+  await expect(card.getByTestId('quote-state')).toHaveText('About here. I couldn’t hear these words.');
+  await expect(card.getByRole('button', { name: KEEP })).toBeVisible();
 });
