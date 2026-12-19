@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -236,11 +237,11 @@ func TestACapOnPostsBytesAndTheWholeFolder(t *testing.T) {
 	s.Limits = Limits{MaxPosts: 3, MaxClubBytes: 400, MaxTotalBytes: 1 << 20}
 	made(t, s, c)
 	for i := 0; i < 3; i++ {
-		if _, err := s.Post(c.id, c.post, sealed(links.PartPacket, 100, "p"), t0); err != nil {
+		if _, err := s.Post(c.id, c.post, sealed(links.PartPacket, 100, fmt.Sprint("p", i)), t0); err != nil {
 			t.Fatalf("post %d: %v", i, err)
 		}
 	}
-	if _, err := s.Post(c.id, c.post, sealed(links.PartPacket, 100, "p"), t0); !errors.Is(err, ErrClubFull) {
+	if _, err := s.Post(c.id, c.post, sealed(links.PartPacket, 100, "p3"), t0); !errors.Is(err, ErrClubFull) {
 		t.Fatalf("a fourth post: %v, want ErrClubFull", err)
 	}
 	// Bytes: 3 posts of 100 leave room for 100 more, not 101.
@@ -442,7 +443,7 @@ func TestClubFolderHoldsExactlyTheDeclaredFiles(t *testing.T) {
 	s, c := open(t), newClub(1)
 	made(t, s, c)
 	for i := 0; i < 2; i++ {
-		if _, err := s.Post(c.id, c.post, sealed(links.PartPacket, 64, "p"), t0); err != nil {
+		if _, err := s.Post(c.id, c.post, sealed(links.PartPacket, 64, fmt.Sprint("p", i)), t0); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -519,7 +520,7 @@ func TestEveryFileAndFolderTimeIsMidnight(t *testing.T) {
 	if _, err := s.Post(c.id, c.post, sealed(links.PartPacket, 64, "p"), t0.AddDate(0, 0, 1)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Post(c.id, c.post, sealed(links.PartPacket, 64, "p"), t0.AddDate(0, 0, 2)); err != nil {
+	if _, err := s.Post(c.id, c.post, sealed(links.PartPacket, 64, "q"), t0.AddDate(0, 0, 2)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.List(c.id, c.read, 0, t0.AddDate(0, 0, 3)); err != nil {
@@ -617,7 +618,7 @@ func TestParallelPostsGetDistinctNumbersWithNoGaps(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			seq, err := s.Post(c.id, c.post, sealed(links.PartPacket, 64, string(rune('a'+i%26))), t0)
+			seq, err := s.Post(c.id, c.post, sealed(links.PartPacket, 64, fmt.Sprint("post ", i)), t0)
 			if err != nil {
 				t.Error(err)
 				return

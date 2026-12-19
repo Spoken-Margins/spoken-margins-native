@@ -29,7 +29,7 @@ import { browserStorage } from '../logic/position-mirror.ts';
 import { SENDER_NAME_LIMIT, senderForPacket, senderNameHint, sendFile, sendRefusedNextStep } from '../logic/share-send.ts';
 import { NotSavedError } from '../logic/storage.ts';
 import { shareNativePacket } from '../logic/native-packets.ts';
-import { postAnswer, type ReplyFailure } from '../logic/reply-box.ts';
+import { answerRetryKey, postAnswer, type ReplyFailure } from '../logic/reply-box.ts';
 import {
   KEEP_COPY_LABEL, REPLY_SEND_WORDS, everythingSent, failureLine, fileInsteadLabel, forgetTicks, isSent, replyCaption, sendToLabel, sendsThroughLink, sentLine,
   splitForLink, withoutSent,
@@ -873,7 +873,8 @@ function ShareMargins({
       const through = forBox?.through ?? [];
       if (through.length === 0) return;
       const written = await services.packets.writePacket(episode, through, show, senderForPacket(name));
-      const result = await postAnswer(box.box, written.bytes);
+      // "Try again" with the same ticks and name sends the first try's sealed bytes, so it is never kept twice (#6538).
+      const result = await postAnswer(box.box, written.bytes, undefined, undefined, answerRetryKey(through, name));
       if (result.kind === 'failed') {
         setBoxFailure(result.failure);
         // Kept for a reload no longer (#5419): the next visit shows today's section. This page keeps the line below.
