@@ -196,6 +196,116 @@ class WorkflowTests(unittest.TestCase):
             self.assertNotIn('${{ inputs.', step['run'], step.get('name'))
 
 
+class YieldToTheMergeQueueTests(unittest.TestCase):
+    """#6482: a branch run waits on Linux while merge groups need a Mac, so merging is not slowed by branch tests."""
+
+    def test_merge_group_mac_jobs_waiting_means_wait(self):
+        self.assertEqual(B.yield_decision(2, 0, 0)[0], 'wait')
+
+    def test_no_merge_group_mac_job_waiting_means_go(self):
+        self.assertEqual(B.yield_decision(0, 0, 0)[0], 'go')
+
+    def test_the_ceiling_means_go_and_says_why(self):
+        action, why = B.yield_decision(3, 0, B.YIELD_CEILING_SECONDS)
+        self.assertEqual(action, 'go')
+        self.assertIn('ceiling', why)
+
+    def test_too_many_branch_runs_on_macs_means_wait(self):
+        self.assertEqual(B.yield_decision(0, B.BRANCH_MAC_CAP, 0)[0], 'wait')
+        self.assertEqual(B.yield_decision(0, B.BRANCH_MAC_CAP - 1, 0)[0], 'go')
+
+    def merge_run(self, path, jobs, status='in_progress'):
+        return {'id': len(path), 'path': path, 'status': status, '_jobs': jobs}
+
+    def test_only_unstarted_mac_jobs_of_merge_group_mac_workflows_count(self):
+        mac_queued = {'status': 'queued', 'labels': ['xcode-27']}
+        runs = [
+            self.merge_run('.github/workflows/hosted-portable.yml', [
+                mac_queued, {'status': 'in_progress', 'labels': ['xcode-27']},
+                {'status': 'queued', 'labels': ['ubuntu-latest']}]),
+            self.merge_run('.github/workflows/hosted-web.yml@refs/heads/gh-readonly-queue/main/pr-1', [mac_queued]),
+            self.merge_run('.github/workflows/merge-policy.yml', [mac_queued]),
+            self.merge_run('.github/workflows/hosted-portable.yml', [mac_queued], status='completed'),
+        ]
+        self.assertEqual(B.merge_mac_jobs_waiting(runs, lambda run: run['_jobs']), 2)
+
+    def test_a_branch_run_still_in_its_own_wait_does_not_count_as_holding_a_mac(self):
+        def run(run_id, waiter, test):
+            jobs = [j for j in ({'name': B.YIELD_JOB, 'status': waiter} if waiter else None,
+                                {'name': B.TEST_JOB, 'status': test} if test else None) if j]
+            return {'id': run_id, 'status': 'in_progress', '_jobs': jobs}
+        runs = [run(1, 'completed', 'in_progress'),   # on a Mac
+                run(2, 'completed', 'queued'),        # past its wait, about to take a Mac
+                run(3, 'in_progress', 'queued'),      # still waiting: would deadlock if counted
+                run(4, 'in_progress', None),          # still waiting, test job not listed yet
+                run(5, 'completed', 'completed'),     # done
+                run(9, 'completed', 'in_progress')]   # this run
+        self.assertEqual(B.branch_runs_holding_macs(runs, lambda r: r['_jobs'], own_run_id=9), 2)
+
+    def fake_clock(self):
+        now = [0.0]
+        return now, (lambda: now[0]), (lambda seconds: now.__setitem__(0, now[0] + seconds))
+
+    def test_it_waits_while_the_queue_needs_macs_then_goes_and_says_how_long(self):
+        now, clock, sleep = self.fake_clock()
+        answers = iter([(2, 0), (1, 0), (0, 0)])
+        waited, why = B.wait_for_the_queue(lambda: next(answers), sleep=sleep, clock=clock, poll=180, ceiling=3600)
+        self.assertEqual(waited, 360)
+        self.assertIn('no merge-group', why)
+        self.assertIn('Waited 6 min', B.yield_line(waited, why))
+
+    def test_it_goes_at_the_ceiling_even_if_the_queue_never_clears(self):
+        now, clock, sleep = self.fake_clock()
+        waited, why = B.wait_for_the_queue(lambda: (5, 0), sleep=sleep, clock=clock, poll=180, ceiling=3600)
+        self.assertEqual(waited, 3600)
+        self.assertIn('ceiling', why)
+
+    def test_a_queue_it_cannot_read_never_holds_the_run(self):
+        now, clock, sleep = self.fake_clock()
+
+        def broken():
+            raise RuntimeError('gh api: HTTP 403')
+        waited, why = B.wait_for_the_queue(broken, sleep=sleep, clock=clock)
+        self.assertEqual(waited, 0)
+        self.assertIn('could not read the queue', why)
+        self.assertIn('Did not wait', B.yield_line(waited, why))
+
+    def test_a_run_that_did_not_wait_says_nothing_about_it(self):
+        self.assertEqual(B.yield_line(0, 'no merge-group Mac job waiting'), '')
+        body = B.comment_body({'state': 'success', 'sha': SHA, 'results': {'passed': 1}}, 'https://run')
+        self.assertNotIn('Waited', body)
+
+    def test_the_report_says_when_a_run_waited(self):
+        line = B.yield_line(1500, '2 merge-group Mac job(s) waiting for a runner')
+        body = B.comment_body({'state': 'success', 'sha': SHA, 'results': {'passed': 1}}, 'https://run', line)
+        self.assertIn("Waited 25 min for the merge queue's Macs", body)
+
+    def test_the_merge_mac_workflow_list_matches_the_workflow_files(self):
+        import yaml
+        found = set()
+        for path in sorted((ROOT / '.github/workflows').glob('*.yml')):
+            data = yaml.safe_load(path.read_text())
+            triggers = data.get('on', data.get(True)) or {}
+            runners = json.dumps([job.get('runs-on') for job in (data.get('jobs') or {}).values()])
+            if 'merge_group' in triggers and B.MAC_LABEL in runners:
+                found.add(f'.github/workflows/{path.name}')
+        self.assertEqual(found, set(B.MERGE_MAC_WORKFLOWS))
+
+    def test_the_wait_job_reads_actions_only_runs_mains_script_and_never_stops_the_test_job(self):
+        import yaml
+        jobs = yaml.safe_load((ROOT / '.github/workflows/branch-t3.yml').read_text())['jobs']
+        wait = jobs['yield']
+        self.assertEqual(wait['name'], B.YIELD_JOB)
+        self.assertEqual(jobs['test']['name'], B.TEST_JOB)
+        self.assertEqual(wait['runs-on'], 'ubuntu-latest')
+        self.assertEqual(wait['permissions'], {'contents': 'read', 'actions': 'read'})
+        self.assertEqual(wait['steps'][0]['with']['ref'], '${{ github.sha }}')
+        self.assertGreater(wait['timeout-minutes'] * 60, B.YIELD_CEILING_SECONDS)
+        self.assertEqual(jobs['test']['needs'], 'yield')
+        self.assertIn('!cancelled()', jobs['test']['if'])
+        self.assertIn('yield', jobs['report']['needs'])
+
+
 class RunSuiteTests(unittest.TestCase):
     def test_the_main_run_still_logs_retries_and_a_branch_run_can_skip_it(self):
         import inspect
