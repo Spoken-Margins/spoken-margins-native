@@ -65,23 +65,26 @@ func (s *Server) uploadLink(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// One buffered packet at a time leaves room under the service's 128 MB
-	// limit for map uploads, runtime overhead and growing read buffers.
-	select {
-	case s.linkSlots <- struct{}{}:
-		defer func() { <-s.linkSlots }()
-	default:
-		fail(w, http.StatusServiceUnavailable, "busy")
-		return
-	}
-	// Bound multipart headers and framing too; ParseMultipartForm would spill
-	// oversized uploads to disk before enforcing the individual part limits.
-	r.Body = http.MaxBytesReader(w, r.Body, links.MaxPacketBytes+links.MaxPreviewBytes+(64<<10))
 	media, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || media != "multipart/form-data" || params["boundary"] == "" {
 		fail(w, http.StatusBadRequest, "bad_request")
 		return
 	}
+	// Bound multipart headers and framing too; ParseMultipartForm would spill
+	// oversized uploads to disk before enforcing the individual part limits.
+	// The body is received to disk at the sender's pace (upload_spool.go, #6537); then one
+	// buffered packet at a time leaves room under the service's 128 MB limit for map uploads,
+	// runtime overhead and growing read buffers.
+	spooled, ok := s.spoolUpload(w, r, links.MaxPacketBytes+links.MaxPreviewBytes+(64<<10))
+	if !ok {
+		return
+	}
+	defer spooled()
+	slot, ok := s.takeLinkSlot(w, r)
+	if !ok {
+		return
+	}
+	defer slot()
 	mr := multipart.NewReader(r.Body, params["boundary"])
 	var packet, preview []byte
 	seen := map[string]bool{}
