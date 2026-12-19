@@ -91,7 +91,9 @@ extension Gate1AppModel {
     /// a row's ▶ or any other item plays as before. A queue advance into the trail's next source keeps it.
     func noteItemStartForStopTrail(id: String, trigger: VoiceoverLookupDecision.Trigger) {
         let state = StopTrailState.shared
-        guard state.isActive, !state.isStartingFromTrail else { return }
+        guard !state.isStartingFromTrail else { return }
+        // A trail that already ended (at its last stop) leaves its last card's words; any later start drops them.
+        guard state.isActive else { state.crossedCard = nil; return }
         if trigger == .queueAdvance, let place = state.place,
            libraryCollectionRows.first(where: { $0.collectionID == place.collectionID })?.progress.itemIDs.contains(id) == true {
             return
