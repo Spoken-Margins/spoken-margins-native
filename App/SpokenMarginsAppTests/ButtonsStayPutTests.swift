@@ -1,0 +1,194 @@
+import SessionKit
+import SwiftUI
+import UIKit
+import XCTest
+@testable import SpokenMarginsApp
+
+/// A button moves only when the listener moved it (#6479; the owner, 2026-12-18: "never, ever have a button shift
+/// underneath someone's finger"). Each test mounts a bottom-pinned dock with a hint, status line or choice that arrives on
+/// its own absent and present, and fails if any of the dock's controls moves. The recording screen's chip has its own
+/// test (`RecordingStopMarginChipLayoutTests`). The player's end line keeps its room through `KeepsRoom`, as
+/// `scripts/tests/test_playback_one_share.py` checks in the source; the first test here checks that `KeepsRoom` holds.
+@MainActor
+final class ButtonsStayPutTests: XCTestCase {
+    private static let phone = CGSize(width: 393, height: 852)
+    private static let small = CGSize(width: 320, height: 568)
+    private var automationWasEnabled: Int32?
+
+    override func setUp() async throws {
+        try await super.setUp()
+        automationWasEnabled = AccessibilityAutomation.enable()
+    }
+
+    override func tearDown() async throws {
+        if let automationWasEnabled { AccessibilityAutomation.set(automationWasEnabled) }
+        try await super.tearDown()
+    }
+
+    // MARK: - KeepsRoom (the player's end line)
+
+    func testKeepsRoomHoldsTheButtonAboveWhetherOrNotItsContentDraws() async throws {
+        for size in [DynamicTypeSize.large, .accessibility3] {
+            var frames: [CGRect] = []
+            for showing in [false, true] {
+                let view = VStack(spacing: 8) {
+                    Button("Add a Margin") {}.accessibilityIdentifier("probe.add")
+                    KeepsRoom {
+                        Text("Mark complete · Export · Share")
+                    } content: {
+                        if showing { Text("Mark complete · Export · Share") }
+                    }
+                }
+                frames.append(try await frame(of: "probe.add", in: view, size: size, window: Self.phone))
+            }
+            assertSame(frames, "Add a Margin", size)
+        }
+    }
+
+    // MARK: - Compact dock: the start's status
+
+    func testCompactDockTransportAndAddAMarginStayWhenTheStartsStatusComesAndGoes() async throws {
+        let ids = ["probe.back", "probe.play", "probe.forward", "probe.add"]
+        // The waiting words and the short give-up words the dock draws (`miniPlayerStartSlotText`).
+        let statuses: [String?] = [nil, "Preparing voice…", "Voice didn't start", "Audio didn't load"]
+        for window in [Self.phone, Self.small] {
+            for size in [DynamicTypeSize.large, .accessibility1, .accessibility5] {
+                var perStatus: [[CGRect]] = []
+                for status in statuses {
+                    let dock = PlaybackCompactDock(
+                        time: PlaybackCompactTime(text: "30:25 / 41:36", spoken: "30 minutes 25 seconds of 41 minutes 36 seconds",
+                                                  fraction: 0.73, status: status),
+                        openNow: {}
+                    ) {
+                        HStack(spacing: 24) {
+                            Button {} label: { Image(systemName: "gobackward.15").frame(width: 44, height: 44) }
+                                .accessibilityIdentifier("probe.back")
+                            Button {} label: { Image(systemName: "play.fill").frame(width: 56, height: 56) }
+                                .accessibilityIdentifier("probe.play")
+                            Button {} label: { Image(systemName: "goforward.30").frame(width: 44, height: 44) }
+                                .accessibilityIdentifier("probe.forward")
+                        }
+                    } marginRow: {
+                        Button {} label: { Label("Add a Margin", systemImage: "mic.fill").frame(maxWidth: .infinity, minHeight: 52) }
+                            .accessibilityIdentifier("probe.add")
+                    }
+                    perStatus.append(try await frames(of: ids, in: dock, size: size, window: window))
+                }
+                for (index, id) in ids.enumerated() {
+                    assertSame(perStatus.map { $0[index] }, id, size, window)
+                }
+            }
+        }
+    }
+
+    // MARK: - Item screen: the second choice
+
+    func testItemScreenPlayStaysWhenTheSecondChoiceArrives() async throws {
+        let friend = ItemListeningChoices.WaitingMargin(senderName: "Samantha", audioDurationMs: 95_000, transcript: "")
+        // Preparing, then ready with nothing waiting, then a friend's Margins arriving: Play itself is the listener's.
+        let states: [(ItemStartControls.Preparing?, ItemListeningChoices)] = [
+            (.init(showsSpinner: true, description: "Preparing audio for this article…"),
+             ItemListeningChoices(unheardFriendMargins: [], hasFinishedSession: false, hasContinuationSession: true, isPreparingAudio: true)),
+            (nil, ItemListeningChoices(unheardFriendMargins: [], hasFinishedSession: false, hasContinuationSession: true, isPreparingAudio: false)),
+            (nil, ItemListeningChoices(unheardFriendMargins: [friend, friend], hasFinishedSession: false,
+                                       hasContinuationSession: true, isPreparingAudio: false)),
+        ]
+        // At the accessibility sizes only Play is pinned and the rest is in the scrolling content (#5110), so the
+        // default size is the one where the second choice shares the dock with Play.
+        for size in [DynamicTypeSize.large, .xxxLarge] {
+            var frames: [CGRect] = []
+            for (preparing, choices) in states {
+                let controls = VStack(spacing: 8) {
+                    ItemStartControls(
+                        placement: .pinned, layout: ItemStartControlsLayout(accessibilityTextSize: size.isAccessibilitySize),
+                        preparing: preparing, arrivalLine: nil, choices: choices, onMainButton: {}, onSecondChoice: {})
+                }
+                .padding(.horizontal, 18)
+                frames.append(try await frame(of: "item.start.button", in: controls, size: size, window: Self.phone))
+            }
+            assertSame(frames, "Play", size)
+        }
+    }
+
+    // MARK: - Live session dock: Resume's window and the clock's caption
+
+    func testLiveSessionPaneSwitchStaysWhenResumesWindowClosesOrTheCaptionChanges() async throws {
+        let ids = [LiveSessionPane.margins.identifier, "liveSession.dock"]
+        for size in [DynamicTypeSize.large, .accessibility3] {
+            // Ended: Resume offered, then its window closed. The listener's End is what took the row there.
+            var ended: [[CGRect]] = []
+            for until in [Date().addingTimeInterval(600), Date().addingTimeInterval(-1)] {
+                ended.append(try await frames(of: ids, in: liveDock(isRunning: false, resumeUntil: until, caption: "Ended"),
+                                              size: size, window: Self.phone))
+            }
+            // Running: the clock's caption there and not.
+            var running: [[CGRect]] = []
+            for caption in ["Meeting · session 1:06:40", nil] {
+                running.append(try await frames(of: ids, in: liveDock(isRunning: true, resumeUntil: nil, caption: caption),
+                                                size: size, window: Self.phone))
+            }
+            for (index, id) in ids.enumerated() {
+                assertSame(ended.map { $0[index] }, "\(id) (Resume)", size)
+                assertSame(running.map { $0[index] }, "\(id) (caption)", size)
+            }
+        }
+    }
+
+    private func liveDock(isRunning: Bool, resumeUntil: Date?, caption: String?) -> some View {
+        LiveSessionDock(
+            pane: .constant(.margins), marginCount: 2, isRunning: isRunning, resumeUntil: resumeUntil,
+            clock: { _ in LiveSessionDockClock(main: "1:06:40", caption: caption, accessibility: "Session time 1:06:40") },
+            end: {}, resume: {}, record: {}, write: {})
+            .background(AppColors.listeningBackground)
+    }
+
+    // MARK: - Mounting
+
+    private struct ControlsMissing: Error {}
+
+    private func assertSame(_ frames: [CGRect], _ name: String, _ size: DynamicTypeSize, _ window: CGSize = ButtonsStayPutTests.phone,
+                            file: StaticString = #filePath, line: UInt = #line) {
+        guard let first = frames.first else { return }
+        for other in frames.dropFirst() {
+            XCTAssertEqual(first.minY, other.minY, accuracy: 0.5, "\(name) moved from \(first) to \(other) (\(size), \(window))",
+                           file: file, line: line)
+            XCTAssertEqual(first.minX, other.minX, accuracy: 0.5, "\(name) moved from \(first) to \(other) (\(size), \(window))",
+                           file: file, line: line)
+        }
+    }
+
+    private func frame(of id: String, in view: some View, size: DynamicTypeSize, window: CGSize) async throws -> CGRect {
+        try await frames(of: [id], in: view, size: size, window: window)[0]
+    }
+
+    /// Mounts `view` pinned to the bottom of a window, as a dock is, and reads the controls' frames once they hold still.
+    private func frames(of ids: [String], in view: some View, size: DynamicTypeSize, window size2: CGSize) async throws -> [CGRect] {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(origin: .zero, size: size2)
+        window.rootViewController = UIHostingController(rootView: AnyView(
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                view
+            }
+            .environment(\.dynamicTypeSize, size)))
+        window.makeKeyAndVisible()
+        let mounted = MountedTree(window: window, previousKeyWindow: previousKeyWindow)
+        defer { mounted.close() }
+        var last: [CGRect] = []
+        var steady = 0
+        try await pollUntil(timeout: .seconds(20), pollEvery: .milliseconds(50)) {
+            window.layoutIfNeeded()
+            let nodes = mounted.nodes()
+            let found = ids.compactMap { id in nodes.first { $0.identifier == id }.map { window.convert($0.frame, from: nil) } }
+            guard found.count == ids.count else { return false }
+            steady = found == last ? steady + 1 : 0
+            last = found
+            return steady >= 2
+        }
+        XCTAssertEqual(last.count, ids.count, "never found all of \(ids) on screen (\(size), \(size2))")
+        guard last.count == ids.count else { throw ControlsMissing() }
+        return last
+    }
+}

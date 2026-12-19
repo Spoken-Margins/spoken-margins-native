@@ -555,6 +555,16 @@ final class SkimBridgeControllerTests: XCTestCase {
         XCTAssertEqual(host.log, ["state:completing", "state:nil", "seek:5000", "resume", "finished"])
     }
 
+    // Audit 2026-12-18: a sleep timer that ran out during the summary ended the listening; the summary finishing used to
+    // start the source again with no timer left.
+    func testCompletingAfterTheSleepTimerEndedLeavesAPlayingSourcePaused() {
+        let host = ScriptedSkimHost()
+        host.bridge = makeBridge(wasSourcePlaying: true)
+        host.sourceMayReturn = false
+        makeController(host).complete()
+        XCTAssertEqual(host.log, ["state:completing", "state:nil", "seek:5000", "pause", "finished"])
+    }
+
     func testCompletingLeavesASourcePausedThatWasPaused() {
         let host = ScriptedSkimHost()
         host.bridge = makeBridge(wasSourcePlaying: false)
@@ -697,6 +707,8 @@ private final class ScriptedSkimHost: SkimBridgeHost {
     var skimHasEngine: Bool { hasEngine }
     var skimMayStartSummary: Bool { mayStartSummary }
     var skimMediaPlaybackRate: Double { 1 }
+    var sourceMayReturn = true
+    var skimSourceMayReturnOnItsOwn: Bool { sourceMayReturn }
 
     func summaryBridgeAssetID(itemId: String, proposalId: String, sceneId: String, suppliedAssetId: String?) -> String {
         "summary-\(itemId)-\(proposalId)-\(sceneId)"

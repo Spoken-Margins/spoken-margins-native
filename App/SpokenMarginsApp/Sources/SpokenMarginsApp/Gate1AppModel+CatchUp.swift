@@ -85,6 +85,8 @@ extension Gate1AppModel {
     /// Called before any of the command's own early returns. A recording puts the card away only once it really began
     /// (`compactRecordingBegan`), so a refused one leaves it.
     func noteTransportCommand(_ command: CompactControlCommand) {
+        // Every command from every surface; only a pause keeps a sleep timer's hold (#6391).
+        sleepTimerFade.sourceHold.note(.listener(.command(command, pausesPlayback: activePlaybackIsPlaying)))
         if command.movesPlaybackPosition {
             marginMomentConductor?.sourceMoved()
             dropHeldCatchUpPlace(trigger: "compact_move") // compact skips and seeks skip `listenerMovedSource` (#5238)

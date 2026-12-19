@@ -330,6 +330,18 @@ def validate_source_catalog(path: Path) -> list[str]:
                 errors.append(f"{path}: pack {pack['id']} names unknown entry {entry_id!r}")
             elif entry_id not in offered:
                 errors.append(f"{path}: pack {pack['id']} names {entry_id!r}, which the drawer does not offer (explicit or not followable)")
+        # A taster (#6005) comes from one of its pack's own sources, so Follow on its item page follows a pack source:
+        # its page's host is a pack entry's website or feed host, or its source names a pack entry's title.
+        taster = pack.get("taster")
+        if taster:
+            def host(url):
+                found = (urlsplit(url).hostname or "").lower()
+                return found[4:] if found.startswith("www.") else found
+            members = [entry for entry in catalog.get("entries", []) if entry["id"] in pack["entryIds"]]
+            hosts = {host(url) for entry in members for url in (entry.get("websiteURL"), entry["feedURL"]) if url}
+            titles = [entry["title"].casefold() for entry in members]
+            if host(taster["url"]) not in hosts and not any(title.startswith(taster["source"].casefold()) for title in titles):
+                errors.append(f"{path}: pack {pack['id']}'s taster comes from none of its sources")
     return errors
 
 

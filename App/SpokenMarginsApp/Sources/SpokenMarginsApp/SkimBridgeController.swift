@@ -49,6 +49,9 @@ protocol SkimBridgeHost: AnyObject {
     /// finished preparing may start (#2185).
     var skimMayStartSummary: Bool { get }
     var skimMediaPlaybackRate: Double { get }
+    /// A summary that finishes may start a source that was playing before it. False once the sleep timer has ended the
+    /// listening and the source hasn't played since: the summary ends and the item stays paused.
+    var skimSourceMayReturnOnItsOwn: Bool { get }
 
     func summaryBridgeAssetID(itemId: String, proposalId: String, sceneId: String, suppliedAssetId: String?) -> String
     func resolvedApplicationSupportAssetURL(for path: String) -> URL?
@@ -93,6 +96,7 @@ protocol SkimBridgeHost: AnyObject {
 extension SkimBridgeHost {
     var skimHiddenSenders: HiddenSenders { HiddenSenders() }
     var skimUsesTextPositions: Bool { false }
+    var skimSourceMayReturnOnItsOwn: Bool { true }
 
     // A host with no chapters or Margins keeps Skim as it was: the summary or nothing.
     func skimStopChoice(direction: SkimDirection, at position: Int, summaryDestination: Int?) -> SkimStopRouting.Choice {
@@ -617,7 +621,7 @@ final class SkimBridgeController {
             if bridge.destinationSceneId == nil {
                 try host.skimPauseEngine()
                 host.skimConfirmed("Finished the final scene summary.")
-            } else if bridge.wasSourcePlaying {
+            } else if bridge.wasSourcePlaying, host.skimSourceMayReturnOnItsOwn {
                 try host.skimResumeEngine()
             } else {
                 try host.skimPauseEngine()
