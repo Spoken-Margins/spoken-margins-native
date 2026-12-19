@@ -1357,6 +1357,48 @@ class QueueState(unittest.TestCase):
                 _, actions = self.decide([rest_issue(7, labels=['area: x', label], total=1)], blockers={7: [blocker(5)]})
                 self.assertNotIn('unblocked', rules(actions))
 
+    def test_a_claimed_issue_is_listed_not_made_ready(self):
+        # #6616: #6519 got `ready` on top of `in-progress` while PR #6592 built it
+        router, actions = self.decide([rest_issue(7, labels=['area: x', 'in-progress'], total=1)],
+                                      blockers={7: [blocker(5)]})
+        self.assertNotIn('unblocked', rules(actions))
+        held = [a for a in actions if a['rule'] == 'unblocked-held']
+        self.assertEqual(held[0]['issues'], [7])
+        self.assertIn('claimed', held[0]['detail'])
+        self.assertFalse([w for w in router.writes if 'labels' in w[1]])
+
+    def test_an_issue_an_open_pr_builds_is_listed_not_made_ready(self):
+        for body in ('Part of #7', 'Closes #7'):
+            with self.subTest(body=body):
+                router = world(open_rest=[rest_issue(7, labels=['area: x'], total=1)])
+                router.on(r'^issues/7/dependencies/blocked_by', [blocker(5)])
+                router.on(r'^issues/7/comments$', [])
+                row = dict(pr(6592), draft=False, builds=sm_status.built_issues({'body': body}))
+                actions, _ = sweep.decide(facts_of(router, rows=[row]))
+                self.assertNotIn('unblocked', rules(actions))
+                held = [a for a in actions if a['rule'] == 'unblocked-held']
+                self.assertIn('built by PR #6592', held[0]['detail'])
+
+    def test_a_draft_or_a_mention_does_not_hold_it(self):
+        for row in (dict(pr(6592), draft=True, builds=[7]),
+                    dict(pr(6592), draft=False, builds=sm_status.built_issues({'body': 'Refs #7, see #7'}))):
+            with self.subTest(row=row):
+                router = world(open_rest=[rest_issue(7, labels=['area: x'], total=1)])
+                router.on(r'^issues/7/dependencies/blocked_by', [blocker(5)])
+                router.on(r'^issues/7/comments$', [])
+                actions, _ = sweep.decide(facts_of(router, rows=[row]))
+                self.assertIn('unblocked', rules(actions))
+                self.assertNotIn('unblocked-held', rules(actions))
+
+    def test_apply_rechecks_the_claim_on_the_live_labels(self):
+        api = world().on(r'^issues/7$', {'state': 'open', 'labels': [{'name': 'in-progress'}]})
+        self.assertIn('skipped', sweep.unblock(api, {'number': 7, 'recheck': False, 'blockers': []}))
+        self.assertEqual(api.writes, [])
+        api = world().on(r'^issues/7$', {'state': 'open', 'labels': []})
+        self.assertIn('skipped', sweep.unblock(api, {'number': 7, 'recheck': False, 'blockers': [],
+                                                     'held': 'built by PR #6592'}))
+        self.assertEqual(api.writes, [])
+
     def test_an_unreadable_dependency_list_is_said_not_assumed_clean(self):
         router = world(open_rest=[rest_issue(7, labels=['area: x'], total=1)])
         router.on(r'^issues/7/dependencies', sm_status.GitHubError('boom'))
