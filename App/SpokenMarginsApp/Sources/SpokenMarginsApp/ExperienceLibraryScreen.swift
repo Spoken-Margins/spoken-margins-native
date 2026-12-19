@@ -69,6 +69,8 @@ struct ExperienceLibraryScreen: View {
     @Environment(\.isEdgeSwipePreview) private var isEdgeSwipePreview
     /// A copied link on offer at the top of the Library (#1379).
     @StateObject private var clipboardLink = ClipboardLinkOfferModel()
+    /// How far above the bottom the player's pill reaches, for the floating copied-link card (#6512).
+    @Environment(\.miniPlayerClearance) private var miniPlayerClearance
 
     private var continueItem: LibraryItemRow? {
         LibraryPresentation.continueItem(in: model.libraryItems, activeItemId: model.activePlaybackItemId)
@@ -247,7 +249,9 @@ struct ExperienceLibraryScreen: View {
                         .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
                         .feedbackBannerKeepClear() // an "Added …" banner never sits on its Paste (#6208)
                         .padding(.horizontal, horizontalSizeClass == .regular ? 28 : 16)
-                        .padding(.bottom, 12)
+                        // 12 pt above the player's pill: the pill floats over the screen and the keep-out above is
+                        // not seen by an overlay, so the card sat under the pill on the Test Desk (46805af).
+                        .padding(.bottom, miniPlayerClearance + 12)
                         .frame(maxWidth: 620)
                         .transition(.opacity)
                 }
