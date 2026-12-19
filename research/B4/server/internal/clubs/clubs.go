@@ -334,6 +334,29 @@ func (s *Store) expired(id string, m metadata, now time.Time) bool {
 	return false
 }
 
+// endable is expired for the sweep, which deletes. It fails closed: a day or a deadline it can't parse, or a
+// posts folder it can't list, is an error the sweep counts and skips, never "expired". (A disabled club with
+// no readable DisabledDay still falls back to the club rules, as expired says.)
+func (s *Store) endable(id string, m metadata, now time.Time) (bool, error) {
+	if m.Kind == kindReply {
+		if _, err := time.Parse(time.RFC3339, m.PostsUntil); err != nil {
+			return false, err
+		}
+		return s.expired(id, m, now), nil
+	}
+	if _, err := time.Parse(dayFormat, m.DisabledDay); m.State != stateDisabled || err != nil {
+		for _, day := range []string{m.LastActiveDay, m.CreatedDay} {
+			if _, err := time.Parse(dayFormat, day); err != nil {
+				return false, err
+			}
+		}
+		if _, err := os.ReadDir(s.path(id, "posts")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return false, err
+		}
+	}
+	return s.expired(id, m, now), nil
+}
+
 // posts lists the post files in order, with the highest number and the bytes they hold.
 func (s *Store) posts(id string) (infos []PostInfo, bytesHeld int64, count int) {
 	entries, err := os.ReadDir(s.path(id, "posts"))
@@ -648,6 +671,7 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 	n := 0
 	var skips sweep.Skips
 	for _, e := range entries {
+		skips.Saw()
 		if !ValidID(e.Name()) {
 			if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) >= time.Hour {
 				if err := os.RemoveAll(s.path(e.Name())); err != nil {
@@ -670,7 +694,12 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 			continue
 		}
 		s.sweepTemps(e.Name(), now)
-		if s.expired(e.Name(), m, now) {
+		end, err := s.endable(e.Name(), m, now)
+		if err != nil {
+			skips.Add(err)
+			continue
+		}
+		if end {
 			// One club that can't be ended must not keep every club that sorts after it.
 			if err := s.endLocked(e.Name(), m, now); err != nil {
 				skips.Add(err)

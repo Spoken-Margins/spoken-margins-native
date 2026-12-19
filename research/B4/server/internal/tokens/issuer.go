@@ -366,6 +366,7 @@ func (i *Issuer) Prune(now time.Time) (int, error) {
 	var skips sweep.Skips
 	pruned := 0
 	for _, m := range sorted {
+		skips.Saw()
 		i.mu.Lock()
 		delete(i.keys, m)
 		i.mu.Unlock()

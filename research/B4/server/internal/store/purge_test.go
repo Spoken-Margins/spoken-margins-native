@@ -55,3 +55,32 @@ func TestPurgeGoesOnPastARecordItCannotRead(t *testing.T) {
 		t.Errorf("the log line %q names the install", msg)
 	}
 }
+
+// An install record Purge can't parse is counted and kept, never taken for idle and deleted.
+func TestPurgeKeepsARecordItCannotParse(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := time.Date(2026, 9, 28, 15, 4, 5, 0, time.UTC)
+	old := day.AddDate(0, 0, -100).Format(DayFormat)
+	key := []byte("idle-one-32-bytes-long-012345678")
+	if err := s.Register(key, Install{CreatedDay: old, LastSeenDay: old}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(s.path(key), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	n, err := s.Purge(day, 90)
+	if _, statErr := os.Stat(s.path(key)); statErr != nil {
+		t.Fatal("a record Purge could not parse was deleted")
+	}
+	var skipped *sweep.Error
+	if n != 0 || !errors.As(err, &skipped) || !skipped.All() {
+		t.Fatalf("purge: %d %v, want the one record skipped, reported as all", n, err)
+	}
+}

@@ -17,9 +17,13 @@ import (
 
 // Skips collects the entries a sweep could not finish. The zero value is ready to use.
 type Skips struct {
+	seen  int
 	count int
 	first error
 }
+
+// Saw counts one entry the sweep looked at, finished or not, so a summary can tell one skip from all.
+func (s *Skips) Saw() { s.seen++ }
 
 // Add counts one entry the sweep skipped. A nil error counts nothing.
 func (s *Skips) Add(err error) {
@@ -29,6 +33,9 @@ func (s *Skips) Add(err error) {
 	s.count++
 	if s.first == nil {
 		s.first = err
+	}
+	if s.seen < s.count {
+		s.seen = s.count
 	}
 }
 
@@ -40,22 +47,26 @@ func (s *Skips) Err() error {
 	if s.count == 0 {
 		return nil
 	}
-	return &Error{Skipped: s.count, First: s.first}
+	return &Error{Skipped: s.count, Of: s.seen, First: s.first}
 }
 
 // Error is what a sweep returns when it went on past entries it could not finish. The count the sweep
 // returns beside it is still true for the entries it did finish.
 type Error struct {
-	Skipped int
-	First   error
+	Skipped, Of int
+	First       error
 }
+
+// All is true when the sweep finished none of the entries it looked at: the caller logs that as a failure,
+// not as one stuck entry.
+func (e *Error) All() bool { return e.Skipped >= e.Of }
 
 func (e *Error) Error() string {
 	noun := "entries"
-	if e.Skipped == 1 {
+	if e.Of == 1 {
 		noun = "entry"
 	}
-	return fmt.Sprintf("skipped %d %s (first: %s)", e.Skipped, noun, kind(e.First))
+	return fmt.Sprintf("skipped %d of %d %s (first: %s)", e.Skipped, e.Of, noun, kind(e.First))
 }
 
 func (e *Error) Unwrap() error { return e.First }

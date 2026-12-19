@@ -235,6 +235,7 @@ func (s *Store) Purge(now time.Time, idleDays int) (int, error) {
 		if !installFilePattern.MatchString(e.Name()) {
 			continue
 		}
+		skips.Saw()
 		p := filepath.Join(s.dir, "installs", e.Name())
 		data, err := os.ReadFile(p)
 		if err != nil {
@@ -242,7 +243,12 @@ func (s *Store) Purge(now time.Time, idleDays int) (int, error) {
 			continue
 		}
 		var in Install
-		if json.Unmarshal(data, &in) != nil || in.LastSeenDay < cutoff {
+		if err := json.Unmarshal(data, &in); err != nil {
+			// A record it can't parse is counted and kept, never taken for idle and deleted.
+			skips.Add(err)
+			continue
+		}
+		if in.LastSeenDay < cutoff {
 			if err := os.Remove(p); err != nil {
 				skips.Add(err)
 				continue

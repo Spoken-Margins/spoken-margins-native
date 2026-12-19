@@ -33,12 +33,23 @@ func TestDescribeNamesTheKindAndNeverThePath(t *testing.T) {
 	if s.Err() != nil {
 		t.Fatal("nothing skipped, yet an error")
 	}
+	for i := 0; i < 3; i++ {
+		s.Saw()
+	}
 	s.Add(nil)
 	s.Add(fmt.Errorf("link %s: %w", id, openErr))
 	s.Add(jsonErr)
 	err := s.Err()
-	if got := Describe(err); got != "skipped 2 entries (first: open: no such file or directory)" {
+	if got := Describe(err); got != "skipped 2 of 3 entries (first: open: no such file or directory)" {
 		t.Errorf("summary %q", got)
+	}
+	var e *Error
+	if !errors.As(err, &e) || e.All() {
+		t.Error("2 of 3 skipped is not all")
+	}
+	s.Add(jsonErr)
+	if !errors.As(s.Err(), &e) || !e.All() {
+		t.Error("3 of 3 skipped is all")
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		t.Error("the first error should stay reachable for a caller that looks")

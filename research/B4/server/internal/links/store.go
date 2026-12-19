@@ -186,6 +186,9 @@ func (s *Store) PutWith(packet []byte, preview []byte, now time.Time, opts PutOp
 	return id, expires, nil
 }
 
+// readMetaFile reads a link's meta.json. A test swaps it to make one read fail.
+var readMetaFile = os.ReadFile
+
 func (s *Store) live(id string, now time.Time) error {
 	_, err := s.liveUntil(id, now)
 	return err
@@ -196,7 +199,7 @@ func (s *Store) liveUntil(id string, now time.Time) (time.Time, error) {
 	if !ValidID(id) {
 		return time.Time{}, ErrNotFound
 	}
-	data, err := os.ReadFile(filepath.Join(s.dir, id, "meta.json"))
+	data, err := readMetaFile(filepath.Join(s.dir, id, "meta.json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return time.Time{}, ErrNotFound
 	}
@@ -214,14 +217,18 @@ func (s *Store) liveUntil(id string, now time.Time) (time.Time, error) {
 }
 
 // parked reports whether a disabled link's content is still inside its original lifetime, so the sweep
-// must leave it for a hold to be made by hand.
-func (s *Store) parked(id string, now time.Time) bool {
-	data, err := os.ReadFile(filepath.Join(s.dir, id, "meta.json"))
+// must leave it for a hold to be made by hand. It fails closed: a meta.json it can't read or parse is an
+// error, which the sweep counts and skips, never "not parked", which would delete a reported link's content.
+func (s *Store) parked(id string, now time.Time) (bool, error) {
+	data, err := readMetaFile(filepath.Join(s.dir, id, "meta.json"))
 	if err != nil {
-		return false
+		return false, err
 	}
 	var meta metadata
-	return json.Unmarshal(data, &meta) == nil && meta.Disabled && now.Before(meta.ExpiresAt)
+	if err := json.Unmarshal(data, &meta); err != nil {
+		return false, err
+	}
+	return meta.Disabled && now.Before(meta.ExpiresAt), nil
 }
 
 // Live answers nil while the link can be opened, ErrNotFound or ErrGone otherwise.
@@ -360,6 +367,7 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 	n := 0
 	var skips sweep.Skips
 	for _, e := range entries {
+		skips.Saw()
 		if !ValidID(e.Name()) {
 			// An interrupted upload may leave a temporary directory. Avoid active writes.
 			if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) >= time.Hour {
@@ -374,7 +382,8 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 			_ = s.rewriteMetaLocked(e.Name(), false)
 			continue
 		} else if errors.Is(err, ErrGone) {
-			if s.parked(e.Name(), now) {
+			if parked, err := s.parked(e.Name(), now); err != nil || parked {
+				skips.Add(err)
 				continue
 			}
 			stored := false

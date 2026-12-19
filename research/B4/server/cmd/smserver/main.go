@@ -136,7 +136,11 @@ func sweepLog(did, name string) func(int, error) {
 		if n > 0 {
 			log.Printf(did, n)
 		}
-		if err != nil {
+		var some *sweep.Error
+		if errors.As(err, &some) && !some.All() {
+			// Some entries are stuck; the rest were done.
+			log.Printf("%s: %s", name, sweep.Describe(err))
+		} else if err != nil {
 			log.Printf("%s failed: %s", name, sweep.Describe(err))
 		}
 	}

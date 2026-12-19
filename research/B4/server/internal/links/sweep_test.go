@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -104,5 +105,42 @@ func TestSweepGoesOnPastALinkItCannotDelete(t *testing.T) {
 	var skipped *sweep.Error
 	if n != 2 || !errors.As(err, &skipped) || skipped.Skipped != 1 {
 		t.Fatalf("sweep: %d %v, want 2 deleted and 1 skipped", n, err)
+	}
+}
+
+// A reported link is disabled and keeps its content for its whole lifetime, for a hold by hand. If the sweep
+// can't read its meta.json, it must skip the link, never take the failure for "not parked" and delete.
+func TestSweepNeverDeletesADisabledLinkWhoseMetaItCannotRead(t *testing.T) {
+	made := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	cases := map[string]int{"every read fails": 0, "a read after the first fails": 1}
+	for name, good := range cases {
+		t.Run(name, func(t *testing.T) {
+			s, ids := threeExpiredLinks(t, made)
+			reported := ids[1]
+			if err := s.Disable(reported, made.Add(24*time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			meta := filepath.Join(s.dir, reported, "meta.json")
+			reads := 0
+			readMetaFile = func(p string) ([]byte, error) {
+				if p == meta {
+					reads++
+					if reads > good {
+						return nil, &os.PathError{Op: "open", Path: p, Err: syscall.EIO}
+					}
+				}
+				return os.ReadFile(p)
+			}
+			t.Cleanup(func() { readMetaFile = os.ReadFile })
+			// Inside the reported link's own lifetime (Disable gives it a fresh one), past the others'.
+			n, err := s.Sweep(made.Add(Lifetime + time.Hour))
+			if _, statErr := os.Stat(filepath.Join(s.dir, reported, "packet")); statErr != nil {
+				t.Fatal("the reported link's content was deleted inside its lifetime")
+			}
+			var skipped *sweep.Error
+			if n != 2 || !errors.As(err, &skipped) || skipped.Skipped != 1 {
+				t.Fatalf("sweep: %d %v, want 2 deleted and the reported link skipped", n, err)
+			}
+		})
 	}
 }

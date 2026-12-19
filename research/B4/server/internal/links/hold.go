@@ -445,6 +445,7 @@ func (s *Store) SweepHeld(now time.Time) (int, error) {
 	n := 0
 	var skips sweep.Skips
 	for _, e := range entries {
+		skips.Saw()
 		if !ValidID(e.Name()) {
 			// A crash mid-hold leaves a .hold- folder with a copy of the ciphertext and the reported link.
 			// Clear it once it is an hour old, so no copy outlives the rules.
