@@ -320,6 +320,21 @@ export interface StartAnchor {
 }
 
 /**
+ * A tapped start's anchor: the first Margin of its queue, at the moment the start was tapped for. A start on the
+ * sender's times (a share link's arrival) reads the sender's time, which placement keeps in `senderAtSeconds`; a start
+ * on this copy's times reads the Margin's time now. Undefined while that Margin is not stored: a first open of a link
+ * stores the friend's Margins after the tap (the store is awaited, the tap's sound can't be), so a start on the
+ * sender's times asks again until it is (#6416). Its answer doesn't change with placement, so asking late is the same
+ * as asking at the tap.
+ */
+export function startAnchor(queue: readonly string[], margins: readonly Margin[], episodeId: string, onSenderTimes: boolean): StartAnchor | undefined {
+  const id = queue[0];
+  const margin = id === undefined ? undefined : margins.find((m) => m.id === id && m.episodeId === episodeId);
+  if (!margin) return undefined;
+  return { id: margin.id, atSeconds: onSenderTimes ? (margin.senderAtSeconds ?? margin.atSeconds) : margin.atSeconds };
+}
+
+/**
  * A waiting start's step (`pendingStart`), with its Margin where this listener's copy has it. Placement (#6017) may
  * find a friend's Margin seconds after the tap, at another moment than the one the start was tapped for (the sender's,
  * on a share link's arrival): the start moves by as much as its Margin moved, `anchorNow` being that Margin's moment
