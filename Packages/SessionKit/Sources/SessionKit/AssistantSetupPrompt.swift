@@ -53,10 +53,13 @@ public enum AssistantSetupPrompt {
     /// The prompt for `job`. The daily brief is `make(date:locale:timeZone:notes:quickFolderName:)`, unchanged.
     /// - Parameter offersStops: the Labs switch "Find the good parts with your AI" is on (#5475): the Library jobs (Crash
     ///   course, For a friend) may carry stops, as the daily brief does. Off, nothing changes.
-    public static func make(job: Job, date: Date, locale: Locale = .current, timeZone: TimeZone = .current, offersStops: Bool = false) -> String {
+    /// - Parameter teachesQuoteLinks: the build opens quote links (`SM_QUOTE_LINKS`, #6376): the daily brief teaches them.
+    public static func make(job: Job, date: Date, locale: Locale = .current, timeZone: TimeZone = .current, offersStops: Bool = false,
+                            teachesQuoteLinks: Bool = false) -> String {
         switch job {
         case .dailyBrief(let notes, let quickFolderName):
-            return make(date: date, locale: locale, timeZone: timeZone, notes: notes, quickFolderName: quickFolderName, offersStops: offersStops)
+            return make(date: date, locale: locale, timeZone: timeZone, notes: notes, quickFolderName: quickFolderName, offersStops: offersStops,
+                        teachesQuoteLinks: teachesQuoteLinks)
         case .newShows(let topic, let kinds, let count):
             return newShows(topic: topic, kinds: kinds, count: count)
         case .crashCourse(let topic, let level, let pace, let quickFolderName):
@@ -260,13 +263,16 @@ public enum AssistantSetupPrompt {
     ///   - quickFolderName: the chosen Quick Folder's name, or nil when none is chosen.
     ///   - offersStops: the Labs switch "Find the good parts with your AI" is on (#5475): the AI may add stops to long
     ///     items, and the example names the AI in `by`. Off, the prompt is exactly as before.
+    ///   - teachesQuoteLinks: the build opens quote links (#6376): one paragraph teaches the AI to write one when it
+    ///     wants to show the listener a moment in a podcast. Off, the prompt is exactly as before.
     public static func make(
         date: Date,
         locale: Locale = .current,
         timeZone: TimeZone = .current,
         notes: String? = nil,
         quickFolderName: String? = nil,
-        offersStops: Bool = false
+        offersStops: Bool = false,
+        teachesQuoteLinks: Bool = false
     ) -> String {
         var lines: [String] = []
         lines.append("\(firstSentence) Please help me build a daily brief: a short list of things worth my time.")
@@ -305,11 +311,19 @@ public enum AssistantSetupPrompt {
             lines.append("If you can save files, save the block as a .json file with today's date in its name, in my folder named \"\(folder)\", instead.")
         }
         lines.append("")
+        if teachesQuoteLinks {
+            lines.append(quoteLinkParagraph)
+            lines.append("")
+        }
         lines.append("If I share \"Spoken Margins listening signals.jsonl\", it lists what I finished, shared and left Margins on, for shows I follow, as counts and titles. Use it to learn what I like and to ask better questions. If I share an AI Handoff Markdown file, it holds my Margins' words; use them only to help me.")
         lines.append("")
         lines.append("You can't change my settings, but you can tell me where they are: voices and speaking rate are in Settings > Voice; your Quick Folder is in Settings > Connected Apps > Your AI; Quiet and Unfollow this show are on a show's screen in Following.")
         return lines.joined(separator: "\n")
     }
+
+    /// How the AI shows the listener a moment in a podcast (#6376, `docs/quote-links.md`): one link, in a chat, any day.
+    /// Notes describe the episode, never the listener.
+    public static let quoteLinkParagraph = "When we talk about a podcast episode and you want me to hear a moment in it, you can give me one link instead of a time: https://spokenmargins.com/q#episode=<the episode's Apple Podcasts link or page, URL-encoded>&at=<your guess at the time, like 23:10>&quote=<the first \(QuoteLink.minQuoteWords) to \(QuoteLink.maxQuoteWords) words said there, exactly as said, with + for spaces>&note=<one line on why, under \(QuoteLink.maxNoteCharacters) characters>&by=<your name>. Spoken Margins finds those words in my copy and cues the episode there. You may add up to \(QuoteLink.maxStops - 1) more moments as at2, quote2, note2 through at\(QuoteLink.maxStops), quote\(QuoteLink.maxStops), note\(QuoteLink.maxStops). Notes describe the episode, never me. Keep the link under 2,000 characters. The format: https://spokenmargins.com/ai/quote-links/"
 
     /// The notes as they go into the prompt: each newline becomes a space, each backtick becomes `'` (so the notes
     /// can't open a code fence in the listener's AI), the ends are trimmed, and the text is cut to

@@ -56,6 +56,8 @@ struct PlaybackNowView: View {
                     .accessibilityIdentifier("playback.now.sceneSummary")
                     .padding(.bottom, 12)
             }
+            // A quote link's card (#6376) takes the Nearby Margins slot, above its rows.
+            QuoteLinkCardSlot(arrival: model.quoteLink)
             Text("Nearby Margins")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(AppColors.watchSecondary)

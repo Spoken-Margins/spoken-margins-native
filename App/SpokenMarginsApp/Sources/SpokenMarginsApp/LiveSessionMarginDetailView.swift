@@ -99,7 +99,7 @@ struct LiveSessionMarginDetailView: View {
                 }
                 if let page = photoPage, margin.heardPlace == nil {
                     Section {
-                        Text("Read \u{201C}\(Int(page.value))\u{201D} on the page. Keep it as a checkpoint?")
+                        Text(LiveSessionPagePhoto.offerLine(for: page))
                             .font(.subheadline)
                             .accessibilityIdentifier("marginDetail.photoPage.label")
                         AdaptiveStack(spacing: 8) {

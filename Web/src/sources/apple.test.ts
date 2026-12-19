@@ -74,6 +74,7 @@ test('the episode whose Apple id is the page\'s is found with its audio, length 
     audioOrigin: 'podcast-enclosure',
     durationSeconds: 1800,
     guid: 'tag:soundcloud,2010:tracks/559432260',
+    title: 'People, Parks, and Policy with RFF’s Margaret Walls',
   });
   assert.deepEqual(asked, ['https://itunes.apple.com/lookup?id=1445582279&entity=podcastEpisode&limit=200']);
 });

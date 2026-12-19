@@ -260,10 +260,15 @@ extension Gate1AppModel {
             return (imported, stage(url, itemId: itemId, kind: .docx, originalStore: originalStore, failures: &stagingFailures))
         }
         guard url.pathExtension.lowercased() == "pdf" else {
-            return (ImportedSourceText(
-                text: try String(contentsOf: url, encoding: .utf8),
-                documentStructure: nil
-            ), nil)
+            // The one plain-text decoder (#6457): UTF-8, UTF-16 and Windows-1252 read; a binary file is refused as before.
+            // A generous ceiling, checked before the file is read; a refused file gets its own sentence (#6457).
+            if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > PlainTextFileDecoding.appMaximumBytes {
+                throw PlainTextFileRefusal(.tooLarge(megabytes: PlainTextFileDecoding.appMaximumBytes / 1_000_000), fileName: url.lastPathComponent)
+            }
+            guard let text = PlainTextFileDecoding.decode(try Data(contentsOf: url)) else {
+                throw PlainTextFileRefusal(.unreadable, fileName: url.lastPathComponent)
+            }
+            return (ImportedSourceText(text: text, documentStructure: nil), nil)
         }
         #if canImport(PDFKit)
         let staged = stage(url, itemId: itemId, kind: .pdf, originalStore: originalStore, failures: &stagingFailures)

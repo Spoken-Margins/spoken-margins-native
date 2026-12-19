@@ -149,6 +149,8 @@ func serve(args []string) error {
 	dcDev := fs.Bool("devicecheck-development", false, "use Apple's development DeviceCheck servers (debug builds)")
 	audienceKeys := fs.String("audience-keys", "", "file of owner public keys for audience links (#6012), for local testing; empty uses the keys built in from internal/audience/owner.pub")
 	linkWebURL := fs.String("links-web-url", "", "origin of the web app whose page plays a share link (https://app.example.com); empty keeps the share page text only")
+	var qf quoteFlags
+	qf.register(fs)
 	var mf mapsFlags
 	mf.register(fs)
 	fs.Parse(args)
@@ -295,6 +297,15 @@ func serve(args []string) error {
 		LinkOrigins:       webOrigins,
 		Audience:          audience.NewVerifier(ownerKeys),
 	}
+	quoteTranscriber, err := qf.transcriber()
+	if err != nil {
+		return err
+	}
+	srv.QuoteTranscriber = quoteTranscriber
+	srv.QuotePerIPPerHour = qf.perIP
+	srv.QuotePerAddressPerHour = qf.perAddress
+	srv.QuoteAudioMinutesPerDay = qf.minutesPerDay
+	srv.QuoteConcurrent = qf.inFlight
 	httpServer := &http.Server{
 		Addr:              *listen,
 		Handler:           srv.Handler(),

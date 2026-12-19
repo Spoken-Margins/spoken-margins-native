@@ -152,21 +152,14 @@ extension Gate1AppModel {
                 }
             }
             LiveSessionRecord.remove(itemId: itemId, from: directory)
+            LiveSessionItemLineUp.Undo.remove(itemId: itemId, from: directory) // its Undo Line Up holds the old text (#6301)
             if let store, OutsideBookIndex.load(from: directory)?.entry(itemId: itemId) != nil {
                 OutsideBookShelf.saveEntry(nil, itemId: itemId, in: directory, store: store)
             }
         }
     }
 
-    private static func timeline(for transcript: ImportedTranscript) -> TranscriptTimeline {
-        let segments = transcript.cues.enumerated().map { index, cue in
-            MediaTimelineSegment(
-                id: "cue-\(index + 1)",
-                startMs: cue.startMs,
-                endMs: max(cue.endMs ?? cue.startMs + 1_000, cue.startMs + 1),
-                text: cue.speaker.map { "\($0): \(cue.text)" } ?? cue.text
-            )
-        }
-        return TranscriptTimeline(segments: segments, chapters: [], durationMs: transcript.durationMs)
+    static func timeline(for transcript: ImportedTranscript) -> TranscriptTimeline {
+        LiveSessionItemLineUp.timeline(for: transcript)
     }
 }

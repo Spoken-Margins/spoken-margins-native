@@ -126,6 +126,11 @@ type Relay struct {
 	once   sync.Once
 	client *http.Client
 	slots  chan struct{}
+
+	// The quote finder's range reads (audio.go): the same transport and
+	// redirect check with a timeout of their own.
+	audioOnce   sync.Once
+	audioClient *http.Client
 }
 
 func (r *Relay) init() {
