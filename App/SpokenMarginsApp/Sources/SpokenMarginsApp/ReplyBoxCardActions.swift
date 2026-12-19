@@ -18,6 +18,8 @@ struct ReplyBoxCardActions: View {
     struct ReportTarget: Identifiable, Equatable {
         let boxId: String
         let seq: Int
+        /// The box was stopped when the sheet opened, so the sheet offers no "Also stop answers".
+        let answersStopped: Bool
         var id: String { "\(boxId)#\(seq)" }
     }
 
@@ -40,7 +42,7 @@ struct ReplyBoxCardActions: View {
 
         // The friend made no link, and a link report would point at the sender's own link.
         Button {
-            reporting = ReportTarget(boxId: record.boxId, seq: seq)
+            reporting = ReportTarget(boxId: record.boxId, seq: seq, answersStopped: record.closed)
         } label: {
             Label(ReplyArrivalWords.reportAnswer, systemImage: "flag")
                 .font(.subheadline.weight(.semibold))
@@ -48,16 +50,15 @@ struct ReplyBoxCardActions: View {
         .accessibilityHint("Reports this answer to Spoken Margins and hides it on this phone.")
         .accessibilityIdentifier("build23.imported.layer.\(layerID).reportAnswer")
         .trackedSheet(item: $reporting) { target in
-            ReplyReportSheet(replyBoxes: replyBoxes, boxId: target.boxId, seq: target.seq, layerID: layerID)
+            ReplyReportSheet(
+                replyBoxes: replyBoxes, boxId: target.boxId, seq: target.seq,
+                answersStopped: target.answersStopped, layerID: layerID)
         }
 
         if record.closed {
-            Button {} label: {
-                Label(ReplyArrivalWords.stoppedRow, systemImage: "nosign")
-                    .font(.subheadline.weight(.semibold))
-            }
-            .disabled(true)
-            .accessibilityIdentifier("build23.imported.layer.\(layerID).answersStopped")
+            // A status, not a dimmed button: nothing here is left to tap (#6146).
+            AnswersStoppedStatus()
+                .accessibilityIdentifier("build23.imported.layer.\(layerID).answersStopped")
         } else {
             Button(role: .destructive) {
                 confirmingStop = true
@@ -84,12 +85,25 @@ struct ReplyBoxCardActions: View {
     }
 }
 
+/// "Answers through this link are stopped" as a status line, on the card and in the report sheet (#6146). Secondary text
+/// with no button, so it reads as inactive and VoiceOver reads it as text.
+private struct AnswersStoppedStatus: View {
+    var body: some View {
+        Label(ReplyArrivalWords.stoppedRow, systemImage: "nosign")
+            .font(.subheadline)
+            .foregroundStyle(AppColors.secondaryText)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityElement(children: .combine)
+    }
+}
+
 /// "Report this answer" (screen E): a standard form in a sheet. The rules (what can be sent, the footers, what a result
 /// does) are `ReplyReportForm`; the sends are the coordinator's.
 struct ReplyReportSheet: View {
     let replyBoxes: ReplyBoxCoordinator
     let boxId: String
     let seq: Int
+    let answersStopped: Bool
     let layerID: String
 
     var body: some View {
@@ -97,6 +111,7 @@ struct ReplyReportSheet: View {
         ReportFormSheet(
             title: ReplyArrivalWords.reportTitle,
             purpose: .replyBoxAnswer,
+            answersStopped: answersStopped,
             identifierPrefix: "replyBox.report",
             footnote: nil,
             top: { EmptyView() },
@@ -136,6 +151,7 @@ struct ReportFormSheet<Top: View>: View {
     init(
         title: String,
         purpose: ReplyReportForm.Purpose,
+        answersStopped: Bool = false,
         identifierPrefix: String,
         footnote: String?,
         @ViewBuilder top: () -> Top,
@@ -150,7 +166,7 @@ struct ReportFormSheet<Top: View>: View {
         self.sendReport = sendReport
         self.sendReason = sendReason
         self.finish = finish
-        _form = State(initialValue: ReplyReportForm(purpose: purpose))
+        _form = State(initialValue: ReplyReportForm(purpose: purpose, answersStopped: answersStopped))
     }
 
     /// Once the report is filed and a reason is owed, the category and the toggle are what was sent: they no longer change.
@@ -200,13 +216,19 @@ struct ReportFormSheet<Top: View>: View {
                     }
                 }
 
-                if form.purpose == .replyBoxAnswer {
+                if form.offersAlsoStop {
                     Section {
                         Toggle(ReplyArrivalWords.reportAlsoStop, isOn: $form.alsoStop)
                             .tint(AppColors.evergreen)
                             .accessibilityIdentifier("\(identifierPrefix).alsoStop")
                     }
                     .disabled(isFiled || form.isSending)
+                } else if form.purpose == .replyBoxAnswer {
+                    // Answers are already stopped, so a toggle would close nothing (#6146).
+                    Section {
+                        AnswersStoppedStatus()
+                            .accessibilityIdentifier("\(identifierPrefix).answersStopped")
+                    }
                 }
 
                 if let footnote {
@@ -249,7 +271,7 @@ struct ReportFormSheet<Top: View>: View {
                 let succeeded = await sendReason(reference, form.reason)
                 completion = form.finishReason(succeeded: succeeded, reference: reference, closeFailed: closeFailed)
             } else if let category {
-                let result = await sendReport(category, form.trimmedReason, form.alsoStop)
+                let result = await sendReport(category, form.trimmedReason, form.sendsAlsoStop)
                 completion = form.finishReport(result)
             } else {
                 completion = form.finishReport(.failed)
