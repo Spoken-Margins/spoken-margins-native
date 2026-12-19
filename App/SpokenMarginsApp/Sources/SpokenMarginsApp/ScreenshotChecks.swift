@@ -132,12 +132,12 @@ final class ScreenshotChecksController: ObservableObject {
     private static func removePicture(of row: ScreenshotPictureChecks.Row) async {
         let files = LiveSessionFileWorker.shared
         let marginId = row.margin.id
-        let removal = ScreenshotPictureChecks.removal(for: row.margin)
         var removedPhoto: LiveSessionPhoto?
         let saved = await files.update(marginId: marginId) { session in
             guard let index = session.margins.firstIndex(where: { $0.id == marginId }), session.margins[index].photo != nil
             else { return false }
-            switch removal {
+            // Decided from the Margin as saved now, not the sheet's copy: words or a voice added since keep the Margin.
+            switch ScreenshotPictureChecks.removal(for: session.margins[index]) {
             case .picture: session.margins[index].photo = nil
             case .margin: session.margins.remove(at: index)
             }
