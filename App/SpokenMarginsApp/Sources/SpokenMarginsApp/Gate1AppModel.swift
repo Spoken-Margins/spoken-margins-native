@@ -2673,7 +2673,7 @@ final class Gate1AppModel: ObservableObject {
         }
     }
 
-    nonisolated private static func fetchTranscriptLink(_ link: SourceTranscriptLink) async throws -> Data {
+    nonisolated static func fetchTranscriptLink(_ link: SourceTranscriptLink) async throws -> Data {
         guard let url = URL(string: link.url),
               ["http", "https", "file"].contains(url.scheme?.lowercased() ?? "") else {
             throw SessionKitError.persistenceFailed("source_transcript_url_unsupported")

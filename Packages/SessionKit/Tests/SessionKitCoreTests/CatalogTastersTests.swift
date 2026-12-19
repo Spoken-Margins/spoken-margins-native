@@ -325,4 +325,114 @@ final class CatalogTastersTests: XCTestCase {
         XCTAssertNil(CatalogFollowSeed.evidence(feedURL: "not a link", title: "A", kind: .podcastFeed))
         XCTAssertEqual(CatalogFollowSeed.evidence(feedURL: "https://a.example/feed", title: "  ", kind: .podcastFeed)?.displayName, "a.example")
     }
+
+    // MARK: Episode tasters (#6491)
+
+    private static var validPodcastTaster: [String: Any] {
+        var taster = validTaster
+        taster["url"] = "https://feeds.example.com/show-1/episodes/42"
+        taster["title"] = "Episode 42"
+        taster["source"] = "Show show-1"
+        taster["episode"] = ["feedURL": "https://feeds.example.com/show-1.xml", "guid": "guid-42", "adsShiftTimes": true]
+        return taster
+    }
+
+    private static func catalogData(taster: Any?, podcastTaster: Any?) throws -> Data {
+        var catalog = try XCTUnwrap(JSONSerialization.jsonObject(with: catalogData(taster: taster)) as? [String: Any])
+        var pack = try XCTUnwrap((catalog["packs"] as? [[String: Any]])?.first)
+        if let podcastTaster { pack["podcastTaster"] = podcastTaster }
+        catalog["packs"] = [pack]
+        return try JSONSerialization.data(withJSONObject: catalog)
+    }
+
+    private static func validatedPack(podcastTaster: Any?) throws -> SourceCatalogPack {
+        let data = try catalogData(taster: validTaster, podcastTaster: podcastTaster)
+        let catalog = try JSONDecoder().decode(SourceCatalog.self, from: data)
+        return try XCTUnwrap(SourceCatalogValidator.validated(catalog).packs?.first)
+    }
+
+    func testAnEpisodeTasterDecodesWithItsEpisode() throws {
+        let pack = try Self.validatedPack(podcastTaster: Self.validPodcastTaster)
+        let episode = try XCTUnwrap(pack.podcastTaster?.episode)
+        XCTAssertEqual(episode, SourceCatalogTasterEpisode(feedURL: "https://feeds.example.com/show-1.xml", guid: "guid-42", adsShiftTimes: true))
+        XCTAssertNotNil(pack.taster, "the article taster stays beside it")
+    }
+
+    func testAnInvalidEpisodeTasterIsDroppedAndItsPackAndArticleKept() throws {
+        var noEpisode = Self.validPodcastTaster
+        noEpisode["episode"] = nil
+        var httpFeed = Self.validPodcastTaster
+        httpFeed["episode"] = ["feedURL": "http://feeds.example.com/show-1.xml", "guid": "guid-42", "adsShiftTimes": false]
+        var emptyGuid = Self.validPodcastTaster
+        emptyGuid["episode"] = ["feedURL": "https://feeds.example.com/show-1.xml", "guid": "  ", "adsShiftTimes": false]
+        var shortQuote = Self.validPodcastTaster
+        shortQuote["quote"] = "too short"
+        for (why, bad) in [("no episode", noEpisode), ("http feed", httpFeed), ("empty guid", emptyGuid), ("short quote", shortQuote),
+                           ("not an object", "nope" as Any)] {
+            let pack = try Self.validatedPack(podcastTaster: bad)
+            XCTAssertNil(pack.podcastTaster, why)
+            XCTAssertNotNil(pack.taster, why)
+            XCTAssertEqual(pack.entryIds.count, 4, why)
+        }
+    }
+
+    func testAMissingAdsFlagReadsAsNoAds() throws {
+        var taster = Self.validPodcastTaster
+        taster["episode"] = ["feedURL": "https://feeds.example.com/show-1.xml", "guid": "guid-42"]
+        XCTAssertEqual(try Self.validatedPack(podcastTaster: taster).podcastTaster?.episode?.adsShiftTimes, false)
+    }
+
+    func testAPackListsItsEpisodeThenItsArticleWithTheirOwnIds() throws {
+        let data = try Self.catalogData(taster: Self.validTaster, podcastTaster: Self.validPodcastTaster)
+        let catalog = try SourceCatalogValidator.validated(JSONDecoder().decode(SourceCatalog.self, from: data))
+        let pack = try XCTUnwrap(catalog.packs?.first)
+        let rows = CatalogTasters.packListings(for: pack, in: catalog, notForMe: .empty)
+        XCTAssertEqual(rows.map(\.id), ["curious.episode", "curious"])
+        XCTAssertEqual(rows.map(\.isEpisode), [true, false])
+        XCTAssertEqual(rows.first?.source?.id, "show-1", "the episode's show is the pack show with its feed")
+        XCTAssertEqual(CatalogTasters.listings(in: catalog, notForMe: .empty).map(\.id), ["curious"], "first run's article sheet lists articles only")
+    }
+
+    func testHidingTheShowHidesItsEpisodeTasterOnly() throws {
+        let data = try Self.catalogData(taster: Self.validTaster, podcastTaster: Self.validPodcastTaster)
+        let catalog = try SourceCatalogValidator.validated(JSONDecoder().decode(SourceCatalog.self, from: data))
+        let pack = try XCTUnwrap(catalog.packs?.first)
+        let notForMe = NotForMeSnapshot(hiddenEntryIds: ["show-1"])
+        XCTAssertEqual(CatalogTasters.packListings(for: pack, in: catalog, notForMe: notForMe).map(\.id), ["curious"])
+    }
+
+    func testAnArticleTasterThatNamesAnEpisodeIsNotOfferedAsAnArticle() {
+        var catalog = Self.threePacks()
+        catalog.packs?[0].taster?.episode = SourceCatalogTasterEpisode(feedURL: "https://feeds.example.com/s1.xml", guid: "g")
+        XCTAssertNil(CatalogTasters.listing(for: catalog.packs![0], in: catalog, notForMe: .empty))
+    }
+
+    func testThePublishedCatalogHasFourEpisodeTastersFromTheirOwnPacks() throws {
+        let published = try JSONDecoder().decode(SourceCatalog.self, from: Data(contentsOf: TestInputs.url(.site, "onboarding/catalog/v1/catalog.json")))
+        let validated = try SourceCatalogValidator.validated(published)
+        let packs = try XCTUnwrap(validated.packs)
+        XCTAssertEqual(packs.compactMap(\.taster).count, 8, "every pack keeps its article taster")
+        let episodes = packs.compactMap { CatalogTasters.episodeListing(for: $0, in: validated, notForMe: .empty) }
+        XCTAssertGreaterThanOrEqual(episodes.count, 4, "Done when 2: at least four packs have an episode taster")
+        for listing in episodes {
+            XCTAssertEqual(listing.source?.kind, .podcastFeed, "\(listing.id): its episode is from one of its pack's shows")
+            XCTAssertTrue(listing.isEpisode)
+            XCTAssertGreaterThanOrEqual(PodcastTasterPlacement.tokens(listing.taster.quote).count, PodcastTasterPlacement.minimumTokenCount)
+        }
+    }
+
+    func testAnEpisodeIsFoundByItsExactGuid() {
+        func item(_ id: String, guid: String?, audio: String? = "https://a.example/a.mp3") -> ParsedFeedItem {
+            var item = Self.item(id, audio: audio, published: nil)
+            item.guid = guid
+            return item
+        }
+        let feed = ParsedFeed(format: .rss, title: "Show", items: [
+            item("newest", guid: "other"), item("silent", guid: "GUID-1", audio: nil), item("wanted", guid: " GUID-1 "),
+        ])
+        XCTAssertEqual(UnfollowedListenChoice.item(guid: "GUID-1", in: feed)?.id, "wanted", "spaces trimmed; an item with no audio skipped")
+        XCTAssertNil(UnfollowedListenChoice.item(guid: "guid-1", in: feed), "GUIDs are case sensitive")
+        XCTAssertNil(UnfollowedListenChoice.item(guid: "gone", in: feed))
+        XCTAssertNil(UnfollowedListenChoice.item(guid: "  ", in: feed))
+    }
 }
