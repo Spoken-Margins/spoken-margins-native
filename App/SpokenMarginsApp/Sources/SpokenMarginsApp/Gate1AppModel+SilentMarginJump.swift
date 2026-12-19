@@ -141,7 +141,14 @@ extension Gate1AppModel {
         if !snapshot.status.isPlaybackActive { resumePlayback() }
         var landing = landing
         // A stop from a stop layer says where it is in its set: "3 of 5" (#5475).
-        if let row, row.layer.isStopLayer { landing.stopPosition = stopPosition(of: row) }
+        if let row, row.layer.isStopLayer {
+            landing.stopPosition = stopPosition(of: row)
+            // On a collection's stop trail the card counts the trail's stops and offers Next Stop (#5872).
+            if let trail = stopTrailCard(forStop: row.interjection.id) {
+                landing.stopPosition = trail.position
+                landing.stopTrailNext = trail.next
+            }
+        }
         silentMarginLanding = landing
         guard let margin = row?.interjection else { return true }
         if margin.isWritten, margin.isNewToListener, !margin.readAloudChoice { markSharedMarginHeard(margin) }

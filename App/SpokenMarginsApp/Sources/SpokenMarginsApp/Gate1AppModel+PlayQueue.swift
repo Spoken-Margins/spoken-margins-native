@@ -176,6 +176,8 @@ extension Gate1AppModel {
             guard let self else { PlayQueueController.advanceInFlight = nil; return }
             hangTelemetry.labels.scoped("playQueueAdvance") { _ = startItem(id: next, trigger: .queueAdvance) }
             let started = snapshot.itemId == next // `activeItemId` is set before a start that can still be refused
+            // On a collection's stop trail the next source opens at its first stop (#5872).
+            if started { landOnFirstTrailStop(ifOnTrailFor: next) }
             recordDeveloperDiagnostic("playQueue.advance", (started ? decision : .skipped(.startRefused)).diagnosticFields)
             // A Spoken Note may be started a moment later through its chosen version (`startSpokenNoteThroughChosenVersion`):
             // the advance stays in flight, and the carried timer stays keyed to it, until that start reaches a session

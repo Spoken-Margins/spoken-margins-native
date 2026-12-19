@@ -86,7 +86,8 @@ public enum AssistantSetupPrompt {
             lines.append("\(firstSentence) Please help me put together a crash course on \"\(topic)\": a short set of things to hear, in the order I should hear them.")
         }
         lines.append("")
-        lines.append("Where I'm starting: \(level.title.lowercased()) (\(level.detail.lowercased())). How long: \(pace.detail.lowercased()).")
+        lines.append("Where I'm starting: \(level.title.lowercased()) (\(level.detail.lowercased())). How much time I have: \(pace.budget).")
+        lines.append("If I attach a syllabus or reading list, build the course from it. If I attach a file of what I've heard, use it to know what I've heard already.")
         lines.append("")
         lines.append("How we'll work:")
         lines.append("1. Ask me at most two short questions, only if you need to (for example, what I already know or why I'm learning it). Then wait for my answers.")
@@ -96,13 +97,16 @@ public enum AssistantSetupPrompt {
         } else {
             lines.append("3. When I say \"make the list\", give me the course: articles, newsletter posts, podcast episodes or PDFs, from the basics up, in the order I should hear them.")
         }
-        lines.append("Use each one's own page; for a podcast episode, an Apple Podcasts episode link if you can. Open each link if you can browse, and leave out any that don't load. Primary sources and people who know the subject first; skip things that repeat each other.")
+        lines.append("Use each one's own page; for a podcast episode, an Apple Podcasts episode link if you can. \(browseLine) Primary sources and people who know the subject first; skip things that repeat each other.")
         if daily {
             lines.append("4. On later days, or on a schedule I set up with you, skip the questions and make that day's list, unless I tell you something changed.")
         }
-        if offersStops { lines.append(GoodPartsPrompt.briefParagraph) }
+        // A crash course always carries stops (#5872, Design Default 7): the course is skimmed at them.
+        _ = offersStops
+        lines.append(researchStopsParagraph)
+        lines.append(quoteMatchingLine)
         lines.append("")
-        appendItemBlock(to: &lines, title: title, offersStops: offersStops)
+        appendItemBlock(to: &lines, title: title, offersStops: true, research: true)
         lines.append("")
         let titleRule = daily ? "Start \"title\" with \"\(topic)\" and end it with today's date, as in the example." : "Put \"\(title)\" exactly in \"title\"."
         lines.append("Rules: every link starts with https://. At most \(LinkListFile.maxEntries) entries. \(titleRule) Entries play in the order you list them.")
@@ -129,7 +133,7 @@ public enum AssistantSetupPrompt {
         lines.append("How we'll work:")
         lines.append("1. Ask me at most two short questions, only if you need to (for example, what they already like, or what to steer clear of). Then wait for my answers.")
         lines.append("2. While we talk, don't write a list or any code block. Describe what you have in mind in plain sentences.")
-        lines.append("3. When I say \"make the list\", give me things that fill about that much time: articles, newsletter posts, podcast episodes or PDFs, best first. Use each one's own page; for a podcast episode, an Apple Podcasts episode link if you can. Open each link if you can browse, and leave out any that don't load.")
+        lines.append("3. When I say \"make the list\", give me things that fill about that much time: articles, newsletter posts, podcast episodes or PDFs, best first. Use each one's own page; for a podcast episode, an Apple Podcasts episode link if you can. \(browseLine)")
         if offersStops { lines.append(GoodPartsPrompt.briefParagraph) }
         lines.append("")
         appendItemBlock(to: &lines, title: title, offersStops: offersStops)
@@ -183,8 +187,19 @@ public enum AssistantSetupPrompt {
         return lines.joined(separator: "\n")
     }
 
-    /// The example block of a Library job: two plain links under `title`.
-    private static func appendItemBlock(to lines: inout [String], title: String, offersStops: Bool) {
+    /// How a research list's stops are written (#5872, Design "Flow" 3): on every source, from its text or transcript,
+    /// marked `heard` when the listener has heard it explained, with a time for podcasts. Never an AI summary.
+    /// What the AI does about links it can open, and when it can't open any (#5872, an AI's feedback 2026-12-18: its
+    /// sites were all blocked and the prompt gave no fallback).
+    public static let browseLine = "Open each link if you can browse, and leave out any that don't load. If you can't open links in this chat, tell me so before you make the list, use only links you are sure are real, and leave stops out."
+
+    /// How the app finds a stop's quote (`PortableArticleAnchorResolver`), so the AI knows what "copied exactly" needs.
+    public static let quoteMatchingLine = "How Spoken Margins finds a quote: case, accents, punctuation and spacing don't matter, but the words must be in the same order and appear only once in the piece; if the opening words appear twice, quote more of the passage. A quote it can't find is shown to me as not found, never guessed."
+
+    public static let researchStopsParagraph = "Give every entry 2 to 6 \"stops\": the passages most worth my time, in the order they come. For each, copy its opening words exactly as written (at least 8 words) in \"quote\", and write one line, under 20 words, on why in \"note\". If what I've heard already explains that passage, add \"heard\": true, so I can choose to skip it. For a podcast episode, quote its published transcript if it has one, and add \"at\": your best guess at when the passage starts, as \"h:mm:ss\" (or the chapter's name as \"chapter\"). Quote only words you have read; never summarise a source instead of pointing me to it. Put your own name in \"by\"."
+
+    /// The example block of a Library job: two plain links under `title`, or, for research, two entries with stops.
+    private static func appendItemBlock(to lines: inout [String], title: String, offersStops: Bool, research: Bool = false) {
         lines.append("The list is one JSON code block in exactly this format:")
         lines.append("")
         lines.append("```json")
@@ -193,8 +208,18 @@ public enum AssistantSetupPrompt {
         if offersStops { lines.append("  \"by\": \"Claude\",") }
         lines.append("  \"title\": \"\(title)\",")
         lines.append("  \"entries\": [")
-        lines.append("    { \"url\": \"https://example.com/article\" },")
-        lines.append("    { \"url\": \"https://example.com/episode\" }")
+        if research {
+            lines.append("    { \"url\": \"https://example.com/article\", \"title\": \"The piece's own title\", \"stops\": [")
+            lines.append("      { \"quote\": \"The opening words of the passage, copied exactly as written\", \"note\": \"One line on why it's worth hearing\" },")
+            lines.append("      { \"quote\": \"The opening words of a passage that explains what I already know\", \"note\": \"The background again\", \"heard\": true }")
+            lines.append("    ] },")
+            lines.append("    { \"url\": \"https://example.com/episode\", \"title\": \"The episode's own title\", \"stops\": [")
+            lines.append("      { \"quote\": \"The opening words of the passage from the episode's transcript\", \"note\": \"One line on why\", \"at\": \"0:12:34\" }")
+            lines.append("    ] }")
+        } else {
+            lines.append("    { \"url\": \"https://example.com/article\" },")
+            lines.append("    { \"url\": \"https://example.com/episode\" }")
+        }
         lines.append("  ]")
         lines.append("}")
         lines.append("```")
@@ -241,7 +266,7 @@ public enum AssistantSetupPrompt {
         lines.append("")
         lines.append("How it gets to my phone: right after the block, add this line: \"\(handBackLine)\" Spoken Margins shows me the collection and asks before following anything.")
         lines.append("")
-        lines.append("If I share \"Spoken Margins listening signals.jsonl\", it lists what I finished, shared and left Margins on, for shows I follow, as counts and titles. Use it to learn what I like and to ask better questions.")
+        lines.append("If I attach a Spoken Margins listening file, it says what I have heard over the last six months: titles and how far. Use it to learn what I like and to ask better questions.")
         return lines.joined(separator: "\n")
     }
 
@@ -275,7 +300,7 @@ public enum AssistantSetupPrompt {
         lines.append("How we'll work:")
         lines.append("1. Talk with me first. Ask me a few short questions, no more than three at a time, about what I need: what the brief is for, what I want to learn or keep up with, how much time I have, how challenging it should be, articles or podcasts, and how many things I want. Skip anything I've already told you. Then wait for my answers.")
         lines.append("2. While we talk, don't write a list or any code block. Describe ideas in plain sentences.")
-        lines.append("3. When you have what you need, or I say \"make the list\", give me the list: \(briefItemCount) things unless I ask for a different number. Articles, newsletter posts, podcast episodes or PDFs. Use each one's own page; for a podcast episode, an Apple Podcasts episode link if you can. Open each link if you can browse, and leave out any that don't load.")
+        lines.append("3. When you have what you need, or I say \"make the list\", give me the list: \(briefItemCount) things unless I ask for a different number. Articles, newsletter posts, podcast episodes or PDFs. Use each one's own page; for a podcast episode, an Apple Podcasts episode link if you can. \(browseLine)")
         lines.append("4. If you find a show or newsletter I'd like to follow, you may add its RSS feed link with \"follow\": true, at most \(LinkListFile.maxFollows). Use the feed itself (for many newsletters, the address ending in /feed), never a podcasts.apple.com link. Spoken Margins asks me before following anything.")
         lines.append("5. On later days, or on a schedule I set up with you, skip the questions and make that day's list, unless I tell you something changed.")
         if offersStops { lines.append(GoodPartsPrompt.briefParagraph) }
