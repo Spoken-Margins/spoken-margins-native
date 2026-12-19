@@ -99,7 +99,9 @@ const outcomes: Array<{ why: string; error: ReadHttpError; want: string }> = [
   { why: 'a URL that is not http(s), has a name or password, or a numeric-looking host', error: new ReadHttpError(400, 'relay', 'bad_url'), want: MESSAGES.relayBadAddress },
   { why: 'a port other than 80 or 443, at the start or on a redirect', error: new ReadHttpError(403, 'relay', 'port_refused'), want: MESSAGES.relayPortRefused },
   { why: 'a private, local or special address, at the start or on a redirect', error: new ReadHttpError(403, 'relay', 'address_refused'), want: MESSAGES.relayAddressRefused },
+  // Not reachable today (no CORS header on the refusal, so the page sees RelayUnreachable): kept for completeness.
   { why: 'this copy of the web app is not a listed origin', error: new ReadHttpError(403, 'relay', 'origin_refused'), want: MESSAGES.relayNotAllowed },
+  // Not reachable today (refused on the relay's nested request, so the outer read gets upstream_status): kept for completeness.
   { why: 'the address leads back to the relay itself', error: new ReadHttpError(403, 'relay', 'loop_refused'), want: MESSAGES.relayOwnAddress },
   { why: 'too many redirects', error: new ReadHttpError(502, 'relay', 'too_many_redirects'), want: MESSAGES.relayRedirects },
   { why: 'an answer that is not a feed or a page (text/plain, audio)', error: new ReadHttpError(502, 'relay', 'type_refused'), want: MESSAGES.relayNotAFeed },
@@ -138,4 +140,28 @@ test('a refused address or port never reads as the server being unavailable, and
     assert.doesNotMatch(plainError(new ReadHttpError(403, 'relay', code)), /available right now|try again/i, code);
   }
   assert.match(plainError(new ReadHttpError(502, 'relay', 'upstream_status')), /copy a fresh RSS link/);
+});
+
+test('a post page read for its voice gets a page’s sentence, never a feed’s advice (#6558)', () => {
+  const page = (error: unknown) => plainError(error, 'page');
+  assert.equal(page(new ReadHttpError(404, 'direct')), MESSAGES.pageGone);
+  assert.equal(page(new ReadHttpError(410, 'direct')), MESSAGES.pageGone);
+  assert.equal(page(new ReadHttpError(403, 'direct')), MESSAGES.pageRefused);
+  assert.equal(page(new ReadHttpError(500, 'direct')), MESSAGES.pageRefused);
+  for (const code of ['bad_url', 'port_refused', 'address_refused', 'too_many_redirects', 'type_refused', 'too_large', 'upstream_status', 'upstream_unreachable', 'timeout']) {
+    assert.equal(page(new ReadHttpError(502, 'relay', code)), MESSAGES.pageRelayFailed, code);
+  }
+  // The server's own state reads the same for a page as for a feed.
+  assert.equal(page(new ReadHttpError(503, 'relay', 'busy')), MESSAGES.relayBusy);
+  assert.equal(page(new ReadHttpError(503, 'relay', 'disabled')), MESSAGES.relayOff);
+  assert.equal(page(new ReadHttpError(429, 'relay', 'rate_limited')), MESSAGES.relayLimit);
+  assert.equal(page(new ReadHttpError(502, 'relay')), MESSAGES.relayUnreachable);
+  assert.equal(page(new ReadTooLarge(4)), MESSAGES.pageTooLarge);
+  for (const status of [401, 403, 404, 500]) {
+    for (const via of ['direct', 'relay'] as const) {
+      assert.doesNotMatch(page(new ReadHttpError(status, via, via === 'relay' ? 'upstream_status' : undefined)), /RSS|feed address/);
+    }
+  }
+  // A feed keeps the feed's sentences.
+  assert.equal(plainError(new ReadHttpError(403, 'direct')), MESSAGES.feedRefused);
 });

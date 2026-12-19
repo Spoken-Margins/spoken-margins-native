@@ -36,6 +36,12 @@ export const MESSAGES = Object.freeze({
   relayRefused: 'The feed’s site didn’t give our server the feed. Check the address and try again later, or for a paid show, copy a fresh RSS link from the creator’s page.',
   relaySiteUnreachable: 'Our server couldn’t reach that feed’s site. Check the address, or try again later.',
   relayTimeout: 'That feed’s site took too long to answer our server. Try again later.',
+  // A post's page read for its voice (`plainError(error, 'page')`): the feed sentences would send the listener for a
+  // fresh RSS link or the show's feed address, which a post page has nothing to do with.
+  pageGone: 'Nothing is at that post’s address any more.',
+  pageRefused: 'The post’s site wouldn’t give the web app its page. Try again later.',
+  pageTooLarge: 'That post’s page is too large for the web app to read.',
+  pageRelayFailed: 'Our server couldn’t read that post’s page. Try again later.',
   // The usual case is a site that answered but doesn't let browsers read it, so "check you're online" would be wrong;
   // offline gets `offline` instead (plainError).
   relayUnreachable: 'This feed needs our server, and our server couldn’t be reached. Try again later.',
@@ -76,6 +82,9 @@ const RELAY_CODES: Readonly<Record<string, string>> = {
   bad_url: MESSAGES.relayBadAddress,
   port_refused: MESSAGES.relayPortRefused,
   address_refused: MESSAGES.relayAddressRefused,
+  // These two never reach the page today, so their rows are for completeness, not tested paths: a refused origin is
+  // answered with no Access-Control-Allow-Origin, so the browser hides it and the page sees RelayUnreachable; and a
+  // loop is refused on the relay's own nested request, whose answer the outer read gets as upstream_status.
   origin_refused: MESSAGES.relayNotAllowed,
   loop_refused: MESSAGES.relayOwnAddress,
   too_many_redirects: MESSAGES.relayRedirects,
@@ -103,13 +112,26 @@ function relayStatus(status: number, code: string | undefined): string {
   return MESSAGES.relayFailed;
 }
 
+/** The relay codes about the server itself, not about what it was asked to read: the same sentence for a feed or a page. */
+const SERVER_STATE_CODES = new Set(['busy', 'disabled', 'rate_limited']);
+
+/** A post page's read failed: page sentences, except where the server's own state is the news. */
+function pageReadError(error: ReadHttpError): string {
+  if (error.via === 'direct') return error.status === 404 || error.status === 410 ? MESSAGES.pageGone : MESSAGES.pageRefused;
+  if (error.code === undefined || SERVER_STATE_CODES.has(error.code)) return relayStatus(error.status, error.code);
+  return MESSAGES.pageRelayFailed;
+}
+
 /**
  * One plain sentence for any error a listener can meet. `microphone` says the error came from starting or stopping
- * a recording, where the browser's DOMException names (NotAllowedError and the rest) are about the microphone.
+ * a recording, where the browser's DOMException names (NotAllowedError and the rest) are about the microphone. `page`
+ * says it came from reading a post's page for its voice, not a feed (#6558).
  */
-export function plainError(error: unknown, context?: 'microphone'): string {
+export function plainError(error: unknown, context?: 'microphone' | 'page'): string {
   if (error instanceof PacketError || error instanceof RecordingUnavailableError) return error.message;
   if (error instanceof NotAacError) return MESSAGES.notAac;
+  if (context === 'page' && error instanceof ReadHttpError) return pageReadError(error);
+  if (context === 'page' && error instanceof ReadTooLarge) return MESSAGES.pageTooLarge;
   if (error instanceof ReadHttpError) {
     if (error.via === 'relay') return relayStatus(error.status, error.code);
     if (error.status === 404 || error.status === 410) return MESSAGES.feedGone;
