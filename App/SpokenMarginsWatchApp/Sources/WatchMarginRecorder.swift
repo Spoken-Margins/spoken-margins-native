@@ -84,6 +84,12 @@ final class WatchMarginRecorder: ObservableObject {
             state = .failed("Spoken Margins can't use the microphone. Turn it on in the Watch app on your iPhone.")
             return
         }
+        // What the tap judged by (Home's item, or the one tap's), then checked with a reachable phone when the board says
+        // "playing" but is old: a phone app that ended while playing must not get the Margin aimed by a clock that ran on,
+        // nor a pause and later a Play (#6523). Never an item the tap didn't see. Asked before recording starts, so the
+        // pause still goes out as the recording begins; the switching gate is held meanwhile, so a second tap waits.
+        let judged = oneTapNowPlaying ?? link.nowPlaying(now: Date())
+        let nowPlaying = judged == nil ? nil : await link.nowPlayingForRecord()
         let id = UUID().uuidString.lowercased()
         do {
             // The "speak now" cue, before the record category is set, so a recording can't mute it or catch its tone (#5621).
@@ -91,11 +97,6 @@ final class WatchMarginRecorder: ObservableObject {
             try await capture.start(id: id)
             currentId = id
             let now = Date()
-            // What the tap judged by (Home's item, or the one tap's), then checked with a reachable phone when the board says
-            // "playing" but is old: a phone app that ended while playing must not get the Margin aimed by a clock that ran
-            // on, nor a pause and later a Play (#6523). Never an item the tap didn't see.
-            let judged = oneTapNowPlaying ?? link.nowPlaying(now: Date())
-            let nowPlaying = judged == nil ? nil : await link.nowPlayingForRecord()
             // Record pauses the phone's item, as a Margin on the phone does (#3494).
             var plan = WatchRecordingPlan.begin(target: target, nowPlaying: nowPlaying, phoneNow: link.phoneTime(of: now))
             // A pause that never left the Watch (the phone out of reach) is not ours to undo later with a Play.

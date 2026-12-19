@@ -141,11 +141,13 @@ final class WatchLink: NSObject, ObservableObject {
     func nowPlayingForRecord() async -> WatchNowPlaying? {
         if model.playingBoardNeedsRecheck(now: Date(), phoneReachable: isReachable) {
             let asked = Date()
-            askForBoard(now: asked)
-            let deadline = asked.addingTimeInterval(WatchContract.playingBoardRecheckWait)
-            // The phone's answer brings a board made just now, or one that names no playing item: either ends the wait.
-            while Date() < deadline, model.playingBoardNeedsRecheck(now: Date(), phoneReachable: isReachable) {
-                try? await Task.sleep(for: .milliseconds(50))
+            // No question went out (WatchConnectivity not ready, or the phone just left reach): nothing to wait for.
+            if askForBoard(now: asked) {
+                let deadline = asked.addingTimeInterval(WatchContract.playingBoardRecheckWait)
+                // The phone's answer brings a board made just now, or one that names no playing item: either ends the wait.
+                while Date() < deadline, !Task.isCancelled, model.playingBoardNeedsRecheck(now: Date(), phoneReachable: isReachable) {
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
             }
         }
         return model.nowPlayingForRecord(now: Date(), phoneReachable: isReachable)
@@ -350,13 +352,18 @@ final class WatchLink: NSObject, ObservableObject {
         askForBoard(now: now)
     }
 
-    /// A hello on the fast lane only: the phone answers it with its board (and answers for held Margins, as any hello).
-    /// Not on the sure lane, which would queue a copy for every question asked while the phone stays silent.
-    private func askForBoard(now: Date) {
-        guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
+    /// A hello holding nothing, on the fast lane only: the phone answers it with its board and nothing else. It names no
+    /// held Margins and its reply skips the after-hello ledger step, so asking every 30 s never sends a Margin again; and it
+    /// stays off the sure lane, which would queue a copy for every question asked while the phone stays silent. False
+    /// when nothing was sent.
+    @discardableResult
+    private func askForBoard(now: Date) -> Bool {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated, WCSession.default.isReachable else {
+            return false
+        }
         lastBoardAskAt = now
-        let holding = ledger.holdingIds
-        sendFast(envelope(.hello(holding: holding)), afterHello: holding)
+        sendFast(envelope(.hello(holding: [])))
+        return true
     }
 
     private func sayHello() {
