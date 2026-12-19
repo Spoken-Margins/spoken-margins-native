@@ -348,8 +348,7 @@ struct LibraryCollectionScreen: View {
         Button {
             model.playCollectionStops(row)
         } label: {
-            Label(continuing ? CollectionStopTrail.continueTitle : CollectionStopTrail.playTitle, systemImage: "play.fill")
-                .fixedSize(horizontal: false, vertical: true)
+            WholeTitleLabel(continuing ? CollectionStopTrail.continueTitle : CollectionStopTrail.playTitle, systemImage: "play.fill")
         }
         .buttonStyle(PrimaryButtonStyle())
         .disabled(trail.start() == nil && !continuing)
@@ -358,9 +357,8 @@ struct LibraryCollectionScreen: View {
         Button {
             if let plan = row.playPlan { model.playCollection(plan, name: row.name) { pendingNewMarginsOffer = $0 } }
         } label: {
-            Label(row.playPlan?.label.rawValue ?? LibraryCollectionPlayPlan.Label.start.rawValue,
-                  systemImage: row.playPlan?.label == .playAgain ? "arrow.counterclockwise" : "play")
-                .fixedSize(horizontal: false, vertical: true)
+            WholeTitleLabel(row.playPlan?.label.rawValue ?? LibraryCollectionPlayPlan.Label.start.rawValue,
+                            systemImage: row.playPlan?.label == .playAgain ? "arrow.counterclockwise" : "play")
                 .frame(minHeight: 44)
         }
         .buttonStyle(.bordered)
