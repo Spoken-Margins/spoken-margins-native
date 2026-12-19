@@ -64,7 +64,10 @@ final class QuoteCheckCasesTests: XCTestCase {
             let off = AssistantSetupPrompt.make(job: job, date: date, locale: english, timeZone: utc, offersStops: false)
             XCTAssertEqual(on.components(separatedBy: GoodPartsPrompt.quoteCheckLine).count, 2, "\(job) with stops")
             XCTAssertFalse(off.contains(GoodPartsPrompt.quoteCheckerURL), "\(job) without stops")
-            guard case .linkList = LinkListText.find(in: on) else { return XCTFail("\(job): the example block stays readable") }
+            guard case .linkList = LinkListText.find(in: on) else { XCTFail("\(job): the example block stays readable"); continue }
+            let line = try XCTUnwrap(on.range(of: GoodPartsPrompt.quoteCheckLine), "\(job)")
+            let fenceEnd = try XCTUnwrap(on.range(of: "```", options: .backwards), "\(job)")
+            XCTAssertGreaterThan(line.lowerBound, fenceEnd.upperBound, "\(job): the line sits after the example block")
         }
         let goodParts = GoodPartsPrompt.make(title: "A long review", source: .link("https://example.org/review"))
         XCTAssertEqual(goodParts.components(separatedBy: GoodPartsPrompt.quoteCheckLine).count, 2)
