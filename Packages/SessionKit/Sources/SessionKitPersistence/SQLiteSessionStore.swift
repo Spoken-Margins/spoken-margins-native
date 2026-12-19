@@ -332,6 +332,7 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         case "rule_suggestion_state": return columns(RuleSuggestionState.self, item: { _ in nil })
         case "item_collection": return columns(ItemCollection.self, item: { _ in nil })
         case LibraryFolderRecord.recordKind: return columns(LibraryFolderRecord.self, item: { _ in nil })
+        case CollectionEntryWhys.recordKind: return columns(CollectionEntryWhys.self, item: { _ in nil })
         case PaperSourceRecord.recordKind: return columns(PaperSourceRecord.self, item: { _ in nil })
         case "follow_list": return columns(FollowList.self, item: { _ in nil })
         case "follow_list_link": return columns(ListLink.self, item: { _ in nil })
@@ -1648,8 +1649,27 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         return collections.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
     }
 
+    /// The collection's `why` lines (#6467) go with it, in the same transaction.
     public func deleteItemCollection(id: String) throws {
-        try deleteRecord(kind: "item_collection", id: id)
+        try withTransaction {
+            try deleteRecord(kind: CollectionEntryWhys.recordKind, id: id)
+            try deleteRecord(kind: "item_collection", id: id)
+        }
+    }
+
+    /// The AI's `why` lines for a collection's entries (#6467), under the collection's ID. A new record kind with no
+    /// item_id: no table or index changes and schema 5 stays, an older build never queries the kind (so it sees the
+    /// collection as before), and deleting an item never deletes one.
+    public func saveCollectionEntryWhys(_ record: CollectionEntryWhys) throws {
+        try save(kind: CollectionEntryWhys.recordKind, id: record.id, sessionId: nil, itemId: nil, value: record)
+    }
+
+    public func loadCollectionEntryWhys() throws -> [CollectionEntryWhys] {
+        try query("SELECT kind, id, payload FROM records WHERE kind = ? ORDER BY id;", [CollectionEntryWhys.recordKind])
+    }
+
+    public func loadCollectionEntryWhys(id: String) throws -> CollectionEntryWhys? {
+        try loadOptional(kind: CollectionEntryWhys.recordKind, id: id)
     }
 
     /// A followed reading list (#4341). Its own record kind with no item_id: no table or index changes and schema 5 stays,

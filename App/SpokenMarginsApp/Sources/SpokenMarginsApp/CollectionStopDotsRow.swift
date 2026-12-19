@@ -38,3 +38,23 @@ struct CollectionStopDotsRow: View {
         .accessibilityIdentifier("library.collection.stops")
     }
 }
+
+/// Under a collection's row, the AI's one line on why it chose that source (#6467, Design on the issue): "Why:" in
+/// semibold, then the line, in the stop line's footnote style and inset. It wraps and is never cut short (the list caps
+/// it at 160 characters). VoiceOver hears "Why Claude chose it: …". A row whose entry gave no line shows nothing here.
+struct CollectionEntryWhyRow: View {
+    let why: String
+    let by: String?
+
+    var body: some View {
+        (Text(CollectionEntryWhys.label).fontWeight(.semibold) + Text(" " + why))
+            .font(.footnote)
+            .foregroundStyle(AppColors.secondaryText)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 4)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(CollectionEntryWhys.accessibilityLabel(why, by: by))
+            .accessibilityIdentifier("library.collection.why")
+    }
+}
