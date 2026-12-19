@@ -80,8 +80,8 @@ final class SharedMarginSessionPlaceTests: XCTestCase {
             // Text: offsets, never a time.
             Row(name: "text, verified", margin: narrated, clock: .text, expected: .init(position: 100, isApproximate: false)),
             Row(name: "text, unverified", margin: margin("u", resolution: unverified), clock: .text, expected: .init(position: 300, isApproximate: true)),
-            Row(name: "text, sender's offset", margin: margin("s", senderMs: 7_000, senderChar: 200, resolution: unresolved), clock: .text,
-                expected: .init(position: 200, isApproximate: true)),
+            Row(name: "text, no match: no stop at the sender's offset", margin: margin("s", senderMs: 7_000, senderChar: 200, resolution: unresolved),
+                clock: .text, expected: nil),
             Row(name: "text, only a sender time", margin: margin("t", senderMs: 7_000, resolution: unresolved), clock: .text, expected: nil),
             // Media: a podcast's time, as `SharedMarginPlaybackPosition` has it.
             Row(name: "media, placed", margin: margin("pod", senderMs: 40_000, resolution: podcast), clock: .media,
@@ -97,6 +97,15 @@ final class SharedMarginSessionPlaceTests: XCTestCase {
     func testThePublisherMapIsTheOneSeekTextUses() {
         let publisherLike = SharedMarginNarrationMap { $0 == 500 ? 123_000 : nil }
         XCTAssertEqual(SharedMarginSessionPlace(onDevice, clock: .narration(publisherLike))?.position, 123_000)
+    }
+
+    func testATapPlaysTheMomentWhereTheStopIs() {
+        // On narration the moment plays at the passage, not the sender's other clock.
+        XCTAssertEqual(SharedMarginMomentPlace.position(narrated, sessionClock: narration), .init(mediaTimeMs: 10_000, isApproximate: false))
+        XCTAssertEqual(SharedMarginMomentPlace.position(onDevice, sessionClock: narration), .init(mediaTimeMs: 50_000, isApproximate: false))
+        // Elsewhere, as before.
+        XCTAssertEqual(SharedMarginMomentPlace.position(narrated, sessionClock: .media), SharedMarginPlaybackPosition(narrated))
+        XCTAssertEqual(SharedMarginMomentPlace.position(narrated, sessionClock: nil), SharedMarginPlaybackPosition(narrated))
     }
 
     // MARK: The four readers on the listener's narration
