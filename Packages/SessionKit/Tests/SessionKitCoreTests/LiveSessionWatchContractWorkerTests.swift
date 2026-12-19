@@ -267,4 +267,75 @@ final class LiveSessionWatchContractWorkerTests: XCTestCase {
         let hello = await worker.applyWatch(envelope(.hello(holding: ["m1"])), now: t0.addingTimeInterval(13))
         XCTAssertEqual(hello.answers.first?.outcome, .rejected)
     }
+
+    // MARK: A Margin filed onto the playing item (#6521)
+
+    /// Files `id` onto the item our player was playing, as the app does when the item takes it, and returns the answer
+    /// sent at that moment: the one a Watch app that ends at the wrong time never reads.
+    private func fileOntoItem(_ worker: LiveSessionFileWorker, id: String) async throws -> WatchMarginAnswer? {
+        try deliver(worker, WatchMarginTransfer(id: id, wallStart: t0.addingTimeInterval(100), durationMs: 2_000, sha256: sha("audio-\(id)")))
+        let run = LiveSessionFiling.PlayerRun(itemId: "ep", startedAt: t0, endedAt: t0.addingTimeInterval(200), startPositionMs: 5_000, rate: 1)
+        let pass = await worker.fileWatchInbox(playerRuns: [run], now: t0.addingTimeInterval(200))
+        let placement = try XCTUnwrap(pass.placements.first)
+        return await worker.completePlacement(placement)
+    }
+
+    func testHelloAnswersAMarginFiledOntoThePlayingItem() async throws {
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
+        let atPlacement = try await fileOntoItem(worker, id: "pod")
+        XCTAssertEqual(atPlacement?.outcome, .filed)
+
+        // The Watch never read that answer, so it still holds "pod" and says hello.
+        let hello = await worker.applyWatch(envelope(.hello(holding: ["pod"])), now: t0.addingTimeInterval(300))
+        let answer = try XCTUnwrap(hello.answers.first, "without an answer the row waits for iPhone for ever")
+        XCTAssertTrue(answer.confirmsFiled)
+        XCTAssertEqual(answer.outcome, .alreadyFiled)
+        XCTAssertEqual(answer.receipt.captureId, "pod")
+        XCTAssertEqual(answer.receipt.sha256, sha("audio-pod"), "the same bytes, so the Watch may let go")
+
+        // A Margin details message (a resend) is answered the same way.
+        let details = await worker.applyWatch(envelope(.marginDetails(WatchMarginTransfer(id: "pod", wallStart: t0, durationMs: 0))))
+        XCTAssertEqual(details.answers.map(\.outcome), [.alreadyFiled])
+
+        // The Watch ledger lets go of it on that answer.
+        var ledger = WatchMarginLedger()
+        ledger.record(WatchMarginTransfer(id: "pod", wallStart: t0, durationMs: 2_000, sha256: sha("audio-pod")), fileName: "pod.m4a", now: t0)
+        XCTAssertEqual(ledger.apply(answer, now: t0), .filed(fileName: "pod.m4a"))
+        XCTAssertEqual(ledger.holdingIds, [])
+    }
+
+    func testHelloStillLeavesAMarginThePhoneNeverFiledUnanswered() async throws {
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
+        try deliver(worker, WatchMarginTransfer(id: "pod", wallStart: t0.addingTimeInterval(100), durationMs: 2_000))
+        let run = LiveSessionFiling.PlayerRun(itemId: "ep", startedAt: t0, endedAt: t0.addingTimeInterval(200), startPositionMs: 5_000, rate: 1)
+        _ = await worker.fileWatchInbox(playerRuns: [run], now: t0.addingTimeInterval(200)) // handed to the item, not yet placed
+        let hello = await worker.applyWatch(envelope(.hello(holding: ["pod", "never-arrived"])), now: t0.addingTimeInterval(300))
+        XCTAssertEqual(hello.answers, [], "not filed anywhere yet, so the Watch sends it again")
+        let filed = await worker.isFiledOnItem(watchMarginId: "pod")
+        XCTAssertFalse(filed)
+    }
+
+    func testDeleteOnTheWatchKeepsAMarginAlreadyFiledOntoTheItem() async throws {
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
+        _ = try await fileOntoItem(worker, id: "pod")
+        let before = await worker.isFiledOnItem(watchMarginId: "pod")
+        XCTAssertTrue(before, "the app asks this before it marks the item's Margin deleted")
+
+        _ = await worker.applyWatch(envelope(.withdraw(id: "pod")), now: t0.addingTimeInterval(300))
+
+        let after = await worker.isFiledOnItem(watchMarginId: "pod")
+        XCTAssertTrue(after, "no deletion recorded: the filed Margin stays")
+        let hello = await worker.applyWatch(envelope(.hello(holding: ["pod"])), now: t0.addingTimeInterval(301))
+        XCTAssertEqual(hello.answers.map(\.outcome), [.alreadyFiled], "still filed, not refused as deleted")
+    }
+
+    func testDeleteOnTheWatchStillRefusesAMarginThePhoneNeverFiled() async throws {
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
+        _ = await worker.applyWatch(envelope(.withdraw(id: "late")), now: t0)
+        try deliver(worker, WatchMarginTransfer(id: "late", wallStart: t0.addingTimeInterval(100), durationMs: 2_000))
+        let run = LiveSessionFiling.PlayerRun(itemId: "ep", startedAt: t0, endedAt: t0.addingTimeInterval(200), startPositionMs: 5_000, rate: 1)
+        let pass = await worker.fileWatchInbox(playerRuns: [run], now: t0.addingTimeInterval(200))
+        XCTAssertEqual(pass.placements, [], "a deleted Margin is never put on the item")
+        XCTAssertEqual(pass.answers.map(\.outcome), [.rejected])
+    }
 }
