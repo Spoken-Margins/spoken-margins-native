@@ -50,6 +50,7 @@
 		6ECF01B58B7D627E98D4CF0C /* GoogleDocCopyStepsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E65ABD32023B87E177B038D /* GoogleDocCopyStepsView.swift */; };
 		71B86095F8D6F351C9B266F6 /* WatchOneTapRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60B1E4E7560C333DF4DBE526 /* WatchOneTapRecord.swift */; };
 		743C3A98AF0A4F6C6CEB0477 /* sharing-loop-sam-margin.spokenmargins in Resources */ = {isa = PBXBuildFile; fileRef = 12BCAD96EDD33184A779F29E /* sharing-loop-sam-margin.spokenmargins */; };
+		759A636FBB051FE185153C48 /* CompactCommandInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FCE0AD069AAE865F7860A7D /* CompactCommandInbox.swift */; };
 		76005D25F3CFA0070E96DA24 /* ClipboardIntakeClassifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCF082C6D01456C6743B188A /* ClipboardIntakeClassifier.swift */; };
 		78065128412B4F94A3B7B6FD /* LiveSessionMarkInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4862005D70FCAAD37CE521AA /* LiveSessionMarkInbox.swift */; };
 		7C7A224F9C752AB93235BBF4 /* LiveSessionActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = E27FC6FB39AAC1CB4DA4C07C /* LiveSessionActivityWidget.swift */; };
@@ -89,6 +90,7 @@
 		DCF2AB420A460F475B45C6AF /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D8F75089EB72A10C4E2E79E1 /* PrivacyInfo.xcprivacy */; };
 		E1A30C458CE0DA8DB0031D9C /* Legal in Resources */ = {isa = PBXBuildFile; fileRef = E253416A15B5108380F819E8 /* Legal */; };
 		E3274F151D1933E8743EA4CE /* popup.html in Resources */ = {isa = PBXBuildFile; fileRef = 968283859946C995CD8FA20C /* popup.html */; };
+		E4762968FD947B368A68C263 /* CompactCommandInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FCE0AD069AAE865F7860A7D /* CompactCommandInbox.swift */; };
 		E7CEE322949FF588F91ED916 /* KokoroPipeline in Frameworks */ = {isa = PBXBuildFile; productRef = 54900B4C14FBCE4EEBA05420 /* KokoroPipeline */; };
 		EA3D13B4259566F793F4E0F9 /* manifest.json in Resources */ = {isa = PBXBuildFile; fileRef = BF9501739D9C1D8AAED60132 /* manifest.json */; };
 		EA749D1E3C580CCE4713612F /* pdf-outline-collected-stories.pdf in Resources */ = {isa = PBXBuildFile; fileRef = FB45D701E0D00156BD56A177 /* pdf-outline-collected-stories.pdf */; };
@@ -215,6 +217,7 @@
 		57C1F61B420E53CF05698E57 /* icon-512.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icon-512.png"; sourceTree = "<group>"; };
 		5990E7D7943F6BA780972F84 /* MeetingDocTitle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingDocTitle.swift; sourceTree = "<group>"; };
 		5E65ABD32023B87E177B038D /* GoogleDocCopyStepsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleDocCopyStepsView.swift; sourceTree = "<group>"; };
+		5FCE0AD069AAE865F7860A7D /* CompactCommandInbox.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompactCommandInbox.swift; sourceTree = "<group>"; };
 		60B1E4E7560C333DF4DBE526 /* WatchOneTapRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchOneTapRecord.swift; sourceTree = "<group>"; };
 		69050C3D4931DF4FF8E80364 /* SourceLinkHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceLinkHandoff.swift; sourceTree = "<group>"; };
 		6EADF0ADF906AD86C7BAA9FB /* SharedPDFTooLarge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedPDFTooLarge.swift; sourceTree = "<group>"; };
@@ -525,6 +528,7 @@
 			isa = PBXGroup;
 			children = (
 				DCF082C6D01456C6743B188A /* ClipboardIntakeClassifier.swift */,
+				5FCE0AD069AAE865F7860A7D /* CompactCommandInbox.swift */,
 				F880D283CD69EDE7CF89B1FB /* GoogleDocExportFetcher.swift */,
 				35008AA9EAA8179AA2B50C21 /* GoogleDocLink.swift */,
 				F0AF86B9FA2A9FA945010CAD /* GoogleDocStepsPalette.swift */,
@@ -1039,6 +1043,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				759A636FBB051FE185153C48 /* CompactCommandInbox.swift in Sources */,
 				A5242E161454F038B466BAE4 /* Gate2LiveActivityWidget.swift in Sources */,
 				6ECF01B58B7D627E98D4CF0C /* GoogleDocCopyStepsView.swift in Sources */,
 				7C7A224F9C752AB93235BBF4 /* LiveSessionActivityWidget.swift in Sources */,
@@ -1063,6 +1068,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E4762968FD947B368A68C263 /* CompactCommandInbox.swift in Sources */,
 				FC312F1C0C4954CC4A846A2C /* LiveSessionMarkInbox.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

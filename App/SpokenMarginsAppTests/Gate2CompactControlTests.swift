@@ -463,6 +463,35 @@ final class Gate2CompactControlTests: XCTestCase {
         )
     }
 
+    /// #6535: taps the previous build left in its one-array queue still run, first and once, after an update.
+    func testQueuedCommandsLeftByThePreviousBuildDrainBeforeNewOnes() throws {
+        let suiteName = "Gate2CompactControlTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set(
+            Data("""
+            [{"id":"legacy","command":"togglePlayPause","createdAt":42}]
+            """.utf8),
+            forKey: "Gate2CompactCommandQueue.v1"
+        )
+
+        XCTAssertTrue(
+            Gate2CompactCommandQueue.enqueue(
+                command: CompactControlCommand.skipForward.rawValue,
+                id: "after-update",
+                now: Date(timeIntervalSince1970: 50),
+                defaults: defaults
+            )
+        )
+
+        XCTAssertEqual(
+            Gate2CompactCommandQueue.drain(defaults: defaults).map(\.id),
+            ["legacy", "after-update"]
+        )
+        XCTAssertNil(defaults.data(forKey: "Gate2CompactCommandQueue.v1"))
+        XCTAssertEqual(Gate2CompactCommandQueue.drain(defaults: defaults), [])
+    }
+
     func testQueuedCommandDecodesPayloadWrittenBeforeChapterArguments() throws {
         let data = Data("""
         [{"id":"legacy","command":"togglePlayPause","createdAt":42}]
