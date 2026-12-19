@@ -71,6 +71,10 @@ struct ExperienceItemDetailScreen: View {
     /// The kept copy of this item's Word document, when it was added as one and this iPhone holds its file: the only
     /// case the menu offers "Export Word document with Margins" (#4595).
     @State private var keptWordOriginal: URL?
+    /// Line Up on a saved live session's item (#6301): what it offers, the sheet, and a count that reads it again.
+    @State private var lineUpOffer: Gate1AppModel.SavedSessionLineUpOffer?
+    @State private var lineUpSheet: Gate1AppModel.SavedSessionLineUpOffer?
+    @State private var lineUpReads = 0
     @State private var pdfExport: PDFCommentExportModel?
     /// A tap on Play or "Skip to …" made before its start is possible, kept until it can run (#3788).
     @StateObject private var arrival = FriendArrivalPresenter()
@@ -105,6 +109,37 @@ struct ExperienceItemDetailScreen: View {
         keptPDFOriginal = isPDF && kept?.kind == .pdf ? kept?.url : nil
         // The kept file's own kind is authoritative for Word: a file named "x.pdf.docx" reads as a PDF row by its name.
         keptWordOriginal = kept?.kind == .docx ? kept?.url : nil
+    }
+
+    /// Line Up with a Transcript on a saved live session's item, and once lined up, Line Up Again and Undo Line Up
+    /// (#6301 Design).
+    @ViewBuilder
+    private func lineUpMenuItems(_ offer: Gate1AppModel.SavedSessionLineUpOffer) -> some View {
+        Button(offer.canUndo ? "Line Up Again" : "Line Up with a Transcript", systemImage: "text.line.first.and.arrowtriangle.forward") {
+            lineUpSheet = offer
+        }
+        .accessibilityIdentifier("item.menu.lineUp")
+        if offer.canUndo {
+            Button("Undo Line Up", systemImage: "arrow.uturn.backward") { undoLineUp(itemId: offer.itemId) }
+                .accessibilityIdentifier("item.menu.lineUp.undo")
+        }
+    }
+
+    private func undoLineUp(itemId: String) {
+        // The player lets go of the item before its Margins move back, as for Line Up.
+        model.hangTelemetry.labels.scoped("savedSessionLineUpRelease") { model.releaseSavedSessionFromPlayer(itemId: itemId) }
+        Task {
+            do {
+                try await model.undoSavedSessionLineUp(itemId: itemId)
+                // Labelled, so a hang here reports its operation (#2255).
+                model.hangTelemetry.labels.scoped("savedSessionLineUpUndone") {
+                    model.reportConfirmation(Gate1AppModel.savedSessionLineUpUndoneLine)
+                }
+            } catch {
+                model.reportFailure(error, context: "Couldn't undo the line-up")
+            }
+            lineUpReads += 1
+        }
     }
 
     private func openPDFExport() {
@@ -325,6 +360,7 @@ struct ExperienceItemDetailScreen: View {
                 model.openExport(sessionId: model.selectedItem.sessions.first?.id)
             }
             .disabled(model.selectedItem.sessions.isEmpty)
+            if let lineUpOffer { lineUpMenuItems(lineUpOffer) }
             // A copy of the PDF with the listener's own Margins as comments (#4338). For every PDF item: with no
             // copy on this iPhone the sheet asks for the file. Off while the item has no Margin of the listener's own.
             if isPDFItem {
@@ -425,6 +461,11 @@ struct ExperienceItemDetailScreen: View {
             .task(id: "\(model.selectedItem.id)|\(model.libraryItems.contains { $0.id == model.selectedItem.id })") {
                 await refreshKeptOriginal()
             }
+            .task(id: "\(model.selectedItem.id)|\(lineUpReads)") {
+                let id = model.selectedItem.id
+                let offer = await model.savedSessionLineUpOffer(itemId: id)
+                if id == model.selectedItem.id { lineUpOffer = offer }
+            }
             .task(id: WrittenMarginReadings.waitingKey(model.selectedItem)) { WrittenMarginReadings.prepare(newSharedMargins) } // readings ready before "Skip to the Margins" (#3365)
             .task {
                 await sentLinks.load() // the listener's own links, so opening one never signals it (#5275)
@@ -451,6 +492,20 @@ struct ExperienceItemDetailScreen: View {
                     model.presentFeedback(UserFeedbackEvent(kind: .success, message: PDFCommentExportState.doneMessage(count: count)))
                 }
                 .environmentObject(model) // the Tidy version card it opens acts through the model (#4339)
+            }
+            .trackedSheet(item: $lineUpSheet) { offer in
+                LiveSessionLineUpView(offer: offer) { count, name in
+                    lineUpSheet = nil
+                    lineUpReads += 1
+                    model.reportConfirmation(
+                        Gate1AppModel.savedSessionLinedUpLine(count: count, transcriptName: name),
+                        action: UserFeedbackEvent.Action(
+                            title: "Undo", accessibilityLabel: "Undo Line Up", identifier: "item.lineUp.undo.banner",
+                            perform: { undoLineUp(itemId: offer.itemId) }
+                        )
+                    )
+                }
+                .environmentObject(model)
             }
             .trackedSheet(item: $collectionItem) { item in
                 ItemCollectionSheet(item: item).environmentObject(model)
