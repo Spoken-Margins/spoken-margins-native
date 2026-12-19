@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   ABOUT_HERE_WORDS,
+  CANONICAL_QUOTE_PREFIX,
   cleanNote,
   diamonds,
   initialCardState,
@@ -60,6 +61,16 @@ test('the web app’s own /q is a quote link only for the origins it names', () 
   assert.equal(isQuoteLinkAddress('not a link'), false);
   const parsed = parseQuoteLink(href, ['https://app.spokenmargins.com']);
   assert.deepEqual(parsed, { ok: true, link: { episode: 'https://example.com/a.mp3', stops: [] } });
+});
+
+test('the 2,000-character cap is measured on the site host, so the redirect to the web listener refuses nothing more', () => {
+  const head = 'episode=https%3A%2F%2Fexample.com%2Fa.mp3&note=Why&pad=';
+  const fragment = head + 'a'.repeat(2_000 - CANONICAL_QUOTE_PREFIX.length - head.length);
+  assert.equal(`${CANONICAL_QUOTE_PREFIX}${fragment}`.length, 2_000);
+  const app = ['https://app.spokenmargins.com'];
+  // After `spokenmargins.com/q` redirects, the address is 4 characters longer; it still opens.
+  assert.equal(parseQuoteLink(`https://app.spokenmargins.com/q#${fragment}`, app).ok, true);
+  assert.deepEqual(parseQuoteLink(`https://app.spokenmargins.com/q#${fragment}a`, app), { ok: false, refusal: 'tooLong' });
 });
 
 test('at: seconds or a clock, anything else is no time', () => {

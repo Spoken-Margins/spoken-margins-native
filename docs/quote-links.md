@@ -19,7 +19,7 @@ Everything after `#` stays on the listener's device: a browser never sends it to
 | `by` | who wrote it | at most 40 characters; shown as "says it's from" |
 | `at2`…`at5`, `quote2`…`quote5`, `note2`…`note5` | stops 2 to 5 | the same rules; a sixth stop is ignored |
 
-A link longer than 2,000 characters, or whose `episode` is missing or not `https`, is refused whole: nothing opens and the listener sees why. A stop with neither a quote nor a note is dropped. The first stop is where the episode opens; the others are notes the listener meets as the episode reaches them.
+A link longer than 2,000 characters as written on `spokenmargins.com` (`https://spokenmargins.com/q#` and its `#` part, whichever host it arrives on), or whose `episode` is missing or not `https`, is refused whole: nothing opens and the listener sees why. A stop with neither a quote nor a note is dropped. The first stop is where the episode opens; the others are notes the listener meets as the episode reaches them.
 
 A quote link is a short spelling of a one-entry link list with stops (`docs/link-list-format.md`): `QuoteLink.linkListJSON()` writes the same thing as a link list, `entries[0].url` = `episode`, one stop per numbered stop with `quote`, `note` and `at`.
 
@@ -27,7 +27,7 @@ A quote link is a short spelling of a one-entry link list with stops (`docs/link
 
 Both the app and the server turn heard words into tokens the same way, then look for the quote in order.
 
-**Tokens.** Apostrophes are removed inside words (`don't` → `dont`, curly or straight). The text is folded (case, accents, width), `%` reads `percent` and `&` reads `and`, and it is split on anything that is not a letter or a digit. A number written in digits becomes words: up to 999,999 as said (`120` → `one hundred twenty`), and a four-digit number from 1100 to 1999 or 2010 to 2099 as a year (`1999` → `nineteen ninety nine`, `2024` → `twenty twenty four`; 2000 to 2009 read `two thousand`, `two thousand five`). Longer numbers are spelled digit by digit. The words `and`, `uh`, `um`, `er` and `ah` are dropped, because transcribers add and drop them.
+**Tokens.** Apostrophes are removed inside words (`don't` → `dont`, curly or straight). The text is folded (case, accents, width), `%` reads `percent` and `&` reads `and`, and it is split on anything that is not a letter or a digit. A number written in digits becomes words: up to 999,999 as said (`120` → `one hundred twenty`), and a four-digit number from 1100 to 1999 or 2010 to 2099 as a year (`1999` → `nineteen ninety nine`, `2024` → `twenty twenty four`; 2000 to 2009 read `two thousand`, `two thousand five`). Longer numbers are spelled digit by digit. A number with thousands commas is one number and never a year (`1,000` → `one thousand`, `12,500` → `twelve thousand five hundred`), and a decimal point reads `point` with the digits after it one by one (`3.5` → `three point five`), when no letter or digit touches the number. The words `and`, `uh`, `um`, `er` and `ah` are dropped, because transcribers add and drop them.
 
 **Words that match.** Two tokens match when they are equal; when both have at least 4 letters and differ by one edit (two edits at 8 letters or more); or when one starts with the other and the shorter has at least 5 letters (`assumption` / `assumptions`).
 

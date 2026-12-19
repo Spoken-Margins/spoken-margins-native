@@ -58,7 +58,8 @@ export function forgetLaunchLink(): void {
 // to with its `#` part kept. Read once before the app renders, as a share link is: the address bar gets the app's own
 // address back, and the link waits in this history entry's state until the card is kept or closed, so a reload that
 // Safari makes on its own opens the same episode and card again.
-const QUOTE_PATH = /\/q\/?$/;
+// Only `/q` and `/q/` at the root, as the web server serves them (caddy-web.caddy): `/anything/q` is not a quote link.
+const QUOTE_PATH = /^\/q\/?$/;
 /** The field of `history.state` that holds a quote link's whole address while its card is open. */
 export const KEPT_QUOTE_LINK = 'smQuoteLink';
 

@@ -112,7 +112,7 @@ public enum QuoteHeardMatch {
         let joined = text.replacingOccurrences(of: #"(?<=[\p{L}\p{N}])['’‘ʼ](?=[\p{L}\p{N}])"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: "%", with: " percent ")
             .replacingOccurrences(of: "&", with: " and ")
-        let folded = TextFolding.folded(joined.precomposedStringWithCompatibilityMapping)
+        let folded = TextFolding.folded(spellingGroupedAndDecimalNumbers(joined.precomposedStringWithCompatibilityMapping))
         var result: [String] = []
         for piece in folded.split(separator: " ") {
             let token = String(piece)
@@ -202,6 +202,54 @@ public enum QuoteHeardMatch {
     static let ones = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
                        "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
     static let tens = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+
+    /// A number written with thousands commas or a decimal point, as said: `1,000` → "one thousand" (never read as a
+    /// year), `3.5` → "three point five", the digits after the point one by one. The folding split would otherwise
+    /// cut it at the comma or point into two numbers ("one zero"). Only a number standing alone (no letter or digit
+    /// touching it) changes; every other character is kept. The server's `spellGroupedAndDecimalNumbers` is the same.
+    static func spellingGroupedAndDecimalNumbers(_ text: String) -> String {
+        let chars = Array(text)
+        let n = chars.count
+        func isDigit(_ index: Int) -> Bool { index < n && chars[index].isASCII && chars[index].isWholeNumber }
+        func isWordCharacter(_ index: Int) -> Bool { index >= 0 && index < n && (chars[index].isLetter || chars[index].isNumber) }
+        var out = ""
+        var i = 0
+        while i < n {
+            guard isDigit(i), !isWordCharacter(i - 1) else {
+                out.append(chars[i])
+                i += 1
+                continue
+            }
+            var j = i
+            while isDigit(j) { j += 1 }
+            var whole = String(chars[i..<j])
+            var grouped = false
+            if whole.count <= 3 {
+                while j < n, chars[j] == ",", isDigit(j + 1), isDigit(j + 2), isDigit(j + 3), !isDigit(j + 4) {
+                    whole += String(chars[(j + 1)...(j + 3)])
+                    j += 4
+                    grouped = true
+                }
+            }
+            var fraction: String?
+            var end = j
+            if j < n, chars[j] == ".", isDigit(j + 1) {
+                end = j + 1
+                while isDigit(end) { end += 1 }
+                fraction = String(chars[(j + 1)..<end])
+            }
+            guard grouped || fraction != nil, !isWordCharacter(end) else {
+                out += String(chars[i..<j])
+                i = j
+                continue
+            }
+            var words = grouped ? (whole.count <= 6 ? spoken(Int(whole)!) : whole.map { ones[Int(String($0))!] }) : numberWords(whole)
+            if let fraction { words += ["point"] + fraction.map { ones[Int(String($0))!] } }
+            out += " " + words.joined(separator: " ") + " "
+            i = end
+        }
+        return out
+    }
 
     /// A run of digits as the words a speaker says (`docs/quote-links.md`, "Tokens").
     static func numberWords(_ digits: String) -> [String] {

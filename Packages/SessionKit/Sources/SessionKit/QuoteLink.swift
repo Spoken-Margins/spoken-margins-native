@@ -7,7 +7,11 @@ import Foundation
 /// and `QuoteSearchPlan`; the web and the server follow the same rules and read the same fixture table
 /// (`Contracts/fixtures/quote-link/`).
 public struct QuoteLink: Equatable, Sendable {
+    /// The longest link, measured as written on the site host (`canonicalPrefix` and the `#` part), so the same link is
+    /// as long in the app, on the other host, with a trailing slash, and on the web after the site's redirect.
     public static let maxLinkCharacters = 2_000
+    /// A quote link as the format writes it, up to its `#` part.
+    public static let canonicalPrefix = "https://spokenmargins.com/q#"
     public static let maxStops = 5
     public static let minQuoteWords = 10
     public static let maxQuoteWords = 40
@@ -75,8 +79,9 @@ public struct QuoteLink: Equatable, Sendable {
 
     public static func parse(_ url: URL) -> Result<QuoteLink, Refusal> {
         guard isQuoteLinkAddress(url) else { return .failure(.notAQuoteLink) }
-        guard url.absoluteString.count <= maxLinkCharacters else { return .failure(.tooLong) }
-        return parse(fragment: url.fragment(percentEncoded: true) ?? "")
+        let fragment = url.fragment(percentEncoded: true) ?? ""
+        guard canonicalPrefix.count + fragment.count <= maxLinkCharacters else { return .failure(.tooLong) }
+        return parse(fragment: fragment)
     }
 
     /// The fragment alone (`episode=…&at=…`), percent-encoded as it arrived.

@@ -108,9 +108,32 @@ final class QuoteLinkTests: XCTestCase {
         XCTAssertEqual(QuoteHeardMatch.tokens("1900"), ["nineteen", "hundred"])
         XCTAssertEqual(QuoteHeardMatch.tokens("120 and 7"), ["one", "hundred", "twenty", "seven"])
         XCTAssertEqual(QuoteHeardMatch.tokens("40%"), ["forty", "percent"])
-        XCTAssertEqual(QuoteHeardMatch.tokens("12,500"), ["twelve", "five", "hundred"])
+        XCTAssertEqual(QuoteHeardMatch.tokens("12,500"), ["twelve", "thousand", "five", "hundred"])
         XCTAssertEqual(QuoteHeardMatch.tokens("0412345678"), ["zero", "four", "one", "two", "three", "four", "five", "six", "seven", "eight"])
         XCTAssertEqual(QuoteHeardMatch.tokens("Don’t STOP — café"), ["dont", "stop", "cafe"])
+    }
+
+    /// Neighbours of a number with a thousands comma or a decimal point (#6376 audit item 6). The server's
+    /// `TestGroupedAndDecimalNumbers` (research/B4/server/internal/quote/quote_test.go) has the same rows.
+    func testGroupedAndDecimalNumbers() {
+        let rows: [(String, [String])] = [
+            ("1,000", ["one", "thousand"]),
+            ("1,999 people", ["one", "thousand", "nine", "hundred", "ninety", "nine", "people"]),
+            ("999,999", ["nine", "hundred", "ninety", "nine", "thousand", "nine", "hundred", "ninety", "nine"]),
+            ("1,000,000", ["one", "zero", "zero", "zero", "zero", "zero", "zero"]),
+            ("3.5", ["three", "point", "five"]),
+            ("3.14.", ["three", "point", "one", "four"]),
+            ("1,000.5", ["one", "thousand", "point", "five"]),
+            ("2024.5", ["twenty", "twenty", "four", "point", "five"]),
+            ("in 1999.", ["in", "nineteen", "ninety", "nine"]),
+            ("1, 2", ["one", "two"]),
+            ("12,50", ["twelve", "fifty"]),
+            ("1234,567", ["twelve", "thirty", "four", "five", "hundred", "sixty", "seven"]),
+            ("v2.0", ["v2", "zero"]),
+            ("3.5x", ["three", "5x"]),
+            ("１,０００", ["one", "thousand"]),
+        ]
+        for (text, want) in rows { XCTAssertEqual(QuoteHeardMatch.tokens(text), want, text) }
     }
 
     func testTimesSpreadAcrossASegment() {

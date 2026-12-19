@@ -202,7 +202,7 @@ func Tokens(text string) []string {
 	joined := joinApostrophes(text)
 	joined = strings.ReplaceAll(joined, "%", " percent ")
 	joined = strings.ReplaceAll(joined, "&", " and ")
-	pieces := strings.FieldsFunc(fold(joined), func(r rune) bool { return !isLetterOrDigit(r) })
+	pieces := strings.FieldsFunc(spellGroupedAndDecimalNumbers(fold(joined)), func(r rune) bool { return !isLetterOrDigit(r) })
 	var result []string
 	for _, token := range pieces {
 		if allASCIIDigits(token) {
@@ -343,6 +343,81 @@ func editDistance(a, b []rune, limit int) int {
 var ones = []string{"zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
 	"twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"}
 var tens = []string{"", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"}
+
+// spellGroupedAndDecimalNumbers writes a number with thousands commas or a
+// decimal point as said: "1,000" is "one thousand" (never read as a year),
+// "3.5" is "three point five", the digits after the point one by one. The
+// split would otherwise cut it into two numbers ("one zero"). Only a number
+// standing alone (no letter or digit touching it) changes. It is
+// QuoteHeardMatch.spellingGroupedAndDecimalNumbers in SessionKit.
+func spellGroupedAndDecimalNumbers(s string) string {
+	runes := []rune(s)
+	n := len(runes)
+	isDigit := func(i int) bool { return i >= 0 && i < n && runes[i] >= '0' && runes[i] <= '9' }
+	isWord := func(i int) bool { return i >= 0 && i < n && isLetterOrDigit(runes[i]) }
+	digitsByOne := func(digits string) []string {
+		out := make([]string, 0, len(digits))
+		for i := 0; i < len(digits); i++ {
+			out = append(out, ones[digits[i]-'0'])
+		}
+		return out
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < n; {
+		if !isDigit(i) || isWord(i-1) {
+			b.WriteRune(runes[i])
+			i++
+			continue
+		}
+		j := i
+		for isDigit(j) {
+			j++
+		}
+		whole := string(runes[i:j])
+		grouped := false
+		if len(whole) <= 3 {
+			for j < n && runes[j] == ',' && isDigit(j+1) && isDigit(j+2) && isDigit(j+3) && !isDigit(j+4) {
+				whole += string(runes[j+1 : j+4])
+				j += 4
+				grouped = true
+			}
+		}
+		fraction := ""
+		end := j
+		if j < n && runes[j] == '.' && isDigit(j+1) {
+			end = j + 1
+			for isDigit(end) {
+				end++
+			}
+			fraction = string(runes[j+1 : end])
+		}
+		if (!grouped && fraction == "") || isWord(end) {
+			b.WriteString(string(runes[i:j]))
+			i = j
+			continue
+		}
+		var words []string
+		switch {
+		case grouped && len(whole) <= 6:
+			value := 0
+			for k := 0; k < len(whole); k++ {
+				value = value*10 + int(whole[k]-'0')
+			}
+			words = spoken(value)
+		case grouped:
+			words = digitsByOne(whole)
+		default:
+			words = numberWords(whole)
+		}
+		if fraction != "" {
+			words = append(append(words, "point"), digitsByOne(fraction)...)
+		}
+		b.WriteString(" " + strings.Join(words, " ") + " ")
+		i = end
+	}
+	return b.String()
+}
 
 // numberWords is a run of ASCII digits as the words a speaker says.
 func numberWords(digits string) []string {

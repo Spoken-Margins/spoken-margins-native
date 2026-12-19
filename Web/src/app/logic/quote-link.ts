@@ -6,7 +6,13 @@
 // covers every rule. Nothing here fetches; the notes never leave the browser.
 import { formatClock } from '../../shared/clock.ts';
 
+/**
+ * The longest link, measured as written on the site host (`CANONICAL_QUOTE_PREFIX` and the `#` part): the site's
+ * redirect to the web listener's host makes the address longer, and the same link must open here as in the app.
+ */
 export const MAX_LINK_CHARACTERS = 2_000;
+/** A quote link as the format writes it, up to its `#` part (`QuoteLink.canonicalPrefix`). */
+export const CANONICAL_QUOTE_PREFIX = 'https://spokenmargins.com/q#';
 export const MAX_STOPS = 5;
 export const MIN_QUOTE_WORDS = 10;
 export const MAX_QUOTE_WORDS = 40;
@@ -71,9 +77,10 @@ export function isQuoteLinkAddress(href: string, extraOrigins: readonly string[]
 /** Reads a whole quote link. `extraOrigins` as in `isQuoteLinkAddress`. */
 export function parseQuoteLink(href: string, extraOrigins: readonly string[] = []): QuoteParse {
   if (!isQuoteLinkAddress(href, extraOrigins)) return { ok: false, refusal: 'notAQuoteLink' };
-  if (characters(href) > MAX_LINK_CHARACTERS) return { ok: false, refusal: 'tooLong' };
   const hash = href.indexOf('#');
-  return parseQuoteFragment(hash < 0 ? '' : href.slice(hash + 1));
+  const fragment = hash < 0 ? '' : href.slice(hash + 1);
+  if (characters(CANONICAL_QUOTE_PREFIX) + characters(fragment) > MAX_LINK_CHARACTERS) return { ok: false, refusal: 'tooLong' };
+  return parseQuoteFragment(fragment);
 }
 
 /** The fragment alone (`episode=…&at=…`), percent-encoded as it arrived. */
