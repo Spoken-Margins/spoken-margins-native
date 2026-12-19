@@ -192,6 +192,10 @@ extension Gate1AppModel {
         try await Task.detached(priority: .userInitiated) { try work() }.value
     }
 
+    nonisolated static func offMainQuiet<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        await Task.detached(priority: .userInitiated) { work() }.value
+    }
+
     private func importPendingHandoffsAsync() async {
         // A request made while a drain runs (Retry, a link opened) makes it go round once more; before, it was
         // dropped and the "queued" banner was false (#2136).
@@ -258,7 +262,15 @@ extension Gate1AppModel {
             let root = handoffStore.rootDirectory
             let lastShare = try await Self.offMain { ShareExtensionShareRecord.load(fromAppGroupRoot: root) }
             if let lastShare { diagnostics["lastShareExtension"] = lastShare.diagnosticValue }
-            let listing = try await Self.offMain { try handoffStore.pendingPayloads() }
+            let allListed = try await Self.offMain { try handoffStore.pendingPayloads() }
+            // A Google Doc link the share card may still swap for its Word file waits, so the Doc is added once (#6529).
+            let now = Date()
+            let held = await Self.offMainQuiet { GoogleDocShareHoldTimer.held(allListed, store: handoffStore, now: now) }
+            let listing = allListed.filter { held[$0.id] == nil }
+            if let soonest = held.values.min() {
+                diagnostics["pendingSourceLinkPayloadsHeldForGoogleDoc"] = "\(held.count)"
+                GoogleDocShareHoldTimer.shared.drain(at: soonest) { [weak self] in self?.importPendingSourceLinkHandoffs() }
+            }
             let payloadIDs = listing.map(\.id)
             diagnostics["pendingSourceLinkPayloads"] = "\(payloadIDs.count)"
             let linkIds = payloadIDs.map { "link:" + $0 }

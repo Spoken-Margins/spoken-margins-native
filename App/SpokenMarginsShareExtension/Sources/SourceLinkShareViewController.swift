@@ -590,6 +590,8 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
     }
 
     private func showSaved(_ message: String) {
+        // Every "Sent" follows a hand-off written to the App Group: wake an app already in front (#6529).
+        HandoffWrittenSignal.post()
         updateStatus(message)
         closeButton.isHidden = false
         // With VoiceOver or Switch Control on, stay until Done so the status can be heard and Done reached.
@@ -603,7 +605,9 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
     }
 
     @objc private func close() {
-        // Done while a Doc opens keeps the link handoff, so the app fetches it when it next comes forward.
+        // Done while a Doc opens keeps the link handoff, so the app fetches it when it next comes forward, or now if it
+        // is already in front (#6529).
+        if googleDocTask != nil, !googleDocFinished { HandoffWrittenSignal.post() }
         googleDocFinished = true
         googleDocTask?.cancel()
         guard !didCompleteRequest else { return }
@@ -614,7 +618,8 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
     // MARK: Google Docs (#2998)
 
     /// The longest the card waits for Google before it leaves the link for the app.
-    nonisolated private static let googleDocCeiling: TimeInterval = 8
+    /// The app holds the link a little longer than this, so a Doc is added once (#6529).
+    nonisolated private static let googleDocCeiling: TimeInterval = GoogleDocShareHold.exportCeiling
 
     /// Starts a Google Doc share. The link handoff is written first, so swiping the card away loses nothing; it is replaced
     /// by the Word file when the export arrives, and deleted when the copy steps show, so the app won't fetch it again.
