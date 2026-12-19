@@ -14,11 +14,41 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / 'scripts/ci-ios-runtime.sh'
 IOS27 = {'isAvailable': True, 'platform': 'iOS', 'version': '27.2', 'buildversion': '25C5'}
-IOS26 = {'isAvailable': True, 'platform': 'iOS', 'version': '26.5', 'buildversion': '23F77'}
+IOS26 = {'isAvailable': True, 'platform': 'iOS', 'version': '26.5', 'buildversion': '23F77',
+         'identifier': 'com.apple.CoreSimulator.SimRuntime.iOS-26-5',
+         'supportedDeviceTypes': [{'identifier': 'com.apple.CoreSimulator.SimDeviceType.iPhone-17',
+                                   'productFamily': 'iPhone'}]}
+
+
+# A stand-in `xcrun simctl`: lists the runtimes from a state file, records every create, delete and runtime delete,
+# and refuses the first {refusals} creates the way the hosted Mac did ("Invalid runtime", exit 145).
+XCRUN = '''#!/bin/bash
+calls="{calls}"
+case "$2 $3" in
+  "list runtimes") [ "$4" = --json ] && cat "{state}"; exit 0 ;;
+  "runtime list") [ "$4" = -j ] && echo '{{"1D15-RUNTIME": {{"runtimeIdentifier": "com.apple.CoreSimulator.SimRuntime.iOS-26-5"}}}}'; exit 0 ;;
+  "runtime delete") echo "runtime delete $4" >> "$calls"; exit 0 ;;
+esac
+case "$2" in
+  create) echo "create $3 $4 $5" >> "$calls"
+          if [ $(grep -c '^create' "$calls") -le {refusals} ]; then echo "{message}" >&2; exit 145; fi
+          echo PROBE-UDID ;;
+  delete) echo "delete $3" >> "$calls" ;;
+esac
+'''
+
+
+def probes(calls):
+    return [c for c in calls if c.startswith(('create', 'delete', 'killall', 'runtime delete'))]
+
+
+PROBE = ['create SM runtime probe com.apple.CoreSimulator.SimDeviceType.iPhone-17 '
+         'com.apple.CoreSimulator.SimRuntime.iOS-26-5', 'delete PROBE-UDID']
 
 
 class InstallScriptTests(unittest.TestCase):
-    def run_script(self, runtimes, download_works=True, installs=True, fail_first=0, xcrun_works=True):
+    def run_script(self, runtimes, download_works=True, installs=True, fail_first=0, xcrun_works=True, refusals=0, other_failure=False):
+        """`refusals`: how many `simctl create` probes refuse the runtime before one works (#5570)."""
         tmp = Path(tempfile.mkdtemp())
         state = tmp / 'runtimes.json'
         state.write_text(json.dumps({'runtimes': runtimes}))
@@ -26,7 +56,9 @@ class InstallScriptTests(unittest.TestCase):
         (tmp / 'after.json').write_text(after)
         (tmp / 'calls').write_text('')
         stubs = {
-            'xcrun': f'#!/bin/bash\ncat "{state}"\n' if xcrun_works else '#!/bin/bash\necho broken >&2\nexit 72\n',
+            'xcrun': (XCRUN.format(state=state, calls=tmp / 'calls', refusals=refusals, message='No space left' if other_failure else 'Invalid runtime: $5') if xcrun_works
+                      else '#!/bin/bash\necho broken >&2\nexit 72\n'),
+            'killall': f'#!/bin/bash\necho "killall $*" >> "{tmp}/calls"\n',
             'xcodebuild': (f'#!/bin/bash\necho "xcodebuild $*" >> "{tmp}/calls"\n'
                            f'[ $(grep -c xcodebuild "{tmp}/calls") -le {fail_first} ] && exit 1\n'
                            + (f'cp "{tmp}/after.json" "{state}"\nexit 0\n' if download_works else 'exit 1\n')),
@@ -43,13 +75,13 @@ class InstallScriptTests(unittest.TestCase):
     def test_an_image_with_ios_26_downloads_nothing(self):
         done, calls = self.run_script([IOS27, IOS26])
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertEqual(calls, [])
+        self.assertEqual(calls, PROBE)
         self.assertIn('iOS 26.5 (23F77) is already on this image', done.stdout)
 
     def test_an_ios_27_image_downloads_ios_26_5(self):
         done, calls = self.run_script([IOS27])
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertEqual(calls, ['xcodebuild -downloadPlatform iOS -buildVersion 26.5 -architectureVariant arm64'])
+        self.assertEqual(calls, ['xcodebuild -downloadPlatform iOS -buildVersion 26.5 -architectureVariant arm64'] + PROBE)
         self.assertIn('Installed iOS 26.5 (23F77).', done.stdout)
 
     def test_a_failing_download_is_tried_three_times_then_fails_the_step(self):
@@ -57,7 +89,7 @@ class InstallScriptTests(unittest.TestCase):
         self.assertEqual(done.returncode, 1)
         self.assertEqual(sum(c.startswith('xcodebuild') for c in calls), 3)
         self.assertEqual([c for c in calls if c.startswith('sleep')], ['sleep 30', 'sleep 60'])
-        self.assertIn('::error title=main-t3 iOS::Could not install the iOS 26.5 simulator runtime after 3 tries',
+        self.assertIn('::error title=main-t3 iOS::Could not install a working iOS 26.5 simulator runtime after 3 tries',
                       done.stdout)
 
     def test_a_download_that_fails_once_then_works_passes(self):
@@ -80,6 +112,46 @@ class InstallScriptTests(unittest.TestCase):
     def test_an_unavailable_ios_26_runtime_does_not_count(self):
         done, calls = self.run_script([IOS27, dict(IOS26, isAvailable=False)], download_works=False)
         self.assertEqual(done.returncode, 1)
+
+    def test_a_refused_runtime_gets_a_fresh_coresimulator_and_passes_on_the_second_probe(self):
+        done, calls = self.run_script([IOS27], refusals=1)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(probes(calls), [PROBE[0], 'killall -9 com.apple.CoreSimulator.CoreSimulatorService'] + PROBE)
+        self.assertEqual(sum(c.startswith('xcodebuild') for c in calls), 1)
+        self.assertIn('calls it invalid; restarting CoreSimulatorService', done.stdout)
+
+    def test_a_runtime_refused_after_the_restart_is_deleted_and_downloaded_again(self):
+        done, calls = self.run_script([IOS27], refusals=2)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(sum(c.startswith('xcodebuild') for c in calls), 2)
+        self.assertIn('runtime delete 1D15-RUNTIME', calls)
+        self.assertEqual(probes(calls)[-2:], PROBE)
+
+    def test_a_preinstalled_runtime_that_is_refused_is_replaced_by_a_download(self):
+        done, calls = self.run_script([IOS27, IOS26], refusals=2)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn('runtime delete 1D15-RUNTIME', calls)
+        self.assertEqual(sum(c.startswith('xcodebuild') for c in calls), 1)
+        self.assertNotIn('already on this image', done.stdout)
+
+    def test_a_runtime_that_is_always_refused_fails_the_step_after_three_tries(self):
+        done, calls = self.run_script([IOS27], refusals=99)
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(sum(c.startswith('xcodebuild') for c in calls), 3)
+        self.assertIn('Could not install a working iOS 26.5 simulator runtime after 3 tries', done.stdout)
+
+    def test_a_probe_that_fails_for_another_reason_restarts_and_deletes_nothing(self):
+        done, calls = self.run_script([IOS27, IOS26], refusals=99, other_failure=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(probes(calls), [PROBE[0]])
+        self.assertIn('failed for a reason other than an invalid runtime', done.stdout)
+
+    def test_a_runtime_with_no_identifier_is_not_probed_and_not_deleted(self):
+        bare = {k: v for k, v in IOS26.items() if k != 'identifier'}
+        done, calls = self.run_script([IOS27, bare])
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(calls, [])
+        self.assertIn('so the runtime was not probed', done.stdout)
 
 
 class WorkflowTests(unittest.TestCase):

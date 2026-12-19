@@ -272,12 +272,36 @@ def newest_runtime(major: int | None = None) -> str | None:
     return pick_runtime(json.loads(simctl_output(['list', 'runtimes', '--json'])), major)
 
 
+def restart_coresimulator() -> None:
+    """Kill CoreSimulatorService; launchd starts a fresh one on the next simctl call, which rescans the runtimes."""
+    subprocess.run(['killall', '-9', 'com.apple.CoreSimulator.CoreSimulatorService'], capture_output=True, timeout=30)
+    simctl_output(['list', 'runtimes'], timeout=120)
+
+
+def create_device(name: str, phone: str, runtime: str, out=sys.stderr) -> str:
+    """`simctl create`, tried once more on a GitHub-hosted runner after a fresh CoreSimulatorService.
+
+    A hosted Mac that downloaded iOS 26.5 minutes earlier, and still lists it as available, sometimes refuses it with
+    "Invalid runtime" (#5570: runs 47765304711 and 47816221805, builds 23F73 and 23F77 alike, while other runs of both
+    builds passed). A restart kills every running simulator, so it happens only on a hosted runner with none booted;
+    on a shared lane Mac it would stop other jobs' simulators, so there the error stands."""
+    try:
+        return simctl_output(['create', name, phone, runtime], timeout=120).strip()
+    except subprocess.CalledProcessError as error:
+        if os.environ.get('SM_LANE_GITHUB_HOSTED') != '1' or booted_udids():
+            raise
+        print(f'[lane] simctl create {runtime.rsplit(".", 1)[-1]} failed (exit {error.returncode}) on a hosted runner; '
+              'restarting CoreSimulatorService and trying once more (#5570)', file=out, flush=True)
+    restart_coresimulator()
+    return simctl_output(['create', name, phone, runtime], timeout=120).strip()
+
+
 def create_temporary(name: str) -> str:
     """Create a fresh iPhone on the newest iOS 26 runtime. The caller deletes it when done."""
     runtime = newest_runtime()
     if not runtime:
         raise BootError(f'No iOS {IOS_MAJOR} simulator runtime is installed.')
-    return simctl_output(['create', name, device_type(runtime), runtime], timeout=120).strip()
+    return create_device(name, device_type(runtime), runtime)
 
 
 def template_fault(unsafe: dict | None, report: Path | None, state: str | None) -> str:
@@ -339,7 +363,7 @@ def clone_temporary(name: str, runtime: str, out=sys.stderr) -> str:
             for old in owned:
                 release(old)
             def create():
-                return simctl_output(['create', template_name, phone, runtime], timeout=120).strip()
+                return create_device(template_name, phone, runtime, out=out)
 
             def replace(stalled):
                 release(stalled)
