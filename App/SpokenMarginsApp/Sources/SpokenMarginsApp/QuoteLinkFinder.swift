@@ -17,6 +17,18 @@ final class QuoteLinkArrival: ObservableObject {
 
     @Published private(set) var card: Card?
     private var listening: Task<Void, Never>?
+    /// The newest tapped link's number. Each tap opens its episode on its own task and those finish in any order, so an
+    /// arrival shows its card, cues the player and settles only while it is still the newest.
+    private var arrival = 0
+
+    /// A link was tapped: the last link's card goes, its listening stops, and the returned number is this link's.
+    func beginArrival() -> Int {
+        dismiss()
+        arrival &+= 1
+        return arrival
+    }
+
+    func isNewest(_ arrival: Int) -> Bool { arrival == self.arrival }
 
     func show(_ card: Card) {
         listening?.cancel()
@@ -68,6 +80,8 @@ enum QuoteLinkFinder {
         case aboutHere
     }
 
+    static let errorsInARowToGiveUp = 2
+
     static func find(
         quote: String, audioURL: URL, itemId: String, durationMs: Int?, estimateMs: Int,
         transcriber: any SourceTranscriptionClient
@@ -80,6 +94,7 @@ enum QuoteLinkFinder {
         let caches = LinkedPageTranscriptMapper.WindowCaches(itemId: itemId)
         defer { caches.removeTheOnesThisRunMade() }
         var heard: [QuoteHeardMatch.Word] = []
+        var errorsInARow = 0
         for window in plan.windows {
             guard !Task.isCancelled else { return .aboutHere }
             caches.willTranscribe(start: window.startMs)
@@ -89,9 +104,13 @@ enum QuoteLinkFinder {
                     url: audioURL, itemId: itemId, anchorMediaTimeMs: window.startMs, durationMs: durationMs,
                     windowBeforeMs: 0, windowAfterMs: window.lengthMs, for: .sourceWindow)
             } catch {
-                // Offline, or a window the transcriber can't read: stop, "about here".
-                return .aboutHere
+                // A window the transcriber can't read (music or an ad break comes back `source_audio_chunk_empty`) is
+                // skipped; two in a row is offline or a copy it can't read at all: stop, "about here".
+                errorsInARow += 1
+                if errorsInARow >= Self.errorsInARowToGiveUp || Task.isCancelled { return .aboutHere }
+                continue
             }
+            errorsInARow = 0
             guard !Task.isCancelled else { return .aboutHere }
             heard += QuoteHeardMatch.words(of: timeline) // absolute times: the window's offset is in the timeline
             let words = heard
@@ -118,6 +137,8 @@ enum QuoteLinkNetwork {
             let once = Once()
             monitor.pathUpdateHandler = { path in
                 guard once.claim() else { return }
+                // One read: the handler holds the monitor, so clear it as well as cancelling, or the pair never goes.
+                monitor.pathUpdateHandler = nil
                 monitor.cancel()
                 let network: QuoteSearchPlan.Network
                 if path.status != .satisfied || path.isConstrained {

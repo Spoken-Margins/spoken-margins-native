@@ -43,12 +43,16 @@ extension Gate1AppModel {
         #endif
     }
 
+    /// Two links tapped quickly each open their episode, and the reads finish in any order: only the newest tap's
+    /// arrival shows its card and moves the player (`QuoteLinkArrival.beginArrival`).
     private func startQuoteLinkArrival(_ link: QuoteLink) {
+        // A new link replaces the card and stops the last link's listening at once.
+        let arrival = hangTelemetry.labels.scoped("quoteLink.open") { quoteLink.beginArrival() }
         Task { @MainActor [weak self] in
             guard let self else { return }
-            hangTelemetry.labels.scoped("quoteLink.open") { quoteLink.dismiss() } // a new link replaces the card
             guard let opening = await openQuoteLinkEpisode(link) else { return }
-            hangTelemetry.labels.scoped("quoteLink.cue") { showQuoteLinkArrival(link, opening) }
+            guard quoteLink.isNewest(arrival) else { return }
+            hangTelemetry.labels.scoped("quoteLink.cue") { showQuoteLinkArrival(link, opening, arrival: arrival) }
         }
     }
 
@@ -59,6 +63,9 @@ extension Gate1AppModel {
         var durationMs: Int?
         var estimateMs: Int
         var isKept: Bool
+        /// The session the cue opens paused: the one a Play would continue, else a new one saved paused at the estimate
+        /// (`SessionEngine.pausedMediaSession`). Nil when the item is already the open one, or has no audio of its own.
+        var sessionToCue: Session?
     }
 
     /// Adds the episode (or finds it in the Library) the way a pasted episode link is, and reads where to cue it. Fetches
@@ -89,6 +96,7 @@ extension Gate1AppModel {
             return nil
         }
         let first = link.stops.first
+        let alreadyOpen = hasActiveSession && snapshot.itemId == itemId
         do {
             return try await StoreReader(store).read(priority: .userInitiated) { store in
                 let item = try store.loadItem(id: itemId)
@@ -96,13 +104,24 @@ extension Gate1AppModel {
                 let transcript = try first?.quote == nil ? nil : store.loadTranscriptTimeline(itemId: itemId)?.timeline
                 let estimate = QuoteSearchPlan.estimate(quote: first?.quote, transcript: transcript, guessMs: first?.atMs)
                 let isKept = try QuoteLinkStops.isKept(link: link, itemId: itemId, store: store)
+                var sessionToCue: Session?
+                if !alreadyOpen {
+                    switch PlayRule.startAction(sessions: try store.loadSessions(itemId: itemId), addedAgainAt: item.addedAgainAt) {
+                    case .resume(let continuation):
+                        sessionToCue = continuation
+                    case .startNew:
+                        sessionToCue = SessionEngine.pausedMediaSession(for: item, atMediaTimeMs: estimate.ms, now: Date())
+                        if let sessionToCue { try store.saveSession(sessionToCue) }
+                    }
+                }
                 return QuoteLinkOpening(
                     itemId: itemId,
                     title: item.title,
                     audioURL: item.media?.url.flatMap(URL.init(string:)),
                     durationMs: item.media?.durationMs,
                     estimateMs: estimate.ms,
-                    isKept: isKept)
+                    isKept: isKept,
+                    sessionToCue: sessionToCue)
             }
         } catch {
             reportFailure(failed)
@@ -111,7 +130,7 @@ extension Gate1AppModel {
     }
 
     /// Shows the card, cues the episode paused at the estimate and starts listening for the quote.
-    private func showQuoteLinkArrival(_ link: QuoteLink, _ opening: QuoteLinkOpening) {
+    private func showQuoteLinkArrival(_ link: QuoteLink, _ opening: QuoteLinkOpening, arrival: Int) {
         let itemId = opening.itemId
         let card = QuoteLinkArrival.Card(
             link: link, itemId: itemId, estimateMs: opening.estimateMs,
@@ -128,30 +147,40 @@ extension Gate1AppModel {
             reportConfirmation("Added \(opening.title). Open it after this Margin to hear the quote.")
             return
         }
-        guard cueQuoteLinkItem(itemId: itemId, atMs: opening.estimateMs) else {
+        guard cueQuoteLinkItem(itemId: itemId, atMs: opening.estimateMs, session: opening.sessionToCue) else {
             if card.state.finding == .finding { aboutHere() }
             return
         }
         guard card.state.finding == .finding else { return }
-        guard let quote = link.stops.first?.quote, let audioURL = opening.audioURL else { return aboutHere() }
+        // The downloaded copy first, as the Margin context window reads it: a local file is listened to on any network,
+        // Low Data Mode included (`QuoteLinkFinder`), and costs no data.
+        let localURL = importedPodcastRecipientLocalURLs[itemId] ?? podcastDownloadCoordinator?.validatedLocalURL(for: itemId)
+        guard let quote = link.stops.first?.quote, let audioURL = localURL ?? opening.audioURL else { return aboutHere() }
         let transcriber = sourceTranscriptionClient
         quoteLink.listen(Task { @MainActor [weak self] in
             let result = await QuoteLinkFinder.find(
                 quote: quote, audioURL: audioURL, itemId: itemId, durationMs: opening.durationMs,
                 estimateMs: opening.estimateMs, transcriber: transcriber)
-            guard !Task.isCancelled, let self else { return }
+            guard !Task.isCancelled, let self, quoteLink.isNewest(arrival) else { return }
             hangTelemetry.labels.scoped("quoteLink.heard") { quoteLinkHeard(result, itemId: itemId) }
         })
     }
 
-    /// Opens the item on the player, paused at `atMs`, skipping the item screen's Play/Skip choice. An item already
-    /// open is only cued. False when the item could not be opened (`startItem` said why).
-    private func cueQuoteLinkItem(itemId: String, atMs: Int) -> Bool {
-        if !(hasActiveSession && snapshot.itemId == itemId) {
-            startItem(id: itemId)
+    /// Cues the item on the player, paused at `atMs`, skipping the item screen's Play/Skip choice. A link cues and never
+    /// plays (Design "Flow"): `session` (read and, when new, saved off the main thread) is opened the way a launch restores
+    /// one, with `openSession`: no audio, no audio session taken from the listener's other app, and no Terms gate that
+    /// could start it later. It is never started and then paused. An item already open is only paused and cued. False
+    /// when the item could not be opened (the banner said why).
+    private func cueQuoteLinkItem(itemId: String, atMs: Int, session: Session?) -> Bool {
+        if hasActiveSession, snapshot.itemId == itemId {
+            if snapshot.status.isPlaybackActive { pause() }
+        } else if let session {
+            openSession(session)
+        } else {
+            reportFailure("Couldn't open this link. Couldn't open this episode.")
+            return false
         }
         guard hasActiveSession, snapshot.itemId == itemId else { return false }
-        if snapshot.status.isPlaybackActive { pause() }
         seekMedia(toMediaTimeMs: atMs)
         screen = .playback
         return true
