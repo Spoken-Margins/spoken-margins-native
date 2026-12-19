@@ -195,6 +195,91 @@ final class StoreReadStepErrorTests: XCTestCase {
         withExtendedLifetime(fault) {}
     }
 
+    /// Puts `fault` on the store's writer connection, the one a read inside `withSessionTransaction` uses.
+    private func installOnWriter(_ store: SQLiteSessionStore, marker: String) throws -> StepFault {
+        let writer = try XCTUnwrap(store.db)
+        let installed = StepFault(connection: writer, marker: marker)
+        sqlite3_progress_handler(writer, 1, { context in
+            Unmanaged<StepFault>.fromOpaque(context!).takeUnretainedValue().shouldInterrupt() ? 1 : 0
+        }, Unmanaged.passUnretained(installed).toOpaque())
+        return installed
+    }
+
+    private static let hasItemRowMarker = "UNION ALL SELECT 1 FROM quarantined_records WHERE kind = ?1 AND id = ?2"
+
+    /// Inside a transaction a failed step is never tried again (#6422 audit). An IOERR or NOMEM there makes SQLite roll
+    /// the whole transaction back; a retry that then succeeds would let the caller's later writes commit one by one, and
+    /// `LiveMarginMove`'s "if anything throws, nothing is left written" would break. The read throws, the transaction
+    /// rolls back, and nothing it wrote is kept. (An interrupt leaves a read-only transaction open, so the test can't
+    /// show the rollback itself; it shows the retry that would carry on past one doesn't happen.)
+    func testAFailedExistenceCheckInsideATransactionIsNotRetriedAndNothingIsKept() throws {
+        let store = try SQLiteSessionStore(path: path)
+        let item = week()
+        try store.saveItem(item)
+
+        let fault = try installOnWriter(store, marker: Self.hasItemRowMarker)
+        fault.budget = 0
+        fault.maxInterrupts = 1
+        XCTAssertThrowsError(try store.withSessionTransaction {
+            try store.saveInterjection(margin("moved-1", on: item.id))
+            guard try store.hasItemRow(id: item.id) else { return }
+            try store.saveInterjection(margin("moved-2", on: item.id))
+        }, "a step that fails inside a transaction must fail the transaction")
+        XCTAssertEqual(fault.interrupts, 1, "the fault must have fired on the check")
+        withExtendedLifetime(fault) {}
+
+        XCTAssertEqual(try store.loadInterjections(itemId: item.id).count, 0, "nothing the transaction wrote is kept")
+        XCTAssertTrue(try store.hasItemRow(id: item.id), "outside a transaction the store reads as before")
+    }
+
+    /// The row loop's first-step retry follows the same rule inside a transaction.
+    func testAFailedRowReadInsideATransactionIsNotRetriedAndNothingIsKept() throws {
+        let store = try SQLiteSessionStore(path: path)
+        let item = week()
+        try store.saveItem(item)
+        try store.saveInterjection(margin("ij-1", on: item.id))
+
+        let fault = try installOnWriter(store, marker: Self.marginRowsMarker)
+        fault.budget = 0
+        fault.maxInterrupts = 1
+        XCTAssertThrowsError(try store.withSessionTransaction {
+            try store.saveInterjection(margin("ij-2", on: item.id))
+            _ = try store.loadInterjections(itemId: item.id)
+            try store.saveInterjection(margin("ij-3", on: item.id))
+        }, "a row read that fails inside a transaction must fail the transaction")
+        XCTAssertEqual(fault.interrupts, 1)
+        withExtendedLifetime(fault) {}
+
+        XCTAssertEqual(try store.loadInterjections(itemId: item.id).map(\.id), ["ij-1"], "nothing the transaction wrote is kept")
+    }
+
+    /// The guided tour's refresh reads the saved tour inside its transaction and falls back to the bundled copy when
+    /// there is none. A read that fails is not "none": the listener's saved tour must not be overwritten by the bundled
+    /// copy (and after an IOERR's rollback, that write would commit on its own).
+    func testAFailedTourReadNeverOverwritesTheSavedTourWithTheBundledCopy() throws {
+        let store = try SQLiteSessionStore(path: path)
+        var saved = week("guided-tour")
+        saved.text = "Text from an earlier download."
+        try store.saveItem(saved)
+        var bundled = week("guided-tour")
+        bundled.text = "Bundled text."
+
+        let fault = try installOnWriter(store, marker: "SELECT kind, id, payload FROM records WHERE kind = ? AND id = ?")
+        fault.budget = 0
+        fault.maxInterrupts = 1
+        XCTAssertThrowsError(try OnboardingAndOfflineAssetWrites.applyGuidedTour(
+            itemId: saved.id, fallback: bundled, edit: { $0.title = "Fresh tour" },
+            asset: AudioAsset(id: "tour-audio", itemId: saved.id, audioSourceType: .nativeMediaFile,
+                              availability: .localPhone, url: "u", title: "Tour"),
+            timeline: SourceTranscriptTimeline(id: "tour-timeline", itemId: saved.id, createdAt: Date(),
+                                               timeline: TranscriptTimeline(segments: [], chapters: [])),
+            in: store), "a failed read of the saved tour must fail the refresh")
+        XCTAssertEqual(fault.interrupts, 1)
+        withExtendedLifetime(fault) {}
+
+        XCTAssertEqual(try store.loadItem(id: saved.id).text, "Text from an earlier download.", "the saved tour is kept")
+    }
+
     func testRetryingRunsAStepErrorAgainAndNothingElse() throws {
         var tries = 0
         XCTAssertEqual(try StoreReadRetry.retrying { () throws -> Int in

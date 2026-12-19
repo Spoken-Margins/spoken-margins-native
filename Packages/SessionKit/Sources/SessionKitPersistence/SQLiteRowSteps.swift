@@ -11,7 +11,12 @@ import SQLite3
 /// A step that fails before any row was handed over (a reader that met a lock as it began, an interrupt) is tried
 /// again from the start, up to `StoreReadRetry.attempts` times in all: nothing was given out, so nothing repeats.
 /// One that fails after a row throws at once; `StoreReadRetry.retrying` runs a whole read again for that.
+///
+/// Inside a transaction nothing is tried again (#6422 audit): an IOERR or NOMEM makes SQLite roll the whole transaction
+/// back, and a retry that then succeeded would let the caller's later writes commit one by one. The read throws, so
+/// `withTransaction` rolls back and its caller learns the transaction failed.
 func forEachSQLiteRow(_ statement: OpaquePointer?, name: String, _ row: () throws -> Void) throws {
+    let mayRetry = sqliteStepMayRetry(statement)
     var delivered = false
     var failures = 0
     while true {
@@ -19,7 +24,7 @@ func forEachSQLiteRow(_ statement: OpaquePointer?, name: String, _ row: () throw
         if step == SQLITE_DONE { return }
         guard step == SQLITE_ROW else {
             failures += 1
-            if !delivered, failures < StoreReadRetry.attempts {
+            if mayRetry, !delivered, failures < StoreReadRetry.attempts {
                 sqlite3_reset(statement)
                 continue
             }
@@ -32,17 +37,27 @@ func forEachSQLiteRow(_ statement: OpaquePointer?, name: String, _ row: () throw
 
 /// Steps a prepared statement once: true when it gave a row, false when it had none. Any other result is tried again
 /// from the start (`StoreReadRetry.attempts` in all) and then throws, so a failed lookup never reads as "no such row"
-/// (an existence check, a metadata value, one item's row).
+/// (an existence check, a metadata value, one item's row). Inside a transaction it throws at once, as
+/// `forEachSQLiteRow` does.
 func stepToFirstSQLiteRow(_ statement: OpaquePointer?, name: String) throws -> Bool {
+    let mayRetry = sqliteStepMayRetry(statement)
     var failures = 0
     while true {
         let step = sqlite3_step(statement)
         if step == SQLITE_ROW { return true }
         if step == SQLITE_DONE { return false }
         failures += 1
-        guard failures < StoreReadRetry.attempts else { throw SessionKitError.persistenceFailed("step_\(name):\(step)") }
+        guard mayRetry, failures < StoreReadRetry.attempts else { throw SessionKitError.persistenceFailed("step_\(name):\(step)") }
         sqlite3_reset(statement)
     }
+}
+
+/// Whether a failed step on `statement` may be tried again: only when its connection has no transaction open, read
+/// before the first step. A failed step inside one may have rolled it back (IOERR, NOMEM), and only the caller's
+/// `withTransaction` can tell the caller so.
+private func sqliteStepMayRetry(_ statement: OpaquePointer?) -> Bool {
+    guard let connection = sqlite3_db_handle(statement) else { return false }
+    return sqlite3_get_autocommit(connection) != 0
 }
 
 /// Runs a whole read again when it failed on a step error (#6386), for reads whose failure part way can't be retried
