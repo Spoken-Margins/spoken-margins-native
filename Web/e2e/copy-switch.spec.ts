@@ -100,7 +100,7 @@ test('moving to the final copy while a written Margin is read aloud lets the rea
 });
 
 test('a Margin start tapped before the final copy arrives still plays when playback reaches it, with Autoplay off', async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(150_000);
   const episode = episodeWith('cs-start');
   const file = await packet(episode, [{ id: 'm', episodeId: episode.id, atSeconds: 26, createdAt: '2026-12-18T10:00:00Z', text: 'Sam asked for this one: the bar is shallowest at low water springs.' }]);
   // First visit: Autoplay off, so the Margin plays only because the listener asks for it. The player gives up on a
@@ -129,6 +129,9 @@ test('a Margin start tapped before the final copy arrives still plays when playb
   await page.evaluate(() => window.__csReleasePin?.());
   await expect.poll(async () => (await audioState(page)).src, { timeout: 5_000 }).toBe(FINAL);
 
-  // Playback reaches 0:26 and the Margin the listener started is read, not just a tone.
-  await expect.poll(readings, { timeout: 40_000 }).toBe(before + 1);
+  // Playback reaches 0:26 and the Margin the listener started is read, not just a tone. Waits on the media clock, not the
+  // wall clock: the hosted Mac plays this stub at about half speed (37.6 s for this test on #6415's run, against a 40 s
+  // wait counted from the release), so the ceilings below are only ceilings.
+  await expect.poll(async () => (await audioState(page)).t, { timeout: 90_000 }).toBeGreaterThan(25.5);
+  await expect.poll(readings, { timeout: 15_000 }).toBe(before + 1);
 });

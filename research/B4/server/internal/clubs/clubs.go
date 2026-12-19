@@ -41,6 +41,7 @@ import (
 	"time"
 
 	"spokenmargins.dev/bridge/internal/links"
+	"spokenmargins.dev/bridge/internal/sweep"
 )
 
 const (
@@ -331,6 +332,29 @@ func (s *Store) expired(id string, m metadata, now time.Time) bool {
 		}
 	}
 	return false
+}
+
+// endable is expired for the sweep, which deletes. It fails closed: a day or a deadline it can't parse, or a
+// posts folder it can't list, is an error the sweep counts and skips, never "expired". (A disabled club with
+// no readable DisabledDay still falls back to the club rules, as expired says.)
+func (s *Store) endable(id string, m metadata, now time.Time) (bool, error) {
+	if m.Kind == kindReply {
+		if _, err := time.Parse(time.RFC3339, m.PostsUntil); err != nil {
+			return false, err
+		}
+		return s.expired(id, m, now), nil
+	}
+	if _, err := time.Parse(dayFormat, m.DisabledDay); m.State != stateDisabled || err != nil {
+		for _, day := range []string{m.LastActiveDay, m.CreatedDay} {
+			if _, err := time.Parse(dayFormat, day); err != nil {
+				return false, err
+			}
+		}
+		if _, err := os.ReadDir(s.path(id, "posts")); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return false, err
+		}
+	}
+	return s.expired(id, m, now), nil
 }
 
 // posts lists the post files in order, with the highest number and the bytes they hold.
@@ -635,7 +659,8 @@ func (s *Store) removeContent(id string, now time.Time) error {
 }
 
 // Sweep ends every club whose lifetime is over and clears what an interrupted write left behind. A club
-// that is gone keeps its tombstone. It returns how many clubs it ended.
+// that is gone keeps its tombstone. A club it can't read or end is counted and skipped, never a reason to
+// stop. It returns how many clubs it ended and, when it skipped any, a *sweep.Error.
 func (s *Store) Sweep(now time.Time) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -644,11 +669,14 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 		return 0, err
 	}
 	n := 0
+	var skips sweep.Skips
 	for _, e := range entries {
+		skips.Saw()
 		if !ValidID(e.Name()) {
 			if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) >= time.Hour {
 				if err := os.RemoveAll(s.path(e.Name())); err != nil {
-					return n, err
+					skips.Add(err)
+					continue
 				}
 				setTimes(dayOf(now), s.dir)
 			}
@@ -656,19 +684,26 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 		}
 		m, err := s.readMeta(e.Name())
 		if err != nil {
+			// Skipped before too, but in silence: count it, so the log says a club is stuck.
+			skips.Add(err)
 			continue
 		}
 		if m.State == stateGone {
 			// A takedown interrupted after its tombstone leaves content behind; finish it.
-			if err := s.removeContent(e.Name(), now); err != nil {
-				return n, err
-			}
+			skips.Add(s.removeContent(e.Name(), now))
 			continue
 		}
 		s.sweepTemps(e.Name(), now)
-		if s.expired(e.Name(), m, now) {
+		end, err := s.endable(e.Name(), m, now)
+		if err != nil {
+			skips.Add(err)
+			continue
+		}
+		if end {
+			// One club that can't be ended must not keep every club that sorts after it.
 			if err := s.endLocked(e.Name(), m, now); err != nil {
-				return n, err
+				skips.Add(err)
+				continue
 			}
 			n++
 		}
@@ -676,7 +711,7 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 	// A takedown from the command line is another process, so this one's counter does not see it. Count the
 	// folder again, once a day, so the cap follows the disk.
 	s.recount()
-	return n, nil
+	return n, skips.Err()
 }
 
 // recount sets the total from the disk.

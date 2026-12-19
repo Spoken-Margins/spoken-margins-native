@@ -128,6 +128,7 @@ extension Gate1AppModel {
             // second `listDeletedItemSummaries` pass would read the whole item table again (#2508).
             let libraryRead = try read?.snapshot.get() ?? LibraryReadSnapshot.read(store: store, hiddenSenders: hiddenSenders.current)
             let launchData = settleCollectionImports(libraryRead, store: store) // an import ended mid-way is settled before the first draw (#3769)
+            if !libraryRead.unreadParts.isEmpty { diagnostics["libraryReadUnread"] = libraryRead.unreadParts.joined(separator: ",") }
             let rows = LibraryRowBuilder.rows(from: launchData, context: startupAudioContext)
             let deletedRows = Self.recentlyDeletedRows(from: launchData)
             let hadMargin = try reconcileOnboardingEvidence(items: launchData.liveItems, store: store)
@@ -192,7 +193,7 @@ extension Gate1AppModel {
     }
 
     private func failLibraryBootstrap(_ error: Error) {
-            libraryAccessError = "This build could not open your existing library. This attempt did not reset it. Do not use Reset Library or delete the app; install a compatible build and try again. Details: \(error.localizedDescription)"
+            libraryAccessError = LibraryOpenFailureText.message(for: error) // a read error is not an incompatible build (#6386)
             diagnostics["libraryBootstrap"] = "failed_without_reset:\(SafeErrorText.describe(error))"
             LaunchRecorder.shared?.markLibraryFailed()
             reportFailure(error, context: "Library bootstrap failed")

@@ -306,10 +306,15 @@ struct PlaybackScreen: View {
             // The first-Margin prompt in a text scene: above the page, where following the text can't move it (#5694).
             .safeAreaInset(edge: .top, spacing: 0) { pinnedFirstMarginPrompt }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                // Only for this item's own scene: not for a podcast, nor while another item plays.
-                NowBackToPlayingBand(
-                    scene: nowScene, isText: nowLayout == .text, isNoteWords: nowLayout == .noteWords,
-                    isThisItem: model.snapshot.itemId == model.selectedItem.id)
+                VStack(spacing: 0) {
+                    // The week's Keep and Next, or "Make a note" at its end, pinned above the dock (#6353); nothing for
+                    // any other item.
+                    ListenBackSortBand()
+                    // Only for this item's own scene: not for a podcast, nor while another item plays.
+                    NowBackToPlayingBand(
+                        scene: nowScene, isText: nowLayout == .text, isNoteWords: nowLayout == .noteWords,
+                        isThisItem: model.snapshot.itemId == model.selectedItem.id)
+                }
             }
             // The text area's height: the most a card may take and what a held card has room for (#4588). Read outside
             // the inset, so the band coming or going never moves it.

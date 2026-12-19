@@ -197,3 +197,21 @@ test('#5419: replyBox: rows pass into snapshot.replyBoxes as stored; settings ig
   assert.equal(readReplyBoxRows([]).constructor, undefined, 'no inherited value');
   assert.deepEqual(readSettings(rows.settings), { ...DEFAULT_SETTINGS, relayAllowed: true, relayAsked: true, playbackRate: 1.5 });
 });
+
+test('#6376: linkNotes: rows pass into snapshot.linkNotes as stored; settings ignore them', () => {
+  const value = { stops: [{ number: 2, note: 'n' }], keptAt: '2026-12-18T00:00:00Z' };
+  const rows = shapeOne();
+  const other = { stops: [{ number: 1, note: 'm' }], keptAt: '2026-12-18T00:01:00Z' };
+  // Two links kept on one episode are two rows; an episode id may hold colons.
+  rows.settings.push(
+    { key: 'linkNotes:link:quote#https://a.example/ep.mp3:00000000000001', value },
+    { key: 'linkNotes:link:quote#https://a.example/ep.mp3:00000000000002', value: other },
+    { key: 'linkNotes:', value: 'no id' },
+  );
+  const { snapshot } = upgrade(rows);
+  assert.deepEqual({ ...snapshot.linkNotes }, {
+    'link:quote#https://a.example/ep.mp3:00000000000001': value,
+    'link:quote#https://a.example/ep.mp3:00000000000002': other,
+  });
+  assert.deepEqual(readSettings(rows.settings), { ...DEFAULT_SETTINGS, relayAllowed: true, relayAsked: true, playbackRate: 1.5 });
+});
