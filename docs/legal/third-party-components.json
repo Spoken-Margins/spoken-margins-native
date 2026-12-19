@@ -301,13 +301,13 @@
     {
       "id": "web-app-tools",
       "name": "Web app build and test tools (npm)",
-      "license": "MIT (Vite, @vitejs/plugin-react, @types/node, @types/react, @types/react-dom); Apache-2.0 (TypeScript, Playwright)",
+      "license": "MIT (Vite, @vitejs/plugin-react, @types/node, @types/react, @types/react-dom); Apache-2.0 (TypeScript, Playwright); MPL-2.0 (axe-core)",
       "distribution": "tool",
       "by": "Their authors",
       "paths": [
         "Web"
       ],
-      "note": "Web/package.json's devDependencies, installed by npm from Web/package-lock.json and never copied into this repository: Vite 8.3.5 (MIT, VoidZero Inc. and Vite contributors) and @vitejs/plugin-react 6.1.2 (MIT) build the page; TypeScript 5.9.3 (Apache-2.0, Microsoft) and the @types/node 24.19.2, @types/react 19.3.0 and @types/react-dom 19.3.0 type packages (MIT, DefinitelyTyped) check it; @playwright/test 1.64.1 (Apache-2.0, Microsoft) runs its journey tests. What the page itself ships is in the React, React DOM and scheduler entries.",
+      "note": "Web/package.json's devDependencies, installed by npm from Web/package-lock.json and never copied into this repository: Vite 8.3.5 (MIT, VoidZero Inc. and Vite contributors) and @vitejs/plugin-react 6.1.2 (MIT) build the page; TypeScript 5.9.3 (Apache-2.0, Microsoft) and the @types/node 24.19.2, @types/react 19.3.0 and @types/react-dom 19.3.0 type packages (MIT, DefinitelyTyped) check it; @playwright/test 1.64.1 (Apache-2.0, Microsoft) runs its journey tests. axe-core 4.14.1 (MPL-2.0, Deque Systems) runs the on-demand accessibility scan (Web/e2e/a11y/). What the page itself ships is in the React, React DOM and scheduler entries.",
       "tracks": {
         "manifests": [
           "Web/package.json"
