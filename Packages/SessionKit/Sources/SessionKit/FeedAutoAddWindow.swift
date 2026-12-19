@@ -16,8 +16,9 @@ import Foundation
 /// recording day is still added.
 ///
 /// The parser keeping a long oldest-first feed's newest entries instead of its first (#6464) moves the window the same
-/// way, so a refresh whose parse kept later entries over earlier ones (`ParsedFeed.keptNewestOverFileOrder`) is treated
-/// as one too. A feed listed newest first never is.
+/// way for the entries it kept over earlier ones (`ParsedFeed.itemIDsKeptOverFileOrder`), so those entries get the
+/// cutoff on every refresh, and only those: the old first-200 rule never kept them, so none of them was ever added
+/// before. Every entry the old rule kept is added as before. A feed listed newest first has none.
 public enum FeedAutoAddWindow {
     public static let lateListingGrace: TimeInterval = 2 * 24 * 60 * 60
 
@@ -32,11 +33,15 @@ public enum FeedAutoAddWindow {
         previous.contains { $0.publishedAt == nil && parsedPublishedAt[$0.id] != nil }
     }
 
-    /// `candidates` as they are, except on a date-change refresh, where entries published before the cutoff are left out.
-    public static func entriesToAdd(_ candidates: [FeedEntry], subscription: FeedSubscription, datesBecameReadable: Bool) -> [FeedEntry] {
-        guard datesBecameReadable else { return candidates }
+    /// `candidates` as they are, except that entries published before the cutoff are left out on a date-change refresh,
+    /// and, on any refresh, among `keptOverFileOrder` (stored entry ids the parser kept over earlier items, #6464).
+    public static func entriesToAdd(
+        _ candidates: [FeedEntry], subscription: FeedSubscription, datesBecameReadable: Bool, keptOverFileOrder: Set<String> = []
+    ) -> [FeedEntry] {
+        guard datesBecameReadable || !keptOverFileOrder.isEmpty else { return candidates }
         let cutoff = cutoff(for: subscription)
         return candidates.filter { entry in
+            guard datesBecameReadable || keptOverFileOrder.contains(entry.id) else { return true }
             guard let published = entry.publishedAt else { return true }
             return published >= cutoff
         }

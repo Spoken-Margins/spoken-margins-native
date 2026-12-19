@@ -656,15 +656,19 @@ public actor FollowedSourceCoordinator {
             // Old episodes that only moved into the kept window because the feed's dates became readable are not new
             // (#6441), nor are the old episodes of a feed listed oldest first that the parser kept over its first 200
             // (#6464): the first refresh after that fix shows up to 25 episodes the listener never saw. Only those
-            // refreshes drop any; every other one adds every unknown episode, whatever its date.
+            // episodes, and every episode of that one date-change refresh, are held to the cutoff; every other unknown
+            // episode is added whatever its date.
             if !toAdd.isEmpty {
                 var parsedDates: [String: Date] = [:]
                 for item in parsed.items {
                     if let date = item.publishedAt { parsedDates[Self.entryID(subscriptionID: subscription.id, itemID: item.id)] = date }
                 }
                 let datesChanged = FeedAutoAddWindow.datesBecameReadable(previous: saved.previous, parsedPublishedAt: parsedDates)
+                let keptOverFileOrder = Set(parsed.itemIDsKeptOverFileOrder.map {
+                    Self.entryID(subscriptionID: subscription.id, itemID: $0)
+                })
                 toAdd = FeedAutoAddWindow.entriesToAdd(
-                    toAdd, subscription: subscription, datesBecameReadable: datesChanged || parsed.keptNewestOverFileOrder
+                    toAdd, subscription: subscription, datesBecameReadable: datesChanged, keptOverFileOrder: keptOverFileOrder
                 )
             }
             // An episode a rule skips, or the listener marked Show less, stays in Following but is not added on its own.

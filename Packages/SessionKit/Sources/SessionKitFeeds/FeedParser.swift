@@ -76,10 +76,10 @@ public struct ParsedFeed: Equatable, Sendable {
     public var imageURL: String? = nil
     /// The show's own `<itunes:block>Yes</itunes:block>` (#5340). Every item of a blocked show is blocked too.
     public var publisherBlocked: Bool = false
-    /// The feed held more entries than the limit and later ones in the file were kept over earlier ones, because they
-    /// are newer (#6464): a feed listed oldest first. Entries kept that way may be old episodes the listener never saw
-    /// in Following, not new ones.
-    public var keptNewestOverFileOrder: Bool = false
+    /// Ids of the items kept over earlier ones in the file because they are newer, when the feed held more items than
+    /// the limit (#6464): a feed listed oldest first. Those may be old episodes the listener never saw in Following,
+    /// not new ones. Empty for a feed listed newest first.
+    public var itemIDsKeptOverFileOrder: Set<String> = []
 }
 
 public enum FeedParserError: Error, LocalizedError, Equatable {
@@ -138,7 +138,7 @@ public final class FeedParser: @unchecked Sendable {
             imageURL: [delegate.itunesImage, delegate.channelImage, delegate.atomLogo, delegate.atomIcon]
                 .lazy.compactMap(httpsLink).first,
             publisherBlocked: delegate.channelBlocked,
-            keptNewestOverFileOrder: delegate.items.keptLaterOverEarlier
+            itemIDsKeptOverFileOrder: Set(delegate.items.keptOverEarlier.map(\.id))
         )
     }
 
@@ -192,7 +192,8 @@ public final class FeedParser: @unchecked Sendable {
         // The newest entries by date, not the first in the file (#6464), chosen before the per-item work below.
         var newest = NewestFeedEntries<JSONFeed.Item>(limit: limits.maximumEntries)
         for item in decoded.items { newest.offer(item, date: Self.jsonDate(item.date_published, item.date_modified)) }
-        let items = newest.elements.compactMap { item -> ParsedFeedItem? in
+        var idsKeptOverFileOrder: Set<String> = []
+        let items = newest.entries.compactMap { item, keptOverEarlier -> ParsedFeedItem? in
             let audio = item.attachments?.first { ($0.mime_type ?? "").lowercased().hasPrefix("audio/") }?.url.nilIfEmpty
             // An episode with audio but no link is still an episode (#179); its audio stands in for the link.
             guard let url = item.url?.nilIfEmpty ?? item.external_url?.nilIfEmpty ?? audio else { return nil }
@@ -200,6 +201,7 @@ public final class FeedParser: @unchecked Sendable {
             let content = item.content_html.map { FeedArticleBodyText.html($0, keepingLinks: true) } ?? item.content_text.map(sanitize)
             let author = item.authors?.compactMap(\.name).joined(separator: ", ").nilIfEmpty ?? item.author?.name
             let enclosure = item.attachments?.first { !$0.url.isEmpty && !($0.mime_type ?? "").lowercased().hasPrefix("image/") }
+            if keptOverEarlier { idsKeptOverFileOrder.insert(item.id ?? url) }
             return ParsedFeedItem(
                 id: item.id ?? url,
                 title: sanitize(item.title ?? "Untitled"),
@@ -220,7 +222,7 @@ public final class FeedParser: @unchecked Sendable {
         }
         return ParsedFeed(
             format: .json, title: sanitize(decoded.title), homePageURL: decoded.home_page_url, feedURL: decoded.feed_url,
-            items: items, imageURL: decoded.icon.flatMap(httpsLink), keptNewestOverFileOrder: newest.keptLaterOverEarlier
+            items: items, imageURL: decoded.icon.flatMap(httpsLink), itemIDsKeptOverFileOrder: idsKeptOverFileOrder
         )
     }
 }

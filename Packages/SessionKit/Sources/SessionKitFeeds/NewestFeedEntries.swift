@@ -14,21 +14,24 @@ import Foundation
 /// The kept entries stay in file order; callers that want a date order sort them, as they did before.
 public struct NewestFeedEntries<Element> {
     public let limit: Int
-    private var kept: [(element: Element, date: Date?)] = []
+    private var kept: [Kept] = []
+    private typealias Kept = (element: Element, date: Date?, overEarlier: Bool)
     /// Index in `kept` of the oldest dated entry, nil when none is dated. Recomputed only after a replacement.
     private var oldestDatedIndex: Int?
 
     public init(limit: Int) { self.limit = max(0, limit) }
 
     public var elements: [Element] { kept.map(\.element) }
-    /// True once a later entry displaced an earlier one, so the kept entries are not the first `limit` in the file. A
-    /// feed listed newest first never sets it.
-    public private(set) var keptLaterOverEarlier = false
+    /// The kept entries that displaced an earlier one, in file order: the ones the first-`limit` rule would not have
+    /// kept. Empty for a feed listed newest first.
+    public var keptOverEarlier: [Element] { kept.filter(\.overEarlier).map(\.element) }
+    /// The kept entries in file order, each with whether it displaced an earlier one.
+    public var entries: [(element: Element, keptOverEarlier: Bool)] { kept.map { ($0.element, $0.overEarlier) } }
 
     public mutating func offer(_ element: Element, date: Date?) {
         guard limit > 0 else { return }
         if kept.count < limit {
-            kept.append((element, date))
+            kept.append((element, date, false))
             if let date, Self.isAtOrBefore(date, oldestDatedIndex.flatMap { kept[$0].date }) {
                 oldestDatedIndex = kept.count - 1
             }
@@ -36,13 +39,12 @@ public struct NewestFeedEntries<Element> {
         }
         guard let date, let oldest = oldestDatedIndex, let oldestDate = kept[oldest].date, date > oldestDate else { return }
         kept.remove(at: oldest)
-        kept.append((element, date))
-        keptLaterOverEarlier = true
+        kept.append((element, date, true))
         oldestDatedIndex = Self.oldestDated(in: kept)
     }
 
     /// The last of the equally old entries, so a later tie is the one that goes and file order breaks no tie twice.
-    private static func oldestDated(in kept: [(element: Element, date: Date?)]) -> Int? {
+    private static func oldestDated(in kept: [Kept]) -> Int? {
         var best: Int?
         for (index, entry) in kept.enumerated() {
             guard let date = entry.date, isAtOrBefore(date, best.flatMap { kept[$0].date }) else { continue }

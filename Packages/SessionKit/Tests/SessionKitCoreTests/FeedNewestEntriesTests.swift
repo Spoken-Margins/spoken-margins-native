@@ -50,12 +50,16 @@ final class FeedNewestEntriesTests: XCTestCase {
         XCTAssertEqual(kept.count, 200)
         XCTAssertTrue(kept.contains("ep-\(Self.count - 1)"), "the newest episode, last in the file, is kept")
         XCTAssertEqual(kept, (Self.count - 200..<Self.count).map { "ep-\($0)" }, "the 200 newest, in file order")
+        let marked = try FeedParser().parse(data: Self.rss(Array(0..<Self.count))).itemIDsKeptOverFileOrder
+        XCTAssertEqual(marked, Set((200..<Self.count).map { "ep-\($0)" }), "only the items past the first 200 in the file")
     }
 
     func testOldestFirstJSONFeedKeepsItsNewestEpisodes() throws {
         let kept = try ids(Self.jsonFeed(Array(0..<Self.count)))
         XCTAssertEqual(kept.count, 200)
         XCTAssertEqual(kept, (Self.count - 200..<Self.count).map { "ep-\($0)" })
+        let marked = try FeedParser().parse(data: Self.jsonFeed(Array(0..<Self.count))).itemIDsKeptOverFileOrder
+        XCTAssertEqual(marked, Set((200..<Self.count).map { "ep-\($0)" }))
     }
 
     func testNewestFirstFeedsKeepExactlyTheirFirstEntries() throws {
@@ -63,6 +67,8 @@ final class FeedNewestEntriesTests: XCTestCase {
         let expected = newestFirst.prefix(200).map { "ep-\($0)" }
         XCTAssertEqual(try ids(Self.rss(newestFirst)), expected)
         XCTAssertEqual(try ids(Self.jsonFeed(newestFirst)), expected)
+        XCTAssertEqual(try FeedParser().parse(data: Self.rss(newestFirst)).itemIDsKeptOverFileOrder, [])
+        XCTAssertEqual(try FeedParser().parse(data: Self.jsonFeed(newestFirst)).itemIDsKeptOverFileOrder, [])
     }
 
     func testUndatedFeedKeepsItsFirstEntries() throws {
@@ -90,6 +96,7 @@ final class FeedNewestEntriesTests: XCTestCase {
         XCTAssertEqual(window.elements, ["a", "b"])
         window.offer("d", date: day.addingTimeInterval(1))
         XCTAssertEqual(window.elements, ["a", "d"], "the later of two equally old entries goes")
+        XCTAssertEqual(window.keptOverEarlier, ["d"])
     }
 
     func testUndatedEntriesNeitherDisplaceNorAreDisplaced() {

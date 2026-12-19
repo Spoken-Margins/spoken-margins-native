@@ -124,6 +124,12 @@ final class FeedAutoAddWindowTests: XCTestCase {
                        entries.map(\.id), "an ordinary refresh adds every unknown entry, whatever its date, as on main")
         XCTAssertEqual(FeedAutoAddWindow.entriesToAdd(entries, subscription: subscription, datesBecameReadable: true).map(\.id),
                        ["a-day-before-last-refresh", "after-last-refresh", "undated"])
+        // #6464: only the entries the parser kept over earlier ones are held to the cutoff on an ordinary refresh.
+        let keptOver: Set<String> = ["before-follow", "after-last-refresh", "undated"]
+        XCTAssertEqual(
+            FeedAutoAddWindow.entriesToAdd(entries, subscription: subscription, datesBecameReadable: false, keptOverFileOrder: keptOver).map(\.id),
+            ["long-before-last-refresh", "a-day-before-last-refresh", "after-last-refresh", "undated"]
+        )
     }
 }
 
