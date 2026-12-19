@@ -907,13 +907,22 @@ function pdfTabPage(url) {
   return page;
 }
 
+// The answer reports the address it came from, as a browser's does; an answer may set its
+// own `url` to stand for a redirect.
 function recordingFetch(answer) {
   const requests = [];
   const fetchImplementation = async (url, options) => {
     requests.push({ url: String(url), credentials: options?.credentials });
-    return answer(url);
+    const answered = await answer(url);
+    if (answered && answered.url === undefined) { answered.url = String(url); }
+    return answered;
   };
   return { requests, fetchImplementation };
+}
+
+function redirectedTo(finalURL, answered) {
+  answered.url = finalURL;
+  return answered;
 }
 
 const fileAnswer = () => ({ ok: true, sent: "file", openURL: "spokenmargins://source-link?payloadId=pdf" });
@@ -951,7 +960,18 @@ test("#6520: what the page answers decides between the PDF's bytes and its link"
     ["a network failure", "https://example.org/a.pdf", null, () => { throw new TypeError("Load failed"); }, false, 1],
     // A page that is only an embed from another origin: nothing goes to that origin.
     ["an embed from another origin", "https://example.org/view?doc=7", "https://files.example.net/r.pdf",
-      () => response(pdf), false, 0]
+      () => response(pdf), false, 0],
+    // Redirects: only an answer that ends on the page's own origin is read.
+    ["a redirect within the page's origin", "https://example.org/a.pdf", null,
+      () => redirectedTo("https://example.org/files/a-v2.pdf", response(pdf)), true, 1],
+    ["a redirect to another origin", "https://example.org/a.pdf", null,
+      () => redirectedTo("https://cdn.example.net/a.pdf", response(pdf)), false, 1],
+    ["a redirect to a lookalike host", "https://example.org/a.pdf", null,
+      () => redirectedTo("https://example.org.evil.test/a.pdf", response(pdf)), false, 1],
+    ["a redirect down to http", "https://example.org/a.pdf", null,
+      () => redirectedTo("http://example.org/a.pdf", response(pdf)), false, 1],
+    ["an answer that reports no address", "https://example.org/a.pdf", null,
+      () => redirectedTo("", response(pdf)), false, 1]
   ];
   for (const [label, tabURL, embedURL, answer, bytesSent, fetches] of rows) {
     const sent = [];
@@ -968,6 +988,30 @@ test("#6520: what the page answers decides between the PDF's bytes and its link"
     assert.equal(typeof sent[0].pdfBase64 === "string", bytesSent, `${label}: bytes sent`);
     assert.equal(shown.status, bytesSent ? "Opening Spoken Margins." : PDF_LINK_NOTICE, `${label}: status`);
   }
+});
+
+test("#6520: an answer redirected to another origin is dropped before its body is read", async () => {
+  const source = fs.readFileSync("App/SharedResources/browserTextCapture.js", "utf8");
+  const { stats, response: endless } = endlessPDFResponse();
+  endless.url = "https://cdn.example.net/a.pdf";
+  const context = vm.createContext({
+    location: { href: "https://example.org/a.pdf", origin: "https://example.org" },
+    fetch: async () => endless,
+    btoa, AbortController, setTimeout, clearTimeout, URL
+  });
+  vm.runInContext(source, context);
+  assert.equal(await context.SpokenMarginsBrowserTextCapture.readPagePDF("https://example.org/a.pdf"), null);
+  // A ReadableStream fills its own one-chunk queue when made; nothing past that is pulled.
+  assert.ok(stats.chunksRead <= 1, `pulled ${stats.chunksRead} chunks`);
+  assert.equal(endless.body.locked, false, "the body was never opened for reading");
+  assert.equal(stats.arrayBufferCalled, false);
+  assert.equal(stats.cancelled, true);
+});
+
+test("#271: the share sheet still reads a PDF whose answer came by redirect, as before", async () => {
+  const bytes = new TextEncoder().encode("%PDF-1.7 redirected");
+  const payload = await runPreprocessorOnPDF(async () => redirectedTo("https://cdn.example.net/a.pdf", response(bytes)));
+  assert.equal(Buffer.from(payload.pdfBase64, "base64").toString("latin1"), "%PDF-1.7 redirected");
 });
 
 test("#6520: when the app can't take the bytes, the link still goes and the popup says so", async () => {
@@ -1045,7 +1089,10 @@ test("#6520: the page's PDF reader reads only https addresses on the page's own 
     const requests = [];
     const context = vm.createContext({
       location: { href: "https://example.org/view", origin: "https://example.org" },
-      fetch: async (url, options) => { requests.push([String(url), options?.credentials]); return response(pdf); },
+      fetch: async (url, options) => {
+        requests.push([String(url), options?.credentials]);
+        return redirectedTo(String(url), response(pdf));
+      },
       btoa, AbortController, setTimeout, clearTimeout, URL
     });
     vm.runInContext(source, context);

@@ -64,7 +64,9 @@ async function boundedBody(response) {
   return bytes;
 }
 
-export async function pagePDFBase64(documentURL) {
+// `acceptFinalURL`, when given, sees the address the answer finally came from (after any
+// redirect) and refuses it before a byte is read. The share sheet passes none.
+export async function pagePDFBase64(documentURL, { acceptFinalURL } = {}) {
   if (typeof fetch !== "function" || typeof btoa !== "function") return null;
   const controller = typeof AbortController === "function" ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), pagePDFTimeoutMs) : null;
@@ -75,7 +77,8 @@ export async function pagePDFBase64(documentURL) {
       signal: controller?.signal
     });
     const declaredLength = Number(response.headers?.get?.("content-length") || 0);
-    if (!response.ok || declaredLength > maximumPagePDFBytes) {
+    const refusedFinalURL = typeof acceptFinalURL === "function" && !acceptFinalURL(String(response.url || ""));
+    if (!response.ok || declaredLength > maximumPagePDFBytes || refusedFinalURL) {
       cancelQuietly(response.body);
       return null;
     }
