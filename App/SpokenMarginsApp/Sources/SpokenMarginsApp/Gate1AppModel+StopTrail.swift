@@ -97,6 +97,7 @@ extension Gate1AppModel {
             return
         }
         state.deactivate()
+        state.crossedCard = nil // a stop heard again off the trail counts its own set, not the trail (audit on ddd108c)
     }
 
     /// Who chose the collection's stops, for "9 items · 23 stops from Claude".
