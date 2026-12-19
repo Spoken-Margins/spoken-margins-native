@@ -108,10 +108,11 @@ extension Gate1AppModel {
     }
 
     /// Called when a written Margin is saved: the card shows, and the event "first Margin heard" fires (#4711, rule 2).
-    func hearItLandAfterWrittenSave(itemId: String, atMs: Int?) {
+    /// `overHeldVoice`: a hands-free save over a friend's held voice (#6414), told to the plan as the spoken save tells it.
+    func hearItLandAfterWrittenSave(itemId: String, atMs: Int?, overHeldVoice: Bool) {
         let plan = HearItLand.plan(
             kind: .written, heardFirstMargin: isOnboardingStepComplete(.heardFirstMargin),
-            hadSavedMarginBefore: isOnboardingStepComplete(.firstInterjection), savedOverHeldVoice: false, sourcePlaysAfterSave: false)
+            hadSavedMarginBefore: isOnboardingStepComplete(.firstInterjection), savedOverHeldVoice: overHeldVoice, sourcePlaysAfterSave: false)
         guard plan == .showWritten else { return }
         HearItLandState.shared.aftermath.wrote(itemId: itemId, atMs: atMs, at: Date())
         noteMarginHeard(MarginHearing(isListenersOwn: true, kind: .written, outcome: .savedAndShown))
