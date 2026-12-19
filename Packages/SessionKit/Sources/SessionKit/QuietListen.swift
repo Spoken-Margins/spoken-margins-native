@@ -145,6 +145,10 @@ public enum NextMarginPillState: Equatable, Sendable {
     case secondListen(ItemListeningChoices.SecondListen)
     /// At the item's end, the share callout (#6157): "Share replies with Shanti" or "Share your Margins".
     case share(EndShare)
+    /// At the end of a friend's item, once nothing is left to share back and no friend's Margin is left unheard: "A good
+    /// part next", which opens one or two of the catalog's tasters (#6490). Last of the end's shapes, so it never comes
+    /// before the reply offer.
+    case taster
     /// Nothing to show.
     case hidden
 
@@ -190,19 +194,26 @@ public enum NextMarginPillState: Equatable, Sendable {
     ///   - canStartSecondListen: some Margin of that second listen can start (placed and offered). Without one the pill
     ///     hides rather than offer a press that does nothing.
     ///   - endShare: what to share at the end (`EndShare.decide`); shown only once `reachedEnd`.
+    ///   - offersTaster: a friend's item with tasters to offer (`FriendEndTasters.pick` not empty); shown only once
+    ///     `reachedEnd`, and only when no share callout and no second listen of a friend's unheard Margins is due (#6490).
     public static func resolve(
         isQuiet: Bool, nextSkip: NextMarginSkip?, hasTimedMargins: Bool, reachedEnd: Bool,
-        secondListen: ItemListeningChoices.SecondListen?, canStartSecondListen: Bool, endShare: EndShare? = nil
+        secondListen: ItemListeningChoices.SecondListen?, canStartSecondListen: Bool, endShare: EndShare? = nil,
+        offersTaster: Bool = false
     ) -> NextMarginPillState {
         if isQuiet { return .off }
         if let nextSkip { return .next(nextSkip) }
         if reachedEnd, let endShare { return .share(endShare) } // the end's share callout comes before a second listen (#6157)
-        guard let secondListen, canStartSecondListen else { return .hidden }
+        // What a friend was sent comes first: their unheard Margins, then "A good part next" (#6490). A second listen of
+        // Margins already heard is the listener's own going back; at a friend's item's end the taster takes its place.
+        let taster: NextMarginPillState = reachedEnd && offersTaster ? .taster : .hidden
+        guard let secondListen, canStartSecondListen else { return taster }
+        if taster == .taster, secondListen.whose != .unheardFriends { return taster }
         // Margins already heard (your own, a friend's heard ones) sit behind the playhead once nothing is ahead, so
         // mid-listen they would only send the listener back: they wait for the end (#5794). A friend's unheard ones
         // still show past the last Margin, since the listener hasn't heard them yet.
         let mayShow = secondListen.whose == .unheardFriends ? hasTimedMargins || reachedEnd : reachedEnd
         if mayShow { return .secondListen(secondListen) }
-        return .hidden
+        return taster
     }
 }

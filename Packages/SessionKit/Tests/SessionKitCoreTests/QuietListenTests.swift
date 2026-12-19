@@ -213,6 +213,37 @@ final class QuietListenTests: XCTestCase {
         XCTAssertEqual(NextMarginPillState.EndShare.yourMargins.title, "Share your Margins")
     }
 
+    // #6490: at a friend's item's end, once nothing is left to share back and none of the friend's Margins is left
+    // unheard, the pill offers "A good part next". Never before the reply offer, never ahead of the friend's unheard
+    // Margins, never mid-item, never in a quiet listen, never over a Margin ahead, and never without tasters to offer.
+    func testAtAFriendsItemsEndTheTasterComesLast() throws {
+        let unheard = try XCTUnwrap(secondListen())
+        let heard = try XCTUnwrap(ItemListeningChoices.SecondListen.make(
+            unheardFriendMargins: [], ownMargins: [], heardFriendMargins: [.init(senderName: "Sam", audioDurationMs: 40_000, transcript: "")]))
+        XCTAssertNotEqual(heard.whose, .unheardFriends)
+        let share = NextMarginPillState.EndShare.replies(title: "Share replies with Sam")
+        func resolve(
+            quiet: Bool = false, skip: NextMarginSkip? = nil, end: Bool = true, listen: ItemListeningChoices.SecondListen?,
+            endShare: NextMarginPillState.EndShare? = nil, taster: Bool = true
+        ) -> NextMarginPillState {
+            NextMarginPillState.resolve(isQuiet: quiet, nextSkip: skip, hasTimedMargins: true, reachedEnd: end,
+                                        secondListen: listen, canStartSecondListen: listen != nil, endShare: endShare,
+                                        offersTaster: taster)
+        }
+        XCTAssertEqual(resolve(listen: nil), .taster, "all heard, nothing to share: the taster")
+        XCTAssertEqual(resolve(listen: heard), .taster, "going back over heard Margins gives way at a friend's item's end")
+        XCTAssertEqual(resolve(listen: unheard), .secondListen(unheard), "the friend's unheard Margins first")
+        XCTAssertEqual(resolve(listen: nil, endShare: share), .share(share), "the reply offer first")
+        XCTAssertEqual(resolve(listen: nil, endShare: .yourMargins), .share(.yourMargins))
+        XCTAssertEqual(resolve(end: false, listen: nil), .hidden, "only at the end")
+        XCTAssertEqual(resolve(end: false, listen: unheard), .secondListen(unheard))
+        XCTAssertEqual(resolve(quiet: true, listen: nil), .off)
+        let skip = try XCTUnwrap(NextMarginSkip.next(playheadMs: 0, marginTimesMs: [60_000]))
+        XCTAssertEqual(resolve(skip: skip, listen: nil), .next(skip))
+        XCTAssertEqual(resolve(listen: nil, taster: false), .hidden, "no tasters: today's pill")
+        XCTAssertEqual(resolve(listen: heard, taster: false), .secondListen(heard), "no tasters: today's pill")
+    }
+
     // MARK: Helpers
 
     private func state(
