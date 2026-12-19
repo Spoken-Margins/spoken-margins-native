@@ -150,8 +150,14 @@ public struct FeedEntry: Codable, Equatable, Sendable, Identifiable {
             let pageLink = canonicalURL == audioURL ? nil : canonicalURL
             item.episodeLinks = EpisodeLinkedTextPage.episodeLinks(pageLink: pageLink, descriptionHTML: summary)
         }
-        // A restriction only ever adds: an item already known as restricted stays so (#5340).
-        if publisherBlocked == true { item.publisherBlocked = true }
+        // A private feed only ever adds (#5340). A feed block is the publisher's to take off: an entry from a read of
+        // the feed that found no block (an explicit false, written since #6109) lifts it; an entry with no answer, as
+        // stored before, keeps it.
+        if publisherBlocked == true {
+            item.publisherBlocked = true
+        } else if publisherBlocked == false {
+            item.publisherBlocked = nil
+        }
         if fromPrivateFeed == true { item.fromPrivateFeed = true }
         if let media = item.media, PlayableLength.ms(media: media) == nil,
            media.sourceType == .nativeMediaFile || media.sourceType == .remoteStream,

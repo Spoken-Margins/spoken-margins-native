@@ -4595,7 +4595,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Entries: Now Playing Share (PlaybackScreen.swift:747), finished card (PlaybackScreen.swift:606), Margins tab item heading (flow-map e147), item header (e184), Margin detail More (e158); five doors to one sheet. Link is the main button when built with SM_SHARE_LINK_CREATION, file is second (#3750, Build23SenderSharingExperience.swift:397); paused/ended links lead with file (#1728). Returns via the friend's reply file or reply box. returns_via was 'share-replies-back-received' (not a recorded feature).",
+   "notes": "Entries: Now Playing Share (PlaybackScreen.swift:747), finished card (PlaybackScreen.swift:606), Margins tab item heading (flow-map e147), item header (e184), Margin detail More (e158); five doors to one sheet. Link is the main button when built with SM_SHARE_LINK_CREATION, file is second (#3750, Build23SenderSharingExperience.swift:397); paused/ended links lead with file (#1728). When the background play check finds the episode won't play in a browser, the line names the cause from the item and, for a feed block, offers Check the feed again in place; a lifted block makes the next Share link build a new packet (#6109, ShareLinkSender.swift ShareLinkFeedCheckButton). Returns via the friend's reply file or reply box. returns_via was 'share-replies-back-received' (not a recorded feature).",
    "role": "step"
   },
   {
