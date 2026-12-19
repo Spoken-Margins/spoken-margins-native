@@ -1,6 +1,9 @@
 import Foundation
 import SessionKit
 import SessionKitPersistence
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Our own player's recent playing, kept so a Margin from the Watch or the Lock Screen, taken with no live session while
 /// Spoken Margins was playing an item, lands on that item at the time it was taken (#2542; `docs/design/live-sessions/
@@ -22,6 +25,56 @@ enum PlayerRunController {
     static var store: SQLiteSessionStore? { model?.store }
     /// What the Watch was last told the player has loaded (#3494).
     private static var publishedNowPlaying: WatchNowPlaying?
+
+    /// Whether the app runs in the background with no screen, as when a Watch transfer woke it (#6522). Replaceable in tests.
+    static var appIsInBackground: () -> Bool = {
+        #if canImport(UIKit)
+        UIApplication.shared.applicationState == .background
+        #else
+        false
+        #endif
+    }
+    /// How long a placement waits for the screen's own Library open in the foreground before it files as a quick session
+    /// (#6522). A ceiling, not a delay: it returns as soon as the Library is open. Replaceable in tests.
+    static var foregroundLibraryWait: Duration = .seconds(15)
+
+    /// Called once at launch with the app's model, before any Watch transfer that woke the app is filed (#6522). Until now
+    /// the model reached this controller only with its first snapshot change, which a launch with nothing playing (such as a
+    /// background launch by the Watch's own file transfer) never makes, so an "On this episode" Margin went to a quick session.
+    static func attach(_ model: Gate1AppModel) {
+        self.model = model
+    }
+
+    /// Makes the Library ready before a Margin is written onto an item (#6522). The store opens when the root view first
+    /// appears (`Gate1RootView`), which a background launch never does, and `fileOntoPlayerItem` with no store filed the
+    /// Margin as a quick session. Here:
+    /// - a launch's Library read already running is waited for, never taken over (that read is off the main thread, #3752);
+    /// - in the background, with no screen to open it, the Library is opened here, as the Follow Podcasts Shortcut does;
+    /// - in the foreground the screen's own open is waited for, up to `foregroundLibraryWait`, so the main thread is not
+    ///   held by a Library read while the first screen draws (#3752). Past that the placement files as a quick session.
+    /// Returns true when the store is open.
+    @discardableResult
+    static func prepareForPlacement() async -> Bool {
+        guard let model else { return false }
+        await model.launchLibraryRead.settled()
+        if model.store != nil { return true }
+        if appIsInBackground() {
+            MainThreadOperationLabels.shared.scoped("watch.placement.bootstrap") { model.bootstrapLibraryIfNeeded() }
+            return model.store != nil
+        }
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: foregroundLibraryWait)
+        while clock.now < deadline {
+            // A poll on the main actor, only while an item-aimed Margin waits on a launch whose screen has not opened the
+            // Library yet; nothing else waits on it except the next filing pass.
+            try? await Task.sleep(for: .milliseconds(100))
+            guard let model = self.model else { return false }
+            await model.launchLibraryRead.settled()
+            if model.store != nil, !model.launchLibraryRead.isReading { return true }
+            if model.libraryAccessError != nil { return false } // the open failed: no point waiting out the ceiling
+        }
+        return self.model?.store != nil
+    }
 
     /// Notes what the player reports now. Cheap: a few comparisons.
     static func note(_ snapshot: SessionSnapshot, in model: Gate1AppModel, at time: Date = Date()) {

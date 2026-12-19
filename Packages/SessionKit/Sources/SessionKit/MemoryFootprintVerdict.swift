@@ -9,7 +9,10 @@ import Foundation
 ///   voice), and so is the first one after a memory warning, since the app unloads its voices on a warning. It needs
 ///   at least four changes: six switches into one type, because a voice keeps settling for about two switches after it
 ///   loads (`minimumChangesPerType`). It takes the median, and with an even count the lower of the middle two,
-///   so that settling, or one reload, doesn't decide it.
+///   so that settling, or one reload, doesn't decide it. The last two changes must each reach the threshold too:
+///   a voice can settle over three switches rather than two (Supertonic on main-t3 at 7d99b9e, 2026-12-19: 301 → 311
+///   → 327 → 380 → 378 MB, and 158 → 222 → 265 → 281 → 281 on its rerun, #6574), which lifts the median over the
+///   threshold; but settling ends flat, while memory left behind at every switch still grows at the last ones.
 ///   A switch is sampled as the new item starts, so its footprint is mostly what the items before it left behind.
 ///   When listening alternates between two types, memory left behind by either one shows up in both types' changes,
 ///   and the verdict names every type that grew: the samples can't say which of the two leaves it.
@@ -40,8 +43,10 @@ public enum MemoryFootprintVerdict: Equatable, Sendable {
     /// The fewest changes per switch into one media type that are read for growth. After its engine loads, a voice
     /// keeps settling for about two more switches (Supertonic on main-t3 at c9e5697, 2026-11-22: 363 → 410 → 428 →
     /// 428 MB). With two changes both were that settling, and the verdict read it as 18 MB per switch. With four,
-    /// three must reach the threshold, and the settling supplies only two. Memory left behind at every switch still
-    /// reads as growth.
+    /// three must reach the threshold, and settling usually supplies only two; when it supplies three (#6574), the last
+    /// two changes, which must each reach the threshold too, are where it has ended. Memory left behind at every switch
+    /// still reads as growth. The cost: a leak near the threshold whose last or second-to-last switch dips under it
+    /// reads steady until the next switch.
     public static let minimumChangesPerType = 4
     /// Switches into each media type in the measured run (`PodcastToArticleMemoryTests`): the first loads the engine,
     /// the second is where measuring starts, and each one after it is a change.
@@ -93,11 +98,14 @@ public enum MemoryFootprintVerdict: Equatable, Sendable {
         var measured = false
         var grownSwitches: [(type: String, perSwitch: Double)] = []
         for type in typeOrder {
-            let changes = changesByType[type, default: []].sorted()
-            guard changes.count >= Self.minimumChangesPerType else { continue }
+            let inOrder = changesByType[type, default: []]
+            guard inOrder.count >= Self.minimumChangesPerType else { continue }
             measured = true
+            let changes = inOrder.sorted()
             let perSwitch = changes[(changes.count - 1) / 2]
-            if perSwitch >= Self.switchThresholdBytes { grownSwitches.append((type, perSwitch)) }
+            // Settling is front-loaded and ends flat; memory left behind at every switch is still there at the last two.
+            let stillGrowing = inOrder.suffix(2).allSatisfy { $0 >= Self.switchThresholdBytes }
+            if perSwitch >= Self.switchThresholdBytes, stillGrowing { grownSwitches.append((type, perSwitch)) }
         }
 
         var worstMinute: (type: String, perMinute: Double)?

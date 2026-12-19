@@ -520,7 +520,8 @@ struct ShareSheetRouting: Sendable {
 
     /// Copies an audio file into the App Group under the name the share gave it. Anything that isn't one of the app's audio
     /// files (a `.wav`, say) or that can't be copied lets the next representation try.
-    private func audioOutcome(copying url: URL, candidate: ProviderCandidate) -> ShareSheetCandidateOutcome<SharedImport> {
+    /// Also the several-file share's audio copy (#6406), in the controller.
+    func audioOutcome(copying url: URL, candidate: ProviderCandidate) -> ShareSheetCandidateOutcome<SharedImport> {
         guard let name = SharedAudioHandoffFolder.fileName(
             suggestedName: candidate.provider.suggestedName, providerFileURL: url,
             fallbackExtension: audioExtension(of: candidate.identifier)

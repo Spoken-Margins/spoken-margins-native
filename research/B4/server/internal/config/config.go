@@ -43,10 +43,14 @@ const (
 	ServiceRelay          = "relay"
 	ServiceClubs          = "clubs"
 	ServiceReplies        = "replies"
+	// Quote gates the web listener's quote finder (#6376, api/quote.go): range-reading and
+	// transcribing a minute or so of an episode on this box. Off by default, and stays off until
+	// transcription speed on the box has been measured.
+	ServiceQuote = "quote"
 )
 
 // KnownServices are the switches the owner can flip.
-var KnownServices = []string{ServiceLinks, ServiceAttest, ServiceBridge, ServiceMaps, ServiceTokens, ServiceMapUploadToken, ServiceRelay, ServiceClubs, ServiceReplies}
+var KnownServices = []string{ServiceLinks, ServiceAttest, ServiceBridge, ServiceMaps, ServiceTokens, ServiceMapUploadToken, ServiceRelay, ServiceClubs, ServiceReplies, ServiceQuote}
 
 type Service struct {
 	Enabled bool `json:"enabled"`
