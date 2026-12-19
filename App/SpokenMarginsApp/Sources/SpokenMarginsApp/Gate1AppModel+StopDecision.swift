@@ -26,39 +26,98 @@ extension Gate1AppModel {
         return (selectedItem.interjections + selectedItem.itemOwnMargins).filter { seen.insert($0.id).inserted }
     }
 
+    /// The stops of `layer`'s set, for a decision's "2 of 3" on the recording and writing screens. Empty for a friend's
+    /// layer, which needs none.
+    func decisionSiblings(_ layer: ImportedCommentaryLayer) -> [ImportedCommentaryInterjection] {
+        guard layer.isStopLayer else { return [] }
+        if let stored = selectedItem.importedCommentaryInterjections[layer.id], !stored.isEmpty { return stored }
+        return sharedMarginRows.filter { $0.layer.id == layer.id }.map(\.interjection)
+    }
+
     /// The answer link for a Margin started now while a question is on the card (#6345): it beats the 20 s window.
     var decisionCardReply: MarginReplyDraft? {
         guard let (record, layer) = decisionOnCard else { return nil }
-        return MarginReplyDraft(parent: record, in: layer)
+        return MarginReplyDraft(parent: record, in: layer, siblings: decisionSiblings(layer))
     }
 
-    /// A choice tapped on the card: saved as the listener's written answer at this place, tied to the question.
+    /// A choice tapped on the card: saved as the listener's written answer at this place, tied to the question. The card
+    /// stays for 5 s with "✓ Answered: …" and Undo (Design, "Choice tapped"), though the question it asked has gone.
     func answerDecisionOnCard(with choice: String) {
         guard let (record, layer) = decisionOnCard else { return }
-        answerDecision(record, in: layer, words: choice)
+        let asking = pinnedMarginCard
+        guard let saved = answerDecision(record, in: layer, words: choice),
+              let kept = asking?.answered(with: choice, marginId: saved.marginId) else { return }
+        let token = UUID()
+        DecisionAnsweredCard.shared.kept = .init(
+            card: kept, itemId: selectedItem.id, marginId: saved.marginId, sessionId: saved.sessionId, token: token)
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(PinnedMarginCard.answerUndoSeconds))
+            guard DecisionAnsweredCard.shared.kept?.token == token else { return }
+            DecisionAnsweredCard.shared.kept = nil
+            self?.objectWillChange.send()
+        }
+    }
+
+    /// The card kept after a tap on a choice, while it is the open item's and its 5 s last (nil otherwise).
+    var decisionAnsweredCard: PinnedMarginCard? {
+        guard let kept = DecisionAnsweredCard.shared.kept, kept.itemId == selectedItem.id else { return nil }
+        return kept.card
+    }
+
+    /// Undo on the kept card: deletes the answer just saved, and the card goes.
+    func undoDecisionAnswer() {
+        guard let kept = DecisionAnsweredCard.shared.kept else { return }
+        DecisionAnsweredCard.shared.kept = nil
+        objectWillChange.send()
+        run { engine in
+            snapshot = try engine.deleteInterjection(interjectionId: kept.marginId, sessionId: kept.sessionId)
+            refreshSelectedItemInBackground()
+            reportSuccess("Answer removed.")
+        }
+        refreshMarginRowsInBackground(forItem: kept.itemId)
+    }
+
+    /// Puts the kept card away (its Dismiss).
+    func dismissDecisionAnsweredCard() {
+        guard DecisionAnsweredCard.shared.kept != nil else { return }
+        DecisionAnsweredCard.shared.kept = nil
+        objectWillChange.send()
+    }
+
+    /// A choice tapped on the Margins tab's sheet (#6345 Design): the item opens at the question's place, as Answer does,
+    /// and those words are saved as the written answer there.
+    func answerDecisionAtItsPlace(_ record: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer, words: String) {
+        guard !rejectNavigationOrSessionMutationWhileRecording("answer_decision"), layer.isStopLayer, record.decision != nil,
+              moveToReplyPlace(of: record, in: layer) else { return }
+        answerDecision(record, in: layer, words: words)
     }
 
     /// Saves `words` as the listener's own written Margin answering the decision `record` (#6345). The answer is an ordinary
     /// Margin of theirs; only its `stopAnswer` link names the question, so it never travels in a packet or the export. A
     /// question being read stops first, and a card waiting for a tap goes; the source carries on.
-    func answerDecision(_ record: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer, words: String) {
-        guard let engine, !rejectNavigationOrSessionMutationWhileRecording("answer_decision") else { return }
+    /// Returns the saved Margin's id and session, or nil when nothing was saved.
+    @discardableResult
+    func answerDecision(_ record: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer, words: String)
+        -> (marginId: String, sessionId: String)? {
+        guard let engine, !rejectNavigationOrSessionMutationWhileRecording("answer_decision") else { return nil }
         let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty else { return nil }
         if playingImportedCommentary?.interjection.id == record.id { stopImportedCommentaryPlayback(resumeSource: true) }
         if pendingImportedCommentary?.interjection.id == record.id { dismissPendingImportedCommentary() }
+        let capture: WrittenInterjectionCapture
         do {
-            let capture = try engine.beginWrittenInterjection(replyTo: record.replyLink(in: layer))
+            capture = try engine.beginWrittenInterjection(replyTo: record.replyLink(in: layer))
             snapshot = try engine.saveWrittenInterjection(captureId: capture.id, text: text)
         } catch {
             reportFailure(error, context: "Your answer couldn't be saved")
-            return
+            return nil
         }
         markDecisionReached(record)
         refreshSelectedItemInBackground()
         refreshMarginRowsInBackground(forItem: layer.itemId)
         AppHaptics.play(.saved)
         reportConfirmation("Answer saved: \(text)", savesMargin: true)
+        return (capture.marginId, capture.sessionId)
     }
 
     /// The listener met the question (its card showed, it was read, Skim landed on it, or it was answered): with a default, that
@@ -131,4 +190,21 @@ extension Gate1AppModel {
     private func decisionReachedFailed(_ recordId: String, _ error: Error) {
         diagnostics["decisionReached:\(recordId)"] = "failed:\(SafeErrorText.describe(error))"
     }
+}
+
+/// The decision card kept for 5 s after a tap on one of its choices (#6345 Design, "Choice tapped"), with the answer Undo
+/// deletes. Not more `@Published` on `Gate1AppModel`: the model redraws when it is set or ends.
+@MainActor
+final class DecisionAnsweredCard {
+    static let shared = DecisionAnsweredCard()
+
+    struct Kept {
+        let card: PinnedMarginCard
+        let itemId: String
+        let marginId: String
+        let sessionId: String
+        let token: UUID
+    }
+
+    var kept: Kept?
 }

@@ -58,6 +58,8 @@ extension Gate1AppModel {
                 position: PinnedMarginCard.position(pending.index, of: pending.count), noun: sourceNoun,
                 decision: cardDecision(pending.interjection, in: pending.layer))
         }
+        // A choice just tapped: the card that asked stays 5 s with what was answered and Undo (#6345).
+        if let answered = decisionAnsweredCard { return answered }
         if let moment = marginMoment {
             let current = moment.playing ?? moment.target
             let run: PinnedMarginCard.Run = moment.isReview ? .review : hearItLandRun(forMomentTarget: moment.target.marginId)
@@ -117,11 +119,8 @@ extension Gate1AppModel {
     /// An assistant's question for the card, with the answer the listener already gave (#6345). Nil for any other Margin.
     private func cardDecision(_ record: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer) -> PinnedMarginCard.Decision? {
         guard layer.isStopLayer, record.decision != nil else { return nil }
-        let subject = SilentMarginLanding.subject(for: layer)
-        var related: [String: [ImportedCommentaryInterjection]] = [:]
-        for other in selectedItem.importedCommentaryLayers where other.isStopLayer && SilentMarginLanding.subject(for: other) == subject {
-            related[other.packageDigest] = selectedItem.importedCommentaryInterjections[other.id] ?? []
-        }
+        let related = DecisionAnswers.related(
+            to: layer, layers: selectedItem.importedCommentaryLayers, records: selectedItem.importedCommentaryInterjections)
         return DecisionAnswers.cardDecision(for: record, in: layer, margins: decisionAnswerMargins, related: related)
     }
 

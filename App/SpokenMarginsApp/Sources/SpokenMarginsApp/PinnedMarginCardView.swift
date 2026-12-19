@@ -105,13 +105,15 @@ struct PinnedMarginCardView: View {
         case .keepListening, .stopReview, .stopPlayingMine: model.endMarginMoment()
         case .listen: model.listenToPendingImportedCommentary()
         case .dismiss: model.skipPendingImportedCommentary()
-        case .dismissSilentMargin: model.dismissSilentMarginLanding()
+        case .dismissSilentMargin:
+            if model.decisionAnsweredCard != nil { model.dismissDecisionAnsweredCard() } else { model.dismissSilentMarginLanding() }
         case .startEarlier: model.startMarginEarlier()
         case .letFriendKnow:
             if case .caughtUp(_, _, let text, _) = model.pinnedMarginCard?.stage { caughtUpShare = PlainTextShare(text: text) }
         case .dismissCaughtUp: model.noteCatchUp(.dismissed)
         case .changeMarginDestination: model.reopenMarginDestination()
         case .answer(let choice): model.answerDecisionOnCard(with: choice)
+        case .undoAnswer: model.undoDecisionAnswer()
         }
     }
 
@@ -380,6 +382,7 @@ struct PinnedMarginCardBody: View {
         case .dismissCaughtUp: "pinnedCard.dismissCaughtUp"
         case .changeMarginDestination: "marginCard.changeMarginDestination"
         case .answer: "marginCard.decision.choice"
+        case .undoAnswer: "marginCard.decision.undo"
         }
     }
 
@@ -395,6 +398,7 @@ struct PinnedMarginCardBody: View {
         case .letFriendKnow: "paperplane"
         case .changeMarginDestination: "tray.full"
         case .answer: "checkmark"
+        case .undoAnswer: "arrow.uturn.backward"
         }
     }
 }

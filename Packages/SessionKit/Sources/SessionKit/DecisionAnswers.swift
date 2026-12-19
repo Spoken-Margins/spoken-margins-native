@@ -15,6 +15,25 @@ public enum DecisionAnswers {
         case open
         /// Never reached: not heard, not landed on.
         case notReached = "not_reached"
+
+        /// The Manage sheet's number badge. Its shape carries the state, never colour alone (Design "Sheet").
+        public var badge: Badge {
+            switch self {
+            case .answered: .filledCheck
+            case .defaultTaken: .ring
+            case .open: .heavyRing
+            case .notReached: .dashedRing
+            }
+        }
+    }
+
+    /// A row's badge on the Manage sheet: a filled disc with ✓ (answered), a ring around the number (the default stands), a
+    /// heavy ring (open, no default) and a dashed ring (not reached).
+    public enum Badge: Equatable, Sendable {
+        case filledCheck
+        case ring
+        case heavyRing
+        case dashedRing
     }
 
     public enum Kind: String, Codable, Equatable, Sendable {
@@ -95,12 +114,7 @@ public enum DecisionAnswers {
                   let id = decisionIdByStop[stopKey(link.parentPackageDigest, link.parentPackageScopedId)] else { continue }
             answersById[id, default: []].append(answer(margin))
         }
-        let ordered = records.filter { $0.decision != nil }.sorted { lhs, rhs in
-            let left = lhs.resolution.localStartChar ?? Int.max
-            let right = rhs.resolution.localStartChar ?? Int.max
-            return left != right ? left < right : stopNumber(lhs) < stopNumber(rhs)
-        }
-        return ordered.enumerated().compactMap { index, record in
+        return readingOrder(records).enumerated().compactMap { index, record in
             guard let decision = record.decision else { return nil }
             let answers = (answersById[decision.id] ?? [])
                 .map { reKind($0, decision: decision) }
@@ -113,6 +127,31 @@ public enum DecisionAnswers {
             return Row(number: index + 1, question: record.approvedTranscript, decision: decision, state: state,
                        answers: answers, stopRecordId: record.id)
         }
+    }
+
+    /// Every stop set of `layer`'s contributor on the item, keyed by digest, the set itself included: the `related` that
+    /// `rows` and `cardDecision` read, so answers follow a question's id into a re-sent set.
+    public static func related(
+        to layer: ImportedCommentaryLayer, layers: [ImportedCommentaryLayer], records: [String: [ImportedCommentaryInterjection]]
+    ) -> [String: [ImportedCommentaryInterjection]] {
+        let subject = SilentMarginLanding.subject(for: layer)
+        var related: [String: [ImportedCommentaryInterjection]] = [:]
+        for other in layers where other.isStopLayer && SilentMarginLanding.subject(for: other) == subject {
+            related[other.packageDigest] = records[other.id] ?? []
+        }
+        related[layer.packageDigest] = records[layer.id] ?? []
+        return related
+    }
+
+    /// The line under a stop set's card on the item screen ("1 answered · 1 open", Design "Item screen"): nil for a set
+    /// with no decision, or none answered or open yet.
+    public static func countsLine(
+        layer: ImportedCommentaryLayer, layers: [ImportedCommentaryLayer], records: [String: [ImportedCommentaryInterjection]],
+        margins: [Interjection]
+    ) -> String? {
+        let own = records[layer.id] ?? []
+        guard layer.isStopLayer, own.contains(where: { $0.decision != nil }) else { return nil }
+        return countsLine(rows(records: own, related: related(to: layer, layers: layers, records: records), margins: margins))
     }
 
     /// "1 answered · 1 open" under the set's title, or nil when there is nothing to count yet.
@@ -224,6 +263,29 @@ public enum DecisionAnswers {
         return ("\(by) asks:", parts.joined(separator: " "))
     }
 
+    /// The eyebrow over a decision on the Margins tab's sheet: "✦ Claude asks · 9 min in" (#6345 Design). Without a
+    /// place, "✦ Claude asks".
+    public static func askingEyebrow(by: String, minutesIn: Int?) -> String {
+        let head = "\u{2726} \(by) asks"
+        guard let minutesIn else { return head }
+        return head + " \u{00B7} " + (minutesIn > 0 ? "\(minutesIn) min in" : "at the start")
+    }
+
+    /// One choice as the card and the Margins tab draw it: the default first and marked by its shape and its words.
+    public struct Choice: Equatable, Sendable, Identifiable {
+        public var title: String
+        public var isDefault: Bool
+        public var id: String { title }
+        /// "Ship Friday, default".
+        public var accessibilityLabel: String { isDefault ? "\(title), default" : title }
+    }
+
+    /// The choices of `decision`, the default first.
+    public static func choices(_ decision: StopDecision) -> [Choice] {
+        let ordered = decision.options.filter { $0 == decision.defaultOption } + decision.options.filter { $0 != decision.defaultOption }
+        return ordered.map { Choice(title: $0, isDefault: $0 == decision.defaultOption) }
+    }
+
     static func orList(_ options: [String]) -> String {
         guard options.count > 1 else { return options.first ?? "" }
         return options.dropLast().joined(separator: ", ") + ", or " + (options.last ?? "")
@@ -254,6 +316,29 @@ public enum DecisionAnswers {
         let answered = newest.map { $0.words.map { decision.choice(matching: $0) ?? $0 } ?? "your voice answer" }
         return PinnedMarginCard.Decision(
             question: record.approvedTranscript, options: decision.options, defaultOption: decision.defaultOption, answeredWith: answered)
+    }
+
+    /// A decision's place among its set's decisions: "2 of 3".
+    public struct Place: Equatable, Sendable {
+        public var number: Int
+        public var count: Int
+    }
+
+    /// Where `record` stands among the decisions of `siblings` (its set's stops), in reading order. Nil when it is not one
+    /// of them, or is the set's only decision (never "1 of 1").
+    public static func place(of record: ImportedCommentaryInterjection, among siblings: [ImportedCommentaryInterjection]) -> Place? {
+        let ordered = readingOrder(siblings)
+        guard ordered.count > 1, let index = ordered.firstIndex(where: { $0.id == record.id }) else { return nil }
+        return Place(number: index + 1, count: ordered.count)
+    }
+
+    /// The decisions of `records`, in reading order: by place, then by stop number.
+    static func readingOrder(_ records: [ImportedCommentaryInterjection]) -> [ImportedCommentaryInterjection] {
+        records.filter { $0.decision != nil }.sorted { lhs, rhs in
+            let left = lhs.resolution.localStartChar ?? Int.max
+            let right = rhs.resolution.localStartChar ?? Int.max
+            return left != right ? left < right : stopNumber(lhs) < stopNumber(rhs)
+        }
     }
 
     static func stopKey(_ digest: String, _ scopedId: String) -> String { digest + "\u{1F}" + scopedId }

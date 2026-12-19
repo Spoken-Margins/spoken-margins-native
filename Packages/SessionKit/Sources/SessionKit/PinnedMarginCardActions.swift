@@ -38,6 +38,8 @@ extension PinnedMarginCard {
             case changeMarginDestination
             /// One of an assistant's choices on its decision's card (#6345): saves a written answer of those words.
             case answer(String)
+            /// Deletes the answer just saved from a decision's card (`Decision.undoMarginId`), within its 5 s.
+            case undoAnswer
 
             /// Held while a Margin is being recorded (`recordingNavigationIsLocked`): drawn dimmed, not hidden.
             public var followsNavigationLock: Bool { self == .goToNextMargin || self == .startEarlier }
@@ -113,7 +115,10 @@ extension PinnedMarginCard {
         default:
             return nil
         }
-        guard decision.answeredWith == nil else { return [exit] }
+        guard decision.answeredWith == nil else {
+            guard decision.undoMarginId != nil else { return [exit] }
+            return [Action(job: .undoAnswer, title: "Undo", hint: "Deletes this answer.", prominence: .secondary), exit]
+        }
         let ordered = decision.options.filter { $0 == decision.defaultOption } + decision.options.filter { $0 != decision.defaultOption }
         let choices = ordered.map { option in
             Action(

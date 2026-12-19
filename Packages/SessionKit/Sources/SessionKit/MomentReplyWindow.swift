@@ -10,6 +10,7 @@ public enum MomentReplyWindow {
         guard let row = rows.first(where: {
             SharedMarginReview.marginId(layerId: $0.layer.id, interjectionId: $0.interjection.id) == marginId
         }) else { return nil }
-        return MarginReplyDraft(parent: row.interjection, in: row.layer)
+        let siblings = rows.filter { $0.layer.id == row.layer.id }.map(\.interjection)
+        return MarginReplyDraft(parent: row.interjection, in: row.layer, siblings: siblings)
     }
 }

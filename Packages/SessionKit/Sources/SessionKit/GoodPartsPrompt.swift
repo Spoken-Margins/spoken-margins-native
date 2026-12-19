@@ -174,6 +174,8 @@ public enum GoodPartsSheetWords {
     public static let notNowTitle = "Not now"
     public static let doneTitle = "Done"
     public static let removeTitle = "Remove these stops"
+    /// A set that asks: "Remove these decisions" (#6345 Design, "Sheet").
+    public static func removeTitle(hasDecisions: Bool) -> String { hasDecisions ? "Remove these decisions" : removeTitle }
     public static let notFoundHeader = "Not found in this copy"
     public static let stripAccessibilityLabel = "Your AI marks a few stops along the article"
     public static let readingLine = "Reading your AI's reply…"

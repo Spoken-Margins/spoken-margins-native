@@ -193,12 +193,15 @@ public struct PinnedMarginCard: Equatable, Sendable {
         public var defaultOption: String?
         /// The choice the listener just tapped: the choices give way to "✓ Answered: …".
         public var answeredWith: String?
+        /// The answer just saved from this card, while Undo can still delete it (`answerUndoSeconds`). Nil otherwise.
+        public var undoMarginId: String?
 
-        public init(question: String, options: [String], defaultOption: String?, answeredWith: String? = nil) {
+        public init(question: String, options: [String], defaultOption: String?, answeredWith: String? = nil, undoMarginId: String? = nil) {
             self.question = question
             self.options = options
             self.defaultOption = defaultOption
             self.answeredWith = answeredWith
+            self.undoMarginId = undoMarginId
         }
 
         /// The card's line under the headline: the question, or what was answered, or (no default) that it stays open.
@@ -207,6 +210,20 @@ public struct PinnedMarginCard: Equatable, Sendable {
             if defaultOption == nil { return "\(question) No default: stays open until you answer." }
             return question
         }
+    }
+
+    /// How long a decision's card stays after a choice is tapped, with Undo (#6345 Design, "Choice tapped").
+    public static let answerUndoSeconds: TimeInterval = 5
+
+    /// This decision's card once `words` are saved as the answer `marginId` (#6345 Design, "Choice tapped"): the same
+    /// headline and question, the choices given way to "✓ Answered: …", and Undo beside the way out. The card no longer
+    /// waits for a tap or reads, so it stands like a card Skim landed on. Nil for any card that asks nothing.
+    public func answered(with words: String, marginId: String) -> PinnedMarginCard? {
+        guard var decision else { return nil }
+        decision.answeredWith = decision.options.first { StopDecision.key($0) == StopDecision.key(words) } ?? words
+        decision.undoMarginId = marginId
+        return PinnedMarginCard(subject: subject, stage: .silentHere(words: nil, isApproximate: false), position: position, noun: noun,
+                                decision: decision)
     }
 
     /// "Skip to the Margins" and a can't-play listening are a review: the Margins follow one another and Next Margin moves

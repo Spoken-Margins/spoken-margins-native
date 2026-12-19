@@ -15,7 +15,9 @@ struct ExperienceReplyChoiceRow: View {
 
     var body: some View {
         if let caption = choice.caption, let title = choice.switchTitle {
-            if choice.isIndependent {
+            if let question = choice.decisionQuestion {
+                decisionRow(caption: caption, question: question, title: title)
+            } else if choice.isIndependent {
                 VStack(alignment: .leading, spacing: 4) {
                     captionLabel(caption, systemImage: "arrowshape.turn.up.left")
                     Button(action: switchReply) {
@@ -41,6 +43,30 @@ struct ExperienceReplyChoiceRow: View {
                     .accessibilityIdentifier("\(identifierPrefix).replyToggle.button")
                 }
             }
+        }
+    }
+
+    /// An answer to an assistant's decision (#6345 Design, "Recording screen"): the caption "✦ Answering Claude · 2 of 3",
+    /// the question, and the switch "Answer this question". Off, the Margin is an ordinary one; the switch's state says so.
+    private func decisionRow(caption: String, question: String, title: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(caption)
+                .font(.caption.weight(.semibold))
+                .textCase(.uppercase)
+                .foregroundStyle(captionColor)
+                .accessibilityLabel(caption)
+                .accessibilityIdentifier("\(identifierPrefix).replyCaption.label")
+            Text(question)
+                .font(.subheadline)
+                .foregroundStyle(captionColor)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("\(identifierPrefix).decisionQuestion.label")
+            Toggle(title, isOn: Binding(get: { !choice.isIndependent }, set: { _ in switchReply() }))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(captionColor)
+                .tint(controlColor)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("\(identifierPrefix).replyToggle.button")
         }
     }
 

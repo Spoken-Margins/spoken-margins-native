@@ -136,10 +136,20 @@ private struct Build23ImportedLayerList: View, Equatable {
                     Image(systemName: layer.stopsByPerson ? "person.crop.circle" : "sparkles")
                         .foregroundStyle(AppColors.plum)
                         .accessibilityHidden(true)
-                    Text(title)
-                        .font(.headline)
-                        .foregroundStyle(AppColors.text)
-                        .multilineTextAlignment(.leading)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title)
+                            .font(.headline)
+                            .foregroundStyle(AppColors.text)
+                            .multilineTextAlignment(.leading)
+                        // "1 answered · 1 open" for a set that asks (#6345 Design, "Item screen").
+                        if let counts = layer.stopSetCountsLine {
+                            Text(counts)
+                                .font(.subheadline)
+                                .foregroundStyle(AppColors.secondaryText)
+                                .multilineTextAlignment(.leading)
+                                .accessibilityIdentifier("build23.imported.layer.\(layer.id).decisionCounts")
+                        }
+                    }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right")
                         .font(.footnote.weight(.semibold))

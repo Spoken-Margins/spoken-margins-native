@@ -1,6 +1,7 @@
 import SwiftUI
 import SessionKit
 import SessionKitPersistence
+import SessionKitSharing
 
 /// The listener's Margins, grouped by item, and the Margins friends shared.
 ///
@@ -1001,7 +1002,7 @@ struct SharedMarginDetailView: View {
     /// The model's current copy, so placement progress updates while the sheet is open (#872).
     private var current: SharedMarginRow { model.sharedMarginRows.first { $0.id == row.id } ?? row }
 
-    private enum ReplyKind { case voice, written }
+    private enum ReplyKind: Equatable { case voice, written, choice(String) }
 
     /// The Margin this one answers, when this Margin is itself a reply and the parent is in the Library (#473).
     private var parentContext: MarginThreadPresentation.ParentContext? {
@@ -1011,6 +1012,13 @@ struct SharedMarginDetailView: View {
 
     private var isReplyWithoutParent: Bool {
         row.interjection.replyLinks?.isEmpty == false && parentContext == nil
+    }
+
+    /// "✦ Claude asks · 9 min in" for an assistant's decision; nil for any other Margin.
+    private var decisionEyebrow: String? {
+        guard row.layer.isStopLayer, row.interjection.decision != nil else { return nil }
+        let by = SilentMarginLanding.subject(for: row.layer).name ?? "Your AI"
+        return DecisionAnswers.askingEyebrow(by: by, minutesIn: row.interjection.resolution.localStartChar.map(StopLayerPlan.minutesIn(offset:)))
     }
 
     /// The sheet closes first and the recorder opens when it has gone, as Open Item does.
@@ -1023,8 +1031,15 @@ struct SharedMarginDetailView: View {
         NavigationStack {
             List {
                 Section {
-                    Label("Shared · \(row.collectionLabel)", systemImage: row.layer.isStopLayer ? "sparkles" : "person.2")
-                        .font(.subheadline)
+                    if let eyebrow = decisionEyebrow {
+                        // "✦ Claude asks · 9 min in" over the question (#6345 Design, "Margins tab row sheet").
+                        Text(eyebrow)
+                            .font(.subheadline)
+                            .accessibilityIdentifier("sharedMargin.decision.eyebrow")
+                    } else {
+                        Label("Shared · \(row.collectionLabel)", systemImage: row.layer.isStopLayer ? "sparkles" : "person.2")
+                            .font(.subheadline)
+                    }
                     Text(row.interjection.shownTranscript)
                         .font(.system(.title3, design: .serif))
                         .textSelection(.enabled)
@@ -1079,6 +1094,15 @@ struct SharedMarginDetailView: View {
                 if current.layer.itemId != nil, current.layer.isStopLayer, current.interjection.decision != nil,
                    SharedMarginReplyPlace(current.interjection) != nil {
                     Section {
+                        // The choices, tappable as on the card: the default first, marked by its filled dot and its words.
+                        ForEach(current.interjection.decision.map(DecisionAnswers.choices) ?? []) { choice in
+                            Button(choice.title, systemImage: choice.isDefault ? "largecircle.fill.circle" : "circle") {
+                                pendingReply = .choice(choice.title)
+                                dismiss()
+                            }
+                            .accessibilityLabel(choice.accessibilityLabel)
+                            .accessibilityIdentifier("sharedMargin.decision.choice.\(choice.isDefault ? "default" : choice.title)")
+                        }
                         Button("Answer", systemImage: "mic.fill") { reply(inWriting: false) }
                             .accessibilityIdentifier("sharedMargin.answer.button")
                         Button("Answer in writing", systemImage: "square.and.pencil") { reply(inWriting: true) }
@@ -1153,7 +1177,11 @@ struct SharedMarginDetailView: View {
                 if shouldOpenItem, let itemID = row.layer.itemId { model.openItemFromTap(id: itemID) }
                 if goesToMargin { model.goToSharedMargin(current) }
                 goesToMargin = false
-                if let pendingReply { model.replyToSharedMargin(current, inWriting: pendingReply == .written) }
+                switch pendingReply {
+                case .choice(let words)?: model.answerDecisionAtItsPlace(current.interjection, in: current.layer, words: words)
+                case .voice?, .written?: model.replyToSharedMargin(current, inWriting: pendingReply == .written)
+                case nil: break
+                }
                 pendingReply = nil
             }
         }

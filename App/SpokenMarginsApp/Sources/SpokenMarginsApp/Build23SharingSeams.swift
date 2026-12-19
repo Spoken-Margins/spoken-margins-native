@@ -294,6 +294,8 @@ struct Build23ImportedLayerSnapshot: Identifiable, Equatable {
     var receipt: ReplyReceipt.Offer? = nil
     /// "✦ 5 stops from Claude" for a stop set (#5475), whose card is that one line and opens Manage. Nil for a friend's layer.
     var stopSetTitle: String? = nil
+    /// "1 answered · 1 open" under a stop set's title when it asks (#6345). Nil with nothing to count.
+    var stopSetCountsLine: String? = nil
     /// A person's stops, not an AI's: the card's symbol.
     var stopsByPerson = false
 }
@@ -800,6 +802,9 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
                     receipt: receipts.byLayer[layer.id],
                     stopSetTitle: layer.isStopLayer ? StopLayerPlan.setTitle(
                         layer: layer, records: item.importedCommentaryInterjections[layer.id, default: []]) : nil,
+                    stopSetCountsLine: DecisionAnswers.countsLine(
+                        layer: layer, layers: item.importedCommentaryLayers, records: item.importedCommentaryInterjections,
+                        margins: item.interjections + item.itemOwnMargins),
                     stopsByPerson: layer.stopMaker == .person
                 )
             }

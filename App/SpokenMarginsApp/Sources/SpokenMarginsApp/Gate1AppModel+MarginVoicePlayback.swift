@@ -184,7 +184,7 @@ extension Gate1AppModel {
             )
             recordMarginVoiceEvent("start", player: "shared") // after the start call, so a start that throws logs no start
             if let itemId = prompt.layer.itemId {
-                if let draft = MarginReplyDraft(parent: prompt.interjection, in: prompt.layer) {
+                if let draft = MarginReplyDraft(parent: prompt.interjection, in: prompt.layer, siblings: decisionSiblings(prompt.layer)) {
                     marginCapture.sharedMarginBegan(draft, itemId: itemId) // a Margin recorded over it answers it (#473)
                 } else {
                     marginCapture.forgetSharedReply() // a stop answers nothing (#5475), nor does the Margin before it

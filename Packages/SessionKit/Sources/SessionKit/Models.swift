@@ -1540,6 +1540,8 @@ public struct MarginTidyDecision: Codable, Equatable, Sendable {
 }
 
 public struct WrittenInterjectionCapture: Equatable, Sendable {
+    /// The id the Margin gets when this capture is saved (`SessionEngine.saveWrittenInterjection`).
+    public var marginId: String { "ij-written-\(id)" }
     public let id: String
     public let sessionId: String
     public let itemId: String

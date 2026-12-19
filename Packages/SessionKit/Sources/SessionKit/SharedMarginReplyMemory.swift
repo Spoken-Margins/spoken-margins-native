@@ -66,11 +66,19 @@ public struct MarginReplyChoice: Equatable, Sendable {
         isIndependent.toggle()
     }
 
-    /// The line the recording, writing and Margin screens show: whom the Margin answers, or that it is not a reply.
+    /// The line the recording, writing and Margin screens show: whom the Margin answers, or that it is not a reply. An
+    /// answer to a decision keeps its caption either way: its switch says whether it answers (#6345).
     public var caption: String? {
         guard let suggested else { return nil }
-        return isIndependent ? MarginReplyWords.notAReply : suggested.caption
+        return isIndependent && !suggested.answersDecision ? MarginReplyWords.notAReply : suggested.caption
     }
+
+    /// Whether the suggestion is one of an assistant's decisions: the screens show its question and the switch
+    /// "Answer this question" (#6345 Design).
+    public var answersDecision: Bool { suggested?.answersDecision == true }
+
+    /// The decision's question, for its own line under the caption. Nil for a friend's Margin.
+    public var decisionQuestion: String? { answersDecision ? suggested?.parentText : nil }
 
     /// What the writing screen's empty editor asks (#3792). While the Margin answers a friend it names them, since the
     /// line above the editor already says "Replying to …" and "What do you want to remember?" would name a second job.
@@ -88,6 +96,7 @@ public struct MarginReplyChoice: Equatable, Sendable {
     /// it. The words carry the state, not colour alone (#3890).
     public var switchTitle: String? {
         guard let suggested else { return nil }
+        if suggested.answersDecision { return MarginReplyWords.answerThisQuestionTitle }
         return isIndependent ? "Reply to \(MarginReplyWords.name(suggested.parentSenderLabel))" : MarginReplyWords.stopReplyingTitle
     }
 }
