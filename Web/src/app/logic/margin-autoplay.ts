@@ -13,16 +13,78 @@
 //   runs on after the Margin has played never does, since the previous time is already past it.
 // - The web model keeps no "approximate" flag on a Margin (a percent-placed one is stored at its estimated second),
 //   so every Margin fires at its stored moment.
+// - A Margin with no usable time in this copy plays after the others, when the episode ends, as in the app
+//   (SharedMarginPrompts.plan, `.afterOthers`, #3789, #4347): one before 0, or past the end of a copy whose length is
+//   known (a copy a few seconds shorter for its ads). It has no moment to cross. Every other Margin keeps its own
+//   moment; the end of the episode crosses whatever is left up to and including the end (`CrossingClock.ended`),
+//   because the browser's last time update while playing comes before the end and the one at the end arrives paused.
 // - The listener's own Margin made since the last time update, unless a seek came between, is not crossed: Record saves
 //   its Margin at the playhead and pauses there, so the first update after Play would otherwise fire it. A friend's
 //   Margin that appears mid-play (placed once the audio's length is known, imported) still fires on its moment.
 import type { Margin } from '../../shared/model.ts';
+import { formatClock } from '../../shared/clock.ts';
 
 /** The most media time one time update may cover and still count as playing (browsers send about four a second). */
 export const MAX_PLAYING_STEP_SECONDS = 3;
 
+/**
+ * The copy's length the rule below reads: the browser's length, but never less than where playback has got (a first
+ * length for an MP3 can be a short estimate, and a place playback reached is inside the copy). Undefined when unknown.
+ */
+export function copyLength(duration: number | undefined, playedTo?: number): number | undefined {
+  if (duration === undefined || !Number.isFinite(duration) || duration <= 0) return undefined;
+  return playedTo !== undefined && Number.isFinite(playedTo) ? Math.max(duration, playedTo) : duration;
+}
+
+/**
+ * Whether a Margin plays after the others, when the episode ends (the app's `.afterOthers`, SharedMarginPrompts.swift
+ * `plan`): a friend's Margin with no usable time, a time before 0, or one past the end of a copy `length` seconds long
+ * (`copyLength`). A Margin exactly at the end keeps its time. As in the app, only a friend's Margin: the listener's own
+ * are made at the playhead of this copy, and the app never plays its own Margins after the others.
+ */
+export function playsAfterOthers(margin: Pick<Margin, 'atSeconds' | 'author'>, length: number | undefined): boolean {
+  if (!firesByItself(margin)) return false;
+  if (!Number.isFinite(margin.atSeconds) || margin.atSeconds < 0) return true;
+  return length !== undefined && margin.atSeconds > length;
+}
+
+/** The row words for such a Margin, the app's own (SharedMarginPlacementWording.playsAfterOthers). */
+export const AFTER_OTHERS_WORDS = 'Plays after the others';
+
+/** The row's start for such a Margin: it plays where the listener is, so nothing jumps. */
+export const AFTER_OTHERS_START = 'Play this Margin';
+
+/** Where a Margin sits, in words: its clock time, or "Plays after the others". The one place every screen asks. */
+export function marginClock(margin: Pick<Margin, 'atSeconds' | 'author'>, length: number | undefined): string {
+  return playsAfterOthers(margin, length) ? AFTER_OTHERS_WORDS : formatClock(margin.atSeconds);
+}
+
+/** The same, inside a line after a name ("Sam plays after the others: …", "Sam 12:34: …"). */
+export function inlineMarginClock(margin: Pick<Margin, 'atSeconds' | 'author'>, length: number | undefined): string {
+  return playsAfterOthers(margin, length) ? AFTER_OTHERS_WORDS.toLowerCase() : formatClock(margin.atSeconds);
+}
+
+/** How near a known length the episode must be for its `ended` to count as the end (the app's 100%, ItemFinishedRule). */
+export const END_SLACK_SECONDS = 1;
+
+/**
+ * Whether an `ended` is the episode's real end, which plays the Margins after the others: the episode was playing, and
+ * it stopped within a second of the longest length this load has known. A download cut off at 20:00 of 60:00 fires
+ * `ended` too, as can a seek onto the end while paused (reopening a finished episode); neither is the end.
+ */
+export function isRealEnd(end: { at: number; longest: number | undefined; wasPlaying: boolean }): boolean {
+  if (!end.wasPlaying || !Number.isFinite(end.at)) return false;
+  const longest = copyLength(end.longest);
+  return longest !== undefined && end.at >= longest - END_SLACK_SECONDS;
+}
+
+/** The Margins that play after the others, in the order they were left (the app gives them one position, `.max`). */
+function afterOthers(margins: readonly Margin[], length: number | undefined): Margin[] {
+  return margins.filter((m) => playsAfterOthers(m, length));
+}
+
 /** True for a Margin that fires by itself during playback. */
-export function firesByItself(margin: Margin): boolean {
+export function firesByItself(margin: Pick<Margin, 'author'>): boolean {
   return margin.author !== undefined && margin.author !== '';
 }
 
@@ -36,12 +98,14 @@ export function dueMargins(
   now: number,
   /** Which Margins count. The Margins tab's Autoplay (part of #3216) passes every Margin and decides itself what plays. */
   counts: (margin: Margin) => boolean = firesByItself,
+  /** The browser's length now, when known: a friend's Margin past it plays after the others, not here (`playsAfterOthers`). */
+  duration?: number,
 ): Margin[] {
   if (previous === undefined || !Number.isFinite(previous) || !Number.isFinite(now)) return [];
   const step = now - previous;
   if (step <= 0 || step > MAX_PLAYING_STEP_SECONDS) return [];
   return margins
-    .filter((m) => counts(m) && m.atSeconds >= previous && m.atSeconds < now)
+    .filter((m) => counts(m) && !playsAfterOthers(m, copyLength(duration, now)) && m.atSeconds >= previous && m.atSeconds < now)
     .sort((a, b) => a.atSeconds - b.atSeconds);
 }
 
@@ -77,12 +141,34 @@ export class CrossingClock {
   }
 
   /** A time update while playing: the Margins crossed since the last one. */
-  update(margins: readonly Margin[], now: number, counts?: (margin: Margin) => boolean): Margin[] {
+  update(margins: readonly Margin[], now: number, counts?: (margin: Margin) => boolean, duration?: number): Margin[] {
     const known = this.known;
-    const due = dueMargins(known ? margins.filter((m) => known.has(m.id) || firesByItself(m)) : margins, this.last, now, counts);
+    const due = dueMargins(known ? margins.filter((m) => known.has(m.id) || firesByItself(m)) : margins, this.last, now, counts, duration);
     this.last = now;
     this.known = new Set(margins.map((m) => m.id));
     return due;
+  }
+
+  /**
+   * The episode really ended (`isRealEnd`) at `end` seconds: the Margins playback crossed on its way there (from the last
+   * update up to and including the end, which no time update while playing reaches), then those that play after the
+   * others (#4347), in the order they were left. A jump to the end crosses nothing on the way, as any skip, but the end
+   * is still reached, so those after the others play. `length` is the copy's length (`copyLength`), `end` by default.
+   */
+  ended(margins: readonly Margin[], end: number, counts: (margin: Margin) => boolean = firesByItself, length: number = end): Margin[] {
+    const last = this.last;
+    const known = this.known;
+    const candidates = known ? margins.filter((m) => known.has(m.id) || firesByItself(m)) : margins;
+    const copy = copyLength(length, end);
+    const step = last === undefined || !Number.isFinite(end) ? Infinity : end - last;
+    const crossed =
+      last !== undefined && step >= 0 && step <= MAX_PLAYING_STEP_SECONDS
+        ? candidates
+            .filter((m) => counts(m) && !playsAfterOthers(m, copy) && m.atSeconds >= last && m.atSeconds <= end)
+            .sort((a, b) => a.atSeconds - b.atSeconds)
+        : [];
+    if (Number.isFinite(end)) this.last = end;
+    return [...crossed, ...afterOthers(candidates.filter(counts), copy)];
   }
 }
 

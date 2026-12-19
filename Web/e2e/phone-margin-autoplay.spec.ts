@@ -426,3 +426,99 @@ for (const row of leadInRows) {
     expect(await audioTime(page)).toBeGreaterThan(last + 1);
   });
 }
+
+// A friend's Margin at the very end of the listener's copy (the sender's closing Margin on their last second), and one
+// past it (the sender's copy ran longer): playback ends at 180, and neither used to play (#6556). As in the app
+// (SharedMarginPrompts.plan), the one at the end plays where it is and the one past the end plays after the others, when
+// the episode ends; the episode stays at its end and does not start over.
+test('after Next Margin, Margins at and past the end of the episode play at its end, and it stays ended', async ({ page }) => {
+  test.setTimeout(150_000);
+  await watchPlays(page, false);
+  await fastEpisode(page);
+  await noAnswerOffer(page);
+  const trace = await traceMedia(page);
+  const nowPlaying = await openFile(page, [at('first', 30), at('end', 180), at('past', 185)]);
+  await startAtLanding(nowPlaying);
+  await expect.poll(() => audioTime(page), { timeout: 20_000 }).toBeGreaterThan(31);
+  const skip = nowPlaying.getByTestId('next-margin');
+  await expect(skip).toBeVisible({ timeout: 10_000 });
+  const before = (await plays(page)).length;
+  const endedBefore = trace.clipEnds;
+  await skip.click();
+  // No page reads through the lead-in (see the rows above): the console-fed trace says when both clips have ended.
+  await page.waitForTimeout((20 / EPISODE_SPEED + 3.5 * 2 + 3) * 1000);
+  try {
+    await expect.poll(() => trace.clipEnds - endedBefore, { timeout: 60_000, intervals: [500] }).toBeGreaterThanOrEqual(2);
+  } catch (error) {
+    console.log(`Media trace:\n${trace.lines.join('\n')}`);
+    throw error;
+  }
+  const after = (await plays(page)).slice(before);
+  const clips = after.filter((p) => p.kind === 'clip');
+  expect(clips).toHaveLength(2);
+  for (const clip of clips) {
+    expect(clip.at).toBeGreaterThanOrEqual(180 - PENDING_EARLY_SECONDS);
+    expect(clip.at).toBeLessThanOrEqual(180);
+    expect(clip.episodePaused).toBe(true);
+  }
+  // Nothing started the episode over after the end.
+  const lastClip = after.lastIndexOf(clips[1]);
+  expect(after.slice(lastClip + 1).filter((p) => p.kind === 'episode')).toHaveLength(0);
+  expect(await audioTime(page)).toBeGreaterThan(179.9);
+});
+
+// Played straight through with Autoplay: a Margin in the last second plays where it is (or at the end, when no time update
+// while playing lands after it), and one past the end plays after it when the episode ends (#6556). A packet can't carry
+// a time before 0 (write.ts clamps it), so that row is a unit test only.
+test('played through, a Margin in the last second plays there and one past the end plays at the end', async ({ page }) => {
+  test.setTimeout(150_000);
+  await watchPlays(page, false);
+  await fastEpisode(page);
+  await noAnswerOffer(page);
+  const trace = await traceMedia(page);
+  const nowPlaying = await openFile(page, [at('first', 30), at('last', 179.6), at('past', 185)]);
+  await startAtLanding(nowPlaying);
+  await expect.poll(() => audioTime(page), { timeout: 20_000 }).toBeGreaterThan(31);
+  const before = (await plays(page)).length;
+  const endedBefore = trace.clipEnds;
+  await page.waitForTimeout((150 / EPISODE_SPEED + 3.5 * 2 + 3) * 1000);
+  try {
+    await expect.poll(() => trace.clipEnds - endedBefore, { timeout: 60_000, intervals: [500] }).toBeGreaterThanOrEqual(2);
+  } catch (error) {
+    console.log(`Media trace:\n${trace.lines.join('\n')}`);
+    throw error;
+  }
+  const clips = (await plays(page)).slice(before).filter((p) => p.kind === 'clip');
+  expect(clips).toHaveLength(2);
+  expect(clips[0].at).toBeGreaterThanOrEqual(179.6);
+  expect(clips[0].at).toBeLessThanOrEqual(180);
+  expect(clips[1].at).toBeGreaterThanOrEqual(179.9);
+  expect(await audioTime(page)).toBeGreaterThan(179.9);
+});
+
+// A friend's Margin past the end of this copy has no time here: its row says "Plays after the others", and tapping it
+// plays it where the listener is, without moving the episode (the app's `.afterOthers`, "and when tapped"; #6556).
+test('tapping a Margin that plays after the others plays it where the listener is', async ({ page }) => {
+  test.setTimeout(90_000);
+  await watchPlays(page, false);
+  await noAnswerOffer(page);
+  const nowPlaying = await openFile(page, [at('first', 30), at('past', 185)]);
+  await startAtLanding(nowPlaying);
+  await expect.poll(() => audioTime(page), { timeout: 20_000 }).toBeGreaterThan(31);
+  await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => a.pause());
+  const here = await audioTime(page);
+  const tab = nowPlaying.getByRole('tab', { name: /Margins/ });
+  if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
+  const row = nowPlaying.getByTestId('mc-row').filter({ hasText: 'Margin past.' });
+  await expect(row).toContainText('Plays after the others');
+  await expect(row.getByTestId('mc-reply')).toHaveAccessibleName('Reply to Sam’s Margin');
+  const before = (await plays(page)).length;
+  await row.getByRole('button', { name: 'Play this Margin' }).click();
+  await expect.poll(async () => (await plays(page)).slice(before).filter((p) => p.kind === 'clip').length, { timeout: 10_000 }).toBe(1);
+  const clip = (await plays(page)).slice(before).find((p) => p.kind === 'clip');
+  expect(clip?.at).toBeGreaterThanOrEqual(here - 0.5);
+  expect(clip?.at).toBeLessThan(here + 1);
+  // Paused before the tap, the episode stays where it was after the Margin.
+  await page.waitForTimeout(4_000);
+  expect(Math.abs((await audioTime(page)) - here)).toBeLessThan(1);
+});

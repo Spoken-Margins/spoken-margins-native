@@ -214,3 +214,30 @@ test('hearing of a web Margin: yours, heard, unheard', () => {
   assert.equal(mcc.hearingOf({ ...base, id: 'h', author: 'Sam', heard: true }), 'heard');
   assert.equal(mcc.hearingOf({ ...base, id: 'u', author: 'Sam' }), 'unheard');
 });
+
+test('a Margin that plays after the others has no time in the rows: it sorts last and Next Margin passes it (#6556)', () => {
+  const at = (id: string, atSeconds: number): Margin => ({ id, episodeId: 'e', atSeconds, createdAt: '2026-12-18T10:00:00Z', author: 'Sam', text: id });
+  const list = [at('past', 185), at('mid', 90), at('end', 180), at('before', -2)];
+  const rows = mcc.marginRows(list, 180);
+  assert.deepEqual(rows.map((r) => [r.id, r.timeMs]), [['mid', 90000], ['end', 180000], ['past', null], ['before', null]]);
+  // After the Margin at the end, nothing is ahead: the ones after the others play when the episode ends.
+  assert.equal(mcc.nextMargin(180000, rows, 'unheard'), null);
+  assert.equal(mcc.nextMargin(100000, rows, 'unheard')?.firstToPlayId, 'end');
+  // With the length unknown, only one before 0 has no time.
+  assert.deepEqual(mcc.marginRows(list).map((r) => r.timeMs), [90000, 180000, 185000, null]);
+});
+
+test('a Margin with no time in this copy plays where the listener is when tapped, and only that Margin (#6556)', () => {
+  const at = (id: string, atSeconds: number): Margin => ({ id, episodeId: 'e', atSeconds, createdAt: '2026-12-18T10:00:00Z', author: 'Sam', text: id });
+  const rows = mcc.marginRows([at('mid', 90), at('past', 185)], 180);
+  const past = rows.find((r) => r.id === 'past');
+  assert.ok(past);
+  assert.deepEqual(mcc.startFor(past, rows, 'all', 42_000), { seekToMs: 42_000, atMs: 42_000, queue: ['past'], here: true });
+  // A Margin with a time still starts at its lead-in.
+  const mid = rows.find((r) => r.id === 'mid');
+  assert.ok(mid);
+  assert.equal(mcc.startFor(mid, rows, 'all', 0)?.here, undefined);
+  // Your own Margin keeps its time, even past the end.
+  const own: Margin = { id: 'own', episodeId: 'e', atSeconds: 185, createdAt: '2026-12-18T10:00:00Z', text: 'own' };
+  assert.equal(mcc.marginRows([own], 180)[0]?.timeMs, 185_000);
+});
