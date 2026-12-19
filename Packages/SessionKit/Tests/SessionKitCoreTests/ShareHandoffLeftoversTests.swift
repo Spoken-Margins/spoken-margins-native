@@ -14,7 +14,9 @@ final class ShareHandoffLeftoversTests: XCTestCase {
     private var failed: URL { root.appendingPathComponent("FailedSourceLinkHandoffs") }
     private var packets: URL { root.appendingPathComponent("SpokenMarginsPackageHandoffs") }
     private var records: [URL] { [pending, failed] }
-    private let later = Date().addingTimeInterval(ShareHandoffLeftovers.lifetime + 60)
+    /// A moment past the lifetime of anything the test is about to write. Computed when read, not stored: XCTest builds
+    /// every test case of a run up front, so a stored `Date()` can be minutes older than the files a later test writes.
+    private var later: Date { Date().addingTimeInterval(ShareHandoffLeftovers.lifetime + 60) }
 
     override func setUpWithError() throws {
         root = fileManager.temporaryDirectory.appendingPathComponent("share-leftovers-\(UUID().uuidString)")
