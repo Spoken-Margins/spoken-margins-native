@@ -130,7 +130,7 @@ struct MarginFilingBarView: View {
                 Button { center.fileAll(bar) } label: {
                     Text(MarginFilingWords.fileAll)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(surface == .listening ? AppColors.listeningBackground : .white)
+                        .foregroundStyle(surface == .listening ? AppColors.captureText : .white)
                         .padding(.horizontal, 14)
                         .frame(minHeight: 36)
                         .background(Capsule().fill(surface == .listening ? AppColors.listeningAccent : AppColors.primaryAction))
@@ -172,12 +172,12 @@ struct NewProjectSheet: View {
         NavigationStack {
             Form {
                 Section("Name") {
-                    TextField("Spoken Margins", text: $name)
+                    AppTextField("Spoken Margins", text: $name)
                         .textInputAutocapitalization(.words)
                         .accessibilityIdentifier("newProject.name")
                 }
                 Section("What goes here") {
-                    TextField("Topics, people, words that belong here", text: $note, axis: .vertical)
+                    AppTextField("Topics, people, words that belong here", text: $note, axis: .vertical)
                         .lineLimit(1...4)
                         .accessibilityIdentifier("newProject.note")
                 }
@@ -284,10 +284,10 @@ struct ProjectFieldsSection: View {
 
     var body: some View {
         Section {
-            TextField("Name", text: $name)
+            AppTextField("Name", text: $name)
                 .onSubmit(save)
                 .accessibilityIdentifier("project.name")
-            TextField("What goes here", text: $note, axis: .vertical)
+            AppTextField("What goes here", text: $note, axis: .vertical)
                 .lineLimit(1...4)
                 .onSubmit(save)
                 .accessibilityIdentifier("project.note")

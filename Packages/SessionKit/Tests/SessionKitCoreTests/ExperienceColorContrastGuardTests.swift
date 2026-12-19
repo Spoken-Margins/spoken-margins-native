@@ -344,7 +344,9 @@ final class AppColorUsageGuardTests: XCTestCase {
         "text@0.16": .noText,
         // #6005: the outline of the drawer's round + Follow button (`CatalogFollowCircle`); its glyph is evergreen on
         // softGreen inside the ring, never on the 1 pt stroke.
-        "evergreen@0.35": .noText
+        "evergreen@0.35": .noText,
+        // #6061: the filing chip (0.16) and file-all bar (0.12) on the listening surface (`tintedFillPairs`).
+        "listeningAccent@0.12": .audited, "listeningAccent@0.16": .audited
     ]
 
     func testEveryTintTheAppDrawsIsClassified() throws {

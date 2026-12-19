@@ -340,6 +340,8 @@ final class AppColorContrastCoverageTests: XCTestCase {
         "ListenBackNowView.swift",
         // The Library's meeting card is drawn on the Live session's always-dark listening background (#6059).
         "MeetingSuggestionCard.swift",
+        // The filing chip and file-all bar draw the listening look on the Margins tab and the Live session, and the app's own look elsewhere (#6061).
+        "MarginFilingViews.swift",
     ]
 
     func testWatchColoursStayOnTheAlwaysDarkPlaybackSurface() throws {
