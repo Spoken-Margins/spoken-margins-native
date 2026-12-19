@@ -100,8 +100,17 @@ public enum DocxCommentWriter {
         { path in
             guard let entry = entries.first(where: { $0.path == path }) else { return nil }
             guard entry.type == .file, entry.uncompressedSize <= UInt64(maximumPartBytes) else { throw Failure.notADocx }
+            // The header's size is only a claim: count what the part really inflates to and stop at it.
+            var limit = ArchiveEntryByteLimit(declaredSize: entry.uncompressedSize, cap: UInt64(maximumPartBytes))
             var data = Data()
-            do { _ = try archive.extract(entry, skipCRC32: false) { data.append($0) } } catch { throw Failure.notADocx }
+            do {
+                _ = try archive.extract(entry, skipCRC32: false) { chunk in
+                    guard limit.admit(chunk.count) else { throw Failure.notADocx }
+                    data.append(chunk)
+                }
+            } catch {
+                throw Failure.notADocx
+            }
             return data
         }
     }

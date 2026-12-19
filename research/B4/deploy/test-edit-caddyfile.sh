@@ -110,7 +110,13 @@ new_block="$(block spokenmargins.com "${work}/c1")"
 for served in 'handle /l/\*' 'handle /c/\*' 'handle /api/\*' 'handle @smpublic'; do
   grep -q -e "${served}" <<<"${new_block}" || die "product host must serve: ${served}"
 done
-! grep -q 'redir' <<<"${new_block}" || die "product host must not redirect"
+! grep -v 'redir https://app.spokenmargins.com/q 302' <<<"${new_block}" | grep -q 'redir' || die "product host must not redirect, except a quote link to the web listener"
+# A quote link (#6376): the product host sends /q to the web listener, which serves it as the app's page.
+grep -qF '@quote path /q /q/' <<<"${new_block}" && grep -qF 'redir https://app.spokenmargins.com/q 302' <<<"${new_block}" ||
+  die "product host must send /q and /q/ to app.spokenmargins.com/q"
+web_block="$(block app.spokenmargins.com "${work}/c1")"
+grep -qF '@quote path /q /q/' <<<"${web_block}" && grep -A2 -F 'handle @quote {' <<<"${web_block}" | grep -qF 'rewrite * /link.html' ||
+  die "web listener must serve /q and /q/ as the app's page"
 sed 's|max-age=31536000|max-age=1|' "${work}/c1" >"${work}/web-old"
 edit "${work}/web-old" "${work}/web-new" || die "managed web block refused"
 cmp -s "${work}/c1" "${work}/web-new" || { diff -u "${work}/c1" "${work}/web-new"; die "managed web block not replaced in place"; }
@@ -287,6 +293,12 @@ if [[ -n "${CADDY:-}" && -n "${SMSERVER:-}" ]]; then
   [[ "$(curl -sI http://127.0.0.1:18446/l/abc | tr -d '\r' | grep -i '^content-security-policy:')" == \
     "$(curl -sI http://127.0.0.1:18446/ | tr -d '\r' | grep -i '^content-security-policy:')" ]] || die "a share link's page must get the same policy as the app"
   curl -sI http://127.0.0.1:18446/l/abc | grep -qi '^referrer-policy: no-referrer' || die "a share link's page lost Referrer-Policy: no-referrer"
+  # A quote link (#6376): the site 302s /q to the web listener (the # part stays in the browser); the web host serves it.
+  for path in /q /q/; do
+    [[ "$(code "http://127.0.0.1:18443${path}")" == 302 ]] || die "site must 302 ${path}"
+    curl -sI "http://127.0.0.1:18443${path}" | tr -d '\r' | grep -qix 'location: https://app.spokenmargins.com/q' || die "site ${path} must go to app.spokenmargins.com/q"
+    [[ "$(csp_of "http://127.0.0.1:18446${path}")" == 1 ]] || die "a quote link's page must carry the app's policy"
+  done
   [[ "$(csp_of http://127.0.0.1:18443/l/8badf00d8badf00d8badf00d8badf00d)" == 0 ]] || die "the site's policy must not cover smserver's /l/ pages"
   [[ "$(curl -s http://127.0.0.1:18446/)" == "web index" ]] || die "web app not served"
   curl -sI http://127.0.0.1:18446/sw.js | grep -qi '^cache-control: no-cache' || die "sw.js must be no-cache"

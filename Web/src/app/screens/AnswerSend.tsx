@@ -9,7 +9,7 @@ import { answerWords } from '../logic/answer-prompt.ts';
 import type { ShareEnd } from '../logic/app-invite.ts';
 import { plainError } from '../logic/messages.ts';
 import type { ReplyFailure } from '../logic/reply-box.ts';
-import { failureLine } from '../logic/reply-send.ts';
+import { failureLine, whoHearsLine } from '../logic/reply-send.ts';
 import { SENDER_NAME_LIMIT, senderForPacket } from '../logic/share-send.ts';
 import { useUi } from '../ui.tsx';
 
@@ -17,6 +17,8 @@ import { useUi } from '../ui.tsx';
 export interface SendTo {
   /** The sender's name ("Maya", or "your friend"). */
   who: string;
+  /** An owner's audience link (#6012): Spoken Margins hears the answer too, and passes it on. */
+  audience?: boolean;
   /** Whether this Margin can go through the link (a reply only to a Margin from the link's own packet). */
   fits(margin: Pick<Margin, 'replyToId'>): boolean;
   send(margin: Margin, name: string | undefined): Promise<AnswerSent>;
@@ -109,10 +111,31 @@ export function AnswerNameField({ who, value, onChange }: { who: string; value: 
 }
 
 /** The panel's line after a failed send: the answer is saved here, and the panel's file button sends it as a file. */
-export function AnswerFailure({ failure, who }: { failure: ReplyFailure | undefined; who: string }) {
+export function AnswerFailure({ failure, who, audience = false }: { failure: ReplyFailure | undefined; who: string; audience?: boolean }) {
+  const line = failure && failureLine(failure, who.startsWith('your friend') ? undefined : who, audience);
+  // The audience link's ended line already says the answer stays here.
+  const tail = failure === 'ended' && audience ? '' : ' Your answer is saved here.';
   return (
     <div role="status" className="answer-failure">
-      {failure && <p className="muted">{failureLine(failure, who.startsWith('your friend') ? undefined : who)} Your answer is saved here.</p>}
+      {line && <p className="muted">{line}{tail}</p>}
     </div>
+  );
+}
+
+/**
+ * On an audience link (#6012), the line beside every Send that says who hears the answer, before the tap: the creator
+ * and Spoken Margins, which passes it on. The glyph is decoration; the words carry it. Nothing on any other link.
+ */
+export function WhoHears({ sendTo, many = false }: { sendTo: Pick<SendTo, 'who' | 'audience'> | undefined; many?: boolean }) {
+  if (!sendTo?.audience) return null;
+  const who = sendTo.who.startsWith('your friend') ? undefined : sendTo.who;
+  return (
+    <p className="muted who-hears" data-testid="who-hears">
+      <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true" focusable="false">
+        <circle cx="6" cy="6" r="4" fill="currentColor" opacity="0.7" />
+        <circle cx="16" cy="6" r="4" fill="currentColor" />
+      </svg>
+      <span>{whoHearsLine(who, many)}</span>
+    </p>
   );
 }

@@ -193,9 +193,9 @@ final class HearItLandAppTests: XCTestCase {
         model.endMarginMoment()
         HearItLandState.shared.reset()
 
-        XCTAssertFalse(model.hearItLandWillPlayBack(hadSavedMarginBefore: false, heldVoice: true))
-        XCTAssertTrue(model.hearItLandWillPlayBack(hadSavedMarginBefore: false, heldVoice: false), "the same save without a held voice does; skipped for: \(skipped(model))")
-        model.hearItLandAfterSpokenSave(willPlayBack: false, savedId: nil)
+        XCTAssertFalse(model.hearItLandWillPlayBack(hadSavedMarginBefore: false, heldVoice: true, saved: nil))
+        XCTAssertTrue(model.hearItLandWillPlayBack(hadSavedMarginBefore: false, heldVoice: false, saved: nil), "the same save without a held voice does; skipped for: \(skipped(model))")
+        model.hearItLandAfterSpokenSave(willPlayBack: false, saved: nil)
         XCTAssertNil(model.marginMoment, "no playback starts over a held voice")
     }
 
@@ -229,9 +229,9 @@ final class HearItLandAppTests: XCTestCase {
         await finish(model)
         _ = try XCTUnwrap(model.marginMoment, "the first playback runs")
         let sessionId = try XCTUnwrap(model.snapshot.sessionId)
-        let savedId = try XCTUnwrap(try model.store?.loadInterjections(sessionId: sessionId).last?.id)
+        let saved = try XCTUnwrap(try model.store?.loadInterjections(sessionId: sessionId).last)
 
-        model.hearItLandAfterSpokenSave(willPlayBack: true, savedId: savedId)
+        model.hearItLandAfterSpokenSave(willPlayBack: true, saved: saved)
         await HearItLandState.shared.pendingStart?.value
 
         let second = try XCTUnwrap(model.marginMoment, "the second playback replaced it")

@@ -139,18 +139,25 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         // yields, a link only once no file, PDF or page result is left to try (#271), and shared text
         // only once nothing else is left (#662).
         let trace = candidateTrace
+        // A PDF over the size limit doesn't end the walk (#6446): a web PDF's link in another candidate still wins, and the
+        // app's download says its own limit. The size sentence is said only when nothing else was found.
+        let tooLarge = SharedPDFTooLargeHolder()
         ShareSheetCandidateWalk.run(
             ordered,
             identifier: \.identifier,
-            load: { candidate, report in
+            load: { (candidate: ProviderCandidate, report: @escaping CandidateReport) in
                 Self.loadCandidate(candidate, detail: { trace.note(detail: $0, for: candidate.identifier) }) { outcome in
                     trace.record(outcome, for: candidate.identifier)
-                    report(outcome)
+                    report(Self.keepingTooLargePDF(outcome, in: tooLarge))
                 }
             },
             resume: { next in DispatchQueue.main.async(execute: next) },
-            completion: { result in
+            completion: { (result: Result<SharedImport, Error>?) in
                 guard let result else {
+                    if let refusal = tooLarge.first {
+                        completion(.failure(refusal))
+                        return
+                    }
                     let identifiers = Array(Set(ordered.map(\.identifier))).sorted().joined(separator: ", ")
                     completion(.failure(SourceLinkShareError.unsupportedInput(identifiers)))
                     return
@@ -158,6 +165,15 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                 completion(result)
             }
         )
+    }
+
+    /// A too-large PDF refusal is kept for the end of the walk and reported as nothing, so the walk goes on (#6446).
+    nonisolated private static func keepingTooLargePDF(
+        _ outcome: ShareSheetCandidateOutcome<SharedImport>, in holder: SharedPDFTooLargeHolder
+    ) -> ShareSheetCandidateOutcome<SharedImport> {
+        guard case .failed(let error) = outcome, let refusal = error as? SharedPDFTooLarge else { return outcome }
+        holder.keep(refusal)
+        return .nothing
     }
 
     private typealias CandidateReport = @Sendable (ShareSheetCandidateOutcome<SharedImport>) -> Void
@@ -221,16 +237,18 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         if candidateType?.conforms(to: .pdf) == true {
             candidate.provider.loadFileRepresentation(forTypeIdentifier: candidate.identifier) { url, _ in
                 if let url {
-                    if let sharedImport = persistedPDFImport(
+                    // Over the share's limit (#6446): kept by the walk, which still tries a link; never "could not read this share".
+                    if let tooLarge = pdfTooLarge(fileURL: url, suggestedName: candidate.provider.suggestedName) {
+                        report(.failed(tooLarge))
+                    } else if let sharedImport = persistedPDFImport(
                         from: url,
                         suggestedName: candidate.provider.suggestedName
                     ) {
                         report(.content(sharedImport))
                     } else {
-                        // The file exists but couldn't be copied (over the
-                        // size limit, say). Loading the same bytes into the
-                        // extension's memory won't help, so fall back to the
-                        // next representation, such as the URL.
+                        // The file exists but couldn't be copied. Loading the
+                        // same bytes into the extension's memory won't help, so
+                        // fall back to the next representation, such as the URL.
                         report(.nothing)
                     }
                 } else {
@@ -267,15 +285,20 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         // as a string below, so its title comes from its first words, not a temporary file name.
         if candidateType?.conforms(to: .text) == true, SharedTextIntake.namesTextFile(candidate.provider.suggestedName) {
             candidate.provider.loadFileRepresentation(forTypeIdentifier: candidate.identifier) { url, _ in
-                if let url,
-                   let payload = browserPayloadFromFile(
-                       url,
-                       identifier: candidate.identifier,
-                       suggestedName: candidate.provider.suggestedName
-                   ) {
-                    report(.content(.browserText(payload)))
-                } else {
-                    loadCandidateItem(candidate, detail: detail, report: report)
+                do {
+                    if let url,
+                       let payload = try browserPayloadFromFile(
+                           url,
+                           identifier: candidate.identifier,
+                           suggestedName: candidate.provider.suggestedName
+                       ) {
+                        report(.content(.browserText(payload)))
+                    } else {
+                        loadCandidateItem(candidate, detail: detail, report: report)
+                    }
+                } catch {
+                    // A text file too large or in an encoding the decoder won't read says so (#6457).
+                    report(.failed(error))
                 }
             }
             return
@@ -308,6 +331,16 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                 return
             }
             let presentsPDF = candidate.provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier)
+            // A PDF file or PDF bytes over the share's limit are refused here (#6446), before any path below would load the
+            // whole file into the extension's memory. The walk keeps the refusal and still tries a link.
+            if let tooLarge = pdfTooLarge(
+                item: item,
+                isPDFCandidate: UTType(candidate.identifier)?.conforms(to: .pdf) == true,
+                suggestedName: candidate.provider.suggestedName
+            ) {
+                report(.failed(tooLarge))
+                return
+            }
             // A PDF representation that loads as a web URL would send the link again (#271),
             // so for those only a file or bytes count; otherwise try the data representation.
             // The link is kept as the last fallback, after the data and every other attachment.
@@ -330,7 +363,12 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                 report(sharedImport.isLink ? .link(sharedImport) : .content(sharedImport))
             } else if presentsPDF {
                 candidate.provider.loadDataRepresentation(forTypeIdentifier: candidate.identifier) { data, _ in
-                    if let data,
+                    if let data, pdfFallbackLink == nil,
+                       let tooLarge = pdfTooLarge(item: data, isPDFCandidate: isPDFCandidate, suggestedName: candidate.provider.suggestedName) {
+                        // No web link to fall back to: refused, kept by the walk, which says the size sentence only if
+                        // nothing else in the share is found (#6446).
+                        report(.failed(tooLarge))
+                    } else if let data,
                        let sharedImport = persistedPDFImport(
                            from: data,
                            suggestedName: candidate.provider.suggestedName
@@ -700,7 +738,8 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                 if url.pathExtension.lowercased() == "pdf" {
                     return persistedPDFImport(from: url)
                 }
-                return browserPayloadFromFile(url, identifier: identifier).map(SharedImport.browserText)
+                // A refusal on this route falls back to the walk; the named-file route above says the sentence (#6457).
+                return (try? browserPayloadFromFile(url, identifier: identifier)).map(SharedImport.browserText)
             }
             return validatedWebURL(url).map { sharedURLImport($0, forcePDF: presentsPDF) }
         }
@@ -845,6 +884,26 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
             : .sourceLink(url.absoluteString)
     }
 
+    /// A shared PDF over `SharedPDFTooLarge.maximumBytes`, as a file address or as bytes (#6446). Nil for anything else.
+    nonisolated private static func pdfTooLarge(item: Any?, isPDFCandidate: Bool, suggestedName: String?) -> SharedPDFTooLarge? {
+        if let url = SourceLinkShareRepresentation.url(from: item), url.isFileURL {
+            guard isPDFCandidate || url.pathExtension.lowercased() == "pdf" else { return nil }
+            return pdfTooLarge(fileURL: url, suggestedName: suggestedName)
+        }
+        guard let data = item as? Data, isPDFCandidate || SourceLinkShareRepresentation.isPDFData(data) else { return nil }
+        return SharedPDFTooLarge.refusal(byteCount: data.count, fileName: suggestedName)
+    }
+
+    /// The size check alone, read from the file's attributes, so the file is never loaded to measure it.
+    nonisolated private static func pdfTooLarge(fileURL url: URL, suggestedName: String?) -> SharedPDFTooLarge? {
+        let didAccess = url.startAccessingSecurityScopedResource()
+        defer {
+            if didAccess { url.stopAccessingSecurityScopedResource() }
+        }
+        let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize
+        return SharedPDFTooLarge.refusal(byteCount: size, fileName: suggestedName ?? url.lastPathComponent)
+    }
+
     nonisolated private static func persistedPDFImport(
         from url: URL,
         suggestedName: String? = nil
@@ -879,7 +938,7 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         _ url: URL,
         identifier: String,
         suggestedName: String? = nil
-    ) -> BrowserTextSharePayload? {
+    ) throws -> BrowserTextSharePayload? {
         let fileExtension = url.pathExtension.lowercased()
         let declaredType = UTType(identifier)
         let isPDF = fileExtension == "pdf" || declaredType?.conforms(to: .pdf) == true
@@ -889,11 +948,15 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
             if didAccess { url.stopAccessingSecurityScopedResource() }
         }
         guard !isPDF else { return nil }
-        let extractedText = try? String(contentsOf: url, encoding: .utf8)
-        guard let text = extractedText,
-              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return nil
+        // The one plain-text decoder (#6457). The extension's 10 MB cap is checked before the file is read into its
+        // memory; a file over it, or one the decoder won't read, ends the share with its own sentence.
+        let shownName = suggestedName ?? url.lastPathComponent
+        if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > PlainTextFileDecoding.shareExtensionMaximumBytes {
+            throw PlainTextFileRefusal(.tooLargeToShare(megabytes: PlainTextFileDecoding.shareExtensionMaximumBytes / 1_000_000), fileName: shownName)
         }
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        guard let text = PlainTextFileDecoding.decode(data) else { throw PlainTextFileRefusal(.unreadable, fileName: shownName) }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         let isMarkdown = fileExtension == "md" || fileExtension == "markdown"
         let sourceFileName = suggestedName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
             ? suggestedName!
@@ -1031,6 +1094,24 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
     nonisolated private static func validatedWebURL(_ url: URL) -> URL? {
         guard url.scheme?.lowercased() == "https" else { return nil }
         return url
+    }
+}
+
+/// The first too-large PDF refusal a share's walk met (#6446). The walk's loads report from the providers' queues.
+private final class SharedPDFTooLargeHolder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept: SharedPDFTooLarge?
+
+    func keep(_ refusal: SharedPDFTooLarge) {
+        lock.lock()
+        defer { lock.unlock() }
+        if kept == nil { kept = refusal }
+    }
+
+    var first: SharedPDFTooLarge? {
+        lock.lock()
+        defer { lock.unlock() }
+        return kept
     }
 }
 

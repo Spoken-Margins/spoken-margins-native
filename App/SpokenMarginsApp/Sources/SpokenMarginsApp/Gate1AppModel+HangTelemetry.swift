@@ -115,6 +115,7 @@ extension Gate1AppModel {
             resumeDeferredPodcastPlacements()
             streamedPodcastLandmarks.sessionChanged(itemId: snapshot.itemId, sessionId: snapshot.sessionId) // #6017
             mixSessionChanged() // a session's Mix choice ends with it (#6326)
+            sleepTimerFade.sourceHold.note(.sessionChanged(to: snapshot.sessionId)) // another item or session isn't held (#6391)
         }
         if oldValue.sessionId != snapshot.sessionId || oldValue.itemId != snapshot.itemId {
             NowPlayingArtworkFeeder.shared.playingItemChanged(activePlaybackItemId, coordinator: followedSourceCoordinator) // the card's picture (#3864)
@@ -126,6 +127,7 @@ extension Gate1AppModel {
                 endMarginEndPhraseListening() // every way a recording ends, not only the ones that clear its screen (#3940)
             }
             if !oldValue.isRecording, snapshot.isRecording {
+                sleepTimerFade.sourceHold.note(.listener(.startedMargin)) // a recording is the listener's own act (#6391)
                 startCaptureWatch()
                 beginMarginEndPhraseListening() // every way a recording starts (in-app, Lock Screen, headset, Live Activity), as the end above (#3940)
             }
@@ -148,6 +150,7 @@ extension Gate1AppModel {
         }
         if snapshot.status.isPlaybackActive {
             releaseOwnMarginReturn(); libraryAudioLoop.renderPolicy.noteListenerEngaged()
+            sleepTimerFade.sourceHold.note(.sourcePlayed) // the listener took the source back after a sleep timer ended
             // The source is playing, so nothing is owed: a retry still waiting must not start it again after a Play and a
             // Pause in the same place, which the retry's own position check can't tell from "never touched" (#4110).
             Self.marginReturnResume.cancel()

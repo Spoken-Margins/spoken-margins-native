@@ -21,6 +21,10 @@ struct MarginsTabSource {
     /// your Margins", the Next Margin pill and the playback Margins list can't start on one (audit on 873e4b0); another
     /// item's only when the caller passes them (the reading view does), and otherwise none.
     let drafts: DraftDetail
+    /// The open item's length in characters and its chapters, so a friend's Margin or a stop placed in its text says
+    /// where it sits ("12%") instead of "Placed here" (owner, 2026-12-18). Nil and empty for another item.
+    let textLength: Int?
+    let chapters: [Chapter]
 
     init(model: Gate1AppModel) {
         self.init(model: model, itemId: model.selectedItem.id)
@@ -51,6 +55,12 @@ struct MarginsTabSource {
         }
         self.itemId = itemId
         self.drafts = drafts
+        let isOpenItem = itemId == model.selectedItem.id
+        // The stored count, else the text itself (counted only when the count is missing, in the same Character units
+        // as a placement's offset).
+        textLength = !isOpenItem ? nil
+            : model.selectedItem.lengthTextCharacterCount ?? (model.selectedItem.text.isEmpty ? nil : model.selectedItem.text.count)
+        chapters = isOpenItem ? model.selectedItem.chapters : []
         let own = MarginsControlCenter.ownIndex(ownRows) { $0.interjection }
         self.own = own
         // A Margin whose passage is missing has no moment, so Next Margin and a second listen never go to it (#5523).
@@ -108,6 +118,11 @@ struct MarginsTabSource {
         guard row.timeMs == nil else { return nil }
         if let own = ownRow(row) { return own.interjection.hasPlace ? own.placeDescription() : nil }
         if let shared = sharedRow(row) {
+            if SharedMarginPrompts.isPlayable(shared.interjection.resolution),
+               let place = StopCues.textPlace(
+                   startChar: shared.interjection.resolution.localStartChar, textLength: textLength, chapters: chapters) {
+                return place
+            }
             let position = shared.positionDescription.trimmingCharacters(in: .whitespacesAndNewlines)
             return position.isEmpty ? nil : position
         }
@@ -305,6 +320,10 @@ struct MarginsTabSource {
     /// the second listen.
     func pillState(model: Gate1AppModel) -> NextMarginPillState {
         if model.isQuietListen(itemId: itemId) { return .off }
+        // "Send the paper back" when the listener stops on someone else's paper (#5603): paused, before any countdown.
+        let isPaused = model.snapshot.itemId == itemId && model.snapshot.status == .paused
+        let offersPaperBack = model.offersPaperBack(itemId: itemId)
+        if isPaused, offersPaperBack { return .share(.paperBack) }
         if let skip = nextSkip(playheadMs: model.snapshot.currentMediaTimeMs ?? 0, autoplay: model.marginsAutoplay) {
             return .next(skip)
         }
@@ -320,9 +339,10 @@ struct MarginsTabSource {
                     $0.interjection.itemId == itemId && $0.interjection.sessionId == session
                         && $0.interjection.status == "active" && $0.interjection.targetType == .item
                 }
-            } ?? false) : nil
+            } ?? false, offersPaperBack: offersPaperBack) : nil
         return NextMarginPillState.resolve(
             isQuiet: false, nextSkip: nil, hasTimedMargins: countedRows.contains { $0.timeMs != nil }, reachedEnd: atEnd,
-            secondListen: listen, canStartSecondListen: listen.map { canStart($0) } ?? false, endShare: endShare)
+            secondListen: listen, canStartSecondListen: listen.map { canStart($0) } ?? false, endShare: endShare,
+            isPaused: isPaused)
     }
 }

@@ -34,7 +34,7 @@ public enum GrownNotesComposer {
         var items: [GrownItem] = []
         for itemId in itemOrder {
             try Task.checkCancellation()
-            guard let item = try? store.loadItem(id: itemId), item.deletedAt == nil else { continue }
+            guard let item = try? store.loadItem(id: itemId), item.deletedAt == nil, !item.isKeptOutOfNotes else { continue } // #5603
             // All the item's sessions, not only the ones in scope: the item's note holds every Margin.
             let itemSessions = try store.loadSessions(itemId: itemId).sorted {
                 ($0.createdAt ?? .distantPast, $0.id) < ($1.createdAt ?? .distantPast, $1.id)

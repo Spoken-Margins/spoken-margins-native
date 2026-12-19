@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "quote-link-match-cases.schema.json",
+  "title": "Quote link heard-words match cases (#6376)",
+  "description": "Heard word sets and quotes with the answer QuoteHeardMatch must give. SessionKit's test and the server's Go test read it so the matchers can't drift. Rules: docs/quote-links.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "about",
+    "heard",
+    "cases"
+  ],
+  "properties": {
+    "about": {
+      "type": "string",
+      "minLength": 1
+    },
+    "heard": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "text",
+            "startMs"
+          ],
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "startMs": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "heard",
+          "quote",
+          "expect"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "heard": {
+            "type": "string"
+          },
+          "quote": {
+            "type": "string"
+          },
+          "expect": {
+            "enum": [
+              "found",
+              "ambiguous",
+              "notHeard",
+              "tooShort"
+            ]
+          },
+          "startMs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "toleranceMs": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  }
+}

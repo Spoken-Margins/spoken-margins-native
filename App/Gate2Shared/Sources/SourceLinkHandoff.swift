@@ -48,19 +48,25 @@ public struct SourceLinkHandoff: Codable, Equatable, Sendable {
     public var inputURL: String
     public var sourceSurface: String
     public var startSession: Bool
+    /// For a PDF handed over as a file from a Safari page (#6520): the page's https address, which the item records as
+    /// its source, as the link route did. Optional and left out when nil, so a build that doesn't know it ignores it and
+    /// still imports the file.
+    public var sourceAddress: String?
 
     public init(
         id: String,
         schemaVersion: String = "source-link-handoff.v1",
         inputURL: String,
         sourceSurface: String,
-        startSession: Bool = true
+        startSession: Bool = true,
+        sourceAddress: String? = nil
     ) {
         self.id = id
         self.schemaVersion = schemaVersion
         self.inputURL = inputURL
         self.sourceSurface = sourceSurface
         self.startSession = startSession
+        self.sourceAddress = sourceAddress
     }
 
     /// A web PDF for the app's remote-PDF import: sent as a PDF by the share
@@ -203,6 +209,8 @@ public struct SourceLinkHandoffStore: @unchecked Sendable {
 
     /// Copies a share-extension file representation into the App Group while
     /// the provider URL is still valid. The main app performs all PDF parsing.
+    /// The 50 MB bound is a backstop: the share extension checks
+    /// `SharedPDFTooLarge` first, so the listener reads why (#6446).
     public func savePDF(from sourceURL: URL, suggestedFilename: String? = nil) throws -> URL {
         let values = try sourceURL.resourceValues(forKeys: [.fileSizeKey])
         if let fileSize = values.fileSize, fileSize > 50 * 1_024 * 1_024 {
@@ -345,7 +353,8 @@ public struct SourceLinkHandoffStore: @unchecked Sendable {
             schemaVersion: handoff.schemaVersion,
             inputURL: inputURL,
             sourceSurface: sourceSurface,
-            startSession: handoff.startSession
+            startSession: handoff.startSession,
+            sourceAddress: handoff.sourceAddress
         )
     }
 }

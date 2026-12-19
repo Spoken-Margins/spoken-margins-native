@@ -41,6 +41,8 @@
 //   replyslow001   201, but its reply part answers only after 8 seconds: the page has given up by then (5 s)
 //   replyessay01   201, with vectorarticle1's essay packet: the listen-here card's answer row (#6054)
 // `GET /__stub/reply/<link id>` gives a spec the box id of a link (test-only).
+// Quote links (#6376): `/q` and `/q/` serve the app's page, as the web host does; a spec answers `POST /api/v1/quote`
+// with its own route (e2e/quote-link.spec.ts).
 // Run: node e2e/link-stub-server.ts (Node 24 strips the types). Port 4174, or SM_LINK_STUB_PORT.
 import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -408,6 +410,8 @@ createServer(async (req, res) => {
     return;
   }
   if (parts) return page(res, true);
+  // A quote link's page (#6376): the web host serves /q as link.html, the app with a base tag (caddy-web.caddy).
+  if (url.pathname === '/q' || url.pathname === '/q/') return page(res, true);
   if (url.pathname === '/' || url.pathname === '/index.html') return page(res, false);
   if (file(res, url.pathname)) return;
   json(res, 404, { error: 'not_found' });

@@ -98,7 +98,7 @@ struct AIBriefFlow: View {
                         paste = .inLibrary(collectionID)
                         AccessibilityNotification.Announcement(AIBriefJob.arrivedTitle).post()
                     } else {
-                        paste = .arrived(LinkListArrivalRecord.load()?.summary ?? "Added.")
+                        paste = .arrived(LinkListArrivalRecord.resultLine(LinkListArrivalRecord.load()) ?? "Added.")
                     }
                 case .refused(let message):
                     paste = .refused(Self.refusal(message))
@@ -545,7 +545,13 @@ struct AIBriefFlow: View {
         let status = model.quickAccess.status()
         let shows = answers.tile == .tidy ? AIBriefJob.tidyShows(from: model.feedSubscriptions) : []
         let job = answers.job(quickFolderName: hasQuickFolder ? status.name : nil, shows: shows)
-        return AssistantSetupPrompt.make(job: job, date: Date(), offersStops: answers.tile.landsInLibrary && GoodPartsLabs.isOn())
+        #if SM_QUOTE_LINKS
+        let teachesQuoteLinks = true // the build opens quote links (#6376)
+        #else
+        let teachesQuoteLinks = false
+        #endif
+        return AssistantSetupPrompt.make(job: job, date: Date(), offersStops: answers.tile.landsInLibrary && GoodPartsLabs.isOn(),
+                                         teachesQuoteLinks: teachesQuoteLinks)
     }
 
     /// Copies the brief and starts expecting the AI's reply, so the brief itself never reads as the reply.

@@ -111,7 +111,7 @@ public struct MarginCommentPlan: Equatable, Sendable {
     }
 
     /// The words a Margin's comment carries: what the app shows for it, the approved tidy text when there is one.
-    static func commentWords(of margin: Interjection) -> String {
+    public static func commentWords(of margin: Interjection) -> String {
         (margin.displayText ?? margin.cleanedTranscript ?? margin.transcript ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
