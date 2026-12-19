@@ -418,7 +418,8 @@ class TheWorkflow(unittest.TestCase):
         for job, name, path in (('portable', 'linux-core-tests', 'artifacts/test-runs/linux-core/'),
                                 ('mac-rest', 'mac-core-tests', 'artifacts/test-runs/*/package-core.xunit.xml')):
             step = next(s for s in self.steps(job) if s.get('with', {}).get('name') == name)
-            self.assertEqual(step['if'], 'always()')
+            # #6486: Mac rest's Mac steps do not run in a merge group, where `mac-group` builds and runs no core tests.
+            self.assertEqual(step['if'], 'always()' if job == 'portable' else "always() && github.event_name != 'merge_group'")
             self.assertEqual(step['with']['path'], path)
 
     def test_a_linux_retry_pass_reaches_the_tally_job_from_the_step_that_names_it(self):

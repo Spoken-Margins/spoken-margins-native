@@ -59,6 +59,7 @@ OWNER_TAP_FILES = frozenset({
     'scripts/main_t3.py',
     'scripts/main_t3_bisect.py',
     'scripts/main_t3_gate.py',
+    'scripts/merge_group_mac.py',  # decides two required checks in every merge group (#6486)
     'scripts/owner_tap_paths.py',
     'scripts/phone_build_settings.py',
     'scripts/queue_guards.py',
