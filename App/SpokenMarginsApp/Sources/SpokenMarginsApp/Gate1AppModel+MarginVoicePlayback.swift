@@ -641,9 +641,14 @@ extension Gate1AppModel {
 
     /// Tapping a shared Margin in the Timeline plays its moment (#158): a lead-in, their voice, then the item.
     /// Position is the best the app has: a verified or interpolated match, else the sender's own time.
-    /// True when the source is at the Margin: its moment started, or the passage route got there (Skim seeks to the stop otherwise).
-    @discardableResult
-    func playSharedMarginMoment(_ row: SharedMarginRow) -> Bool {
+    /// Returns nothing, as on `main`: callers use it in `? :` beside `Void` calls (`PlaybackNowView`), where a `Bool` won't compile.
+    func playSharedMarginMoment(_ row: SharedMarginRow) {
+        _ = playSharedMarginMomentReachedSource(row)
+    }
+
+    /// `playSharedMarginMoment`, for Skim: true when the source is at the Margin, its moment started or the passage route
+    /// got there (Skim seeks to the stop otherwise).
+    func playSharedMarginMomentReachedSource(_ row: SharedMarginRow) -> Bool {
         endQuietListenOnExplicitStart(itemId: row.layer.itemId) // a Margin the listener started turns Margins on (#5689)
         noteCatchUp(.play) // playing a Margin puts the caught-up card away (#4785)
         // A Margin matched at a passage of the listener's text goes there, not to the sender's time (#6425).

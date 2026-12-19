@@ -149,6 +149,6 @@ extension Gate1AppModel {
         }
         // A passage start (#6425) runs no moment, so the answer is the tap's own, not `marginMoment`: read as "not started",
         // the press would seek back to the stop's position, the sender's time.
-        return playSharedMarginMoment(row) // reports its own failures
+        return playSharedMarginMomentReachedSource(row) // reports its own failures
     }
 }
