@@ -786,8 +786,11 @@ def pending_removals(pr):
     Only removals since HANDLED_BEFORE and since the latest time an arming label was added (a re-arm says "fixed,
     go"); never one whose reason is a merge (review of #6485: nothing to tell a merged PR); never one whose group was
     built from a commit that is no longer the PR's head (it was pushed since: the failure belongs to the old commit).
-    Of those, the latest, unless it is a removal by hand done by a bot or App account (the pipeline's own hand-offs and
-    take-outs, which already said why). And when the latest is a removal by hand, the newest failed-checks removal before
+    Of those, the latest, unless it is a removal by hand from a PR no longer armed. Whoever did it, a person or an App
+    or bot, a removal by hand from a PR that still carries an arming label means "stop" until the label is added
+    again (the audit of #6485: skipping every bot's let the next sweep queue a PR a session acting as the App had taken
+    out). The pipeline's own take-outs take the label off first (#6421, #6466 on 2026-12-18), so they get no comment.
+    And when the latest is a removal by hand, the newest failed-checks removal before
     it too, first: #6375 failed three groups on 2026-12-18 and was then taken out by hand, and the failure is what its
     author needs to hear."""
     arm = latest_label_event(pr, 'LabeledEvent', ARMING_LABELS)
@@ -807,7 +810,8 @@ def pending_removals(pr):
         failed = [item for item in removals[:-1] if (item.get('reason') or '').upper() in FAILED_REASONS]
         if failed:
             out.append(failed[-1])
-    if not (manual and ((latest.get('actor') or {}).get('__typename') == 'Bot')):
+    armed = any(node.get('name') in ARMING_LABELS for node in ((pr.get('labels') or {}).get('nodes') or []))
+    if armed or not manual:
         out.append(latest)
     return out
 

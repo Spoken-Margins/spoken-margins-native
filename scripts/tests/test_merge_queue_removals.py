@@ -367,12 +367,31 @@ class ReviewTests(unittest.TestCase):
         self.assertNotIn('taken out by hand', world.bodies())
         self.assertIn('needs-fix', world.labels)
 
-    def test_a_manual_removal_by_a_bot_says_nothing_and_holds_nothing(self):
-        # 4. The pipeline's own hand-offs (#6421, #6466 on 2026-12-18) are not "taken out by hand".
-        world = World(timeline=[labeled('automerge', ARMED_AT),
-                                removal(reason='manual', actor='spoken-margins-agent', group=None)])
+    def test_the_pipelines_own_take_out_says_nothing(self):
+        # 4. The pipeline's own hand-offs (#6421, #6466 on 2026-12-18) took `automerge` off, then the App dequeued.
+        world = World(labels=('conflict-resolver',), timeline=[
+            labeled('automerge', ARMED_AT), labeled('automerge', '2026-12-18T09:54:00Z', 'UnlabeledEvent'),
+            removal(reason='manual', actor='spoken-margins-agent', group=None)])
         marked, queued, _ = one_sweep(world)
-        self.assertEqual((marked, queued, world.comments), (0, 0, []))
+        self.assertEqual((marked, queued, world.comments, world.merged), (0, 0, [], []))
+
+    def test_a_hand_removal_of_an_armed_pr_is_respected_whoever_did_it(self):
+        # Audit of #6485, finding 2: a session acting as the App takes an armed PR out and leaves `automerge` on. The
+        # next sweep must not queue it again, for a person, the App, the Actions bot or dependabot alike.
+        for actor, kind in (('uncomposed', 'User'), ('spoken-margins-agent', 'Bot'), ('github-actions', 'Bot'),
+                            ('dependabot', 'Bot')):
+            with self.subTest(actor):
+                world = World(timeline=[labeled('automerge', ARMED_AT),
+                                        removal(reason='manual', actor=actor, kind=kind, group=None)])
+                marked, queued, text = one_sweep(world)
+                self.assertEqual(world.merged, [], text)
+                self.assertNotIn('automerge', world.labels)
+                self.assertIn('taken out by hand', world.bodies(trusted=True))
+                self.assertIn(mq.EVENT_MARKER.format(id='RFMQE_1'), world.bodies(trusted=True))
+                world.labels.append('automerge')                        # re-armed: queued again
+                world.timeline.append(labeled('automerge', '2026-12-18T09:58:00Z'))
+                one_sweep(world)
+                self.assertEqual(world.merged, [7])
 
     def test_a_failed_group_of_a_commit_pushed_over_is_left_alone(self):
         # 3. The head changed since: the failure is the old commit's.
