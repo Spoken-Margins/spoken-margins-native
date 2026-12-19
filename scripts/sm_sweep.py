@@ -69,7 +69,9 @@ It looks for twenty things:
   18. a blocked-by link whose blockers are all done: closed, or open with a validation label and a merged
      Closes/Part-of PR (code landed, only a check is owed). Issues whose blockers finished over 30 days ago are
      listed, never labelled. --apply adds `ready`, or `needs-design` when the issue's newest Design comment is
-     older than its blocker finished (the design may predate what that work changed), and drops `blocked`
+     older than its blocker finished (the design may predate what that work changed), and drops `blocked`. An
+     issue with `in-progress`, or named by Closes/Part of in an open non-draft PR, is only listed (`unblocked-held`):
+     on 2026-12-19 #6519 got `ready` on top of its claim while PR #6592 built it (#6616)
   19. a `tracker` issue that got a Design comment in the last 24 hours (#5696): an approved design gets its own build
      issue the same day, in a listener area so it closes only with real-use proof; work hanging off a tracker has
      nothing for a thread to claim
@@ -197,6 +199,7 @@ QUEUELESS_MARK = '<!-- sm-sweep:queueless -->'
 UNBLOCKED_MARK = '<!-- sm-sweep:unblocked -->'
 QUEUELESS_COMMENT_CAP = 10                     # rule 17: comments written per --apply run
 UNBLOCK_HOLD = HOLD_LABELS - {'blocked'}       # rule 18: `blocked` is the old hand label; the link replaces it
+CLAIMED = 'in-progress'                        # rule 18 (#6616): a claimed issue is listed, never made `ready` again
 PRIORITY_LABELS = ('priority', 'owner-asked', 'found-on-phone')
 OWNER_ASKED = 'owner-asked'                    # rule 21: the owner asked for it himself (file-issue skill)
 OWNER_DESIGN_MARK = '<!-- sm-sweep:owner-ask-design -->'
@@ -654,12 +657,17 @@ def owner_asks_in_design(issues):
     return sorted(rows, key=lambda row: (row['created_at'], row['number']))
 
 
-def unblocked(api, issues, landed, now):
+def unblocked(api, issues, landed, now, built_by=None):
     """Rule 18: issues with blocked-by links whose blockers are all done, and nothing else holds them. A blocker is
     done when it is closed, or open with `agent-verify` (its code merged; only the real-use run is owed, which would
     otherwise hold the next issue for days). Open blockers count only with a merged Closes/Part-of PR and one of
     CODE_DONE_LABELS (#5474 waited on #5472, whose code merged on 2026-12-01 and which stays open for an owner check). Returns rows with `recheck` set when the newest Design comment is
-    older than the moment the last blocker finished."""
+    older than the moment the last blocker finished.
+
+    An issue a thread has claimed (`in-progress`) or an open non-draft PR builds (`built_by`: issue -> PR, from the
+    snapshot's Closes/Part-of reading) is returned with `held` set and is never labelled (#6616: #6519 got `ready` on
+    top of `in-progress` while PR #6592 was armed for it, and a second thread was started on it)."""
+    built_by = built_by or {}
     found = []
     for row in issues:
         labels = set(row['labels'])
@@ -685,8 +693,10 @@ def unblocked(api, issues, landed, now):
             designs = [c['created_at'] for c in comments if DESIGN_COMMENT.search(c.get('body') or '')]
             design_at = max(designs) if designs else None
             finished = max(b['at'] for b in done)
+            held = ('claimed (`in-progress`)' if CLAIMED in labels
+                    else f'built by PR #{built_by[row["number"]]}' if row['number'] in built_by else None)
             found.append({'number': row['number'], 'title': row['title'], 'labels': sorted(labels),
-                          'blockers': done, 'design_at': design_at, 'finished_at': finished,
+                          'blockers': done, 'design_at': design_at, 'finished_at': finished, 'held': held,
                           'recheck': bool(design_at and finished and design_at < finished),
                           'old': bool(finished and (now - when(finished)) > FRESH)})
     return found
@@ -924,7 +934,9 @@ def unblock(api, row):
     try:
         current = api.get(f'issues/{number}')
         names = {label['name'] for label in current.get('labels', [])}
-        if current.get('state') != 'open' or names & ({'ready'} | UNBLOCK_HOLD):
+        if row.get('held'):
+            return f'skipped: {row["held"]}'
+        if current.get('state') != 'open' or names & ({'ready', CLAIMED} | UNBLOCK_HOLD):
             return 'skipped: the issue changed while the sweep ran'
         if row.get('old'):
             return 'skipped: its blockers finished over 30 days ago, so triage decides, not the sweep'
@@ -1226,7 +1238,9 @@ def collect(api, now, snapshot=None, ops_api=None):
     if open_rows is not None:
         queue_less = queueless(open_rows)
         try:
-            free = unblocked(api, open_rows, landed, now)
+            built_by = {n: row['number'] for row in snapshot['prs'] if not row.get('draft')
+                        for n in (row['builds'] if 'builds' in row else row.get('closes') or [])}
+            free = unblocked(api, open_rows, landed, now, built_by)
         except (sm_status.GitHubError, KeyError, TypeError) as error:
             free = None
 
@@ -1328,7 +1342,14 @@ def decide(facts, window=STALE_AFTER):
     if facts.get('queueless') is not None and facts.get('unblocked') is None:
         act('unblock-unreadable', LOOK, 'rule 18 could not read the blocked-by links, so a finished blocker would not '
             'show: an issue may be waiting on work that is done.')
+    held = [row for row in facts.get('unblocked') or [] if row.get('held')]
+    if held:
+        act('unblocked-held', LOOK, 'every blocker is done, but already taken, so no label changes: ' +
+            '; '.join(f'#{row["number"]} {row["held"]}' for row in held) + '.',
+            issues=[row['number'] for row in held])
     for row in facts.get('unblocked') or []:
+        if row.get('held'):
+            continue
         done = ', '.join(f'#{b["number"]} ({b["how"]})' for b in row['blockers'])
         to = ('`needs-design`: its Design (' + row['design_at'][:10] + ') is older than the work it waited on, so '
               'a pass checks it first' if row['recheck'] else '`ready`')
