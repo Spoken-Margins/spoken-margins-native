@@ -565,13 +565,11 @@ final class WatchLinkFiles: @unchecked Sendable {
     func orphanRecordings(excluding known: Set<String>) async -> [Orphan] {
         await withCheckedContinuation { (done: CheckedContinuation<[Orphan], Never>) in
             queue.async {
-                guard let directory = Self.recordingsDirectory(),
-                      let urls = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.creationDateKey]) else {
+                guard let directory = Self.recordingsDirectory() else {
                     done.resume(returning: [])
                     return
                 }
-                let orphans = urls
-                    .filter { $0.pathExtension == "m4a" && !known.contains($0.lastPathComponent) }
+                let orphans = WatchRecordingFolder.orphanCandidates(in: directory, excluding: known)
                     .compactMap { url -> Orphan? in
                         guard let digest = WatchMarginCapture.digest(of: url) else { return nil }
                         let created = (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()

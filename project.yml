@@ -336,6 +336,8 @@ targets:
       - path: Packages/SessionKit/Sources/SessionKit/WatchDiagnostics.swift
       # The plates' colours, read by the Watch and by the contrast audit (#3731). Foundation only.
       - path: Packages/SessionKit/Sources/SessionKit/WatchPlatePalette.swift
+      # The recordings folder's rules: a recording reported as not saved is removed, never adopted (#6550). Foundation only.
+      - path: Packages/SessionKit/Sources/SessionKit/WatchRecordingFolder.swift
       # The watch-face complication's link (#5621), shared with the widget extension below.
       - path: Packages/SessionKit/Sources/SessionKit/WatchOneTapRecord.swift
     dependencies:
