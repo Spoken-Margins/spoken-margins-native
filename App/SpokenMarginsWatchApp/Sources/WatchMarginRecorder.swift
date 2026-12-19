@@ -187,17 +187,25 @@ actor WatchMarginCapture {
         try session.setCategory(.record, mode: .default)
         try session.setActive(true)
         guard let directory = WatchLinkFiles.recordingsDirectory() else { throw CaptureError.noFolder }
-        let url = directory.appending(path: "\(id).m4a")
-        let recorder = try AVAudioRecorder(url: url, settings: [
-            AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
-            AVSampleRateKey: 22_050,
-            AVNumberOfChannelsKey: 1,
-            AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue
-        ])
+        let url = directory.appending(path: "\(id).\(WatchRecordingFolder.recordingExtension)")
+        let recorder: AVAudioRecorder
+        do {
+            recorder = try AVAudioRecorder(url: url, settings: [
+                AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+                AVSampleRateKey: 22_050,
+                AVNumberOfChannelsKey: 1,
+                AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue
+            ])
+        } catch {
+            // The Watch says "Couldn't start recording", so whatever the recorder left must not be adopted later (#6550).
+            WatchRecordingFolder.keepIfSaved(url, sha256: nil)
+            throw error
+        }
         recorder.isMeteringEnabled = true // the level bars beside the clock (#5621)
         guard recorder.record() else {
             recorder.stop() // its audio queue may be running; freed unstopped, it crashes (#3633)
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            WatchRecordingFolder.keepIfSaved(url, sha256: nil) // never adopted and sent later (#6550)
             throw CaptureError.wouldNotStart
         }
         self.recorder = recorder
