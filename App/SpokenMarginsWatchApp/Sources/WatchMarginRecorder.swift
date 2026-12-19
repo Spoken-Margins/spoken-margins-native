@@ -212,7 +212,8 @@ actor WatchMarginCapture {
     }
 
     /// Stops the recorder, releases the microphone and checksums the closed file. Nil when nothing was recording or
-    /// the file can't be read.
+    /// the file can't be read; then the file is removed, because the Watch says "The recording didn't save" and the
+    /// next launch's adoption would otherwise send it to the phone anyway (#6550).
     func stop() -> Finished? {
         guard let recorder, let url else { return nil }
         let duration = recorder.currentTime
@@ -220,7 +221,7 @@ actor WatchMarginCapture {
         self.recorder = nil
         self.url = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        guard let sha256 = Self.digest(of: url) else { return nil }
+        guard let sha256 = WatchRecordingFolder.keepIfSaved(url, sha256: Self.digest(of: url)) else { return nil }
         return Finished(url: url, duration: duration, sha256: sha256)
     }
 

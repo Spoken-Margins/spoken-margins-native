@@ -90,6 +90,7 @@
 		D8FED511D7C45D211D991D9E /* popup.css in Resources */ = {isa = PBXBuildFile; fileRef = 1213A7465ECB99E1E9FCE12A /* popup.css */; };
 		DCD0BCAD510043A1EB4EF202 /* SpokenMarginsGate2Widget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = E3D5265FADF5995640D6FB31 /* SpokenMarginsGate2Widget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		DCF2AB420A460F475B45C6AF /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D8F75089EB72A10C4E2E79E1 /* PrivacyInfo.xcprivacy */; };
+		DEDCD039286DB955CF60396D /* WatchRecordingFolder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19FA72DFF2A4AD472A5334DE /* WatchRecordingFolder.swift */; };
 		E1A30C458CE0DA8DB0031D9C /* Legal in Resources */ = {isa = PBXBuildFile; fileRef = E253416A15B5108380F819E8 /* Legal */; };
 		E3274F151D1933E8743EA4CE /* popup.html in Resources */ = {isa = PBXBuildFile; fileRef = 968283859946C995CD8FA20C /* popup.html */; };
 		E7CEE322949FF588F91ED916 /* KokoroPipeline in Frameworks */ = {isa = PBXBuildFile; productRef = 54900B4C14FBCE4EEBA05420 /* KokoroPipeline */; };
@@ -198,6 +199,7 @@
 		1213A7465ECB99E1E9FCE12A /* popup.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = popup.css; sourceTree = "<group>"; };
 		12BCAD96EDD33184A779F29E /* sharing-loop-sam-margin.spokenmargins */ = {isa = PBXFileReference; path = "sharing-loop-sam-margin.spokenmargins"; sourceTree = "<group>"; };
 		13B8FED93087CC3C8B2ABB2B /* VoiceCatalog */ = {isa = PBXFileReference; lastKnownFileType = folder; name = VoiceCatalog; path = App/SpokenMarginsApp/Resources/VoiceCatalog; sourceTree = SOURCE_ROOT; };
+		19FA72DFF2A4AD472A5334DE /* WatchRecordingFolder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRecordingFolder.swift; sourceTree = "<group>"; };
 		1EF39AB56D81B9CC450B08A2 /* emoji-article-crash-regression.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "emoji-article-crash-regression.txt"; sourceTree = "<group>"; };
 		1FB65F7C5B34151CFB025D14 /* licenses */ = {isa = PBXFileReference; lastKnownFileType = folder; name = licenses; path = "Contracts/voice-models/licenses"; sourceTree = SOURCE_ROOT; };
 		24A38466A3585C2A50A7F79A /* capabilities */ = {isa = PBXFileReference; lastKnownFileType = folder; name = capabilities; path = Contracts/fixtures/capabilities; sourceTree = SOURCE_ROOT; };
@@ -550,6 +552,7 @@
 				3DFB70895F5471D1B12C9AFC /* WatchDiagnostics.swift */,
 				60B1E4E7560C333DF4DBE526 /* WatchOneTapRecord.swift */,
 				BBFD987B0AAF2917B912987E /* WatchPlatePalette.swift */,
+				19FA72DFF2A4AD472A5334DE /* WatchRecordingFolder.swift */,
 			);
 			name = SessionKit;
 			path = Packages/SessionKit/Sources/SessionKit;
@@ -1066,6 +1069,7 @@
 				6304A6370B93105D89F1B52B /* WatchDiagnostics.swift in Sources */,
 				71B86095F8D6F351C9B266F6 /* WatchOneTapRecord.swift in Sources */,
 				344D0C91A3B1ECFB2EE6A882 /* WatchPlatePalette.swift in Sources */,
+				DEDCD039286DB955CF60396D /* WatchRecordingFolder.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
