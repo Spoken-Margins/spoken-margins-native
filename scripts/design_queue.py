@@ -113,6 +113,37 @@ def is_design_update(comment: dict) -> bool:
     return comment_trust.trusted(comment) and bool(DESIGN_UPDATE_HEAD.match(first_line(comment.get('body') or '')))
 
 
+# #5676: a PR that builds a designed issue in the app's code is audited against that Design (ops/codex/sm_codex_audit.py)
+# and held for a clean audit of its head (scripts/lane_merge_rules.py merge_blockers, via scripts/merge_policy.py). Both
+# sides ask designed_screen_issues, so no PR is audited for its Design without being held, nor held without an audit.
+# #3658 shipped the spoken note without whole-note play, rename or export: a screen PR was never audited or held.
+DESIGN_LINK_CAP = 3        # issues read per PR, in the order its body names them (the audit's own cap on linked issues)
+APP_PREFIX = 'App/'
+APP_TEST_TARGET = re.compile(r'^App/[^/]*Tests/')   # SpokenMarginsAppTests, SpokenMarginsAppUITests: tests, not screens
+
+
+def screen_paths(paths) -> list:
+    """The PR's paths in the app's own code (under App/, outside its test targets)."""
+    return [p for p in paths if p.startswith(APP_PREFIX) and not APP_TEST_TARGET.match(p)]
+
+
+def design_linked_issues(body, own_number: int, repo: str = REPO) -> list:
+    """The issues a PR builds: `Closes #N` (or another closing keyword) and `Part of #N` in its body, outside code and
+    quotes (real_use_proof.named_issues, as merge policy rule 7 reads them), the first DESIGN_LINK_CAP."""
+    import real_use_proof
+    return real_use_proof.named_issues(body or '', own_number, repo)[:DESIGN_LINK_CAP]
+
+
+def designed_screen_issues(paths, body, own_number: int, comments_of, repo: str = REPO) -> list:
+    """The issues whose trusted **Design** a PR builds in app code, or [] when it changes no app code or builds no
+    designed issue. comments_of(n) reads issue n's comments; it is called only when the PR changes app code. A read
+    that raises propagates, so the merge policy holds the PR rather than waving it through."""
+    if not screen_paths(paths):
+        return []
+    return [n for n in design_linked_issues(body, own_number, repo)
+            if any(is_design_comment(c) for c in comments_of(n) or [])]
+
+
 def comment_time(comment: dict) -> str:
     return comment.get('createdAt') or comment.get('created_at') or ''
 
