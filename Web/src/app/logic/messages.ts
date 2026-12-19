@@ -20,7 +20,22 @@ export const MESSAGES = Object.freeze({
   relayBusy: 'Our server is busy reading other feeds. Try again in a minute.',
   relayLimit: 'Our server has read a lot of feeds for you this hour. Try again later.',
   relayOff: 'Reading feeds through our server isn’t available right now.',
-  relayFailed: 'Our server couldn’t read that feed. Its site may be down, or the feed may not be a podcast or Substack feed.',
+  // Our server answered with an error of its own and no reason this page knows.
+  relayFailed: 'Our server couldn’t read that feed. Try again later.',
+  // One sentence per reason the relay gives (relayStatus, #6558). A refused address or port is the feed's, not the
+  // server being off, and trying again won't change it.
+  relayBadAddress: 'Our server can’t read that kind of address. Use the show’s ordinary https:// feed address.',
+  relayPortRefused: 'Our server reads feeds only at ordinary web addresses, and this one uses an unusual port (a number after a colon). Ask the show for its usual RSS address.',
+  relayAddressRefused: 'This feed is at a private or local network address, which our server doesn’t read.',
+  relayNotAllowed: 'This copy of the web app isn’t allowed to read feeds through our server.',
+  relayOwnAddress: 'That address leads back to our own server, not to a feed.',
+  relayRedirects: 'That feed’s address forwards to too many other addresses for our server to follow. Check you have the show’s current feed address.',
+  relayNotAFeed: 'That address answered with something other than a feed or a web page, so our server didn’t read it. Check it’s the show’s RSS address.',
+  // The publisher's own refusal, whatever its status (the relay doesn't pass it on): a paid show's lapsed private link
+  // is the case a fresh link fixes, as on a direct read (feedRefused).
+  relayRefused: 'The feed’s site didn’t give our server the feed. Check the address and try again later, or for a paid show, copy a fresh RSS link from the creator’s page.',
+  relaySiteUnreachable: 'Our server couldn’t reach that feed’s site. Check the address, or try again later.',
+  relayTimeout: 'That feed’s site took too long to answer our server. Try again later.',
   // The usual case is a site that answered but doesn't let browsers read it, so "check you're online" would be wrong;
   // offline gets `offline` instead (plainError).
   relayUnreachable: 'This feed needs our server, and our server couldn’t be reached. Try again later.',
@@ -52,11 +67,39 @@ function isOffline(): boolean {
   return nav?.onLine === false;
 }
 
+/**
+ * The relay's reason, from its `{"error": code}` body (research/B4/server/internal/relay/relay.go and
+ * internal/api/relay.go). Each code says what went wrong, so it decides the sentence; the status alone can't tell a
+ * refused port from a switched-off server (both were 403s and 503s).
+ */
+const RELAY_CODES: Readonly<Record<string, string>> = {
+  bad_url: MESSAGES.relayBadAddress,
+  port_refused: MESSAGES.relayPortRefused,
+  address_refused: MESSAGES.relayAddressRefused,
+  origin_refused: MESSAGES.relayNotAllowed,
+  loop_refused: MESSAGES.relayOwnAddress,
+  too_many_redirects: MESSAGES.relayRedirects,
+  type_refused: MESSAGES.relayNotAFeed,
+  too_large: MESSAGES.tooLarge,
+  upstream_status: MESSAGES.relayRefused,
+  upstream_unreachable: MESSAGES.relaySiteUnreachable,
+  timeout: MESSAGES.relayTimeout,
+  busy: MESSAGES.relayBusy,
+  disabled: MESSAGES.relayOff,
+  rate_limited: MESSAGES.relayLimit,
+};
+
 function relayStatus(status: number, code: string | undefined): string {
+  const known = code !== undefined && Object.hasOwn(RELAY_CODES, code) ? RELAY_CODES[code] : undefined;
+  if (known) return known;
+  // A reason this page doesn't know yet: our server answered, so it was reached.
+  if (code !== undefined) return MESSAGES.relayFailed;
+  // No code: something in front of the relay answered, or an older server.
   if (status === 429) return MESSAGES.relayLimit;
-  // The relay answers 503 both when it is switched off and when it is busy; its body says which.
-  if (status === 503) return code === 'disabled' ? MESSAGES.relayOff : MESSAGES.relayBusy;
+  if (status === 503) return MESSAGES.relayBusy;
   if (status === 403 || status === 404) return MESSAGES.relayOff;
+  // The proxy in front of our server answers 502 or 504 when it can't reach it: our server never tried the feed.
+  if (status === 502 || status === 504) return MESSAGES.relayUnreachable;
   return MESSAGES.relayFailed;
 }
 
