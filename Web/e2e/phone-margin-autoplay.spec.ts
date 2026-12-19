@@ -343,14 +343,14 @@ const EPISODE_SPEED = 4;
  * vite), so the number is repeated; change both together.
  */
 const PENDING_EARLY_SECONDS = 0.05;
-async function fastEpisode(page: Page) {
+async function fastEpisode(page: Page, episodeSpeed: number = EPISODE_SPEED) {
   await page.addInitScript((speed: number) => {
     const play = HTMLMediaElement.prototype.play;
     HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
       if (this.dataset.testid === 'audio') this.playbackRate = speed;
       return play.call(this);
     };
-  }, EPISODE_SPEED);
+  }, episodeSpeed);
 }
 
 /**
@@ -426,3 +426,44 @@ for (const row of leadInRows) {
     expect(await audioTime(page)).toBeGreaterThan(last + 1);
   });
 }
+
+// A friend's Margin at the very end of the listener's copy (the sender's closing Margin on their last second), and one
+// past it (the sender's copy ran longer): playback ends at 180, and neither used to play, by Next Margin or by itself.
+// Both play before the end, at the copy's last reachable second (reachableMoment in margin-autoplay.ts). At 2×, the
+// fastest speed a listener can choose (SPEEDS in src/app/logic/library.ts): that second has to hold a time update while
+// the episode plays, and at the 4× the rows above use, Chrome's half-second updates cover more than a second each.
+const TOP_SPEED = 2;
+test('after Next Margin, Margins at and past the end of the episode play before it ends', async ({ page }) => {
+  test.setTimeout(150_000);
+  await watchPlays(page, false);
+  await fastEpisode(page, TOP_SPEED);
+  await noAnswerOffer(page);
+  const trace = await traceMedia(page);
+  const nowPlaying = await openFile(page, [at('first', 30), at('end', 180), at('past', 185)]);
+  await startAtLanding(nowPlaying);
+  await expect.poll(() => audioTime(page), { timeout: 20_000 }).toBeGreaterThan(31);
+  const skip = nowPlaying.getByTestId('next-margin');
+  await expect(skip).toBeVisible({ timeout: 10_000 });
+  const before = (await plays(page)).length;
+  const endedBefore = trace.clipEnds;
+  await skip.click();
+  // No page reads through the lead-in (see the rows above): the console-fed trace says when both clips have ended.
+  await page.waitForTimeout((20 / TOP_SPEED + 3.5 * 2 + 3) * 1000);
+  try {
+    await expect.poll(() => trace.clipEnds - endedBefore, { timeout: 60_000, intervals: [500] }).toBeGreaterThanOrEqual(2);
+  } catch (error) {
+    console.log(`Media trace:\n${trace.lines.join('\n')}`);
+    throw error;
+  }
+  const clips = (await plays(page)).slice(before).filter((p) => p.kind === 'clip');
+  expect(clips).toHaveLength(2);
+  // The first is reached before the end. Each Margin is its own turn and the episode carries on between turns, so the
+  // second may start as the episode reaches its end: heard all the same.
+  expect(clips[0].at).toBeGreaterThanOrEqual(179 - PENDING_EARLY_SECONDS);
+  expect(clips[0].at).toBeLessThan(180);
+  for (const clip of clips) {
+    expect(clip.at).toBeGreaterThanOrEqual(179 - PENDING_EARLY_SECONDS);
+    expect(clip.at).toBeLessThanOrEqual(180);
+    expect(clip.episodePaused).toBe(true);
+  }
+});
