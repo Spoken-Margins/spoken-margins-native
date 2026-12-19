@@ -115,6 +115,9 @@ SETUP_RETRY_MINUTES = 30
 OWN_FAILURE = re.compile(r'<!-- merge-queue-dequeued own-failure head=([0-9a-f]{40}) -->')
 OWN_FAILURE_LIMIT = 2
 HELD_MARKER = '<!-- merge-queue-label-bridge held-commit={head} -->'
+# One comment per act the sweep undoes (audit of #6485 at 0185689): a label taken off, or a hand-off, after the PR was
+# set to merge. Keyed by the time of that act, so a later one is said again and a repeat sweep says nothing.
+TAKEN_OUT_MARKER = '<!-- merge-queue-label-bridge taken-out at={at} -->'
 TRUSTED_LOGIN = 'github-actions[bot]'
 # A marker further ahead than the notifier's delay plus this slack is not the notifier's: ignored, whoever wrote it.
 SETUP_RETRY_SLACK = datetime.timedelta(minutes=15)
@@ -339,22 +342,45 @@ def with_older_events(github, pr):
     return {**pr, 'timelineItems': {'nodes': nodes, 'pageInfo': info}}
 
 
+def set_to_merge_at(pr):
+    """When the PR was last set to merge, or ''. `autoMergeRequest.enabledAt` while it waits for checks. Once GitHub has
+    queued it that reads null (checked live on 2026-12-19), so: the latest AutoMergeEnabledEvent at or before
+    `enqueuedAt`, unless a disable or a removal from the queue came after that event (it belonged to an earlier arming,
+    and this entry is a Merge tap queued straight away, which records no such event); otherwise `enqueuedAt` itself.
+    Using `enqueuedAt` alone missed a label taken off between the merge being set and GitHub queueing it (audit of
+    #6485, finding 3); using any older event undid a Merge tap made after the label came off (its audit at 0185689)."""
+    since = (pr.get('autoMergeRequest') or {}).get('enabledAt') or ''
+    enqueued = (pr.get('mergeQueueEntry') or {}).get('enqueuedAt') or ''
+    if since or not enqueued:
+        return since
+    items = dequeued.timeline(pr)
+    enabled = max((item.get('createdAt') or '' for item in items
+                   if item.get('__typename') == 'AutoMergeEnabledEvent' and (item.get('createdAt') or '') <= enqueued),
+                  default='')
+    undone = enabled and any(item.get('__typename') in ('AutoMergeDisabledEvent', 'RemovedFromMergeQueueEvent')
+                             and enabled < (item.get('createdAt') or '') <= enqueued for item in items)
+    return enqueued if not enabled or undone else enabled
+
+
 def label_removed_since_set(pr):
     """Whether an arming label came off after the PR was set to merge (#6453). This was the `unlabeled` event's job. A
-    merge set after the label came off is someone's own Merge tap, and stays.
-
-    When the merge was set: `autoMergeRequest.enabledAt` while it waits for checks; once GitHub has queued the PR that
-    reads null (checked live on 2026-12-19), so the latest AutoMergeEnabledEvent at or before `enqueuedAt`, and
-    `enqueuedAt` itself only for a PR queued straight away with no such event. Using `enqueuedAt` alone missed a label
-    taken off between the merge being set and GitHub queueing it (audit of #6485, finding 3)."""
-    since = (pr.get('autoMergeRequest') or {}).get('enabledAt')
-    enqueued = (pr.get('mergeQueueEntry') or {}).get('enqueuedAt')
-    if not since and enqueued:
-        since = max((item.get('createdAt') or '' for item in dequeued.timeline(pr)
-                     if item.get('__typename') == 'AutoMergeEnabledEvent' and (item.get('createdAt') or '') <= enqueued),
-                    default='') or enqueued
+    merge set after the label came off is someone's own Merge tap, and stays."""
+    since = set_to_merge_at(pr)
     removed = dequeued.latest_label_event(pr, 'UnlabeledEvent', (LABEL, OWNER_TAP))
     return bool(since and removed and removed > since)
+
+
+def say_taken_out(github, pr, at, why, out):
+    """One comment per undone act (TAKEN_OUT_MARKER): what the sweep did and how to merge anyway. Never raises."""
+    number = pr['number']
+    marker = TAKEN_OUT_MARKER.format(at=at)
+    try:
+        if marker in github.comments(number):
+            return
+        github.comment(number, f'{marker}\nTaken out of the merge queue: {why}. To merge it anyway, add `{LABEL}` '
+                               'again, or set it to merge after this comment; a merge set later than this stays.')
+    except Failed as error:
+        print(f'#{number}: could not say so on the PR: {error}', file=out)
 
 
 def unmarked_removal(github, pr):
@@ -432,11 +458,24 @@ def queue(github, pr, out=sys.stdout, rearmed=False):
     if not armed(pr):
         handed = [name for name in HANDOFF_LABELS if name in labels(pr)]
         if handed and (pr.get('autoMergeRequest') or pr.get('mergeQueueEntry')):
+            # A merge set after the hand-off is a person's own (a Merge tap); only an older one is undone.
+            handed_at = dequeued.latest_label_event(pr, 'LabeledEvent', (handed[0],))
+            if handed_at and set_to_merge_at(pr) > handed_at:
+                print(f'#{number}: set to merge after the `{handed[0]}` hand-off, by someone\'s own act; left alone',
+                      file=out)
+                return True
             print(f'#{number}: handed off (`{handed[0]}`) with no `{LABEL}` or `{OWNER_TAP}`, taking it out', file=out)
-            return take_out(github, pr, out)
+            ok = take_out(github, pr, out)
+            say_taken_out(github, pr, handed_at or 'handoff', f'it was handed off with `{handed[0]}` and no `{LABEL}`',
+                          out)
+            return ok
         if label_removed_since_set(pr):
             print(f'#{number}: `{LABEL}` or `{OWNER_TAP}` came off after it was set to merge, taking it out', file=out)
-            return take_out(github, pr, out)
+            ok = take_out(github, pr, out)
+            removed = dequeued.latest_label_event(pr, 'UnlabeledEvent', (LABEL, OWNER_TAP))
+            say_taken_out(github, pr, removed, f'`{LABEL}` or `{OWNER_TAP}` came off at {removed}, after it was set to '
+                          'merge', out)
+            return ok
         print(f'#{number}: no `{LABEL}` or `{OWNER_TAP}` label and no owner approval of the head, nothing to queue',
               file=out)
         return True

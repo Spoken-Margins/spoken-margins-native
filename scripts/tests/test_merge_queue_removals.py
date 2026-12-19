@@ -358,6 +358,53 @@ class LabelRemovedTests(unittest.TestCase):
         bridge.main(['--repo', 'o/r', '--sweep'], github=BridgeSide(world), out=io.StringIO())
         self.assertTrue(world.queued)
 
+    def test_a_merge_tap_queued_straight_away_after_an_earlier_take_out_stays(self):
+        # Audit of #6485 at 0185689: set to merge 09:00, label off 09:20, taken out 09:30, then a Merge tap at 10:00
+        # queued it straight away (no AutoMergeEnabledEvent). The 09:00 event belongs to the old arming.
+        world = World(labels=(), timeline=[labeled('automerge', '2026-12-18T08:59:00Z'),
+                                           {'__typename': 'AutoMergeEnabledEvent', 'createdAt': ARMED_AT},
+                                           labeled('automerge', '2026-12-18T09:20:00Z', 'UnlabeledEvent'),
+                                           {'__typename': 'AutoMergeDisabledEvent', 'createdAt': '2026-12-18T09:30:00Z'},
+                                           removal('RFMQE_9', '2026-12-18T09:30:01Z', 'manual', None,
+                                                   'spoken-margins-agent')])
+        self.queued_as_github_shows_it(world, '2026-12-18T10:00:00Z')
+        for _ in range(2):
+            one_sweep(world)
+            self.assertTrue(world.queued)
+        self.assertEqual(world.comments, [])
+
+    def test_a_take_out_for_a_label_taken_off_is_said_once(self):
+        world = World(labels=(), timeline=[labeled('automerge', ARMED_AT),
+                                           labeled('automerge', '2026-12-18T09:30:00Z', 'UnlabeledEvent')])
+        world.auto, world.queued = True, True
+        bridge.main(['--repo', 'o/r', '--sweep'], github=BridgeSide(world), out=io.StringIO())
+        world.auto, world.queued = True, True   # set again, still before the label came off: undone again, said once
+        bridge.main(['--repo', 'o/r', '--sweep'], github=BridgeSide(world), out=io.StringIO())
+        self.assertFalse(world.queued)
+        said = [c for c in world.comments if 'Taken out of the merge queue' in c['body']]
+        self.assertEqual(len(said), 1)
+        self.assertIn('2026-12-18T09:30:00Z', said[0]['body'])
+
+
+class HandOffTests(unittest.TestCase):
+    """The sibling of the audit's case: a hand-off label undoes only a merge set before it, and says so once."""
+
+    def run_once(self, handed_at):
+        world = World(labels=('needs-mac',), timeline=[labeled('needs-mac', handed_at)])
+        world.auto = True       # set to merge at ARMED_AT, 09:00
+        bridge.main(['--repo', 'o/r', '--pr', '7'], github=BridgeSide(world), out=io.StringIO())
+        return world
+
+    def test_a_merge_set_before_the_hand_off_is_taken_out_and_said(self):
+        world = self.run_once('2026-12-18T09:10:00Z')
+        self.assertIsNone(world.auto)
+        self.assertEqual(len([c for c in world.comments if 'handed off with `needs-mac`' in c['body']]), 1)
+
+    def test_a_merge_tap_after_the_hand_off_stays(self):
+        world = self.run_once('2026-12-18T08:50:00Z')
+        self.assertTrue(world.auto)
+        self.assertEqual(world.comments, [])
+
 
 class ReviewTests(unittest.TestCase):
     """The review of #6485."""

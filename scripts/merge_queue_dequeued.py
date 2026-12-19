@@ -163,10 +163,13 @@ TIMELINE_ITEMS = ('{ pageInfo { hasPreviousPage startCursor } nodes { __typename
                   '... on RemovedFromMergeQueueEvent { id createdAt reason actor { __typename login } '
                   'beforeCommit { oid parents(first: 2) { nodes { oid } } } } '
                   '... on LabeledEvent { createdAt label { name } } ... on UnlabeledEvent { createdAt label { name } } '
-                  '... on AutoMergeEnabledEvent { createdAt } } }')
+                  '... on AutoMergeEnabledEvent { createdAt } ... on AutoMergeDisabledEvent { createdAt } } }')
 # AUTO_MERGE_ENABLED_EVENT: once GitHub puts a PR in the queue, `autoMergeRequest` reads null (seen on all 17 queued PRs
 # on 2026-12-19), so the bridge reads when the merge was set from this event (audit of #6485, finding 3).
-TIMELINE_TYPES = 'itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT, LABELED_EVENT, UNLABELED_EVENT, AUTO_MERGE_ENABLED_EVENT]'
+# AUTO_MERGE_DISABLED_EVENT: an AutoMergeEnabledEvent followed by a disable or a removal belongs to an earlier arming
+# (audit of #6485 at 0185689).
+TIMELINE_TYPES = ('itemTypes: [REMOVED_FROM_MERGE_QUEUE_EVENT, LABELED_EVENT, UNLABELED_EVENT, AUTO_MERGE_ENABLED_EVENT, '
+                  'AUTO_MERGE_DISABLED_EVENT]')
 TIMELINE_FIELDS = f'timelineItems(last: 50, {TIMELINE_TYPES}) {TIMELINE_ITEMS}'
 # One PR's timeline: the fresh read before a sweep acts on a removal, and older pages (`before`) when the latest 50
 # events don't reach back to the `needs-fix` a re-arm must be compared with (TIMELINE_PAGES pages at most).
