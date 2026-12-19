@@ -27,81 +27,86 @@ final class ListenBackOpeningTests: XCTestCase {
 
     // MARK: The split
 
-    func testTheOpeningIsTheOpeningLineAndTheFirstMarginWholly() throws {
+    func testTheOpeningIsTheOpeningLineAndTheFirstMarginEndingInALongerPause() throws {
         let plan = try plan(4)
-        let split = try XCTUnwrap(ListenBackOpening.splitIndex(of: plan))
+        let (split, restStart) = try XCTUnwrap(ListenBackOpening.split(plan))
         let first = plan.stops[0].candidate.marginId
         let second = plan.stops[1].candidate.marginId
-        let opening = plan.parts[..<split]
-        let rest = plan.parts[split...]
-        // The opening line, then every part of the first Margin, ending in its silence; nothing of the second.
+        let opening = split.parts[..<restStart]
+        let rest = split.parts[restStart...]
+        // The opening line, then every part of the first Margin, ending in a one-second pause; nothing of the second.
         XCTAssertNil(opening.first?.marginId)
         XCTAssertEqual(opening.first?.segment, .line(ListenBackPlanner.openingLine(marginCount: 4, sourceCount: 2)))
         XCTAssertTrue(opening.dropFirst().allSatisfy { $0.marginId == first })
-        XCTAssertEqual(opening.last?.segment, .gap(ms: ListenBackPlanner.gapMs))
+        XCTAssertEqual(opening.last?.segment, .gap(ms: ListenBackOpening.handoverGapMs))
         XCTAssertEqual(rest.first?.marginId, second)
-        // Nothing is lost or said twice across the split.
-        XCTAssertEqual(Array(opening) + Array(rest), plan.parts)
+        // Only that pause changed: nothing is lost or said twice across the split, and every other part is the plan's.
+        XCTAssertEqual(split.parts.count, plan.parts.count)
+        for (index, part) in split.parts.enumerated() where index != restStart - 1 {
+            XCTAssertEqual(part, plan.parts[index], "part \(index)")
+        }
+        XCTAssertEqual(split.marginIds, plan.marginIds)
     }
 
     func testAWeekOfOneMarginIsMadeWhole() throws {
-        let plan = try plan(4)
-        var one = plan
-        one.stops = Array(plan.stops.prefix(1))
-        XCTAssertNil(ListenBackOpening.splitIndex(of: one))
+        var one = try plan(4)
+        one.stops = Array(one.stops.prefix(1))
+        XCTAssertNil(ListenBackOpening.split(one))
     }
 
     func testAPausedWeekRemadeAtMarginKOpensThroughThatMargin() throws {
         let plan = try plan(5)
         // Picks up at Margin 3 (index 2): the place it starts at must be in the file that plays first.
-        let split = try XCTUnwrap(ListenBackOpening.splitIndex(of: plan, throughStop: 2))
-        XCTAssertEqual(plan.parts[split].marginId, plan.stops[3].candidate.marginId)
-        XCTAssertTrue(plan.parts[..<split].contains { $0.marginId == plan.stops[2].candidate.marginId })
+        let (split, restStart) = try XCTUnwrap(ListenBackOpening.split(plan, throughStop: 2))
+        XCTAssertEqual(split.parts[restStart].marginId, plan.stops[3].candidate.marginId)
+        XCTAssertTrue(split.parts[..<restStart].contains { $0.marginId == plan.stops[2].candidate.marginId })
         // Picking up at the last Margin leaves no rest: made whole.
-        XCTAssertNil(ListenBackOpening.splitIndex(of: plan, throughStop: plan.stops.count - 1))
+        XCTAssertNil(ListenBackOpening.split(plan, throughStop: plan.stops.count - 1))
     }
 
     // MARK: The handover point
 
-    /// The opening's one silence: the 500 ms gap that ends its Margin, 40.0 s to 40.5 s.
-    private let quiet = [40_000..<40_500]
+    /// The opening's sound ends at 41.0 s: its last pause is 40.0 s to 41.0 s, then silence.
+    private let content = 41_000
 
-    func testAPausedPlayerMovesAtOnce() {
-        XCTAssertEqual(ListenBackOpening.handover(playheadMs: 12_000, isPlaying: false, rate: 1, quietRangesMs: quiet), .now)
+    func testAPausedPlayerMovesAtOnceWhereItIs() {
+        XCTAssertEqual(ListenBackOpening.handover(playheadMs: 12_000, isPlaying: false, rate: 1, contentMs: content), .now(atMs: nil))
     }
 
-    func testAPlayingPlayerMovesOnlyNearTheMiddleOfTheSilence() {
-        // The middle is 40.25 s: within 100 ms of it, the player's ±250 ms landing stays in the silence.
-        for at in [40_150, 40_250, 40_350] {
-            XCTAssertEqual(ListenBackOpening.handover(playheadMs: at, isPlaying: true, rate: 1, quietRangesMs: quiet), .now, "\(at)")
+    func testAPlayingPlayerMovesInThePauseSoItsLandingStaysInSilence() {
+        // The pause's middle is 40.5 s. Within 250 ms of it, the player's ±250 ms landing stays inside 40.0–41.0 s.
+        for at in [40_250, 40_500, 40_750] {
+            XCTAssertEqual(ListenBackOpening.handover(playheadMs: at, isPlaying: true, rate: 1, contentMs: content), .now(atMs: nil), "\(at)")
         }
-        // In a word, or at the silence's edges, it waits.
-        XCTAssertEqual(ListenBackOpening.handover(playheadMs: 39_000, isPlaying: true, rate: 1, quietRangesMs: quiet), .wait(ms: 1_250))
-        XCTAssertEqual(ListenBackOpening.handover(playheadMs: 40_050, isPlaying: true, rate: 1, quietRangesMs: quiet), .wait(ms: 200))
-        // Past the last safe point, there is none left: the opening plays out.
-        XCTAssertEqual(ListenBackOpening.handover(playheadMs: 40_400, isPlaying: true, rate: 1, quietRangesMs: quiet), .noneLeft)
+        // In a word, or at the pause's start, it waits for the middle.
+        XCTAssertEqual(ListenBackOpening.handover(playheadMs: 39_000, isPlaying: true, rate: 1, contentMs: content), .wait(ms: 1_500))
+        XCTAssertEqual(ListenBackOpening.handover(playheadMs: 40_100, isPlaying: true, rate: 1, contentMs: content), .wait(ms: 400))
+    }
+
+    func testLatePlayersGoBackToThePauseNeverPastWords() {
+        // The pause's last 250 ms, or the silence after it: only silence was heard since, so it plays on from the
+        // pause's middle (a longer pause, no words skipped or repeated).
+        for at in [40_800, 41_000, 95_000] {
+            XCTAssertEqual(ListenBackOpening.handover(playheadMs: at, isPlaying: true, rate: 1, contentMs: content), .now(atMs: 40_500), "\(at)")
+        }
+        XCTAssertEqual(ListenBackOpening.handover(playheadMs: 60_000, isPlaying: false, rate: 1, contentMs: content), .now(atMs: 40_500))
     }
 
     func testTheWaitIsInRealTimeAtTheListenersSpeed() {
-        XCTAssertEqual(ListenBackOpening.handover(playheadMs: 37_250, isPlaying: true, rate: 1.5, quietRangesMs: quiet), .wait(ms: 2_000))
-        XCTAssertEqual(ListenBackOpening.handover(playheadMs: 37_250, isPlaying: true, rate: 0, quietRangesMs: quiet), .wait(ms: 3_000))
+        XCTAssertEqual(ListenBackOpening.handover(playheadMs: 37_500, isPlaying: true, rate: 1.5, contentMs: content), .wait(ms: 2_000))
+        XCTAssertEqual(ListenBackOpening.handover(playheadMs: 37_500, isPlaying: true, rate: 0, contentMs: content), .wait(ms: 3_000))
     }
 
-    func testTheEarliestSilenceAheadIsTheOneAimedAt() {
-        let two = [70_000..<70_500, 30_000..<30_500]
-        XCTAssertEqual(ListenBackOpening.handover(playheadMs: 10_000, isPlaying: true, rate: 1, quietRangesMs: two), .wait(ms: 20_250))
-        XCTAssertEqual(ListenBackOpening.handover(playheadMs: 31_000, isPlaying: true, rate: 1, quietRangesMs: two), .wait(ms: 39_250))
+    func testAnUnknownPlaceLooksAgainSoon() {
+        XCTAssertEqual(ListenBackOpening.handover(playheadMs: nil, isPlaying: true, rate: 1, contentMs: content), .wait(ms: 200))
+        XCTAssertEqual(ListenBackOpening.handover(playheadMs: nil, isPlaying: false, rate: 1, contentMs: content), .now(atMs: nil))
     }
 
-    func testAnUnknownPlaceLooksAgainSoonAndNoSilenceMeansNone() {
-        XCTAssertEqual(ListenBackOpening.handover(playheadMs: nil, isPlaying: true, rate: 1, quietRangesMs: quiet), .wait(ms: 200))
-        XCTAssertEqual(ListenBackOpening.handover(playheadMs: 5_000, isPlaying: true, rate: 1, quietRangesMs: []), .noneLeft)
-    }
-
-    func testAShortSilenceIsAimedAtItsMiddle() {
-        // A 200 ms silence: aim at 100 ms in, with 100 ms either side.
-        XCTAssertEqual(ListenBackOpening.handover(playheadMs: 1_100, isPlaying: true, rate: 1, quietRangesMs: [1_000..<1_200]), .now)
-        XCTAssertEqual(ListenBackOpening.handover(playheadMs: 900, isPlaying: true, rate: 1, quietRangesMs: [1_000..<1_200]), .wait(ms: 200))
+    func testTheSlackPlusTheSeekToleranceFitsInHalfThePause() {
+        // The audit on db41e25: a ±100 ms window with a ±250 ms seek could land 100 ms outside a 500 ms gap.
+        let slack = ListenBackOpening.handoverGapMs / 2 - ListenBackOpening.seekToleranceMs
+        XCTAssertGreaterThanOrEqual(slack, 0)
+        XCTAssertLessThanOrEqual(slack + ListenBackOpening.seekToleranceMs, ListenBackOpening.handoverGapMs / 2)
     }
 
     // MARK: The history
@@ -158,6 +163,11 @@ final class ListenBackOpeningTests: XCTestCase {
         XCTAssertEqual(audio.plays.last?.targetId, "listen-back-audio-w")
         XCTAssertEqual(audio.plays.last?.timeMs, 40_250)
         XCTAssertEqual(moved.currentMediaTimeMs, 40_250)
+
+        // A late move goes to the place it names (the opening's last pause), not the live one.
+        audio.mediaTimeMs = 95_000
+        _ = try engine.extendGeneratedMedia(item: item, atMediaTimeMs: 40_500)
+        XCTAssertEqual(audio.plays.last?.timeMs, 40_500)
 
         // A remake the same day (same item id, a new file, the old one deleted) plays its own file in its new session:
         // the move leaves no override behind.

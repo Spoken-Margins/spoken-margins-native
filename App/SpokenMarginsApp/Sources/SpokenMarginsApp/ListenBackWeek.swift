@@ -71,14 +71,15 @@ final class ListenBackWeek: ObservableObject {
     private var opening: ListenBackRenderer.Rendered?
     /// The whole week, made and saved, until the player reaches a silence to move onto it.
     private var madeRest: Item?
-    /// Paused here, at the end of the opening, to wait for the rest; it plays on once the rest is in.
-    private var heldForRest = false
     /// Why the rest wasn't made, shown once the opening has played out.
     private var restFailure: String?
-    /// Moves the player from the opening onto the whole week at a silence (`ListenBackOpening.handover`).
+    /// Moves the player from the opening onto the whole week in its last pause (`ListenBackOpening.handover`).
     private var openingWatch: Task<Void, Never>?
 
     var episode: ListenBackHistory.Episode? { history.episode }
+
+    /// The player may still hold the week's opening, or only the opening is made (#6498): its end is not the week's.
+    var isOpeningInPlayer: Bool { opening != nil || (episode?.isOpeningOnly ?? false) }
 
     func isWeek(itemId: String?) -> Bool {
         guard let itemId, let episode else { return false }
@@ -265,8 +266,17 @@ final class ListenBackWeek: ObservableObject {
         prepareTask = nil
         renderWork = nil
         playWhenReady = false
-        // Held at the end of its opening: Stop drops the rest too, and ▶ makes the week again from its next Margin.
-        if opening != nil { stopRest() }
+        // Waiting in the silence after its opening (#6498). The whole week already made: the player moves onto it, as it
+        // would have. Otherwise Stop drops the rest too, the silence stops, and ▶ makes the week again from its next
+        // Margin.
+        if opening != nil {
+            if madeRest != nil {
+                finishOpening(model: model, movePlayer: true, atMs: nil)
+            } else {
+                if isWeek(itemId: model.snapshot.itemId), model.snapshot.status.isPlaybackActive { model.pause() }
+                stopRest()
+            }
+        }
         // Back to Ready: a ▶ then makes it again (`play` remakes a stale week rather than playing the old file).
         card = readyWhileMaking ?? episode.map { state(for: $0, model: model) } ?? .hidden
     }
@@ -377,8 +387,6 @@ final class ListenBackWeek: ObservableObject {
             }
             return
         }
-        // The listener played on by their own hand while it was held: it is no longer held (#6498).
-        if heldForRest, active { heldForRest = false }
         if resumed, let model, prepareTask == nil, !model.recordingNavigationIsLocked,
            verdict(for: episode, model: model) == .remakeBeforePlaying || (episode.isOpeningOnly && opening == nil) {
             // Resumed from a control that never reaches `play` (the mini-player, Now Playing, the Lock Screen) after a
@@ -390,9 +398,9 @@ final class ListenBackWeek: ObservableObject {
             return
         }
         var changed = episode
-        if opening != nil, snapshot.phase == .finished || heldForRest {
-            // The opening played to its end (or was held there) while the rest is made: not the week's end (#6498). The
-            // card says it is getting the rest ready, or why it couldn't.
+        if let opening, snapshot.phase == .finished || (snapshot.currentMediaTimeMs ?? 0) >= opening.contentMs {
+            // In the silence after the opening (or past it) while the rest is made: not the week's end (#6498). The card
+            // says it is getting the rest ready, or why it couldn't.
             card = restFailure.map { .failed(reason: $0) } ?? .preparing
             if let at = snapshot.currentMediaTimeMs, at > 0, abs((episode.pausedAtMs ?? 0) - at) >= 1_000 {
                 history.episode?.pausedAtMs = at
@@ -401,8 +409,10 @@ final class ListenBackWeek: ObservableObject {
             return
         }
         if snapshot.phase == .finished {
-            // Only the opening was heard (its rest cut off): not the week (#6498).
-            if episode.heardAt == nil, !episode.isOpeningOnly {
+            // Heard only when it played to the whole week's end: an opening that ran out (its rest cut off, or the player
+            // still on it) is not the week (#6498).
+            let reached = snapshot.currentMediaTimeMs ?? episode.durationMs
+            if episode.heardAt == nil, !episode.isOpeningOnly, reached >= episode.durationMs - 1_000 {
                 history.markHeard(at: Date())
                 history.episode?.pausedAtMs = nil
                 saveHistory()
@@ -820,7 +830,7 @@ final class ListenBackWeek: ObservableObject {
     // MARK: The rest of the week (#6498)
 
     /// The opening is in, and plays once ▶ asked: the rest is made off the main thread, and the player moves onto the
-    /// whole week at a silence (`stepOpening`).
+    /// whole week in the opening's last pause (`stepOpening`).
     private func startRest(_ job: RestJob, generation: Int, model: Gate1AppModel) {
         stopRest()
         opening = job.opening
@@ -835,8 +845,8 @@ final class ListenBackWeek: ObservableObject {
             case .cancelled:
                 return
             case .failed(let reason):
-                // The opening plays to its end and is held there; the card says why, and its tap makes the week again
-                // from its next Margin.
+                // The opening plays into its silence and stops there; the card says why, and its tap makes the week
+                // again from its next Margin.
                 self.restFailure = reason
             case .made(let item, let rendered):
                 self.adoptRest(item: item, rendered: rendered, plan: job.plan)
@@ -846,7 +856,7 @@ final class ListenBackWeek: ObservableObject {
     }
 
     /// The whole week is saved: the history follows it at once (a quit now finds the whole week), and the player moves
-    /// onto it at the next silence.
+    /// onto it in the opening's last pause.
     private func adoptRest(item: Item, rendered: ListenBackRenderer.Rendered, plan: ListenBackPlan) {
         madeRest = item
         guard var episode = history.episode, episode.itemId == item.id else { return }
@@ -861,7 +871,7 @@ final class ListenBackWeek: ObservableObject {
         saveHistory()
     }
 
-    /// Drops the rest being made and the watch on the opening: a new make, or Stop while held.
+    /// Drops the rest being made and the watch on the opening: a new make, or Stop in the silence.
     private func stopRest() {
         restTask?.cancel()
         restWork?.cancel()
@@ -871,7 +881,6 @@ final class ListenBackWeek: ObservableObject {
         openingWatch = nil
         opening = nil
         madeRest = nil
-        heldForRest = false
         restFailure = nil
     }
 
@@ -887,78 +896,80 @@ final class ListenBackWeek: ObservableObject {
         }
     }
 
-    /// One look at the player while the opening may be in it: moves it onto the whole week when that is made and the
-    /// player is at a silence (or paused), holds it at the opening's last silence when the rest isn't made yet, and
-    /// plays it on from the opening's end if it ran out. Returns how long to wait before the next look, or nil when
-    /// there is nothing left to watch.
+    /// One look at the player while the opening may be in it: once the whole week is made, moves the player onto it in
+    /// the opening's last pause (`ListenBackOpening.handover`); when making it failed, stops the silence after the
+    /// opening. Returns how long to wait before the next look, or nil when there is nothing left to watch.
+    ///
+    /// The opening never pauses or ends on its own here: after its last pause comes two minutes of silence, so the player
+    /// plays on (and the app stays awake on a locked phone) while the rest is made.
     private func stepOpening(model: Gate1AppModel) -> Int? {
         guard let opening, let episode = history.episode else { return nil }
         guard model.snapshot.itemId == episode.itemId else {
             // Not in the player: nothing to move. Once the whole week is saved, the next start plays it.
             guard madeRest != nil else {
                 guard restFailure == nil else {
-                    // Failed with the week out of the player: nothing is held. ▶ makes it again from its next Margin.
+                    // Failed with the week out of the player: ▶ makes it again from its next Margin.
                     stopRest()
                     return nil
                 }
                 return 500
             }
-            finishOpening(model: model, movePlayer: false)
+            finishOpening(model: model, movePlayer: false, atMs: nil)
             return nil
         }
         if model.snapshot.status.isPlaybackActive { model.tickPlaybackProgress() } // the live place, not the last tick's
         let snapshot = model.snapshot
+        let playing = snapshot.status.isPlaybackActive
+        let at = snapshot.currentMediaTimeMs ?? 0
+        guard madeRest != nil else {
+            guard restFailure == nil else {
+                // The rest failed: the opening's words play out, then the silence stops; the card says why.
+                guard at >= opening.contentMs || snapshot.phase == .finished else { return 300 }
+                if playing { model.pause() }
+                return nil
+            }
+            return 300
+        }
         if snapshot.phase == .finished {
-            // The opening ran out before a silence was caught: play on from its end once the rest is in.
-            guard madeRest != nil else { return restFailure == nil ? 300 : nil }
-            finishOpening(model: model, movePlayer: true)
-            pendingSeekMs = opening.durationMs
+            // The silence ran out too (the rest took over two minutes): play on from the opening's last pause.
+            finishOpening(model: model, movePlayer: true, atMs: nil)
+            pendingSeekMs = ListenBackOpening.landingMs(contentMs: opening.contentMs)
             model.startNewSession(id: episode.itemId)
             return nil
         }
-        let playing = snapshot.status.isPlaybackActive
         switch ListenBackOpening.handover(
             playheadMs: snapshot.currentMediaTimeMs, isPlaying: playing, rate: snapshot.playbackRate,
-            quietRangesMs: opening.quietRangesMs) {
-        case .now:
-            if madeRest != nil {
-                let resume = heldForRest
-                finishOpening(model: model, movePlayer: true)
-                if resume { model.resumePlayback() }
-                return nil
-            }
-            if playing, let last = opening.quietRangesMs.last, (snapshot.currentMediaTimeMs ?? 0) >= last.lowerBound {
-                // The opening's last silence and the rest isn't made: wait here, not past the end.
-                heldForRest = true
-                model.pause()
-                card = restFailure.map { .failed(reason: $0) } ?? .preparing
-            }
-            if restFailure != nil, heldForRest { return nil }
-            return playing ? ListenBackOpening.aimIntoQuietMs : 300
+            contentMs: opening.contentMs) {
+        case .now(let place):
+            finishOpening(model: model, movePlayer: true, atMs: place)
+            return nil
         case .wait(let ms):
             return min(ms, 1_000)
-        case .noneLeft:
-            return 300
         }
     }
 
-    /// The player leaves the opening: onto the whole week now, or (not in the player) at its next start. The opening's
-    /// file goes once nothing plays it.
-    private func finishOpening(model: Gate1AppModel, movePlayer: Bool) {
+    /// The player leaves the opening: onto the whole week now (at `atMs`, or the live place), or (not in the player) at
+    /// its next start. The opening's file goes once nothing plays it.
+    private func finishOpening(model: Gate1AppModel, movePlayer: Bool, atMs: Int?) {
         guard let item = madeRest else { return }
+        openingWatch?.cancel()
         openingWatch = nil
         opening = nil
         madeRest = nil
-        heldForRest = false
         restFailure = nil
         var moved = !movePlayer
-        if movePlayer, let engine = model.engine, let snapshot = try? engine.extendGeneratedMedia(item: item) {
+        if movePlayer, let engine = model.engine, let snapshot = try? engine.extendGeneratedMedia(item: item, atMediaTimeMs: atMs) {
             model.snapshot = snapshot
             moved = true
         }
+        if !moved, isWeek(itemId: model.snapshot.itemId) {
+            // The player couldn't move and still holds the opening: it leaves the player, so the opening is never heard
+            // as the whole week, and ▶ starts the whole week from the place kept.
+            model.dismissMiniPlayer()
+        }
         if let state = history.episode.map({ state(for: $0, model: model) }) { card = state }
-        // The opening's file goes only once nothing plays it; a move that failed leaves it for the next make to remove.
-        guard moved, let keep = item.media?.url.flatMap(URL.init(string:))?.lastPathComponent else { return }
+        // The opening's file goes only once nothing plays it.
+        guard let keep = item.media?.url.flatMap(URL.init(string:))?.lastPathComponent else { return }
         Task.detached(priority: .utility) {
             guard let folder = Self.folder() else { return }
             ListenBackItem.removeEarlierRenders(in: folder, keeping: keep)
@@ -1019,7 +1030,15 @@ final class ListenBackWeek: ObservableObject {
                 candidates[index].replies[reply].voice = await measured(candidates[index].replies[reply].voice, url: inputs.friendVoices[id])
             }
         }
-        guard let plan = ListenBackPlanner.plan(candidates: candidates, now: now, heardMarginIds: heard) else { return .notEligible }
+        guard var plan = ListenBackPlanner.plan(candidates: candidates, now: now, heardMarginIds: heard) else { return .notEligible }
+        // The opening alone first (#6498): through the Margin a paused week picks up at, else the first one, ending in a
+        // one-second pause. It plays at once, and the rest is made while it plays. A week of one Margin is made whole.
+        let resumeAt = previous.episode?.resumeIndex(inRemakeFor: plan.weekStart, marginIds: plan.marginIds) ?? 0
+        var split: Int?
+        if let opening = ListenBackOpening.split(plan, throughStop: resumeAt) {
+            plan = opening.plan
+            split = opening.restStart
+        }
         let token = String(UUID().uuidString.lowercased().prefix(8))
         let output = folder.appendingPathComponent(ListenBackItem.audioFileName(weekStart: plan.weekStart, token: token))
         let sources = ListenBackRenderer.Sources(
@@ -1027,17 +1046,14 @@ final class ListenBackWeek: ObservableObject {
             ownVoice: { inputs.ownVoices[$0] },
             friendVoice: { inputs.friendVoices[$0] },
             words: { inputs.words[$0] })
-        // The opening alone first (#6498): through the Margin a paused week picks up at, else the first one. It plays at
-        // once, and the rest is made while it plays. A week of one Margin is made whole.
-        let resumeAt = previous.episode?.resumeIndex(inRemakeFor: plan.weekStart, marginIds: plan.marginIds) ?? 0
-        let split = ListenBackOpening.splitIndex(of: plan, throughStop: resumeAt)
         let rendered: ListenBackRenderer.Rendered
         // Each render has a work folder of its own: a render still finishing after Stop never deletes a newer one's lines.
         let work = folder.appendingPathComponent("work", isDirectory: true).appendingPathComponent(token, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: work) }
         do {
             rendered = try await ListenBackRenderer(lineVoice: lineVoice).render(
-                plan: plan, sources: sources, workFolder: work, outputURL: output, throughPart: split)
+                plan: plan, sources: sources, workFolder: work, outputURL: output, throughPart: split,
+                paddingMs: split == nil ? 0 : ListenBackOpening.paddingMs)
         } catch ListenBackRenderer.Failure.noSpace {
             return .failed("Needs 40 MB free")
         } catch {
@@ -1072,13 +1088,13 @@ final class ListenBackWeek: ObservableObject {
             sourceCount: plan.sourceCount,
             // The opening's own length would make its end read as the week's end ("0 min left", the last Margin): the
             // planned length stands in until the rest is made.
-            durationMs: isOpening ? max(plan.estimatedMs, rendered.durationMs + 2_000) : rendered.durationMs,
+            durationMs: isOpening ? max(plan.estimatedMs, rendered.contentMs + 2_000) : rendered.durationMs,
             chapterStartsMs: place.chapters, voiceStartsMs: place.voices,
             noLeadInMarginIds: plan.stops.compactMap { stop -> String? in
                 if case .none = stop.candidate.leadIn { return stop.candidate.marginId }
                 return nil
             },
-            madeThroughMs: isOpening ? rendered.durationMs : nil)
+            madeThroughMs: isOpening ? rendered.contentMs : nil)
         // A paused week is remade from its next Margin on (Design), by the same decision the card shows
         // (`Episode.resumeIndex`).
         if let index = previous.episode?.resumeIndex(inRemakeFor: plan.weekStart, marginIds: plan.marginIds),

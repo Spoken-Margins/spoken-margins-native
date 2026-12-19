@@ -615,10 +615,12 @@ public final class SessionEngine {
         currentSession.flatMap { audio.playbackTransportState(targetId: $0.currentTargetId) }
     }
 
+    /// `atMediaTimeMs`: where the session continues on the new file; nil keeps the live place.
     public func updatePlaybackTransport(
         itemId: String,
         playbackURL: String?,
-        replaceActivePlayback: Bool = true
+        replaceActivePlayback: Bool = true,
+        atMediaTimeMs: Int? = nil
     ) throws -> SessionSnapshot {
         if let playbackURL {
             playbackURLOverrides[itemId] = playbackURL
@@ -638,6 +640,7 @@ public final class SessionEngine {
         }
         pinnedMediaTransport = nil
         session = try syncCurrentPositionFromAudio(session)
+        if let atMediaTimeMs { session.position.mediaTimeMs = max(0, atMediaTimeMs) }
         currentSession = session
         try persistSession(session)
         if snapshot.status.isPlaybackActive {
@@ -652,13 +655,14 @@ public final class SessionEngine {
     /// A generated item made longer while it is open (the weekly Listen Back's rest, #6498): the same id and target, a
     /// longer file whose start is the same sound at the same times. Takes the new record, so its duration and file are
     /// what the player and the Lock Screen use, and moves the session onto the file at the live place, as a finished
-    /// download does (`updatePlaybackTransport`). A paused session plays the new file at its next play. Any other item,
-    /// or a record with no file, is left alone.
+    /// download does (`updatePlaybackTransport`), or at `atMediaTimeMs` when given. A paused session plays the new file at
+    /// its next play. Any other item, or a record with no file, is left alone.
     @discardableResult
-    public func extendGeneratedMedia(item: Item) throws -> SessionSnapshot {
+    public func extendGeneratedMedia(item: Item, atMediaTimeMs: Int? = nil) throws -> SessionSnapshot {
         guard ListenBackItem.isListenBack(mediaType: item.mediaType), let url = item.media?.url else { return snapshot }
         if currentItem?.id == item.id { currentItem = item }
-        let moved = try updatePlaybackTransport(itemId: item.id, playbackURL: url, replaceActivePlayback: true)
+        let moved = try updatePlaybackTransport(itemId: item.id, playbackURL: url, replaceActivePlayback: true,
+                                                atMediaTimeMs: atMediaTimeMs)
         // This session is pinned to the file now; a later session plays whatever file the item names then (a remake the
         // same day deletes this one), so no override is left behind.
         playbackURLOverrides[item.id] = nil

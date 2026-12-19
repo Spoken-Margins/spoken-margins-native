@@ -134,27 +134,28 @@ final class ListenBackRendererTests: XCTestCase {
         XCTAssertEqual(rendered.timeline.chapters.count, 3)
     }
 
-    /// #6498: the opening (the first Margin) is made alone and plays while the rest is made; the whole week starts with
-    /// the opening's own audio, so every time in the opening is the same time in the whole week and the player can move
-    /// across in the silence that ends the first Margin.
+    /// #6498: the opening (the first Margin) is made alone, padded with silence, and plays while the rest is made; the
+    /// whole week starts with the opening's own sound (not its padding), so every time in the opening is the same time
+    /// in the whole week and the player can move across in the pause that ends the first Margin.
     func testTheWholeWeekGoesOnFromItsOpeningAtTheSameTimes() async throws {
         let source = try sine("source.caf", seconds: 30, frequency: 220)
         let voice = try sine("v.caf", seconds: 2)
         let candidates = [candidate("a", daysAgo: 1, position: 10_000), candidate("b", daysAgo: 2, position: 20_000),
                           candidate("c", daysAgo: 3, position: 25_000)]
-        let plan = try XCTUnwrap(ListenBackPlanner.plan(candidates: candidates, now: Date()))
-        let split = try XCTUnwrap(ListenBackOpening.splitIndex(of: plan))
+        let (plan, split) = try XCTUnwrap(ListenBackOpening.split(XCTUnwrap(ListenBackPlanner.plan(candidates: candidates, now: Date()))))
         let sources = ListenBackRenderer.Sources(
             leadIn: { id in (source, id == "a" ? 10_000 : id == "b" ? 20_000 : 25_000) },
             ownVoice: { _ in voice }, friendVoice: { _ in nil }, words: { _ in nil })
         let work = root.appendingPathComponent("work")
         let opening = try await ListenBackRenderer().render(
             plan: plan, sources: sources, workFolder: work, outputURL: root.appendingPathComponent("week-opening.m4a"),
-            throughPart: split)
+            throughPart: split, paddingMs: 5_000)
         XCTAssertEqual(opening.timeline.chapters.map(\.id), ["lb-a"])
         XCTAssertEqual(opening.continuation.partsRendered, split)
-        let gap = try XCTUnwrap(opening.quietRangesMs.last)
-        XCTAssertEqual(gap.upperBound, opening.durationMs, "the opening ends in its Margin's silence")
+        // The padding is in the file: the player plays silence, not an end, while the rest is made.
+        XCTAssertEqual(Double(opening.durationMs - opening.contentMs), 5_000, accuracy: 50)
+        let openingFile = try await AVURLAsset(url: opening.audioURL).load(.duration)
+        XCTAssertEqual(CMTimeGetSeconds(openingFile), Double(opening.durationMs) / 1_000, accuracy: 0.2)
 
         let whole = try await ListenBackRenderer().render(
             plan: plan, sources: sources, workFolder: work, outputURL: root.appendingPathComponent("week-whole.m4a"),
@@ -162,9 +163,9 @@ final class ListenBackRendererTests: XCTestCase {
         XCTAssertEqual(whole.timeline.chapters.map(\.id), ["lb-a", "lb-b", "lb-c"])
         XCTAssertEqual(whole.timeline.chapters[0].startMs, opening.timeline.chapters[0].startMs)
         XCTAssertEqual(whole.marginStartsMs["a"], opening.marginStartsMs["a"])
-        XCTAssertEqual(whole.quietRangesMs.first, opening.quietRangesMs.first)
-        // The second Margin starts where the opening ends (to within one AAC frame of the opening's file).
-        XCTAssertEqual(Double(whole.timeline.chapters[1].startMs), Double(opening.durationMs), accuracy: 50)
+        // The second Margin starts where the opening's sound ends, not after its padding (to within one AAC frame).
+        XCTAssertEqual(Double(whole.timeline.chapters[1].startMs), Double(opening.contentMs), accuracy: 50)
+        XCTAssertEqual(whole.contentMs, whole.durationMs, "the whole week has no padding")
         XCTAssertEqual(whole.continuation.partsRendered, plan.parts.count)
         let exported = try await AVURLAsset(url: whole.audioURL).load(.duration)
         XCTAssertEqual(Double(whole.durationMs) / 1_000, CMTimeGetSeconds(exported), accuracy: 0.5)
