@@ -9,7 +9,8 @@ import UIKit
 struct UserFeedbackDeliveryEffects: Sendable {
     let announce: @MainActor @Sendable (String) -> Void
     let sleep: @Sendable (Duration) async throws -> Void
-    /// Whether VoiceOver or Switch Control is running, so banners stay long enough to use them (#1927).
+    /// Whether the listener needs more time to read (VoiceOver, Switch Control, Speak Screen, Speak Selection or
+    /// AssistiveTouch), so banners stay long enough to use them (#1927, #6577).
     var assistiveTechnologyRunning: @MainActor @Sendable () -> Bool = { false }
 
     static let live = Self(
@@ -23,17 +24,53 @@ struct UserFeedbackDeliveryEffects: Sendable {
     )
 }
 
-/// Whether VoiceOver or Switch Control is running. Timed cards and banners ask this one place, so none of them
-/// forgets Switch Control (#1927, #3720).
+/// Whether this listener needs more time to read: VoiceOver, Switch Control, Speak Screen, Speak Selection or
+/// AssistiveTouch is on (`AssistiveReadingSettings.needsMoreTimeToRead`). Timed cards and banners ask this one place,
+/// so none of them forgets a setting (#1927, #3720, #6577).
 @MainActor
 enum AssistiveTechnology {
-    static var isRunning: Bool {
+    static var isRunning: Bool { AssistiveReadingSettingsWatcher.shared.settings.needsMoreTimeToRead }
+}
+
+/// The listener's assistive reading settings, read again whenever the system says one changed, so a setting turned on
+/// or off while the app runs reaches the next banner, and a banner on screen redraws with it (#6577).
+@MainActor
+@Observable
+final class AssistiveReadingSettingsWatcher {
+    static let shared = AssistiveReadingSettingsWatcher()
+
+    private(set) var settings = AssistiveReadingSettings()
+
+    private init() {
         #if canImport(UIKit)
-        UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning
-        #else
-        false
+        settings = Self.current()
+        let names = [
+            UIAccessibility.voiceOverStatusDidChangeNotification,
+            UIAccessibility.switchControlStatusDidChangeNotification,
+            UIAccessibility.speakScreenStatusDidChangeNotification,
+            UIAccessibility.speakSelectionStatusDidChangeNotification,
+            UIAccessibility.assistiveTouchStatusDidChangeNotification,
+        ]
+        // The watcher lives as long as the app, and the observers hold it weakly, so they are never removed.
+        for name in names {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.settings = Self.current() }
+            }
+        }
         #endif
     }
+
+    #if canImport(UIKit)
+    private static func current() -> AssistiveReadingSettings {
+        AssistiveReadingSettings(
+            voiceOver: UIAccessibility.isVoiceOverRunning,
+            switchControl: UIAccessibility.isSwitchControlRunning,
+            speakScreen: UIAccessibility.isSpeakScreenEnabled,
+            speakSelection: UIAccessibility.isSpeakSelectionEnabled,
+            assistiveTouch: UIAccessibility.isAssistiveTouchRunning
+        )
+    }
+    #endif
 }
 
 /// Whether the listener is touching the banner or has VoiceOver or Switch Control focus on it. The
