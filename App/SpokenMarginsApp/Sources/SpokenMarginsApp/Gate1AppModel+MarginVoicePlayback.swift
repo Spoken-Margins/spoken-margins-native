@@ -678,7 +678,9 @@ extension Gate1AppModel {
             reportFailure("The source for this shared Margin isn't in your Library.")
             return .refused(.sourceNotInLibrary)
         }
-        guard let position = SharedMarginPlaybackPosition(row.interjection) else {
+        // On the listener's narration a text-matched Margin plays where its Skim stop and its row put it (#6459).
+        guard let position = SharedMarginMomentPlace.position(
+            row.interjection, sessionClock: engine?.sharedMarginClock(itemId: itemID)) else {
             reportFailure("This shared Margin has no position in the episode.")
             return .refused(.noPosition)
         }
