@@ -1437,8 +1437,9 @@ def decide(facts, window=STALE_AFTER):
                          for g in gaps)
         act('schedule-gap', LOOK, f'{each}. GitHub\'s schedule dropped these and the VPS dispatch backstop did not start '
             'them: ask the Mac finisher\'s thread to read `journalctl -u sm-dispatch-backstop -n 20` on the VPS (a '
-            'FAILED line names the cause; no lines means the timer is off), and dispatch the workflow by hand meanwhile '
-            '(#4866, #4937).', issues=[4866])
+            'FAILED line names the cause; no lines means the timer is off). For the bridge and merge-stall, '
+            'scripts/merge_outside_watch.py --apply dispatches them and tells the owner once (#6509); dispatch any other '
+            'by hand meanwhile (#4866, #4937).', issues=[4866])
 
     taps = facts['snapshot'].get('owner_taps')      # rule 20; absent from a snapshot saved before #5696
     if taps:
