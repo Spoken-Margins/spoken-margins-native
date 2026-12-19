@@ -73,7 +73,9 @@ final class WatchLink: NSObject, ObservableObject {
         let session = WCSession.default
         session.delegate = self
         session.activate()
-        contentPendingObservation = session.observe(\.hasContentPending, options: [.new]) { [weak self] _, _ in
+        // KVO calls this on whatever queue changed the value, which for WatchConnectivity is its own. Without @Sendable the
+        // closure takes on this class's main-actor isolation and Swift's check at its top stops the app (#2964, #6524).
+        contentPendingObservation = session.observe(\.hasContentPending, options: [.new]) { @Sendable [weak self] _, _ in
             Task { @MainActor in self?.completeRefreshTasksIfDone() }
         }
         Task { await adoptOrphans() }
