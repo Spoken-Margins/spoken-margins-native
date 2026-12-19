@@ -1,0 +1,266 @@
+import Foundation
+import XCTest
+@testable import SessionKit
+
+/// #6532: the Watch deletes its only copy of a spoken Margin only on an answer that proves the phone holds that exact
+/// recording. Both halves run here: the phone's real file worker on real files, and the Watch's ledger the answers
+/// are applied to. The bug: Retry on a Margin the phone refused got "already filed" for audio the phone had thrown
+/// away at the refusal, and the Watch deleted the last copy.
+final class WatchRefusedRetryTests: XCTestCase {
+    private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    private var root: URL!
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory.appending(path: "watch-retry-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    private func sha(_ text: String) -> String {
+        let url = root.appending(path: "sha-\(UUID().uuidString)")
+        try? Data(text.utf8).write(to: url)
+        return (try? WatchMarginFolderStore<WatchMarginInbox.Entry>.digest(of: url).sha256) ?? ""
+    }
+
+    /// The Watch's recording, as the Watch records and sends it.
+    private func spoken(_ id: String, at offset: TimeInterval) -> WatchMarginTransfer {
+        WatchMarginTransfer(id: id, wallStart: t0.addingTimeInterval(offset), durationMs: 2_000, sha256: sha("audio-\(id)"))
+    }
+
+    /// WatchConnectivity hands the phone one copy of the file.
+    private func deliver(_ worker: LiveSessionFileWorker, _ transfer: WatchMarginTransfer) throws {
+        let received = root.appending(path: "received-\(UUID().uuidString).m4a")
+        try Data("audio-\(transfer.id)".utf8).write(to: received)
+        try worker.storeIncoming(fileAt: received, transfer: transfer)
+    }
+
+    private func ledgerHolding(_ transfer: WatchMarginTransfer) -> WatchMarginLedger {
+        var ledger = WatchMarginLedger()
+        ledger.record(transfer, fileName: "\(transfer.id).m4a", now: t0)
+        _ = ledger.markSent(transfer.id, now: t0)
+        return ledger
+    }
+
+    /// A worker whose "Lecture" session, covering the first 10 minutes, the listener deleted on the phone.
+    private func workerWithADeletedSession() async throws -> LiveSessionFileWorker {
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
+        let lecture = LiveSession(id: "lecture", startedAt: t0, endedAt: t0.addingTimeInterval(600))
+        try await worker.save(lecture, generation: 1)
+        await worker.discard(sessionId: "lecture", generation: 2)
+        return worker
+    }
+
+    private func onlyAnswer(_ pass: LiveSessionFileWorker.Pass) throws -> WatchMarginAnswer {
+        XCTAssertEqual(pass.answers.count, 1)
+        return try XCTUnwrap(pass.answers.first)
+    }
+
+    // MARK: The bug
+
+    func testRetryOnAMarginThePhoneRefusedKeepsTheWatchsCopy() async throws {
+        let worker = try await workerWithADeletedSession()
+        let margin = spoken("m1", at: 300)
+        var ledger = ledgerHolding(margin)
+
+        try deliver(worker, margin)
+        let first = try onlyAnswer(await worker.fileWatchInbox(now: t0.addingTimeInterval(900)))
+        XCTAssertEqual(ledger.apply(first, now: t0), .rejected)
+
+        ledger.retry("m1")
+        let resent = try XCTUnwrap(ledger.markSent("m1", now: t0.addingTimeInterval(1)))
+        try deliver(worker, resent)
+        let second = try onlyAnswer(await worker.fileWatchInbox(now: t0.addingTimeInterval(901)))
+
+        XCTAssertFalse(second.confirmsFiled, "the phone threw the refused recording away; it must not say it holds it")
+        XCTAssertEqual(second.outcome, .rejected)
+        XCTAssertEqual(ledger.apply(second, now: t0.addingTimeInterval(2)), .rejected)
+        XCTAssertEqual(ledger.holdingIds, ["m1"], "the Watch keeps the last copy")
+        let words = LiveSessionFiling.RejectReason.sessionDeleted.words
+        XCTAssertEqual(ledger.display("m1", now: t0.addingTimeInterval(2)), .couldNotFile(words))
+        let sessions = await worker.allSessions()
+        XCTAssertEqual(sessions, [], "the retry did not bring the deleted session back")
+    }
+
+    func testARetryAfterThePhoneRestartedIsStillRefusedAndTheCopyKept() async throws {
+        let first = try await workerWithADeletedSession()
+        let margin = spoken("m1", at: 300)
+        try deliver(first, margin)
+        _ = await first.fileWatchInbox(now: t0.addingTimeInterval(900))
+
+        let restarted = LiveSessionFileWorker(clock: { .distantPast }, root: root)
+        try deliver(restarted, margin)
+        let answer = try onlyAnswer(await restarted.fileWatchInbox(now: t0.addingTimeInterval(901)))
+        XCTAssertFalse(answer.confirmsFiled)
+        XCTAssertEqual(answer.reason, LiveSessionFiling.RejectReason.sessionDeleted.words)
+    }
+
+    func testAMarginTheListenerDeletedOnThePhoneIsRefusedAgainNotFiled() async throws {
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
+        try await worker.save(LiveSession(id: "live", startedAt: t0), generation: 1)
+        let margin = spoken("m1", at: 10)
+        await worker.forgetMargin(id: margin.marginId)
+        try deliver(worker, margin)
+        _ = await worker.fileWatchInbox(now: t0.addingTimeInterval(20))
+
+        try deliver(worker, margin)
+        let again = try onlyAnswer(await worker.fileWatchInbox(now: t0.addingTimeInterval(30)))
+        XCTAssertFalse(again.confirmsFiled)
+        XCTAssertEqual(again.reason, LiveSessionFiling.RejectReason.marginDeleted.words)
+        XCTAssertNil(again.filedWords, "never 'Filed in your iPhone'")
+    }
+
+    // MARK: Siblings: a real repeat still lets go
+
+    func testATransferDeliveredTwiceIsAlreadyFiledAndTheWatchLetsGo() async throws {
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
+        try await worker.save(LiveSession(id: "live", startedAt: t0), generation: 1)
+        let margin = spoken("m1", at: 10)
+        var ledger = ledgerHolding(margin)
+        try deliver(worker, margin)
+        _ = await worker.fileWatchInbox(now: t0.addingTimeInterval(20)) // its answer was lost
+
+        try deliver(worker, margin)
+        let again = try onlyAnswer(await worker.fileWatchInbox(now: t0.addingTimeInterval(30)))
+        XCTAssertEqual(again.outcome, .alreadyFiled)
+        XCTAssertEqual(again.receipt.sha256, margin.sha256)
+        XCTAssertEqual(ledger.apply(again, now: t0), .filed(fileName: "m1.m4a"))
+    }
+
+    func testARepeatOfAMarginWhoseRecordingWentMissingPutsTheRecordingBack() async throws {
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
+        try await worker.save(LiveSession(id: "live", startedAt: t0), generation: 1)
+        let margin = spoken("m1", at: 10)
+        try deliver(worker, margin)
+        _ = await worker.fileWatchInbox(now: t0.addingTimeInterval(20))
+        let destination = try XCTUnwrap(worker.recordingURL(for: margin.audioPath))
+        try FileManager.default.removeItem(at: destination)
+
+        try deliver(worker, margin)
+        let again = try onlyAnswer(await worker.fileWatchInbox(now: t0.addingTimeInterval(30)))
+        XCTAssertEqual(again.outcome, .alreadyFiled)
+        XCTAssertEqual(try Data(contentsOf: destination), Data("audio-m1".utf8), "said 'filed' only with the recording in place")
+    }
+
+    func testARepeatOfAMarginFiledOntoAnEpisodeIsAlreadyFiled() async throws {
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
+        let margin = spoken("pod", at: 100)
+        let run = LiveSessionFiling.PlayerRun(itemId: "ep", startedAt: t0, endedAt: t0.addingTimeInterval(200), startPositionMs: 5_000, rate: 1)
+        try deliver(worker, margin)
+        let pass = await worker.fileWatchInbox(playerRuns: [run], now: t0.addingTimeInterval(200))
+        let placement = try XCTUnwrap(pass.placements.first)
+        _ = await worker.completePlacement(placement) // the item took it; that answer was lost
+
+        try deliver(worker, margin)
+        let again = try onlyAnswer(await worker.fileWatchInbox(now: t0.addingTimeInterval(300)))
+        XCTAssertEqual(again.outcome, .alreadyFiled)
+        XCTAssertTrue(again.confirmsFiled)
+    }
+
+    // MARK: Hello
+
+    func testHelloDoesNotSayFiledForAMarginWhoseRecordingIsGone() async throws {
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
+        try await worker.save(LiveSession(id: "live", startedAt: t0), generation: 1)
+        let margin = spoken("m1", at: 10)
+        try deliver(worker, margin)
+        _ = await worker.fileWatchInbox(now: t0.addingTimeInterval(20))
+        let destination = try XCTUnwrap(worker.recordingURL(for: margin.audioPath))
+        try FileManager.default.removeItem(at: destination)
+
+        let hello = WatchEnvelope(seq: 1, sentAt: t0, clock: nil, message: .hello(holding: ["m1"]))
+        let reply = await worker.applyWatch(hello, now: t0.addingTimeInterval(60))
+        XCTAssertEqual(reply.answers, [], "unanswered, so the Watch sends the recording again")
+    }
+
+    // MARK: A new Watch with a phone from before this fix
+
+    /// What a phone before #6532 answered a retried refusal: "already filed", the same bytes, no place.
+    private func oldPhonesAnswer(_ transfer: WatchMarginTransfer) -> WatchMarginAnswer {
+        let receipt = WatchMarginReceipt(captureId: transfer.captureId, sha256: transfer.sha256, status: .duplicate)
+        return WatchMarginAnswer(receipt: receipt, outcome: .alreadyFiled)
+    }
+
+    private func refusedThenRetried(_ transfer: WatchMarginTransfer) -> WatchMarginLedger {
+        var ledger = ledgerHolding(transfer)
+        let receipt = WatchMarginReceipt(captureId: transfer.captureId, sha256: transfer.sha256, status: .stored)
+        let words = LiveSessionFiling.RejectReason.sessionDeleted.words
+        _ = ledger.apply(WatchMarginAnswer(receipt: receipt, outcome: .rejected, reason: words), now: t0)
+        ledger.retry(transfer.id)
+        _ = ledger.markSent(transfer.id, now: t0.addingTimeInterval(1))
+        return ledger
+    }
+
+    func testAnOldPhonesAlreadyFiledAfterARefusalIsNoProofAndTheCopyStays() {
+        let margin = spoken("m1", at: 300)
+        var ledger = refusedThenRetried(margin)
+        XCTAssertEqual(ledger.apply(oldPhonesAnswer(margin), now: t0.addingTimeInterval(2)), .rejected)
+        XCTAssertEqual(ledger.holdingIds, ["m1"])
+        let words = LiveSessionFiling.RejectReason.sessionDeleted.words
+        XCTAssertEqual(ledger.display("m1", now: t0.addingTimeInterval(2)), .couldNotFile(words))
+    }
+
+    func testAfterARefusalAFilingThatNamesItsSessionStillLetsGo() {
+        let margin = spoken("m1", at: 300)
+        var ledger = refusedThenRetried(margin)
+        var answer = oldPhonesAnswer(margin)
+        answer.sessionId = "lecture-2"
+        answer.filedIn = "Lecture"
+        XCTAssertEqual(ledger.apply(answer, now: t0.addingTimeInterval(2)), .filed(fileName: "m1.m4a"))
+
+        var other = refusedThenRetried(spoken("m2", at: 300))
+        let filed = WatchMarginAnswer(
+            receipt: WatchMarginReceipt(captureId: "m2", sha256: sha("audio-m2"), status: .stored), outcome: .filed,
+            sessionId: "quick-1", filedIn: "a quick session"
+        )
+        XCTAssertEqual(other.apply(filed, now: t0.addingTimeInterval(2)), .filed(fileName: "m2.m4a"))
+    }
+
+    func testARefusalIsRememberedAcrossTheWatchsSavedState() throws {
+        let margin = spoken("m1", at: 300)
+        let ledger = refusedThenRetried(margin)
+        let data = try JSONEncoder().encode(ledger)
+        var reloaded = try JSONDecoder().decode(WatchMarginLedger.self, from: data)
+        XCTAssertEqual(reloaded.apply(oldPhonesAnswer(margin), now: t0.addingTimeInterval(2)), .rejected)
+        XCTAssertEqual(reloaded.holdingIds, ["m1"])
+    }
+
+    func testARefusalSavedByTheBuildBeforeThisOneIsStillNoProofAfterRetry() throws {
+        // The previous Watch build saved a refused Margin with its reason only in the status.
+        let margin = spoken("m1", at: 300)
+        var refused = ledgerHolding(margin)
+        let receipt = WatchMarginReceipt(captureId: "m1", sha256: margin.sha256, status: .stored)
+        let words = LiveSessionFiling.RejectReason.sessionDeleted.words
+        _ = refused.apply(WatchMarginAnswer(receipt: receipt, outcome: .rejected, reason: words), now: t0)
+        let older = try savedWithoutRefusal(refused)
+
+        var ledger = try JSONDecoder().decode(WatchMarginLedger.self, from: older)
+        ledger.retry("m1")
+        _ = ledger.markSent("m1", now: t0.addingTimeInterval(1))
+        XCTAssertEqual(ledger.apply(oldPhonesAnswer(margin), now: t0.addingTimeInterval(2)), .rejected)
+        XCTAssertEqual(ledger.holdingIds, ["m1"])
+    }
+
+    /// The ledger as a Watch build before #6532 saved it: the same keys, with no `refusedFor`.
+    private func savedWithoutRefusal(_ ledger: WatchMarginLedger) throws -> Data {
+        let saved = try JSONEncoder().encode(ledger)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: saved) as? [String: Any])
+        let held = try XCTUnwrap(object["held"] as? [[String: Any]])
+        XCTAssertTrue(held.contains { $0["refusedFor"] != nil }, "the field this strips is really written")
+        object["held"] = held.map { row -> [String: Any] in
+            var old = row
+            old["refusedFor"] = nil
+            return old
+        }
+        return try JSONSerialization.data(withJSONObject: object)
+    }
+
+    func testAWatchStateSavedByTheBuildBeforeThisOneStillLoads() throws {
+        // A held Margin as the previous Watch build saved it: the same keys, with no record of a refusal.
+        let older = try savedWithoutRefusal(refusedThenRetried(spoken("m1", at: 300)))
+        let ledger = try JSONDecoder().decode(WatchMarginLedger.self, from: older)
+        XCTAssertEqual(ledger.holdingIds, ["m1"])
+    }
+}
