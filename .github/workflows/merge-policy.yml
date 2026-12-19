@@ -46,8 +46,7 @@
 # The review trigger adds one such job per review the owner submits or has dismissed, and the script one paginated
 # reviews read per run, only for an owner-tap PR without the label. It catches an approval left waiting (the three PRs
 # above); waste signal: the owner keeps adding the `owner-tap` label anyway.
-# The `edited` trigger (#5699) adds one such job per edit of a PR's body or base (a title-only edit is skipped by the
-# job's `if`). It catches a PR whose body is fixed to name its own issue staying red until someone pushes or relabels it
+# The `edited` trigger (#5699) adds one such job per edit of a PR's title, body or base. It catches a PR whose body is fixed to name its own issue staying red until someone pushes or relabels it
 # (#5696 rule 7, e.g. a tracker-only PR); waste signal: a month of `edited` runs that never change the verdict.
 name: merge-policy
 
@@ -86,13 +85,13 @@ jobs:
     name: merge policy run
     # pull_request and pull_request_review: same-repository PRs only. A review counts only when it is the owner's
     # (owner_review_tap.OWNER_LOGIN; a test keeps them equal) on a PR into main.
-    # An `edited` event runs it only when the body or the base changed (#5699): a body that gains its own issue (rule 7
-    # of #5696) used to stay red until a push or a label change. A title-only edit changes no verdict, so it is skipped.
+    # Every `edited` event runs it, a title-only edit too (#5699): a body that gains its own issue (rule 7 of #5696) used
+    # to stay red until a push or a label change. A skipped title-edit run posted no status, and while it was queued the
+    # audit's re-run (ops/codex/sm_codex_audit.py rerun_merge_policy) took it for a live run and re-ran nothing.
     if: >-
       (github.event_name != 'pull_request' && github.event_name != 'pull_request_review') ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
-       ((github.event_name == 'pull_request' &&
-         (github.event.action != 'edited' || github.event.changes.body || github.event.changes.base)) ||
+       (github.event_name == 'pull_request' ||
         (github.event.review.user.login == 'uncomposed' && github.event.pull_request.base.ref == 'main')))
     runs-on: ubuntu-latest
     # 75, not 15 (#4990): a read refused because the hour's API budget is spent waits for the reset, up to an hour away

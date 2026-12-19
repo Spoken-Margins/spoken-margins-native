@@ -1215,9 +1215,9 @@ class HostedAudit(unittest.TestCase):
         self.assertIn("merge-policy.yml", calls[0][2])
         self.assertEqual(calls[1][:4], ["gh", "run", "rerun", "12"])
 
-    def test_a_skipped_run_from_a_title_edit_is_never_the_one_re_run(self):
-        # #5699: a title-only `edited` event makes a newer pull_request run whose job is skipped; re-running it would
-        # post no merge policy status, so the audit's verdict would never reach the check.
+    def test_a_skipped_run_is_never_the_one_re_run(self):
+        # #5699: a newer pull_request run whose job its `if` skipped (as a title-only edit's did before 9bed581's audit)
+        # posts no merge policy status when re-run, so the audit's verdict would never reach the check.
         runs = {"workflow_runs": [
             {"id": 21, "status": "completed", "conclusion": "failure", "created_at": "2026-12-13T10:00:00Z"},
             {"id": 22, "status": "completed", "conclusion": "skipped", "created_at": "2026-12-13T11:00:00Z"}]}

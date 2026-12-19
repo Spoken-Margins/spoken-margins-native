@@ -1352,9 +1352,9 @@ def rerun_merge_policy(head: str) -> str:
     The check reads the audit when it runs, so it stays red until it runs again. A workflow_dispatch run's check does
     not satisfy a required check, so this re-runs the PR's own pull_request run, which keeps its event. Returns what
     happened, for the log. Nothing to re-run (no run yet, or main without the workflow) is not a failure; a run still
-    going is left alone, since it may already have read the audit. A skipped run is never the one re-run: a title-only
-    `edited` event (#5699) makes a run whose job is skipped by its `if`, and re-running it posts no merge policy status,
-    so the newest run that wasn't skipped is the one."""
+    going is left alone, since it may already have read the audit. A skipped run is never the one re-run: a run whose
+    job its `if` skipped posts no merge policy status when re-run, so the newest run that wasn't skipped is the one. The
+    workflow runs on every same-repository `edited` event (#5699), so a skip never queues behind an edit."""
     try:
         res = run(["gh", "api", f"repos/{REPO}/actions/workflows/{MERGE_POLICY_WORKFLOW}/runs"
                    f"?event=pull_request&head_sha={head}&per_page=30"], cwd=REPO_ROOT, check=False)
