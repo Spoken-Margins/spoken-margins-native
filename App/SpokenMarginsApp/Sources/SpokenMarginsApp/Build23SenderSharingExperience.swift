@@ -51,6 +51,7 @@ struct Build23SenderSharingExperience: View {
                 if case .ready = state { coordinator.recordSystemShareShown() }
             }
             .task {
+                linkSender.repairLookup = coordinator.shareLinkRepairLookup() // #6109
                 isLinkOffered = await linkSender.isOffered()
                 // Only once links are offered: at `onAppear` the switch is still unread (#1728 Design, flow 6).
                 if isLinkOffered { await linkSender.refreshStandingIfDue() }
@@ -442,8 +443,11 @@ struct Build23SenderSharingExperience: View {
             companionNote: linkSender.companionNote,
             showsTakedownNotice: linkSender.showsTakedownNotice,
             onTakedownNoticeDrawn: { linkSender.takedownNoticeWasDrawn() },
-            playCheckLine: linkSender.playCheckLine,
+            playCheckLine: linkSender.shownPlayCheckLine,
             playCheckLinkID: linkSender.playCheckLinkID,
+            offersFeedCheck: linkSender.offersFeedCheck,
+            isCheckingFeed: linkSender.isCheckingFeed,
+            onCheckFeed: { linkSender.checkFeedAgain() },
             inScrollingContent: inScrollingContent
         )
         // Below the minimum build the button is hidden, and the update line shows anyway (#4134).
@@ -1295,6 +1299,11 @@ struct Build23SenderSharingExperience: View {
             } else {
                 coordinator.send(.beginSendWait(kind))
             }
+            return
+        }
+        // "Check the feed again" changed the item after this packet was made (#6109): make it again.
+        if coordinator.packetOutdated {
+            coordinator.send(.rebuildAndShare(kind))
             return
         }
         if coordinator.verifiedShareFileURL != nil {

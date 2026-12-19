@@ -70,6 +70,14 @@ final class ShareLinkSender: ObservableObject {
     @Published private(set) var companionNote: String?
     /// What the background play check says about the link the screen shows (#4454), or nil when there is nothing to say.
     @Published private(set) var playCheckLine: ShareLinkPlayCheck.Line?
+    /// Why the shared item's audio stayed on the phone, read from the item when the check says the episode won't play
+    /// (#6109), and whether its feed can be read again.
+    @Published private(set) var repairCause: ShareLinkRepair.Cause?
+    @Published private(set) var canCheckFeed = false
+    /// What "Check the feed again" found, or that it is running.
+    @Published private(set) var repairResult: ShareLinkRepair.Result?
+    /// Set by the screen: reads the item's cause, and reads its feed again. Neither runs on the main actor's time.
+    var repairLookup: ShareLinkRepairLookup?
     /// A link this install made was taken down after a report (#2239). One line, no button, kept until a screen has
     /// shown it: the server marks it shown the moment it sends it.
     @Published private(set) var showsTakedownNotice: Bool
@@ -304,6 +312,7 @@ final class ShareLinkSender: ObservableObject {
             companionNote = nil
             playCheckLinkID = nil
             playCheckLine = nil
+            clearRepair()
             announcementWaitsForSheet = false
             return
         }
@@ -311,6 +320,7 @@ final class ShareLinkSender: ObservableObject {
         companionNote = nil
         playCheckLinkID = nil
         playCheckLine = nil
+        clearRepair()
         announcementWaitsForSheet = false
     }
 
@@ -329,15 +339,76 @@ final class ShareLinkSender: ObservableObject {
     private func playOutcomesChanged(_ outcomes: [String: ShareLinkPlayCheck.Outcome]) {
         guard let id = playCheckLinkID, let outcome = outcomes[id] else {
             playCheckLine = nil
+            clearRepair()
             return
         }
-        playCheckLine = ShareLinkPlayCheck.line(for: outcome)
+        let line = ShareLinkPlayCheck.line(for: outcome)
+        if line?.reason.map(ShareLinkRepair.isRepairable) != true { clearRepair() }
+        playCheckLine = line
+        if let line { lookUpRepairCause(for: line, linkID: id) }
         guard playCheckLine?.isAnnounced == true, announcedLinkID != id else { return }
         if case .ready = state {
             announcementWaitsForSheet = true
         } else {
             announceProblemIfNeeded()
         }
+    }
+
+    // MARK: Naming the cause, and "Check the feed again" (#6109)
+
+    /// The line the screen draws: the check's, with its remedy replaced by the cause the app knows, or by what the
+    /// feed check found. A fixed item's line says so plainly, with no warning.
+    var shownPlayCheckLine: ShareLinkPlayCheck.Line? {
+        guard let line = playCheckLine else { return nil }
+        if let repairResult {
+            if repairResult.isFixed {
+                return ShareLinkPlayCheck.Line(kind: .checked, heading: ShareLinkRepair.line(for: repairResult), remedy: nil)
+            }
+            if repairResult == .checking, let repairCause { return line.naming(cause: ShareLinkRepair.causeLine(repairCause)) }
+            return line.naming(cause: ShareLinkRepair.line(for: repairResult))
+        }
+        guard let repairCause else { return line }
+        return line.naming(cause: ShareLinkRepair.causeLine(repairCause))
+    }
+
+    /// Whether the line offers "Check the feed again" now.
+    var offersFeedCheck: Bool {
+        guard canCheckFeed, let repairCause, ShareLinkRepair.offersFeedCheck(repairCause) else { return false }
+        guard let repairResult else { return true }
+        return repairResult == .checking || repairResult.offersCheckAgain
+    }
+
+    var isCheckingFeed: Bool { repairResult == .checking }
+
+    func checkFeedAgain() {
+        guard offersFeedCheck, !isCheckingFeed, let itemId, let repairLookup, let linkID = playCheckLinkID else { return }
+        repairResult = .checking
+        Task { @MainActor [weak self] in
+            let result = await repairLookup.checkFeed(itemId)
+            guard let self, self.playCheckLinkID == linkID, self.repairResult == .checking else { return }
+            self.repairResult = result
+            #if canImport(UIKit)
+            UIAccessibility.post(notification: .announcement, argument: ShareLinkRepair.line(for: result))
+            #endif
+            if result.isFixed || result == .clearedButPrivate { repairLookup.itemChanged() }
+        }
+    }
+
+    private func lookUpRepairCause(for line: ShareLinkPlayCheck.Line, linkID: String) {
+        guard let reason = line.reason, ShareLinkRepair.isRepairable(reason), repairCause == nil,
+              let itemId, let repairLookup else { return }
+        Task { @MainActor [weak self] in
+            guard let found = await repairLookup.cause(itemId) else { return }
+            guard let self, self.playCheckLinkID == linkID, self.repairCause == nil else { return }
+            self.repairCause = found.cause
+            self.canCheckFeed = found.canCheckFeed
+        }
+    }
+
+    private func clearRepair() {
+        repairCause = nil
+        canCheckFeed = false
+        repairResult = nil
     }
 
     /// Only a problem is announced, once, and only while the line is drawn: with none drawn, the banner says it.
@@ -521,6 +592,10 @@ struct ShareLinkStatusLines: View {
     var playCheckLine: ShareLinkPlayCheck.Line?
     /// The link that line is about, so the checker knows which link's line is on screen.
     var playCheckLinkID: String?
+    /// "Check the feed again" under the play check's line (#6109): shown when the item's feed blocked its audio.
+    var offersFeedCheck = false
+    var isCheckingFeed = false
+    var onCheckFeed: () -> Void = {}
     /// Drawn in scrolling content (#5411): the takedown line and the play check's line count as on screen only once they
     /// are scrolled into view. The takedown line is cleared for good once seen, and a play-check problem that arrives
     /// while the sender has scrolled away still goes to the banner.
@@ -567,9 +642,56 @@ struct ShareLinkStatusLines: View {
             if let playCheckLine {
                 ShareLinkPlayCheckLineView(line: playCheckLine, linkID: playCheckLinkID, inScrollingContent: inScrollingContent)
             }
+            if offersFeedCheck {
+                ShareLinkFeedCheckButton(isChecking: isCheckingFeed, action: onCheckFeed)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
+
+/// "Check the feed again" (#6109): under the line that names the feed block, full width on the bar's own axis, so it
+/// lines up with Share link. A bordered capsule, not filled: Share link stays the screen's one filled button. While the
+/// feed is read it says so and can't be tapped twice.
+struct ShareLinkFeedCheckButton: View {
+    let isChecking: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if isChecking {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: ShareLinkRepair.checkSystemImage).accessibilityHidden(true)
+                }
+                Text(isChecking ? ShareLinkRepair.checkingTitle : ShareLinkRepair.checkTitle)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+        .tint(AppColors.evergreen)
+        .disabled(isChecking)
+        .accessibilityHint(ShareLinkRepair.checkHint)
+        .accessibilityIdentifier("build23.sender.share.link.repair")
+    }
+}
+
+/// What the sender needs from the app to name a cause and read a feed again (#6109). The screen builds it from the
+/// model; a test can hand in its own.
+@MainActor
+struct ShareLinkRepairLookup {
+    struct Found: Equatable {
+        let cause: ShareLinkRepair.Cause
+        let canCheckFeed: Bool
+    }
+
+    let cause: (String) async -> Found?
+    let checkFeed: (String) async -> ShareLinkRepair.Result
+    /// The item changed (its block came off): the next share makes the packet again.
+    let itemChanged: () -> Void
 }
 
 /// Reports a line as seen (#5411). In the pinned bar a line on screen is seen, so it reports on appearing. In scrolling
