@@ -6,6 +6,9 @@ extension Gate1AppModel {
     /// last run: settle it so it offers Retry instead of promising work (#942). The scan and the writes run off the
     /// main thread (#2509). A Margin this run saved as pending (a new recording, a Watch import) is left
     /// alone, whenever it was made; the screen is read again after, when any were settled.
+    ///
+    /// Then, once per install, the Listen Back thoughts stranded before #6409 are handed to transcription (#6410). That
+    /// pass reads after the settle, so a thought the last run left "pending" is already "failed" and is found.
     func settleOrphanedTranscriptions(store: SQLiteSessionStore) {
         Task.detached(priority: .utility) { [weak self] in
             do {
@@ -14,7 +17,25 @@ extension Gate1AppModel {
             } catch {
                 await self?.orphanedTranscriptionsSettled(failure: error)
             }
+            do {
+                let stranded = try StrandedListenBackThought.takeOnce(defaults: .standard) { try store.strandedListenBackThoughts() }
+                await self?.requeueStrandedListenBackThoughts(stranded)
+            } catch {
+                await self?.recordStrandedThoughtReadFailure(error)
+            }
         }
+    }
+
+    /// Each thought goes through the path a Retry tap uses (`retryWaitingTranscriptions`), which reads it again and skips
+    /// one deleted since. A thought that fails again stays failed with Retry; the pass is already marked as run.
+    private func requeueStrandedListenBackThoughts(_ stranded: [Interjection]) {
+        guard !stranded.isEmpty else { return }
+        diagnostics["strandedListenBackThoughtsRequeued"] = "\(stranded.count)"
+        _ = retryWaitingTranscriptions(identities: stranded.map(Self.marginIdentity))
+    }
+
+    private func recordStrandedThoughtReadFailure(_ error: Error) {
+        diagnostics["strandedListenBackThoughtsRequeued"] = "failed:\(SafeErrorText.describe(error))"
     }
 
     private func orphanedTranscriptionsSettled(_ count: Int) {

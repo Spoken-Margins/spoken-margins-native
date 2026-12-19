@@ -573,6 +573,16 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
 
     private static func pendingKey(sessionId: String, id: String) -> String { "\(sessionId)\u{1F}\(id)" }
 
+    /// The Listen Back thoughts that were never transcribed and now read as failed (#6410), from every session. Read only.
+    public func strandedListenBackThoughts() throws -> [Interjection] {
+        // A text match only narrows the rows to decode; the rule is `StrandedListenBackThought.isStranded`.
+        let candidates: [Interjection] = try query(
+            "SELECT kind, id, payload FROM records WHERE kind = ? AND payload LIKE ?;",
+            ["interjection", "%" + ListenBackItem.thoughtIdPrefix + "%"]
+        )
+        return candidates.filter(StrandedListenBackThought.isStranded)
+    }
+
     /// Every audio path any stored Margin names, read from the stored JSON itself: live rows, rows that no
     /// longer decode as a Margin, and rows already moved to quarantine. It is the check that no Margin
     /// still uses a recording before the recording is deleted (#1035), so it fails closed: a row it can't
