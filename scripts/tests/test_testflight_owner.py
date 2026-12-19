@@ -489,11 +489,11 @@ class ArchiveAndExportTests(unittest.TestCase):
                        {'SMBuildCommit': LAST}):
             self.assertTrue(to.archive_problems({**self.PHONE, **change}, '39.1', GREEN), change)
 
-    def test_the_committed_export_options_are_the_uploads_marked_internal_only(self):
+    def test_the_committed_export_options_are_the_uploads_and_not_internal_only(self):
         owner = plistlib.loads((SCRIPTS / 'TestFlightOwnerUploadOptions.plist').read_bytes())
         upload = plistlib.loads((SCRIPTS / 'TestFlightUploadOptions.plist').read_bytes())
         self.assertEqual(to.export_options_problems(owner, upload), [])
-        self.assertTrue(to.export_options_problems({**owner, 'testFlightInternalTestingOnly': False}, upload))
+        self.assertTrue(to.export_options_problems({**owner, 'testFlightInternalTestingOnly': True}, upload))
         self.assertTrue(to.export_options_problems({**owner, 'method': 'release-testing'}, upload))
 
 
@@ -707,7 +707,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(set(environments.values()), {'phone-build', 'agent-identity'})
         self.assertNotIn('environment: testflight-upload', self.text)
 
-    def test_it_archives_the_planned_commit_with_the_phone_build_settings_and_exports_internal_only(self):
+    def test_it_archives_the_planned_commit_with_the_phone_build_settings_and_exports_for_upload(self):
         self.assertIn('ref: ${{ needs.plan.outputs.sha }}', self.text)
         self.assertIn('-xcconfig Config/PhoneBuild.xcconfig', self.text)
         self.assertIn('"CURRENT_PROJECT_VERSION=$BUILD"', self.text)
