@@ -33,26 +33,33 @@ public struct SavedMarginPhoto: Equatable, Sendable {
     }
 }
 
-/// Every saved live-session photo, keyed by the saved Margin's id (#4180). One value for the whole app: built from the
+/// Every saved live-session photo, keyed by `LiveSessionMarginPlacer.savedKey`: the saved Margin's id inside its item's
+/// live-session session (#4180, #6435). Ids are numbered per session, so every item's placer starts again at the same
+/// ids and a bare id would mix two items' photos. One value for the whole app: built from the
 /// records once per launch (`load(from:)`, off the main thread), then kept current by `add` on a save and `remove` on
 /// a purge. `merging(loaded:touchedItemIds:)` lets a save or purge that lands while the launch load is still reading
 /// survive it.
 public struct SavedMarginPhotos: Equatable, Sendable {
+    /// Keyed by `LiveSessionMarginPlacer.savedKey(itemId:savedId:)`.
     public private(set) var byMarginId: [String: SavedMarginPhoto] = [:]
+    /// Each item's saved Margin ids (bare, within the item) that have a photo.
     public private(set) var marginIdsByItem: [String: [String]] = [:]
 
     public init(records: [LiveSessionRecord]) {
         for record in records { add(record) }
     }
 
-    public func photo(forMarginId id: String) -> SavedMarginPhoto? { byMarginId[id] }
+    /// The photo of the saved Margin `savedId` on `itemId`, as its item's record links it.
+    public func photo(itemId: String, savedId: String) -> SavedMarginPhoto? {
+        byMarginId[LiveSessionMarginPlacer.savedKey(itemId: itemId, savedId: savedId)]
+    }
 
     /// The photo of `margin`, only when it is the very Margin a record links: one the live-session placer wrote on
-    /// its item, whose item holds that id. Margin ids are numbered per session, so a bare-id lookup would put a
-    /// session's photo on every other Margin in the Library with the same id (#6435).
+    /// its item. Margin ids are numbered per session, so a bare-id lookup would put a session's photo on every other
+    /// Margin in the Library with the same id (#6435).
     public func photo(for margin: Interjection) -> SavedMarginPhoto? {
-        guard LiveSessionMarginPlacer.placed(margin), marginIdsByItem[margin.itemId]?.contains(margin.id) == true else { return nil }
-        return byMarginId[margin.id]
+        guard LiveSessionMarginPlacer.placed(margin) else { return nil }
+        return photo(itemId: margin.itemId, savedId: margin.id)
     }
 
     /// Adds the record's photos, replacing whatever that item had before.
@@ -68,9 +75,9 @@ public struct SavedMarginPhotos: Equatable, Sendable {
             guard let links = part.savedMarginIds else { continue }
             for margin in part.session.margins {
                 guard let photo = margin.validPhoto, let savedId = links[margin.id] else { continue }
-                // An id another item already holds stays with that item, so removing one item never strips the other.
-                guard byMarginId[savedId] == nil else { continue }
-                byMarginId[savedId] = SavedMarginPhoto(photo: photo, whereNote: margin.whereNote, place: margin.place)
+                let key = LiveSessionMarginPlacer.savedKey(itemId: record.itemId, savedId: savedId)
+                guard byMarginId[key] == nil else { continue }
+                byMarginId[key] = SavedMarginPhoto(photo: photo, whereNote: margin.whereNote, place: margin.place)
                 ids.append(savedId)
             }
         }
@@ -79,14 +86,14 @@ public struct SavedMarginPhotos: Equatable, Sendable {
 
     public mutating func remove(itemId: String) {
         guard let ids = marginIdsByItem.removeValue(forKey: itemId) else { return }
-        for id in ids { byMarginId[id] = nil }
+        for id in ids { byMarginId[LiveSessionMarginPlacer.savedKey(itemId: itemId, savedId: id)] = nil }
     }
 
     /// The launch-load merge: items nobody touched since the load began come from `loaded`; items saved or purged
     /// meanwhile (`touchedItemIds`) keep what `self` holds now, which is nothing for a purged one.
     public func merging(loaded: SavedMarginPhotos, touchedItemIds: Set<String>) -> SavedMarginPhotos {
         var result = SavedMarginPhotos(records: [])
-        // Touched items go in first, so on a (corrupt) id two items both name, the newer save keeps it.
+        // Touched items go in first. Keys are per item, so two items never compete for one entry.
         for itemId in touchedItemIds.sorted() {
             guard let ids = marginIdsByItem[itemId] else { continue }
             result.insert(itemId: itemId, ids: ids, from: self)
@@ -100,8 +107,9 @@ public struct SavedMarginPhotos: Equatable, Sendable {
     private mutating func insert(itemId: String, ids: [String], from source: SavedMarginPhotos) {
         var kept: [String] = []
         for id in ids {
-            guard byMarginId[id] == nil, let entry = source.byMarginId[id] else { continue }
-            byMarginId[id] = entry
+            let key = LiveSessionMarginPlacer.savedKey(itemId: itemId, savedId: id)
+            guard byMarginId[key] == nil, let entry = source.byMarginId[key] else { continue }
+            byMarginId[key] = entry
             kept.append(id)
         }
         if !kept.isEmpty { marginIdsByItem[itemId] = kept }
