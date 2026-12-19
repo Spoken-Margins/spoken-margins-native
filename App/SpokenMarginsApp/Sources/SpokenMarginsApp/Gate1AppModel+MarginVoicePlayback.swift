@@ -641,12 +641,23 @@ extension Gate1AppModel {
 
     /// Tapping a shared Margin in the Timeline plays its moment (#158): a lead-in, their voice, then the item.
     /// Position is the best the app has: a verified or interpolated match, else the sender's own time.
-    func playSharedMarginMoment(_ row: SharedMarginRow) {
+    /// True when the source is at the Margin: its moment started, or the passage route got there (Skim seeks to the stop otherwise).
+    @discardableResult
+    func playSharedMarginMoment(_ row: SharedMarginRow) -> Bool {
         endQuietListenOnExplicitStart(itemId: row.layer.itemId) // a Margin the listener started turns Margins on (#5689)
         noteCatchUp(.play) // playing a Margin puts the caught-up card away (#4785)
-        // A Margin matched at a passage of the open item goes there, not to the sender's time (#6425).
-        let atPassage = SharedMarginListPlay.playsAtPassage(row.interjection, layerItemId: row.layer.itemId, openItemId: selectedItem.id)
-        recordMarginTap(.shared, atPassage ? startSharedMarginAtPassage(row) : startSharedMarginMoment(row))
+        // A Margin matched at a passage of the listener's text goes there, not to the sender's time (#6425).
+        let route = SharedMarginListPlay.route(
+            row.interjection, in: row.layer, sessionItemId: hasActiveSession ? snapshot.itemId : nil, selectedItemId: selectedItem.id)
+        guard route == .textPassage else {
+            let outcome = startSharedMarginMoment(row)
+            recordMarginTap(.shared, outcome)
+            return marginMoment != nil // what Skim asked before #6425
+        }
+        let outcome = startSharedMarginAtPassage(row)
+        recordMarginTap(.shared, outcome)
+        if case .refused = outcome { return false }
+        return true // the source is at the passage, whether the voice started or waits for its reading
     }
 
     private func startSharedMarginMoment(_ row: SharedMarginRow) -> MarginTapOutcome {

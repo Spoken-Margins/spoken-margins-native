@@ -19,14 +19,33 @@ public enum SharedMarginListPlay: Equatable, Sendable {
         }
     }
 
-    /// Whether a tap that plays a friend's Margin's moment (the Timeline, Now, Skim, Reactions, a reply's parent) goes to
-    /// its passage instead (#6425): a Margin matched at a passage of the listener's text, on the item that is open. The
-    /// moment player would start at the sender's time, which on an article the sender heard as narration is another
-    /// voice's clock. The passage route needs the item open (its text and prompts loaded); on any other item the moment
-    /// player starts it as before, at the sender's time marked approximate.
-    public static func playsAtPassage(_ interjection: ImportedCommentaryInterjection, layerItemId: String?, openItemId: String) -> Bool {
-        guard let layerItemId, !layerItemId.isEmpty, layerItemId == openItemId else { return false }
-        return SharedMarginListPlay(interjection) == .textPassage
+    /// How a tap that plays a friend's Margin goes, from any screen (the Margins tab, the Timeline, Now, Skim, Reactions, a
+    /// reply's parent), so they cannot drift apart (#6425). A Margin matched at a passage of the listener's text goes to that
+    /// passage: the sender's time, which an article the sender heard as prepared narration also carries, is another voice's
+    /// clock. The passage route opens the Margin's item itself when the session is on another item or none (audit on
+    /// 70c2f70), so whether the item is open does not decide the route. One exception keeps what played before: the passage
+    /// route finds the Margin among the prompts, which leave out a layer the listener turned off, so on such a layer a
+    /// Margin that also has the sender's time plays its moment, as every tap did before #6425 (audit on 70c2f70, finding 3).
+    public static func route(_ interjection: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer) -> SharedMarginListPlay? {
+        guard let place = SharedMarginListPlay(interjection) else { return nil }
+        if place == .textPassage, !SharedMarginPrompts.isLayerPlaceEligible(layer, records: [interjection]),
+           SharedMarginPlaybackPosition(interjection) != nil {
+            return .moment
+        }
+        return place
+    }
+
+    /// `route` for a tap, given what is open (`sessionItemId`: the item the engine's session is on, nil with none). The
+    /// passage route finds the Margin among the selected item's prompts, and starts the Margin's item only when the session
+    /// is not on it. So when the session is already on the Margin's item but another item's page is selected, it could not
+    /// find the Margin: a Margin that also has the sender's time plays its moment there, as before #6425.
+    public static func route(
+        _ interjection: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer, sessionItemId: String?, selectedItemId: String
+    ) -> SharedMarginListPlay? {
+        let place = route(interjection, in: layer)
+        guard place == .textPassage, let itemId = layer.itemId, sessionItemId == itemId, selectedItemId != itemId,
+              SharedMarginPlaybackPosition(interjection) != nil else { return place }
+        return .moment
     }
 
     /// Whether the Margins tab's Play button is enabled: something to play (`SharedMarginAudio.canOffer`) and a place
@@ -43,7 +62,7 @@ public enum SharedMarginListPlay: Equatable, Sendable {
     /// the lists take the listener to, with no voice (#4934). A text passage follows its layer exactly as `canPlay` does:
     /// `isLayerPlaceEligible` is `isLayerPlaybackEligible` without the voice, which would rule out every silent Margin.
     public static func canGo(_ interjection: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer) -> Bool {
-        guard let place = SharedMarginListPlay(interjection) else { return false }
+        guard let place = route(interjection, in: layer) else { return false }
         switch place {
         case .moment: return true
         case .textPassage: return SharedMarginPrompts.isLayerPlaceEligible(layer, records: [interjection])
