@@ -3,6 +3,9 @@ import SessionKit
 import SessionKitFeeds
 import SessionKitPersistence
 
+// `ShareLinkRepairLookup` exists only in a build with share-link creation (#6042), so this file does too.
+#if SM_SHARE_LINK_CREATION
+
 /// The app's side of "Check the feed again" on the share screen (#6109): reads the shared item off the main actor,
 /// fetches its own feed once (the bounded fetcher a pasted feed uses), and takes the feed block off through the engine,
 /// so the item the engine holds, which may be playing, takes it too. The words and the decision are SessionKit's
@@ -56,3 +59,5 @@ enum ShareLinkFeedRecheck {
         return url
     }
 }
+
+#endif
