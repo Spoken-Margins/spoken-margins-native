@@ -486,7 +486,14 @@ public struct WatchMarginAnswer: Codable, Equatable, Sendable {
         self.reason = reason
     }
 
-    /// The Watch may delete its copy only after this.
+    /// The phone has a recording by this id with other bytes; the Watch keeps its own.
+    public static let differentCopyWords = "Your iPhone has a different copy of this Margin."
+    /// The phone filed this Margin once but no longer has its recording, and filing it again could bring back a Margin
+    /// the listener deleted (#6532). The Watch keeps its copy, with Retry and Delete.
+    public static let notOnIPhoneWords = "Your iPhone no longer has this Margin."
+
+    /// The Watch may delete its copy only after this. The phone says "filed" or "already filed" only when it holds
+    /// these exact bytes in its recordings folder (#6532).
     public var confirmsFiled: Bool { receipt.confirmsDelivery && outcome != .rejected }
 
     /// "Filed in Budget meeting, about 1:10". Only ever built from the phone's answer.

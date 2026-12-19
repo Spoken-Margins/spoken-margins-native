@@ -46,8 +46,8 @@ extension LiveSessionFileWorker {
         LiveSessionWatchSessions.board(sessions: Array(sessions().values), now: now)
     }
 
-    /// The answer for a Margin the Watch still holds: filed (with where), refused because the listener deleted it
-    /// here, or nil when the phone doesn't have it yet, so the Watch sends it again.
+    /// The answer for a Margin the Watch still holds: filed (with where, and only with its recording in place), refused
+    /// because the listener deleted it here, or nil when the phone doesn't have it yet, so the Watch sends it again.
     func answerForHeld(id: String) -> WatchMarginAnswer? {
         let transfer = WatchMarginTransfer(id: id, wallStart: Date(timeIntervalSince1970: 1), durationMs: 0)
         let captureId = transfer.captureId
@@ -59,8 +59,11 @@ extension LiveSessionFileWorker {
             )
         }
         guard let holder = sessions().values.first(where: { $0.margins.contains { $0.id == transfer.marginId } }) else { return nil }
+        // "Already filed" lets the Watch delete its copy: only with the recording in place (#6532). Otherwise no answer,
+        // and the Watch sends it again, which puts the recording back.
+        guard case let .held(heldSha) = WatchRecordingHold.check(recordingURL(for: transfer.audioPath), expected: sha) else { return nil }
         return WatchMarginAnswer(
-            receipt: WatchMarginReceipt(captureId: captureId, sha256: sha, status: .duplicate), outcome: .alreadyFiled,
+            receipt: WatchMarginReceipt(captureId: captureId, sha256: heldSha, status: .duplicate), outcome: .alreadyFiled,
             sessionId: holder.id, filedIn: Self.name(of: holder),
             positionMs: holder.margins.first { $0.id == transfer.marginId }?.sessionOffsetMs
         )
