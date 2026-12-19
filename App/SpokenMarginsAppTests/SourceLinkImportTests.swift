@@ -883,6 +883,45 @@ final class SourceLinkImportTests: XCTestCase {
         XCTAssertNil(walkedShare([.nothing, .nothing]), "nothing yielded means nothing is handed off")
     }
 
+    /// #6562: a file that couldn't be copied doesn't end the share. Another attempt that succeeds still wins, and when
+    /// every attempt fails the card says why, never the generic "could not read this share".
+    func testAFailedCopyIsKeptAndTheWalkGoesOn() {
+        let noSpace = ShareAttemptFailure(kind: .audio, reason: .noSpace, fileName: "Book.m4b")
+        let copyFailed = ShareAttemptFailure(kind: .pdf, reason: .copyFailed, fileName: "Paper.pdf")
+
+        let failThenFile = sharedWithFailures([.failed(noSpace), .content("file")])
+        XCTAssertEqual(failThenFile.handedOff, "file", "a later attempt that copies still wins")
+
+        let failThenLink = sharedWithFailures([.failed(copyFailed), .link("link")])
+        XCTAssertEqual(failThenLink.handedOff, "link", "a link elsewhere in the share still wins")
+
+        let allFail = sharedWithFailures([.failed(copyFailed), .nothing, .failed(noSpace)])
+        XCTAssertNil(allFail.handedOff)
+        XCTAssertEqual(allFail.said, noSpace.errorDescription, "the full disk is said")
+
+        let wrongKindOnly = sharedWithFailures([.nothing, .nothing])
+        XCTAssertNil(wrongKindOnly.said, "nothing kept leaves the generic line")
+
+        let ended = sharedWithFailures([.failed(CocoaError(.fileReadUnknown)), .content("file")])
+        XCTAssertNil(ended.handedOff, "a failure the log doesn't keep still ends the share")
+    }
+
+    /// The walk with the share extension's keep step and `ShareFailureLog`: what it handed off, or the sentence it says.
+    private func sharedWithFailures(_ outcomes: [ShareSheetCandidateOutcome<String>]) -> (handedOff: String?, said: String?) {
+        let handedOff = WalkedShare()
+        let failures = ShareFailureLog()
+        ShareSheetCandidateWalk.run(
+            Array(outcomes.indices),
+            identifier: { outcomes[$0].isLinkOutcome ? ShareSheetRepresentationOrder.urlIdentifier : "public.data" },
+            load: { index, report in report(outcomes[index].keepingFailure(failures.carriesOn(after:))) },
+            completion: { result in
+                if case .success(let value)? = result { handedOff.value = value }
+            }
+        )
+        let said: String? = handedOff.value == nil ? failures.refusal.map(ListenerErrorText.message(for:)) : nil
+        return (handedOff.value, said)
+    }
+
     /// Runs the share walk over canned outcomes, one per candidate, and returns what it handed off.
     private func walkedShare(_ outcomes: [ShareSheetCandidateOutcome<String>]) -> String? {
         let handedOff = WalkedShare()
