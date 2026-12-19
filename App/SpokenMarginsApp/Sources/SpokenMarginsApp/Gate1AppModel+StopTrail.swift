@@ -15,6 +15,9 @@ final class StopTrailState: ObservableObject {
     @Published private(set) var isActive = false
     /// Set while the trail itself starts a source, so that start doesn't end the trail.
     var isStartingFromTrail = false
+    /// A trail stop the playhead crossed in play, with the words its card shows ("Stop 2 of 23", Next Stop), taken once
+    /// when it was crossed: the stop cue's card counts the trail, not its set (#5872, audit on 74ee2b4).
+    var crossedCard: (stopID: String, position: String?, next: String?)?
     /// The last trail read, kept a moment so the mini-player's tick doesn't rebuild it each time.
     private var cache: (collectionID: String, at: Date, trail: CollectionStopTrail)?
     /// Stops the listener moved past with Next Stop, per collection, for What next?'s "Stops you skipped".
@@ -142,8 +145,12 @@ extension Gate1AppModel {
         guard let trail = activeStopTrail, let itemID = skimSource?.itemId ?? snapshot.itemId else { return false }
         let playhead = skimCurrentMediaTimeMs ?? 0
         // While a stop's card shows, Next Stop is the stop after that one, even if the playhead has passed a close stop.
-        let shown = silentMarginLanding.flatMap { landing in
+        var shown = silentMarginLanding.flatMap { landing in
             landing.isDismissed ? nil : trail.stops.first(where: { $0.id == landing.marginId })
+        }
+        if shown == nil, let pending = pendingImportedCommentary, crossedTrailCard(for: pending.interjection.id) != nil {
+            shown = trail.stops.first { $0.id == pending.interjection.id }
+            dismissPendingImportedCommentary()
         }
         guard let next = shown.flatMap({ trail.next(after: $0.id) }) ?? trail.next(itemID: itemID, playhead: playhead) else { return false }
         if let here = shown ?? trail.current(itemID: itemID, playhead: playhead) {
@@ -179,6 +186,19 @@ extension Gate1AppModel {
         guard let trail = activeStopTrail,
               let row = libraryCollectionRows.first(where: { $0.collectionID == trail.collectionID }) else { return nil }
         return trail.sourceLine(collectionName: row.name, itemID: snapshot.itemId ?? activeItemId)
+    }
+
+    /// A stop cue rose for `stopID` in play. On the active trail it counts as reached (Continue the Stops' place, the end
+    /// at the last stop) and its card takes the trail's count and Next Stop.
+    func noteStopTrailCrossing(_ stopID: String) {
+        let card = stopTrailCard(forStop: stopID)
+        StopTrailState.shared.crossedCard = card.map { (stopID, $0.position, $0.next) }
+    }
+
+    /// The trail's words for the card of `stopID` when it was crossed on the trail, else nil.
+    func crossedTrailCard(for stopID: String) -> (position: String?, next: String?)? {
+        guard let card = StopTrailState.shared.crossedCard, card.stopID == stopID else { return nil }
+        return (card.position, card.next)
     }
 
     /// A source the queue started on the trail (the one before it ended) opens at its first stop (Design "Flow" 6).

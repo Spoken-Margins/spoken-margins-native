@@ -46,15 +46,19 @@ extension Gate1AppModel {
             case .paused: stage = .voicePaused
             case .failed: stage = .failed
             }
+            let trailCard = crossedTrailCard(for: playing.interjection.id)
             return PinnedMarginCard(
                 subject: Self.cardSubject(playing), stage: stage,
-                position: PinnedMarginCard.position(playing.index, of: playing.count), voiceTime: playingVoiceTime,
+                position: trailCard?.position ?? PinnedMarginCard.position(playing.index, of: playing.count), voiceTime: playingVoiceTime,
                 noun: sourceNoun, nextPress: nextMarginPress, canStartEarlier: stage == .speaking && startEarlierPlanForPlayingSharedMargin != nil)
         }
         if let pending = pendingImportedCommentary {
+            // A stop crossed on a collection's stop trail counts the trail and offers Next Stop (#5872).
+            let trailCard = crossedTrailCard(for: pending.interjection.id)
             return PinnedMarginCard(
                 subject: Self.cardSubject(pending), stage: .waitingForTap,
-                position: PinnedMarginCard.position(pending.index, of: pending.count), noun: sourceNoun)
+                position: trailCard?.position ?? PinnedMarginCard.position(pending.index, of: pending.count), noun: sourceNoun,
+                stopTrailNext: trailCard?.next)
         }
         if let moment = marginMoment {
             let current = moment.playing ?? moment.target

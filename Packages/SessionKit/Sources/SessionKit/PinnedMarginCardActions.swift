@@ -126,10 +126,11 @@ extension PinnedMarginCard {
         case .comingUp:
             return comingUpActions(ahead: ahead, stop: stop)
         case .waitingForTap:
-            return [
-                Action(job: .listen, title: "Listen", hint: "Plays this Margin.", prominence: .primary),
-                Action(job: .dismiss, title: "Dismiss", hint: "Leaves this Margin unplayed.", prominence: .quiet),
-            ]
+            let listen = Action(job: .listen, title: "Listen", hint: "Plays this Margin.", prominence: .primary)
+            let dismiss = Action(job: .dismiss, title: "Dismiss", hint: "Leaves this Margin unplayed.", prominence: .quiet)
+            // A stop crossed on a collection's stop trail also offers the next stop (#5872); none on the last stop.
+            guard let next = stopTrailNext else { return [listen, dismiss] }
+            return [listen, Action(job: .nextStop, title: next, hint: "Goes to the next stop. Nothing skips unless you tap.", prominence: .secondary), dismiss]
         case .upNext(_, let arrival):
             if case .yours = subject {
                 return [Action(job: .stopPlayingMine, title: "Stop playing my Margins", hint: "Your other Margins stop playing by themselves.", prominence: .secondary)]

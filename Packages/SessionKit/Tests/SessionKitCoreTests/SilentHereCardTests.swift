@@ -121,6 +121,17 @@ final class StopTrailCardTests: XCTestCase {
         XCTAssertEqual(card(next: "Next Stop", position: "Stop 2 of 5").position, "Stop 2 of 5")
     }
 
+    /// A stop the playhead crosses on the trail gets the waiting card (main's stop cues); it counts the trail and offers
+    /// Next Stop beside Listen (audit on 74ee2b4).
+    func testACrossedTrailStopsWaitingCardOffersNextStop() {
+        let waiting = PinnedMarginCard(subject: .friend("Claude"), stage: .waitingForTap, position: "Stop 2 of 23",
+                                       noun: .article, stopTrailNext: "Next Stop")
+        XCTAssertEqual(waiting.actions.map(\.job), [.listen, .nextStop, .dismiss])
+        XCTAssertEqual(waiting.position, "Stop 2 of 23")
+        let offTrail = PinnedMarginCard(subject: .friend("Claude"), stage: .waitingForTap, position: "2 of 3", noun: .article)
+        XCTAssertEqual(offTrail.actions.map(\.job), [.listen, .dismiss])
+    }
+
     func testALandingCarriesTheTrailIntoItsCard() {
         let trail = CollectionStopTrail(collectionID: "c", sources: [
             .init(itemID: "a", isFinished: false, stops: [
