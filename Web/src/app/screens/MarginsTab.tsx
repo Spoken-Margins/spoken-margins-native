@@ -14,7 +14,7 @@ import {
   AUTOPLAY_CHOICES, CONSTANTS, LABELS, autoplayTitle, threads, type Autoplay, type NextMargin, type Row,
 } from '../logic/margins-control-center.ts';
 import { plainError } from '../logic/messages.ts';
-import { firesByItself } from '../logic/margin-autoplay.ts';
+import { AFTER_OTHERS_WORDS, firesByItself } from '../logic/margin-autoplay.ts';
 import { replyMarginName } from '../logic/reply-words.ts';
 import type { SecondListen } from '../logic/quiet-listen.ts';
 import { shownStar, starTapWrites } from '../logic/star.ts';
@@ -159,12 +159,13 @@ function MarginRowView({ row, parent, props }: { row: Row; parent: Row | undefin
   const state = playing ? 'playing' : row.hearing;
   const ahead = row.timeMs !== null && row.timeMs > props.playheadMs;
   return (
-    <div className={`mc-row mc-${state}${row.depth > 0 ? ' mc-reply' : ''}`} role="group" aria-label={`${who}’s Margin at ${clock(row.timeMs)}`} data-testid="mc-row" data-margin-id={row.id}>
+    <div className={`mc-row mc-${state}${row.depth > 0 ? ' mc-reply' : ''}`} role="group" aria-label={row.timeMs === null ? `${who}’s Margin, ${AFTER_OTHERS_WORDS.toLowerCase()}` : `${who}’s Margin at ${clock(row.timeMs)}`} data-testid="mc-row" data-margin-id={row.id}>
       <p className="mc-head">
         {state === 'unheard' && <span className="mc-dot" aria-hidden="true" />}
         <span className="mc-who">{who}</span>
         {row.depth > 1 && parent && <span>to {displaySender(parent.sender)}</span>}
-        <span>{clock(row.timeMs)}</span>
+        {/* No time in this copy: it plays when the episode ends, after the others (as the app says it). */}
+        <span>{row.timeMs === null ? AFTER_OTHERS_WORDS : clock(row.timeMs)}</span>
         {state === 'playing' && <span className="mc-playtag">Playing</span>}
         {state === 'heard' && (
           <span className="mc-heardtag">

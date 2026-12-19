@@ -10,7 +10,7 @@
 import type { Margin } from '../../shared/model.ts';
 import { graphemes, isVoicePlaceholder } from '../../shared/placeholder.ts';
 import { findParent } from './margin-threads.ts';
-import { END_ROOM_SECONDS, reachableMoment } from './margin-autoplay.ts';
+import { playsAfterOthers } from './margin-autoplay.ts';
 
 /** The cases file's `constants` and `labels` (Contracts/schemas/margins-control-center-cases.schema.json). */
 export interface ControlCenterWords {
@@ -275,9 +275,11 @@ const createdTime = (margin: Margin) => {
 /**
  * One episode's Margins (`margins`) as the rules take them, oldest first. A reply's link is followed the way the Margins
  * screen follows it (findParent: by id, then by `sharedAs`); a link that leads nowhere is a parent missing from this
- * browser. A web Margin always has a time.
+ * browser. A Margin that plays after the others (`playsAfterOthers`: before 0, or past the end of a copy `durationSeconds`
+ * long) has no time here, as in the app, whose `mediaTimeMs` is nil for `.afterOthers`: it sorts last, Next Margin passes
+ * it, and it plays when the episode ends.
  */
-export function centerMargins(margins: readonly Margin[]): CenterMargin[] {
+export function centerMargins(margins: readonly Margin[], durationSeconds?: number): CenterMargin[] {
   return [...margins]
     .map((margin, index) => ({ margin, index }))
     .sort((a, b) => createdTime(a.margin) - createdTime(b.margin) || a.index - b.index)
@@ -289,7 +291,7 @@ export function centerMargins(margins: readonly Margin[]): CenterMargin[] {
         own: ownMargin(margin),
         sender: margin.author ?? CONSTANTS.ownSender,
         parentId,
-        timeMs: Number.isFinite(margin.atSeconds) ? Math.max(0, Math.round(margin.atSeconds * 1000)) : null,
+        timeMs: playsAfterOthers(margin.atSeconds, durationSeconds) ? null : Math.round(margin.atSeconds * 1000),
         heard: margin.heard === true,
         words: margin.text ?? null,
         starred: margin.starred === true,
@@ -327,30 +329,10 @@ export interface StartAnchor {
  * now. It never moves the playhead. When placement puts the Margin behind the playhead already, what should happen is
  * an open question (#6417): until it is answered the start keeps the moment it was tapped for, as before (#6416).
  */
-export function startStep(
-  atSeconds: number,
-  anchor: StartAnchor | undefined,
-  anchorNow: number | undefined,
-  time: number,
-  /** The copy's length now, when known: a start for a moment at or past its end plays just before it (`reachableMoment`). */
-  duration?: number,
-): 'wait' | 'play' | 'drop' {
-  const at = (seconds: number) => pendingStart(reachableMoment(seconds, duration), time);
-  if (!anchor || anchorNow === undefined || !Number.isFinite(anchorNow) || anchorNow === anchor.atSeconds) return at(atSeconds);
-  const step = at(atSeconds + (anchorNow - anchor.atSeconds));
-  return step === 'drop' ? at(atSeconds) : step;
-}
-
-/**
- * Where a tapped start lands: `seekTo`, its lead-in, unless that is past where its Margin at `atSeconds` can be reached
- * on a copy `duration` seconds long. A lead-in at or past the end would end the episode before the start could play, so
- * it lands on the Margin's reachable moment instead.
- */
-export function startLanding(seekTo: number, atSeconds: number, duration: number | undefined): number {
-  if (duration === undefined || !Number.isFinite(duration) || duration <= 0) return seekTo;
-  // Anywhere before the last second is left alone: a copy put back where it was (#6017) must not move the listener.
-  if (seekTo <= duration - END_ROOM_SECONDS) return seekTo;
-  return Math.min(seekTo, reachableMoment(atSeconds, duration));
+export function startStep(atSeconds: number, anchor: StartAnchor | undefined, anchorNow: number | undefined, time: number): 'wait' | 'play' | 'drop' {
+  if (!anchor || anchorNow === undefined || !Number.isFinite(anchorNow) || anchorNow === anchor.atSeconds) return pendingStart(atSeconds, time);
+  const step = pendingStart(atSeconds + (anchorNow - anchor.atSeconds), time);
+  return step === 'drop' ? pendingStart(atSeconds, time) : step;
 }
 
 /** How far from a start's own landing a seek may report and still be that landing (a browser rounds currentTime). */
@@ -386,5 +368,5 @@ export function startFor(row: Row, list: readonly Row[], autoplay: Autoplay, pla
   return { seekToMs: inside ? row.timeMs : row.startHereMs, atMs: row.timeMs, queue: playQueue(list, row.id, autoplay) };
 }
 
-/** The Margins tab's rows for one episode's Margins. */
-export const marginRows = (margins: readonly Margin[]): Row[] => rows(centerMargins(margins));
+/** The Margins tab's rows for one episode's Margins, on a copy `durationSeconds` long when it is known. */
+export const marginRows = (margins: readonly Margin[], durationSeconds?: number): Row[] => rows(centerMargins(margins, durationSeconds));

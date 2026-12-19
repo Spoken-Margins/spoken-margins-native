@@ -13,11 +13,11 @@
 //   runs on after the Margin has played never does, since the previous time is already past it.
 // - The web model keeps no "approximate" flag on a Margin (a percent-placed one is stored at its estimated second),
 //   so every Margin fires at its stored moment.
-// - A Margin at or past the end of this copy (the sender's closing Margin on their last second, a copy a few seconds
-//   shorter for its ads) is reached one second before the end, as a Margin placed by percent is (import.ts). The
-//   browser's last time update while playing comes before the end, and the one at the end arrives paused, so a Margin
-//   there was never crossed and never played. One before the start is reached at 0. The copy's length is read on each
-//   update, so a length that changes after load counts; with no known length nothing is moved.
+// - A Margin with no usable time in this copy plays after the others, when the episode ends, as in the app
+//   (SharedMarginPrompts.plan, `.afterOthers`, #3789, #4347): one before 0, or past the end of a copy whose length is
+//   known (a copy a few seconds shorter for its ads). It has no moment to cross. Every other Margin keeps its own
+//   moment; the end of the episode crosses whatever is left up to and including the end (`CrossingClock.ended`),
+//   because the browser's last time update while playing comes before the end and the one at the end arrives paused.
 // - The listener's own Margin made since the last time update, unless a seek came between, is not crossed: Record saves
 //   its Margin at the playhead and pauses there, so the first update after Play would otherwise fire it. A friend's
 //   Margin that appears mid-play (placed once the audio's length is known, imported) still fires on its moment.
@@ -26,18 +26,27 @@ import type { Margin } from '../../shared/model.ts';
 /** The most media time one time update may cover and still count as playing (browsers send about four a second). */
 export const MAX_PLAYING_STEP_SECONDS = 3;
 
-/** How far before the end of the copy a Margin at or past its end is reached. */
-export const END_ROOM_SECONDS = 1;
-
 /**
- * Where playback reaches a Margin at `atSeconds` on a copy `duration` seconds long: its own moment, but no earlier than
- * 0 and no later than one second before the end. An unknown or endless length moves nothing past the start.
+ * Whether a Margin at `atSeconds` plays after the others, at the end of the episode, on a copy `duration` seconds long
+ * (the app's `.afterOthers`, SharedMarginPrompts.swift `plan`): no usable time, a time before 0, or one past the end of
+ * a copy whose length is known. A Margin exactly at the end keeps its time. `playedTo` is how far playback has got: a
+ * browser's first length for an MP3 can be an estimate shorter than the file, and a Margin playback has already reached
+ * is inside the copy, whatever the estimate said.
  */
-export function reachableMoment(atSeconds: number, duration: number | undefined): number {
-  if (!Number.isFinite(atSeconds)) return atSeconds;
-  const from0 = Math.max(0, atSeconds);
-  if (duration === undefined || !Number.isFinite(duration) || duration <= 0) return from0;
-  return Math.min(from0, Math.max(0, duration - END_ROOM_SECONDS));
+export function playsAfterOthers(atSeconds: number, duration: number | undefined, playedTo: number = 0): boolean {
+  if (!Number.isFinite(atSeconds) || atSeconds < 0) return true;
+  if (duration === undefined || !Number.isFinite(duration) || duration <= 0) return false;
+  return atSeconds > Math.max(duration, Number.isFinite(playedTo) ? playedTo : 0);
+}
+
+/** The row words for such a Margin, the app's own (SharedMarginPlacementWording.playsAfterOthers). */
+export const AFTER_OTHERS_WORDS = 'Plays after the others';
+
+/** The Margins that play after the others, in the order they were left at (the app gives them no time to sort by). */
+function afterOthers(margins: readonly Margin[], duration: number | undefined): Margin[] {
+  return margins
+    .filter((m) => playsAfterOthers(m.atSeconds, duration))
+    .sort((a, b) => (Number.isFinite(a.atSeconds) ? a.atSeconds : Infinity) - (Number.isFinite(b.atSeconds) ? b.atSeconds : Infinity));
 }
 
 /** True for a Margin that fires by itself during playback. */
@@ -55,17 +64,15 @@ export function dueMargins(
   now: number,
   /** Which Margins count. The Margins tab's Autoplay (part of #3216) passes every Margin and decides itself what plays. */
   counts: (margin: Margin) => boolean = firesByItself,
-  /** The copy's length now, when known: a Margin at or past its end is reached just before it (`reachableMoment`). */
+  /** The copy's length now, when known: a Margin past it plays after the others, not here (`playsAfterOthers`). */
   duration?: number,
 ): Margin[] {
   if (previous === undefined || !Number.isFinite(previous) || !Number.isFinite(now)) return [];
   const step = now - previous;
   if (step <= 0 || step > MAX_PLAYING_STEP_SECONDS) return [];
   return margins
-    .map((m) => ({ m, at: reachableMoment(m.atSeconds, duration) }))
-    .filter(({ m, at }) => counts(m) && at >= previous && at < now)
-    .sort((a, b) => a.at - b.at || a.m.atSeconds - b.m.atSeconds)
-    .map(({ m }) => m);
+    .filter((m) => counts(m) && !playsAfterOthers(m.atSeconds, duration, now) && m.atSeconds >= previous && m.atSeconds < now)
+    .sort((a, b) => a.atSeconds - b.atSeconds);
 }
 
 /** Where playback last was, from the audio element's events, so each time update can tell which Margins it crossed. */
@@ -106,6 +113,26 @@ export class CrossingClock {
     this.last = now;
     this.known = new Set(margins.map((m) => m.id));
     return due;
+  }
+
+  /**
+   * The episode ended at `duration`: the Margins playback crossed on its way to the end (from the last update up to and
+   * including the end, which no time update while playing reaches), then those that play after the others (#4347). A
+   * jump to the end crosses nothing on the way, as any skip, but the end is still reached, so those after the others play.
+   */
+  ended(margins: readonly Margin[], duration: number, counts: (margin: Margin) => boolean = firesByItself): Margin[] {
+    const last = this.last;
+    const known = this.known;
+    const candidates = known ? margins.filter((m) => known.has(m.id) || firesByItself(m)) : margins;
+    const step = last === undefined || !Number.isFinite(duration) ? Infinity : duration - last;
+    const crossed =
+      last !== undefined && step >= 0 && step <= MAX_PLAYING_STEP_SECONDS
+        ? candidates
+            .filter((m) => counts(m) && !playsAfterOthers(m.atSeconds, duration, duration) && m.atSeconds >= last && m.atSeconds <= duration)
+            .sort((a, b) => a.atSeconds - b.atSeconds)
+        : [];
+    if (Number.isFinite(duration)) this.last = duration;
+    return [...crossed, ...afterOthers(candidates.filter(counts), duration)];
   }
 }
 
@@ -148,18 +175,14 @@ export class GoingBack {
     for (const [id, at] of this.replayed) if (at <= from && wentOver(at, to)) this.replayed.delete(id);
   }
 
-  /**
-   * Whether a friend's Margin whose moment playback just crossed plays again because the listener went back over it.
-   * `duration` is the copy's length, so a Margin past its end counts where playback reaches it (`reachableMoment`).
-   */
-  replays(margin: Margin, duration?: number): boolean {
+  /** Whether a friend's Margin whose moment playback just crossed plays again because the listener went back over it. */
+  replays(margin: Margin): boolean {
     if (!firesByItself(margin) || this.replayed.has(margin.id)) return false;
-    const at = reachableMoment(margin.atSeconds, duration);
-    return this.windows.some((w) => at <= w.to && wentOver(at, w.from));
+    return this.windows.some((w) => margin.atSeconds <= w.to && wentOver(margin.atSeconds, w.from));
   }
 
   /** The Margin played again: it waits for the next going back before it may replay. */
-  played(margin: Margin, duration?: number): void {
-    this.replayed.set(margin.id, reachableMoment(margin.atSeconds, duration));
+  played(margin: Margin): void {
+    this.replayed.set(margin.id, margin.atSeconds);
   }
 }

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Margin } from '../../shared/model.ts';
-import { CrossingClock, dueMargins, firesByItself, GoingBack, MAX_PLAYING_STEP_SECONDS, reachableMoment } from './margin-autoplay.ts';
+import { CrossingClock, dueMargins, firesByItself, GoingBack, MAX_PLAYING_STEP_SECONDS, playsAfterOthers } from './margin-autoplay.ts';
 import { cueFor } from './arrival.ts';
 
 const margin = (id: string, atSeconds: number, author: string | null = 'Sam'): Margin => ({
@@ -232,60 +232,71 @@ test('the clock says where playback last was', () => {
   assert.equal(clock.position, 1);
 });
 
-// A friend's Margin at or past the end of the listener's copy (the sender's closing Margin at the last second, a copy
-// a few seconds shorter for its ads) was never crossed, so it never played: neither by Autoplay nor from a tapped start.
-// Each row is one Margin on a copy of `duration` seconds; `reach` is where playback must find it.
-const endTable: Array<{ name: string; at: number; duration: number | undefined; reach: number }> = [
-  { name: 'anchored before the start', at: -2, duration: 180, reach: 0 },
-  { name: 'at 0', at: 0, duration: 180, reach: 0 },
-  { name: 'mid-episode', at: 90, duration: 180, reach: 90 },
-  { name: 'one second before the end', at: 179, duration: 180, reach: 179 },
-  { name: 'in the last second', at: 179.6, duration: 180, reach: 179 },
-  { name: 'exactly at the duration', at: 180, duration: 180, reach: 179 },
-  { name: 'past the duration', at: 185, duration: 180, reach: 179 },
-  { name: 'a shorter copy than the sender’s', at: 3590, duration: 3540, reach: 3539 },
-  { name: 'duration unknown (no metadata yet)', at: 185, duration: undefined, reach: 185 },
-  { name: 'duration NaN', at: 185, duration: Number.NaN, reach: 185 },
-  { name: 'a stream with no end', at: 185, duration: Number.POSITIVE_INFINITY, reach: 185 },
-  { name: 'a copy shorter than the room', at: 0.6, duration: 0.5, reach: 0 },
+// A friend's Margin at or past the end of the listener's copy never played (#6556). The rule now is the app's
+// (SharedMarginPrompts.plan): a Margin before 0, with no usable time, or past the end of a copy whose length is known
+// plays after the others when the episode ends; every other Margin keeps its own moment, and the end crosses what is
+// left up to and including it. Each row is one Margin on a copy `duration` seconds long.
+const endTable: Array<{ name: string; at: number; duration: number | undefined; after: boolean }> = [
+  { name: 'before the start', at: -2, duration: 180, after: true },
+  { name: 'before the start, length unknown', at: -2, duration: undefined, after: true },
+  { name: 'with no usable time', at: Number.NaN, duration: 180, after: true },
+  { name: 'at 0', at: 0, duration: 180, after: false },
+  { name: 'mid-episode', at: 90, duration: 180, after: false },
+  { name: 'in the last second', at: 179.6, duration: 180, after: false },
+  { name: 'exactly at the end', at: 180, duration: 180, after: false },
+  { name: 'past the end', at: 185, duration: 180, after: true },
+  { name: 'past the end of a copy shorter than the sender’s', at: 3590, duration: 3540, after: true },
+  { name: 'past the end, length unknown', at: 185, duration: undefined, after: false },
+  { name: 'past the end, length NaN', at: 185, duration: Number.NaN, after: false },
+  { name: 'on an endless stream', at: 185, duration: Number.POSITIVE_INFINITY, after: false },
 ];
 
 for (const row of endTable) {
-  test(`a Margin ${row.name} is reached at ${row.reach} s`, () => {
-    assert.equal(reachableMoment(row.at, row.duration), row.reach);
-    // Played normally over its reachable moment, it is crossed and fires.
-    const from = Math.max(0, row.reach - 0.2);
-    assert.deepEqual(ids(dueMargins([margin('m', row.at)], from, row.reach + 0.25, firesByItself, row.duration)), ['m']);
+  test(`a Margin ${row.name} ${row.after ? 'plays after the others' : 'keeps its moment'}`, () => {
+    assert.equal(playsAfterOthers(row.at, row.duration), row.after);
   });
 }
 
-test('a Margin past the end is reached on the copy’s length as it is now, after a change', () => {
+test('a Margin in the last second plays at its own moment, from a tick that lands on it too', () => {
+  // The Timeline tick seeks to the Margin's stored time; the next update crosses it there.
   const clock = new CrossingClock();
-  const m = [margin('end', 185)];
-  clock.seeking(178.8);
-  // The first length said 200 s: 185 is ahead.
-  assert.deepEqual(ids(clock.update(m, 179.1, undefined, 200)), []);
-  // The length is 180 s after all: the Margin is reached before the end.
-  clock.seeking(178.8);
-  assert.deepEqual(ids(clock.update(m, 179.1, undefined, 180)), ['end']);
+  clock.seeking(179.6);
+  assert.deepEqual(ids(clock.update([margin('m', 179.6)], 179.85, undefined, 180)), ['m']);
+  assert.deepEqual(ids(dueMargins([margin('m', 179.6)], 179.4, 179.7, firesByItself, 180)), ['m']);
 });
 
-test('several Margins at the end all fire, in their order', () => {
-  const m = [margin('c', 185), margin('a', 179.5), margin('b', 180)];
-  assert.deepEqual(ids(dueMargins(m, 178.9, 179.2, firesByItself, 180)), ['a', 'b', 'c']);
+test('a Margin that plays after the others is never crossed on the way', () => {
+  assert.deepEqual(ids(dueMargins([margin('past', 185), margin('before', -2)], 0, 0.25, firesByItself, 180)), []);
+  assert.deepEqual(ids(dueMargins([margin('past', 185)], 179.6, 179.9, firesByItself, 180)), []);
 });
 
-test('a seek past a Margin at the end still skips it, like any Margin', () => {
-  assert.deepEqual(ids(dueMargins([margin('end', 180)], 170, 179.5, firesByItself, 180)), []);
+test('the end crosses what is left up to and including it, then plays those after the others, in order', () => {
+  const clock = new CrossingClock();
+  clock.seeking(179.5);
+  assert.deepEqual(ids(clock.update([], 179.75, undefined, 180)), []);
+  const list = [margin('past2', 190), margin('end', 180), margin('last', 179.9), margin('past1', 185), margin('before', -2), margin('mid', 90)];
+  assert.deepEqual(ids(clock.ended(list, 180)), ['last', 'end', 'before', 'past1', 'past2']);
 });
 
-test('going back from the end lets a Margin past the end play again', () => {
-  const end = margin('end', 185);
-  const back = new GoingBack();
-  back.wentBack(180, 165);
-  assert.equal(back.replays(end, 180), true);
-  back.played(end, 180);
-  assert.equal(back.replays(end, 180), false, 'once per going back');
-  back.wentBack(180, 170);
-  assert.equal(back.replays(end, 180), true);
+test('a jump to the end crosses nothing on the way, but those after the others still play', () => {
+  const clock = new CrossingClock();
+  clock.seeking(150);
+  assert.deepEqual(ids(clock.ended([margin('end', 180), margin('past', 185)], 180)), ['past']);
+});
+
+test('with Autoplay counting only some Margins, the end follows the same rule', () => {
+  const clock = new CrossingClock();
+  clock.seeking(179.8);
+  assert.deepEqual(ids(clock.ended([margin('own', 186, null), margin('friend', 185)], 180)), ['friend']);
+});
+
+test('a length that grows after load never moves a Margin playback already reached (an MP3 estimated short)', () => {
+  // The browser first says 170 s; the file is 180 s. Playback reaches the Margin at 175 while the length still says 170.
+  const m = [margin('m', 175)];
+  assert.deepEqual(ids(dueMargins(m, 174.9, 175.1, firesByItself, 170)), ['m']);
+  // Once the length is right, it is an ordinary Margin, and the end plays nothing more for it.
+  assert.equal(playsAfterOthers(175, 180), false);
+  const clock = new CrossingClock();
+  clock.seeking(174.9);
+  assert.deepEqual(ids(clock.update(m, 175.1, undefined, 170)), ['m']);
 });
