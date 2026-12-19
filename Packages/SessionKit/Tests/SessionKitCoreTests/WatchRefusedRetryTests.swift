@@ -175,6 +175,44 @@ final class WatchRefusedRetryTests: XCTestCase {
         XCTAssertEqual(reply.answers, [], "unanswered, so the Watch sends the recording again")
     }
 
+    // MARK: Putting a recording in place never leaves half a file or loses one (review of #6557)
+
+    private func plant(_ text: String, at url: URL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: url)
+    }
+
+    private func files(besides url: URL) throws -> [String] {
+        let names = try FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)
+        return names.filter { $0 != url.lastPathComponent }.sorted()
+    }
+
+    func testAnInterruptedCopyLeavesTheDestinationAsItWasAndNoHalfFile() throws {
+        let source = root.appending(path: "source.m4a")
+        try plant("audio-m1", at: source)
+        let destination = root.appending(path: "recordings/watch-m1.m4a")
+        let interrupted: (URL, URL) throws -> Void = { _, to in
+            try Data("aud".utf8).write(to: to)
+            throw CocoaError(.fileWriteOutOfSpace)
+        }
+        let hold = WatchRecordingHold.ensure(destination, from: source, expected: sha("audio-m1"), watchSent: sha("audio-m1"), copy: interrupted)
+        XCTAssertEqual(hold, .missing)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: destination.deletingLastPathComponent().path), [])
+    }
+
+    func testAFullDiskLeavesADifferentRecordingInPlace() throws {
+        let source = root.appending(path: "source.m4a")
+        try plant("audio-m1", at: source)
+        let destination = root.appending(path: "recordings/watch-m1.m4a")
+        try plant("older", at: destination)
+        let full: (URL, URL) throws -> Void = { _, _ in throw CocoaError(.fileWriteOutOfSpace) }
+        let hold = WatchRecordingHold.ensure(destination, from: source, expected: sha("audio-m1"), watchSent: sha("audio-m1"), copy: full)
+        XCTAssertEqual(hold, .different)
+        XCTAssertEqual(try Data(contentsOf: destination), Data("older".utf8))
+        XCTAssertEqual(try files(besides: destination), [])
+    }
+
     // MARK: A new Watch with a phone from before this fix
 
     /// What a phone before #6532 answered a retried refusal: "already filed", the same bytes, no place.
