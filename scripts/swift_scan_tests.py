@@ -41,7 +41,7 @@ SCANS = (
     'test_dynamic_type_library_rows', 'test_dynamic_type_live_activity', 'test_dynamic_type_your_ai', 'test_filled_button_contrast', 'test_filled_button_labels', 'test_flow_map',
     'test_first_margin_prompt_pinned', 'test_getting_started_tick_wiring', 'test_model_defaults_getters', 'test_following_row_more_menu', 'test_friend_help', 'test_friend_path_words', 'test_hosted_app_paths', 'test_import_navigation_gate',
     'test_increase_contrast_wiring', 'test_interjection_writes', 'test_item_screen_nested_lazy_stacks', 'test_listener_error_text_guard',
-    'test_launch_library_read_off_main', 'test_list_row_presentations', 'test_listener_tap_opens_off_main', 'test_listener_words', 'test_live_activity_colors', 'test_live_activity_watch_family', 'test_main_thread_labels', 'test_no_automatic_mixing', 'test_no_automatic_resume_paths',
+    'test_launch_library_read_off_main', 'test_list_row_presentations', 'test_listener_tap_opens_off_main', 'test_listener_words', 'test_live_activity_colors', 'test_live_activity_watch_family', 'test_main_thread_labels', 'test_main_thread_reads', 'test_no_automatic_mixing', 'test_no_automatic_resume_paths',
     'test_map_text_gate', 'test_microphone_wording', 'test_no_phase_animator', 'test_mini_player_keep_out', 'test_opml_import_done_closes_host',
     'test_ordered_store_requests', 'test_outer_tap_frame', 'test_overview_docs', 'test_package_resolved',
     'test_package_watch', 'test_phone_build_gate', 'test_playback_one_share', 'test_playback_now_per_item', 'test_playback_stack_boundaries', 'test_playback_clock_followers', 'test_podcast_anchor_benchmark', 'test_publisher_audio_admission_gate',
@@ -54,6 +54,8 @@ SCANS = (
     'test_swiftui_watchers_on_conditional', 'test_system_callback_isolation', 'test_tab_sheet_plays_after_close', 'test_tap_target_styles', 'test_task_cost_map', 'test_test_clock_ceilings',
     'test_third_party_notices', 'test_tracked_presentations', 'test_type3_lookup_gate', 'test_ui_test_fold_labels', 'test_ui_test_guided_tour_fetch',
     'test_ui_test_hooks_debug_only', 'test_ui_test_pause_before_menu', 'test_ui_test_scroll_view_lookups', 'test_ui_test_waiter_messages', 'test_voiceover_label_nits', 'test_whole_title_labels',
+    # test_main_thread_reads (#6496) also runs as the portable plan's main-thread-reads step, but a session that
+    # runs only this list met a baseline drift as a red check hours after arming (four PRs on 2026-12-18).
     # This list's own guard, so a PR that adds a test reading App/ learns on its own check that it must list it.
     'test_swift_scan_tests',
 )
@@ -101,7 +103,6 @@ NOT_SCANS = {
     'test_linux_core_tests': PIPELINE,
     'test_mac_checks_scope': PIPELINE,
     'test_main_t3_bisect': PIPELINE,
-    'test_main_thread_reads': 'the portable plan runs this guard on the tree as its main-thread-reads step (8 s)',
     'test_merge_policy': PIPELINE,
     'test_ops_checkout': PIPELINE,
     'test_owner_tap_alert': PIPELINE,
