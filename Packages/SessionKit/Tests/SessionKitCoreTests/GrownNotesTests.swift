@@ -361,6 +361,24 @@ final class GrownNotesTests: XCTestCase {
         XCTAssertEqual(try read("The Quiet Engine.md"), before)
     }
 
+    /// A project (#6061): its last Margin from an item moved or un-filed takes away the note the app wrote, unless the
+    /// listener changed it.
+    func testAProjectsNoteGoesWhenItsLastMarginIsUnfiledUnlessItWasEdited() async throws {
+        var project = destination()
+        project.filedOnly = true
+        try await deliver(item([margin("m1", "One"), margin("m2", "Two", ms: 800_000)]), project)
+        try await deliver(item([margin("m2", "Two", ms: 800_000)]), project)
+        XCTAssertFalse(try read("The Quiet Engine.md").contains("One"), "a moved Margin leaves the open note")
+        try await deliver(item([]), project)
+        XCTAssertEqual(files(), [], "the app's unchanged note goes with its last filed Margin")
+
+        try await deliver(item([margin("m3", "Three")]), project)
+        let edited = try read("The Quiet Engine.md") + "\nMine\n"
+        try Data(edited.utf8).write(to: folder.appendingPathComponent("The Quiet Engine.md"))
+        try await deliver(item([]), project)
+        XCTAssertEqual(try read("The Quiet Engine.md"), edited, "an edited note stays the listener's")
+    }
+
     func testForgetStartsAfresh() async throws {
         try await deliver(item([margin("m1", "One")]))
         let writer = GrownNotesWriter(journalURL: journal)

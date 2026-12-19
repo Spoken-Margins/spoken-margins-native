@@ -472,6 +472,9 @@ struct ExperienceMarginsScreen: View, Equatable {
     @ViewBuilder
     private func collection(_ inputs: Inputs) -> some View {
         if inputs.query.filter == .all, let news = inputs.newFromFriends { newFromFriendsRow(news) }
+        // File all (#6061): every suggestion in the shown list, which search, scope and filter narrow.
+        MarginFilingBarView(marginIDs: inputs.groups.flatMap { $0.rows.map(\.id) }, surface: .page)
+            .padding(.vertical, 8)
         if inputs.privateRowCount == 0 {
             SMExperienceEmptyState(
                 systemImage: "quote.bubble",
@@ -522,6 +525,7 @@ struct ExperienceMarginsScreen: View, Equatable {
     /// under the text, so the words keep their width.
     @ViewBuilder
     private func marginRow(_ row: MarginRow, itemTitle: String, repair: MarginRowRepair) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
         Group {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 0) {
@@ -543,6 +547,11 @@ struct ExperienceMarginsScreen: View, Equatable {
                     marginRowChevron(row, itemTitle: itemTitle)
                 }
             }
+        }
+            // Its project (#6061): under the words, lined up with them, outside the row's play button.
+            MarginFilingChip(marginID: row.id, surface: .page)
+                .padding(.leading, 40)
+                .padding(.bottom, 6)
         }
         .overlay(alignment: .bottom) {
             Rectangle().fill(AppColors.border.opacity(0.75)).frame(height: 1)
