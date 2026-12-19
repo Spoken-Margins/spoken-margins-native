@@ -133,6 +133,45 @@ final class ListenBackRendererTests: XCTestCase {
             workFolder: root.appendingPathComponent("work"), outputURL: root.appendingPathComponent("week.m4a"))
         XCTAssertEqual(rendered.timeline.chapters.count, 3)
     }
+
+    /// #6498: the opening (the first Margin) is made alone, padded with silence, and plays while the rest is made; the
+    /// whole week starts with the opening's own sound (not its padding), so every time in the opening is the same time
+    /// in the whole week and the player can move across in the pause that ends the first Margin.
+    func testTheWholeWeekGoesOnFromItsOpeningAtTheSameTimes() async throws {
+        let source = try sine("source.caf", seconds: 30, frequency: 220)
+        let voice = try sine("v.caf", seconds: 2)
+        let candidates = [candidate("a", daysAgo: 1, position: 10_000), candidate("b", daysAgo: 2, position: 20_000),
+                          candidate("c", daysAgo: 3, position: 25_000)]
+        let (plan, split) = try XCTUnwrap(ListenBackOpening.split(XCTUnwrap(ListenBackPlanner.plan(candidates: candidates, now: Date()))))
+        let sources = ListenBackRenderer.Sources(
+            leadIn: { id in (source, id == "a" ? 10_000 : id == "b" ? 20_000 : 25_000) },
+            ownVoice: { _ in voice }, friendVoice: { _ in nil }, words: { _ in nil })
+        let work = root.appendingPathComponent("work")
+        let opening = try await ListenBackRenderer().render(
+            plan: plan, sources: sources, workFolder: work, outputURL: root.appendingPathComponent("week-opening.m4a"),
+            throughPart: split, paddingMs: 5_000)
+        XCTAssertEqual(opening.timeline.chapters.map(\.id), ["lb-a"])
+        XCTAssertEqual(opening.continuation.partsRendered, split)
+        // The padding is in the file: the player plays silence, not an end, while the rest is made.
+        XCTAssertEqual(Double(opening.durationMs - opening.contentMs), 5_000, accuracy: 50)
+        let openingFile = try await AVURLAsset(url: opening.audioURL).load(.duration)
+        XCTAssertEqual(CMTimeGetSeconds(openingFile), Double(opening.durationMs) / 1_000, accuracy: 0.2)
+
+        let whole = try await ListenBackRenderer().render(
+            plan: plan, sources: sources, workFolder: work, outputURL: root.appendingPathComponent("week-whole.m4a"),
+            continuing: opening)
+        XCTAssertEqual(whole.timeline.chapters.map(\.id), ["lb-a", "lb-b", "lb-c"])
+        XCTAssertEqual(whole.timeline.chapters[0].startMs, opening.timeline.chapters[0].startMs)
+        XCTAssertEqual(whole.marginStartsMs["a"], opening.marginStartsMs["a"])
+        // The second Margin starts where the opening's sound ends, not after its padding (to within one AAC frame).
+        XCTAssertEqual(Double(whole.timeline.chapters[1].startMs), Double(opening.contentMs), accuracy: 50)
+        XCTAssertEqual(whole.contentMs, whole.durationMs, "the whole week has no padding")
+        XCTAssertEqual(whole.continuation.partsRendered, plan.parts.count)
+        let exported = try await AVURLAsset(url: whole.audioURL).load(.duration)
+        XCTAssertEqual(Double(whole.durationMs) / 1_000, CMTimeGetSeconds(exported), accuracy: 0.5)
+        // The opening's file is untouched: the player may still be playing it.
+        XCTAssertTrue(FileManager.default.fileExists(atPath: opening.audioURL.path))
+    }
 }
 
 private final class LockedURLs: @unchecked Sendable {

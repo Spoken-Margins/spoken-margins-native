@@ -185,11 +185,15 @@ public struct ListenBackHistory: Codable, Equatable, Sendable {
         /// Margins played with no lead-in: the Now pane opens on "Your Margin" for them (Design). Nil in a week made
         /// before it was kept.
         public var noLeadInMarginIds: [String]?
+        /// Set while only the opening is made (#6498): how far the file reaches. The rest of the week is still being
+        /// made, so its end is not the week's end. Nil for a whole week, and in a week made before it was kept.
+        public var madeThroughMs: Int?
 
         public init(
             itemId: String, weekStart: Date, weekEnd: Date, madeAt: Date, marginIds: [String], fingerprints: [String: String],
             weekTotal: Int, sourceCount: Int, durationMs: Int, heardAt: Date? = nil, thoughtIds: [String] = [],
-            chapterStartsMs: [Int] = [], pausedAtMs: Int? = nil, voiceStartsMs: [Int] = [], noLeadInMarginIds: [String]? = nil
+            chapterStartsMs: [Int] = [], pausedAtMs: Int? = nil, voiceStartsMs: [Int] = [], noLeadInMarginIds: [String]? = nil,
+            madeThroughMs: Int? = nil
         ) {
             self.itemId = itemId
             self.weekStart = weekStart
@@ -206,7 +210,11 @@ public struct ListenBackHistory: Codable, Equatable, Sendable {
             self.pausedAtMs = pausedAtMs
             self.voiceStartsMs = voiceStartsMs
             self.noLeadInMarginIds = noLeadInMarginIds
+            self.madeThroughMs = madeThroughMs
         }
+
+        /// Only the opening is made: the rest is being made, or was cut off (a quit) and is made again on ▶.
+        public var isOpeningOnly: Bool { madeThroughMs != nil }
 
         /// Whether `marginId` was played with no lead-in.
         public func hasNoLeadIn(_ marginId: String) -> Bool { noLeadInMarginIds?.contains(marginId) ?? false }

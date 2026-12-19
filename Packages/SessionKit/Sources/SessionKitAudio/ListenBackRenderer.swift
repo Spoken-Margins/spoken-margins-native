@@ -43,6 +43,26 @@ public struct ListenBackRenderer: Sendable {
         /// Where each Margin's own part (the tone, then the voice or "You wrote") starts, by Margin id: the Now pane
         /// counts down the lead-in to it.
         public var marginStartsMs: [String: Int] = [:]
+        /// Where the sound ends: `durationMs` less the silence padded after an opening (#6498, `paddingMs`).
+        public var contentMs: Int = 0
+        /// How far into `plan.parts` this file reaches, and what the rest of the week continues from.
+        public var continuation = Continuation()
+    }
+
+    /// What a render of the rest picks up from (#6498): the parts rendered, and the chapters and words so far.
+    public struct Continuation: Equatable, Sendable {
+        public var partsRendered = 0
+        var chapters: [ChapterMark] = []
+        var openingWords: [String] = []
+        var currentMarginId: String?
+        public init() {}
+    }
+
+    struct ChapterMark: Equatable, Sendable {
+        var id: String
+        var title: String
+        var startMs: Int
+        var words: [String]
     }
 
     public enum Failure: Error, Equatable {
@@ -72,7 +92,15 @@ public struct ListenBackRenderer: Sendable {
 
     /// Renders `plan` into `outputURL`, using `workFolder` for the spoken lines. Throws `CancellationError` when cancelled
     /// (the partial file is removed); pauses while the phone is hot.
-    public func render(plan: ListenBackPlan, sources: Sources, workFolder: URL, outputURL: URL) async throws -> Rendered {
+    ///
+    /// The week can be made in two goes (#6498): `throughPart` stops after that many parts (the opening, which plays at
+    /// once), padded with `paddingMs` of silence so the player has something to play while the rest is made; and
+    /// `continuing` renders the rest after an earlier render's sound (its file up to `contentMs`, unchanged), so the
+    /// longer file has the same sound at the same times and its chapters carry on from the earlier ones.
+    public func render(
+        plan: ListenBackPlan, sources: Sources, workFolder: URL, outputURL: URL,
+        throughPart: Int? = nil, paddingMs: Int = 0, continuing earlier: Rendered? = nil
+    ) async throws -> Rendered {
         #if canImport(AVFoundation)
         let files = FileManager.default
         try files.createDirectory(at: workFolder, withIntermediateDirectories: true)
@@ -90,9 +118,9 @@ public struct ListenBackRenderer: Sendable {
         }
         let mixParameters = AVMutableAudioMixInputParameters(track: track)
         var cursor = CMTime.zero
-        var chapterStarts: [(id: String, title: String, startMs: Int, words: [String])] = []
+        var chapterStarts: [ChapterMark] = earlier?.continuation.chapters ?? []
         var lineIndex = 0
-        var marginStarts: [String: Int] = [:]
+        var marginStarts: [String: Int] = earlier?.marginStartsMs ?? [:]
 
         func ms(_ time: CMTime) -> Int { Int((CMTimeGetSeconds(time) * 1_000).rounded()) }
         func time(_ ms: Int) -> CMTime { CMTime(value: CMTimeValue(ms), timescale: 1_000) }
@@ -111,6 +139,27 @@ public struct ListenBackRenderer: Sendable {
             let placed = CMTimeRange(start: cursor, duration: wanted.duration)
             cursor = CMTimeAdd(cursor, wanted.duration)
             return placed
+        }
+
+        /// A file of `gapMs` of silence in the work folder, written once per length; nil when it can't be written.
+        func silence(_ gapMs: Int) -> URL? {
+            let url = workFolder.appendingPathComponent("silence-\(gapMs).caf")
+            if files.fileExists(atPath: url.path) { return url }
+            guard gapMs > 0, let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1) else { return nil }
+            let frames = AVAudioFrameCount(44_100 * gapMs / 1_000)
+            guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames),
+                  let channel = buffer.floatChannelData?[0] else { return nil }
+            buffer.frameLength = frames
+            channel.update(repeating: 0, count: Int(frames))
+            // The file closes when it goes out of scope here, before it is read.
+            do {
+                let file = try AVAudioFile(forWriting: url, settings: format.settings)
+                try file.write(from: buffer)
+            } catch {
+                try? files.removeItem(at: url)
+                return nil
+            }
+            return url
         }
 
         var chosenVoiceFiles: [URL] = []
@@ -138,15 +187,23 @@ public struct ListenBackRenderer: Sendable {
             return await append(file) != nil
         }
 
-        var currentChapter: String?
-        var openingWords: [String] = []
-        for part in plan.parts {
+        var currentChapter: String? = earlier?.continuation.currentMarginId
+        var openingWords: [String] = earlier?.continuation.openingWords ?? []
+        let firstPart = min(earlier?.continuation.partsRendered ?? 0, plan.parts.count)
+        let endPart = min(max(throughPart ?? plan.parts.count, firstPart), plan.parts.count)
+        if let earlier {
+            // The opening, as it was heard: its times stay the times of the whole week.
+            guard await append(earlier.audioURL, range: CMTimeRange(start: .zero, end: time(earlier.contentMs))) != nil else {
+                throw Failure.exportFailed
+            }
+        }
+        for part in plan.parts[firstPart..<endPart] {
             try Task.checkCancellation()
             try await Self.waitWhileHot()
             if part.marginId != currentChapter, let id = part.marginId {
                 currentChapter = id
                 let title = plan.stops.first { $0.candidate.marginId == id }?.chapterTitle ?? ""
-                chapterStarts.append((ListenBackItem.chapterId(marginId: id), title, ms(cursor), []))
+                chapterStarts.append(ChapterMark(id: ListenBackItem.chapterId(marginId: id), title: title, startMs: ms(cursor), words: []))
             }
             // The closing line stays in the last Margin's chapter, so a thought at the end answers that Margin.
             func note(_ words: String) {
@@ -159,8 +216,14 @@ public struct ListenBackRenderer: Sendable {
                 if let id = part.marginId, marginStarts[id] == nil { marginStarts[id] = ms(cursor) }
                 _ = await append(tone)
             case .gap(let gapMs):
-                composition.insertEmptyTimeRange(CMTimeRange(start: cursor, duration: time(gapMs)))
-                cursor = CMTimeAdd(cursor, time(gapMs))
+                // Real silent samples, not an empty stretch: an export drops an empty stretch at the end of a file, and
+                // the opening ends in this gap, where the player moves onto the whole week (#6498).
+                var placed = false
+                if let quiet = silence(gapMs) { placed = await append(quiet) != nil }
+                if !placed {
+                    composition.insertEmptyTimeRange(CMTimeRange(start: cursor, duration: time(gapMs)))
+                    cursor = CMTimeAdd(cursor, time(gapMs))
+                }
             case .leadInAudio(let id):
                 guard let source = sources.leadIn(id) else { break }
                 let leadMs = ListeningMoment.rule(for: .listenBack).leadInMs
@@ -178,6 +241,14 @@ public struct ListenBackRenderer: Sendable {
             }
         }
         guard cursor > .zero, !chapterStarts.isEmpty else { throw Failure.nothingToPlay }
+        let contentMs = ms(cursor)
+        // The opening's padding: whole seconds of silence, one small file appended again and again.
+        if paddingMs > 0 {
+            guard let second = silence(1_000) else { throw Failure.exportFailed }
+            for _ in 0..<(paddingMs / 1_000) {
+                guard await append(second) != nil else { throw Failure.exportFailed }
+            }
+        }
 
         let mix = AVMutableAudioMix()
         mix.inputParameters = [mixParameters]
@@ -200,16 +271,21 @@ public struct ListenBackRenderer: Sendable {
         try files.moveItem(at: temporary, to: outputURL)
 
         let durationMs = ms(cursor)
+        var continuation = Continuation()
+        continuation.partsRendered = endPart
+        continuation.chapters = chapterStarts
+        continuation.openingWords = openingWords
+        continuation.currentMarginId = currentChapter
         return Rendered(audioURL: outputURL, durationMs: durationMs,
                         timeline: Self.timeline(opening: openingWords, chapters: chapterStarts, durationMs: durationMs),
-                        marginStartsMs: marginStarts)
+                        marginStartsMs: marginStarts, contentMs: contentMs, continuation: continuation)
         #else
         throw Failure.exportFailed
         #endif
     }
 
     /// The timeline the Timeline pane and Skim read: an opening segment, then one segment and one chapter per Margin.
-    static func timeline(opening: [String], chapters: [(id: String, title: String, startMs: Int, words: [String])], durationMs: Int) -> MediaTimeline {
+    static func timeline(opening: [String], chapters: [ChapterMark], durationMs: Int) -> MediaTimeline {
         var segments: [MediaTimelineSegment] = []
         var timelineChapters: [MediaTimelineChapter] = []
         var characters = 0
