@@ -46,6 +46,34 @@ final class ToolbarPDFHandoffTests: XCTestCase {
         )
     }
 
+    /// #6559: a PDF the share sheet read in a Safari page carries the page's address, as the toolbar's does.
+    func testASharedPagesPDFCarriesThePDFsAddressFirstThenThePagesAndNeverCredentials() {
+        let pdf = "https://pmc.ncbi.nlm.nih.gov/articles/PMC13305550/pdf/f1000research-12-147832.pdf"
+        let page = "https://pmc.ncbi.nlm.nih.gov/articles/PMC13305550/"
+        let rows: [([String: Any], String?)] = [
+            (["documentURL": pdf, "url": page, "isPDFDocument": true, "pdfBase64": "JVBERi0="], pdf),
+            (["url": pdf], pdf),
+            (["documentURL": "", "url": pdf], pdf),
+            (["documentURL": "https://user:pw@example.org/a.pdf", "url": pdf], pdf),
+            (["documentURL": "http://example.org/a.pdf", "url": "blob:https://example.org/3f1c"], nil),
+            (["documentURL": "file:///var/mobile/a.pdf"], nil),
+            (["canonicalURL": pdf], nil),
+            (["documentURL": 42], nil),
+            ([:], nil)
+        ]
+        for (results, expected) in rows {
+            XCTAssertEqual(ToolbarPDFHandoff.pageSourceAddress(fromPageResults: results), expected, String(describing: results))
+        }
+        let file = URL(fileURLWithPath: "/tmp/SharedPDFHandoffs/ABC/f1000research-12-147832.pdf")
+        XCTAssertEqual(
+            ToolbarPDFHandoff.recordedSourceAddress(
+                fileURL: file,
+                webAddress: ToolbarPDFHandoff.pageSourceAddress(fromPageResults: ["documentURL": pdf])
+            ),
+            pdf
+        )
+    }
+
     func testPDFBytesUnderTheCapAreDecoded() {
         let pdf = Data("%PDF-1.7 small".utf8)
         XCTAssertEqual(ToolbarPDFHandoff.pdfData(fromBase64: pdf.base64EncodedString()), pdf)

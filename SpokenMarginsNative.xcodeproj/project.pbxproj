@@ -44,6 +44,7 @@
 		625F347349DB0CCC66048253 /* Welcome in Resources */ = {isa = PBXBuildFile; fileRef = D1EB6D8C5B105EBB5F051CDC /* Welcome */; };
 		6304A6370B93105D89F1B52B /* WatchDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DFB70895F5471D1B12C9AFC /* WatchDiagnostics.swift */; };
 		65126FD4AD9AE90D96C36EC7 /* icon-256.png in Resources */ = {isa = PBXBuildFile; fileRef = 742BEE6988765C9B1F078C8B /* icon-256.png */; };
+		65AB4903CF34E56E77B63E18 /* ToolbarPDFHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3F5228790D3E0C2E397EDB5 /* ToolbarPDFHandoff.swift */; };
 		684EA2C33191BCFF763905E3 /* catalog.json in Resources */ = {isa = PBXBuildFile; fileRef = 454A82B2CAACCCAED5C33E03 /* catalog.json */; };
 		6868081D16F070053E862F47 /* browserTextCapture.js in Resources */ = {isa = PBXBuildFile; fileRef = 98C26CB68BDFFFA8A1B7578B /* browserTextCapture.js */; };
 		68EFC63296D10802FDE30831 /* substack-shared-text-post.html in Resources */ = {isa = PBXBuildFile; fileRef = AA3E54540069285190E19D1B /* substack-shared-text-post.html */; };
@@ -1116,6 +1117,7 @@
 				4107C26D658CC87B390521AA /* SharedAudioHandoffFolder.swift in Sources */,
 				5B04BF1EB67F10D7DE9C944B /* SharedPDFTooLarge.swift in Sources */,
 				A2D0366161FA302E7139746D /* SharedTextIntake.swift in Sources */,
+				65AB4903CF34E56E77B63E18 /* ToolbarPDFHandoff.swift in Sources */,
 				545D2DA552D87F91ECB94A97 /* TranscriptHandoffFolder.swift in Sources */,
 				826EF23535DB6538A03405DF /* TranscriptImportMessage.swift in Sources */,
 			);
