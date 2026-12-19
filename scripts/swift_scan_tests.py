@@ -33,6 +33,7 @@ TREE_PATH = re.compile(r'''["'](?:App|Packages)(?:/[^"'\n]*)?["']''')
 LOADED = re.compile(r'''^\s*(?:import|from)\s+([A-Za-z_]\w*)|["']([\w-]+)\.py["']''', re.M)
 
 SCANS = (
+    'test_calendar_privacy_guard',
     'test_accent_color_wiring', 'test_app_shortcuts_bundle', 'test_release_launch', 'test_adaptive_stack_fit', 'test_app_test_negative_sleeps', 'test_app_test_poll_loops',
     'test_article_entry_followups', 'test_baseline_build_34', 'test_core_env_skips', 'test_beat_kindle_job_table', 'test_building_md',
     'test_book_session_sheets_a11y', 'test_camera_wording', 'test_collection_word', 'test_container_identifiers', 'test_dark_environment_sheets', 'test_dark_plate_toolbar_glass', 'test_dark_toolbar_background_visible', 'test_designated_agent_links',
@@ -52,7 +53,7 @@ SCANS = (
     'test_sharing_kit', 'test_shipped_compat_filter', 'test_siri_phrases', 'test_smallest_type_guard',
     'test_swiftui_watchers_on_conditional', 'test_system_callback_isolation', 'test_tab_sheet_plays_after_close', 'test_tap_target_styles', 'test_task_cost_map', 'test_test_clock_ceilings',
     'test_third_party_notices', 'test_tracked_presentations', 'test_type3_lookup_gate', 'test_ui_test_fold_labels', 'test_ui_test_guided_tour_fetch',
-    'test_ui_test_hooks_debug_only', 'test_ui_test_pause_before_menu', 'test_ui_test_scroll_view_lookups', 'test_ui_test_waiter_messages', 'test_voiceover_label_nits',
+    'test_ui_test_hooks_debug_only', 'test_ui_test_pause_before_menu', 'test_ui_test_scroll_view_lookups', 'test_ui_test_waiter_messages', 'test_voiceover_label_nits', 'test_whole_title_labels',
     # This list's own guard, so a PR that adds a test reading App/ learns on its own check that it must list it.
     'test_swift_scan_tests',
 )

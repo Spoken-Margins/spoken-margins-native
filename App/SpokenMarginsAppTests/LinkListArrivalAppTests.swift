@@ -477,6 +477,124 @@ final class LinkListArrivalAppTests: XCTestCase {
         XCTAssertEqual(handoffFolder.pending().map(\.id), [entry.id])
         XCTAssertTrue(model.linkListArrival.isDrainingHandoffs, "it did not clear the other drain's flag")
     }
+
+    // MARK: - #6373: a pasted reply's stops for an article already in the Library
+
+    private let essayText = """
+        If you collected lists of techniques for doing great work in a lot of different fields, what would the \
+        intersection look like? The first step is to decide what to work on. The work you choose needs to have three \
+        qualities: it has to be something you have a natural aptitude for, that you have a deep interest in, and that \
+        offers scope to do great work. Curiosity is the key to all four steps in doing great work.
+        """
+
+    private func essayReply(_ quotes: [String]) throws -> LinkListFile {
+        let stops = quotes.map { "{\"quote\": \"\($0)\", \"note\": \"A note\"}" }.joined(separator: ", ")
+        let json = """
+        {"schemaVersion": "spoken-margins.link-list.v1", "by": "Claude", "entries": [
+          {"url": "https://example.com/greatwork", "title": "How to Do Great Work", "stops": [\(stops)]}
+        ]}
+        """
+        guard case .linkList(let list) = LinkListFile.recognize(Data(json.utf8)) else { throw XCTSkip("not a link list") }
+        return list
+    }
+
+    private func modelWithEssay() throws -> Gate1AppModel {
+        let model = try makeModel()
+        let store = try XCTUnwrap(model.store)
+        try store.saveItem(Item(id: "item-greatwork", title: "How to Do Great Work", mediaType: "article", text: essayText,
+                                externalReference: "https://example.com/greatwork", status: "ready"))
+        try model.refreshLibraryRows(store: store)
+        return model
+    }
+
+    /// The Test Desk saw "Nothing was added from that list." after three stops were stored on an article already in the
+    /// Library (#6191's proof). The paste now closes as added and says what it holds; Add rewrites Last list to the stops.
+    func testAPastedReplyForAnArticleInTheLibrarySaysItsStopsNotNothingAdded() async throws {
+        let model = try modelWithEssay()
+        let list = try essayReply([
+            "If you collected lists of techniques for doing great work",
+            "The first step is to decide what to work on",
+            "Curiosity is the key to all four steps in doing great work",
+        ])
+        let readID = model.linkListArrival.beginRead(.yourAI)
+
+        await model.runPastedLinkList(list, readID: readID, showsOwnArrival: true)
+
+        XCTAssertEqual(model.linkListArrival.phase, .added, "the paste is not refused as nothing added")
+        XCTAssertEqual(LinkListArrivalRecord.load()?.summary,
+                       "3 stops from Claude for \u{201C}How to Do Great Work\u{201D}, ready to add.")
+        try await pollUntil { model.goodParts.sheet != nil }
+        XCTAssertEqual(model.goodParts.sheet?.fromListArrival, true)
+
+        model.goodPartsAdd()
+        try await pollUntil { model.goodParts.sheet == nil }
+        XCTAssertEqual(LinkListArrivalRecord.load()?.summary, "3 stops added to \u{201C}How to Do Great Work\u{201D}.")
+        let store = try XCTUnwrap(model.store)
+        XCTAssertEqual(try store.loadImportedCommentaryLayers(itemId: "item-greatwork").filter(\.isStopLayer).count, 1)
+    }
+
+    /// A reply whose passages are not in the article adds nothing: the paste says "Nothing was added from that list." and
+    /// the Last list keeps the Preview's reason.
+    func testAPastedReplyWithNoPassageFoundSaysNothingWasAdded() async throws {
+        let model = try modelWithEssay()
+        let list = try essayReply(["Words that are nowhere in this essay at all, none of them"])
+        let readID = model.linkListArrival.beginRead(.yourAI)
+
+        await model.runPastedLinkList(list, readID: readID)
+
+        XCTAssertEqual(model.linkListArrival.phase, .refused(LinkListArrivalPlan.nothingAddedMessage))
+        XCTAssertEqual(LinkListArrivalRecord.load()?.summary,
+                       "None of the passages were found in \u{201C}How to Do Great Work\u{201D}.")
+    }
+
+    /// ✕, a swipe down or Not now on a pasted list's Preview: the Last list says the stops were not added, never "ready to add".
+    func testClosingAPastedReplysPreviewWithoutAddSaysNotAdded() async throws {
+        let model = try modelWithEssay()
+        let list = try essayReply(["The first step is to decide what to work on"])
+        let readID = model.linkListArrival.beginRead(.yourAI)
+        await model.runPastedLinkList(list, readID: readID)
+        try await pollUntil { model.goodParts.sheet != nil }
+
+        model.goodParts.sheet = nil // what a swipe down does through the sheet's binding
+
+        XCTAssertEqual(LinkListArrivalRecord.load()?.summary,
+                       "Not added: 1 stop from Claude for \u{201C}How to Do Great Work\u{201D}.")
+    }
+
+    /// #6373 audit: a Preview held while Settings covers the root can be dropped before it shows (another sheet wins, or
+    /// ten minutes pass). The Last list then says the stops were not added, not "ready to add" for a Preview never seen.
+    func testAPastedReplysPreviewDroppedBeforeItShowsSaysNotAdded() async throws {
+        let model = try modelWithEssay()
+        let list = try essayReply(["The first step is to decide what to work on"])
+        let readID = model.linkListArrival.beginRead(.yourAI)
+        await model.runPastedLinkList(list, readID: readID)
+        try await pollUntil { model.goodParts.sheet != nil }
+        let held = try XCTUnwrap(model.goodParts.sheet)
+        model.goodParts.storedArrivalSheetID = held.id // take it down without writing, to hold it again below
+        model.goodParts.close()
+        let ready = "1 stop from Claude for \u{201C}How to Do Great Work\u{201D}, ready to add."
+        XCTAssertEqual(LinkListArrivalRecord.load()?.summary, ready)
+
+        model.goodParts.present(held, whenClear: { true }) // Settings is still up around Your AI's Paste row
+        XCTAssertEqual(model.goodParts.waitingSheetID, held.id)
+        model.goodParts.sheet = GoodPartsModel.Sheet(
+            itemId: "other", title: "Other", kindLine: "Article", sourceLine: "", source: .link("https://example.org/other"),
+            strip: GoodPartsStripModel.make(chapters: [], textLength: 1_000), phase: .ask)
+        try await pollUntil { model.goodParts.waitingSheetID == nil }
+
+        XCTAssertEqual(LinkListArrivalRecord.resultLine(LinkListArrivalRecord.load()),
+                       "Not added: 1 stop from Claude for \u{201C}How to Do Great Work\u{201D}.")
+    }
+
+    /// A list that truly changed nothing, and said why itself, still reads "Nothing was added from that list."
+    func testAnArrivalThatChangedNothingStillSaysNothingWasAdded() {
+        let nothing = Gate1AppModel.LinkListArrivalResult(
+            attempted: true, notTried: nil, allLanded: false, changedAnything: false, message: nil, kind: nil)
+        XCTAssertEqual(Gate1AppModel.pasteOutcome(nothing), .refused(LinkListArrivalPlan.nothingAddedMessage))
+        let stops = Gate1AppModel.LinkListArrivalResult(
+            attempted: true, notTried: nil, allLanded: true, changedAnything: true, message: "3 stops", kind: .success)
+        XCTAssertEqual(Gate1AppModel.pasteOutcome(stops), .added)
+    }
 }
 
 /// Playable for the addresses it knows; anything else fails the way an unreachable page does.

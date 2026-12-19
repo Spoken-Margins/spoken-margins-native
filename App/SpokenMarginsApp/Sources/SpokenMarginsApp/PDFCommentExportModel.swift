@@ -46,9 +46,9 @@ final class PDFCommentExportModel: ObservableObject, Identifiable {
     /// The file the share sheet is showing. Kept apart from `shareFile` (which the sheet's binding clears on any dismissal)
     /// so the temporary folder is removed and the state restored however the sheet closes.
     private var offered: PDFCommentShareFile?
-    /// Whether the share sheet reported the file as sent. Only recorded here; `shareSheetClosed` acts on it, once the sheet
-    /// is gone, so the order of the sheet's two callbacks never matters.
-    private var reportedSent = false
+    /// What the share sheet reported: sent (`true`), not sent (`false`), or nothing yet (`nil`). Only recorded here;
+    /// `shareSheetClosed` acts on it, once the sheet is gone, so the order of the sheet's two callbacks never matters.
+    private var reported: Bool?
 
     init(
         itemId: String, itemTitle: String, original: URL?, margins: [Interjection],
@@ -75,6 +75,17 @@ final class PDFCommentExportModel: ObservableObject, Identifiable {
 
     /// The Margin behind a row, for its Tidy version card (#4339).
     func margin(id: String) -> Interjection? { margins.first { $0.id == id } }
+
+    /// The item the copy is made of (#5603: "Send the paper back" stamps it once the copy is sent).
+    var exportedItemId: String { itemId }
+
+    /// The sentence a Margin's comment lands on, with its line breaks folded to spaces, for the row's quote and the
+    /// paper-back picture (#5603). Nil before the plan is made or when the document has no text there.
+    func sentence(forMarginId id: String) -> String? {
+        guard let text = plan.entries.first(where: { $0.marginId == id })?.sentenceText else { return nil }
+        let folded = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return folded.isEmpty ? nil : folded
+    }
 
     /// Reads each listed Margin from the store again, off the main thread, and takes its words and its "Tidy version to
     /// review" into the plan and the rows (#4339): after the author answers a tidy version, the comment carries the text
@@ -222,7 +233,7 @@ final class PDFCommentExportModel: ObservableObject, Identifiable {
             switch built {
             case .success(let file):
                 offered = file
-                reportedSent = false
+                reported = nil
                 shareFile = file
             case .failure: state.endExport(failed: true)
             }
@@ -231,21 +242,24 @@ final class PDFCommentExportModel: ObservableObject, Identifiable {
 
     /// The share sheet's own report: the listener sent the file somewhere (`completed`) or did not. It only records it.
     func shareSheetReported(completed: Bool) {
-        if completed { reportedSent = true }
+        if reported != true { reported = completed }
     }
 
     /// The share sheet is gone, however it closed (sending, Cancel, a swipe). Safe to call more than once. The temporary
     /// copy is removed; a cancelled sheet returns to the full list with nothing changed. Returns the number of comments
     /// sent, once, when the listener sent the file.
-    func shareSheetClosed() -> Int? {
+    /// `unreportedCountsAsSent`: "Send the paper back" (#5603, design ruling on the issue) counts a share sheet that
+    /// closed with no report at all, after the copy was written, as sent: Save to Files on the simulator wrote the file
+    /// and never reported (Test Desk, twice, Replace included). A reported cancel is never sent.
+    func shareSheetClosed(unreportedCountsAsSent: Bool = false) -> Int? {
         guard let file = offered else { return nil }
         offered = nil
         shareFile = nil
         let folder = file.folder
         Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: folder) }
         state.endExport(failed: false)
-        let sent = reportedSent
-        reportedSent = false
+        let sent = reported ?? unreportedCountsAsSent
+        reported = nil
         guard sent else { return nil }
         defaults.set(state.authorForComments, forKey: Self.authorDefaultsKey)
         return file.commentCount

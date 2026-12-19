@@ -171,6 +171,19 @@ final class PlayerSplitLayoutTests: XCTestCase {
         XCTAssertEqual(PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: 100), PlayerSplitLayout.pinnedCardFloor)
     }
 
+    /// #6368: at accessibility5 the pinned first-Margin prompt took about a third of the screen and left a sliver of the
+    /// article. It takes at most 35% of the page the listener sees, so at least 65% of the passage stays readable, and a
+    /// short page still keeps the floor that shows its tap target and X.
+    func testThePinnedFirstMarginPromptLeavesMostOfThePageReadable() {
+        for room in [300.0, 420.0, 600.0, 760.0] {
+            let prompt = PlayerSplitLayout.firstMarginPromptMaxHeight(visiblePane: room)
+            XCTAssertLessThanOrEqual(prompt / room, PlayerSplitLayout.firstMarginPromptShare + 0.001, "a \(room) pt page")
+            XCTAssertGreaterThanOrEqual(room - prompt, room * 0.65 - 0.001, "a \(room) pt page keeps its passage")
+        }
+        XCTAssertEqual(PlayerSplitLayout.firstMarginPromptMaxHeight(visiblePane: 120), PlayerSplitLayout.firstMarginPromptFloor)
+        XCTAssertEqual(PlayerSplitLayout.firstMarginPromptMaxHeight(visiblePane: 0), PlayerSplitLayout.firstMarginPromptFloor)
+    }
+
     /// #5968: on an iPhone SE on its side at accessibility5, Mark complete (from 75%) made the column's rows taller, and
     /// they rested at the bottom while the rows from play/pause down still fit, so the bar and times sat above the
     /// scroll's top. The column now keeps the bar's row in view; a bar that is the column's first row (top 0) counts.
