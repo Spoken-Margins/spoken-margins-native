@@ -374,6 +374,18 @@ struct ExperienceItemDetailScreen: View {
                     .disabled(model.ownMargins(itemId: model.selectedItem.id).isEmpty)
                     .accessibilityIdentifier("item.menu.exportWord.button")
             }
+            // Someone else's paper (#5603): kept out of notes, Readwise and Zotero, and "Send the paper back" when the
+            // listener stops. Only on a PDF or Word document.
+            if isPDFItem || keptWordOriginal != nil {
+                Toggle(isOn: Binding(
+                    get: { model.selectedItem.feedbackPaper },
+                    set: { model.setFeedbackPaper(itemId: model.selectedItem.id, $0) }
+                )) {
+                    Label(PaperBack.markTitle, systemImage: "person.text.rectangle")
+                }
+                .accessibilityIdentifier("item.menu.theirPaper.toggle")
+                .accessibilityHint("Someone else's paper you're giving feedback on: kept out of your notes, Readwise and Zotero, with Send the paper back when you stop")
+            }
             quickActionButtons
             // Find the good parts (#5475): Labs on, a long text item.
             if GoodPartsLabs.offers(labsOn: goodPartsLabsOn, item: model.selectedItem) {

@@ -115,6 +115,10 @@ targets:
       - path: App/SpokenMarginsApp/Resources/Welcome
         type: folder
         buildPhase: resources
+      # The first-run sample paper (#5603): a 6-page CC BY paper (254 KB) that opens with no network, and its licence.
+      - path: App/SpokenMarginsApp/Resources/SamplePaper
+        type: folder
+        buildPhase: resources
       - path: Contracts/voice-models/licenses
         type: folder
         buildPhase: resources
