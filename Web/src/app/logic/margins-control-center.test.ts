@@ -152,6 +152,28 @@ test('a tapped start waits for its Margin, plays on reaching it, and is dropped 
   assert.equal(mcc.pendingStart(100, 103.1), 'drop');
 });
 
+test('a tapped start waits for its Margin where placement put it in this copy, not at the sender’s time (#6416)', () => {
+  // Tapped for the sender's 5:00; placement then finds the Margin at 5:30 in this listener's copy (30 s more ads).
+  const anchor = { id: 'm', atSeconds: 300 };
+  assert.equal(mcc.startStep(300, anchor, 330, 300), 'wait');
+  assert.equal(mcc.startStep(300, anchor, 330, 329), 'wait');
+  assert.equal(mcc.startStep(300, anchor, 330, 330), 'play');
+  // 30 s fewer ads: the Margin is at 4:30, still ahead of the playhead at 4:20.
+  assert.equal(mcc.startStep(300, anchor, 270, 260), 'wait');
+  assert.equal(mcc.startStep(300, anchor, 270, 270.2), 'play');
+  // A start tapped for a thread's moment whose first Margin to play sits later: it moves by as much as that Margin did.
+  assert.equal(mcc.startStep(300, { id: 'r', atSeconds: 312 }, 342, 300), 'wait');
+  assert.equal(mcc.startStep(300, { id: 'r', atSeconds: 312 }, 342, 330), 'play');
+  // Nothing placed (or placed where it was): the moment it was tapped for.
+  assert.equal(mcc.startStep(300, anchor, 300, 300), 'play');
+  assert.equal(mcc.startStep(300, anchor, undefined, 300), 'play');
+  assert.equal(mcc.startStep(300, undefined, undefined, 300), 'play');
+  // Placement puts it behind the playhead already (4:30 with the playhead at 4:40): what should happen is open
+  // (#6417), so the start keeps the moment it was tapped for, as before.
+  assert.equal(mcc.startStep(300, anchor, 270, 280), 'wait');
+  assert.equal(mcc.startStep(300, anchor, 270, 300), 'play');
+});
+
 test('a tapped start is left behind by any seek but its own (audit 5 on #4505)', () => {
   // "Jump to this Margin" at 10:00 moves to its lead-in at 9:40; that seek keeps the start, as its browser may round it.
   assert.equal(mcc.startSurvivesSeek(580, 580), true);

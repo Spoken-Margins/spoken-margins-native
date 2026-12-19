@@ -54,6 +54,9 @@ struct LiveSessionDock: View {
     var addIsDisabled = false
     /// Photo is off while the camera is open, a photo waits for its words, or a Margin is recording or being filed.
     var photoIsDisabled = false
+    /// Paste a copied picture onto a new Margin (#6389). Nil unless the clipboard holds a picture copied during this
+    /// session and Paste may act now (`LiveSessionPastedPicture.offers(at: .dock, …)`): the key is not drawn otherwise.
+    var paste: (([NSItemProvider]) -> Void)?
 
     var body: some View {
         VStack(spacing: PaneDockSpacing.row) {
@@ -71,6 +74,8 @@ struct LiveSessionDock: View {
                 groupIdentifier: "liveSession.viewSwitch")
             clockRow
             addButtons
+                // Paste rises in when a picture is copied, and goes when it can't act (#6389); still under Reduce Motion.
+                .motionAnimation(.easeOut(duration: 0.45), value: paste != nil)
         }
         .padding(.horizontal, 22)
         .padding(.top, 6)
@@ -84,8 +89,8 @@ struct LiveSessionDock: View {
         .boundedScrollDock(dynamicTypeSize.isAccessibilitySize)
     }
 
-    /// Add Margin and Write, and Photo beside them where it is offered. At the accessibility sizes the dock scrolls, so
-    /// Photo takes its own row there and stays reachable, as the other two do.
+    /// Add Margin and Write, then Photo and Paste where they are offered. At the accessibility sizes the dock scrolls,
+    /// so Photo and Paste take their own row there and stay reachable, as the other two do.
     @ViewBuilder
     private var addButtons: some View {
         let buttons = MarginAddButtons(
@@ -93,20 +98,33 @@ struct LiveSessionDock: View {
             recordIdentifier: "liveSession.addMargin.button",
             writeIdentifier: "liveSession.write.button",
             isDisabled: !isRunning || addIsDisabled)
-        if let photo {
+        if photo != nil || paste != nil {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(spacing: 8) {
                     buttons
-                    photoButton(photo)
+                    HStack(spacing: 8) { pictureKeys }
                 }
             } else {
                 HStack(spacing: 8) {
                     buttons
-                    photoButton(photo)
+                    pictureKeys
                 }
             }
         } else {
             buttons
+        }
+    }
+
+    @ViewBuilder
+    private var pictureKeys: some View {
+        if let photo { photoButton(photo) }
+        if let paste {
+            LiveSessionPasteKey(
+                side: dynamicTypeSize.isAccessibilitySize ? 72 : 52,
+                hint: LiveSessionPastedPicture.dockAccessibilityHint,
+                identifier: "liveSession.paste.button",
+                onPaste: paste)
+            .layoutPriority(1)
         }
     }
 

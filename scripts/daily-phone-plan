@@ -483,6 +483,39 @@ def apply_results(text, state, state_path):
     return 'explicit owner results recorded; untested issues remain open'
 
 
+PENDING_JOURNEYS = 'no scripted-journeys report for this commit yet'
+JOURNEYS_CHECK_EVERY = 10 * 60          # seconds between reads of #184 while the plan waits for the journeys
+JOURNEYS_PENDING_FOR = 3 * 24 * 3600    # a build older than this stops waiting
+
+
+def refresh_journeys_line(root, now=None):
+    """Rewrite latest's plan once the hosted scripted journeys report on #184 (#4840). They run on a GitHub-hosted
+    Mac now, so nothing on this Mac learns when they finish; this tick reads #184 (no simulator, no build) at most
+    every 10 minutes while the plan still says the journeys were asked for, for up to 3 days. Returns what it did."""
+    now = time.time() if now is None else now
+    folder = (root / 'latest').resolve()
+    plan, info = folder / 'test-plan.md', phone.read_json(folder / 'build.json')
+    try:
+        waiting = PENDING_JOURNEYS in plan.read_text() and now - plan.stat().st_mtime < JOURNEYS_PENDING_FOR
+    except OSError:
+        return 'no plan'
+    if not waiting or not info.get('sha'):
+        return 'nothing waiting'
+    marker = root / '.journeys-checked'
+    try:
+        if now - marker.stat().st_mtime < JOURNEYS_CHECK_EVERY:
+            return 'checked recently'
+    except OSError:
+        pass
+    marker.touch()
+    bodies = phone.report_comments()
+    if not bodies or not phone.report_body(bodies, phone.SCRIPTED_KIND, info['sha']):
+        return 'no report yet'
+    phone.write_plan(folder, info['sha'], info.get('checks', 'unknown'), bool(info.get('commit_in_app')))
+    phone.share_files(folder, info['sha'])
+    return 'rewrote the plan'
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--on-request', action='store_true')
@@ -500,6 +533,11 @@ def main(argv=None):
             print('rolling phone build is busy; next tick will try')
             return 0
         state = phone.read_json(state_path)
+        if not args.results:
+            try:  # the hosted journeys' result reaches the plan here; it never holds up the daily plan
+                print('scripted journeys line: ' + refresh_journeys_line(root))
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+                print(f'scripted journeys line not refreshed: {error}', file=sys.stderr)
         try:
             message = (apply_results(args.results.read_text(), state, state_path) if args.results else
                        deliver(dt.datetime.now(dt.timezone.utc), state, state_path, args.on_request))

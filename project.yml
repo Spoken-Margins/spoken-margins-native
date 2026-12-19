@@ -281,6 +281,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         NSCameraUsageDescription: Spoken Margins uses the camera only when you tap Photo, to take a picture of the page or board for your Margin. The picture stays on this device and is never sent with a shared Margin.
+        NSCalendarsFullAccessUsageDescription: Spoken Margins reads your calendar on this phone to offer a live session when a meeting is about to start, filled in with its name, who is there and the invite's notes. Nothing from your calendar is sent anywhere.
         NSMicrophoneUsageDescription: Spoken Margins records your spoken Margins while you listen. Recordings stay on your phone unless you choose to share them.
         NSSpeechRecognitionUsageDescription: Spoken Margins turns your spoken Margins into text so you can search and copy them.
         NSSupportsLiveActivities: true
@@ -450,6 +451,8 @@ targets:
       - path: Packages/SessionKit/Sources/SessionKit/TranscriptImportMessage.swift
       # An MP3 or audiobook file is copied into the App Group unread (#5683), for the app's import from Files to add.
       - path: Packages/SessionKit/Sources/SessionKit/SharedAudioHandoffFolder.swift
+      # A shared PDF over the 50 MB limit ends the share with its own sentence (#6446). Foundation-only, host-tested.
+      - path: Packages/SessionKit/Sources/SessionKit/SharedPDFTooLarge.swift
       # A Google Doc link is tried once as a Word export on the share (#2998): the link rule, the fetch, Meet's short
       # titles and the copy steps' colours are Foundation-only and host-tested in SessionKit; the copy steps' view is the
       # app's own, compiled here too (SM_SHARE_EXTENSION keeps it from importing SessionKit).

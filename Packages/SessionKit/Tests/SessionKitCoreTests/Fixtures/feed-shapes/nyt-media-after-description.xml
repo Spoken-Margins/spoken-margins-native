@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/" version="2.0">
+  <channel>
+    <title>Example News &gt; Home Page</title>
+    <link>https://news.example.com/section</link>
+    <atom:link href="https://news.example.com/rss/HomePage.xml" rel="self" type="application/rss+xml"/>
+    <item>
+      <title>Placeholder headline</title>
+      <link>https://news.example.com/2026/12/18/placeholder.html</link>
+      <guid isPermaLink="true">https://news.example.com/2026/12/18/placeholder.html</guid>
+      <atom:link href="https://news.example.com/2026/12/18/placeholder.html" rel="standout"/>
+      <description>The article's own description.</description>
+      <dc:creator>Example Reporter</dc:creator>
+      <pubDate>Thu, 18 Dec 2026 15:04:05 +0000</pubDate>
+      <category domain="http://www.example.com/keywords">Placeholder</category>
+      <media:content height="1350" medium="image" url="https://static.news.example.com/images/photo.jpg" width="1800"/>
+      <media:credit>Example Photographer</media:credit>
+      <media:description>The photo caption, not the article.</media:description>
+    </item>
+  </channel>
+</rss>

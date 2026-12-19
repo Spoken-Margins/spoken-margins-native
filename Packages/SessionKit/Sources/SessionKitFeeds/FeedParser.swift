@@ -160,6 +160,7 @@ public final class FeedParser: @unchecked Sendable {
                 var content_html: String?
                 var summary: String?
                 var date_published: String?
+                var date_modified: String?
                 var authors: [Author]?
                 var author: Author?
                 var attachments: [Attachment]?
@@ -178,7 +179,6 @@ public final class FeedParser: @unchecked Sendable {
         do { decoded = try JSONDecoder().decode(JSONFeed.self, from: data) }
         catch { throw FeedParserError.malformed }
         guard decoded.version.contains("jsonfeed.org/version") else { throw FeedParserError.unsupported }
-        let formatter = ISO8601DateFormatter()
         let items = decoded.items.prefix(limits.maximumEntries).compactMap { item -> ParsedFeedItem? in
             let audio = item.attachments?.first { ($0.mime_type ?? "").lowercased().hasPrefix("audio/") }?.url.nilIfEmpty
             // An episode with audio but no link is still an episode (#179); its audio stands in for the link.
@@ -193,7 +193,7 @@ public final class FeedParser: @unchecked Sendable {
                 url: url,
                 author: author.map(sanitize),
                 summary: rawSummary.map(sanitize),
-                publishedAt: item.date_published.flatMap(formatter.date(from:)),
+                publishedAt: item.date_published.flatMap(FeedDate.parse) ?? item.date_modified.flatMap(FeedDate.parse),
                 audioURL: audio,
                 content: content?.nilIfEmpty,
                 guid: item.id?.nilIfEmpty,
@@ -226,6 +226,13 @@ private final class XMLFeedDelegate: NSObject, XMLParserDelegate {
     /// so `podcast:transcript` counts only when its prefix was declared with that namespace, as the link resolver's
     /// parser requires.
     private var podcastingPrefixes: Set<String> = []
+    /// Prefixes bound to Media RSS and Dublin Core (#6441). Element names lose their prefix in `normalized`, so
+    /// `media:description` would read as the item's description and `media:content` as its body; these let the text
+    /// fields skip Media RSS and read `dc:date`. `media` and `dc` count even when undeclared, as feeds write them.
+    private var mediaPrefixes: Set<String> = ["media"]
+    private var dublinCorePrefixes: Set<String> = ["dc"]
+    /// The root is `rdf:RDF`: RSS 0.90 and 1.0 (#6441). It is a feed once it holds a `channel`.
+    private var rdfRoot = false
     var tooDeep = false
     private var inChannelImage = false
     private var depth = 0
@@ -242,10 +249,12 @@ private final class XMLFeedDelegate: NSObject, XMLParserDelegate {
         let name = normalized(qName ?? elementName)
         currentElement = name
         text = ""
-        for (key, value) in attributeDict where key.lowercased().hasPrefix("xmlns:") && Self.isPodcasting20Namespace(value) {
-            podcastingPrefixes.insert(String(key.dropFirst("xmlns:".count)).lowercased())
+        for (key, value) in attributeDict where key.lowercased().hasPrefix("xmlns:") {
+            notePrefix(String(key.dropFirst("xmlns:".count)), namespace: value)
         }
         if name == "rss" { format = .rss }
+        if depth == 1, name == "rdf" { rdfRoot = true }
+        if rdfRoot, depth == 2, name == "channel", format == nil { format = .rss }
         if name == "feed" && format == nil { format = .atom }
         if name == "item" || name == "entry" {
             inEntry = true
@@ -287,7 +296,21 @@ private final class XMLFeedDelegate: NSObject, XMLParserDelegate {
     }
 
     func parser(_ parser: XMLParser, didStartMappingPrefix prefix: String, toURI namespaceURI: String) {
-        if Self.isPodcasting20Namespace(namespaceURI) { podcastingPrefixes.insert(prefix.lowercased()) }
+        notePrefix(prefix, namespace: namespaceURI)
+    }
+
+    private func notePrefix(_ prefix: String, namespace: String) {
+        let prefix = prefix.lowercased()
+        let trimmed = namespace.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let bare = trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if Self.isPodcasting20Namespace(namespace) { podcastingPrefixes.insert(prefix) }
+        if bare == "http://search.yahoo.com/mrss" { mediaPrefixes.insert(prefix) }
+        if bare == "http://purl.org/dc/elements/1.1" { dublinCorePrefixes.insert(prefix) }
+    }
+
+    private static func prefix(of qualifiedName: String) -> String? {
+        let parts = qualifiedName.lowercased().split(separator: ":", maxSplits: 1)
+        return parts.count == 2 ? String(parts[0]) : nil
     }
 
     private func isPodcastingElement(_ qualifiedName: String) -> Bool {
@@ -335,10 +358,24 @@ private final class XMLFeedDelegate: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
         let name = normalized(qName ?? elementName)
         let value = sanitize(text)
+        let prefix = Self.prefix(of: qName ?? elementName)
         if PublisherBlockSignal.isBlock(qName ?? elementName, namespaceURI: namespaceURI, value: text) {
             if inEntry { item?.blocked = true } else { channelBlocked = true }
         }
-        if inEntry {
+        // Media RSS describes the item's media: its `description` and `title` are a fallback, used only when the item
+        // has none of its own, whatever the order (#6441). A news photo caption must not replace the article's
+        // description, but a YouTube entry's only description is `media:group/media:description`. Its pictures are
+        // read at the element's start; its `content` and `credit` carry no item text.
+        let isMediaRSS = prefix.map(mediaPrefixes.contains) ?? false
+        if isMediaRSS {
+            if inEntry {
+                switch name {
+                case "title": if item?.mediaTitle == nil { item?.mediaTitle = value }
+                case "description": if item?.mediaDescription == nil { item?.mediaDescription = text }
+                default: break
+                }
+            }
+        } else if inEntry {
             switch name {
             case "title": item?.title = value
             case "link": if format == .rss && item?.url == nil { item?.url = value }
@@ -357,7 +394,11 @@ private final class XMLFeedDelegate: NSObject, XMLParserDelegate {
                 let content = FeedArticleBodyText.html(text, keepingLinks: true) // links reach Timeline (#6382)
                 if !content.isEmpty { item?.content = content }
             case "author", "creator", "name": if item?.author == nil { item?.author = value }
-            case "pubdate", "published", "updated": item?.published = value
+            // The first publish date that reads wins, and `updated` only stands in when the item has none (#6441).
+            case "pubdate", "published", "issued": if item?.published == nil { item?.published = FeedDate.parse(value) }
+            case "date" where prefix.map(dublinCorePrefixes.contains) == true:
+                if item?.published == nil { item?.published = FeedDate.parse(value) }
+            case "updated", "modified": if item?.updated == nil { item?.updated = FeedDate.parse(value) }
             case "duration": item?.duration = value
             default: break
             }
@@ -372,6 +413,7 @@ private final class XMLFeedDelegate: NSObject, XMLParserDelegate {
             if name == "icon", format == .atom, atomIcon.isEmpty { atomIcon = value }
         }
         if name == "item" || name == "entry" {
+            item?.applyMediaFallback()
             if let built = item?.build(), items.count < limits.maximumEntries { items.append(built) }
             item = nil
             inEntry = false
@@ -390,7 +432,8 @@ private struct ItemBuilder {
     var url: String?
     var author: String?
     var summary: String?
-    var published: String?
+    var published: Date?
+    var updated: Date?
     var audioURL: String?
     var duration: String?
     var content: String?
@@ -402,6 +445,16 @@ private struct ItemBuilder {
     var blocked = false
     var transcriptLinks: [SourceTranscriptLink] = []
     var descriptionChapters: PublisherChapterCollection?
+    /// Media RSS `title` and `description` (raw), used only when the item has no title or description of its own.
+    var mediaTitle: String?
+    var mediaDescription: String?
+    mutating func applyMediaFallback() {
+        if title?.nilIfEmpty == nil, let mediaTitle = mediaTitle?.nilIfEmpty { title = mediaTitle }
+        if summary?.nilIfEmpty == nil, let raw = mediaDescription, !sanitize(raw).isEmpty {
+            summary = sanitize(raw)
+            noteShowNotes(raw)
+        }
+    }
     /// Reads chapters from show notes as written, before `sanitize` puts them on one line (#6304), keeping the
     /// longest list when the description, summary and full notes differ.
     mutating func noteShowNotes(_ raw: String) {
@@ -421,17 +474,13 @@ private struct ItemBuilder {
         // the GUID, then the enclosure URL. Items with neither a link nor audio are skipped.
         // Linked items are unchanged, so entries of feeds already followed keep their IDs.
         guard let url = url?.nilIfEmpty ?? audioURL?.nilIfEmpty else { return nil }
-        let formatter = ISO8601DateFormatter()
-        let rssFormatter = DateFormatter()
-        rssFormatter.locale = Locale(identifier: "en_US_POSIX")
-        rssFormatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss Z"
         return ParsedFeedItem(
             id: id?.nilIfEmpty ?? url,
             title: title?.nilIfEmpty ?? "Untitled",
             url: url,
             author: author?.nilIfEmpty,
             summary: summary?.nilIfEmpty,
-            publishedAt: published.flatMap { formatter.date(from: $0) ?? rssFormatter.date(from: $0) },
+            publishedAt: published ?? updated,
             audioURL: audioURL?.nilIfEmpty,
             durationMs: duration.flatMap(FeedDuration.milliseconds(from:)),
             content: content?.nilIfEmpty,

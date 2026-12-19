@@ -31,6 +31,7 @@
 		50CB2702E8C858DA64B35EBB /* WatchContract.swift in Sources */ = {isa = PBXBuildFile; fileRef = 319720F5D1C48499C77B9EE3 /* WatchContract.swift */; };
 		545D2DA552D87F91ECB94A97 /* TranscriptHandoffFolder.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4496EC29B7D27207827F29D /* TranscriptHandoffFolder.swift */; };
 		5582E774F89977B1BEA8AD66 /* BundledJavaScript-NOTICES.txt in Resources */ = {isa = PBXBuildFile; fileRef = 9DCA8BA796D0A4F2D17C342F /* BundledJavaScript-NOTICES.txt */; };
+		5B04BF1EB67F10D7DE9C944B /* SharedPDFTooLarge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EADF0ADF906AD86C7BAA9FB /* SharedPDFTooLarge.swift */; };
 		5B4E03A859E5419E39089F1D /* GoogleDocExportFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = F880D283CD69EDE7CF89B1FB /* GoogleDocExportFetcher.swift */; };
 		5CB55322C5E78BE68FC70E90 /* WatchContractState.swift in Sources */ = {isa = PBXBuildFile; fileRef = C35CC3A6D5622D241C4A34DB /* WatchContractState.swift */; };
 		5CDAE601AA8B28F47829D3C6 /* substack-shared-text-feed.xml in Resources */ = {isa = PBXBuildFile; fileRef = 50026D96CAC3D753625277E0 /* substack-shared-text-feed.xml */; };
@@ -216,6 +217,7 @@
 		5E65ABD32023B87E177B038D /* GoogleDocCopyStepsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleDocCopyStepsView.swift; sourceTree = "<group>"; };
 		60B1E4E7560C333DF4DBE526 /* WatchOneTapRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchOneTapRecord.swift; sourceTree = "<group>"; };
 		69050C3D4931DF4FF8E80364 /* SourceLinkHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceLinkHandoff.swift; sourceTree = "<group>"; };
+		6EADF0ADF906AD86C7BAA9FB /* SharedPDFTooLarge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedPDFTooLarge.swift; sourceTree = "<group>"; };
 		742BEE6988765C9B1F078C8B /* icon-256.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icon-256.png"; sourceTree = "<group>"; };
 		79C73610A77492D5B579839B /* Kitten */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Kitten; path = App/SpokenMarginsApp/Resources/Kitten; sourceTree = SOURCE_ROOT; };
 		8C1BFB86196C5C1BE2E52BEF /* Defuddle-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Defuddle-LICENSE.txt"; sourceTree = "<group>"; };
@@ -530,6 +532,7 @@
 				4862005D70FCAAD37CE521AA /* LiveSessionMarkInbox.swift */,
 				5990E7D7943F6BA780972F84 /* MeetingDocTitle.swift */,
 				B7320FFAE0B872D361CC2789 /* SharedAudioHandoffFolder.swift */,
+				6EADF0ADF906AD86C7BAA9FB /* SharedPDFTooLarge.swift */,
 				45170E0354730F22BB2E258A /* SharedTextIntake.swift */,
 				D4496EC29B7D27207827F29D /* TranscriptHandoffFolder.swift */,
 				E5AD04B5CEC7D78CB0C182A5 /* TranscriptImportMessage.swift */,
@@ -1099,6 +1102,7 @@
 				EDDCF26F9D6C48C4A0082CFC /* ListenerErrorText.swift in Sources */,
 				41572750371458FB46B2BF6C /* MeetingDocTitle.swift in Sources */,
 				4107C26D658CC87B390521AA /* SharedAudioHandoffFolder.swift in Sources */,
+				5B04BF1EB67F10D7DE9C944B /* SharedPDFTooLarge.swift in Sources */,
 				A2D0366161FA302E7139746D /* SharedTextIntake.swift in Sources */,
 				545D2DA552D87F91ECB94A97 /* TranscriptHandoffFolder.swift in Sources */,
 				826EF23535DB6538A03405DF /* TranscriptImportMessage.swift in Sources */,

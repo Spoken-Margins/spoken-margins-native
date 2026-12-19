@@ -1019,11 +1019,11 @@ final class Gate1AppModel: ObservableObject {
         openReadyListeningEdition()
         marginOutput.start(); readwiseHighlightSync.start { [weak self] in self?.store }
         OnDeviceVoiceGovernor.app.setAppBackgrounded(false)
-        let refreshedAvailability = localFoundationModelClient.availability()
-        if refreshedAvailability != localFoundationModelAvailability {
+        let refreshedAvailability = localFoundationModelClient.availability() // the model is optional: a change in it never stops listening or recording (#6384)
+        if refreshedAvailability != localFoundationModelAvailability, let applyChange = onDeviceModelAvailabilityChange(to: refreshedAvailability) {
             localFoundationModelAvailability = refreshedAvailability
             diagnostics["localFoundationModelAvailability"] = refreshedAvailability.description
-            _ = rebuildEngineForCurrentSettings()
+            applyChange()
         }
         syncPlaybackProgressForLifecycle()
         gate2CompactControls.reconcileLiveActivities()
@@ -1363,19 +1363,7 @@ final class Gate1AppModel: ObservableObject {
 
     func playPause() {
         if marginVoiceIsHeldForRecording { return } // a Margin is recording over the voice; nothing plays until it ends
-        if playingImportedCommentary != nil {
-            // Pause while it sounds or loads; Play (resume, or Retry after a failure) otherwise (#941).
-            setImportedCommentaryPaused(importedCommentaryPhase.showsPause)
-            return
-        }
-        if let conductor = marginMomentConductor, conductor.isPlayingVoice {
-            conductor.setVoicePaused(!conductor.isVoicePaused)
-            return
-        }
-        if ownMarginVoiceHasTransport {
-            setOwnMarginPaused(!ownMarginVoiceIsPaused)
-            return
-        }
+        if playPauseMarginVoice() { return } // a friend's Margin, a moment or review, or your own Margin's voice
         if snapshot.phase == .finished, let itemID = snapshot.itemId {
             startNewSession(id: itemID)
             return
@@ -1466,22 +1454,7 @@ final class Gate1AppModel: ObservableObject {
     /// `returningFromMargin`: a Margin's voice ended and the source is owed back; a refused start is retried (#4110).
     func resumePlayback(returningFromMargin: Bool = false) {
         if marginVoiceIsHeldForRecording { return }
-        if playingImportedCommentary != nil {
-            setImportedCommentaryPaused(false)
-            return
-        }
-        if let conductor = marginMomentConductor, conductor.isVoicePaused {
-            conductor.setVoicePaused(false)
-            return
-        }
-        if ownMarginVoiceHasTransport, ownMarginVoiceIsPaused {
-            setOwnMarginPaused(false)
-            return
-        }
-        if snapshot.skimBridgeState != nil {
-            setSkimBridgePaused(false)
-            return
-        }
+        if resumePausedVoiceOrSummary() { return }
         guard let sessionId = snapshot.sessionId else {
             reportFailure("There is no listening session to resume.")
             return
@@ -2234,7 +2207,7 @@ final class Gate1AppModel: ObservableObject {
             reportSuccess("Compact control \(command.rawValue) \(result.delegatedToCanonicalRuntime ? "delegated" : "handled").")
             if command == .finishInterjection { reportMarginSaved(captureVerdict) }
         } catch {
-            if command == .finishInterjection { recordSpokenMarginSavedBeforeFailure(engine?.lastScheduledTranscriptionInterjectionId) }
+            if command == .finishInterjection { recordSpokenMarginSavedBeforeFailure(engine?.lastStoredMargin) }
             if command == .beginInterjection || command == .finishInterjection || command == .cancelInterjection {
                 streamingSpeechQueue.resumeAfterInterjection()
             }
@@ -2740,14 +2713,11 @@ final class Gate1AppModel: ObservableObject {
         }
     }
 
+    /// The Autoplay menu's on or off: a stop set counts as well as a friend's layer, or a choice made on an item with
+    /// only stops read back as Off at once (owner, 2026-12-18).
     var importedCommentaryAutoPlayEnabled: Bool {
-        let enabledLayers = selectedItem.importedCommentaryLayers.filter { layer in
-            Self.isImportedCommentaryLayerPlaybackEligible(
-                layer,
-                records: selectedItem.importedCommentaryInterjections[layer.id] ?? []
-            )
-        }
-        return !enabledLayers.isEmpty && enabledLayers.allSatisfy { $0.revealMode == .guided }
+        StopCues.autoplayIsOn(
+            layers: selectedItem.importedCommentaryLayers, recordsByLayerID: selectedItem.importedCommentaryInterjections)
     }
 
     nonisolated static func isImportedCommentaryLayerPlaybackEligible(
