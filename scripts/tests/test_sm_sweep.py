@@ -935,19 +935,19 @@ class ScheduleGapTests(unittest.TestCase):
 
 
 def startup_run(workflow, event, minutes, conclusion='startup_failure'):
-    """A run as `actions/runs` lists it (the fields rule 21 reads, shaped like the 2026-12-18 listing)."""
+    """A run as `actions/runs` lists it (the fields rule 22 reads, shaped like the 2026-12-18 listing)."""
     return {'name': workflow.removesuffix('.yml'), 'path': f'.github/workflows/{workflow}', 'event': event,
             'status': 'completed', 'conclusion': conclusion, 'created_at': at(minutes=minutes)}
 
 
 class StartupFailureTests(unittest.TestCase):
-    """Rule 21 (#6453): four workflows ended `startup_failure` on every `pull_request_target` run for 16 days."""
+    """Rule 22 (#6453): four workflows ended `startup_failure` on every `pull_request_target` run for 16 days."""
 
     def router(self, failed, per_workflow):
         router = world()
         router.on(r'^actions/runs\?', lambda path: {'total_count': len(failed), 'workflow_runs': failed})
 
-        def runs(path):     # rule 15 reads every event (no `event=`); rule 21 reads one
+        def runs(path):     # rule 15 reads every event (no `event=`); rule 22 reads one
             event = re.search(r'event=(\w+)', path)
             key = (re.search(r'workflows/([\w.-]+)/', path).group(1), event and event.group(1))
             return {'workflow_runs': per_workflow.get(key, [])}
@@ -1434,6 +1434,100 @@ class QueueState(unittest.TestCase):
         api = world().on(r'^issues/7$', {'state': 'open', 'labels': [{'name': 'ready'}]})
         self.assertIn('skipped', sweep.unblock(api, {'number': 7, 'recheck': False, 'blockers': []}))
         self.assertEqual(api.writes, [])
+
+
+
+class OwnerAskNeverWaitsOnDesign(unittest.TestCase):
+    """Rule 21 (2026-12-18): #6026 and #5838, the owner's own asks, sat 9 and 12 days in `needs-design` while no
+    design pass ran; two earlier fixes (#5476 cloud design threads, #5616/#5935) did not stop it."""
+
+    def decide(self, rows, gql_error=None):
+        router = world(open_rest=rows)
+        if gql_error:
+            router.gql['issues'] = gql_error
+        actions, _ = sweep.decide(facts_of(router))
+        return actions
+
+    def test_an_owner_ask_in_needs_design_is_red(self):
+        rows = [rest_issue(5838, labels=['area: answer it', 'needs-design', 'owner-asked'], created=at(days=12)),
+                rest_issue(9, labels=['area: x', 'needs-design'])]
+        found = [a for a in self.decide(rows) if a['rule'] == 'owner-ask-design']
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]['severity'], sm_status.RED)
+        self.assertEqual(found[0]['issues'], [5838])     # a design that is not his ask still waits for the pass
+
+    def test_it_reads_rest_so_a_cloud_session_sees_it(self):
+        # the GraphQL scan is refused in a cloud session; rule 14 went silent that way
+        refused = sm_status.GitHubError('GraphQL is not available from Claude Code sessions')
+        rows = [rest_issue(6026, labels=['area: get it in', 'needs-design', 'owner-asked'], created=at(days=9)),
+                rest_issue(9, labels=['area: x', 'needs-design'], created=at(days=5))]
+        actions = self.decide(rows, gql_error=refused)
+        self.assertIn('DRIFT-UNREADABLE'.lower(), rules(actions))       # the GraphQL scan really was refused
+        self.assertIn('owner-ask-design', rules(actions))
+        idle = [a for a in actions if a['rule'] == 'design-idle']
+        self.assertEqual(idle[0]['issues'], [9])        # rule 14 falls back to REST; rule 21 owns the owner ask
+
+    def test_no_owner_ask_in_design_means_no_finding(self):
+        rows = [rest_issue(7, labels=['area: x', 'ready', 'owner-asked'])]
+        self.assertNotIn('owner-ask-design', rules(self.decide(rows)))
+
+    def test_apply_moves_it_to_ready_and_comments_once(self):
+        api = world()
+        api.on(r'^issues/5838$', {'state': 'open', 'labels': [{'name': 'needs-design'}, {'name': 'owner-asked'},
+                                                                {'name': 'area: answer it'}]})
+        api.on(r'^issues/5838/comments$', [])
+        self.assertEqual(sweep.free_owner_ask(api, {'number': 5838}), 'set ready')
+        self.assertIn(('DELETE', 'issues/5838/labels/needs-design', None), api.writes)
+        self.assertIn(('POST', 'issues/5838/labels', {'labels': ['ready']}), api.writes)
+        comments = [w for w in api.writes if w[1] == 'issues/5838/comments']
+        self.assertEqual(len(comments), 1)
+        self.assertIn('design-pass-brief.md', comments[0][2]['body'])
+        api.on(r'^issues/5838/comments$', [{'body': sweep.OWNER_DESIGN_MARK + ' earlier'}])
+        api.writes.clear()
+        sweep.free_owner_ask(api, {'number': 5838})
+        self.assertFalse([w for w in api.writes if w[1] == 'issues/5838/comments'])
+
+    def test_apply_keeps_another_state(self):
+        api = world()
+        api.on(r'^issues/7$', {'state': 'open', 'labels': [{'name': 'needs-design'}, {'name': 'owner-asked'},
+                                                             {'name': 'needs-owner'}]})
+        api.on(r'^issues/7/comments$', [])
+        self.assertEqual(sweep.free_owner_ask(api, {'number': 7}), 'removed needs-design')
+        self.assertNotIn(('POST', 'issues/7/labels', {'labels': ['ready']}), api.writes)
+
+    def test_apply_keeps_a_blocked_by_link_or_the_later_milestone(self):
+        for extra in ({'issue_dependencies_summary': {'blocked_by': 1}}, {'milestone': {'title': 'Later'}}):
+            with self.subTest(extra=extra):
+                api = world()
+                api.on(r'^issues/7$', dict({'state': 'open', 'labels': [{'name': 'needs-design'},
+                                                                         {'name': 'owner-asked'}]}, **extra))
+                api.on(r'^issues/7/comments$', [])
+                self.assertEqual(sweep.free_owner_ask(api, {'number': 7}), 'removed needs-design')
+                self.assertNotIn(('POST', 'issues/7/labels', {'labels': ['ready']}), api.writes)
+
+    def test_apply_adds_ready_before_removing_needs_design(self):
+        api = world()
+        api.on(r'^issues/7$', {'state': 'open', 'labels': [{'name': 'needs-design'}, {'name': 'owner-asked'}]})
+        api.on(r'^issues/7/comments$', [])
+        sweep.free_owner_ask(api, {'number': 7})
+        self.assertEqual([w[0] for w in api.writes[:2]], ['POST', 'DELETE'])
+
+    def test_apply_skips_an_issue_that_changed(self):
+        api = world().on(r'^issues/7$', {'state': 'open', 'labels': [{'name': 'ready'}, {'name': 'owner-asked'}]})
+        self.assertIn('skipped', sweep.free_owner_ask(api, {'number': 7}))
+        self.assertEqual(api.writes, [])
+
+    def test_an_unblocked_owner_ask_goes_to_ready_not_back_to_design(self):
+        api = world().on(r'^issues/7$', {'state': 'open', 'labels': [{'name': 'owner-asked'}]})
+        row = {'number': 7, 'recheck': True, 'design_at': '2026-10-01T00:00:00Z',
+               'finished_at': '2026-10-13T00:00:00Z', 'blockers': [{'number': 5, 'how': 'closed'}]}
+        self.assertEqual(sweep.unblock(api, row), 'set ready')
+
+    def test_owner_asks_come_right_after_regressions_in_the_queue(self):
+        older = {'number': 1, 'labels': ['found-on-phone'], 'created_at': '2026-10-01T00:00:00Z'}
+        ask = {'number': 2, 'labels': ['owner-asked'], 'created_at': '2026-12-01T00:00:00Z'}
+        regression = {'number': 3, 'labels': ['regression'], 'created_at': '2026-12-02T00:00:00Z'}
+        self.assertEqual([i['number'] for i in sorted([older, ask, regression], key=sweep.queue_key)], [3, 2, 1])
 
 
 if __name__ == '__main__':

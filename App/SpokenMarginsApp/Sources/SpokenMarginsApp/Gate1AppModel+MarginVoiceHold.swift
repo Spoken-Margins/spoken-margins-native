@@ -18,6 +18,7 @@ extension Gate1AppModel {
     /// Your own Margin, played from its detail, paused or played on in place. Nothing resumes the source.
     func setOwnMarginPaused(_ paused: Bool) {
         guard playingInterjectionAudioId != nil else { return }
+        if !paused { sleepTimerFade.sourceHold.note(.listener(.resumedVoice)) } // (#6391)
         do {
             try marginVoicePlayer.setOwnPaused(paused)
         } catch {
@@ -50,9 +51,9 @@ extension Gate1AppModel {
     }
 
     /// A Margin was saved over your held own Margin: it doesn't play next when that Margin ends.
-    func noteMarginRecordedOverHeldOwnMargin(_ id: String?) {
-        guard let id else { return }
-        marginVoicePlayer.ownRecordedOverMarginIdentities.insert("\(snapshot.sessionId ?? "")::\(id)")
+    func noteMarginRecordedOverHeldOwnMargin(_ stored: Interjection?) {
+        guard let stored else { return }
+        marginVoicePlayer.ownRecordedOverMarginIdentities.insert("\(stored.sessionId)::\(stored.id)")
     }
 
     /// The recording is over (saved, cancelled, or never started): the voice it held plays on from where it stopped.
@@ -63,7 +64,7 @@ extension Gate1AppModel {
         if held.kind == .shared { setSharedVoiceTransport(heldForRecording: false) }
         guard held.wasSounding else { return }
         switch held.kind {
-        case .moment: marginMomentConductor?.setVoicePaused(false)
+        case .moment: setMarginMomentVoicePaused(false)
         case .own: setOwnMarginPaused(false)
         case .shared: setImportedCommentaryPaused(false)
         }

@@ -11,7 +11,7 @@ act on what it prints, then reply:
   scripts/sm_sweep.py --json           the same facts for scripts
   scripts/sm_sweep.py --status-json F  use a saved `scripts/sm_status.py --json` output (F or - for stdin)
 
-It looks for twenty-one things:
+It looks for twenty-two things:
   1. free Claude slots against the Dial (#589): its Threads box less the Claude threads active from their claim
      and stop notes (ops/dial/dial_gate.py's own reading), with the ready issues to start; Codex workers are
      counted against Codex's box and never against Claude's
@@ -78,7 +78,17 @@ It looks for twenty-one things:
      merges. Listed every run until it merges or closes, for the coordinator to ask him in the chat. Seven ops-private
      PRs (#6 to #18, from 2026-11-13) and #4441 waited up to 19 days: their only announcement was on GitHub, and
      scripts/owner_tap_alert.py's @mention reaches a GitHub app he doesn't read
-  21. a workflow whose last STARTUP_STREAK runs on one event all ended `startup_failure`, the newest in the last 24
+  21. an `owner-asked` issue that still carries `needs-design` (2026-12-18). The owner's own asks never wait for a
+     separate design pass: the thread that takes the issue runs the design pass itself (ops/claude/design-pass-brief.md),
+     posts the **Design** comment, then builds it in the same PR. Twice a fix was meant to keep design passes from
+     stalling work (#5476 on 2026-11-29, cloud design threads; #5616 and #5935 on 2026-12-01 and 12-07, a better
+     brief and a flow review), and both still let #6026 and #5838 wait in `needs-design` for 9 and 12 days: the cloud
+     design thread is started only by a dispatch step nobody ran after 2026-12-07, rule 14 (which should have said
+     so) reads GraphQL that cloud sessions are refused, the flow review never ran, and no design pass of any kind ran
+     after 2026-12-11. So this rule reads REST, is red, and --apply moves the issue itself: it removes `needs-design`,
+     adds `ready` unless another state holds the issue, and comments once. Rule 18 sends an unblocked owner ask to
+     `ready`, never back to `needs-design`
+  22. a workflow whose last STARTUP_STREAK runs on one event all ended `startup_failure`, the newest in the last 24
      hours (#6453): from 2026-12-02 GitHub refused every `pull_request_target` run in this public repository, and
      four workflows failed at startup for 16 days, about 95 red runs a day, before anyone saw it
   Silent `in-progress` claims (#3247, #1507) are rule 3.
@@ -107,7 +117,7 @@ a hold names, and at most DRIFT_READ_CAP issue-comment reads for reverts; what t
 Rule 16 adds one page of open PRs, one commit read per unarmed PR, one issue read per issue a stalled PR names and one
 timeline read per stalled PR with no issue of its own
 (about 10 calls on 2026-12-02); --apply files at most three issues, each with three more writes and two reads.
-Rule 21 adds one read of the last day's startup failures and one short runs read per workflow and event in it.
+Rule 22 adds one read of the last day's startup failures and one short runs read per workflow and event in it.
 """
 from __future__ import annotations
 
@@ -192,6 +202,8 @@ UNBLOCKED_MARK = '<!-- sm-sweep:unblocked -->'
 QUEUELESS_COMMENT_CAP = 10                     # rule 17: comments written per --apply run
 UNBLOCK_HOLD = HOLD_LABELS - {'blocked'}       # rule 18: `blocked` is the old hand label; the link replaces it
 PRIORITY_LABELS = ('priority', 'owner-asked', 'found-on-phone')
+OWNER_ASKED = 'owner-asked'                    # rule 21: the owner asked for it himself (file-issue skill)
+OWNER_DESIGN_MARK = '<!-- sm-sweep:owner-ask-design -->'
 CHECK_OWED_LABELS = {PROOF_LABEL, 'validate-by-use', 'needs-human-validation',
                      'status: needs-human-validation'}   # rule 8 (#5657): the code merged but a check is still owed
 CODE_DONE_LABELS = {PROOF_LABEL, 'validate-by-use', 'needs-human-validation', 'status: needs-human-validation',
@@ -263,9 +275,12 @@ def issue_row(issue):
 
 
 def queue_key(issue):
-    """The coordinator's order (project instructions): `priority` first, then regressions, `found-on-phone`, then oldest."""
+    """The coordinator's order (project instructions): `priority` first, then regressions, the owner's own asks
+    (`owner-asked`, 2026-12-18: they had been left out, so a free slot took an older issue first), `found-on-phone`,
+    then oldest."""
     labels = set(issue['labels'])
-    return ('priority' not in labels, 'regression' not in labels, 'found-on-phone' not in labels, issue['created_at'])
+    return ('priority' not in labels, 'regression' not in labels, OWNER_ASKED not in labels,
+            'found-on-phone' not in labels, issue['created_at'])
 
 
 def startable(ready, in_progress):
@@ -635,6 +650,14 @@ def queueless(issues):
     return rows
 
 
+def owner_asks_in_design(issues):
+    """Rule 21 (2026-12-18): open `owner-asked` issues that still carry `needs-design`, oldest first. Read from the
+    REST listing, so it works in a cloud session, where rule 14's GraphQL scan is refused."""
+    rows = [row for row in issues if OWNER_ASKED in row['labels'] and NEEDS_DESIGN in row['labels']
+            and OUTSIDE_LABEL not in row['labels']]
+    return sorted(rows, key=lambda row: (row['created_at'], row['number']))
+
+
 def unblocked(api, issues, landed, now):
     """Rule 18: issues with blocked-by links whose blockers are all done, and nothing else holds them. A blocker is
     done when it is closed, or open with `agent-verify` (its code merged; only the real-use run is owed, which would
@@ -789,12 +812,12 @@ def schedule_gaps(api, now, workflows=None, slots=None):
     return gaps
 
 
-STARTUP_STREAK = 3          # rule 21: this many runs in a row on one event, all `startup_failure`
+STARTUP_STREAK = 3          # rule 22: this many runs in a row on one event, all `startup_failure`
 STARTUP_WINDOW = dt.timedelta(hours=24)
 
 
 def startup_failures(api, now):
-    """Rule 21 (#6453): workflows whose last STARTUP_STREAK runs on one event all ended `startup_failure`, the newest
+    """Rule 22 (#6453): workflows whose last STARTUP_STREAK runs on one event all ended `startup_failure`, the newest
     inside STARTUP_WINDOW, as rows {workflow, event, count, newest}; count is the day's startup failures for that pair.
     A workflow that stopped failing, or stopped being started on that event (a trigger removed), drops off after a day.
     Raises GitHubError when a read fails, so a failure is unreadable, never clean."""
@@ -941,18 +964,52 @@ def unblock(api, row):
             return 'skipped: the issue changed while the sweep ran'
         if row.get('old'):
             return 'skipped: its blockers finished over 30 days ago, so triage decides, not the sweep'
-        label = NEEDS_DESIGN if row['recheck'] else 'ready'
+        owner_ask = OWNER_ASKED in names
+        label = NEEDS_DESIGN if row['recheck'] and not owner_ask else 'ready'
         api.post(f'issues/{number}/labels', {'labels': [label]})
         if 'blocked' in names:
             api.delete(f'issues/{number}/labels/blocked')
         done = '; '.join(f'#{b["number"]}: {b["how"]}' for b in row['blockers'])
         why = (f'Its newest Design comment ({row["design_at"][:10]}) is older than the work it waited on '
                f'(finished {row["finished_at"][:10]}), so a design pass re-checks it before anyone builds. '
-               'Check what changed since, and the issues filed meanwhile in the same area.' if row['recheck']
+               'Check what changed since, and the issues filed meanwhile in the same area.' if label == NEEDS_DESIGN
+               else 'It is the owner\'s own ask, so the thread that takes it re-checks its Design against what changed '
+               'and posts a new **Design** comment before building (rule 21).' if row['recheck']
                else 'Nothing else holds it.')
         api.post(f'issues/{number}/comments', {'body': f'{UNBLOCKED_MARK}\n**Unblocked by scripts/sm_sweep.py.** Every '
                  f'"blocked by" issue is done ({done}). Set `{label}`. {why}'})
         return f'set {label}'
+    except sm_status.GitHubError as error:
+        return f'error: {error}'
+
+
+def free_owner_ask(api, row):
+    """Rule 21's write: take `needs-design` off an owner ask and add `ready` unless another state holds it. Re-reads the
+    issue first; labels go on before the comment, and the comment is posted once (marker), so a rerun repeats nothing."""
+    number = row['number']
+    try:
+        current = api.get(f'issues/{number}')
+        names = {label['name'] for label in current.get('labels', [])}
+        if current.get('state') != 'open' or OWNER_ASKED not in names or NEEDS_DESIGN not in names:
+            return 'skipped: the issue changed while the sweep ran'
+        others = (names - {NEEDS_DESIGN}) & (STATE_LABELS | HOLD_LABELS)
+        blocked = (current.get('issue_dependencies_summary') or {}).get('blocked_by', 0)
+        parked = (current.get('milestone') or {}).get('title') == PARKED_MILESTONE
+        added = not others and not blocked and not parked
+        if added:      # `ready` goes on first, so a failed step never leaves the issue with no state
+            api.post(f'issues/{number}/labels', {'labels': ['ready']})
+        api.delete(f'issues/{number}/labels/{NEEDS_DESIGN}')
+        if not any(OWNER_DESIGN_MARK in (c.get('body') or '') for c in api.pages(f'issues/{number}/comments')):
+            held = ('Set `ready`.' if added else 'Left its other state as it is (' +
+                    (', '.join(f'`{n}`' for n in sorted(others)) or
+                     ('the Later milestone' if parked else 'an open "blocked by" link')) + ').')
+            api.post(f'issues/{number}/comments', {'body': f'{OWNER_DESIGN_MARK}\n**Owner ask: design happens in the build '
+                     f'thread (scripts/sm_sweep.py rule 21).** Removed `{NEEDS_DESIGN}`. {held} The owner\'s own asks '
+                     'never wait for a separate design pass, because twice that pass stopped running and his asks sat '
+                     'for days (#6026, #5838). The thread that takes this issue runs `ops/claude/design-pass-brief.md` '
+                     'itself first: it posts the **Design** comment here, with its mockups, then builds that Design in '
+                     'the same PR. A choice only the owner can make still goes to him as a **Decision for Cole**.'})
+        return 'set ready' if added else 'removed needs-design'
     except sm_status.GitHubError as error:
         return f'error: {error}'
 
@@ -1171,6 +1228,14 @@ def collect(api, now, snapshot=None, ops_api=None):
     merged = merged_fixes(trunk_pulls, ready, ctx)
     drifted = drift(api, now, pulls, skip={row['number'] for row in merged or []} | ctx.get('check_owed', set()),
                     recent=comments if comments_complete else None)
+    if drifted.get('design') is None and open_rows is not None:
+        # Rule 14 from the REST listing when the GraphQL scan is refused (every cloud session): without it the
+        # design-idle alarm was silent in every cloud dispatch, and no design pass ran after 2026-12-11 (rule 21).
+        # The listing has no comments or label times, so an issue counts from its filing date and a Design comment
+        # left under a `needs-design` label reads as still waiting.
+        drifted['design'] = dict(design_backlog([dict(row, comments=[]) for row in open_rows
+                                                 if OWNER_ASKED not in row['labels']],   # rule 21 moves those
+                                                comments if comments_complete else None, now), rest=True)
     try:
         gaps = schedule_gaps(api, now)
     except (sm_status.GitHubError, KeyError, TypeError, ValueError):
@@ -1196,6 +1261,7 @@ def collect(api, now, snapshot=None, ops_api=None):
     designs = None                # rule 19; None means the issue listing or the comment read was incomplete
     if open_rows is not None and comments_complete:
         designs = designs_on_trackers(open_rows, comments)
+    owner_design = owner_asks_in_design(open_rows) if open_rows is not None else None   # rule 21
     queue_less = free = None      # rules 17 and 18; None means the issue listing (or the dependencies read) failed
     if open_rows is not None:
         queue_less = queueless(open_rows)
@@ -1209,7 +1275,8 @@ def collect(api, now, snapshot=None, ops_api=None):
             'claude_active': [t['title'] for t in active], 'codex_active': [t['title'] for t in codex_active],
             'desk_seen': desk_seen, 'comments_complete': comments_complete, 'schedule_gaps': gaps,
             'startup_failures': startups,
-            'stalled_prs': drafts, 'tracker_designs': designs, 'queueless': queue_less, 'unblocked': free}
+            'stalled_prs': drafts, 'tracker_designs': designs, 'queueless': queue_less, 'unblocked': free,
+            'owner_design': owner_design}
 
 
 # ---- Deciding what to do ----------------------------------------------------------------------------------------
@@ -1289,6 +1356,16 @@ def decide(facts, window=STALE_AFTER):
             'skill), or its real state: a GitHub blocked-by link for a hold, `needs-owner`, `needs-design`, `deferred`, '
             'or `later`. A comment that says why is not a state (#4709, #5474, 2026-12-01).',
             issues=[row['number'] for row in nowhere], rows=nowhere)
+    asks = facts.get('owner_design')
+    if asks:
+        act('owner-ask-design', RED, f'{len(asks)} of the owner\'s own asks wait behind `needs-design`: ' +
+            ', '.join(f'#{row["number"]} (since {row["created_at"][:10]})' for row in asks) + '. His asks never wait '
+            'for a separate design pass (2026-12-18, #6026, #5838): --apply removes `needs-design` and adds `ready`, and '
+            'the thread that takes each one designs it first (ops/claude/design-pass-brief.md), then builds it.',
+            issues=[row['number'] for row in asks], rows=asks)
+    elif 'owner_design' in facts and asks is None:
+        act('owner-ask-unreadable', LOOK, 'rule 21 could not read the open issues, so an owner ask held in '
+            '`needs-design` would not show.')
     if facts.get('queueless') is not None and facts.get('unblocked') is None:
         act('unblock-unreadable', LOOK, 'rule 18 could not read the blocked-by links, so a finished blocker would not '
             'show: an issue may be waiting on work that is done.')
@@ -1337,6 +1414,9 @@ def decide(facts, window=STALE_AFTER):
         first = design['waiting'][0]
         quiet = ('no design pass has stopped in 24 hours' if design.get('quiet')
                  else 'the comment read was incomplete, so whether a pass ran is unknown')
+        if design.get('rest'):
+            quiet += ' (read over REST: ages count from filing, Design comments unread)'
+
         act('design-idle', LOOK, f'{len(design["waiting"])} `needs-design` issue(s) have waited over '
             f'{DESIGN_WAIT.days} days for a Design comment (oldest #{first["number"]}, labelled '
             f'{first["design_since"][:10]}) and {quiet}: no design pass is running. Run '
@@ -1401,7 +1481,7 @@ def decide(facts, window=STALE_AFTER):
             'FAILED line names the cause; no lines means the timer is off), and dispatch the workflow by hand meanwhile '
             '(#4866, #4937).', issues=[4866])
 
-    startups = facts.get('startup_failures')      # rule 21
+    startups = facts.get('startup_failures')      # rule 22
     if startups:
         each = '; '.join(f'{r["workflow"]} on `{r["event"]}`: {r["count"]} in 24 hours, newest {r["newest"]}'
                          for r in startups)
@@ -1472,7 +1552,7 @@ def as_json(facts, actions, slot):
 
 def main(argv=None, api=None, now=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    parser.add_argument('--apply', action='store_true', help='release stale claims, close ready issues whose fix merged, file issues for stalled PRs, flag queueless and unblocked issues (the only writes)')
+    parser.add_argument('--apply', action='store_true', help='release stale claims, close ready issues whose fix merged, file issues for stalled PRs, flag queueless and unblocked issues, move owner asks out of needs-design (the only writes)')
     parser.add_argument('--json', action='store_true', help='print the actions as JSON')
     parser.add_argument('--status-json', metavar='FILE', help='a saved `sm_status.py --json` output; - is stdin')
     parser.add_argument('--repo', default=sm_status.REPO)
@@ -1504,6 +1584,9 @@ def main(argv=None, api=None, now=None):
                     action['applied'] = unblock(api, action['unblock'])
                 elif action['rule'] == 'queueless':
                     action['applied'] = flag_queueless(api, action['rows'], now)
+                elif action['rule'] == 'owner-ask-design':
+                    done = [f'#{row["number"]}: {free_owner_ask(api, row)}' for row in action['rows']]
+                    action['applied'] = '; '.join(done)
             filed = 0
             for action in sorted((a for a in actions if a['rule'] == 'pr-stalled' and fileable(a['stalled'])),
                                  key=lambda a: a['stalled']['committed_at'] or ''):

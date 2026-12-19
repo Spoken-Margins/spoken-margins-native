@@ -61,6 +61,30 @@ A week after the first script gates, the desk's daily hand-off on #184 counts tw
 
 The Test Desk drives the simulator with the iOS simulator tool (`mcp__Claude_Code_iOS_Simulator__control`), never with computer use, Device Hub or Simulator.app; it works with this repo's Xcode 27 (Build 34 baseline, 2026-10-16). Each journey runs in a helper agent of its own: see the journey skill, Driving.
 
+## Before arming several PRs nobody compiled: the batch compile check
+
+This is an optional tool, not a CI step and not a required check (owner, 2026-12-18, #6469). Use it on the owner's Mac when you are about to arm several app PRs and nobody compiled them. Since the per-PR app build went (#4572), the merge queue is the first place an app PR compiles, and one that doesn't compile fails every merge group it joins. On 2026-12-18 two such PRs caused 22 failed merge-group runs, at 25 to 60 hosted Mac minutes each.
+
+```
+scripts/batch_compile_check.py 6465 6452 6460
+scripts/batch_compile_check.py --armed
+```
+
+It merges each PR onto a fresh `origin/main` in a throwaway worktree, skips any PR that conflicts, and runs one simulator `build-for-testing` through `scripts/xcodebuild-lane`. That takes about three minutes. It prints one line per PR:
+
+1. **Compiles in the set.**
+2. **Breaks the build**, with the file and line. Said only when a build proved it: the PR alone failed, or the set built once that PR was left out.
+3. **Likely breaks**, with the file it touches. The PR changed the file the error is in, but nothing proved it was the cause; two PRs that change the same file are both named. A match on the file name alone is marked weaker.
+4. **Conflicts**, or **not included** (closed, could not be fetched, or refused, below).
+
+An error in a file no PR touched is listed on its own line. Add `--bisect` to build once more without the suspects, so you learn whether the rest compile; it never runs more than three builds. It exits 0 only when every PR you named was built and compiles; a conflict or a PR it left out makes it exit 1 and says how many PRs were not checked.
+
+**It builds only PRs whose branch is in this repository.** A build runs the PR's `project.yml`, build phases and package plugins on the owner's Mac, so a PR from a fork is refused unless you pass `--allow-untrusted`. The project App's PRs are in this repository and pass.
+
+It refuses to start with less than 15 GB free (`--min-free-gb` changes that). It removes its worktree when it ends, also when stopped, and stops the build first. In your checkout it moves only the `origin/main` remote-tracking ref: your branch, index, files, FETCH_HEAD and stash are untouched. It never touches a simulator or GitHub.
+
+What it shows: that these PRs compile together, with this Mac's Xcode. What it does not show: that they work, that their tests pass, or that the hosted runner's Xcode agrees.
+
 ## Guard rails (deterministic, not advisory)
 
 - **Only the Test Desk boots simulators.** A1 installs a `PreToolUse` hook in the Mac's **user-level** settings (`~/.claude/settings.json`), so it applies to every session whatever branch it started on. It blocks `xcrun simctl boot|install|launch`, `xcodebuild test`, and `verify-tests.py --plan app|adapters|ui|release` unless the session is the Test Desk. Stream agents then *can't* start a simulator flood by accident. `AGENTS.md` sends `--plan app` through the lane for this reason.

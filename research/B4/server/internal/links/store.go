@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -26,6 +27,8 @@ var (
 	ErrGone     = errors.New("links: gone")
 	ErrTooLarge = errors.New("links: too large")
 	ErrUnsealed = errors.New("links: not a sealed part")
+	// ErrNotAudience: the link is an ordinary one, so its first report takes it down (#6012).
+	ErrNotAudience = errors.New("links: not an audience link")
 )
 
 // previewFile holds the sealed preview. Before #805 reached the server it was "preview.json", a
@@ -64,6 +67,38 @@ type metadata struct {
 	// the whole link can make, never the token itself, and nothing about who, when, from where or how often.
 	// A server build from before #5275 ignores the field. Takedown, Disable and the sweep drop it.
 	OpenedMarks []string `json:"openedMarks,omitempty"`
+	// Days is the link's lifetime in days when it is not the full Lifetime: only an owner's audience link
+	// (#6012) is shorter. Zero means Lifetime. A server build from before #6012 ignores it.
+	Days int `json:"days,omitempty"`
+	// Audience marks the owner's audience link (#6012): a link made from his Mac with a signed upload, for
+	// many listeners, that comes down on the Reports-th report from different people rather than the first
+	// (outside the categories that act at once). Count is how many different people have reported it so far;
+	// nothing about who they are is stored. A server build from before #6012 ignores it, and then treats the
+	// link as any other: one report takes it down.
+	Audience *Audience `json:"audience,omitempty"`
+}
+
+// Audience is an audience link's report rule and its count so far (#6012).
+type Audience struct {
+	Reports int `json:"reports"`
+	Count   int `json:"count,omitempty"`
+}
+
+// lifetime is how long a link was made to last: Lifetime, or an audience link's own shorter length.
+func (m metadata) lifetime() time.Duration {
+	if m.Days > 0 && time.Duration(m.Days)*24*time.Hour < Lifetime {
+		return time.Duration(m.Days) * 24 * time.Hour
+	}
+	return Lifetime
+}
+
+// PutOptions are what an owner's signed upload may set on a new link (#6012). The zero value is today's link.
+type PutOptions struct {
+	// Days shortens the link's life to this many days (1 to 30). Zero keeps Lifetime.
+	Days int
+	// AudienceReports makes an audience link that comes down on this many reports from different people.
+	// Zero makes an ordinary link.
+	AudienceReports int
 }
 
 // MaxOpenedMarks caps the marks one link keeps. One real open is one mark (everyone holding the link makes
@@ -93,6 +128,15 @@ func ValidID(id string) bool {
 // Put publishes a complete directory atomically. A failed upload leaves no link.
 // Both parts must be sealed (#805); their bytes are stored as they came.
 func (s *Store) Put(packet []byte, preview []byte, now time.Time) (string, time.Time, error) {
+	return s.PutWith(packet, preview, now, PutOptions{})
+}
+
+// PutWith is Put with an owner's options (#6012). Days outside 1 to 30 and a report count below 2 are refused,
+// so a mistake can never make a link longer-lived or easier to keep up than the caller checked.
+func (s *Store) PutWith(packet []byte, preview []byte, now time.Time, opts PutOptions) (string, time.Time, error) {
+	if opts.Days < 0 || opts.Days > int(Lifetime/(24*time.Hour)) || opts.AudienceReports < 0 || opts.AudienceReports == 1 {
+		return "", time.Time{}, errors.New("links: bad link options")
+	}
 	if len(packet) == 0 {
 		return "", time.Time{}, errors.New("links: empty packet")
 	}
@@ -107,13 +151,21 @@ func (s *Store) Put(packet []byte, preview []byte, now time.Time) (string, time.
 		return "", time.Time{}, err
 	}
 	id := hex.EncodeToString(idBytes)
-	expires := now.UTC().Add(Lifetime)
+	m := metadata{Days: opts.Days}
+	if opts.Days == int(Lifetime/(24*time.Hour)) {
+		m.Days = 0
+	}
+	if opts.AudienceReports > 0 {
+		m.Audience = &Audience{Reports: opts.AudienceReports}
+	}
+	expires := now.UTC().Add(m.lifetime())
+	m.ExpiresAt = expires
 	dir, err := os.MkdirTemp(s.dir, ".upload-")
 	if err != nil {
 		return "", time.Time{}, err
 	}
 	defer os.RemoveAll(dir)
-	meta, _ := json.Marshal(metadata{ExpiresAt: expires})
+	meta, _ := json.Marshal(m)
 	for name, data := range map[string][]byte{"meta.json": meta, "packet": packet, previewFile: preview} {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
 			return "", time.Time{}, err
@@ -463,6 +515,63 @@ func (s *Store) IsOpened(id, token string, now time.Time) bool {
 	return false
 }
 
+// LinkInfo is what a served link's own page needs to say about it (#6012): how many days it was made for,
+// and, for an audience link, how many reports from different people take it down.
+type LinkInfo struct {
+	Days int
+	// DaysLeft is the whole days, rounded up, until the link ends.
+	DaysLeft        int
+	AudienceReports int
+	AudienceCount   int
+}
+
+// Info reads a served link's lifetime and audience rule. An unknown, ended or taken-down link answers as Live.
+func (s *Store) Info(id string, now time.Time) (LinkInfo, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	meta, err := s.readMeta(id)
+	if err != nil {
+		return LinkInfo{}, err
+	}
+	if meta.Disabled || !now.Before(meta.ExpiresAt) || !s.hasPreview(id) {
+		return LinkInfo{}, ErrGone
+	}
+	info := LinkInfo{Days: int(meta.lifetime() / (24 * time.Hour))}
+	day := 24 * time.Hour
+	info.DaysLeft = int((meta.ExpiresAt.Sub(now) + day - 1) / day)
+	if meta.Audience != nil {
+		info.AudienceReports, info.AudienceCount = meta.Audience.Reports, meta.Audience.Count
+	}
+	return info, nil
+}
+
+// CountAudienceReport adds one report from a new reporter to a served audience link and returns the count
+// after it and the number that takes the link down. Only the count is stored, never who reported. A link that
+// is not an audience link answers ErrNotAudience; one that is no longer served answers as Live.
+func (s *Store) CountAudienceReport(id string, now time.Time) (count, reports int, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	meta, err := s.readMeta(id)
+	if err != nil {
+		return 0, 0, err
+	}
+	if meta.Disabled || !now.Before(meta.ExpiresAt) || !s.hasPreview(id) {
+		return 0, 0, ErrGone
+	}
+	if meta.Audience == nil || meta.Audience.Reports < 2 {
+		return 0, 0, ErrNotAudience
+	}
+	meta.Audience.Count++
+	dir := filepath.Join(s.dir, id)
+	if err := s.writeMetaLocked(dir, meta); err != nil {
+		return 0, 0, err
+	}
+	if err := backdate(dir, meta); err != nil {
+		return 0, 0, err
+	}
+	return meta.Audience.Count, meta.Audience.Reports, nil
+}
+
 // ValidOpenedToken is the opened-token's shape: 64 lowercase hex characters, an HMAC-SHA256 the clients
 // make from the link's key and id.
 func ValidOpenedToken(token string) bool {
@@ -524,7 +633,7 @@ func (s *Store) rewriteMetaLocked(id string, dropMarks bool) error {
 // backdate sets a served link's meta.json and folder times to when it was made, which its expiry already
 // says (Lifetime is fixed), so a later write tells nobody when it happened.
 func backdate(dir string, meta metadata) error {
-	made := meta.ExpiresAt.Add(-Lifetime)
+	made := meta.ExpiresAt.Add(-meta.lifetime())
 	if err := os.Chtimes(filepath.Join(dir, "meta.json"), made, made); err != nil {
 		return err
 	}
@@ -596,6 +705,11 @@ func ReadStatus(dir, id string, now time.Time) (Status, error) {
 	case now.Before(meta.ExpiresAt) && !meta.Disabled:
 		if _, err := os.Stat(filepath.Join(dir, id, previewFile)); err != nil {
 			return StatusDown, nil // content gone: not served (Live answers 410 too)
+		}
+		// An audience link under its count is served on purpose (#6012): say so, so the owner's list does not
+		// read STILL SERVED, which means a report failed to take a link down.
+		if a := meta.Audience; a != nil && a.Reports >= 2 && a.Count < a.Reports {
+			return Status(fmt.Sprintf("served, audience link, %d of %d reports", a.Count, a.Reports)), nil
 		}
 		return StatusServed, nil
 	case !meta.ExpiresAt.After(time.Unix(0, 0).UTC()):

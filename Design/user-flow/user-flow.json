@@ -2275,7 +2275,7 @@
     "design_ref": "#1989 Design 2026-12-03"
    },
    "status": "merged-unproven",
-   "notes": "A tile in the Add sheet on a fresh install ('Margins on a meeting or book', ExperiencePresentation.swift:128). Also offered by the destination sheet's More to try 'meetings' row (MarginDestinationMoreToTry.swift:25). Held back in the first session (#5873): `FirstSession.shows` (Packages/SessionKit/Sources/SessionKit/FirstSession.swift). A session nobody ended ends itself 8 hours after its start, at its last Margin, and says \"Ended automatically\" (#5628, LiveSessionAutoEnd.swift); no Resume after it. The fourth kind is \"Lecture, video or something else\" (stored value `other`), titled \"Live session\".",
+   "notes": "A tile in the Add sheet on a fresh install ('Margins on a meeting or book', ExperiencePresentation.swift:128). Also offered by the destination sheet's More to try 'meetings' row (MarginDestinationMoreToTry.swift:25). Held back in the first session (#5873): `FirstSession.shows` (Packages/SessionKit/Sources/SessionKit/FirstSession.swift). A session nobody ended ends itself 8 hours after its start, at its last Margin, and says \"Ended automatically\" (#5628, LiveSessionAutoEnd.swift); no Resume after it. The fourth kind is \"Lecture, video or something else\" (stored value `other`), titled \"Live session\". A picture copied during the session goes on a new Margin with the dock's Paste key, or onto a Margin being recorded or written, through the same photo rules as Photo (#6389, LiveSessionPastedPicture.swift); offered only in the kinds that offer Photo.",
    "role": "step",
    "distinct_because": "captures while the meeting happens; the others import afterward"
   },
@@ -4071,7 +4071,7 @@
     "design_ref": "#4675 Design 2026-11-22"
    },
    "status": "merged-unproven",
-   "notes": "Built only with SM_LINK_REPLIES, which follows SM_SHARE_LINK_CREATION (ReplyBoxCoordinator.swift:7-9). Pickup on foreground or Following pull-down. Report/Stop rows in a friend card's About (ReplyBoxCardActions.swift:4).",
+   "notes": "Built only with SM_LINK_REPLIES, which follows SM_SHARE_LINK_CREATION (ReplyBoxCoordinator.swift:7-9). Pickup on foreground or Following pull-down. Report/Stop rows in a friend card's About (ReplyBoxCardActions.swift:4). Audience links (#6012): the same box on an owner-made link for many listeners; the owner fetches answers on the Mac with scripts/make-share-link answers and passes them to the creator as files.",
    "role": "step"
   },
   {
@@ -5404,7 +5404,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Link opens app.spokenmargins.com (flow-map WebArrivalOpening Arrival.tsx:286); listen-here card for articles/PDFs (#5265, ArrivalListen.tsx:252); Report this link on every arrival (s039). Guess: issue that created the web listener predates the shallow git history.",
+   "notes": "Link opens app.spokenmargins.com (flow-map WebArrivalOpening Arrival.tsx:286); listen-here card for articles/PDFs (#5265, ArrivalListen.tsx:252); Report this link on every arrival (s039). On an audience link (#6012, server header X-SM-Link-Audience) every answer composer says the creator and Spoken Margins hear the answer before Send. Guess: issue that created the web listener predates the shallow git history.",
    "role": "step",
    "distinct_because": "a friend with no app, in a browser"
   },
