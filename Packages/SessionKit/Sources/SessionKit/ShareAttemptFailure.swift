@@ -24,6 +24,8 @@ public struct ShareAttemptFailure: Error, LocalizedError, CustomNSError, Equatab
         case copyFailed
         /// The sharing app named a file of this kind but handed over no file and no bytes.
         case providerGaveNothing
+        /// The shared folder the extension copies into couldn't be opened: no fault of the file.
+        case appGroupUnavailable
     }
 
     public var kind: Kind
@@ -90,6 +92,8 @@ public struct ShareAttemptFailure: Error, LocalizedError, CustomNSError, Equatab
                 return TranscriptImportMessage(.couldNotRead, fileName: fileName).errorDescription
             }
             return "This file couldn't be read. If it's in iCloud Drive, open it in Files so it downloads, then try again."
+        case .appGroupUnavailable:
+            return ListenerErrorText.fallback
         }
     }
 }
@@ -123,10 +127,12 @@ public final class ShareFailureLog: @unchecked Sendable {
     /// The failure to show for a share that handed off nothing, or nil for the generic "could not read this share".
     public var refusal: Error? { Self.refusal(for: failures) }
 
-    /// The failures the walk goes on past: a copy that failed, a file the sharing app didn't hand over, and a file
-    /// refused with its own sentence (a PDF over 50 MB, a transcript over 10 MB or empty).
+    /// The failures the walk goes on past: a copy that failed, and a file refused with its own sentence (a PDF over
+    /// 50 MB, a transcript over 10 MB or empty). A packet's failure is never kept: it ends the share at once, as before,
+    /// so a link beside a friend's packet is never sent in its place while the packet is silently dropped.
     public static func isKept(_ error: Error) -> Bool {
-        error is ShareAttemptFailure || error is SharedPDFTooLarge || error is TranscriptImportMessage
+        if let failure = error as? ShareAttemptFailure { return failure.kind != .packet }
+        return error is SharedPDFTooLarge || error is TranscriptImportMessage
     }
 
     /// The one sentence's failure, by what the listener can act on: a full disk first, since every other attempt fails
@@ -142,7 +148,7 @@ public final class ShareFailureLog: @unchecked Sendable {
         guard let failure = error as? ShareAttemptFailure else { return 1 }
         switch failure.reason {
         case .noSpace: return 0
-        case .copyFailed: return 2
+        case .copyFailed, .appGroupUnavailable: return 2
         case .providerGaveNothing: return 3
         }
     }

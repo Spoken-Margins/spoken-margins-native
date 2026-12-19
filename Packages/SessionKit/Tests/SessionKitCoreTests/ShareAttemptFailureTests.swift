@@ -22,13 +22,17 @@ final class ShareAttemptFailureTests: XCTestCase {
                 let unnamed = ShareAttemptFailure(kind: kind, reason: reason, fileName: nil)
                 for failure in [named, unnamed] {
                     let log = ShareFailureLog()
-                    XCTAssertTrue(log.carriesOn(after: failure), "\(kind) \(reason)")
-                    let sentence = ListenerErrorText.message(for: log.refusal ?? CocoaError(.featureUnsupported))
+                    // A packet's failure ends the share at once with its sentence; any other is kept and said at the end.
+                    XCTAssertEqual(log.carriesOn(after: failure), kind != .packet, "\(kind) \(reason)")
+                    let shown: Error = kind == .packet ? failure : (log.refusal ?? CocoaError(.featureUnsupported))
+                    let sentence = ListenerErrorText.message(for: shown)
                     XCTAssertEqual(sentence, Self.expected(reason, name: failure.fileName), "\(kind) \(reason)")
                     XCTAssertFalse(sentence.contains(Self.genericLine), sentence)
                     XCTAssertFalse(sentence.contains(".mp3"), "never tells them to share a kind of file: \(sentence)")
                 }
-                XCTAssertTrue(ListenerErrorText.message(for: named).contains("\u{201C}\(name)\u{201D}"), "\(kind) \(reason)")
+                if reason != .appGroupUnavailable {
+                    XCTAssertTrue(ListenerErrorText.message(for: named).contains("\u{201C}\(name)\u{201D}"), "\(kind) \(reason)")
+                }
             }
         }
     }
@@ -42,6 +46,9 @@ final class ShareAttemptFailureTests: XCTestCase {
             return "\(quoted ?? "This file") couldn't be copied to Spoken Margins, so nothing was added. Try sharing it again."
         case .providerGaveNothing:
             return "\(quoted ?? "This file") couldn't be read. If it's in iCloud Drive, open it in Files so it downloads, then try again."
+        case .appGroupUnavailable:
+            // No fault of the file, so no "try sharing it again": the generic failure line.
+            return ListenerErrorText.fallback
         }
     }
 
@@ -69,7 +76,11 @@ final class ShareAttemptFailureTests: XCTestCase {
             TranscriptImportMessage(.empty, fileName: "empty.mp3"),
         ]
         for error in kept { XCTAssertTrue(ShareFailureLog.isKept(error), "\(error)") }
-        let ended: [Error] = [CocoaError(.fileWriteOutOfSpace), NSError(domain: "Other", code: 1), POSIXError(.ENOSPC)]
+        let ended: [Error] = [
+            CocoaError(.fileWriteOutOfSpace), NSError(domain: "Other", code: 1), POSIXError(.ENOSPC),
+            ShareAttemptFailure(kind: .packet, reason: .noSpace, fileName: "Trip.spokenmargins"),
+            ShareAttemptFailure(kind: .packet, reason: .providerGaveNothing, fileName: nil),
+        ]
         for error in ended {
             let log = ShareFailureLog()
             XCTAssertFalse(log.carriesOn(after: error), "\(error)")

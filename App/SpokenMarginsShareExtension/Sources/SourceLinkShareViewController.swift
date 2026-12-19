@@ -224,7 +224,7 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                     report(.failed(refusal))
                 } catch {
                     // The copy itself failed: a full disk says so (#6562).
-                    report(.failed(ShareAttemptFailure.copy(error, kind: .packet, fileName: candidate.provider.suggestedName)))
+                    report(.failed(copyFailure(error, kind: .packet, fileName: candidate.provider.suggestedName)))
                 }
             }
             return
@@ -242,7 +242,7 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                         report(persistedPDFCopy(from: url, suggestedName: candidate.provider.suggestedName).outcome)
                     }
                 } else {
-                    loadCandidateItem(candidate, expecting: .pdf, detail: detail, report: report)
+                    loadCandidateItem(candidate, detail: detail, report: report)
                 }
             }
             return
@@ -254,7 +254,7 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                 if let url {
                     report(audioOutcome(copying: url, candidate: candidate))
                 } else {
-                    loadCandidateItem(candidate, expecting: .audio, detail: detail, report: report)
+                    loadCandidateItem(candidate, detail: detail, report: report)
                 }
             }
             return
@@ -266,7 +266,7 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                 if let url {
                     report(transcriptOutcome(copying: url, name: name))
                 } else {
-                    loadCandidateItem(candidate, expecting: .transcript, detail: detail, report: report)
+                    loadCandidateItem(candidate, detail: detail, report: report)
                 }
             }
             return
@@ -289,24 +289,6 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
             return
         }
         loadCandidateItem(candidate, detail: detail, report: report)
-    }
-
-    /// The item route for a file the provider didn't hand over as a file. If that yields nothing too, the attempt failed
-    /// because the sharing app gave nothing, which the walk keeps (#6562).
-    nonisolated private static func loadCandidateItem(
-        _ candidate: ProviderCandidate,
-        expecting kind: ShareAttemptFailure.Kind,
-        detail: @escaping CandidateDetail,
-        report: @escaping CandidateReport
-    ) {
-        let name = candidate.provider.suggestedName
-        loadCandidateItem(candidate, detail: detail) { outcome in
-            guard case .nothing = outcome else {
-                report(outcome)
-                return
-            }
-            report(.failed(ShareAttemptFailure(kind: kind, reason: .providerGaveNothing, fileName: name)))
-        }
     }
 
     nonisolated private static func loadCandidateItem(
@@ -843,7 +825,7 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         } catch let failure as ShareAttemptFailure {
             return .failed(failure)
         } catch {
-            return .failed(ShareAttemptFailure.copy(error, kind: .transcript, fileName: name))
+            return .failed(copyFailure(error, kind: .transcript, fileName: name))
         }
     }
 
@@ -884,8 +866,17 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         } catch SharedAudioHandoffFolder.SaveError.noSpace {
             return .failed(ShareAttemptFailure(kind: .audio, reason: .noSpace, fileName: name))
         } catch {
-            return .failed(ShareAttemptFailure.copy(error, kind: .audio, fileName: name))
+            return .failed(copyFailure(error, kind: .audio, fileName: name))
         }
+    }
+
+    /// A failed copy with its reason (#6562). An App Group that can't be opened is no fault of the file, so it gets the
+    /// generic failure line rather than "try sharing it again".
+    nonisolated private static func copyFailure(_ error: Error, kind: ShareAttemptFailure.Kind, fileName: String?) -> ShareAttemptFailure {
+        if let storeError = error as? SourceLinkHandoffStoreError, case .appGroupUnavailable = storeError {
+            return ShareAttemptFailure(kind: kind, reason: .appGroupUnavailable, fileName: fileName)
+        }
+        return ShareAttemptFailure.copy(error, kind: kind, fileName: fileName)
     }
 
     /// What the status line calls the file: its name without the extension, as the app titles the item.
@@ -974,7 +965,7 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
             let copiedURL = try SourceLinkHandoffStore.appGroup().savePDF(from: url, suggestedFilename: suggestedName)
             return .copied(.localPDF(copiedURL.absoluteString))
         } catch {
-            return .failed(ShareAttemptFailure.copy(error, kind: .pdf, fileName: suggestedName ?? url.lastPathComponent))
+            return .failed(copyFailure(error, kind: .pdf, fileName: suggestedName ?? url.lastPathComponent))
         }
     }
 
@@ -985,7 +976,7 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
             let copiedURL = try SourceLinkHandoffStore.appGroup().savePDF(data: data, suggestedFilename: suggestedName)
             return .copied(.localPDF(copiedURL.absoluteString))
         } catch {
-            return .failed(ShareAttemptFailure.copy(error, kind: .pdf, fileName: suggestedName))
+            return .failed(copyFailure(error, kind: .pdf, fileName: suggestedName))
         }
     }
 
