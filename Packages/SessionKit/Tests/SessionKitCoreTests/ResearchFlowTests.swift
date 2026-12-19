@@ -173,6 +173,31 @@ final class ResearchAudioPlacementTests: XCTestCase {
         XCTAssertEqual(CollectionStopTrail.rowLine(trail.sources[0]), "1 stop \u{B7} 1 not found")
         XCTAssertEqual(CollectionStopTrail.rowLine(trail.sources[1]), "1 stop \u{B7} 1 heard before")
         XCTAssertNil(CollectionStopTrail.rowLine(trail.sources[2]))
+        XCTAssertEqual(trail.sources[0].unplacedQuotes, ["Words that are nowhere in this article at all"])
+        XCTAssertEqual(trail.sources[1].unplacedQuotes, [])
+
+        // #6471: What next? tells the AI which quotes weren't found, by source title, and only those.
+        let titles = ["art": "Article", "ep": "Episode"]
+        let notFound = ResearchNextRound.notFound(in: trail, titles: titles)
+        XCTAssertEqual(notFound, [.init(sourceTitle: "Article", quote: "Words that are nowhere in this article at all")])
+        let sources = [ResearchNextRound.Source(title: "Article", url: nil, percentHeard: 50, isFinished: false)]
+        let prompt = ResearchNextRound.make(topic: "Chips", by: "Claude", sources: sources, margins: [], skipped: [],
+                                            notFound: notFound, includesMarginWords: true)
+        XCTAssertTrue(prompt.contains(ResearchNextRound.notFoundHeading))
+        XCTAssertTrue(prompt.contains("- Article: \"Words that are nowhere in this article at all\""))
+        XCTAssertTrue(prompt.contains(ResearchNextRound.notFoundAsk))
+        let heading = try XCTUnwrap(prompt.range(of: ResearchNextRound.notFoundHeading))
+        let instructions = try XCTUnwrap(prompt.range(of: "How we'll work:"))
+        XCTAssertLessThan(heading.lowerBound, instructions.lowerBound, "the part comes before the instructions")
+        guard case .linkList = LinkListText.find(in: prompt) else { return XCTFail("its example block must still read") }
+
+        // Every stop found: the part is left out.
+        let found = CollectionStopTrail.make(collectionID: "c", entries: [.init(itemID: "ep", isFinished: false)], rows: all)
+        XCTAssertEqual(ResearchNextRound.notFound(in: found, titles: titles), [])
+        let quiet = ResearchNextRound.make(topic: "Chips", by: "Claude", sources: sources, margins: [], skipped: [],
+                                           notFound: ResearchNextRound.notFound(in: found, titles: titles), includesMarginWords: true)
+        XCTAssertFalse(quiet.contains(ResearchNextRound.notFoundHeading))
+        XCTAssertFalse(quiet.contains(ResearchNextRound.notFoundAsk))
         XCTAssertEqual(CollectionStopTrail.contributor(collectionItemIDs: ["art", "ep"], rows: all), "Claude")
         XCTAssertEqual(CollectionStopTrail.make(collectionID: "c", entries: [.init(itemID: "art", isFinished: false)],
                                                 rows: all.filter { $0.layer.itemId == "ep" }).hasStops, false,
@@ -310,6 +335,25 @@ final class ResearchPromptTests: XCTestCase {
         XCTAssertFalse(without.contains("Ask about H20"))
         XCTAssertTrue(without.contains("Hard Fork, 14 min in"))
         XCTAssertEqual(ResearchNextRound.sourcesLine(sources), "2 sources \u{B7} 1 heard, 1 left")
+    }
+
+    /// #6471: a not-found quote goes on one line, flattened so it can't break the prompt, cut when very long, and a
+    /// blank quote is left out (a round with no stops keeps today's prompt).
+    func testNotFoundQuotesAreFlatCutAndSkippedWhenBlank() {
+        let sources = [ResearchNextRound.Source(title: "A", url: nil, percentHeard: 0, isFinished: false)]
+        let long = String(repeating: "word ", count: 100)
+        let prompt = ResearchNextRound.make(topic: "T", by: nil, sources: sources, margins: [], skipped: [], notFound: [
+            .init(sourceTitle: "A", quote: "Line one\nsaid \"this\" `here`"),
+            .init(sourceTitle: "A", quote: long),
+            .init(sourceTitle: "A", quote: "  \n "),
+        ], includesMarginWords: false)
+        XCTAssertTrue(prompt.contains("- A: \"Line one said 'this' 'here'\""))
+        let cut = prompt.split(separator: "\n").first { $0.hasPrefix("- A: \"word") }
+        XCTAssertEqual(cut.map { $0.hasSuffix("\u{2026}\"") }, true)
+        XCTAssertEqual(prompt.components(separatedBy: "\n- A: \"").count - 1, 2, "the blank quote is left out")
+        let none = ResearchNextRound.make(topic: "T", by: nil, sources: sources, margins: [], skipped: [],
+                                          notFound: [.init(sourceTitle: "A", quote: " ")], includesMarginWords: false)
+        XCTAssertEqual(none, ResearchNextRound.make(topic: "T", by: nil, sources: sources, margins: [], skipped: [], includesMarginWords: false))
     }
 }
 
