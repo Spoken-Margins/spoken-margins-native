@@ -14,6 +14,10 @@ import Foundation
 /// undated entry can't be placed and is kept. Every other refresh adds every unknown entry whatever its date, as
 /// before: a premium feed released a week late with its original date, an archive re-release, or a show dated by
 /// recording day is still added.
+///
+/// The parser keeping a long oldest-first feed's newest entries instead of its first (#6464) moves the window the same
+/// way, so a refresh whose parse kept later entries over earlier ones (`ParsedFeed.keptNewestOverFileOrder`) is treated
+/// as one too. A feed listed newest first never is.
 public enum FeedAutoAddWindow {
     public static let lateListingGrace: TimeInterval = 2 * 24 * 60 * 60
 

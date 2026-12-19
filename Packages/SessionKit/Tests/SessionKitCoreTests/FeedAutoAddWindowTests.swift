@@ -14,6 +14,7 @@ final class FeedAutoAddWindowTests: XCTestCase {
         super.setUp()
         LongFeedURLProtocol.datesReadable = false
         LongFeedURLProtocol.extraEpisode = nil
+        LongFeedURLProtocol.episodeCount = 199
     }
 
     private func coordinator(_ repository: InMemorySessionRepository) -> FollowedSourceCoordinator {
@@ -40,6 +41,30 @@ final class FeedAutoAddWindowTests: XCTestCase {
         LongFeedURLProtocol.extraEpisode = Date().addingTimeInterval(3_600)
         let added = await coordinator.refreshStale(force: true)
         XCTAssertEqual(added.map(\.title), ["Episode 200"])
+    }
+
+    /// #6464: the parser now keeps an oldest-first feed's newest 200 entries instead of its first 200. A feed of 250
+    /// episodes kept episodes 176-200 before; the first refresh after the fix keeps 226-250, all unknown and all old.
+    /// None is added; a real new episode after that is.
+    func testAnOldestFirstFeedOverTheLimitAddsNoBackCatalogueWhenTheWindowMoves() async throws {
+        let repository = InMemorySessionRepository()
+        let coordinator = coordinator(repository)
+        LongFeedURLProtocol.datesReadable = true
+        // What the old parser stored for 250 episodes: the newest 25 of the first 200 (176-200).
+        LongFeedURLProtocol.episodeCount = 200
+        let subscription = try await coordinator.follow(urlString: "https://longfeed.example/feed.xml")
+        try await coordinator.setNewItemPolicy(subscriptionId: subscription.id, policy: .addEveryNewItem)
+        _ = await coordinator.refreshStale(force: true)
+
+        LongFeedURLProtocol.episodeCount = 250
+        let moved = await coordinator.refreshStale(force: true)
+        XCTAssertEqual(moved.map(\.title), [], "old episodes that only moved into the window are not new")
+        let shown = try repository.loadFeedEntries(subscriptionId: subscription.id).map(\.title)
+        XCTAssertTrue(shown.contains("Episode 250"), "the newest episode is in Following")
+
+        LongFeedURLProtocol.extraEpisode = Date().addingTimeInterval(3_600)
+        let added = await coordinator.refreshStale(force: true)
+        XCTAssertEqual(added.map(\.title), ["Episode 251"], "a new episode at the end of a long oldest-first feed is added")
     }
 
     /// A long feed whose dates always read: an episode that arrives with an old date (a premium feed a week late, an
@@ -140,10 +165,11 @@ private enum FeedDateFormat {
     }
 }
 
-/// An RSS feed of 199 episodes, oldest first, plus an optional newer one at the end (the parser keeps 200 items).
+/// An RSS feed of 199 episodes (or `episodeCount`), oldest first, plus an optional newer one at the end (the parser keeps 200 items).
 private final class LongFeedURLProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var datesReadable = false
     nonisolated(unsafe) static var extraEpisode: Date?
+    nonisolated(unsafe) static var episodeCount = 199
 
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "longfeed.example" }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -159,10 +185,11 @@ private final class LongFeedURLProtocol: URLProtocol, @unchecked Sendable {
 
     override func startLoading() {
         let start = Date(timeIntervalSince1970: 1_735_740_000) // 2025-01-01
-        var dated = (1...199).map { ($0, start.addingTimeInterval(Double($0) * 86_400)) }
-        if let extra = Self.extraEpisode { dated.append((200, extra)) }
+        let count = Self.episodeCount
+        var dated = (1...count).map { ($0, start.addingTimeInterval(Double($0) * 86_400)) }
+        if let extra = Self.extraEpisode { dated.append((count + 1, extra)) }
         let items = dated.map { n, date in
-            let written = Self.datesReadable || n == 200 ? Self.rfc822(date) : "sometime in episode \(n)"
+            let written = Self.datesReadable || n == count + 1 ? Self.rfc822(date) : "sometime in episode \(n)"
             return "<item><title>Episode \(n)</title><link>https://longfeed.example/episodes/\(n)</link><guid>ep-\(n)</guid><pubDate>\(written)</pubDate><enclosure url=\"https://longfeed.example/\(n).mp3\" type=\"audio/mpeg\"/></item>"
         }.joined()
         let data = Data("<rss version=\"2.0\"><channel><title>Long Show</title>\(items)</channel></rss>".utf8)

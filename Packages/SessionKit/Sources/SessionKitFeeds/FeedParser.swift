@@ -76,6 +76,10 @@ public struct ParsedFeed: Equatable, Sendable {
     public var imageURL: String? = nil
     /// The show's own `<itunes:block>Yes</itunes:block>` (#5340). Every item of a blocked show is blocked too.
     public var publisherBlocked: Bool = false
+    /// The feed held more entries than the limit and later ones in the file were kept over earlier ones, because they
+    /// are newer (#6464): a feed listed oldest first. Entries kept that way may be old episodes the listener never saw
+    /// in Following, not new ones.
+    public var keptNewestOverFileOrder: Bool = false
 }
 
 public enum FeedParserError: Error, LocalizedError, Equatable {
@@ -124,7 +128,7 @@ public final class FeedParser: @unchecked Sendable {
             title: delegate.feedTitle.nilIfEmpty ?? "Untitled Source",
             homePageURL: delegate.homePageURL.nilIfEmpty,
             feedURL: delegate.feedURL.nilIfEmpty,
-            items: Array(delegate.items.prefix(limits.maximumEntries)).map { item in
+            items: delegate.items.elements.map { item in
                 var item = item
                 item.publisherPlatform = delegate.feedGenerator.nilIfEmpty?.lowercased()
                 // The show's block may come after its items in the file, so it is applied once the whole feed is read.
@@ -133,8 +137,14 @@ public final class FeedParser: @unchecked Sendable {
             },
             imageURL: [delegate.itunesImage, delegate.channelImage, delegate.atomLogo, delegate.atomIcon]
                 .lazy.compactMap(httpsLink).first,
-            publisherBlocked: delegate.channelBlocked
+            publisherBlocked: delegate.channelBlocked,
+            keptNewestOverFileOrder: delegate.items.keptLaterOverEarlier
         )
+    }
+
+    /// A JSON Feed item's date: published, else modified, as the parsed item reports it.
+    private static func jsonDate(_ published: String?, _ modified: String?) -> Date? {
+        published.flatMap(FeedDate.parse) ?? modified.flatMap(FeedDate.parse)
     }
 
     private func parseJSON(_ data: Data) throws -> ParsedFeed {
@@ -179,7 +189,10 @@ public final class FeedParser: @unchecked Sendable {
         do { decoded = try JSONDecoder().decode(JSONFeed.self, from: data) }
         catch { throw FeedParserError.malformed }
         guard decoded.version.contains("jsonfeed.org/version") else { throw FeedParserError.unsupported }
-        let items = decoded.items.prefix(limits.maximumEntries).compactMap { item -> ParsedFeedItem? in
+        // The newest entries by date, not the first in the file (#6464), chosen before the per-item work below.
+        var newest = NewestFeedEntries<JSONFeed.Item>(limit: limits.maximumEntries)
+        for item in decoded.items { newest.offer(item, date: Self.jsonDate(item.date_published, item.date_modified)) }
+        let items = newest.elements.compactMap { item -> ParsedFeedItem? in
             let audio = item.attachments?.first { ($0.mime_type ?? "").lowercased().hasPrefix("audio/") }?.url.nilIfEmpty
             // An episode with audio but no link is still an episode (#179); its audio stands in for the link.
             guard let url = item.url?.nilIfEmpty ?? item.external_url?.nilIfEmpty ?? audio else { return nil }
@@ -193,7 +206,7 @@ public final class FeedParser: @unchecked Sendable {
                 url: url,
                 author: author.map(sanitize),
                 summary: rawSummary.map(sanitize),
-                publishedAt: item.date_published.flatMap(FeedDate.parse) ?? item.date_modified.flatMap(FeedDate.parse),
+                publishedAt: Self.jsonDate(item.date_published, item.date_modified),
                 audioURL: audio,
                 content: content?.nilIfEmpty,
                 guid: item.id?.nilIfEmpty,
@@ -205,7 +218,10 @@ public final class FeedParser: @unchecked Sendable {
                 enclosureLengthBytes: enclosure?.size_in_bytes.flatMap { $0 > 0 ? $0 : nil }
             )
         }
-        return ParsedFeed(format: .json, title: sanitize(decoded.title), homePageURL: decoded.home_page_url, feedURL: decoded.feed_url, items: items, imageURL: decoded.icon.flatMap(httpsLink))
+        return ParsedFeed(
+            format: .json, title: sanitize(decoded.title), homePageURL: decoded.home_page_url, feedURL: decoded.feed_url,
+            items: items, imageURL: decoded.icon.flatMap(httpsLink), keptNewestOverFileOrder: newest.keptLaterOverEarlier
+        )
     }
 }
 
@@ -221,7 +237,8 @@ private final class XMLFeedDelegate: NSObject, XMLParserDelegate {
     var atomLogo = ""
     var atomIcon = ""
     var channelBlocked = false
-    var items: [ParsedFeedItem] = []
+    /// The newest entries by date, at most the entry limit, in file order (#6464).
+    lazy var items = NewestFeedEntries<ParsedFeedItem>(limit: limits.maximumEntries)
     /// Prefixes the feed binds to the Podcasting 2.0 namespace (#6159). The parser runs without namespace processing,
     /// so `podcast:transcript` counts only when its prefix was declared with that namespace, as the link resolver's
     /// parser requires.
@@ -414,7 +431,7 @@ private final class XMLFeedDelegate: NSObject, XMLParserDelegate {
         }
         if name == "item" || name == "entry" {
             item?.applyMediaFallback()
-            if let built = item?.build(), items.count < limits.maximumEntries { items.append(built) }
+            if let built = item?.build() { items.offer(built, date: built.publishedAt) }
             item = nil
             inEntry = false
         }
