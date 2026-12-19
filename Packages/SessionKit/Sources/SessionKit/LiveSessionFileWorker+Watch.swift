@@ -58,8 +58,10 @@ extension LiveSessionFileWorker {
     /// a Margin's details, a fresh copy, a repeat of a capture already dealt with, and a repeat whose file is gone
     /// (#6532). The order:
     ///
-    /// 1. Deleted on the phone: refused. First, because deleting a Margin or its session leaves its recording file
-    ///    on disk (only photos are removed), so the file alone would say "already filed" for something deleted.
+    /// 1. Recorded as gone from its session (deleted, its session deleted, or moved onto an item; the store can't tell
+    ///    which): refused, with words true for all three. First, because deleting a Margin or its session leaves its
+    ///    recording file on disk (only photos are removed), so the file alone would say "already filed" for something
+    ///    deleted.
     /// 2. Neither held by a session nor dealt with by the inbox: `.notHeld`, for the caller to file or refuse.
     /// 3. The recording in place with these bytes: "already filed". A Margin a session holds first gets its recording
     ///    put back from `source` when it went missing or is half a copy (`WatchRecordingHold.ensure`).
@@ -74,8 +76,8 @@ extension LiveSessionFileWorker {
         let captureId = transfer.captureId
         let receipt = WatchMarginReceipt(captureId: captureId, sha256: expected, status: status)
         if deletions.marginIds.contains(transfer.marginId) {
-            return .answer(WatchMarginAnswer(
-                receipt: receipt, outcome: .rejected, reason: LiveSessionFiling.RejectReason.marginDeleted.words))
+            // A move onto an item is recorded the same way as a delete, so the words fit both.
+            return .answer(WatchMarginAnswer(receipt: receipt, outcome: .rejected, reason: WatchMarginAnswer.deletedOrMovedWords))
         }
         let holder = sessions().values.first { $0.margins.contains { $0.id == transfer.marginId } }
         let dealtWith = openWatchInbox()?.entry(captureId)?.state == .incorporated

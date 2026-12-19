@@ -108,7 +108,7 @@ final class WatchRefusedRetryTests: XCTestCase {
         try deliver(worker, margin)
         let again = try onlyAnswer(await worker.fileWatchInbox(now: t0.addingTimeInterval(30)))
         XCTAssertFalse(again.confirmsFiled)
-        XCTAssertEqual(again.reason, LiveSessionFiling.RejectReason.marginDeleted.words)
+        XCTAssertEqual(again.reason, WatchMarginAnswer.deletedOrMovedWords)
         XCTAssertNil(again.filedWords, "never 'Filed in your iPhone'")
     }
 
@@ -196,7 +196,7 @@ final class WatchRefusedRetryTests: XCTestCase {
         try deliver(worker, margin)
         let again = try onlyAnswer(await worker.fileWatchInbox(now: t0.addingTimeInterval(30)))
         XCTAssertFalse(again.confirmsFiled)
-        XCTAssertEqual(again.reason, LiveSessionFiling.RejectReason.marginDeleted.words)
+        XCTAssertEqual(again.reason, WatchMarginAnswer.deletedOrMovedWords)
     }
 
     func testHelloAndARepeatGiveTheSameAnswerForADeletedMargin() async throws {
@@ -209,6 +209,51 @@ final class WatchRefusedRetryTests: XCTestCase {
         let helloAnswer = try XCTUnwrap(reply.answers.first)
         XCTAssertEqual(helloAnswer.outcome, again.outcome)
         XCTAssertEqual(helloAnswer.reason, again.reason)
+    }
+
+    // MARK: A Margin moved onto an item (review of #6557)
+
+    /// Filed into a session, its answer lost, then moved onto an item: the session store records its id the way it
+    /// records a delete, and the item's copy lives only in the app's database.
+    private func filedThenMoved(_ margin: WatchMarginTransfer) async throws -> LiveSessionFileWorker {
+        let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
+        try await worker.save(LiveSession(id: "live", startedAt: t0), generation: 1)
+        try deliver(worker, margin)
+        _ = await worker.fileWatchInbox(now: t0.addingTimeInterval(20))
+        _ = try await worker.removeMovedMargins(ids: [margin.marginId], fromSession: "live")
+        return worker
+    }
+
+    func testALateRepeatOfAMovedMarginIsNeverCalledDeleted() async throws {
+        let margin = spoken("m1", at: 10)
+        let worker = try await filedThenMoved(margin)
+        try deliver(worker, margin)
+        let again = try onlyAnswer(await worker.fileWatchInbox(now: t0.addingTimeInterval(30)))
+        XCTAssertFalse(again.confirmsFiled, "the phone can't prove where it went, so the Watch keeps its copy")
+        XCTAssertEqual(again.reason, WatchMarginAnswer.deletedOrMovedWords)
+        let sessions = await worker.allSessions()
+        XCTAssertEqual(sessions.flatMap(\.margins).map(\.id), [], "the repeat did not put it back in the session")
+    }
+
+    func testHelloForAMovedMarginGivesTheSameWords() async throws {
+        let margin = spoken("m1", at: 10)
+        let worker = try await filedThenMoved(margin)
+        let hello = WatchEnvelope(seq: 1, sentAt: t0, clock: nil, message: .hello(holding: ["m1"]))
+        let reply = await worker.applyWatch(hello, now: t0.addingTimeInterval(25))
+        let answer = try XCTUnwrap(reply.answers.first)
+        XCTAssertFalse(answer.confirmsFiled)
+        XCTAssertEqual(answer.reason, WatchMarginAnswer.deletedOrMovedWords)
+    }
+
+    func testAMovedMarginDeletedFromItsItemGetsTheSameWords() async throws {
+        // Deleting the item's copy is a database change; the session store already recorded the id at the move.
+        let margin = spoken("m1", at: 10)
+        let worker = try await filedThenMoved(margin)
+        await worker.forgetMargin(id: margin.marginId)
+        try deliver(worker, margin)
+        let again = try onlyAnswer(await worker.fileWatchInbox(now: t0.addingTimeInterval(30)))
+        XCTAssertFalse(again.confirmsFiled)
+        XCTAssertEqual(again.reason, WatchMarginAnswer.deletedOrMovedWords)
     }
 
     // MARK: Putting a recording back never leaves half a file or loses one (review of #6557)
