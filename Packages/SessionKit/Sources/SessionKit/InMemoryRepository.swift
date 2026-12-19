@@ -221,7 +221,8 @@ public class InMemorySessionRepository: SessionRepository, @unchecked Sendable {
         if interjection.listenerReadAloud == nil { interjection.listenerReadAloud = importedCommentaryInterjections[interjection.id]?.listenerReadAloud }
         if interjection.localTranscript == nil { interjection.localTranscript = importedCommentaryInterjections[interjection.id]?.localTranscript } // #6155
         if interjection.decision != nil, interjection.decision?.reachedAt == nil { // #6345
-            interjection.decision?.reachedAt = importedCommentaryInterjections[interjection.id]?.decision?.reachedAt
+            let storedReachedAt = importedCommentaryInterjections[interjection.id]?.decision?.reachedAt
+            interjection.decision?.reachedAt = storedReachedAt
         }
         interjection.keepNewerSenderReadAloud(from: importedCommentaryInterjections[interjection.id])
         interjection.keepNewerSenderLeadIn(from: importedCommentaryInterjections[interjection.id])

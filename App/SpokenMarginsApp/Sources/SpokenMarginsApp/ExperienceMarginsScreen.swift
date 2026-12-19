@@ -608,7 +608,7 @@ struct ExperienceMarginsScreen: View, Equatable {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(row.interjection.answersStop != nil ? "My answer to a question" : row.interjection.replyTo == nil ? "My Margin" : "My reply to a shared Margin"). \(row.captionDescription().trimmingCharacters(in: CharacterSet(charactersIn: "."))). \(row.needsAttention && row.preview == row.attentionDescription ? "" : "\(row.preview). ")\(itemTitle).")
+        .accessibilityLabel("\(Self.ownRowKind(row.interjection)). \(row.captionDescription().trimmingCharacters(in: CharacterSet(charactersIn: "."))). \(row.needsAttention && row.preview == row.attentionDescription ? "" : "\(row.preview). ")\(itemTitle).")
         // The star and the photo on the row are pictures; the listener hears them as the row's value.
         .accessibilityValue(MarginRowAccessibility.value(
             starred: row.interjection.isStarredForSharing == true,
@@ -1294,5 +1294,14 @@ private struct SentLinkLineView: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(line.accessibilityLabel)
         .accessibilityIdentifier("margins.sentLink.\(itemID)")
+    }
+}
+
+extension ExperienceMarginsScreen {
+    /// What VoiceOver calls one of the listener's own rows: an answer to an assistant's question (#6345), a reply, or a Margin.
+    static func ownRowKind(_ margin: Interjection) -> String {
+        if margin.answersStop != nil { return "My answer to a question" }
+        if margin.replyTo != nil { return "My reply to a shared Margin" }
+        return "My Margin"
     }
 }
