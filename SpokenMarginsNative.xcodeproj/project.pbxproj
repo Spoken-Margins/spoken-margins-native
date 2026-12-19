@@ -54,6 +54,7 @@
 		743C3A98AF0A4F6C6CEB0477 /* sharing-loop-sam-margin.spokenmargins in Resources */ = {isa = PBXBuildFile; fileRef = 12BCAD96EDD33184A779F29E /* sharing-loop-sam-margin.spokenmargins */; };
 		76005D25F3CFA0070E96DA24 /* ClipboardIntakeClassifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCF082C6D01456C6743B188A /* ClipboardIntakeClassifier.swift */; };
 		78065128412B4F94A3B7B6FD /* LiveSessionMarkInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4862005D70FCAAD37CE521AA /* LiveSessionMarkInbox.swift */; };
+		78BDD80D3D5D2050186C2835 /* ShareSheetRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5DAEEB074F49178AFADEAA3 /* ShareSheetRouting.swift */; };
 		7C7A224F9C752AB93235BBF4 /* LiveSessionActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = E27FC6FB39AAC1CB4DA4C07C /* LiveSessionActivityWidget.swift */; };
 		7F0A333F40F542B3E4C42E1A /* Defuddle-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 8C1BFB86196C5C1BE2E52BEF /* Defuddle-LICENSE.txt */; };
 		813ECE74F243D82C1C573696 /* Kokoro in Resources */ = {isa = PBXBuildFile; fileRef = 8F3CB8553EF550E6A50DC56F /* Kokoro */; };
@@ -75,6 +76,7 @@
 		A978B4713391C8A80029DD08 /* SessionKit in Frameworks */ = {isa = PBXBuildFile; productRef = 857D6087011D0775305B56B7 /* SessionKit */; };
 		AB149D16A2A0482B581B0847 /* SessionKitSharing in Frameworks */ = {isa = PBXBuildFile; productRef = 03B12E07A60683D31E17A8FC /* SessionKitSharing */; };
 		B401E3D73FFFC3B4CCD67491 /* SessionKitAudio in Frameworks */ = {isa = PBXBuildFile; productRef = 34C621C37AF71E6ED22B1045 /* SessionKitAudio */; };
+		B83FE4278E98C22E2A7E57FB /* ShareSheetRouting.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5DAEEB074F49178AFADEAA3 /* ShareSheetRouting.swift */; };
 		BA5EF5EFE4D36D236B420ED6 /* GoogleDocLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35008AA9EAA8179AA2B50C21 /* GoogleDocLink.swift */; };
 		BF4CD875E4DFA95B3AB14636 /* SourceLinkHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69050C3D4931DF4FF8E80364 /* SourceLinkHandoff.swift */; };
 		BFAB396D17668E220C6104D8 /* Supertonic in Resources */ = {isa = PBXBuildFile; fileRef = 0B8C44619E7FAF16175EC2D7 /* Supertonic */; };
@@ -234,6 +236,7 @@
 		9AC0CEE299A474FCA1DE58BE /* popup.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = popup.js; sourceTree = "<group>"; };
 		9DCA8BA796D0A4F2D17C342F /* BundledJavaScript-NOTICES.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "BundledJavaScript-NOTICES.txt"; sourceTree = "<group>"; };
 		9FEFBCF337DFC7DB102DAD5B /* SpokenMarginsApp.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SpokenMarginsApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A5DAEEB074F49178AFADEAA3 /* ShareSheetRouting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareSheetRouting.swift; sourceTree = "<group>"; };
 		AA3E54540069285190E19D1B /* substack-shared-text-post.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = "substack-shared-text-post.html"; sourceTree = "<group>"; };
 		B0E665415E1CA9540B3692BC /* icon-96.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icon-96.png"; sourceTree = "<group>"; };
 		B7320FFAE0B872D361CC2789 /* SharedAudioHandoffFolder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedAudioHandoffFolder.swift; sourceTree = "<group>"; };
@@ -470,12 +473,22 @@
 				F509B33704F18191A362D38D /* Resources */,
 				61E0A1E977F3456236F0C7D9 /* SessionKit */,
 				EE2767B5F5BD53E79758E8D4 /* SharedResources */,
+				31249CC7487F7E5F49C86585 /* ShareRouting */,
 				5B74E9616092FD1489F4F709 /* Sources */,
 				34447A1CD52ADC20F1369A5C /* Sources */,
 				CA56E872559E3D6C366F3C1B /* TestFixtures */,
 				089BEE7203E243E68BBEEA0F /* v1 */,
 				FD1F64C96AF6992C79DA59C5 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		31249CC7487F7E5F49C86585 /* ShareRouting */ = {
+			isa = PBXGroup;
+			children = (
+				A5DAEEB074F49178AFADEAA3 /* ShareSheetRouting.swift */,
+			);
+			name = ShareRouting;
+			path = App/ShareRouting;
 			sourceTree = "<group>";
 		};
 		34447A1CD52ADC20F1369A5C /* Sources */ = {
@@ -1091,6 +1104,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				78BDD80D3D5D2050186C2835 /* ShareSheetRouting.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1113,6 +1127,7 @@
 				EDDCF26F9D6C48C4A0082CFC /* ListenerErrorText.swift in Sources */,
 				41572750371458FB46B2BF6C /* MeetingDocTitle.swift in Sources */,
 				9DF71AB10602E88078877626 /* PlainTextFileDecoding.swift in Sources */,
+				B83FE4278E98C22E2A7E57FB /* ShareSheetRouting.swift in Sources */,
 				4107C26D658CC87B390521AA /* SharedAudioHandoffFolder.swift in Sources */,
 				5B04BF1EB67F10D7DE9C944B /* SharedPDFTooLarge.swift in Sources */,
 				A2D0366161FA302E7139746D /* SharedTextIntake.swift in Sources */,
