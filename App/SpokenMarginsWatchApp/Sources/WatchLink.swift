@@ -45,11 +45,14 @@ final class WatchLink: NSObject, ObservableObject {
     private override init() {
         super.init()
         Task { [files] in
-            let saved = await files.loadState()
-            if let saved {
+            let read = await files.loadState()
+            if let saved = read?.state {
                 ledger = saved.ledger
                 model = saved.model
                 seq = saved.seq
+            }
+            if let read, !read.lost.isEmpty {
+                WatchDiagnostics.failed(read.keptAside == nil ? "stateUnreadable" : "stateUnreadableKeptAside")
             }
             isLoaded = true
             let waiting = waitingForLoad
@@ -498,13 +501,6 @@ extension WatchLink: WCSessionDelegate {
     }
 }
 
-/// What the Watch keeps across launches.
-struct WatchLinkState: Codable, Sendable {
-    var ledger: WatchMarginLedger
-    var model: WatchSessionModel
-    var seq: Int
-}
-
 /// The Watch's files: recordings, and the state file, written off the main thread on one serial queue, so writes land
 /// in the order they were made.
 final class WatchLinkFiles: @unchecked Sendable {
@@ -533,15 +529,16 @@ final class WatchLinkFiles: @unchecked Sendable {
         return support.appending(path: "WatchLinkState.json")
     }
 
-    /// Read once at launch, on the files queue: a few kilobytes.
-    func loadState() async -> WatchLinkState? {
-        await withCheckedContinuation { (done: CheckedContinuation<WatchLinkState?, Never>) in
+    /// Read once at launch, on the files queue: a few kilobytes. What doesn't read is left out part by part, and the
+    /// file is kept aside first, so the next save never writes over a ledger this build couldn't read (#6549).
+    func loadState() async -> WatchLinkStateFile.Read? {
+        await withCheckedContinuation { (done: CheckedContinuation<WatchLinkStateFile.Read?, Never>) in
             queue.async {
-                guard let url = Self.stateURL(), let data = try? Data(contentsOf: url) else {
+                guard let url = Self.stateURL() else {
                     done.resume(returning: nil)
                     return
                 }
-                done.resume(returning: try? WatchContractCoding.decoder.decode(WatchLinkState.self, from: data))
+                done.resume(returning: WatchLinkStateFile.read(url))
             }
         }
     }
