@@ -663,7 +663,7 @@ class WorkflowWiringTests(unittest.TestCase):
         bridge = (self.workflow.parent / conflicts.BRIDGE).read_text()
         self.assertIn('workflow_dispatch:', bridge)
         self.assertRegex(bridge, r'inputs:\n\s+pr:')
-        self.assertIn('PR: ${{ github.event.pull_request.number || inputs.pr }}', bridge)
+        self.assertIn('PR: ${{ inputs.pr }}', bridge)  # dispatch and schedule only since #6453
         self.assertIn('--pr "$PR" --action edited', bridge)
 
 

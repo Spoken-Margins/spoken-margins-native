@@ -508,9 +508,11 @@ class RequestWorkflow(unittest.TestCase):
         self.doc = parse(ROOT / '.github/workflows/testflight-request.yml')
         self.job = self.doc['jobs']['start']
 
-    def test_only_the_owners_upload_label_on_an_issue_or_pr_starts_it(self):
+    def test_only_the_owners_upload_label_on_an_issue_starts_it(self):
+        # Issues only since #6453: the PR trigger was `pull_request_target`, which GitHub blocks in public repositories
+        # since 2026-12-02, and this job holds the App's key.
         triggers = next(self.doc[key] for key in ('on', True, 'true') if key in self.doc)
-        self.assertEqual(triggers, {'issues': {'types': ['labeled']}, 'pull_request_target': {'types': ['labeled']}})
+        self.assertEqual(triggers, {'issues': {'types': ['labeled']}})
         self.assertEqual(self.job['if'], "github.event.label.name == 'upload' && github.event.sender.login == 'uncomposed'")
         self.assertEqual(self.doc['permissions'], {})
 

@@ -1,7 +1,7 @@
-# The `automerge` label queues the PR in GitHub's merge queue; removing it takes the PR out (#4693, merge queue
-# move). Agents keep arming PRs the way they do today, so no session's instructions change at switch-over.
+# The `automerge` label queues the PR in GitHub's merge queue at the next sweep; removing it takes the PR out at the
+# next sweep (#4693, merge queue move; #6453, sweeps only). Agents keep arming PRs the way they do today.
 # scripts/merge_queue_label_bridge.py says what it does; drafts and "do not merge" / "throwaway" PRs are never queued,
-# and retitling or drafting an armed PR (`edited`, `converted_to_draft`) takes it out again.
+# and retitling or drafting an armed PR takes it out again at the next sweep.
 #
 # Inert until switch-over: every job needs the repository variable MERGE_QUEUE to be `on`.
 # At switch-over, in the same hour:
@@ -26,43 +26,63 @@
 # MERGE_QUEUE_TOKEN when the App token can't be minted (the mint step may fail without failing the job); GITHUB_TOKEN.
 # FALLBACK_GH_TOKEN keeps the "could not queue" comment working when the queueing token is refused (#4937).
 # The environment: `agent-identity` allows main only, and the rule is matched against GITHUB_REF, which is the default
-# branch for `pull_request_target` and `schedule` and the dispatched ref for `workflow_dispatch` (dispatch it on main;
-# the VPS backstop does). `deployment: false` keeps the job from making a deployment, so PRs show no deployment entry
-# for every bridge run; it works because the environment has no custom protection rule (docs.github.com/en/actions/
-# how-tos/deploy/configure-and-manage-deployments/control-deployments).
-# A label added with GITHUB_TOKEN (by another workflow) starts no run here; the sweep queues those. The sweep never
-# takes a PR out: a PR set to merge without the label may be the owner's own Merge tap. A label removed with
-# GITHUB_TOKEN therefore leaves the PR queued; take it out with `gh pr merge --disable-auto` or by hand.
+# branch for `schedule` and the dispatched ref for `workflow_dispatch` (dispatch it on main; the VPS backstop does).
+# `deployment: false` keeps the job from making a deployment record; it works because the environment has no custom
+# protection rule (docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/control-deployments).
 #
-# `pull_request_target`, not `pull_request`: the script comes from main and nothing from the PR is checked out or run.
+# Starts (#6453): `workflow_dispatch` and `schedule` only, never a PR event. This job holds the App's private key, and
+# `pull_request_target` is the one event anyone can cause (by opening a PR from a fork) that runs with the repository's
+# secrets; GitHub blocks it by default in public repositories since 2026-12-02, and every PR-event run here has ended
+# `startup_failure` since. The rule: a job that holds the App key starts only from an event a stranger cannot cause.
+# So the sweep is the only path. The VPS (ops/dispatch-backstop/) fires `workflow_dispatch` when no run began in the
+# last 15 minutes, and the one daily tick is the last resort, so a PR is queued within about 15 minutes of being armed,
+# not seconds. A shorter cadence is a follow-up that changes the backstop together with its deploy. The script reads
+# from each PR's timeline what the PR events used to say: a re-arm, and a label taken off a PR set to merge. A dispatch with `pr` checks that one PR (lane_conflicts.py's hand-off uses it). There is no
+# `workflow_run` start: a sweep when any PR's check finishes would race GitHub's removal of a failed group.
 #
-# Start (#4866): the sweep that queues PRs armed by a token-made label change used to wait for a 15-minute cron GitHub ran
-# 4 times of 96 in the 24 hours to 2026-11-21. Now a PR's own `opened`, `reopened`, `synchronize` and `ready_for_review`
-# run the one-PR check (armed PRs only), and the VPS (ops/dispatch-backstop/) fires `workflow_dispatch` for the sweep when
-# no run began in the last 15 minutes; the one daily tick is the last resort. There is no `workflow_run` start: a sweep
-# when any PR's check finishes would queue a PR whose merge group just failed, or one taken out by hand, before
-# merge_queue_dequeued.py has taken `automerge` off it (ci_model scenario d showed the second failing group).
+# Second start (#6453 review). A 20-minute cron runs beside the VPS so a PR is still queued, late, when the VPS is
+# down. It is lossy: on 2026-12-18 this repository's 15-, 20-, 30- and 60-minute crons (conflict-resolver,
+# open-cloud-prs, owner-tap-alert, testflight-testers-request) each ran 4 or 5 times in the last 24 hours, with a
+# median gap of 6 to 6.6 hours and a longest gap of about 11 hours. 20 minutes, not 10: test_scheduled_workflows.py
+# keeps every cron of 15 minutes or less off a workflow no event starts, and GitHub ran the shorter crons no more
+# often. A schedule run counts for the VPS's "no run in 15 minutes" test (COUNTED_EVENTS), so while the VPS works the
+# cron adds almost no sweeps. The CI model (scripts/ci_model.py SNAPSHOT schedule_observed) still gives this file one
+# schedule run every 12 hours, about the longest gap seen, so it credits the cron with nothing; scripts/ci_harness.py's KNOWN
+# lists what that leaves.
 #
-# Cost and catch: one Linux job of seconds per `automerge` label change, title edit or draft, one more per push to or
-# opening of an unarmed PR (the `new-head` job, #5162), plus a seconds-long
-# sweep every 15 minutes (only with MERGE_QUEUE on; otherwise each run is a skipped job). Its real cost is the merge
-# group runs each queueing starts (Linux, plus a Mac for a Swift diff). The `needs-fix` guard bounds that to one group
-# per arming: a PR whose group failed gets `needs-fix` and loses `automerge` (merge_queue_dequeued.py), and is not
-# queued again until someone adds `automerge` again. No tokens. It catches every armed
-# PR that would otherwise sit unqueued after switch-over (18 armed PRs on 2026-11-19), and an armed throwaway PR
-# (#4696 carried `automerge` with "do not merge to main" in its title). Waste signal: a month in which agents run
-# `gh pr merge` themselves and the bridge queues nothing.
+# Mark first, queue second (#6453). The first step runs merge_queue_dequeued.py --sweep, which replaces the
+# `merge-queue-dequeued` workflow (also `pull_request_target`, also blocked): for each open PR GitHub took out of the
+# queue since it was last armed, it posts the notifier's comment, adds `needs-fix` and takes `automerge` off for a
+# failed group, or leaves the setup-retry marker for a failure outside the PR's code, once per removal. Only then
+# does the second step queue. The bridge also refuses any PR whose latest removal that step has not marked (a failed
+# step, or a removal between the two steps), so a failed PR is never queued again by the run that should mark it.
+# The notifier posts with GITHUB_TOKEN, as the old workflow did: its markers count only when the Actions bot wrote
+# them, since anyone can comment on a public PR.
+#
+# Nothing from a PR is checked out or run: the scripts come from main. Everything read from PRs (titles, labels,
+# comments, branch names) is data in Python; no PR text reaches a shell string or a `${{ }}` inside `run:`.
+#
+# Cost and catch: one Linux job of about 10 to 50 seconds per sweep (one billed minute), every 15 minutes while the
+# VPS backstop runs: about 96 a day with MERGE_QUEUE on, as before (the PR-event starts it replaces failed at startup
+# and cost nothing). The 20-minute cron adds at most 72 a day if GitHub ran every tick and the VPS were down; at the
+# observed 4 or 5 ticks a day, about 5 billed minutes, and while the VPS runs a tick mostly replaces a dispatch.
+# Standard Linux runners are free on a public repository. Its real
+# cost is the merge group runs each queueing starts (Linux, plus a Mac for a Swift diff), and the mark step bounds
+# that to one group per arming: on 2026-12-18, with no mark, #6371 failed 19 groups and #6375 3,
+# and one PR merged between 03:18Z and 13:30Z. The mark step also cancels runs of merge groups that no longer exist.
+# Waste signal: a month in which agents run `gh pr merge` themselves and the bridge queues nothing, or in which the
+# mark step marks no removal. For the 20-minute cron: a month in which the VPS never went 30 minutes without a
+# dispatch, so no schedule run started a sweep the VPS would not have.
 name: merge-queue-label-bridge
 
 on:
-  pull_request_target:
-    types: [labeled, unlabeled, edited, converted_to_draft, opened, reopened, synchronize, ready_for_review]
   schedule:
-    - cron: '7 6 * * *'  # last resort only
+    - cron: '13,33,53 * * * *'  # a second, lossy start beside the VPS (see "Second start" above)
+    - cron: '7 6 * * *'  # last resort only; the VPS backstop dispatches every 15 minutes
   workflow_dispatch:
     inputs:
       pr:
-        description: 'Queue only this PR; empty sweeps every open PR that carries automerge'
+        description: 'Check only this PR (a number); empty sweeps every open PR'
         required: false
         type: string
         default: ''
@@ -70,23 +90,17 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  issues: write    # the notifier's comment and the needs-fix label
+  actions: write   # the notifier cancels runs of merge groups that no longer exist
 
 jobs:
   bridge:
     name: merge queue label bridge
-    if: >-
-      vars.MERGE_QUEUE == 'on' &&
-      (github.event_name != 'pull_request_target' || github.event.label.name == 'automerge' ||
-       (github.event.action == 'edited' && github.event.changes.title) ||
-       github.event.action == 'converted_to_draft' ||
-       ((github.event.action == 'opened' || github.event.action == 'reopened' || github.event.action == 'synchronize' ||
-         github.event.action == 'ready_for_review') &&
-        contains(github.event.pull_request.labels.*.name, 'automerge')))
-    # On the job, not the workflow: a run for another label skips this job and so never joins the group, where it
-    # would replace a pending `automerge` run (a concurrency group keeps only its newest pending run).
+    if: vars.MERGE_QUEUE == 'on'
+    # One group for every run: two runs never mark the same removal twice. A pending run is replaced by a newer one,
+    # and a sweep does everything a one-PR run does (a hand-off's label swap is a label taken off a PR set to merge).
     concurrency:
-      # Hold checks get their own group, so an `edited` run never replaces a pending `labeled`/`unlabeled` one.
-      group: merge-queue-label-bridge-${{ github.event.pull_request.number || inputs.pr || 'sweep' }}-${{ (github.event.action == 'labeled' || github.event.action == 'unlabeled') && 'label' || 'check' }}
+      group: merge-queue-label-bridge
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -100,8 +114,10 @@ jobs:
           ref: main
           persist-credentials: false
           # owner_review_tap.py: the owner's approval of the head arms a PR as `owner-tap` does (2026-11-24).
+          # merge_queue_dequeued.py: the mark step, and the bridge's rule for which removals are still unmarked.
           sparse-checkout: |
             scripts/merge_queue_label_bridge.py
+            scripts/merge_queue_dequeued.py
             scripts/owner_review_tap.py
             scripts/owner_tap_paths.py
           sparse-checkout-cone-mode: false
@@ -119,43 +135,28 @@ jobs:
           permission-issues: write
           # Queueing a PR that edits .github/workflows/ needs it (#5189).
           permission-workflows: write
+      - name: Mark PRs the merge queue removed
+        env:
+          # The notifier's comments must come from the Actions bot: the bridge trusts its markers from that account only.
+          GH_TOKEN: ${{ github.token }}
+          # Only for setting a PR to merge again after a group nothing failed in, and for taking a failed PR back out
+          # (#4937, #5281): the App token, else MERGE_QUEUE_TOKEN, else the script uses GH_TOKEN.
+          QUEUE_TOKEN: ${{ steps.app-token.outputs.token || secrets.MERGE_QUEUE_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 scripts/merge_queue_dequeued.py --sweep
       - name: Queue or unqueue
+        # Also after a red mark step: the bridge itself never queues a PR whose latest removal is unmarked.
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.MERGE_QUEUE_TOKEN || github.token }}
           # For the "could not queue" comment only, when GH_TOKEN is refused (#4937): an expired queue token then
           # still leaves a note on the PR instead of only a red run.
           FALLBACK_GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          EVENT: ${{ github.event_name }}
-          ACTION: ${{ github.event.action }}
-          LABEL: ${{ github.event.label.name }}
-          PR: ${{ github.event.pull_request.number || inputs.pr }}
+          PR: ${{ inputs.pr }}
         run: |
-          if [ "$EVENT" = pull_request_target ]; then
-            python3 scripts/merge_queue_label_bridge.py --repo "$GH_REPO" --pr "$PR" --action "$ACTION" --label "$LABEL"
-          elif [ -n "$PR" ]; then
-            python3 scripts/merge_queue_label_bridge.py --repo "$GH_REPO" --pr "$PR" --action edited
-          else
-            python3 scripts/merge_queue_label_bridge.py --repo "$GH_REPO" --sweep
-          fi
-
-  # The required `merge policy` check is a check run merge_policy.py makes through the API, and GitHub files it in the
-  # first GitHub Actions check suite made for the head SHA (#5162). When that first suite is this workflow's run and
-  # its only job was skipped (an unarmed PR's `opened` or `synchronize`), the suite reads "skipped", and GitHub then
-  # refuses to queue the PR with "Required status check 'merge policy' is expected" although the check passed: on
-  # 2026-11-23 eleven armed PRs (#5147, #5155 among them) sat green and unqueued, and every one had its check in a
-  # skipped bridge suite. This job runs exactly when `bridge` skips on a new head, so this workflow's suite always
-  # ends `success` there. It does nothing else: no checkout, no token use.
-  new-head:
-    name: merge queue label bridge (new head)
-    if: >-
-      vars.MERGE_QUEUE == 'on' && github.event_name == 'pull_request_target' &&
-      (github.event.action == 'opened' || github.event.action == 'reopened' || github.event.action == 'synchronize' ||
-       github.event.action == 'ready_for_review') &&
-      !contains(github.event.pull_request.labels.*.name, 'automerge')
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    permissions: {}
-    steps:
-      - name: Nothing to queue
-        run: echo "Not armed with automerge; this job only keeps the check suite from reading skipped (#5162)."
+          case "$PR" in
+            '') python3 scripts/merge_queue_label_bridge.py --repo "$GH_REPO" --sweep ;;
+            *[!0-9]*) echo "::error::the pr input must be a PR number"; exit 1 ;;
+            *) python3 scripts/merge_queue_label_bridge.py --repo "$GH_REPO" --pr "$PR" --action edited ;;
+          esac

@@ -11,7 +11,7 @@ act on what it prints, then reply:
   scripts/sm_sweep.py --json           the same facts for scripts
   scripts/sm_sweep.py --status-json F  use a saved `scripts/sm_status.py --json` output (F or - for stdin)
 
-It looks for twenty things:
+It looks for twenty-two things:
   1. free Claude slots against the Dial (#589): its Threads box less the Claude threads active from their claim
      and stop notes (ops/dial/dial_gate.py's own reading), with the ready issues to start; Codex workers are
      counted against Codex's box and never against Claude's
@@ -88,6 +88,9 @@ It looks for twenty things:
      after 2026-12-11. So this rule reads REST, is red, and --apply moves the issue itself: it removes `needs-design`,
      adds `ready` unless another state holds the issue, and comments once. Rule 18 sends an unblocked owner ask to
      `ready`, never back to `needs-design`
+  22. a workflow whose last STARTUP_STREAK runs on one event all ended `startup_failure`, the newest in the last 24
+     hours (#6453): from 2026-12-02 GitHub refused every `pull_request_target` run in this public repository, and
+     four workflows failed at startup for 16 days, about 95 red runs a day, before anyone saw it
   Silent `in-progress` claims (#3247, #1507) are rule 3.
 
 --apply also closes those (rule 8), commenting once and removing only `ready` and `in-progress`. Every other label,
@@ -114,6 +117,7 @@ a hold names, and at most DRIFT_READ_CAP issue-comment reads for reverts; what t
 Rule 16 adds one page of open PRs, one commit read per unarmed PR, one issue read per issue a stalled PR names and one
 timeline read per stalled PR with no issue of its own
 (about 10 calls on 2026-12-02); --apply files at most three issues, each with three more writes and two reads.
+Rule 22 adds one read of the last day's startup failures and one short runs read per workflow and event in it.
 """
 from __future__ import annotations
 
@@ -808,6 +812,38 @@ def schedule_gaps(api, now, workflows=None, slots=None):
     return gaps
 
 
+STARTUP_STREAK = 3          # rule 22: this many runs in a row on one event, all `startup_failure`
+STARTUP_WINDOW = dt.timedelta(hours=24)
+
+
+def startup_failures(api, now):
+    """Rule 22 (#6453): workflows whose last STARTUP_STREAK runs on one event all ended `startup_failure`, the newest
+    inside STARTUP_WINDOW, as rows {workflow, event, count, newest}; count is the day's startup failures for that pair.
+    A workflow that stopped failing, or stopped being started on that event (a trigger removed), drops off after a day.
+    Raises GitHubError when a read fails, so a failure is unreadable, never clean."""
+    since = (now - STARTUP_WINDOW).strftime('%Y-%m-%dT%H:%M:%SZ')
+    query = urllib.parse.urlencode({'status': 'startup_failure', 'created': f'>={since}', 'per_page': 100})
+    failed = (api.get(f'actions/runs?{query}') or {}).get('workflow_runs') or []
+    pairs = {}
+    for run in failed:
+        path = run.get('path') or ''
+        if not path.startswith('.github/workflows/'):
+            continue
+        key = (path.rsplit('/', 1)[1].split('@')[0], run.get('event'))
+        row = pairs.setdefault(key, {'workflow': key[0], 'event': key[1], 'count': 0, 'newest': run['created_at']})
+        row['count'] += 1
+        row['newest'] = max(row['newest'], run['created_at'])
+    rows = []
+    for (workflow, event), row in sorted(pairs.items()):
+        if row['count'] < STARTUP_STREAK:
+            continue
+        query = urllib.parse.urlencode({'event': event, 'per_page': STARTUP_STREAK})
+        last = (api.get(f'actions/workflows/{workflow}/runs?{query}') or {}).get('workflow_runs') or []
+        if len(last) >= STARTUP_STREAK and all(r.get('conclusion') == 'startup_failure' for r in last[:STARTUP_STREAK]):
+            rows.append(row)
+    return rows
+
+
 def stalled_prs(api, now, trunk=None):
     """Rule 16: open PRs nobody is moving, as rows {number, title, base, kind, committed_at, labels, named, own,
     trackers, closed, unknown}. Kinds, each by its head commit's age: `draft` (STALL_QUIET), `kept-draft` (a "do not
@@ -1205,6 +1241,10 @@ def collect(api, now, snapshot=None, ops_api=None):
     except (sm_status.GitHubError, KeyError, TypeError, ValueError):
         gaps = None
     try:
+        startups = startup_failures(api, now)
+    except (sm_status.GitHubError, KeyError, TypeError, ValueError):
+        startups = None
+    try:
         drafts = stalled_prs(api, now)
     except (sm_status.GitHubError, KeyError, TypeError, ValueError):
         drafts = None
@@ -1234,6 +1274,7 @@ def collect(api, now, snapshot=None, ops_api=None):
             'tick': latest_tick(tick_comments), 'ready': ready, 'in_progress': claims, 'untriaged': untriaged, 'outside': outside, 'merged_fixes': merged, 'drift': drifted,
             'claude_active': [t['title'] for t in active], 'codex_active': [t['title'] for t in codex_active],
             'desk_seen': desk_seen, 'comments_complete': comments_complete, 'schedule_gaps': gaps,
+            'startup_failures': startups,
             'stalled_prs': drafts, 'tracker_designs': designs, 'queueless': queue_less, 'unblocked': free,
             'owner_design': owner_design}
 
@@ -1439,6 +1480,15 @@ def decide(facts, window=STALE_AFTER):
             'them: ask the Mac finisher\'s thread to read `journalctl -u sm-dispatch-backstop -n 20` on the VPS (a '
             'FAILED line names the cause; no lines means the timer is off), and dispatch the workflow by hand meanwhile '
             '(#4866, #4937).', issues=[4866])
+
+    startups = facts.get('startup_failures')      # rule 22
+    if startups:
+        each = '; '.join(f'{r["workflow"]} on `{r["event"]}`: {r["count"]} in 24 hours, newest {r["newest"]}'
+                         for r in startups)
+        act('startup-failure', RED, f'{each}. Every recent run of these ended `startup_failure`, so the job never '
+            'started: GitHub refused the workflow before any step ran (a blocked event such as `pull_request_target` '
+            'in a public repository, a bad `uses:`, a disabled action, or a YAML error). Open the newest run\'s page for '
+            'GitHub\'s reason and file an issue (#6453).', issues=[6453])
 
     taps = facts['snapshot'].get('owner_taps')      # rule 20; absent from a snapshot saved before #5696
     if taps:

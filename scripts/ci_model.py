@@ -78,7 +78,11 @@ SNAPSHOT = {
                                                              'against a 15-minute cron'},
         'merge-queue-label-bridge.yml': {'gap_minutes': 720, 'evidence': 'one schedule run (12:45Z) between the '
                                                                          'switch-over at 04:02Z and 17:58Z on '
-                                                                         '2026-11-20, against a 15-minute cron'},
+                                                                         '2026-11-20, against a 15-minute cron. '
+                                                                         'Kept for its 20-minute cron (#6453): on '
+                                                                         '2026-12-18 the repo\'s 15- to 60-minute '
+                                                                         'crons ran 4 or 5 times in 24 hours, median '
+                                                                         'gap 6 to 6.6 hours, longest about 11 hours'},
     },
 }
 
@@ -688,9 +692,24 @@ class Tree:
 
     def module(self, name: str, rel: str):
         if name not in self._modules:
-            for extra in (self.root / 'scripts', self.root / Path(rel).parent):
-                if str(extra) not in sys.path:
-                    sys.path.insert(0, str(extra))
+            # A script that imports a sibling (the bridge imports merge_queue_dequeued, #6453) must get this tree's
+            # copy. Under `ci_harness.py --diff` the other tree loads first, so put this tree's directories first and
+            # drop any sibling another tree left in sys.modules under the same name.
+            extras = [self.root / 'scripts', self.root / Path(rel).parent]
+            for extra in reversed(extras):
+                while str(extra) in sys.path:
+                    sys.path.remove(str(extra))
+                sys.path.insert(0, str(extra))
+            for key, loaded in list(sys.modules.items()):
+                path = getattr(loaded, '__file__', None)
+                if not path or key.startswith('ci_model_'):
+                    continue
+                path = Path(path)
+                for extra in extras:
+                    if path.parent != extra and path.name.endswith('.py') and (extra / path.name).is_file() \
+                            and path.stem == key and path.parent.name == extra.name:
+                        del sys.modules[key]
+                        break
             spec = importlib.util.spec_from_file_location(f'ci_model_{name}_{id(self)}', self.root / rel)
             module = importlib.util.module_from_spec(spec)
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
@@ -759,6 +778,11 @@ class World:
         self.group_sha = None
         self.now = 0
         self.events: dict[int, dict] = {}
+        # The PR's timeline as GraphQL lists it (#6453): label events and removals from the queue, which the bridge's
+        # sweep reads now that no PR event starts it.
+        self.timeline: list[dict] = []
+        self.removals = itertools.count(1)
+        self.auto_merge_at = None
 
     # events
     def post(self, at, kind, cause=None, **payload):
@@ -770,6 +794,12 @@ class World:
     def clock(self):
         """The simulated time as the API prints it, for the markers the scripts write (the model starts at 10:00 UTC)."""
         return datetime.datetime(2026, 11, 20, 10, 0, tzinfo=datetime.timezone.utc) + datetime.timedelta(minutes=self.now)
+
+    def stamp(self):
+        """A timeline time (#6453). It runs on a date after the old `dequeued` workflow stopped
+        (merge_queue_dequeued.HANDLED_BEFORE), so every removal here is the sweep's to mark; only the order matters."""
+        when = datetime.datetime(2026, 12, 18, 10, 0, tzinfo=datetime.timezone.utc) + datetime.timedelta(minutes=self.now)
+        return when.strftime('%Y-%m-%dT%H:%M:%SZ')
 
     def note(self, event, text):
         self.log.append({'at': self.now, 'event': event['id'] if event else None, 'text': text})
@@ -803,6 +833,8 @@ class World:
         before = label in self.labels
         (self.labels.add if add else self.labels.discard)(label)
         if before != add:
+            self.timeline.append({'__typename': 'LabeledEvent' if add else 'UnlabeledEvent', 'createdAt': self.stamp(),
+                                  'label': {'name': label}})
             self.post(at, 'pr', cause, action='labeled' if add else 'unlabeled', label=label, token=token)
 
     # schedules
@@ -990,6 +1022,12 @@ class World:
         if not self.flags['dequeue_keeps_auto_merge']:
             self.auto_merge = False
         self.note(cause, f'merge group {self.group_sha[:7]} dequeued ({reason}: {", ".join(names)}) (A9, A10)')
+        # What the timeline shows (checked on #6375 and #6371, 2026-12-18): the reason in lower case, and the group's
+        # commit, whose parents are the base and the PR head.
+        self.timeline.append({'__typename': 'RemovedFromMergeQueueEvent', 'id': f'RFMQE_{next(self.removals)}',
+                              'createdAt': self.stamp(), 'reason': reason.lower(),
+                              'beforeCommit': {'oid': self.group_sha,
+                                               'parents': {'nodes': [{'oid': 'base'}, {'oid': self.head}]}}})
         self.post(self.now, 'dequeued', cause['id'], reason=reason, token='github')
 
     def step(self, event):
@@ -1187,8 +1225,9 @@ class FakeBridgeGitHub:
         w = self.w
         return {'id': 'PR_1', 'number': 1, 'isDraft': False, 'title': w.s.title, 'state': 'OPEN' if w.merged_at is None
                 else 'MERGED', 'labels': {'nodes': [{'name': n} for n in sorted(w.labels)]},
-                'autoMergeRequest': {'enabledAt': 'now'} if w.auto_merge else None,
-                'mergeQueueEntry': {'id': 'MQE'} if w.in_queue else None}
+                'autoMergeRequest': {'enabledAt': w.auto_merge_at or w.stamp()} if w.auto_merge else None,
+                'mergeQueueEntry': {'id': 'MQE', 'enqueuedAt': w.auto_merge_at or w.stamp()} if w.in_queue else None,
+                'headRefOid': w.head, 'baseRefName': 'main', 'timelineItems': {'nodes': list(w.timeline)}}
 
     def open_pulls(self):
         return [self.pull(1)] if self.w.merged_at is None else []
@@ -1199,6 +1238,9 @@ class FakeBridgeGitHub:
     def comments(self, number):
         return '\n'.join(c['body'] for c in self.w.comments)
 
+    def trusted_comments(self, number):
+        return '\n'.join(c['body'] for c in self.w.comments if c['user']['login'] == 'github-actions[bot]')
+
     def comment(self, number, body):
         self.w.comments.append({'body': body, 'user': {'login': 'github-actions[bot]'}, 'author_association': 'NONE'})
 
@@ -1207,6 +1249,7 @@ class FakeBridgeGitHub:
 
     def merge(self, number):
         self.w.auto_merge = True
+        self.w.auto_merge_at = self.w.stamp()
         self.w.enqueued_by = self.token
         self.w.note(self.cause, f'bridge: auto-merge on (as {self.token})')
         return 0, ''
@@ -1222,6 +1265,12 @@ class FakeBridgeGitHub:
 def b_bridge(world, run, job, ctx, cause):
     bridge = world.tree.module('bridge', 'scripts/merge_queue_label_bridge.py')
     event = ctx['github']['event']
+    # #6453: the job's first step marks removals (merge_queue_dequeued.py --sweep, with GITHUB_TOKEN), then it queues.
+    if 'merge_queue_dequeued.py --sweep' in (world.tree.root / '.github/workflows/merge-queue-label-bridge.yml').read_text():
+        module = world.tree.module('dequeued', 'scripts/merge_queue_dequeued.py')
+        marked = io.StringIO()
+        module.sweep(FakeDequeueGitHub(world, 'github_token', cause), out=marked)
+        world.note(cause, 'mark: ' + ' | '.join(line for line in marked.getvalue().splitlines() if line.strip()))
     args = ['--repo', REPO]
     if ctx['github']['event_name'] == 'pull_request_target':
         args += ['--pr', '1', '--action', event['action'], '--label', (event.get('label') or {}).get('name') or '']
@@ -1288,6 +1337,10 @@ class FakeDequeueGitHub:
 
     def queue_heads(self):
         return set()
+
+    def open_pulls(self):
+        """The sweep's PR list (#6453): the one PR, as the label bridge's fake shows it."""
+        return [FakeBridgeGitHub(self.w, self.token, self.cause).pull(1)] if self.w.merged_at is None else []
 
     def post(self, path, body):
         if path.endswith('/comments'):

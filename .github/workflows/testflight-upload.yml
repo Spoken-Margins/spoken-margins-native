@@ -2,7 +2,7 @@
 #
 # Who starts it: the spoken-margins-agent App, never the owner's login (owner's call, 2026-11-23). The approval
 # environment prevents self-review, so GitHub refuses his approval on a run his login started, and cloud sessions act
-# as his login. He adds the label `upload` to an issue or PR, and testflight-request.yml starts this run as the App.
+# as his login. He adds the label `upload` to an issue, and testflight-request.yml starts this run as the App.
 # A run his login starts is refused in `check`, before he is asked for an approval he can't give.
 #
 # Until now every upload ran on the owner's Mac (the owner overlay's "Releasing a build"), so with the Mac lost or

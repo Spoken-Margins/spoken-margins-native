@@ -281,13 +281,14 @@ class QueueActsAsTheApp(unittest.TestCase):
 
     CASES = {
         'merge-queue-label-bridge.yml': ('bridge', 'Queue or unqueue', 'GH_TOKEN'),
-        'merge-queue-dequeued.yml': ('dequeued', 'Tell the author, cancel dead group runs', 'QUEUE_TOKEN'),
+        # The notifier runs as the bridge's first step since #6453; it sets a PR to merge again with QUEUE_TOKEN.
+        'merge-queue-label-bridge.yml#mark': ('bridge', 'Mark PRs the merge queue removed', 'QUEUE_TOKEN'),
     }
 
     def test_each_queueing_job_mints_the_app_token_before_it_queues(self):
         for name, (job_id, step_name, var) in self.CASES.items():
             with self.subTest(workflow=name):
-                job = parse(ROOT / '.github/workflows' / name)['jobs'][job_id]
+                job = parse(ROOT / '.github/workflows' / name.split('#')[0])['jobs'][job_id]
                 self.assertEqual(job['environment'], {'name': 'agent-identity', 'deployment': False})
                 steps = job['steps']
                 mint = next(i for i, s in enumerate(steps) if is_app_token_mint_only(s))
@@ -409,7 +410,7 @@ class ReadersUseTheAppBudget(unittest.TestCase):
     def test_each_reader_mints_a_read_only_token_first_and_falls_back(self):
         for name, (job_id, step_name) in self.CASES.items():
             with self.subTest(workflow=name):
-                job = parse(ROOT / '.github/workflows' / name)['jobs'][job_id]
+                job = parse(ROOT / '.github/workflows' / name.split('#')[0])['jobs'][job_id]
                 self.assertEqual(job['environment'], {'name': 'agent-identity', 'deployment': False})
                 steps = job['steps']
                 self.assertTrue(is_app_token_mint_only(steps[0]), 'mint before anything that calls the API')

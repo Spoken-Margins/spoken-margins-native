@@ -166,6 +166,21 @@ class NeedsFixTests(unittest.TestCase):
         text = (ROOT / '.github/workflows/merge-queue-label-bridge.yml').read_text()
         self.assertIn('--pr "$PR" --action edited', text)
 
+    def test_automerge_added_after_needs_fix_is_a_re_arm_the_sweep_reads_from_the_timeline(self):
+        # #6453: the `labeled` event no longer starts a run, so the sweep reads the re-arm from the label events.
+        p = pr(7, auto=False, extra=['needs-fix'])
+        p['timelineItems'] = {'nodes': [
+            {'__typename': 'LabeledEvent', 'createdAt': '2026-12-18T10:00:00Z', 'label': {'name': 'needs-fix'}},
+            {'__typename': 'LabeledEvent', 'createdAt': '2026-12-18T11:00:00Z', 'label': {'name': 'automerge'}}]}
+        github = FakeGitHub({7: p})
+        run(github, '--sweep')
+        self.assertEqual((github.removed, github.merged), ([(7, 'needs-fix')], [7]))
+        # needs-fix added after automerge (the notifier, or a person) is not a re-arm.
+        p['timelineItems']['nodes'][0]['createdAt'] = '2026-12-18T12:00:00Z'
+        github = FakeGitHub({7: p})
+        run(github, '--sweep')
+        self.assertEqual((github.removed, github.merged), ([], []))
+
 
 class HeldCommitTests(unittest.TestCase):
     """#5281: a commit that failed two merge groups of only main and itself is not queued again until a new push."""
@@ -255,10 +270,13 @@ class RetitleTests(unittest.TestCase):
         self.assertEqual(run(github, '--pr', '7', '--action', 'labeled')[0], 0)
         self.assertEqual((github.merged, github.disabled, github.dequeued), ([7], [], []))
 
-    def test_the_sweep_never_takes_a_handed_off_pr_out(self):
+    def test_the_sweep_repeats_a_hand_offs_take_out(self):
+        # Until #6453 the sweep never took a PR out; now it repeats the hand-off's one-PR dispatch by `membership`'s
+        # rule (the hand-off time unknown here, so the hand-off wins). A merge set after the hand-off stays: see
+        # test_merge_queue_removals.MembershipTests.
         github = FakeGitHub({7: pr(7, armed=False, queued=True, extra=('needs-mac',))})
         self.assertEqual(run(github, '--sweep')[0], 0)
-        self.assertEqual((github.disabled, github.dequeued), ([], []))
+        self.assertEqual((github.disabled, github.dequeued), ([7], ['PR_7']))
 
     def test_an_ordinary_edit_of_a_queued_pr_changes_nothing(self):
         github = FakeGitHub({7: pr(7, queued=True)})
@@ -628,160 +646,66 @@ class GhRetryTests(unittest.TestCase):
         self.assertEqual((code, len(calls)), (1, 1))
 
 
-class Ctx:
-    """A GitHub expression context: missing properties are null and falsy, as in Actions."""
-
-    def __init__(self, value):
-        self.value = value
-
-    def __getattr__(self, name):
-        value = self.value.get(name) if isinstance(self.value, dict) else None
-        return Ctx(value) if isinstance(value, dict) or value is None else value
-
-    def __bool__(self):
-        return bool(self.value)
-
-    def __eq__(self, other):
-        return False
-
-    __hash__ = object.__hash__
-
-
-def evaluate(expression, github, merge_queue='on', pr_input=''):
-    """Evaluate the small subset of GitHub expressions this workflow uses (||, &&, ==, parentheses, paths)."""
-    python = re.sub(r'!(?!=)', ' not ', expression.replace('||', ' or ').replace('&&', ' and '))
-    # contains(github.event.pull_request.labels.*.name, 'x'): the one `.*` filter this workflow uses
-    python = re.sub(r"contains\(github\.event\.pull_request\.labels\.\*\.name,\s*'([^']+)'\)", r"has_label('\1')", python)
-    names = [label.get('name') for label in ((github.get('event') or {}).get('pull_request') or {}).get('labels') or []]
-    return eval(f'({python})', {'__builtins__': {}},  # noqa: S307 - our own workflow file, test only
-                {'github': Ctx(github), 'vars': Ctx({'MERGE_QUEUE': merge_queue}), 'inputs': Ctx({'pr': pr_input}),
-                 'has_label': lambda name: name in names})
-
-
-def interpolate(template, github):
-    return re.sub(r'\$\{\{(.*?)\}\}', lambda m: str(evaluate(m.group(1), github)), template)
-
-
-def event(action, armed=None, **extra):
-    pull = {'number': 7}
-    if armed is not None:
-        pull['labels'] = [{'name': 'automerge'}] if armed else [{'name': 'docs'}]
-    payload = {'action': action, 'pull_request': pull, **extra}
-    return {'event_name': 'pull_request_target', 'event': payload}
-
-
-class WorkflowExpressionTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        import yaml
-        workflow = yaml.safe_load((ROOT / '.github/workflows/merge-queue-label-bridge.yml').read_text())
-        cls.job, cls.workflow_on = workflow['jobs']['bridge'], workflow[True]
-
-    def runs(self, github):
-        return bool(evaluate(self.job['if'], github))
-
-    def group(self, github):
-        return interpolate(self.job['concurrency']['group'], github)
-
-    def test_an_edit_run_never_shares_a_group_with_a_label_run(self):
-        # A group keeps only its newest pending run: an `edited` run must not replace a pending `unlabeled` one.
-        label = self.group(event('unlabeled', label={'name': 'automerge'}))
-        self.assertEqual(label, self.group(event('labeled', label={'name': 'automerge'})))
-        self.assertNotEqual(label, self.group(event('edited', changes={'title': {'from': 'x'}})))
-        self.assertNotEqual(label, self.group(event('converted_to_draft')))
-        self.assertIn('-7-', label)
-
-    def test_a_body_only_edit_does_not_run_the_job(self):
-        self.assertFalse(self.runs(event('edited', changes={'body': {'from': 'old'}})))
-        self.assertTrue(self.runs(event('edited', changes={'title': {'from': 'old'}})))
-
-    def test_a_pr_event_checks_an_armed_pr_and_skips_one_that_is_not_armed(self):
-        # #4866: the PR's own events replace the 15-minute sweep. A push to an unarmed PR starts no job at all.
-        for action in ('opened', 'reopened', 'synchronize', 'ready_for_review'):
-            with self.subTest(action):
-                self.assertTrue(self.runs(event(action, armed=True)))
-                self.assertFalse(self.runs(event(action, armed=False)))
-                self.assertFalse(self.runs(event(action)))
-
-    def test_a_new_head_always_gets_a_job_that_runs(self):
-        # #5162: GitHub files merge_policy.py's `merge policy` check run in the first Actions suite of the head SHA. If
-        # that is this workflow's suite with every job skipped, the suite reads "skipped" and GitHub refuses to queue
-        # the PR ("merge policy is expected"). So on every event that brings a new head, exactly one job runs.
-        import yaml
-        jobs = yaml.safe_load((ROOT / '.github/workflows/merge-queue-label-bridge.yml').read_text())['jobs']
-        for action in ('opened', 'reopened', 'synchronize', 'ready_for_review'):
-            for armed in (True, False, None):
-                with self.subTest(action=action, armed=armed):
-                    ran = [name for name, job in jobs.items() if evaluate(job['if'], event(action, armed=armed))]
-                    self.assertEqual(len(ran), 1, ran)
-        # Label events and edits never start it: they bring no new head, and a no-op job there would only cost minutes.
-        for github in (event('labeled', label={'name': 'docs'}), event('unlabeled', label={'name': 'automerge'}),
-                       event('edited', changes={'body': {'from': 'x'}}), {'event_name': 'schedule', 'event': {}}):
-            with self.subTest(github=github['event'].get('action', github['event_name'])):
-                self.assertFalse(evaluate(jobs['new-head']['if'], github))
-        self.assertFalse(evaluate(jobs['new-head']['if'], event('opened', armed=False), merge_queue=''))
-        self.assertEqual(jobs['new-head'].get('permissions'), {})
-        self.assertNotIn('uses', str(jobs['new-head']['steps']))
-
-    def test_no_check_finishing_starts_a_sweep(self):
-        # A sweep when a check finishes would queue a PR whose merge group just failed (or that was taken out by hand)
-        # before merge_queue_dequeued.py took `automerge` off it: a second failing group (ci_model scenario d).
-        self.assertNotIn('workflow_run', self.workflow_on)
-
-    def test_which_events_run_the_job(self):
-        self.assertTrue(self.runs(event('labeled', label={'name': 'automerge'})))
-        self.assertTrue(self.runs(event('unlabeled', label={'name': 'automerge'})))
-        self.assertFalse(self.runs(event('labeled', label={'name': 'docs'})))
-        self.assertTrue(self.runs(event('converted_to_draft')))
-        self.assertTrue(self.runs({'event_name': 'schedule', 'event': {}}))
-        self.assertFalse(bool(evaluate(self.job['if'], {'event_name': 'schedule', 'event': {}}, merge_queue='')))
-
-
 class WorkflowTests(unittest.TestCase):
+    """#6453: GitHub blocks `pull_request_target` in public repositories since 2026-12-02, and this job holds the App's
+    key. It starts only from events a stranger cannot cause, marks removals first and queues second."""
+
     @classmethod
     def setUpClass(cls):
         import yaml
         cls.text = (ROOT / '.github/workflows/merge-queue-label-bridge.yml').read_text()
         cls.workflow = yaml.safe_load(cls.text)
+        cls.job = cls.workflow['jobs']['bridge']
 
-    def test_every_job_is_inert_until_the_merge_queue_variable_is_on(self):
-        for name, job in self.workflow['jobs'].items():
-            with self.subTest(job=name):
-                self.assertTrue(job['if'].startswith("vars.MERGE_QUEUE == 'on' &&"), job['if'])
+    def test_it_starts_only_from_schedule_and_dispatch(self):
+        self.assertEqual(set(self.workflow[True]), {'schedule', 'workflow_dispatch'})
+        self.assertNotIn('pull_request_target', self.text.split('\nname:')[1])
+        self.assertEqual(list(self.workflow['jobs']), ['bridge'])
 
-    def test_retitles_and_drafts_trigger_the_check(self):
-        types = self.workflow[True]['pull_request_target']['types']
-        self.assertEqual(set(types), {'labeled', 'unlabeled', 'edited', 'converted_to_draft', 'opened', 'reopened',
-                                      'synchronize', 'ready_for_review'})
-        condition = self.workflow['jobs']['bridge']['if']
-        for action in bridge.CHECK_ACTIONS:
-            self.assertIn(f"github.event.action == '{action}'", condition)
+    def test_the_job_is_inert_until_the_merge_queue_variable_is_on(self):
+        self.assertEqual(self.job['if'], "vars.MERGE_QUEUE == 'on'")
 
-    def test_concurrency_is_on_the_job_so_skipped_runs_never_replace_a_pending_one(self):
+    def test_every_run_shares_one_group_so_no_removal_is_marked_twice(self):
         self.assertNotIn('concurrency', self.workflow)
-        concurrency = self.workflow['jobs']['bridge']['concurrency']
-        self.assertFalse(concurrency['cancel-in-progress'])
-        self.assertIn('pull_request.number', concurrency['group'])
+        self.assertEqual(self.job['concurrency'], {'group': 'merge-queue-label-bridge', 'cancel-in-progress': False})
 
-    def test_it_runs_main_s_script_and_no_pr_code(self):
-        on = self.workflow[True]
-        self.assertNotIn('pull_request', on)
-        checkout = self.workflow['jobs']['bridge']['steps'][0]
+    def test_it_marks_first_and_queues_second_in_one_job(self):
+        names = [step.get('name') for step in self.job['steps']]
+        mark, queue = names.index('Mark PRs the merge queue removed'), names.index('Queue or unqueue')
+        self.assertLess(mark, queue)
+        steps = self.job['steps']
+        self.assertEqual(steps[mark]['run'].strip(), 'python3 scripts/merge_queue_dequeued.py --sweep')
+        # The notifier's markers are trusted from the Actions bot only, so it must post with GITHUB_TOKEN.
+        self.assertEqual(steps[mark]['env']['GH_TOKEN'], '${{ github.token }}')
+        self.assertNotIn('if', steps[mark])
+        # A red mark step does not stop the queue step: the bridge holds every unmarked PR itself.
+        self.assertEqual(steps[queue]['if'], '${{ !cancelled() }}')
+
+    def test_a_dispatch_for_one_pr_takes_a_number_and_does_not_count_as_re_arming(self):
+        run = next(step['run'] for step in self.job['steps'] if step.get('name') == 'Queue or unqueue')
+        self.assertIn("*[!0-9]*) echo", run)
+        self.assertIn('--pr "$PR" --action edited', run)
+        self.assertEqual(self.workflow[True]['workflow_dispatch']['inputs']['pr']['default'], '')
+
+    def test_no_check_finishing_starts_a_sweep(self):
+        self.assertNotIn('workflow_run', self.workflow[True])
+
+    def test_it_runs_main_s_scripts_and_no_pr_code(self):
+        checkout = self.job['steps'][0]
         self.assertEqual(checkout['with']['ref'], 'main')
         self.assertEqual(checkout['with']['sparse-checkout'].split(),
-                         ['scripts/merge_queue_label_bridge.py', 'scripts/owner_review_tap.py',
-                          'scripts/owner_tap_paths.py'])
+                         ['scripts/merge_queue_label_bridge.py', 'scripts/merge_queue_dequeued.py',
+                          'scripts/owner_review_tap.py', 'scripts/owner_tap_paths.py'])
         self.assertFalse(checkout['with']['persist-credentials'])
+        self.assertNotIn('github.event', self.text)
         self.assertNotIn('github.head_ref', self.text)
-        self.assertNotIn('pull_request.head.ref', self.text)
-        runs = [step['run'] for step in self.workflow['jobs']['bridge']['steps'] if 'run' in step]
-        self.assertEqual(len(runs), 1)
-        self.assertFalse(re.search(r'\$\{\{[^}]*\}\}', runs[0]))
+        for step in self.job['steps']:
+            if 'run' in step:
+                self.assertFalse(re.search(r'\$\{\{[^}]*\}\}', step['run']), step['name'])
 
     def test_it_names_the_lane_jobs_that_must_stop_at_switch_over(self):
         for job in ('route', 'automerge', 'automerge-mac', 'release'):
             self.assertIn(f'`{job}`', self.text)
-
 
 
 class SetupRetryHoldTests(unittest.TestCase):

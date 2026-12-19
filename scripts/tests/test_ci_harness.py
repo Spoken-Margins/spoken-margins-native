@@ -168,6 +168,22 @@ class TableTests(unittest.TestCase):
                 self.assertIn(job, workflows.get(file, {}).get('jobs', {}))
                 self.assertTrue(hosts)
 
+    def test_6453_trade_vps_down_is_late_not_lost_and_the_vps_keeps_it_on_time(self):
+        # #6453's Design: the bridge starts only from the VPS's dispatch and a schedule, never a PR event. KNOWN accepts
+        # `slow` with the VPS down for every arming; this holds that the PR still merges then (a schedule run queues
+        # it), and that with the VPS up nothing is lost or late.
+        tree = fresh_tree()
+        for arming in ('person', 'at-open', 'token'):
+            with self.subTest(arming):
+                up = H.case('docs', arming, 'none')
+                self.assertEqual(H.violations(up, H.simulate(up, tree), tree), [])
+                down = H.case('docs', arming, 'backstop-off')
+                result = H.simulate(down, tree)
+                self.assertTrue(result['merged'])
+                self.assertEqual(H.violations(down, result, tree), ['slow'])
+                self.assertTrue(any('merge-queue-label-bridge.yml (schedule)' in line for line in result['log']),
+                                result['log'][:20])
+
     def test_every_known_entry_gives_its_issue_or_reason(self):
         for pattern, why in H.KNOWN.items():
             with self.subTest(pattern):
