@@ -107,9 +107,16 @@ class Groups(unittest.TestCase):
         self.assertEqual(friends['id'], 'g-pub')
 
     def test_zero_or_two_public_external_groups_are_refused_not_guessed(self):
-        for groups in (GROUPS[:2] + [GROUPS[3]], GROUPS + [group('g-pub2', 'Second link', public=True)]):
+        for groups in (GROUPS[:2] + [GROUPS[3]], [group('g-a', 'Link A', public=True), group('g-b', 'Link B', public=True)] + GROUPS[:2]):
             with self.subTest(n=len(groups)), self.assertRaisesRegex(tt.Failure, 'one external group with a public link'):
                 tt.pick_groups(groups)
+
+    def test_two_public_groups_resolve_by_the_friends_beta_name_and_two_named_alike_are_refused(self):
+        other = group('g-pub2', 'Second link', public=True)
+        self.assertEqual(tt.pick_groups(GROUPS + [other])[1]['id'], 'g-pub')
+        self.assertEqual(tt.pick_groups([group('g-x', ' friends BETA ', public=True), other] + GROUPS[:2])[1]['id'], 'g-x')
+        with self.assertRaisesRegex(tt.Failure, 'found 2'):
+            tt.pick_groups(GROUPS + [group('g-dup', 'Friends beta', public=True)])
 
     def test_an_internal_group_with_a_public_link_is_not_the_friends_beta(self):
         groups = [group('g-int', 'Team', internal=True, public=True), GROUPS[2]]

@@ -21,8 +21,8 @@ The approval itself is `testflight_upload.py gate`, the same environment (`testf
 as the upload.
 
 Which groups: every internal group that does not already get every build, and the one external group with a public
-link (the friends beta behind spokenmargins.com/join). Zero or several public external groups is refused rather than
-guessed. The log is public, so groups are named by role and counted, never by name, and tester data is never read.
+link (the friends beta behind spokenmargins.com/join; with several, the one named "Friends beta"). Zero, or several
+with no single name match, is refused rather than guessed. The log is public, so groups are named by role and counted, never by name, and tester data is never read.
 
   python3 scripts/testflight_testers.py plan --build 39 --started-by LOGIN [--timeout 2700]
   python3 scripts/testflight_testers.py notice --build 39 --sha SHA --run-url URL
@@ -177,12 +177,20 @@ def all_groups(get, app):
     return get(f'/v1/betaGroups?{query}').get('data', [])
 
 
+FRIENDS_BETA_NAME = 'Friends beta'
+
+
 def pick_groups(groups):
     """(internal groups to add, the friends beta). Refuses rather than guesses."""
     internal = [g for g in groups if g.get('attributes', {}).get('isInternalGroup')
                 and not g.get('attributes', {}).get('hasAccessToAllBuilds')]
     public = [g for g in groups if not g.get('attributes', {}).get('isInternalGroup')
               and g.get('attributes', {}).get('publicLinkEnabled')]
+    # Run 50440315871 (Build 39): a second external group with a public link made the count 2 and refused the run.
+    # The friends beta is the one called FRIENDS_BETA_NAME; only when no group has that name does the count decide.
+    named = [g for g in public if g.get('attributes', {}).get('name', '').strip().casefold() == FRIENDS_BETA_NAME.casefold()]
+    if len(named) == 1:
+        public = named
     if len(public) != 1:
         raise Failure(f'expected one external group with a public link (the friends beta), found {len(public)}')
     if not internal and not any(g.get('attributes', {}).get('isInternalGroup') for g in groups):
