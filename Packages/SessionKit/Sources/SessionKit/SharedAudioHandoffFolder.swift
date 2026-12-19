@@ -28,8 +28,10 @@ public struct SharedAudioHandoffFolder: @unchecked Sendable {
     public enum SaveError: Error, Equatable {
         /// Not one of `fileExtensions`.
         case unsupportedType
-        /// The provider's file couldn't be copied (gone, a folder, no space).
+        /// The provider's file couldn't be copied (gone, a folder).
         case couldNotCopy
+        /// The copy failed because the device is out of storage (#6562).
+        case noSpace
         /// The file has no bytes.
         case emptyFile
     }
@@ -142,15 +144,20 @@ public struct SharedAudioHandoffFolder: @unchecked Sendable {
             try fileManager.moveItem(at: staged, to: destination)
         } catch {
             try? fileManager.removeItem(at: staged)
-            throw SaveError.couldNotCopy
+            throw Self.copyError(error)
         }
         do {
             try JSONEncoder().encode(Record(id: id, fileName: name, savedAt: Date())).write(to: recordURL(id: id), options: [.atomic])
         } catch {
             try? fileManager.removeItem(at: destination)
-            throw SaveError.couldNotCopy
+            throw Self.copyError(error)
         }
         return id
+    }
+
+    /// A failed copy says whether the disk was full, so the share can say so (#6562).
+    private static func copyError(_ error: Error) -> SaveError {
+        ShareAttemptFailure.isOutOfSpace(error) ? .noSpace : .couldNotCopy
     }
 
     // MARK: The app's side
