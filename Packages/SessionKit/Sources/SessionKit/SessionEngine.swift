@@ -266,6 +266,29 @@ public final class SessionEngine {
         return snapshot
     }
 
+    /// A new session of an item with its own audio, paused at `atMediaTimeMs`, as a value to save (#6376): a quote link
+    /// cues an episode and never plays it. The app saves it off the main thread and opens it with `inspectSession`, as a
+    /// launch restores a session, so no audio starts and the first Play opens the source at this place. Nil for an item
+    /// with no audio of its own. The fields are `startSession`'s.
+    public static func pausedMediaSession(for item: Item, atMediaTimeMs startMs: Int, now: Date) -> Session? {
+        let type = Self.targetType(of: item)
+        guard type == .transcriptBackedMedia || type == .browserOwnedMedia else { return nil }
+        return Session(
+            id: "session-\(item.id)-\(UUID().uuidString)",
+            itemId: item.id,
+            createdAt: now,
+            updatedAt: now,
+            completedAt: nil,
+            status: "in_progress",
+            phase: .itemPlayback,
+            currentTargetType: type,
+            currentTargetId: Self.targetId(of: item, targetType: type),
+            position: Position(charOffset: 0, mediaTimeMs: max(0, startMs), chapterId: nil),
+            completionPercent: 0,
+            playbackRate: 1
+        )
+    }
+
     /// A spoken note moving to its other version (#4779). The two files run on different clocks, so the open session is
     /// set aside (kept, never resumed: a Continue can't then pick up its place on the wrong clock) and a new one starts at
     /// `atMediaTimeMs` on the file now attached to the item, playing or paused as asked. Nothing else the app holds (the
@@ -1274,6 +1297,35 @@ public final class SessionEngine {
         guard currentItem?.id == item.id else { return }
         currentItem?.addedAgainAt = item.addedAgainAt
         currentItem?.sourceCompletedAt = item.sourceCompletedAt
+    }
+
+    /// "Their paper" on the first-run sheet or the item's ⋯ menu (#5603): marks the item as someone else's paper, or
+    /// takes the mark off. The held copy changes with it, so no later save of the playing item takes the mark back off.
+    @discardableResult
+    public func setFeedbackPaper(itemId: String, _ on: Bool) throws -> Item? {
+        try changeItemKeepingHeldCopy(itemId: itemId) { $0.feedbackPaper = on ? true : nil }
+    }
+
+    /// The share sheet reported the copy with comments sent (#5603): "Send the paper back" waits for a newer Margin.
+    @discardableResult
+    public func markPaperSentBack(itemId: String, at date: Date? = nil) throws -> Item? {
+        let sentAt = date ?? now()
+        return try changeItemKeepingHeldCopy(itemId: itemId) { $0.paperSentBackAt = sentAt }
+    }
+
+    private func changeItemKeepingHeldCopy(itemId: String, _ change: (inout Item) -> Void) throws -> Item? {
+        var changed: Item?
+        try inRepositoryTransaction {
+            guard var item = try? repository.loadItem(id: itemId) else { return }
+            change(&item)
+            try saveItem(item)
+            changed = item
+        }
+        if let changed, currentItem?.id == itemId {
+            currentItem?.feedbackPaper = changed.feedbackPaper
+            currentItem?.paperSentBackAt = changed.paperSentBackAt
+        }
+        return changed
     }
 
     private var importGateBusy = false
@@ -3568,6 +3620,32 @@ public final class SessionEngine {
         return snapshot
     }
 
+    /// "Fix the words" (#5603): the listener corrected a misheard word before sending a paper back. The text becomes what
+    /// the Margin shows and exports (`cleanedTranscript`, shown as `displayText`, as a tidy version is stored), and the
+    /// answer is recorded as a used tidy version with no source, so no tidy proposal is laid over their own fix; the
+    /// transcript and recording are kept, so "Use my original words" undoes it. Nothing is written unless the Margin still shows exactly `basedOn`, or
+    /// when `text` is empty. Returns whether the words were written.
+    @discardableResult
+    public func fixMarginWords(interjectionId: String, sessionId: String? = nil, text: String, basedOn: String) throws -> Bool {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty, !transcriptWasDeleted(interjectionId, sessionId) else { return false }
+        let decidedAt = now()
+        var written = false
+        try updateInterjection(interjectionId, sessionId: sessionId) { interjection in
+            guard MarginCommentPlan.commentWords(of: interjection) == basedOn.trimmingCharacters(in: .whitespacesAndNewlines)
+            else { return }
+            interjection.cleanedTranscript = words
+            interjection.displayText = words
+            // A spoken Margin records the fix as a used tidy version with no source, so its Tidy card says "Showing your
+            // fixed words" with "Use my original words" to undo it. A written Margin has no card and no other words.
+            if interjection.captureKind != .written {
+                interjection.tidyDecision = MarginTidyDecision(choice: .usedTidy, source: nil, decidedAt: decidedAt)
+            }
+            written = true
+        }
+        return written
+    }
+
     /// "Keep mine": the Margin stays as spoken and is not offered a tidy version again, until its transcript changes.
     /// A Margin showing a tidy version is left alone (use `useOriginalWords` to go back).
     @discardableResult
@@ -4340,7 +4418,9 @@ public final class SessionEngine {
         ]
     }
 
-    private func playbackTargetType(for item: Item) -> TargetType {
+    private func playbackTargetType(for item: Item) -> TargetType { Self.targetType(of: item) }
+
+    private static func targetType(of item: Item) -> TargetType {
         if item.mediaType == TargetType.transcriptBackedMedia.rawValue || item.media?.url != nil {
             return .transcriptBackedMedia
         }
@@ -4430,6 +4510,10 @@ public final class SessionEngine {
     }
 
     private func itemPlaybackTargetId(for item: Item, targetType: TargetType) -> String {
+        Self.targetId(of: item, targetType: targetType)
+    }
+
+    private static func targetId(of item: Item, targetType: TargetType) -> String {
         guard targetType == .transcriptBackedMedia || targetType == .browserOwnedMedia else {
             return item.id
         }

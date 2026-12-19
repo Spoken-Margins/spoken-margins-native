@@ -1186,13 +1186,15 @@ final class CatalogDrawerModel: ObservableObject {
         }
     }
 
-    /// Shows a toast with Undo for 6 seconds, or until the next one; then the summary comes back.
+    /// Shows a toast with Undo for 6 seconds (12 for a listener who needs more time to read, #6577), or until the
+    /// next one; then the summary comes back.
     func showToast(_ message: String, undo: (@MainActor () async -> Void)?) {
         toastTask?.cancel()
         let toast = CatalogDrawerToast(message: message, undo: undo)
         self.toast = toast
+        let seconds = ReadingTime.seconds(usual: CatalogPackWords.toastSeconds, needsMoreTimeToRead: AssistiveTechnology.needsLongerTimers)
         toastTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(CatalogPackWords.toastSeconds))
+            try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled, self?.toast?.id == toast.id else { return }
             self?.toast = nil
         }

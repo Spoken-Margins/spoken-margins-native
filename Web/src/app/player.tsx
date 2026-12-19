@@ -26,6 +26,7 @@ import { contextLine, contextText } from './logic/arrival-card.ts';
 import { useRelay, useUi } from './ui.tsx';
 import { seekOffset } from './logic/skip.ts';
 import { isPodcastAudio, pinCopy, rangeReader, savesData, swapSource, type PinnedCopy } from './logic/pinned-copy.ts';
+import { LINKED_EPISODE_TITLE, type CopyOutcome } from './logic/quote-link.ts';
 import { placedTimes, placementRequests } from './logic/landmark-place.ts';
 import { startStep, type StartAnchor } from './logic/margins-control-center.ts';
 /** The landmark scan's heavy half, loaded only when a podcast is scanned and kept out of the offline shell (#6017). */
@@ -68,6 +69,20 @@ export interface OpenOptions {
   start?: MarginStart;
   /** "Episode first, Margins later" (#5689): this episode's Margins are off for this listen, from before it starts. */
   quiet?: boolean;
+  /**
+   * Opens cued at `at` without playing: nothing sounds until the listener presses Play. A quote link opens this way
+   * (#6376): the card finds the passage first, and a link never plays by itself.
+   */
+  paused?: boolean;
+}
+
+/**
+ * How pinning the loaded copy went (#6017), for the quote card's placement (#6376): which episode, and the address of
+ * the copy the browser plays, or why it couldn't say. In memory only, like the pin itself.
+ */
+export interface CopySettled {
+  episodeId: string;
+  outcome: CopyOutcome;
 }
 
 /**
@@ -95,9 +110,10 @@ export interface PlayerApi {
   rate: number;
   /**
    * Opens an episode. `at` jumps to a moment (a Margin); otherwise it resumes where the listener left off. `episode`
-   * is the episode itself, for one just stored that this render does not show yet (an opened Margin file).
+   * is the episode itself, for one just stored that this render does not show yet (an opened Margin file). Resolves
+   * true when the episode was loaded (or played), false when it couldn't be (and the listener was told why).
    */
-  open(episodeId: string, options?: OpenOptions): Promise<void>;
+  open(episodeId: string, options?: OpenOptions): Promise<boolean>;
   /** A show's play button: starts the newest of these (newest first) that can actually play, and says so if it isn't the first. */
   openNewestPlayable(newestFirst: readonly Episode[]): Promise<void>;
   /** The main Play/Pause button: pauses whatever is sounding (the episode or a friend's Margin), or carries it on. */
@@ -164,6 +180,15 @@ export interface PlayerApi {
    * playing now. Never blocks or fails the save; does nothing when the copy can't give them.
    */
   recordLandmark(margin: Margin): void;
+  /** How the loaded podcast copy's pin went, once it settled (#6376); undefined until then and for other audio. */
+  copySettled: CopySettled | undefined;
+  /**
+   * Moves the paused, loaded episode to another copy of it, `url`, at the same place (#6376): the copy the server placed
+   * a quote in, when the browser couldn't follow the publisher's redirects to its own. True once that copy has loaded;
+   * false when the episode isn't the loaded one, is playing, or the copy wouldn't load (the original then plays on,
+   * still paused, where it was).
+   */
+  adoptCopy(episodeId: string, url: string, original: string): Promise<boolean>;
 }
 
 const PlayerContext = createContext<PlayerApi | null>(null);
@@ -242,6 +267,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // Bumped for each copy loaded, so the landmark placement runs once per copy; and for each open, so a slow pin never
   // loads an episode the listener has since left.
   const [copyKey, setCopyKey] = useState(0);
+  const [copySettled, setCopySettled] = useState<CopySettled>();
   const openToken = useRef(0);
   // Whether the episode failed to load, as a ref (events must see it at once) and as state (the screen shows it).
   const failedRef = useRef(false);
@@ -796,6 +822,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const pinned = await pinCopy(original, (url, init) => fetch(url, init));
     const audio = audioRef.current;
     if (!audio || token !== openToken.current || loadedId.current !== id) return;
+    // A publisher that answered with no redirect names the original as the copy when it said the length; an answer the
+    // browser wasn't allowed to read is `blocked`; nothing else says which copy plays (#6376).
+    const outcome: CopyOutcome = pinned.blocked
+      ? { kind: 'blocked', original }
+      : pinned.pinned || pinned.totalBytes !== undefined ? { kind: 'copy', url: pinned.playUrl } : { kind: 'failed' };
+    setCopySettled({ episodeId: id, outcome });
     if (!pinned.pinned && pinned.totalBytes === undefined) return;
     copy.current = { ...pinned, episodeId: id, original, fellBack: false };
     if (pinned.pinned) {
@@ -829,6 +861,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         if (options.at !== undefined) audio.currentTime = options.at;
         // Playing it again leaves a written Margin's reading behind, so the episode is never held by a reading Pause can't reach.
         if (readingHold.current) stopReading();
+        if (options.paused) {
+          if (!audio.paused) audio.pause();
+          void dataRef.current.addToLibrary(id, { quiet: true });
+          return 'played';
+        }
         const starting = audio.play().catch(() => undefined);
         // After play() has started, never before: an await ahead of it loses the tap's gesture (Safari). #4425
         void dataRef.current.addToLibrary(id, { quiet: true });
@@ -840,6 +877,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       save();
       stopClip();
       setArrived(undefined);
+      setCopySettled(undefined);
       if (episodeVoice(target) === 'post-lookup' && target.pageUrl) {
         // A Substack post: its voice is looked up now, because the listener tapped it (owner, 2026-10-21).
         setLoading(true);
@@ -872,6 +910,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           if (found) {
             // The packet's own length is the edition its Margins were made on; Apple's only fills a length it lacks.
             target = { ...target, audioUrl: found.audioUrl, audioOrigin: found.audioOrigin, durationSeconds: target.durationSeconds ?? found.durationSeconds };
+            // An episode a quote link added carries a stand-in title until Apple names it (#6376).
+            if (target.title === LINKED_EPISODE_TITLE && found.title) target = { ...target, title: found.title };
             await dataRef.current.updateEpisode(target);
           }
         } catch (error) {
@@ -907,8 +947,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       dataRef.current.setPlacedTimes(new Map());
       audio.src = pinnedCopy.playUrl;
       audio.playbackRate = dataRef.current.settings.playbackRate;
-      setLoading(true);
-      const starting = audio.play().catch(onPlayRejected);
+      // Opened paused (a quote link, #6376): the element loads its length and waits at `at` for the listener's Play.
+      const starting = options.paused ? Promise.resolve() : audio.play().catch(onPlayRejected);
+      if (!options.paused) setLoading(true);
       void dataRef.current.addToLibrary(id, { quiet: true });
       if (isPodcastAudio(target)) void pinLoadedCopy(id, token, target.audioUrl);
       await starting;
@@ -926,6 +967,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const result = await attemptOpen(id, options);
       const words = attemptToast(result);
       if (words) toast(words, 'problem');
+      return result === 'played';
     },
     [attemptOpen, toast, primeClip, setQuiet],
   );
@@ -1207,6 +1249,34 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     return () => controller.abort();
   }, [copyKey, episodeId, landmarkKey]);
 
+  // A copy `adoptCopy` moved to while paused: if it won't load, the original comes back paused, never playing.
+  const adoptedWhilePaused = useRef(false);
+  const adoptCopy = useCallback((id: string, url: string, original: string): Promise<boolean> => {
+    const audio = audioRef.current;
+    if (!audio || loadedId.current !== id || !audio.src || !audio.paused) return Promise.resolve(false);
+    return new Promise<boolean>((resolve) => {
+      const done = (ok: boolean) => {
+        audio.removeEventListener('loadedmetadata', loaded);
+        audio.removeEventListener('error', failed);
+        // On an error onError reads the mark first (it was added to the element before this listener) and clears it.
+        if (ok) adoptedWhilePaused.current = false;
+        resolve(ok && loadedId.current === id);
+      };
+      const loaded = () => done(true);
+      const failed = () => done(false);
+      audio.addEventListener('loadedmetadata', loaded);
+      audio.addEventListener('error', failed);
+      adoptedWhilePaused.current = true;
+      // Pinned, so a copy that won't load falls back to the original once (onError), at the place it was.
+      copy.current = { playUrl: url, pinned: true, episodeId: id, original, fellBack: false };
+      if (pendingSeek.current === undefined && Number.isFinite(audio.currentTime)) pendingSeek.current = audio.currentTime;
+      // The new copy's length is measured again: its ads may make it another length.
+      setMeasuredLengthSeconds(undefined);
+      swapSource(audio, url, dataRef.current.settings.playbackRate);
+      setCopyKey((k) => k + 1);
+    });
+  }, []);
+
   const recordLandmark = useCallback((margin: Margin) => {
     const loaded = copy.current;
     if (margin.author || !loaded || loaded.episodeId !== margin.episodeId || loaded.totalBytes === undefined) return;
@@ -1224,8 +1294,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const api = useMemo<PlayerApi>(
-    () => ({ episode, playing, loading, time, duration, measuredLengthSeconds, rate, open, openNewestPlayable, toggle, play, pause, startMargins, quiet, setQuiet, skip, seek, skipMargin, setRate, now, arrived, playArrived, lastEnded, replyParent, interruptForRecording, failed, withoutEpisode, playWithoutEpisode, registerFailureCard, recordLandmark }),
-    [episode, playing, loading, time, duration, measuredLengthSeconds, rate, open, openNewestPlayable, toggle, play, pause, startMargins, quiet, setQuiet, skip, seek, skipMargin, setRate, now, arrived, playArrived, lastEnded, replyParent, interruptForRecording, failed, withoutEpisode, playWithoutEpisode, registerFailureCard, recordLandmark],
+    () => ({ episode, playing, loading, time, duration, measuredLengthSeconds, rate, open, openNewestPlayable, toggle, play, pause, startMargins, quiet, setQuiet, skip, seek, skipMargin, setRate, now, arrived, playArrived, lastEnded, replyParent, interruptForRecording, failed, withoutEpisode, playWithoutEpisode, registerFailureCard, recordLandmark, copySettled, adoptCopy }),
+    [episode, playing, loading, time, duration, measuredLengthSeconds, rate, open, openNewestPlayable, toggle, play, pause, startMargins, quiet, setQuiet, skip, seek, skipMargin, setRate, now, arrived, playArrived, lastEnded, replyParent, interruptForRecording, failed, withoutEpisode, playWithoutEpisode, registerFailureCard, recordLandmark, copySettled, adoptCopy],
   );
 
   return (
@@ -1300,8 +1370,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             if (pendingSeek.current === undefined && Number.isFinite(audio.currentTime) && audio.currentTime > 0) pendingSeek.current = audio.currentTime;
             setMeasuredLengthSeconds(undefined);
             swapSource(audio, loaded.original, dataRef.current.settings.playbackRate);
-            // A friend's Margin holding the episode (a reading, a voice clip) starts it again when it ends (#6405).
-            if (!readingHold.current && !clip.current) void audio.play().catch(onPlayRejected);
+            // A friend's Margin holding the episode (a reading, a voice clip) starts it again when it ends (#6405). A copy a
+            // quote link moved to while paused (adoptCopy) comes back paused.
+            const keepPaused = adoptedWhilePaused.current;
+            adoptedWhilePaused.current = false;
+            if (!keepPaused && !readingHold.current && !clip.current) void audio.play().catch(onPlayRejected);
             return;
           }
           setLoading(false);

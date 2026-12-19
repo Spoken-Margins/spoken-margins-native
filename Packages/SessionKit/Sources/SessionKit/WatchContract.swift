@@ -48,6 +48,12 @@ public enum WatchContract {
     public static let filedIsNewsFor: TimeInterval = 30
     /// With the phone out of reach, a now-playing line older than this is not shown (#3494).
     public static let nowPlayingStaleAfter: TimeInterval = 60
+    /// With the phone in reach, a "playing" board older than this, by when the phone made it, is asked about again before
+    /// Record aims a Margin by it, and while the Watch app is in front: the phone sends a board only when something changes,
+    /// so an old one may come from a phone app that has since crashed or been ended (#6523).
+    public static let playingBoardRecheckAfter: TimeInterval = 30
+    /// How long Record waits for the phone's answer to that question before treating the old board as unknown (#6523).
+    public static let playingBoardRecheckWait: TimeInterval = 2
     /// A named session nobody ends closes itself this long after its start (DESIGN section 2 point 8).
     public static let autoEndAfter: TimeInterval = 8 * 60 * 60
 }

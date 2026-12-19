@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { LinkNotesSection, QuoteCard, QuoteDiamonds, QuoteOpenInApp } from './QuoteLink.tsx';
 import { formatClock } from '../../shared/clock.ts';
 import type { Episode, Margin, Show } from '../../shared/model.ts';
 import { capacitorBridge } from '../../sources/native-http.ts';
@@ -568,7 +569,11 @@ export function NowPlaying({
           {episode.title}
         </h2>
 
+        {/* A quote link's card sits above the scrubber, where the listener looks first (#6376, screens 7 and 8). */}
+        <QuoteCard episodeId={episode.id} />
+
         <div className="timeline">
+          <QuoteDiamonds episodeId={episode.id} duration={duration} />
           {/* The posts are for pointing at. They stay out of the tab order and the screen reader's path,
               because "Margins in this episode" below lists the same Margins, each one a button that plays
               from its moment; reading both would say every Margin twice. */}
@@ -630,6 +635,9 @@ export function NowPlaying({
         <MarginCue margins={margins} saved={savedCard} />
         <ArrivedMargin margins={margins} />
         {answerSlot}
+
+        <LinkNotesSection episodeId={episode.id} />
+        <QuoteOpenInApp episodeId={episode.id} />
 
         <section className="np-margins" aria-labelledby="np-margins-title">
           <h3 id="np-margins-title">Margins in this episode</h3>

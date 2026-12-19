@@ -112,7 +112,8 @@ struct UserFeedbackBanner: View {
         FeedbackBannerPolicy.autoDismissSeconds(
             for: feedback.kind,
             offersAction: feedback.action != nil,
-            assistiveTechnologyRunning: effects.assistiveTechnologyRunning()
+            assistiveTechnologyRunning: effects.assistiveTechnologyRunning(),
+            longerTimers: effects.longerTimers()
         ) == nil
     }
 

@@ -203,6 +203,9 @@ final class WatchMarginReceiver: NSObject {
         _ placements: [LiveSessionFileWorker.PlayerPlacement]
     ) async -> (changed: Bool, answers: [WatchMarginAnswer], filed: [LiveSessionFileWorker.FiledMargin]) {
         var result: (changed: Bool, answers: [WatchMarginAnswer], filed: [LiveSessionFileWorker.FiledMargin]) = (false, [], [])
+        // A launch by the Watch's own transfer has no Library open yet: open it, or wait for the screen's, before writing
+        // onto the item, rather than fall back to a quick session (#6522).
+        if !placements.isEmpty { await PlayerRunController.prepareForPlacement() }
         for placement in placements {
             if PlayerRunController.fileOntoPlayerItem(placement) {
                 result.changed = true

@@ -2696,7 +2696,7 @@
   },
   {
    "id": "listen-back-week",
-   "name": "Listen back · Your week (a short episode of the week's standout Margins)",
+   "name": "Listen back · Your week (the week's Margins heard and sorted on a walk: Keep, or let it go)",
    "job": "find and hear my margins again",
    "distinct_because": "the only door that crosses items and picks; the others work inside one item",
    "use_cases": [
@@ -2720,7 +2720,7 @@
    },
    "output": {
     "kind": "in_app",
-    "what": "a rendered episode of the week's own Margins with lead-ins, heard in Now Playing; thoughts added while hearing it are Margins on their sources",
+    "what": "a rendered episode of the week's own Margins with lead-ins, Margins on different items about the same thing heard together, each kept or let go as it plays; thoughts added while hearing it are Margins on their sources; at the end one Markdown note of the kept Margins leaves through the share sheet (#6353)",
     "returns_via": null,
     "terminal": null
    },
@@ -2743,7 +2743,7 @@
     "design_ref": "#5630 Design 2026-12-08"
    },
    "status": "merged-unproven",
-   "notes": "ListenBackPlanner picks (no AI), ListenBackRenderer renders, ListenBackWeek coordinates; the week item is kept out of every Library list. Card shows with 3+ own Margins on 2+ days in the last 7.",
+   "notes": "ListenBackPlanner picks (no AI), ListenBackRenderer renders, ListenBackWeek coordinates; the week item is kept out of every Library list. Card shows with 3+ own Margins on 2+ days in the last 7. #6353: Keep/Next on the Now pane (ListenBackSort in history.json), SimilarMargins groups by shared content words with no model, WeekKeptNote writes the kept note.",
    "role": "step"
   },
   {
@@ -5819,6 +5819,52 @@
    "notes": "PR #5864 armed 2026-12-06, not on main. Same Zotero connection already used for following (#4341), so sending is a second job on one Settings screen.",
    "role": "step",
    "distinct_because": "a different destination: Zotero"
+  },
+  {
+   "id": "quote-link-arrival",
+   "name": "Quote link from your AI (opens a podcast at the quote)",
+   "job": "bring my ai's answer back into the app",
+   "use_cases": [
+    "your_ai",
+    "podcasts"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "ai.handed"
+   ],
+   "before": "ai.answer_in",
+   "after": "pod.listening",
+   "entry": {
+    "screen": "OUTSIDE_APP",
+    "taps_from_launch": null,
+    "cite": "Gate1AppModel.swift:1934"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "the episode on the player, paused at the quote found in the listener's copy (or 'About here' at the guess), with a card; Keep stores the link's notes as a stop layer",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "now-playing-player",
+    "skim"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "link-list-arrival",
+    "find-the-good-parts"
+   ],
+   "origin": {
+    "issue": "#6376",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#6376 Design 2026-12-18"
+   },
+   "status": "armed",
+   "notes": "One tap on a link the AI wrote in the chat (https://spokenmargins.com/q#episode=...&quote=...), docs/quote-links.md. A fifth door for this job (F4), with its reason: the other four (Your AI's Paste row, rules-paste-reply, pasted-assistant-response, the Library's AI reply card) carry whole lists that need a copy step; this one is one tap in the chat for one episode at one second, which no paste can match on a phone. Not a new format: a one-entry link list with stops (QuoteLink.linkListJSON). Behind SM_QUOTE_LINKS (Debug on, Release off); a build without it hands the link to the web listener (Gate1AppModel+QuoteLink.swift). The card is PlaybackQuoteLinkCard.swift in the Now tab's Nearby Margins slot (PlaybackNowView.swift).",
+   "role": "step",
+   "distinct_because": "one tap on a link in the AI's chat, for one moment in one episode, with no copy or paste"
   }
  ],
  "new_listener_path": {

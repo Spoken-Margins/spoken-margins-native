@@ -85,16 +85,31 @@ public enum ScannedPDFText {
     /// The document lines of the read pages, keyed by page index, in page order. Within a page the lines are in
     /// reading order. A line at the top or bottom edge of its page that is only a page number, or whose words repeat
     /// at the edge of several pages (a running head, a copy-shop stamp), is page furniture and stays silent.
+    ///
+    /// How many pages a repeat needs: on three or more read pages, at least three (and a fifth of the pages on a long
+    /// scan), at either edge. On two read pages (a two-page chapter scan, #6519) a repeat can only be two, so both
+    /// pages must carry the same words at the same edge: a running head on both tops is furniture, while the same words
+    /// at the top of one page and the bottom of the other are left as body. Two pages of one scan opening with the same
+    /// four or more letters in the top tenth of the page is page furniture far more often than prose. One read page has
+    /// no repeats.
     public static func documentLines(recognizedPages: [Int: [RecognizedLine]]) -> [StructuredDocumentLine] {
         let pages = recognizedPages.keys.sorted().map { (index: $0, lines: readingOrder(recognizedPages[$0] ?? [])) }
+        let twoPages = pages.count == 2
+        // On two pages the edge is part of the key, so a match must sit at the same edge of both.
+        func repeatKey(_ text: String, _ edge: Edge) -> String {
+            let key = furnitureKey(text)
+            guard !key.isEmpty else { return "" }
+            return twoPages ? "\(edge == .top ? "top" : "bottom")|\(key)" : key
+        }
         var edgeKeyPages: [String: Set<Int>] = [:]
         for page in pages {
-            for line in page.lines where edge(of: line) != nil {
-                let key = furnitureKey(line.text)
+            for line in page.lines {
+                guard let lineEdge = edge(of: line) else { continue }
+                let key = repeatKey(line.text, lineEdge)
                 if !key.isEmpty { edgeKeyPages[key, default: []].insert(page.index) }
             }
         }
-        let repeatsOn = max(3, (pages.count + 4) / 5)
+        let repeatsOn = twoPages ? 2 : max(3, (pages.count + 4) / 5)
         var result: [StructuredDocumentLine] = []
         for page in pages {
             for line in page.lines {
@@ -102,7 +117,7 @@ public enum ScannedPDFText {
                 guard !text.isEmpty else { continue }
                 var role = StructuredDocument.Role.body
                 if let edge = edge(of: line) {
-                    let key = furnitureKey(text)
+                    let key = repeatKey(text, edge)
                     if isPageNumber(text) || (!key.isEmpty && (edgeKeyPages[key]?.count ?? 0) >= repeatsOn) {
                         role = edge == .top ? .pageHeader : .pageFooter
                     }

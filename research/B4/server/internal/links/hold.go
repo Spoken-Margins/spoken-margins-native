@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"spokenmargins.dev/bridge/internal/sweep"
 )
 
 // A link reported to the CyberTipline is held for one year instead of expiring in 30 days (#2235,
@@ -441,16 +443,15 @@ func (s *Store) SweepHeld(now time.Time) (int, error) {
 		return 0, err
 	}
 	n := 0
-	var firstErr error
+	var skips sweep.Skips
 	for _, e := range entries {
+		skips.Saw()
 		if !ValidID(e.Name()) {
 			// A crash mid-hold leaves a .hold- folder with a copy of the ciphertext and the reported link.
 			// Clear it once it is an hour old, so no copy outlives the rules.
 			if strings.HasPrefix(e.Name(), ".hold-") {
 				if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) >= time.Hour {
-					if err := os.RemoveAll(filepath.Join(s.heldDir(), e.Name())); err != nil && firstErr == nil {
-						firstErr = err
-					}
+					skips.Add(os.RemoveAll(filepath.Join(s.heldDir(), e.Name())))
 				}
 			}
 			continue
@@ -458,23 +459,20 @@ func (s *Store) SweepHeld(now time.Time) (int, error) {
 		// One unreadable record must not keep every later link past its year.
 		due, err := s.holdDue(e.Name(), now)
 		if err != nil {
-			if firstErr == nil {
-				firstErr = fmt.Errorf("held link %s: %w", e.Name(), err)
-			}
+			// The id stays in the wrapped error for a caller that looks; the summary a log prints drops it.
+			skips.Add(fmt.Errorf("held link %s: %w", e.Name(), err))
 			continue
 		}
 		if !due {
 			continue
 		}
 		if err := s.deleteHeld(e.Name(), "year up", now); err != nil {
-			if firstErr == nil {
-				firstErr = err
-			}
+			skips.Add(err)
 			continue
 		}
 		n++
 	}
-	return n, firstErr
+	return n, skips.Err()
 }
 
 func (s *Store) holdDue(id string, now time.Time) (bool, error) {
