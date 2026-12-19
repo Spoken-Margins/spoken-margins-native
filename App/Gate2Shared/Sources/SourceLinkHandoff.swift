@@ -129,6 +129,15 @@ public struct SourceLinkHandoffStore: @unchecked Sendable {
     /// test that injects a store with a temporary folder moves them all.
     public var rootDirectory: URL { baseDirectory }
 
+    /// The folder each shared PDF is copied into, one `<uuid>/` folder per share, and the folders of the pending and
+    /// failed records that name them: what the app's leftover sweep reads (#6530).
+    public var pdfHandoffsDirectory: URL { baseDirectory.appendingPathComponent(Self.pdfDirectoryName, isDirectory: true) }
+    public var handoffRecordDirectories: [URL] {
+        [Self.payloadDirectoryName, Self.failedPayloadDirectoryName].map {
+            baseDirectory.appendingPathComponent($0, isDirectory: true)
+        }
+    }
+
     public static func appGroup(fileManager: FileManager = .default) throws -> SourceLinkHandoffStore {
         guard let containerURL = fileManager.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier) else {
             throw SourceLinkHandoffStoreError.appGroupUnavailable(appGroupIdentifier)
