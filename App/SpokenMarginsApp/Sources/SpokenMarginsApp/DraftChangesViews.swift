@@ -126,10 +126,13 @@ struct DraftChangesCardBody: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(run.eyebrow)
-                    .font(.footnote.weight(.semibold))
-                    .textCase(.uppercase)
-                    .foregroundStyle(.white)
+                // "What changed · 10 of 12" can wrap a line more than "· 9 of 12" or the end's "What changed": room for the
+                // longest, so the card sitting at the top of Now never moves its buttons (audit on #6483).
+                KeepsRoom(alignment: .leading) {
+                    eyebrow("What changed · \(run.changes.count) of \(run.changes.count)")
+                } content: {
+                    eyebrow(run.eyebrow)
+                }
                 KeepsRoom(alignment: .leading) {
                     titleRow(symbol: "checkmark", title: Self.longestTitle(changeCount: run.changes.count))
                 } content: {
@@ -175,6 +178,14 @@ struct DraftChangesCardBody: View {
         let kinds: [DraftChange.Kind] = [.rewritten, .added, .moved, .cut]
         let titles = kinds.map(\.title) + ["That's all \(changeCount) changes", "That's the one change"]
         return titles.max { $0.count < $1.count } ?? ""
+    }
+
+    private func eyebrow(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote.weight(.semibold))
+            .textCase(.uppercase)
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func titleRow(symbol: String, title: String) -> some View {

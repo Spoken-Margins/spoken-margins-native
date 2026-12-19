@@ -312,6 +312,33 @@ final class DraftChangesTests: XCTestCase {
                        .askSimilar(about: "d1"))
     }
 
+    /// The same PDF file shared again while its reader holds it, with a newer extraction's words: it gets an edition of its
+    /// own, but the same bytes are the same PDF (#6014), never a question about being a new draft of itself (audit on #6483).
+    func testTheSamePDFSharedAgainWhileItsReaderHoldsItIsNotAskedAbout() throws {
+        func document(_ body: String, version: Int) -> StructuredDocument {
+            StructuredDocumentBuilder.build(lines: [
+                .init(text: "Paper", role: .title, pageIndex: 0),
+                .init(text: body, role: .body, pageIndex: 0),
+            ], engine: "test", version: version, pageCount: 1, sourceSHA256: String(repeating: "cd", count: 32))
+        }
+        let older = document("We measured sleep in children over two winters in four towns.", version: 1)
+        let newer = document("We measured sleep in children over two winters, in four towns.", version: 2)
+        let repository = InMemorySessionRepository()
+        func handoff(_ doc: StructuredDocument) -> BrowserTextHandoff {
+            BrowserTextHandoff(captureMode: .markdownFile, source: .init(url: "shared-file://share-sheet/Paper.pdf", title: "Paper"),
+                               text: doc.text, contentFormat: .plainText)
+        }
+        let first = BrowserTextImporter(repository: repository, openItemIds: [], isPlaybackActive: false, publisherPlayback: [:])
+        guard case .records(let item, _, _, _) = try first.outcomeAndPersist(handoff(older), structuredDocument: older, upgrade: .skip) else {
+            return XCTFail("expected records")
+        }
+        let held = BrowserTextImporter(repository: repository, openItemIds: [item.id], isPlaybackActive: true, publisherPlayback: [:])
+        let again = try held.outcomeAndPersistWithDraft(handoff(newer), structuredDocument: newer, upgrade: .skip)
+        guard case .records(let edition, _, _, _) = again.outcome else { return XCTFail("expected records") }
+        XCTAssertNotEqual(edition.id, item.id, "the held reader keeps its row; the newer words get an edition")
+        XCTAssertNil(again.draft?.link, "no draft question about the same file")
+    }
+
     /// A live session's transcript is "manual" text too, but it is no one's draft; only text pasted in the app is.
     func testOnlyTextPastedInTheAppTakesPartNotALiveSessionsTranscript() {
         func manual(_ reference: String?) -> Item {
@@ -349,6 +376,14 @@ final class DraftChangesTests: XCTestCase {
                                             otherMarginCount: 0, wouldBeNumber: 2, reason: .similarWords, sameWordsShare: 0.816)
         XCTAssertEqual(question.eyebrow, "Looks like a new draft")
         XCTAssertEqual(question.sameWordsLine, "82% the same words")
+        // A same-title question says what is true at any share: a PDF is asked about however close it is (audit on #6483).
+        func line(_ share: Double?) -> String {
+            DraftDetail.Question(otherId: "d1", otherTitle: "Thesis", otherAddedAt: nil, otherTextCharacterCount: 10,
+                                 otherMarginCount: 0, wouldBeNumber: 2, sameWordsShare: share).sameWordsLine
+        }
+        XCTAssertEqual(line(0.95), "95% the same words")
+        XCTAssertEqual(line(0.05), "mostly new words")
+        XCTAssertEqual(line(nil), "mostly new words")
     }
 
     // MARK: The item screen's buttons

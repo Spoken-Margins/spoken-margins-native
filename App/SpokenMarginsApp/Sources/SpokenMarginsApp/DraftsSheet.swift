@@ -189,7 +189,7 @@ struct DraftQuestionPanel: View {
                     documentRow(title: "This one", footnote: [
                         DraftDetail.rowFootnote(DraftDetail.Row(
                             id: itemId, number: 1, addedAt: thisAddedAt, textCharacterCount: thisTextCharacterCount, ownMarginCount: 0)),
-                        question.sameWordsLine ?? "mostly new words",
+                        question.sameWordsLine,
                     ].filter { !$0.isEmpty }.joined(separator: " · "))
                     buttons
                 }

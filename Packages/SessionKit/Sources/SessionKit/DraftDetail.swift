@@ -70,9 +70,11 @@ public struct DraftDetail: Equatable, Sendable {
 
         /// The panel's eyebrow: "Same title", or "Looks like a new draft".
         public var eyebrow: String { reason == .similarWords ? "Looks like a new draft" : "Same title" }
-        /// The end of "This one"'s footnote for a document asked about for its words: "82% the same words".
-        public var sameWordsLine: String? {
-            guard reason == .similarWords, let share = sameWordsShare else { return nil }
+        /// The end of "This one"'s footnote: "82% the same words", or "mostly new words" when under the share that would
+        /// have linked it (`DraftMatch.linkThreshold`). A PDF is asked about at any share (#6006), so the words must say
+        /// what is true.
+        public var sameWordsLine: String {
+            guard let share = sameWordsShare, share >= DraftMatch.linkThreshold else { return "mostly new words" }
             return "\(Int((min(1, max(0, share)) * 100).rounded()))% the same words"
         }
     }

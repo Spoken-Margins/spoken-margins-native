@@ -61,7 +61,7 @@ public enum DraftDetailLoader {
         if let other = chains.askedAbout(item.id), let summary = byId[other] {
             let reason = links.last { $0.itemId == item.id && $0.state == .asked }?.reason ?? .sameTitle
             var share: Double?
-            if reason == .similarWords, let mine = item.text, let theirs = (try? store.loadItem(id: other).text) ?? nil {
+            if let mine = item.text, let theirs = (try? store.loadItem(id: other).text) ?? nil {
                 share = DraftMatch.similarity(of: theirs, to: mine)
             }
             detail.question = DraftDetail.Question(
