@@ -14,8 +14,8 @@ VPS, with no GitHub App key, and started by no PR event. Each run:
    same gap as scripts/sm_sweep.py rule 15), so a silent stuck PR becomes a slow one;
 2. when the bridge had that gap and a PR is armed, opens one issue (MARKER) and prints a line starting TELL_PREFIX,
    which the dispatch posts once in the project chat. While that issue is open nothing new is printed for the owner;
-3. closes the issue when the bridge has had HEALTHY_RUNS counted runs in the last HEALTHY_WINDOW. This watch's own
-   hourly dispatch makes one run an hour, so only a working backstop or schedule closes it.
+3. closes the issue when the bridge has had HEALTHY_RUNS counted runs in the last HEALTHY_WINDOW. This watch makes one
+   run an hour (two with a hand run), so only a working backstop closes it.
 
 Without --apply it changes nothing and prints what it would do. It reads with GH_TOKEN, GITHUB_TOKEN or `gh auth token`
 (scripts/sm_status.py); --apply also needs to dispatch workflows and write issues.
@@ -31,12 +31,14 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / 'ops' / 'dispatch-backstop'))
 import sm_dispatch_backstop as backstop  # noqa: E402  (pick: which runs count, as the backstop counts them)
+import sm_status  # noqa: E402
 
 BRIDGE = 'merge-queue-label-bridge.yml'
 WATCHED = (BRIDGE, 'merge-stall.yml')
 GAP = dt.timedelta(minutes=2 * backstop.WORKFLOWS[BRIDGE])
-HEALTHY_RUNS = 2
-HEALTHY_WINDOW = dt.timedelta(minutes=45)
+HEALTHY_RUNS = 3                             # the backstop makes about 4 an hour; this watch 1, a hand run 1 more
+HEALTHY_WINDOW = dt.timedelta(minutes=60)
+STUCK_RUN = dt.timedelta(hours=2)             # a sweep queued or running this long is as good as none
 AUTOMERGE = 'automerge'
 MARKER = '<!-- merge-outside-watch -->'
 TITLE = 'Merging backstop missed its runs'
@@ -77,9 +79,13 @@ def decide(now: dt.datetime, runs: dict[str, list[dict]], armed: int, alarm_open
     for workflow in WATCHED:
         runs_of = counted(workflow, runs.get(workflow) or [])
         newest = runs_of[0] if runs_of else None
-        if newest is not None and newest.get('status') in backstop.UNFINISHED:
-            continue  # a second run would only wait behind it in the workflow's concurrency group
         age = None if newest is None else now - parse_time(newest['created_at'])
+        if newest is not None and newest.get('status') in backstop.UNFINISHED:
+            # A second run would only wait behind it in the workflow's concurrency group, so it is never fired; but a
+            # sweep stuck for hours is a stall all the same, so it can still open the alarm.
+            if age >= STUCK_RUN:
+                gaps[workflow] = int(age.total_seconds() // 60)
+            continue
         if age is None or age >= GAP:
             gaps[workflow] = None if age is None else int(age.total_seconds() // 60)
             fire.append(workflow)
@@ -117,7 +123,7 @@ def alarm_body(plan: Plan, armed: int) -> str:
         'For the Mac finisher: read `journalctl -u sm-dispatch-backstop -n 20` on the VPS. A FAILED line names the cause; '
         'no lines means the timer is off.',
         '',
-        'This issue closes itself once the bridge has run twice in 45 minutes again.',
+        'This issue closes itself once the bridge has run three times in an hour again.',
         MARKER,
     ])
 
@@ -140,10 +146,10 @@ def read(api, trunk: str) -> tuple[dict, int, dict | None]:
     runs = {workflow: runs_of(api, workflow) for workflow in WATCHED}
     armed = sum(1 for pull in api.pages(f'pulls?state=open&base={trunk}')
                 if not pull.get('draft') and AUTOMERGE in {label['name'] for label in pull.get('labels') or []})
-    me = (api.get('/user') or {}).get('login', '')  # the alarm is written with this same token
-    alarm = next((issue for issue in api.pages(f'issues?state=open&creator={me}&sort=created&direction=desc', limit=5,
-                                               partial=True)
-                  if 'pull_request' not in issue and MARKER in (issue.get('body') or '')), None)
+    # Found by its title and marker, not its author: the token that opened it may not be the one reading.
+    alarm = next((issue for issue in api.pages('issues?state=open&sort=created&direction=desc', limit=5, partial=True)
+                  if 'pull_request' not in issue and issue.get('title') == TITLE
+                  and MARKER in (issue.get('body') or '')), None)
     return runs, armed, alarm
 
 
@@ -151,7 +157,6 @@ def main(argv=None, api=None, now=None, out=sys.stdout) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     parser.add_argument('--apply', action='store_true', help='dispatch the missed workflows and open or close the issue')
     args = parser.parse_args(argv)
-    import sm_status  # noqa: E402  (here, so the model can import this file without the network helpers)
     from trunk import trunk_branch  # noqa: E402
     api = api or sm_status.GitHub()
     now = now or dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
@@ -163,27 +168,35 @@ def main(argv=None, api=None, now=None, out=sys.stdout) -> int:
         return 1
     plan = decide(now, runs, armed, alarm is not None)
     verb = '' if args.apply else 'would '
+    code = 0
     for workflow in plan.fire:
         print(f'{verb}dispatch {workflow} ({ago(plan.gaps[workflow])})', file=out)
         if args.apply:
-            api.post(f'actions/workflows/{workflow}/dispatches', {'ref': trunk})
+            try:  # a refused dispatch must not cost the owner the alarm
+                api.post(f'actions/workflows/{workflow}/dispatches', {'ref': trunk})
+            except sm_status.GitHubError as error:
+                print(f'could not dispatch {workflow}: {error}', file=out)
+                code = 1
     if plan.open_alarm:
         url = '(issue not opened: dry run)'
         if args.apply:
-            issue = api.post('issues', {'title': TITLE, 'body': alarm_body(plan, armed)})
-            url = issue.get('html_url', '')
+            try:
+                url = api.post('issues', {'title': TITLE, 'body': alarm_body(plan, armed)}).get('html_url', '')
+            except sm_status.GitHubError as error:
+                url = f'(the issue could not be opened: {error}; the next run tries again)'
+                code = 1
         print(tell_line(plan, armed, url), file=out)
     elif plan.close_alarm:
         print(f'{verb}close #{alarm["number"]}: the bridge is running on time again', file=out)
         if args.apply:
             api.post(f'issues/{alarm["number"]}/comments',
-                     {'body': 'The bridge has run twice in the last 45 minutes: the backstop or schedule is back.'})
+                     {'body': 'The bridge has run three times in the last hour: the backstop or schedule is back.'})
             api.patch(f'issues/{alarm["number"]}', {'state': 'closed'})
     elif alarm is not None:
         print(f'still behind; #{alarm["number"]} already says so', file=out)
     if not plan.fire and not plan.open_alarm and not plan.close_alarm and alarm is None:
         print(f'merge sweep on time ({armed} armed)', file=out)
-    return 0
+    return code
 
 
 if __name__ == '__main__':

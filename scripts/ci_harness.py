@@ -690,7 +690,8 @@ class TimedWorld(M.World):
 
     # the hourly dispatch's outside watch (#6509), with the tree's own decision code. It runs in a Claude scheduled
     # task with the session's own token, so a refused backstop token does not reach it. Armed means the PR carries
-    # `automerge`; the alarm is an issue, so it counts as telling someone (told()).
+    # `automerge`. The alarm is recorded as result['outside_alarm'] but told() does not count it: the backstop-down
+    # cases pass because the sweep it starts merges the PR, not because an issue was opened.
     def outside_tick(self, event):
         if not (self.tree.root / 'scripts/merge_outside_watch.py').is_file():
             return
@@ -919,7 +920,7 @@ def told(result) -> bool:
     red required check on the PR head."""
     words = ('Left the merge queue', 'Not queued', 'could not queue', 'could not be queued', 'still set to merge',
              'not queued')
-    return 'needs-fix' in result['labels'] or bool(result.get('red_on_head')) or bool(result.get('outside_alarm')) or \
+    return 'needs-fix' in result['labels'] or bool(result.get('red_on_head')) or \
         any(w in c for c in result['comments'] for w in words)
 
 

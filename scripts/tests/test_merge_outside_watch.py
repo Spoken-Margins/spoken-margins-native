@@ -71,10 +71,18 @@ class Decide(unittest.TestCase):
         self.assertEqual(plan.fire, [])
         self.assertFalse(plan.open_alarm)
 
+    def test_sweep_stuck_running_for_hours_alarms_without_firing(self):
+        runs = {BRIDGE: [run(150, status='queued')], STALL: [run(1, 'workflow_run')]}
+        plan = watch.decide(NOW, runs, armed=2, alarm_open=False)
+        self.assertEqual(plan.fire, [])
+        self.assertTrue(plan.open_alarm)
+
     def test_closes_only_when_the_backstop_is_back(self):
         self.assertTrue(watch.decide(NOW, healthy_runs(), armed=2, alarm_open=True).close_alarm)
         one_recent = {BRIDGE: [run(10), run(70)], STALL: [run(1, 'workflow_run')]}
         self.assertFalse(watch.decide(NOW, one_recent, armed=2, alarm_open=True).close_alarm)
+        own_and_by_hand = {BRIDGE: [run(5), run(50), run(65)], STALL: [run(1, 'workflow_run')]}
+        self.assertFalse(watch.decide(NOW, own_and_by_hand, armed=2, alarm_open=True).close_alarm)
 
 
 class FakeGitHub:
@@ -106,7 +114,7 @@ class FakeGitHub:
 ARMED = [{'number': 1, 'draft': False, 'labels': [{'name': 'automerge'}]},
          {'number': 2, 'draft': True, 'labels': [{'name': 'automerge'}]},
          {'number': 3, 'draft': False, 'labels': []}]
-ALARM = {'number': 9, 'body': f'old\n{watch.MARKER}'}
+ALARM = {'number': 9, 'title': watch.TITLE, 'body': f'old\n{watch.MARKER}'}
 
 
 def main(api, *args):
@@ -143,8 +151,9 @@ class Main(unittest.TestCase):
         self.assertIn('#9 already says so', text)
 
     def test_issue_from_elsewhere_is_not_the_alarm(self):
-        lookalike = {'number': 4, 'body': f'quoted {watch.MARKER}', 'pull_request': {}}
-        api = FakeGitHub(stopped_runs(), ARMED, [lookalike])
+        lookalike = {'number': 4, 'title': watch.TITLE, 'body': f'quoted {watch.MARKER}', 'pull_request': {}}
+        quoted = {'number': 5, 'title': 'Something else', 'body': f'quoted {watch.MARKER}'}
+        api = FakeGitHub(stopped_runs(), ARMED, [lookalike, quoted])
         _, text = main(api)
         self.assertIn(watch.TELL_PREFIX, text)
 
@@ -154,6 +163,22 @@ class Main(unittest.TestCase):
         self.assertEqual([w[:2] for w in api.writes], [('POST', 'issues/9/comments'), ('PATCH', 'issues/9')])
         self.assertEqual(api.writes[1][2], {'state': 'closed'})
         self.assertNotIn(watch.TELL_PREFIX, text)
+
+    def test_refused_dispatch_still_opens_the_alarm(self):
+        import sm_status
+        api = FakeGitHub(stopped_runs(), ARMED)
+        real_post = api.post
+
+        def post(path, body):
+            if path.endswith('/dispatches'):
+                raise sm_status.GitHubError('POST dispatches: HTTP 403')
+            return real_post(path, body)
+        api.post = post
+        code, text = main(api, '--apply')
+        self.assertEqual(code, 1)
+        self.assertIn('could not dispatch', text)
+        self.assertEqual([w[1] for w in api.writes], ['issues'])
+        self.assertIn(watch.TELL_PREFIX, text)
 
     def test_on_time_says_so(self):
         _, text = main(FakeGitHub(healthy_runs(), ARMED))
