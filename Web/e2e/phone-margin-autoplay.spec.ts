@@ -495,3 +495,30 @@ test('played through, a Margin in the last second plays there and one past the e
   expect(clips[1].at).toBeGreaterThanOrEqual(179.9);
   expect(await audioTime(page)).toBeGreaterThan(179.9);
 });
+
+// A friend's Margin past the end of this copy has no time here: its row says "Plays after the others", and tapping it
+// plays it where the listener is, without moving the episode (the app's `.afterOthers`, "and when tapped"; #6556).
+test('tapping a Margin that plays after the others plays it where the listener is', async ({ page }) => {
+  test.setTimeout(90_000);
+  await watchPlays(page, false);
+  await noAnswerOffer(page);
+  const nowPlaying = await openFile(page, [at('first', 30), at('past', 185)]);
+  await startAtLanding(nowPlaying);
+  await expect.poll(() => audioTime(page), { timeout: 20_000 }).toBeGreaterThan(31);
+  await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => a.pause());
+  const here = await audioTime(page);
+  const tab = nowPlaying.getByRole('tab', { name: /Margins/ });
+  if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
+  const row = nowPlaying.getByTestId('mc-row').filter({ hasText: 'Margin past.' });
+  await expect(row).toContainText('Plays after the others');
+  await expect(row.getByTestId('mc-reply')).toHaveAccessibleName('Reply to Sam’s Margin');
+  const before = (await plays(page)).length;
+  await row.getByRole('button', { name: 'Play this Margin' }).click();
+  await expect.poll(async () => (await plays(page)).slice(before).filter((p) => p.kind === 'clip').length, { timeout: 10_000 }).toBe(1);
+  const clip = (await plays(page)).slice(before).find((p) => p.kind === 'clip');
+  expect(clip?.at).toBeGreaterThanOrEqual(here - 0.5);
+  expect(clip?.at).toBeLessThan(here + 1);
+  // Paused before the tap, the episode stays where it was after the Margin.
+  await page.waitForTimeout(4_000);
+  expect(Math.abs((await audioTime(page)) - here)).toBeLessThan(1);
+});
