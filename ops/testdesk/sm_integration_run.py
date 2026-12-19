@@ -1104,6 +1104,7 @@ def journeys_never_booted(manifest: dict, summary: dict) -> bool:
 
 SPINDUMP_PROCESS_RE = re.compile(r'^Process:\s+(.+?) \[(\d+)\](.*)$', re.M)
 SPINDUMP_WAIT_RE = re.compile(r'blocked by turnstile waiting for (.+?) \[(\d+)\]')
+SPINDUMP_PATH_RE = re.compile(r'^Path:\s+(\S.*)$', re.M)
 
 
 def coreaudiod_stuck_on_suspended(spindump: str) -> Optional[str]:
@@ -1113,14 +1114,24 @@ def coreaudiod_stuck_on_suspended(spindump: str) -> Optional[str]:
     processes (AccessibilitySettingsSearchExtension, a WebKit GPU process) for about half an hour. Every simulator
     audio start in that window hung: the app's main thread waited on its AudioQueue thread, which waited on Core
     Audio, so each podcast start ended without sound and six failures were filed as app regressions that the desk
-    could not reproduce. XCTest's own spindump of the frozen app records the whole Mac, coreaudiod included."""
+    could not reproduce. XCTest's own spindump of the frozen app records the whole Mac, coreaudiod included.
+
+    Only a Mac process counts: its spindump `Path:` is known and not under CoreSimulator. A suspended process inside
+    the simulator (the app itself, or the simulator's own WebKit GPU process) holding Core Audio may be the app's own
+    fault, and a process with no path can't be placed, so neither is read as the Mac's (audit on 3af09f1)."""
     headers = list(SPINDUMP_PROCESS_RE.finditer(spindump))
-    suspended = {pid: name for name, pid, rest in (h.groups() for h in headers) if '(suspended)' in rest}
-    for index, header in enumerate(headers):
+    blocks = [spindump[h.start():headers[i + 1].start() if i + 1 < len(headers) else len(spindump)]
+              for i, h in enumerate(headers)]
+
+    def on_the_mac(block: str) -> bool:
+        path = SPINDUMP_PATH_RE.search(block)
+        return bool(path) and path[1].startswith('/') and '/CoreSimulator/' not in path[1]
+
+    suspended = {h[2]: h[1] for h, block in zip(headers, blocks) if '(suspended)' in h[3] and on_the_mac(block)}
+    for header, block in zip(headers, blocks):
         if header[1] != 'coreaudiod':
             continue
-        end = headers[index + 1].start() if index + 1 < len(headers) else len(spindump)
-        for name, pid in SPINDUMP_WAIT_RE.findall(spindump[header.start():end]):
+        for name, pid in SPINDUMP_WAIT_RE.findall(block):
             if pid in suspended:
                 return f'{suspended[pid]} [{pid}]'
     return None
@@ -1224,7 +1235,9 @@ def run_journeys(ops: Ops, wt: Path, evidence: Path, fds: tuple) -> dict:
     # A run with the Mac's Core Audio stuck is the Mac's fault, like a boot fault: INCONCLUSIVE, which gets one more
     # run, and no issue filed against the app. A real failure in it shows again on that run.
     audio_wedge = host_audio_wedge(journeys['attachments']) if gating_failed or probation_failed else None
-    inconclusive = boot_fault or nothing_ran or (cut_short and not gating_failed) or bool(audio_wedge)
+    # A wedge changes the verdict only when a gating journey failed: a probation journey is never verdict input, so a
+    # run whose gating journeys all passed stays a PASS, with the wedge named and the probation failure not counted.
+    inconclusive = boot_fault or nothing_ran or (cut_short and not gating_failed) or bool(audio_wedge and gating_failed)
     final = outcome('INCONCLUSIVE' if inconclusive else 'PASS', gating_failed=gating_failed,
                     probation_failed=probation_failed, retry_passes=journeys['retried'])
     errors = list(journeys['errors'])
@@ -1245,7 +1258,7 @@ def run_journeys(ops: Ops, wt: Path, evidence: Path, fds: tuple) -> dict:
             'flaky': list(final.retry_passes), 'journeys': seen, 'gating_failed': list(final.gating_failed),
             'probation_failed': list(final.probation_failed), 'attachments': journeys['attachments'],
             'crashes': journeys['crashes'], 'retry_failures': journeys.get('retry_failures', {}), 'errors': errors,
-            'listing': listing, 'minutes': plan_minutes(evidence)}
+            'audio_wedge': audio_wedge, 'listing': listing, 'minutes': plan_minutes(evidence)}
 
 
 TOUR_NAMES_SHOWN = 24
@@ -1384,6 +1397,8 @@ def journeys_report_text(sha: str, result: dict, *, started: float, finished: fl
         lines.append(minutes_line(result['minutes']))
     lines.append('outcome: ' + words['outcome'])
     lines += [words[k] for k in ('failing', 'probation') if words[k]]
+    if result.get('audio_wedge') and o.verdict != 'INCONCLUSIVE':  # says why a probation failure isn't counted red
+        lines.append('not counted red: ' + result['audio_wedge'])
     lines.append(words['retry'])
     lines += retry_said_lines(result.get('retry_failures'), result.get('flaky'))
     lines.append('crashes: ' + (', '.join(Path(p).name for p in result['crashes'])

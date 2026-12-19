@@ -1246,10 +1246,17 @@ class ScriptedJourneyOutcomeTests(unittest.TestCase):
                       ops.posted[0])
         self.assertEqual(ops.filed, [])
 
+    AX_PATH = ('/System/Library/ExtensionKit/Extensions/AccessibilitySettingsSearchExtension.appex/Contents/MacOS/'
+               'AccessibilitySettingsSearchExtension')
+    GPU_PATH = ('/System/Volumes/Preboot/Cryptexes/Incoming/OS/System/Library/Frameworks/WebKit.framework/Versions/A/'
+                'XPCServices/com.apple.WebKit.GPU.xpc/Contents/MacOS/com.apple.WebKit.GPU')
+    SIM_RUNTIME = '/Library/Developer/CoreSimulator/Volumes/iOS_23A343/Library/Developer/CoreSimulator/Profiles/Runtimes/iOS 26.0.simruntime/Contents/Resources/RuntimeRoot'
+
     # Trimmed from the spindump XCTest took of the frozen app in run 1797528015-3b56a7a (#6335): coreaudiod's HAL
     # threads wait on two suspended Mac processes, and the app waits on its AudioQueue thread.
     WEDGED = (
         'Process:          SpokenMarginsApp [68532] [unique pid 8715320]\n'
+        'Path:             /Users/me/Library/Developer/CoreSimulator/Devices/2C08/data/Containers/Bundle/Application/876E/SpokenMarginsApp.app/SpokenMarginsApp\n'
         '  Thread 0x441db10    DispatchQueue "com.apple.main-thread"(1)\n'
         '     *154  psynch_mtxcontinue + 0 (blocked by turnstile waiting for SpokenMarginsApp [68532] [unique pid 8715320] thread 0x441ddac) 1-154\n'
         'Process:          coreaudiod [827]\n'
@@ -1257,7 +1264,9 @@ class ScriptedJourneyOutcomeTests(unittest.TestCase):
         '     *148  ??? (kernel.release.t6000 + 615292) (blocked by turnstile waiting for AccessibilitySettingsSearchExtension [48759] [unique pid 8596243] thread 0x1) 1-148\n'
         '     *6    ??? (kernel.release.t6000 + 615292) (blocked by turnstile waiting for com.apple.WebKit.GPU [32282] [unique pid 8679443] thread 0x2) 1-6\n'
         'Process:          AccessibilitySettingsSearchExtension [48759] [unique pid 8596243] (suspended)\n'
+        f'Path:             {AX_PATH}\n'
         'Process:          com.apple.WebKit.GPU [32282] [unique pid 8679443] (suspended)\n'
+        f'Path:             {GPU_PATH}\n'
     )
 
     def test_coreaudiod_waiting_on_a_suspended_process_is_named_and_lookalikes_are_not(self):
@@ -1271,6 +1280,21 @@ class ScriptedJourneyOutcomeTests(unittest.TestCase):
                 self.WEDGED.replace('AccessibilitySettingsSearchExtension [48759] [unique pid 8596243] (suspended)',
                                     'AccessibilitySettingsSearchExtension [48759] [unique pid 8596243]'),
                 'com.apple.WebKit.GPU [32282]'),
+            # Audit on 3af09f1: a suspended process inside the simulator (the app itself, or a simulator process
+            # such as its WebKit GPU process) holding Core Audio may be the app's own fault, so it is never the Mac's.
+            'blockers are simulator processes': (
+                self.WEDGED.replace(self.AX_PATH, self.SIM_RUNTIME + self.AX_PATH)
+                .replace(self.GPU_PATH, self.SIM_RUNTIME + '/System/Library/Frameworks/WebKit.framework/XPCServices/'
+                         'com.apple.WebKit.GPU.xpc/com.apple.WebKit.GPU'), None),
+            'blocker is the suspended app': (
+                self.WEDGED.replace('[unique pid 8715320]\n', '[unique pid 8715320] (suspended)\n', 1)
+                .replace('AccessibilitySettingsSearchExtension [48759] [unique pid 8596243] thread',
+                         'SpokenMarginsApp [68532] [unique pid 8715320] thread')
+                .replace('com.apple.WebKit.GPU [32282] [unique pid 8679443] thread',
+                         'SpokenMarginsApp [68532] [unique pid 8715320] thread'), None),
+            'blocker with no Path line': (
+                self.WEDGED.replace(f'Path:             {self.AX_PATH}\n', '')
+                .replace(f'Path:             {self.GPU_PATH}\n', ''), None),
             'empty': ('', None),
             'not a spindump': ('garbage\n(suspended)\nblocked by turnstile waiting for x [1]', None),
         }
@@ -1278,13 +1302,24 @@ class ScriptedJourneyOutcomeTests(unittest.TestCase):
             with self.subTest(case):
                 self.assertEqual(run.coreaudiod_stuck_on_suspended(text), expected)
 
-    def failed_with_spindump(self, tmp, text):
+    def failed_with_spindump(self, tmp, text, gating='failed', probation='failed'):
         spindump = Path(tmp) / 'Spindump.log'
         spindump.write_text(text)
-        plan = self.journeys('failed', 'failed')
+        plan = self.journeys(gating, probation)
         plan['status'] = 'failed_or_incomplete'
-        plan['steps'][0]['attachments'] = [{'test': self.GATING, 'files': [str(Path(tmp) / 'UI Snapshot'), str(spindump)]}]
+        failing = self.GATING if gating == 'failed' else JOURNEY + '2/testOpen'
+        plan['steps'][0]['attachments'] = [{'test': failing, 'files': [str(Path(tmp) / 'UI Snapshot'), str(spindump)]}]
         return plan
+
+    def test_a_run_whose_gating_journeys_passed_stays_a_pass_when_only_a_probation_journey_failed_in_a_wedge(self):
+        # Audit on 3af09f1: a probation journey is never verdict input, so the wedge must not turn this PASS into an
+        # INCONCLUSIVE that keeps the request and may never give the commit the PASS its gating journeys earned.
+        with tempfile.TemporaryDirectory() as tmp:
+            ops, verdict = self.journeys_run([self.failed_with_spindump(tmp, self.WEDGED, gating='passed')])
+        self.assertEqual(verdict, 'PASS')
+        self.assertIn("the Mac's Core Audio was stuck", ops.posted[0])
+        self.assertNotRegex(ops.posted[0], rf'new red since the last cut \([^)]*\): [^\n]*{self.NAME}2')
+        self.assertEqual(ops.filed, [])
 
     def test_journeys_that_failed_while_core_audio_was_stuck_are_inconclusive_and_file_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:
