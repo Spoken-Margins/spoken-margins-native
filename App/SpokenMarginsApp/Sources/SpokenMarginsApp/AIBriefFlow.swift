@@ -98,7 +98,7 @@ struct AIBriefFlow: View {
                         paste = .inLibrary(collectionID)
                         AccessibilityNotification.Announcement(AIBriefJob.arrivedTitle).post()
                     } else {
-                        paste = .arrived(LinkListArrivalRecord.load()?.summary ?? "Added.")
+                        paste = .arrived(LinkListArrivalRecord.resultLine(LinkListArrivalRecord.load()) ?? "Added.")
                     }
                 case .refused(let message):
                     paste = .refused(Self.refusal(message))

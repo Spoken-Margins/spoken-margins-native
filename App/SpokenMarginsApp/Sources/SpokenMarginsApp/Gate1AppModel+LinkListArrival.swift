@@ -114,7 +114,11 @@ extension Gate1AppModel {
            let opened = await presentGoodPartsPreview(reply: reply, preferredItemId: nil, fromListArrival: true) {
             AIReplyExpectation.end()
             let summary = opened.preview.reviewSummary(itemTitle: opened.itemTitle)
-            LinkListArrivalRecord(title: list.title, date: Date(), summary: summary).save()
+            // "Ready to add" holds only while the Preview can be up: a later run of the app reads "Not added" (#6373 audit).
+            LinkListArrivalRecord(
+                title: list.title, date: Date(), summary: summary,
+                ifThisRunEnds: opened.preview.hasStopsToAdd ? opened.preview.declinedSummary(itemTitle: opened.itemTitle) : nil
+            ).save()
             // Passages not found, or the same stops already on: nothing to add, so the paste reads "Nothing was added from
             // that list." (#6373 Done when 2); the Last list keeps the Preview's own reason.
             guard opened.preview.hasStopsToAdd else {

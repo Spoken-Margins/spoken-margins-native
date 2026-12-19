@@ -561,6 +561,31 @@ final class LinkListArrivalAppTests: XCTestCase {
                        "Not added: 1 stop from Claude for \u{201C}How to Do Great Work\u{201D}.")
     }
 
+    /// #6373 audit: a Preview held while Settings covers the root can be dropped before it shows (another sheet wins, or
+    /// ten minutes pass). The Last list then says the stops were not added, not "ready to add" for a Preview never seen.
+    func testAPastedReplysPreviewDroppedBeforeItShowsSaysNotAdded() async throws {
+        let model = try modelWithEssay()
+        let list = try essayReply(["The first step is to decide what to work on"])
+        let readID = model.linkListArrival.beginRead(.yourAI)
+        await model.runPastedLinkList(list, readID: readID)
+        try await pollUntil { model.goodParts.sheet != nil }
+        let held = try XCTUnwrap(model.goodParts.sheet)
+        model.goodParts.storedArrivalSheetID = held.id // take it down without writing, to hold it again below
+        model.goodParts.close()
+        let ready = "1 stop from Claude for \u{201C}How to Do Great Work\u{201D}, ready to add."
+        XCTAssertEqual(LinkListArrivalRecord.load()?.summary, ready)
+
+        model.goodParts.present(held, whenClear: { true }) // Settings is still up around Your AI's Paste row
+        XCTAssertEqual(model.goodParts.waitingSheetID, held.id)
+        model.goodParts.sheet = GoodPartsModel.Sheet(
+            itemId: "other", title: "Other", kindLine: "Article", sourceLine: "", source: .link("https://example.org/other"),
+            strip: GoodPartsStripModel.make(chapters: [], textLength: 1_000), phase: .ask)
+        try await pollUntil { model.goodParts.waitingSheetID == nil }
+
+        XCTAssertEqual(LinkListArrivalRecord.resultLine(LinkListArrivalRecord.load()),
+                       "Not added: 1 stop from Claude for \u{201C}How to Do Great Work\u{201D}.")
+    }
+
     /// A list that truly changed nothing, and said why itself, still reads "Nothing was added from that list."
     func testAnArrivalThatChangedNothingStillSaysNothingWasAdded() {
         let nothing = Gate1AppModel.LinkListArrivalResult(
