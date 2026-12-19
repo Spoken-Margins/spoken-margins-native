@@ -169,7 +169,27 @@ final class PreparedNarrationTextSeekTests: XCTestCase {
     /// The repository behind the last `narrationEngine()`.
     private var store: InMemorySessionRepository?
 
-    private func narrationEngine(renderedSegments: Int = 3, playing: Bool = true, hasPlayer: Bool = true) throws -> (SessionEngine, NarrationAudioClient) {
+    /// #6459: views ask the session's clock for a friend's Margin on the main thread as they draw, so it is answered from
+    /// the item and timeline the engine already holds, never from storage. A playing narration's map is the one
+    /// `seekText` uses, held from the first publish, and a restored session has it before anything plays.
+    func testTheSharedMarginClockOnNarrationIsHeldAndReadsNoStorage() throws {
+        for playing in [true, false] {
+            let (engine, _) = try narrationEngine(playing: playing, hasPlayer: playing, counting: true)
+            let repository = try XCTUnwrap(store as? StorageReadCountingRepository)
+            repository.reads = 0
+            guard case .narration(let map)? = engine.sharedMarginClock(itemId: "article") else {
+                return XCTFail("playing \(playing): a narrated article places a friend's Margin on its narration")
+            }
+            XCTAssertEqual(map.mediaTimeMs(textOffset: 24), 1_500, "the passage's time, as seekText finds it")
+            XCTAssertNil(map.mediaTimeMs(textOffset: 48), "past the render, no place")
+            XCTAssertNil(engine.sharedMarginClock(itemId: "another"), "another item has no clock in this session")
+            XCTAssertEqual(repository.reads, 0, "playing \(playing): no storage read on the drawing path")
+        }
+    }
+
+    private func narrationEngine(
+        renderedSegments: Int = 3, playing: Bool = true, hasPlayer: Bool = true, counting: Bool = false
+    ) throws -> (SessionEngine, NarrationAudioClient) {
         let file = FileManager.default.temporaryDirectory.appending(path: "narration-\(UUID().uuidString).m4a")
         try Data("narration".utf8).write(to: file)
         addTeardownBlock { try? FileManager.default.removeItem(at: file) }
@@ -182,7 +202,9 @@ final class PreparedNarrationTextSeekTests: XCTestCase {
             currentTargetType: .transcriptBackedMedia, currentTargetId: file.absoluteString,
             position: Position(charOffset: 33, mediaTimeMs: 2_000), completionPercent: 66, playbackRate: 1
         )
-        let repository = InMemorySessionRepository(items: [item.id: item], sessions: [session.id: session])
+        let repository = counting
+            ? StorageReadCountingRepository(items: [item.id: item], sessions: [session.id: session])
+            : InMemorySessionRepository(items: [item.id: item], sessions: [session.id: session])
         store = repository
         try repository.saveTranscriptTimeline(SourceTranscriptTimeline(
             id: "timeline", itemId: item.id, createdAt: Date(timeIntervalSince1970: 1),
@@ -245,5 +267,25 @@ private final class NarrationAudioClient: AudioPlaybackClient {
         mediaTimeMs.map {
             PlaybackPosition(targetId: activeTargetId, mediaTimeMs: $0, durationMs: 3_000, playbackRate: 1, anchorConfidence: .mediaTime)
         }
+    }
+}
+
+/// Counts the item and timeline reads a view's draw must not make (#6459).
+private final class StorageReadCountingRepository: InMemorySessionRepository, @unchecked Sendable {
+    var reads = 0
+
+    override func loadItem(id: String) throws -> Item {
+        reads += 1
+        return try super.loadItem(id: id)
+    }
+
+    override func loadTranscriptTimeline(itemId: String) throws -> SourceTranscriptTimeline? {
+        reads += 1
+        return try super.loadTranscriptTimeline(itemId: itemId)
+    }
+
+    override func transcriptTimelineStamp(itemId: String) throws -> String? {
+        reads += 1
+        return try super.transcriptTimelineStamp(itemId: itemId)
     }
 }
