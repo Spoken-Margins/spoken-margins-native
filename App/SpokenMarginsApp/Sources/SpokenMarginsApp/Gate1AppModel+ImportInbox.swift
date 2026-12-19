@@ -124,6 +124,12 @@ extension Gate1AppModel {
     /// A `spokenmargins://source-link?payloadId=` open: checks the payload is still there off the main thread (the
     /// share extension wrote it into the shared folder), then lets the drain import it (#2510).
     func queueSourceLinkPayload(url: URL, payloadID: String) {
+        // An id no hand-off writer makes names no file: quiet, like one already consumed, so a page can't raise a
+        // failure banner with a crafted link (#6536).
+        guard HandoffPayloadID.validated(payloadID) != nil else {
+            diagnostics["lastSourceLinkPayloadCleanup"] = "refused_id"
+            return
+        }
         Task { @MainActor in
             do {
                 let handoffStore = try resolvedSourceLinkHandoffStore()
@@ -143,6 +149,11 @@ extension Gate1AppModel {
     func importBrowserTextPayload(payloadID: String) {
         // Claimed now, before the first suspension, so a drain that starts at the same foreground skips it and
         // the share still opens its item (#1437).
+        // An id no hand-off writer makes names no file: quiet, like one already consumed (#6536).
+        guard HandoffPayloadID.validated(payloadID) != nil else {
+            diagnostics["lastBrowserTextPayloadCleanup"] = "refused_id"
+            return
+        }
         guard browserTextPayloadsInFlight.insert(payloadID).inserted else { return }
         Task { @MainActor in
             defer { browserTextPayloadsInFlight.remove(payloadID) }
