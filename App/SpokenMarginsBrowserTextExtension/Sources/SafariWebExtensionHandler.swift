@@ -89,16 +89,14 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
     }
 
     /// The page's PDF saved to the App Group, with the handoff the app's shared-PDF import reads. Nil when the page sent
-    /// none, the bytes aren't a PDF, or saving failed. The file is named from the address's last part only.
+    /// none, the text is longer than the 15 MB cap allows (refused before decoding), the bytes aren't a PDF, or saving
+    /// failed. The file is named from the address's last part only.
     private func pagePDFHandoff(
         _ pdfBase64: String?, from url: URL, store: SourceLinkHandoffStore
     ) -> (handoff: SourceLinkHandoff, fileURL: URL)? {
-        guard let pdfBase64,
-              let pdf = SourceLinkShareRepresentation.pagePDF(fromPageResults: [
-                  SourceLinkShareRepresentation.pagePDFKey: pdfBase64,
-                  "documentURL": url.absoluteString
-              ]),
-              let fileURL = try? store.savePDF(data: pdf.data, suggestedFilename: pdf.suggestedFilename) else {
+        guard let data = ToolbarPDFHandoff.pdfData(fromBase64: pdfBase64) else { return nil }
+        let name = url.lastPathComponent
+        guard let fileURL = try? store.savePDF(data: data, suggestedFilename: name.isEmpty || name == "/" ? nil : name) else {
             return nil
         }
         let handoff = SourceLinkHandoff(

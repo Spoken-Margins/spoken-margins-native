@@ -419,6 +419,7 @@ targets:
       - path: App/SharedResources/BundledJavaScript-NOTICES.txt
         buildPhase: resources
       - path: Packages/SessionKit/Sources/SessionKit/ListenerErrorText.swift
+      - path: Packages/SessionKit/Sources/SessionKit/ToolbarPDFHandoff.swift
       - path: App/Gate2Shared/Sources/SourceLinkHandoff.swift
     settings:
       base:
