@@ -1095,9 +1095,11 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
 
     /// "Check the feed again" on the share link's line (#6109): reads the shared item and its feed; a block taken off
     /// makes the next share build a new packet.
+    #if SM_SHARE_LINK_CREATION
     func shareLinkRepairLookup() -> ShareLinkRepairLookup {
         ShareLinkFeedRecheck.lookup(model: model) { [weak self] in self?.send(.sharedItemChanged) }
     }
+    #endif
 
     /// A send tap: one `share.selection` Diagnostics line (#4173).
     func recordShareSelection() {
