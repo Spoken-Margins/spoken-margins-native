@@ -27,7 +27,7 @@ import { useRelay, useUi } from './ui.tsx';
 import { seekOffset } from './logic/skip.ts';
 import { isPodcastAudio, pinCopy, rangeReader, savesData, swapSource, type PinnedCopy } from './logic/pinned-copy.ts';
 import { placedTimes, placementRequests } from './logic/landmark-place.ts';
-import { startStep, type StartAnchor } from './logic/margins-control-center.ts';
+import { startLanding, startStep, type StartAnchor } from './logic/margins-control-center.ts';
 /** The landmark scan's heavy half, loaded only when a podcast is scanned and kept out of the offline shell (#6017). */
 const landmarkRuntime = () => import('./landmark-runtime.ts');
 
@@ -825,8 +825,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           retry(audio);
           return 'played';
         }
-        pendingStartRef.current = options.start && { ...options.start, episodeId: id, seekTo: options.at ?? audio.currentTime, anchor: anchorFor(options.start, id, true) };
-        if (options.at !== undefined) audio.currentTime = options.at;
+        const at = options.at !== undefined && options.start ? startLanding(options.at, options.start.atSeconds, audio.duration) : options.at;
+        pendingStartRef.current = options.start && { ...options.start, episodeId: id, seekTo: at ?? audio.currentTime, anchor: anchorFor(options.start, id, true) };
+        if (at !== undefined) audio.currentTime = at;
         // Playing it again leaves a written Margin's reading behind, so the episode is never held by a reading Pause can't reach.
         if (readingHold.current) stopReading();
         const starting = audio.play().catch(() => undefined);
@@ -1096,7 +1097,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         clearTimeout(shownTimer.current);
         setArrived(undefined);
       }
-      seek(seekTo);
+      // A lead-in at or past the end of this copy would end the episode before the start plays: it lands where the
+      // Margin can still be reached.
+      seek(startLanding(seekTo, start.atSeconds, audio.duration));
       // Where the seek landed, clamped to the episode: the seek event that follows is this tap's own.
       pendingStartRef.current = { ...start, episodeId: id, seekTo: audio.currentTime, anchor: anchorFor(start, id, false) };
       play();
@@ -1242,7 +1245,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           placeWhenLengthKnown(audio);
           if (pendingSeek.current !== undefined) {
             restoringSeek.current = true;
-            audio.currentTime = Math.min(pendingSeek.current, Number.isFinite(audio.duration) ? audio.duration : pendingSeek.current);
+            // A tapped start's lead-in at or past the end of this copy lands where its Margin can still be reached.
+            const asked = pendingStartRef.current;
+            const landing = asked && asked.episodeId === loadedId.current ? startLanding(pendingSeek.current, asked.atSeconds, audio.duration) : pendingSeek.current;
+            audio.currentTime = Math.min(landing, Number.isFinite(audio.duration) ? audio.duration : landing);
             pendingSeek.current = undefined;
           }
         }}
@@ -1318,7 +1324,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             if (asked && asked.episodeId === loadedId.current) {
               // Where placement has its first Margin now, which may not be where it was at the tap (#6416).
               const anchorNow = asked.anchor && episodeMargins.find((m) => m.id === asked.anchor?.id)?.atSeconds;
-              const step = startStep(asked.atSeconds, asked.anchor, anchorNow, audio.currentTime);
+              const step = startStep(asked.atSeconds, asked.anchor, anchorNow, audio.currentTime, audio.duration);
               if (step !== 'wait') pendingStartRef.current = undefined;
               if (step === 'play') {
                 started = asked.queue.flatMap((id) => episodeMargins.filter((m) => m.id === id));
@@ -1326,7 +1332,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
               }
             }
             // Every Margin's moment counts; the Margins tab's Autoplay says which play and which get a tone (part of #3216).
-            const due = crossing.current.update(episodeMargins.filter((m) => !comeUp.current.has(m.id)), audio.currentTime, () => true);
+            // The copy's length as it is now: a Margin at or past its end is reached just before it (reachableMoment).
+            const due = crossing.current.update(episodeMargins.filter((m) => !comeUp.current.has(m.id)), audio.currentTime, () => true, audio.duration);
             for (const m of due) comeUp.current.add(m.id);
             // Off for this listen (#5689): a crossed Margin is marked as come up, but nothing fires and no tone sounds.
             const autoplay = dataRef.current.settings.marginAutoplay;
@@ -1336,9 +1343,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
               quiet: isQuiet({ quietEpisodeIds: quietRef.current }, loadedId.current, Date.now()),
               started,
               due,
-              plays: (m) => arrival({ hearing: hearingOf(m) }, autoplay) === 'plays' || (autoplay === 'unheard' && again.replays(m)),
+              plays: (m) => arrival({ hearing: hearingOf(m) }, autoplay) === 'plays' || (autoplay === 'unheard' && again.replays(m, audio.duration)),
             });
-            for (const m of outcome.fire) if (!started.includes(m)) again.played(m);
+            for (const m of outcome.fire) if (!started.includes(m)) again.played(m, audio.duration);
             if (outcome.fire.length > 0) fire(outcome.fire);
             else if (outcome.tone) void tone();
           }

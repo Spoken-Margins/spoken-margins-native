@@ -10,6 +10,7 @@
 import type { Margin } from '../../shared/model.ts';
 import { graphemes, isVoicePlaceholder } from '../../shared/placeholder.ts';
 import { findParent } from './margin-threads.ts';
+import { END_ROOM_SECONDS, reachableMoment } from './margin-autoplay.ts';
 
 /** The cases file's `constants` and `labels` (Contracts/schemas/margins-control-center-cases.schema.json). */
 export interface ControlCenterWords {
@@ -326,10 +327,30 @@ export interface StartAnchor {
  * now. It never moves the playhead. When placement puts the Margin behind the playhead already, what should happen is
  * an open question (#6417): until it is answered the start keeps the moment it was tapped for, as before (#6416).
  */
-export function startStep(atSeconds: number, anchor: StartAnchor | undefined, anchorNow: number | undefined, time: number): 'wait' | 'play' | 'drop' {
-  if (!anchor || anchorNow === undefined || !Number.isFinite(anchorNow) || anchorNow === anchor.atSeconds) return pendingStart(atSeconds, time);
-  const step = pendingStart(atSeconds + (anchorNow - anchor.atSeconds), time);
-  return step === 'drop' ? pendingStart(atSeconds, time) : step;
+export function startStep(
+  atSeconds: number,
+  anchor: StartAnchor | undefined,
+  anchorNow: number | undefined,
+  time: number,
+  /** The copy's length now, when known: a start for a moment at or past its end plays just before it (`reachableMoment`). */
+  duration?: number,
+): 'wait' | 'play' | 'drop' {
+  const at = (seconds: number) => pendingStart(reachableMoment(seconds, duration), time);
+  if (!anchor || anchorNow === undefined || !Number.isFinite(anchorNow) || anchorNow === anchor.atSeconds) return at(atSeconds);
+  const step = at(atSeconds + (anchorNow - anchor.atSeconds));
+  return step === 'drop' ? at(atSeconds) : step;
+}
+
+/**
+ * Where a tapped start lands: `seekTo`, its lead-in, unless that is past where its Margin at `atSeconds` can be reached
+ * on a copy `duration` seconds long. A lead-in at or past the end would end the episode before the start could play, so
+ * it lands on the Margin's reachable moment instead.
+ */
+export function startLanding(seekTo: number, atSeconds: number, duration: number | undefined): number {
+  if (duration === undefined || !Number.isFinite(duration) || duration <= 0) return seekTo;
+  // Anywhere before the last second is left alone: a copy put back where it was (#6017) must not move the listener.
+  if (seekTo <= duration - END_ROOM_SECONDS) return seekTo;
+  return Math.min(seekTo, reachableMoment(atSeconds, duration));
 }
 
 /** How far from a start's own landing a seek may report and still be that landing (a browser rounds currentTime). */

@@ -214,3 +214,23 @@ test('hearing of a web Margin: yours, heard, unheard', () => {
   assert.equal(mcc.hearingOf({ ...base, id: 'h', author: 'Sam', heard: true }), 'heard');
   assert.equal(mcc.hearingOf({ ...base, id: 'u', author: 'Sam' }), 'unheard');
 });
+
+test('a tapped start for a Margin at or past the end of this copy plays before the episode ends', () => {
+  // A 180 s copy; the sender's Margin at 180 (their last second) or 185 (their copy is longer). Playback ends at 180,
+  // and the browser's last update while playing comes before that, so the start plays at the copy's last reachable second.
+  assert.equal(mcc.startStep(180, undefined, undefined, 178.5, 180), 'wait');
+  assert.equal(mcc.startStep(180, undefined, undefined, 179.1, 180), 'play');
+  assert.equal(mcc.startStep(185, undefined, undefined, 179.1, 180), 'play');
+  // Placement moved its first Margin past the end of this copy: still reached.
+  assert.equal(mcc.startStep(170, { id: 'm', atSeconds: 170 }, 186, 179.1, 180), 'play');
+  // The length unknown: as before.
+  assert.equal(mcc.startStep(185, undefined, undefined, 179.1, undefined), 'wait');
+  // Its lead-in past the end too: the start lands where the Margin can still be reached, not on the end.
+  assert.equal(mcc.startLanding(182, 185, 180), 179);
+  assert.equal(mcc.startLanding(175, 185, 180), 175);
+  assert.equal(mcc.startLanding(80, 90, 180), 80);
+  assert.equal(mcc.startLanding(179.6, 180, 180), 179);
+  assert.equal(mcc.startLanding(182, 185, undefined), 182);
+  // A copy put back where it was, past a start's Margin mid-episode, is not moved.
+  assert.equal(mcc.startLanding(52, 50, 180), 52);
+});

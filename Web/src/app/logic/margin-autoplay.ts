@@ -13,6 +13,11 @@
 //   runs on after the Margin has played never does, since the previous time is already past it.
 // - The web model keeps no "approximate" flag on a Margin (a percent-placed one is stored at its estimated second),
 //   so every Margin fires at its stored moment.
+// - A Margin at or past the end of this copy (the sender's closing Margin on their last second, a copy a few seconds
+//   shorter for its ads) is reached one second before the end, as a Margin placed by percent is (import.ts). The
+//   browser's last time update while playing comes before the end, and the one at the end arrives paused, so a Margin
+//   there was never crossed and never played. One before the start is reached at 0. The copy's length is read on each
+//   update, so a length that changes after load counts; with no known length nothing is moved.
 // - The listener's own Margin made since the last time update, unless a seek came between, is not crossed: Record saves
 //   its Margin at the playhead and pauses there, so the first update after Play would otherwise fire it. A friend's
 //   Margin that appears mid-play (placed once the audio's length is known, imported) still fires on its moment.
@@ -20,6 +25,20 @@ import type { Margin } from '../../shared/model.ts';
 
 /** The most media time one time update may cover and still count as playing (browsers send about four a second). */
 export const MAX_PLAYING_STEP_SECONDS = 3;
+
+/** How far before the end of the copy a Margin at or past its end is reached. */
+export const END_ROOM_SECONDS = 1;
+
+/**
+ * Where playback reaches a Margin at `atSeconds` on a copy `duration` seconds long: its own moment, but no earlier than
+ * 0 and no later than one second before the end. An unknown or endless length moves nothing past the start.
+ */
+export function reachableMoment(atSeconds: number, duration: number | undefined): number {
+  if (!Number.isFinite(atSeconds)) return atSeconds;
+  const from0 = Math.max(0, atSeconds);
+  if (duration === undefined || !Number.isFinite(duration) || duration <= 0) return from0;
+  return Math.min(from0, Math.max(0, duration - END_ROOM_SECONDS));
+}
 
 /** True for a Margin that fires by itself during playback. */
 export function firesByItself(margin: Margin): boolean {
@@ -36,13 +55,17 @@ export function dueMargins(
   now: number,
   /** Which Margins count. The Margins tab's Autoplay (part of #3216) passes every Margin and decides itself what plays. */
   counts: (margin: Margin) => boolean = firesByItself,
+  /** The copy's length now, when known: a Margin at or past its end is reached just before it (`reachableMoment`). */
+  duration?: number,
 ): Margin[] {
   if (previous === undefined || !Number.isFinite(previous) || !Number.isFinite(now)) return [];
   const step = now - previous;
   if (step <= 0 || step > MAX_PLAYING_STEP_SECONDS) return [];
   return margins
-    .filter((m) => counts(m) && m.atSeconds >= previous && m.atSeconds < now)
-    .sort((a, b) => a.atSeconds - b.atSeconds);
+    .map((m) => ({ m, at: reachableMoment(m.atSeconds, duration) }))
+    .filter(({ m, at }) => counts(m) && at >= previous && at < now)
+    .sort((a, b) => a.at - b.at || a.m.atSeconds - b.m.atSeconds)
+    .map(({ m }) => m);
 }
 
 /** Where playback last was, from the audio element's events, so each time update can tell which Margins it crossed. */
@@ -77,9 +100,9 @@ export class CrossingClock {
   }
 
   /** A time update while playing: the Margins crossed since the last one. */
-  update(margins: readonly Margin[], now: number, counts?: (margin: Margin) => boolean): Margin[] {
+  update(margins: readonly Margin[], now: number, counts?: (margin: Margin) => boolean, duration?: number): Margin[] {
     const known = this.known;
-    const due = dueMargins(known ? margins.filter((m) => known.has(m.id) || firesByItself(m)) : margins, this.last, now, counts);
+    const due = dueMargins(known ? margins.filter((m) => known.has(m.id) || firesByItself(m)) : margins, this.last, now, counts, duration);
     this.last = now;
     this.known = new Set(margins.map((m) => m.id));
     return due;
@@ -125,14 +148,18 @@ export class GoingBack {
     for (const [id, at] of this.replayed) if (at <= from && wentOver(at, to)) this.replayed.delete(id);
   }
 
-  /** Whether a friend's Margin whose moment playback just crossed plays again because the listener went back over it. */
-  replays(margin: Margin): boolean {
+  /**
+   * Whether a friend's Margin whose moment playback just crossed plays again because the listener went back over it.
+   * `duration` is the copy's length, so a Margin past its end counts where playback reaches it (`reachableMoment`).
+   */
+  replays(margin: Margin, duration?: number): boolean {
     if (!firesByItself(margin) || this.replayed.has(margin.id)) return false;
-    return this.windows.some((w) => margin.atSeconds <= w.to && wentOver(margin.atSeconds, w.from));
+    const at = reachableMoment(margin.atSeconds, duration);
+    return this.windows.some((w) => at <= w.to && wentOver(at, w.from));
   }
 
   /** The Margin played again: it waits for the next going back before it may replay. */
-  played(margin: Margin): void {
-    this.replayed.set(margin.id, margin.atSeconds);
+  played(margin: Margin, duration?: number): void {
+    this.replayed.set(margin.id, reachableMoment(margin.atSeconds, duration));
   }
 }
