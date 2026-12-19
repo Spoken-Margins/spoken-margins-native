@@ -396,6 +396,20 @@ def status_rows(statuses: list[dict]) -> list[dict]:
              'conclusion': conclusion.get(s.get('state'))} for s in statuses]
 
 
+_TEST_SCOPE = []  # test-scope.py, loaded once per process
+
+
+def test_scope_module():
+    """scripts/test-scope.py as a module, loaded once: a fresh load per PR threw away its cache of stripped Swift
+    sources, so a snapshot rescanned every Swift file once per open PR (#6444)."""
+    if not _TEST_SCOPE:
+        spec = importlib.util.spec_from_file_location('sm_status_test_scope', PUBLIC / 'scripts' / 'test-scope.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _TEST_SCOPE.append(module)
+    return _TEST_SCOPE[0]
+
+
 def scope_of(paths: list[str], classify=None) -> dict:
     """What scripts/test-scope.py says about the changed paths: tier, audit kinds, lane paths. Path-based only.
 
@@ -404,10 +418,7 @@ def scope_of(paths: list[str], classify=None) -> dict:
     """
     try:
         if classify is None:
-            spec = importlib.util.spec_from_file_location('sm_status_test_scope', PUBLIC / 'scripts' / 'test-scope.py')
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            classify = module.classify
+            classify = test_scope_module().classify
         result = classify(paths)
     except Exception as error:  # noqa: BLE001 - an unknown scope must not break the snapshot
         return {'known': False, 'why': f'{type(error).__name__}: {error}'}
