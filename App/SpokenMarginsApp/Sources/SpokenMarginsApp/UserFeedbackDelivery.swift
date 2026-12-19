@@ -9,9 +9,10 @@ import UIKit
 struct UserFeedbackDeliveryEffects: Sendable {
     let announce: @MainActor @Sendable (String) -> Void
     let sleep: @Sendable (Duration) async throws -> Void
-    /// Whether the listener needs more time to read (VoiceOver, Switch Control, Speak Screen, Speak Selection or
-    /// AssistiveTouch), so banners stay long enough to use them (#1927, #6577).
+    /// Whether VoiceOver or Switch Control is running, so banners stay long enough to use them (#1927).
     var assistiveTechnologyRunning: @MainActor @Sendable () -> Bool = { false }
+    /// Whether banners get twice their usual time: also Speak Screen, Speak Selection or AssistiveTouch (#6577).
+    var longerTimers: @MainActor @Sendable () -> Bool = { false }
 
     static let live = Self(
         announce: { message in
@@ -20,16 +21,26 @@ struct UserFeedbackDeliveryEffects: Sendable {
             #endif
         },
         sleep: { duration in try await Task.sleep(for: duration) },
-        assistiveTechnologyRunning: { AssistiveTechnology.isRunning }
+        assistiveTechnologyRunning: { AssistiveTechnology.isRunning },
+        longerTimers: { AssistiveTechnology.needsLongerTimers }
     )
 }
 
-/// Whether this listener needs more time to read: VoiceOver, Switch Control, Speak Screen, Speak Selection or
-/// AssistiveTouch is on (`AssistiveReadingSettings.needsMoreTimeToRead`). Timed cards and banners ask this one place,
-/// so none of them forgets a setting (#1927, #3720, #6577).
+/// Whether VoiceOver or Switch Control is running. Timed cards and banners ask this one place, so none of them
+/// forgets Switch Control (#1927, #3720). While it is, a banner with a button and the timed cards stay until closed.
 @MainActor
 enum AssistiveTechnology {
-    static var isRunning: Bool { AssistiveReadingSettingsWatcher.shared.settings.needsMoreTimeToRead }
+    static var isRunning: Bool {
+        #if canImport(UIKit)
+        UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning
+        #else
+        false
+        #endif
+    }
+
+    /// Whether banners and notes that go away on their own get twice their usual time: VoiceOver, Switch Control,
+    /// Speak Screen, Speak Selection or AssistiveTouch is on (`AssistiveReadingSettings.needsLongerTimers`, #6577).
+    static var needsLongerTimers: Bool { AssistiveReadingSettingsWatcher.shared.settings.needsLongerTimers }
 }
 
 /// The listener's assistive reading settings, read again whenever the system says one changed, so a setting turned on

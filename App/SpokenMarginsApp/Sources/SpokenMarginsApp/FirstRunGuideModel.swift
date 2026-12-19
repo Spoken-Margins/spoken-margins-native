@@ -93,7 +93,7 @@ final class FirstRunGuideModel: ObservableObject {
         AccessibilityNotification.Announcement(FirstRunGuide.doneLine).post()
         doneLineTask?.cancel()
         // Speak Screen doesn't hear the announcement, so a listener who needs more time to read gets longer (#6577).
-        let seconds = ReadingTime.seconds(usual: 2, needsMoreTimeToRead: AssistiveTechnology.isRunning)
+        let seconds = ReadingTime.seconds(usual: 2, needsMoreTimeToRead: AssistiveTechnology.needsLongerTimers)
         doneLineTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }

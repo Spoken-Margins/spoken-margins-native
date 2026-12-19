@@ -18,23 +18,29 @@ public enum FeedbackBannerPolicy {
     /// With VoiceOver or Switch Control running, finding and activating a banner takes longer than the
     /// fixed timers allow, and a warning can carry an instruction ("Tap Play to resume"). So a banner
     /// that offers an action stays until the listener dismisses it or a newer banner replaces it, and
-    /// the others stay about twice as long (#1927). Speak Screen, Speak Selection and AssistiveTouch get the same
-    /// (`AssistiveReadingSettings.needsMoreTimeToRead`, #6577).
+    /// the others stay about twice as long (#1927).
+    ///
+    /// Speak Screen, Speak Selection and AssistiveTouch report the setting being on, not in use, and many sighted
+    /// listeners leave them on, so they don't make a banner stay: every timed banner gets twice its usual time
+    /// instead (`longerTimers`, `AssistiveReadingSettings.needsLongerTimers`, #6577).
     public static func autoDismissSeconds(
         for kind: Kind,
         offersAction: Bool = false,
-        assistiveTechnologyRunning: Bool = false
+        assistiveTechnologyRunning: Bool = false,
+        longerTimers: Bool = false
     ) -> Double? {
+        let usual: Double?
         switch kind {
         case .error:
             return nil
         case .success:
             if assistiveTechnologyRunning { return offersAction ? nil : 6 }
-            return offersAction ? 8 : 3
+            usual = offersAction ? 8 : 3
         case .warning:
             if assistiveTechnologyRunning { return offersAction ? nil : 12 }
-            return 6
+            usual = 6
         }
+        return usual.map { ReadingTime.seconds(usual: $0, needsMoreTimeToRead: longerTimers) }
     }
 
     /// Whether the listener is on the banner, by touch or by VoiceOver or Switch Control focus. The

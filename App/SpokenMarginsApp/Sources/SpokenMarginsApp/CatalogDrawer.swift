@@ -997,7 +997,7 @@ final class CatalogDrawerModel: ObservableObject {
         toastTask?.cancel()
         let toast = CatalogDrawerToast(message: message, undo: undo)
         self.toast = toast
-        let seconds = ReadingTime.seconds(usual: CatalogPackWords.toastSeconds, needsMoreTimeToRead: AssistiveTechnology.isRunning)
+        let seconds = ReadingTime.seconds(usual: CatalogPackWords.toastSeconds, needsMoreTimeToRead: AssistiveTechnology.needsLongerTimers)
         toastTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled, self?.toast?.id == toast.id else { return }
