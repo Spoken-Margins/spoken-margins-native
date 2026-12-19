@@ -280,10 +280,12 @@ final class LiveSessionFileWorkerTests: XCTestCase {
         XCTAssertEqual(pass.answers.first?.reason, LiveSessionFiling.RejectReason.sessionDeleted.words)
         let sessions = await worker.allSessions()
         XCTAssertEqual(sessions, [])
-        // The same recording again is still refused, not filed.
+        // The same recording again is still refused, not filed, and not "already filed": the phone threw the refused
+        // audio away, and the Watch would delete its last copy on that answer (#6532).
         _ = try dropInInbox(worker, id: "late-copy", at: 300)
         let again = await worker.fileWatchInbox(now: t0.addingTimeInterval(900))
-        XCTAssertEqual(again.answers.map(\.outcome), [.alreadyFiled])
+        XCTAssertEqual(again.answers.map(\.outcome), [.rejected])
+        XCTAssertEqual(again.answers.first?.reason, LiveSessionFiling.RejectReason.sessionDeleted.words)
         let stillNone = await worker.allSessions()
         XCTAssertEqual(stillNone, [])
     }

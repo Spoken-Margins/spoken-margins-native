@@ -379,8 +379,8 @@ final class LiveSessionController: ObservableObject {
 
     private func finishPageRead(_ outcome: LiveSessionPagePhotoReader.Outcome, sessionId: String, marginId: String) {
         // The session may have been closed, discarded or replaced, or the Margin deleted, while the picture was read.
-        guard case let .read(page) = outcome, session?.id == sessionId,
-              session?.recordPageRead(page, forMarginId: marginId) == true else { return }
+        guard case let .read(found) = outcome, session?.id == sessionId,
+              session?.recordPhotoRead(found, forMarginId: marginId) == true else { return }
         save()
     }
 
@@ -419,6 +419,23 @@ final class LiveSessionController: ObservableObject {
             LiveSessionPhotoImages.forget(photo)
             Task { [files] in await files.removePhoto(photo) }
         }
+    }
+
+    /// A picture dropped on "Keep these screenshots?" (#5838) while this session is open: removed from the copy in
+    /// memory and saved, so the next save can't write it back. A Margin with neither words nor a voice goes with it.
+    func removeScreenshotPicture(marginId: String) -> Bool {
+        guard let margin = session?.margins.first(where: { $0.id == marginId }), let photo = margin.photo else { return false }
+        switch ScreenshotPictureChecks.removal(for: margin) {
+        case .margin:
+            removeMargin(id: marginId) // also deletes the photo file
+        case .picture:
+            guard let index = session?.margins.firstIndex(where: { $0.id == marginId }) else { return false }
+            session?.margins[index].photo = nil
+            save()
+            LiveSessionPhotoImages.forget(photo)
+            Task { [files] in await files.removePhoto(photo) }
+        }
+        return true
     }
 
     /// Margins moved onto an item (#4233): the file worker has already taken them out of the stored session (and removed a

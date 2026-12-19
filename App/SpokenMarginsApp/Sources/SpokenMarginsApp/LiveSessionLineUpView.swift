@@ -5,12 +5,31 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Lines a finished live session up with the meeting's transcript (#2481), and optionally its recording.
-/// Shows each Margin's evidence (transcript match, the listener's setting, the estimate) before saving.
+/// Shows each Margin's new place and its evidence (the match and its score, the matched words and speaker, the
+/// estimate) before saving. The same screen lines up a session already saved as a Library item (#6301): there it
+/// moves that item's Margins instead of making a new item, and takes no recording (the item has its own).
 struct LiveSessionLineUpView: View {
+    enum Purpose {
+        /// Before Save: makes the Library item.
+        case save(onSaved: (Gate1AppModel.SavedLiveSession) -> Void)
+        /// On a saved session's item: moves its Margins. `onLinedUp` gets the count and the transcript's file name.
+        case item(Gate1AppModel.SavedSessionLineUpOffer, onLinedUp: (Int, String?) -> Void)
+    }
+
     let session: LiveSession
-    let onSaved: (Gate1AppModel.SavedLiveSession) -> Void
+    let purpose: Purpose
     @EnvironmentObject private var model: Gate1AppModel
     @Environment(\.dismiss) private var dismiss
+
+    init(session: LiveSession, onSaved: @escaping (Gate1AppModel.SavedLiveSession) -> Void) {
+        self.session = session
+        self.purpose = .save(onSaved: onSaved)
+    }
+
+    init(offer: Gate1AppModel.SavedSessionLineUpOffer, onLinedUp: @escaping (Int, String?) -> Void) {
+        self.session = offer.session
+        self.purpose = .item(offer, onLinedUp: onLinedUp)
+    }
 
     private enum Picking { case transcript, recording }
     @State private var picking: Picking?
@@ -27,27 +46,49 @@ struct LiveSessionLineUpView: View {
         transcript.map { TranscriptAlignment.align(session: session, transcript: $0, nudgeMs: nudgeMs) }
     }
 
+    private var itemOffer: Gate1AppModel.SavedSessionLineUpOffer? {
+        if case .item(let offer, _) = purpose { return offer }
+        return nil
+    }
+
+    /// The recording Hear plays: the one picked here, or the saved item's own.
+    private var hearURL: URL? { recordingURL ?? itemOffer?.hearURL }
+
+    private var actionTitle: String {
+        guard itemOffer != nil else { return isSaving ? "Saving…" : "Save to Library" }
+        if isSaving { return "Lining Up…" }
+        let count = result?.placed.count ?? session.margins.count
+        return "Line Up \(count) Margin\(count == 1 ? "" : "s")"
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 12) {
                     filesCard
-                    if let result { alignmentCard(result) }
+                    if let result { alignmentList(result) }
                     if let errorMessage {
                         Text(errorMessage).font(.callout).foregroundStyle(AppColors.dangerText)
                     }
-                    Button {
-                        save()
-                    } label: {
-                        Label(isSaving ? "Saving…" : "Save to Library", systemImage: "tray.and.arrow.down")
-                            .frame(maxWidth: .infinity, minHeight: 44)
-                    }
-                    .filledActionButton()
-                    .disabled(transcript == nil || isSaving)
                 }
                 .padding(20)
             }
             .background(AppColors.bone)
+            // The action stays reachable at every text size, with the rows scrolling under it (#6301 Design).
+            .safeAreaInset(edge: .bottom) {
+                Button {
+                    save()
+                } label: {
+                    Label(actionTitle, systemImage: itemOffer == nil ? "tray.and.arrow.down" : "text.line.first.and.arrowtriangle.forward")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .filledActionButton()
+                .disabled(transcript == nil || isSaving)
+                .accessibilityIdentifier("liveSession.lineUp.apply")
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .background(AppColors.panel)
+            }
             .miniPlayerKeepOut()
             .navigationTitle("Line Up")
             .navigationBarTitleDisplayMode(.inline)
@@ -77,55 +118,80 @@ struct LiveSessionLineUpView: View {
                 picking = .transcript
                 showsImporter = true
             } label: {
-                Label(transcriptName.map { "Transcript: \($0)" } ?? "Choose Transcript", systemImage: "doc.text")
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                HStack {
+                    Label(transcriptName ?? "Choose Transcript", systemImage: "doc.text")
+                    Spacer(minLength: 8)
+                    if transcriptName != nil { Text("Change").font(.subheadline) }
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }
             .buttonStyle(.bordered)
-            Button {
-                picking = .recording
-                showsImporter = true
-            } label: {
-                Label(recordingURL.map { "Recording: \($0.lastPathComponent)" } ?? "Add Recording (optional)", systemImage: "waveform")
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .accessibilityLabel(transcriptName.map { "Transcript \($0). Change" } ?? "Choose Transcript")
+            .accessibilityIdentifier("liveSession.lineUp.transcript")
+            if itemOffer == nil {
+                Button {
+                    picking = .recording
+                    showsImporter = true
+                } label: {
+                    Label(recordingURL.map { "Recording: \($0.lastPathComponent)" } ?? "Add Recording (optional)", systemImage: "waveform")
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                }
+                .buttonStyle(.bordered)
             }
-            .buttonStyle(.bordered)
-            Text("Teams, Zoom, Webex, Google Meet and Otter transcripts work. With a recording, it plays the recording; without one, the transcript's text is what you listen to.")
-                .font(.caption).foregroundStyle(AppColors.secondaryText)
+            if transcript == nil {
+                Text(itemOffer == nil
+                     ? "Teams, Zoom, Webex, Google Meet and Otter transcripts work. With a recording, it plays the recording; without one, the transcript's text is what you listen to."
+                     : "Teams, Zoom, Webex, Google Meet and Otter transcripts work.")
+                    .font(.caption).foregroundStyle(AppColors.secondaryText)
+            }
         }
     }
 
-    private func alignmentCard(_ result: TranscriptAlignment.Result) -> some View {
+    private func alignmentList(_ result: TranscriptAlignment.Result) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(methodLine(result)).font(.subheadline)
-            PositionNudgeRow(label: "Shift unmatched Margins", adjustmentMs: Binding(get: { -nudgeMs }, set: { nudgeMs = -$0 }))
+            PositionNudgeRow(label: "Shift the others", adjustmentMs: Binding(get: { -nudgeMs }, set: { nudgeMs = -$0 }))
             ForEach(result.placed) { placed in
-                let margin = session.margins.first { $0.id == placed.id }
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(placed.source == .transcriptMatch ? LiveSessionPositionMap.clock(placed.offsetMs) : "about \(LiveSessionPositionMap.clock(placed.offsetMs))")
-                            .font(.caption.monospacedDigit().weight(.semibold))
-                        Spacer()
-                        if recordingURL != nil {
-                            Button { hear(placed.offsetMs) } label: { Text("Hear").minimumTapTarget() }
-                                .buttonStyle(.borderless)
-                                .accessibilityLabel("Hear the recording at \(LiveSessionPositionMap.clock(placed.offsetMs))")
-                        }
-                    }
-                    Text(placed.text)
-                    if let margin {
-                        Text(LiveSessionMarkdown.evidence(margin: margin, placed: placed, session: session))
-                            .font(.caption).foregroundStyle(AppColors.secondaryText)
-                    }
-                    if let matched = placed.matchText {
-                        Text("\u{201C}\(placed.matchSpeaker.map { "\($0): " } ?? "")\(matched)\u{201D}")
-                            .font(.caption.italic()).foregroundStyle(AppColors.secondaryText)
-                    }
-                }
-                .padding(.vertical, 4)
+                marginRow(placed, margin: session.margins.first { $0.id == placed.id })
             }
         }
-        .padding(16)
-        .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    /// One Margin as a Margin card: its new place large, the estimate it moved from, the match in words and shape (never
+    /// colour alone), and the matched words with their speaker (#6301 Design).
+    private func marginRow(_ placed: LiveSessionAlignment.Placed, margin: LiveSessionMargin?) -> some View {
+        let row = LiveSessionLineUpRow(placed)
+        return HStack(alignment: .top, spacing: 10) {
+            RoundedRectangle(cornerRadius: 2).fill(AppColors.ochre).frame(width: 3).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(row.place).font(.headline.monospacedDigit())
+                    if let from = row.from { Text(from).font(.subheadline.monospacedDigit()) }
+                }
+                Text(placed.text).font(.body)
+                Label(row.stateLine, systemImage: row.state == .matched ? "checkmark.circle.fill" : row.state == .listenerSet ? "hand.point.up.left.fill" : "circle")
+                    .font(.footnote.weight(.semibold))
+                if let said = row.said {
+                    Text("\u{201C}\(said)\u{201D}").font(.footnote)
+                }
+                // A session placed by page, percent or chapter says what the listener said, as before.
+                if session.usesPlaces, let margin {
+                    Text(LiveSessionMarkdown.evidence(margin: margin, placed: placed, session: session)).font(.footnote)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if hearURL != nil {
+                Button { hear(placed.offsetMs) } label: {
+                    Image(systemName: "play.fill").frame(width: 44, height: 44)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Hear the recording at \(LiveSessionPositionMap.clock(placed.offsetMs))")
+            }
+        }
+        .foregroundStyle(AppColors.interjectText)
+        .padding(12)
+        .background(AppColors.captureBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 
     private func methodLine(_ result: TranscriptAlignment.Result) -> String {
@@ -167,8 +233,8 @@ struct LiveSessionLineUpView: View {
     }
 
     private func hear(_ offsetMs: Int) {
-        guard let recordingURL else { return }
-        let current = player ?? AVPlayer(url: recordingURL)
+        guard let hearURL else { return }
+        let current = player ?? AVPlayer(url: hearURL)
         player = current
         current.seek(to: CMTime(seconds: max(0, Double(offsetMs) / 1_000 - 3), preferredTimescale: 600))
         current.play()
@@ -183,15 +249,25 @@ struct LiveSessionLineUpView: View {
         guard let transcript, let result else { return }
         isSaving = true
         player?.pause()
+        let name = transcriptName
         Task {
             do {
-                let saved = try await model.saveLiveSession(session, transcript: transcript, placed: result.placed, recordingURL: recordingURL)
-                model.hangTelemetry.labels.scoped("liveSessionLineUpSaved") {
-                    stopAccess()
-                    onSaved(saved)
+                switch purpose {
+                case .save(let onSaved):
+                    let saved = try await model.saveLiveSession(session, transcript: transcript, placed: result.placed, recordingURL: recordingURL)
+                    model.hangTelemetry.labels.scoped("liveSessionLineUpSaved") {
+                        stopAccess()
+                        onSaved(saved)
+                    }
+                case .item(let offer, let onLinedUp):
+                    let count = try await model.lineUpSavedSession(offer, transcript: transcript, placed: result.placed)
+                    model.hangTelemetry.labels.scoped("savedSessionLineUpApplied") {
+                        stopAccess()
+                        onLinedUp(count, name)
+                    }
                 }
             } catch {
-                errorMessage = ListenerErrorText.line(prefix: "Couldn't save:", error: error)
+                errorMessage = ListenerErrorText.line(prefix: itemOffer == nil ? "Couldn't save:" : "Couldn't line up:", error: error)
             }
             isSaving = false
         }

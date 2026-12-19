@@ -237,20 +237,46 @@ struct PlaybackScreen: View {
     /// For text the prompt is pinned above the page, an inset of the scroll view as Back to playing's band is: reading
     /// follow scrolls the page to the playing sentence, and a card inside the page was carried out of view within a
     /// second of appearing (#5694). The same card, on the screen's own opaque colour so no text shows through behind it.
+    ///
+    /// Held to `pinnedFirstMarginPromptCap` and drawn no larger than `FirstMarginPromptCardBody.largestPinnedTypeSize`
+    /// (#6368): at accessibility5 it had neither, took about a third of the screen, cut off its own words and left a
+    /// sliver of the article. Its words now fit whole in two lines; should they not, they scroll inside the cap.
     private var pinnedFirstMarginPrompt: some View {
         VStack(spacing: 0) {
             if model.isFirstMarginPromptShowing, firstMarginPromptPlacement == .pinnedAbovePage {
-                FirstMarginPromptCard()
-                    .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 22)
-                    .padding(.top, 10)
-                    .padding(.bottom, 8)
-                    .frame(maxWidth: 620)
-                    .frame(maxWidth: .infinity)
-                    .background(AppColors.listeningBackground)
-                    .motionTransition(.opacity)
+                PinnedSlotHeightCap(maxHeight: pinnedFirstMarginPromptCap) {
+                    ViewThatFits(in: .vertical) {
+                        pinnedFirstMarginPromptCard
+                        ScrollView { pinnedFirstMarginPromptCard }
+                            .scrollBounceBehavior(.basedOnSize)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .background(AppColors.listeningBackground)
+                .motionTransition(.opacity)
             }
         }
         .motionAnimation(.smooth(duration: 0.2), value: model.isFirstMarginPromptShowing)
+    }
+
+    private var pinnedFirstMarginPromptCard: some View {
+        FirstMarginPromptCard()
+            .dynamicTypeSize(...FirstMarginPromptCardBody.largestPinnedTypeSize)
+            .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 22)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
+            .frame(maxWidth: 620)
+            .frame(maxWidth: .infinity)
+    }
+
+    /// The tallest the pinned prompt may be, its padding included (#6368): a share of the page the listener can see, the
+    /// room above the dock upright and the pane under the switch on its side, so the passage stays readable under it.
+    private var pinnedFirstMarginPromptCap: CGFloat? {
+        guard paneAreaHeight > 0 else { return nil }
+        let visible = activeSplit != nil
+            ? paneAreaHeight - splitSwitchRowHeight
+            : paneAreaHeight - (timelineDock.hidesDock ? 0 : dockHeight)
+        return CGFloat(PlayerSplitLayout.firstMarginPromptMaxHeight(visiblePane: Double(visible)))
     }
 
     private var leadingControlPane: PlaybackLeadingControl.Pane {
@@ -704,6 +730,7 @@ struct PlaybackScreen: View {
             .trackedSheet(isPresented: $isFindInTextPresented) {
                 FindInTextSheet().environmentObject(model)
             }
+            .paperBackSheet(model: model) // the end pill's "Send the paper back" (#5603)
             .scrollDismissesKeyboard(.interactively)
             .trackedSheet(item: $selectedInterjection) { interjection in
                 ExperienceMarginDetailView(row: MarginRow(interjection: interjection, itemTitle: model.selectedItem.title, sessionDate: nil))
@@ -983,8 +1010,11 @@ struct PlaybackScreen: View {
 
     /// The compact dock's time: the media's "30:25 / 41:36", an article's "49% · 6m left", or the percent bar's figures,
     /// whichever Now's scrubber shows; and the start's status ("Preparing voice…") in its place while it lasts.
+    ///
+    /// The status takes the short words the mini player uses ("Voice didn't start"): it is drawn in the time's own room so
+    /// it moves no control (#6479), and the full give-up words come with Retry in the banner (`PlaybackStartGaveUp`).
     private var compactTime: PlaybackCompactTime {
-        let status = model.playbackStartSlotText
+        let status = model.miniPlayerStartSlotText
         if model.isMediaPlaybackSnapshot, mediaDurationMs > 0 {
             let elapsed = Int(canonicalMediaSeconds * 1_000)
             return PlaybackCompactTime(
@@ -1140,12 +1170,12 @@ struct PlaybackScreen: View {
                 // is always there, because a button that shows nothing gets no appear or change callbacks (#2968).
                 let completion = model.playbackCompletionPresence
                 marginRow.background { PlaybackMarkCompleteDiagnostics(presence: completion) }
-                if rows.contains(.markComplete) { nowEndLineView(nowEndLine(completion: completion)) }
+                if rows.contains(.markComplete) { nowEndLineSlot(nowEndLine(completion: completion)) }
             } else {
                 // #142: once finished, the same spoken + written row as during playback, so the flow is finish, add a
                 // recap Margin, then Export or Share on the end line under it (#6166).
                 marginRow
-                if model.snapshot.phase == .finished, !compact { nowEndLineView(nowEndLine(completion: .notYet)) }
+                if model.snapshot.phase == .finished, !compact { nowEndLineSlot(nowEndLine(completion: .notYet)) }
             }
         }
         if rows.contains(.returnToSourceLine) {
@@ -1184,6 +1214,18 @@ struct PlaybackScreen: View {
     /// 44 pt icons (VoiceOver still says "Export" and "Share Margins") and the line stops growing at accessibility3, the
     /// cap the old row under play had (#5501); there "Mark complete" may wrap to two lines rather than be cut. Fixed
     /// layouts, not ViewThatFits: the bounded dock measures its rows.
+    ///
+    /// The line keeps the room of all three from the first moment of the item (#6479): Mark complete arriving at three
+    /// quarters, with Export and Share, rose Add a Margin and the pencil a row under the listener's finger mid-listen. Now
+    /// the room is empty until then and nothing above it moves; a dock taller by one quiet row is the cost.
+    private func nowEndLineSlot(_ line: PlayerNowControls.EndLine) -> some View {
+        KeepsRoom {
+            nowEndLineView(.fullRoom)
+        } content: {
+            nowEndLineView(line)
+        }
+    }
+
     @ViewBuilder
     private func nowEndLineView(_ line: PlayerNowControls.EndLine) -> some View {
         if !line.isEmpty {

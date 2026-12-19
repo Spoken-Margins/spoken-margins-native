@@ -12,7 +12,7 @@ import Foundation
 /// - Answers can be lost, repeated, or arrive out of order: "filed" is final, a later rejection of the same id never
 ///   undoes it, and an answer for a Margin the Watch no longer holds (filed, or deleted here) changes nothing.
 /// - A rejection whose bytes arrived (the listener deleted it on the iPhone) waits with Retry and Delete. A damaged
-///   transfer is sent again on its own.
+///   transfer is sent again on its own. After a rejection, only a filing that names its session lets go (#6532).
 public struct WatchMarginLedger: Codable, Equatable, Sendable {
     public enum Status: Codable, Equatable, Sendable {
         /// Closed and safe on the Watch; not handed to WatchConnectivity yet, or the last try failed.
@@ -31,6 +31,10 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
         /// When it was saved, by the Watch's clock.
         public var savedAt: Date
         public var lastError: String?
+        /// The phone's last refusal, kept through Retry (#6532). After one, an "already filed" that names no session is
+        /// what a phone before #6532 said for a recording it had thrown away at the refusal, so it is no proof the phone
+        /// holds it. Absent in state saved by an earlier build.
+        public var refusedFor: String?
 
         public var id: String { transfer.id }
     }
@@ -103,6 +107,10 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
         var seen = Set<String>()
         held = (try container.decodeIfPresent([Held].self, forKey: .held) ?? []).filter { item in
             !item.id.isEmpty && seen.insert(item.id).inserted
+        }
+        // A build before #6532 kept a refusal only as the status: keep it through the next Retry too.
+        for index in held.indices where held[index].refusedFor == nil {
+            if case let .rejected(reason) = held[index].status { held[index].refusedFor = reason }
         }
         filed = (try container.decodeIfPresent([Filed].self, forKey: .filed) ?? []).filter { item in
             !item.id.isEmpty && seen.insert(item.id).inserted
@@ -186,7 +194,11 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
             // The phone must hold these exact bytes. An empty checksum is a Margin filed before the phone kept one.
             let sameBytes = answer.receipt.sha256.isEmpty || item.transfer.sha256.isEmpty || answer.receipt.sha256 == item.transfer.sha256
             guard sameBytes else {
-                held[index].status = .rejected(reason: "Your iPhone has a different copy of this Margin.")
+                refuse(index, reason: WatchMarginAnswer.differentCopyWords)
+                return .rejected
+            }
+            if let refusal = item.refusedFor, answer.outcome == .alreadyFiled, answer.sessionId == nil {
+                refuse(index, reason: refusal) // the Watch's copy may be the only one (#6532)
                 return .rejected
             }
             held.remove(at: index)
@@ -199,8 +211,13 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
             held[index].lastError = "phone_\(answer.receipt.status.rawValue)"
             return .willResend
         }
-        held[index].status = .rejected(reason: answer.reason ?? "Your iPhone couldn't file it.")
+        refuse(index, reason: answer.reason ?? "Your iPhone couldn't file it.")
         return .rejected
+    }
+
+    private mutating func refuse(_ index: Int, reason: String) {
+        held[index].status = .rejected(reason: reason)
+        held[index].refusedFor = reason
     }
 
     // MARK: The listener's Retry and Delete
