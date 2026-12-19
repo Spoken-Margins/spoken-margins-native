@@ -364,6 +364,33 @@ public struct WatchSessionModel: Codable, Equatable, Sendable {
         nowPlaying(now: now, phoneReachable: phoneReachable)
     }
 
+    /// Whether a reachable phone's "playing" board is too old to trust without asking again (#6523). The phone sends a
+    /// board only when something changes, so one made long ago may come from a phone app that crashed or was ended while
+    /// playing, and Home would keep "On this episode" with a clock running on. Judged by when the phone made the board
+    /// (`boardMadeAt`), since an old context re-applied at activation is applied "now" (#6426). False out of reach, where
+    /// `nowPlaying` already ages the board, and for a paused board, whose position does not move on. `lastAskedAt` (the
+    /// Watch's clock) keeps the Watch from asking more often than once per `WatchContract.playingBoardRecheckAfter`.
+    public func playingBoardNeedsRecheck(now: Date, phoneReachable: Bool, lastAskedAt: Date? = nil) -> Bool {
+        guard isPlayingBoardUnconfirmed(now: now, phoneReachable: phoneReachable) else { return false }
+        guard let lastAskedAt else { return true }
+        return now.timeIntervalSince(lastAskedAt) >= WatchContract.playingBoardRecheckAfter
+    }
+
+    /// The item Record aims a Margin at, and pauses (#6523): Home's item, except that a reachable phone's "playing" board
+    /// older than `WatchContract.playingBoardRecheckAfter` counts as unknown. The Watch asks the phone first and waits up
+    /// to `WatchContract.playingBoardRecheckWait`; an answer brings a fresh board, so only a phone that didn't answer in
+    /// time leaves the Margin unaimed, with no pause sent and so no Play sent later to an item nobody was hearing.
+    public func nowPlayingForRecord(now: Date, phoneReachable: Bool) -> WatchNowPlaying? {
+        if isPlayingBoardUnconfirmed(now: now, phoneReachable: phoneReachable) { return nil }
+        return nowPlaying(now: now, phoneReachable: phoneReachable)
+    }
+
+    private func isPlayingBoardUnconfirmed(now: Date, phoneReachable: Bool) -> Bool {
+        guard phoneReachable, board?.nowPlaying?.isPlaying == true else { return false }
+        guard let made = boardMadeAt else { return true }
+        return now.timeIntervalSince(made) > WatchContract.playingBoardRecheckAfter
+    }
+
     /// Where the item is now, by the phone's clock as the Watch works it out. Nil when the board names no item.
     public func nowPlayingPosition(now: Date) -> Int? {
         board?.nowPlaying?.position(at: phoneTime(of: now))
