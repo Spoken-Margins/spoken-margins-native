@@ -1,13 +1,21 @@
 // Package relay fetches one public feed or web page for the web app, which a
 // browser can't read directly when the publisher sends no CORS header
-// (#2985). It keeps nothing.
+// (#2985). It keeps a public feed in memory for up to half an hour so it
+// doesn't ask the publisher twice (cache.go, #6458), never keeps a link that
+// looks private, and keeps no record of who asked.
 //
 // Rules this file enforces, not just documents:
 //   - Nothing is logged here, and the URL is never written anywhere. The
 //     request log names the route only (api.logRoute), never the query.
-//   - No cache past the request, no cookie jar, and no header from the
+//   - Nothing on disk. The only memory past the request is cache.go's:
+//     public feeds (not pages) for up to about half an hour, dropped 15
+//     minutes after the last ask by a sweep that runs every minute, never a
+//     private-looking link, plus, for a host that answered 429 or 503 with
+//     Retry-After, the time it may be asked again (at most an hour). No cookie jar, and no header from the
 //     listener's request reaches the publisher: the outgoing request carries
-//     only a fixed User-Agent and Accept. Only the content type comes back.
+//     only a fixed User-Agent and Accept (and, from the cache, the
+//     publisher's own ETag and Last-Modified back). Only the content type
+//     comes back.
 //   - SSRF: http and https only, ports 80 and 443 only, and every address a
 //     name resolves to must be public. The dialer resolves the name itself,
 //     checks every answer, and connects to the address it checked, so a
@@ -33,6 +41,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -101,6 +110,10 @@ type Relay struct {
 	MaxBytes      int64
 	MaxRedirects  int
 	MaxConcurrent int
+
+	// Cache keeps public answers in memory for a short time (cache.go). Nil
+	// keeps nothing.
+	Cache *Cache
 
 	// Ports overrides the allowed ports (80 and 443). Tests only.
 	Ports []int
@@ -171,6 +184,13 @@ func (r *Relay) init() {
 				// request headers, this leaves the hop carrying only what
 				// the first request did.
 				req.Header.Del("Referer")
+				// A hop through a private-looking link keeps the answer
+				// out of the cache (cache.go), whatever the final URL is.
+				if flag, ok := req.Context().Value(privateHopKey{}).(*atomic.Bool); ok {
+					if !Shareable(req.URL.String()) || !Shareable(via[len(via)-1].URL.String()) {
+						flag.Store(true)
+					}
+				}
 				return nil
 			},
 		}
@@ -423,7 +443,9 @@ type Result struct {
 // Access-Control-Expose-Headers, so a cross-origin fetch() can read it.
 const FinalURLHeader = "X-Final-URL"
 
-// Fetch gets one URL under every rule above. Errors are always *Error.
+// Fetch gets one URL under every rule above. Errors are always *Error. A
+// shareable URL goes through r.Cache when there is one (cache.go); a
+// private-looking one never does.
 func (r *Relay) Fetch(ctx context.Context, raw string) (*Result, error) {
 	r.init()
 	u, err := r.Parse(raw)
@@ -436,6 +458,38 @@ func (r *Relay) Fetch(ctx context.Context, raw string) (*Result, error) {
 	default:
 		return nil, ErrBusy
 	}
+	if r.Cache != nil && Shareable(raw) && Shareable(u.String()) {
+		return r.Cache.fetch(ctx, r, u)
+	}
+	up, err := r.upstream(ctx, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	if up.result == nil {
+		return nil, ErrUpstreamStatus
+	}
+	return up.result, nil
+}
+
+// upstreamAnswer is one answer from the publisher. result is set for a 2xx;
+// a 304, 429 or 503 carries only the status and headers, for the cache.
+type upstreamAnswer struct {
+	status int
+	header http.Header
+	result *Result
+	// privateHop is true when any redirect hop was a private-looking link.
+	privateHop bool
+	// host answered: the last redirect hop's, which a Retry-After is about.
+	host string
+}
+
+type privateHopKey struct{}
+
+// upstream makes one request, conditional when cond is set. A status other
+// than 2xx, 304, 429 or 503 is ErrUpstreamStatus.
+func (r *Relay) upstream(ctx context.Context, u *url.URL, cond *validators) (*upstreamAnswer, error) {
+	var privateHop atomic.Bool
+	ctx = context.WithValue(ctx, privateHopKey{}, &privateHop)
 	ctx, cancel := context.WithTimeout(ctx, r.Timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
@@ -444,12 +498,29 @@ func (r *Relay) Fetch(ctx context.Context, raw string) (*Result, error) {
 	}
 	req.Header.Set("User-Agent", UserAgent)
 	req.Header.Set("Accept", accept)
+	if cond != nil {
+		if cond.etag != "" {
+			req.Header.Set("If-None-Match", cond.etag)
+		}
+		if cond.lastModified != "" {
+			req.Header.Set("If-Modified-Since", cond.lastModified)
+		}
+	}
 	resp, err := r.client.Do(req)
 	if err != nil {
 		return nil, classify(ctx, err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+	ans := &upstreamAnswer{status: resp.StatusCode, header: resp.Header, host: u.Hostname()}
+	if resp.Request != nil && resp.Request.URL != nil {
+		ans.host = resp.Request.URL.Hostname()
+	}
+	switch {
+	case resp.StatusCode == http.StatusNotModified && cond != nil,
+		resp.StatusCode == http.StatusTooManyRequests,
+		resp.StatusCode == http.StatusServiceUnavailable:
+		return ans, nil
+	case resp.StatusCode < 200 || resp.StatusCode > 299:
 		return nil, ErrUpstreamStatus
 	}
 	media, params, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
@@ -474,7 +545,9 @@ func (r *Relay) Fetch(ctx context.Context, raw string) (*Result, error) {
 	if resp.Request != nil && resp.Request.URL != nil {
 		final = resp.Request.URL.String()
 	}
-	return &Result{ContentType: contentType, Body: body, FinalURL: final}, nil
+	ans.result = &Result{ContentType: contentType, Body: body, FinalURL: final}
+	ans.privateHop = privateHop.Load()
+	return ans, nil
 }
 
 func classify(ctx context.Context, err error) error {

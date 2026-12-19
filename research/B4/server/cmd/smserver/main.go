@@ -140,6 +140,8 @@ func serve(args []string) error {
 	idleDays := fs.Int("idle-days", 90, "delete install records unused for this many days")
 	installURL := fs.String("links-install-url", "", "join guide path such as /join/, App Store listing or TestFlight invitation (required for links)")
 	relayOrigins := fs.String("relay-origins", "", "comma-separated web app origins that may use the feed relay (required for relay)")
+	relayWarm := fs.Bool("relay-warm", false, "keep the relay's standing list of public feeds (internal/relay/standing_feeds.json) warm in memory, so a cached feed says nothing about who asked (#6458); off by default")
+	relayWarmEvery := fs.Duration("relay-warm-every", relay.DefaultWarmInterval, "with -relay-warm, how often each standing feed is asked again (conditionally, jittered by up to 10%)")
 	linkOrigins := fs.String("link-origins", "", "comma-separated web app origins that may read sealed link packets and previews (CORS); empty sends no CORS headers")
 	requirePermit := fs.Bool("links-require-permit", false, "refuse a link upload that carries no sender permit (#2239). Do not turn on yet: builds before the permit, phones without App Attest, and any phone whose sender check fails send none. Order (#4134, README \"Turning on link permits\"): ship the build with refuse mode and the App Attest entitlement, then 'switch -minimum-build N links on', and only then this flag; undo in reverse")
 	dcKey := fs.String("devicecheck-key", "", "path to the DeviceCheck .p8 key (#1728); with -devicecheck-key-id, a reinstall keeps a sender's strikes")
@@ -165,7 +167,15 @@ func serve(args []string) error {
 		if err != nil {
 			return err
 		}
-		feedRelay = &relay.Relay{Origins: origins}
+		// The 15-minute memory of public feeds is always on with the relay
+		// (#6458); it makes no request of its own.
+		feedRelay = &relay.Relay{Origins: origins, Cache: &relay.Cache{}}
+	}
+	if *relayWarm && feedRelay == nil {
+		return errors.New("relay: -relay-warm needs -relay-origins")
+	}
+	if *relayWarmEvery < time.Hour {
+		return errors.New("relay: -relay-warm-every must be at least 1h")
 	}
 	// A bad entry stops the server rather than being skipped, so a typo
 	// can't quietly open the links to other origins than the owner meant.
@@ -326,6 +336,18 @@ func serve(args []string) error {
 	sweepTranscripts()
 	if mapService != nil {
 		go mapService.Run(ctx)
+	}
+	if feedRelay != nil {
+		// Forgets idle feeds on time even when nobody asks again (#6458).
+		go feedRelay.Cache.Run(ctx)
+	}
+	if *relayWarm {
+		_, standing := relay.StandingFeeds()
+		warmer := &relay.Warmer{Relay: feedRelay, Feeds: standing, Interval: *relayWarmEvery, Enabled: func() bool {
+			doc, err := srv.Config.Current()
+			return err == nil && doc.Enabled(config.ServiceRelay)
+		}}
+		go warmer.Run(ctx)
 	}
 	go func() {
 		purgeOnce := func() {

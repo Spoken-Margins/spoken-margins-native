@@ -252,7 +252,7 @@ test('a feed the browser cannot read asks once before using the server', async (
   await page.getByRole('dialog', { name: 'Find a show or episode' }).getByRole('button', { name: 'Follow' }).click();
   const ask = page.getByRole('dialog', { name: 'Read this feed through our server?' });
   await expect(ask).toBeVisible();
-  await expect(ask).toContainText('keeps nothing');
+  await expect(ask).toContainText('no record of who asked');
   await shot(page, info, '12-relay-question');
   await ask.getByRole('button', { name: 'Not now' }).click();
   await expect(page.getByRole('alert')).toContainText('can only be read through our server');
