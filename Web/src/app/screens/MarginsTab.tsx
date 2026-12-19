@@ -196,9 +196,10 @@ function MarginRowView({ row, parent, props }: { row: Row; parent: Row | undefin
             Reply
           </button>
         )}
-        {!playing && row.startHereMs !== null && (
+        {/* A Margin with no time (after the others) plays where the listener is when tapped, as in the app. */}
+        {!playing && (row.startHereMs !== null || row.timeMs === null) && (
           <button type="button" className="mc-start" onClick={() => props.onStart(row)}>
-            {props.context === 'arrival' ? <PlayIcon size={18} /> : ahead ? <SkipIcon /> : <SkipBackIcon />}
+            {props.context === 'arrival' || row.timeMs === null ? <PlayIcon size={18} /> : ahead ? <SkipIcon /> : <SkipBackIcon />}
             {LABELS.rowStart[props.context]}
           </button>
         )}

@@ -11,6 +11,8 @@ import { ANSWER_OFFER_COUNTS_AFTER_MS, ANSWER_OFFER_MS, answerWords, countOffer,
 import { APP_OFFER_WORDS } from '../logic/app-invite.ts';
 import { browserStorage } from '../logic/position-mirror.ts';
 import { sentLine } from '../logic/reply-send.ts';
+import { copyLength, inlineMarginClock } from '../logic/margin-autoplay.ts';
+import { usePlayer } from '../player.tsx';
 
 function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -35,6 +37,7 @@ export function AnswerCard({
   /** The 8 seconds ran out. */
   onLeave: () => void;
 }) {
+  const player = usePlayer();
   const words = answerWords(who);
   const reduced = prefersReducedMotion();
   return (
@@ -45,7 +48,7 @@ export function AnswerCard({
       data-counts-after={ANSWER_OFFER_COUNTS_AFTER_MS}
     >
       <p className="answer-card-words">
-        <strong>{who.startsWith('your friend') ? 'Your friend' : who}</strong> {formatClock(margin.atSeconds)}: {margin.text ?? 'A spoken Margin'}
+        <strong>{who.startsWith('your friend') ? 'Your friend' : who}</strong> {inlineMarginClock(margin, copyLength(player.duration, player.time))}: {margin.text ?? 'A spoken Margin'}
       </p>
       <AnswerOfferRow who={who} onSpeak={onSpeak} onType={onType} onLeave={onLeave} />
     </section>
@@ -148,6 +151,7 @@ export function AnswerOfferRow({
  * are answering while they speak or type.
  */
 export function AnsweredCard({ margin, who }: { margin: Margin; who: string }) {
+  const player = usePlayer();
   const ref = useRef<HTMLElement>(null);
   // A block body: Chromium's scrollIntoView may return a promise, which React would take for the effect's cleanup.
   useEffect(() => {
@@ -157,7 +161,7 @@ export function AnsweredCard({ margin, who }: { margin: Margin; who: string }) {
   return (
     <section ref={ref} className="answer-card answer-card-still answer-card-answered" aria-label={`${name}’s Margin, being answered`} data-testid="answered-card">
       <p className="answer-card-words">
-        <strong>{name}</strong> {formatClock(margin.atSeconds)}: {margin.text ?? 'A spoken Margin'}
+        <strong>{name}</strong> {inlineMarginClock(margin, copyLength(player.duration, player.time))}: {margin.text ?? 'A spoken Margin'}
       </p>
     </section>
   );

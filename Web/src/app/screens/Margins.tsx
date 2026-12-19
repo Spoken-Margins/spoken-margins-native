@@ -9,7 +9,7 @@ import { parseShareLink } from '../logic/share-link.ts';
 import { marginGroups, marginMatches, newestMarginId, startsCollapsed } from '../logic/library.ts';
 import { threadedRows } from '../logic/margin-threads.ts';
 import { plainError } from '../logic/messages.ts';
-import { firesByItself } from '../logic/margin-autoplay.ts';
+import { AFTER_OTHERS_WORDS, copyLength, firesByItself, marginClock, playsAfterOthers } from '../logic/margin-autoplay.ts';
 import { parentOf, resumeReplying, stopReplying } from '../logic/reply-choice.ts';
 import { replyMarginName, replyTo, rowLine, STOP_REPLYING } from '../logic/reply-words.ts';
 import { canStar, isStarred, shownStar, starTapWrites } from '../logic/star.ts';
@@ -175,6 +175,10 @@ export function MarginRow({
   const player = usePlayer();
   const data = useData();
   const { toast } = useUi();
+  // The copy's length as the player knows it for this episode, else as the episode says (one rule: playsAfterOthers).
+  const length =
+    player.episode?.id === margin.episodeId ? copyLength(player.duration, player.time) : copyLength(data.episodes.find((e) => e.id === margin.episodeId)?.durationSeconds);
+  const afterOthers = playsAfterOthers(margin, length);
   const label = margin.text ? margin.text : `Voice Margin, ${formatClock(margin.voice?.durationSeconds ?? 0)} long`;
   const replyLine = margin.author === undefined ? rowLine(margin, parent) : undefined;
   // The visible row says more than the label used to: keep the tag, author, date and reply line in the spoken name.
@@ -219,9 +223,10 @@ export function MarginRow({
         ref={wordsRef}
         type="button"
         className="margin-open"
-        aria-label={`${threadLine ? `${threadLine}. ` : ''}Play from ${formatClock(margin.atSeconds)}: ${label}${details ? `. ${details}` : ''}`}
+        aria-label={`${threadLine ? `${threadLine}. ` : ''}${afterOthers ? AFTER_OTHERS_WORDS : `Play from ${formatClock(margin.atSeconds)}`}: ${label}${details ? `. ${details}` : ''}`}
         onClick={() => {
-          void player.open(margin.episodeId, { at: margin.atSeconds });
+          // One with no time in this copy opens the episode where the listener left it; it plays when the episode ends.
+          void player.open(margin.episodeId, afterOthers ? {} : { at: margin.atSeconds });
           onPlay?.();
         }}
       >
@@ -242,7 +247,7 @@ export function MarginRow({
       {/* The moment and the row's controls share a line above the words, so the words get the card's whole width
           (Cole, 2026-12-04, #5801). The words' button comes first in the reading order, as before. */}
       <span className="margin-time" aria-hidden="true">
-        {formatClock(margin.atSeconds)}
+        {marginClock(margin, length)}
       </span>
       <span className="margin-controls">
         {margin.voice && <VoiceButton voice={margin.voice} />}
