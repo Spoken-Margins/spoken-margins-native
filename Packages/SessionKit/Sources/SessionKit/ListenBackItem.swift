@@ -43,8 +43,19 @@ public enum ListenBackItem {
     }
 
     /// Each render gets a file of its own (`token`), so a remake never writes over a file a player may still hold open.
-    public static func audioFileName(weekStart: Date, token: String, calendar: Calendar = .current) -> String {
-        "week-\(dayStamp(weekStart, calendar: calendar))-\(token).m4a"
+    /// An `opening` file (#6498) is the start of a week whose rest is still being made, and its name says so.
+    public static func audioFileName(weekStart: Date, token: String, opening: Bool = false, calendar: Calendar = .current) -> String {
+        "week-\(dayStamp(weekStart, calendar: calendar))-\(token)\(opening ? openingSuffix : "").m4a"
+    }
+
+    private static let openingSuffix = "-opening"
+
+    /// The week's record names only its opening's file (#6498): the file's end is where the rest goes on, not the end
+    /// of the week. The player holds there and never reads it as finished; the record that names the whole week's file
+    /// ends as any item does. By the file's name, so it travels with the record and needs no new field.
+    public static func isOpening(_ item: Item) -> Bool {
+        guard isListenBack(mediaType: item.mediaType), let stored = item.media?.url, let url = URL(string: stored) else { return false }
+        return url.deletingPathExtension().lastPathComponent.hasSuffix(openingSuffix)
     }
 
     public static func chapterId(marginId: String) -> String { chapterPrefix + marginId }
@@ -185,11 +196,15 @@ public struct ListenBackHistory: Codable, Equatable, Sendable {
         /// Margins played with no lead-in: the Now pane opens on "Your Margin" for them (Design). Nil in a week made
         /// before it was kept.
         public var noLeadInMarginIds: [String]?
+        /// Set while only the opening is made (#6498): how far the file reaches. The rest of the week is still being
+        /// made, so its end is not the week's end. Nil for a whole week, and in a week made before it was kept.
+        public var madeThroughMs: Int?
 
         public init(
             itemId: String, weekStart: Date, weekEnd: Date, madeAt: Date, marginIds: [String], fingerprints: [String: String],
             weekTotal: Int, sourceCount: Int, durationMs: Int, heardAt: Date? = nil, thoughtIds: [String] = [],
-            chapterStartsMs: [Int] = [], pausedAtMs: Int? = nil, voiceStartsMs: [Int] = [], noLeadInMarginIds: [String]? = nil
+            chapterStartsMs: [Int] = [], pausedAtMs: Int? = nil, voiceStartsMs: [Int] = [], noLeadInMarginIds: [String]? = nil,
+            madeThroughMs: Int? = nil
         ) {
             self.itemId = itemId
             self.weekStart = weekStart
@@ -206,7 +221,11 @@ public struct ListenBackHistory: Codable, Equatable, Sendable {
             self.pausedAtMs = pausedAtMs
             self.voiceStartsMs = voiceStartsMs
             self.noLeadInMarginIds = noLeadInMarginIds
+            self.madeThroughMs = madeThroughMs
         }
+
+        /// Only the opening is made: the rest is being made, or was cut off (a quit) and is made again on ▶.
+        public var isOpeningOnly: Bool { madeThroughMs != nil }
 
         /// Whether `marginId` was played with no lead-in.
         public func hasNoLeadIn(_ marginId: String) -> Bool { noLeadInMarginIds?.contains(marginId) ?? false }
