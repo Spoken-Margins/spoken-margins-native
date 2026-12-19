@@ -649,6 +649,22 @@ public final class SessionEngine {
         return snapshot
     }
 
+    /// A generated item made longer while it is open (the weekly Listen Back's rest, #6498): the same id and target, a
+    /// longer file whose start is the same sound at the same times. Takes the new record, so its duration and file are
+    /// what the player and the Lock Screen use, and moves the session onto the file at the live place, as a finished
+    /// download does (`updatePlaybackTransport`). A paused session plays the new file at its next play. Any other item,
+    /// or a record with no file, is left alone.
+    @discardableResult
+    public func extendGeneratedMedia(item: Item) throws -> SessionSnapshot {
+        guard ListenBackItem.isListenBack(mediaType: item.mediaType), let url = item.media?.url else { return snapshot }
+        if currentItem?.id == item.id { currentItem = item }
+        let moved = try updatePlaybackTransport(itemId: item.id, playbackURL: url, replaceActivePlayback: true)
+        // This session is pinned to the file now; a later session plays whatever file the item names then (a remake the
+        // same day deletes this one), so no override is left behind.
+        playbackURLOverrides[item.id] = nil
+        return moved
+    }
+
     /// Whether the media session on `itemId` streams: it plays the item's own address, or another address that is not a
     /// file on this phone (a pinned copy of the stream). A download that finishes mid-session doesn't change it, since a
     /// session keeps the edition it started on (#6017). Nil when no media session on the item has chosen its edition yet.
