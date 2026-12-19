@@ -129,7 +129,7 @@ struct FootnoteCardBody: View {
                     Button(action: onClose) {
                         Image(systemName: "xmark")
                             .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.85))
+                            .foregroundStyle(.white) // as the header's symbol: no new tint to audit
                             .minimumTapTarget()
                     }
                     .buttonStyle(.plain)

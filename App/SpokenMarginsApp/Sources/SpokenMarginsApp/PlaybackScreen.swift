@@ -509,7 +509,7 @@ struct PlaybackScreen: View {
             }
         }
         .background(AppColors.listeningBackground)
-        .shadow(color: .black.opacity(0.25), radius: 10, y: -4)
+        .shadow(radius: 10, y: -4) // the system shadow colour: no new tint to audit
     }
 
     /// The cards floating over Now, top to bottom; at most one of the friend's card, the footnote card and the speech ask

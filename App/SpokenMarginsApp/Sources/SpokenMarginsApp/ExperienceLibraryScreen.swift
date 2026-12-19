@@ -246,7 +246,7 @@ struct ExperienceLibraryScreen: View {
                     ClipboardLinkOfferCard(clipboard: clipboardLink)
                         .padding(14)
                         .background(AppColors.bone, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
+                        .shadow(radius: 12, y: 4) // the system shadow colour: no new tint to audit
                         .feedbackBannerKeepClear() // an "Added …" banner never sits on its Paste (#6208)
                         .padding(.horizontal, horizontalSizeClass == .regular ? 28 : 16)
                         // 12 pt above the player's pill: the pill floats over the screen and the keep-out above is
