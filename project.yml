@@ -453,6 +453,9 @@ targets:
       - path: App/SpokenMarginsShareExtension/Sources
         type: syncedFolder
       - path: App/SpokenMarginsShareExtension/Resources
+      # Which representation of a share becomes which hand-off (#6531). A folder of its own, also compiled by the app's
+      # tests, which drive it with real item providers and real files.
+      - path: App/ShareRouting
       # Shared text routing (#662), host-tested in SessionKit. The extension compiles these two
       # Foundation-only files rather than linking SessionKit.
       - path: Packages/SessionKit/Sources/SessionKit/ListenerErrorText.swift
@@ -544,6 +547,8 @@ targets:
         type: syncedFolder
         excludes:
           - Gate4WatchPackageRenderTests.swift
+      # The share extension's routing (#6531), compiled here too so ShareSheetRoutingTests run it with real files.
+      - path: App/ShareRouting
       - path: App/TestFixtures
         buildPhase: resources
     dependencies:
