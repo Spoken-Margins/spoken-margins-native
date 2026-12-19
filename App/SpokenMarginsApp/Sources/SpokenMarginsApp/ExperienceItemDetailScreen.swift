@@ -126,10 +126,15 @@ struct ExperienceItemDetailScreen: View {
     }
 
     private func undoLineUp(itemId: String) {
+        // The player lets go of the item before its Margins move back, as for Line Up.
+        model.hangTelemetry.labels.scoped("savedSessionLineUpRelease") { model.releaseSavedSessionFromPlayer(itemId: itemId) }
         Task {
             do {
                 try await model.undoSavedSessionLineUp(itemId: itemId)
-                model.reportConfirmation(Gate1AppModel.savedSessionLineUpUndoneLine)
+                // Labelled, so a hang here reports its operation (#2255).
+                model.hangTelemetry.labels.scoped("savedSessionLineUpUndone") {
+                    model.reportConfirmation(Gate1AppModel.savedSessionLineUpUndoneLine)
+                }
             } catch {
                 model.reportFailure(error, context: "Couldn't undo the line-up")
             }

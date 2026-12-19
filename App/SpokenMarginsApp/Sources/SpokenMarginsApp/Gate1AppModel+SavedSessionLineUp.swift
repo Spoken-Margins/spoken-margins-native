@@ -57,7 +57,7 @@ extension Gate1AppModel {
     ) async throws -> Int {
         let store = try requireStore()
         guard let directory = Self.liveSessionDirectory else { throw SavedSessionLineUpFailure.notAvailable }
-        releaseFromPlayer(itemId: offer.itemId)
+        releaseSavedSessionFromPlayer(itemId: offer.itemId)
         let record = offer.record
         let itemId = offer.itemId
         // The Undo is written inside the line-up's transaction, before its first write: a line-up is never on the item
@@ -84,7 +84,8 @@ extension Gate1AppModel {
         return applied.linedUp
     }
 
-    /// Puts the item back as it was before its last line-up.
+    /// Puts the item back as it was before its last line-up. The caller lets the player go of the item first
+    /// (`releaseSavedSessionFromPlayer`), under its own hang label.
     func undoSavedSessionLineUp(itemId: String) async throws {
         let store = try requireStore()
         guard let directory = Self.liveSessionDirectory else { throw SavedSessionLineUpFailure.notAvailable }
@@ -95,7 +96,6 @@ extension Gate1AppModel {
         }.value
         guard let kept else { throw SavedSessionLineUpFailure.notAvailable }
         let (undo, record) = kept
-        releaseFromPlayer(itemId: itemId)
         let restored = try await StoreReader(store).readInOrder(LiveSessionWrites.orderKey) {
             try LiveSessionItemLineUp.undo(undo, record: record, repository: $0)
         }
@@ -116,7 +116,7 @@ extension Gate1AppModel {
 
     /// The player can't keep an item open while its Margins (and, for a text item, its text) change under it: the
     /// session ends, as Delete does, and the listener presses Play again.
-    private func releaseFromPlayer(itemId: String) {
+    func releaseSavedSessionFromPlayer(itemId: String) {
         guard let engine, engine.currentSession?.itemId == itemId else { return }
         if let ended = try? endEngineSession(engine, reason: .itemLinedUp) { snapshot = ended }
     }
