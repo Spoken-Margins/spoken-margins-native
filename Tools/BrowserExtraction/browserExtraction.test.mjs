@@ -16,9 +16,12 @@ import {
   sourceMetadata
 } from "./browserExtractionCore.mjs";
 import {
+  PDF_LINK_NOTICE,
   canRetry,
   capturePage,
-  invokeInjectedCapture
+  invokeInjectedCapture,
+  invokeInjectedPDFRead,
+  storeRemotePDF
 } from "./popupCore.mjs";
 import { BUNDLES, esbuildOptions } from "./bundleConfig.mjs";
 import { browserLikePage, withHTMLImplementation } from "./testDocument.mjs";
@@ -833,22 +836,24 @@ test("built popup: a refused .pdf tab is handed to the app's PDF import", async 
     api.tabs.update = async (id, change) => { opened.push([id, change.url]); };
     return api;
   });
-  assert.equal(shown.status, "Opening Spoken Margins.");
   assert.deepEqual(JSON.parse(JSON.stringify(sent)), [{ action: "storeRemotePDFHandoff", url: "https://www.cam.ac.uk/casp/what-if.pdf" }]);
   assert.deepEqual(opened, [[11, "spokenmargins://source-link?payloadId=abc"]]);
-  assert.equal(shown.status, "Opening Spoken Margins.");
+  // #6520: Safari let nothing run in the page, so only the link went, and the popup says so.
+  assert.equal(shown.status, PDF_LINK_NOTICE);
 });
 
 // A tab the extension can read. Like Safari, executeScript runs the shipped
 // capture script and then the popup's function, from its source text, in the
 // page's own context, and reports frame 0's result.
-function readableTabAPI(page, url, sent) {
+function readableTabAPI(page, url, sent, { fetch: pageFetch, nativeAnswer } = {}) {
   const pageContext = vm.createContext({
     document: page,
+    location: { href: url, origin: new URL(url).origin },
     navigator: { userAgent: "test" },
     crypto: { randomUUID: () => "test-payload-id" },
     URL,
-    Date
+    Date,
+    ...(pageFetch ? { fetch: pageFetch, btoa, AbortController, setTimeout, clearTimeout } : {})
   });
   return {
     tabs: { query: async () => [{ id: 12, url }], update: async () => {} },
@@ -858,12 +863,15 @@ function readableTabAPI(page, url, sent) {
           vm.runInContext(fs.readFileSync("App/SharedResources/browserTextCapture.js", "utf8"), pageContext);
           return [{ frameId: 0 }];
         }
-        return [{ frameId: 0, result: vm.runInContext(`(${request.func.toString()})()`, pageContext) }];
+        pageContext.__args = JSON.parse(JSON.stringify(request.args || []));
+        const result = await vm.runInContext(`(${request.func.toString()})(...__args)`, pageContext);
+        return [{ frameId: 0, result }];
       }
     },
     runtime: {
       sendNativeMessage: async (id, message) => {
         sent.push(message);
+        if (nativeAnswer) { return nativeAnswer(message); }
         return { ok: true, openURL: "spokenmargins://browser-text?payloadId=abc" };
       }
     }
@@ -884,8 +892,168 @@ test("built popup: a PDF tab is still sent to the PDF import", async () => {
   const page = browserLikePage({ url: pdfTab, body: `<embed type="application/pdf" name="plugin" src="${pdfTab}">` });
   Object.defineProperty(page, "contentType", { value: "application/pdf" });
   const shown = await runBuiltPopup(() => readableTabAPI(page, pdfTab, sent));
-  assert.equal(shown.status, "Opening Spoken Margins.");
   assert.deepEqual(JSON.parse(JSON.stringify(sent)), [{ action: "storeRemotePDFHandoff", url: pdfTab }]);
+  // The page could not read the PDF (no fetch here), so the link went, and the popup says so (#6520).
+  assert.equal(shown.status, PDF_LINK_NOTICE);
+});
+
+// #6520: the toolbar button hands over the PDF the tab has open, read with the page's own
+// cookies, as the share sheet does (#271), instead of a link the app downloads again.
+const PMC_PDF = "https://pmc.ncbi.nlm.nih.gov/articles/PMC13305550/pdf/f1000research-12-147832.pdf";
+
+function pdfTabPage(url) {
+  const page = browserLikePage({ url, body: `<embed type="application/pdf" name="plugin" src="${url}">` });
+  Object.defineProperty(page, "contentType", { value: "application/pdf" });
+  return page;
+}
+
+function recordingFetch(answer) {
+  const requests = [];
+  const fetchImplementation = async (url, options) => {
+    requests.push({ url: String(url), credentials: options?.credentials });
+    return answer(url);
+  };
+  return { requests, fetchImplementation };
+}
+
+const fileAnswer = () => ({ ok: true, sent: "file", openURL: "spokenmargins://source-link?payloadId=pdf" });
+
+test("#6520: built popup sends a PDF tab's bytes, read in the page with its cookies, not its link", async () => {
+  const sent = [];
+  const pdfBytes = new TextEncoder().encode("%PDF-1.7 F1000Research 12:1146");
+  const { requests, fetchImplementation } = recordingFetch(() => response(pdfBytes));
+  const shown = await runBuiltPopup(() =>
+    readableTabAPI(pdfTabPage(PMC_PDF), PMC_PDF, sent, { fetch: fetchImplementation, nativeAnswer: fileAnswer }));
+
+  assert.deepEqual(requests, [{ url: PMC_PDF, credentials: "include" }]);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].action, "storeRemotePDFHandoff");
+  assert.equal(sent[0].url, PMC_PDF);
+  assert.equal(Buffer.from(sent[0].pdfBase64, "base64").toString("latin1"), "%PDF-1.7 F1000Research 12:1146");
+  assert.equal(shown.status, "Opening Spoken Margins.");
+});
+
+test("#6520: what the page answers decides between the PDF's bytes and its link", async () => {
+  const pdf = new TextEncoder().encode("%PDF-1.7 ok");
+  const rows = [
+    // [label, tab address, the PDF address the page reports, fetch answer, bytes sent?, fetches expected]
+    ["same-origin PDF", "https://example.org/a.pdf", null, () => response(pdf), true, 1],
+    ["PDF with a query", "https://example.org/a.pdf?download=1", null, () => response(pdf), true, 1],
+    ["PMC's HTML 'Preparing to download' page", PMC_PDF, null,
+      () => response(new TextEncoder().encode("<html>Preparing to download ...</html>")), false, 1],
+    ["a reCAPTCHA page", PMC_PDF, null,
+      () => response(new TextEncoder().encode("<!doctype html><title>reCAPTCHA</title>")), false, 1],
+    ["a login redirect answered 403", "https://journals.example.edu/a.pdf", null,
+      () => response(pdf, { ok: false }), false, 1],
+    ["an empty answer", "https://example.org/a.pdf", null, () => response(new Uint8Array()), false, 1],
+    ["a declared length over 15 MB", "https://example.org/a.pdf", null,
+      () => response(pdf, { contentLength: 16 * 1024 * 1024 }), false, 1],
+    ["a network failure", "https://example.org/a.pdf", null, () => { throw new TypeError("Load failed"); }, false, 1],
+    // A page that is only an embed from another origin: nothing goes to that origin.
+    ["an embed from another origin", "https://example.org/view?doc=7", "https://files.example.net/r.pdf",
+      () => response(pdf), false, 0]
+  ];
+  for (const [label, tabURL, embedURL, answer, bytesSent, fetches] of rows) {
+    const sent = [];
+    const { requests, fetchImplementation } = recordingFetch(answer);
+    const page = embedURL
+      ? browserLikePage({ url: tabURL, body: `<embed type="application/pdf" src="${embedURL}">` })
+      : pdfTabPage(tabURL);
+    const shown = await runBuiltPopup(() =>
+      readableTabAPI(page, tabURL, sent, { fetch: fetchImplementation, nativeAnswer: (message) =>
+        message.pdfBase64 ? fileAnswer() : { ok: true, openURL: "spokenmargins://source-link?payloadId=link" } }));
+    assert.equal(requests.length, fetches, `${label}: fetches`);
+    assert.equal(sent.length, 1, `${label}: one message`);
+    assert.equal(sent[0].url, embedURL || tabURL, label);
+    assert.equal(typeof sent[0].pdfBase64 === "string", bytesSent, `${label}: bytes sent`);
+    assert.equal(shown.status, bytesSent ? "Opening Spoken Margins." : PDF_LINK_NOTICE, `${label}: status`);
+  }
+});
+
+test("#6520: when the app can't take the bytes, the link still goes and the popup says so", async () => {
+  const pdfBytes = new TextEncoder().encode("%PDF-1.7 big");
+  for (const refusal of [
+    async () => { throw new Error("Message exceeds maximum allowed size"); },
+    async () => ({ ok: false, error: "Unable to save" }),
+    // The handler kept the bytes off (not a PDF, or saving failed) and wrote the link itself.
+    async () => ({ ok: true, sent: "link", openURL: "spokenmargins://source-link?payloadId=link" })
+  ]) {
+    const sent = [];
+    const { fetchImplementation } = recordingFetch(() => response(pdfBytes));
+    const shown = await runBuiltPopup(() => readableTabAPI(pdfTabPage(PMC_PDF), PMC_PDF, sent, {
+      fetch: fetchImplementation,
+      nativeAnswer: (message) => message.pdfBase64
+        ? refusal()
+        : { ok: true, openURL: "spokenmargins://source-link?payloadId=link" }
+    }));
+    assert.equal(sent[sent.length - 1].url, PMC_PDF);
+    assert.equal(shown.status, PDF_LINK_NOTICE);
+  }
+});
+
+test("#6520: storeRemotePDF sends the link alone when there are no bytes, and reports which it sent", async () => {
+  const messages = [];
+  const api = { runtime: { sendNativeMessage: async (id, message) => {
+    messages.push(message);
+    return { ok: true, sent: message.pdfBase64 ? "file" : "link", openURL: "spokenmargins://source-link?payloadId=x" };
+  } } };
+  assert.deepEqual(await storeRemotePDF(api, "id", "https://example.org/a.pdf"),
+    { openURL: "spokenmargins://source-link?payloadId=x", sent: "link" });
+  assert.deepEqual(messages, [{ action: "storeRemotePDFHandoff", url: "https://example.org/a.pdf" }]);
+  assert.deepEqual(await storeRemotePDF(api, "id", "https://example.org/a.pdf", "JVBERi0="),
+    { openURL: "spokenmargins://source-link?payloadId=x", sent: "file" });
+  // An older handler that ignores the bytes answers without `sent`: that is a link.
+  const older = { runtime: { sendNativeMessage: async () => ({ ok: true, openURL: "spokenmargins://source-link?payloadId=y" }) } };
+  assert.equal((await storeRemotePDF(older, "id", "https://example.org/a.pdf", "JVBERi0=")).sent, "link");
+});
+
+test("#6520: the injected PDF read answers { ok: false } when the capture script is missing or throws", async () => {
+  const previous = globalThis.SpokenMarginsBrowserTextCapture;
+  try {
+    delete globalThis.SpokenMarginsBrowserTextCapture;
+    assert.deepEqual(await invokeInjectedPDFRead("https://example.org/a.pdf"), { ok: false });
+    globalThis.SpokenMarginsBrowserTextCapture = { readPagePDF: async () => { throw new Error("boom"); } };
+    assert.deepEqual(await invokeInjectedPDFRead("https://example.org/a.pdf"), { ok: false });
+    globalThis.SpokenMarginsBrowserTextCapture = { readPagePDF: async () => null };
+    assert.deepEqual(await invokeInjectedPDFRead("https://example.org/a.pdf"), { ok: false });
+    globalThis.SpokenMarginsBrowserTextCapture = { readPagePDF: async (url) => `read:${url}` };
+    assert.deepEqual(await invokeInjectedPDFRead("https://example.org/a.pdf"), { ok: true, pdfBase64: "read:https://example.org/a.pdf" });
+  } finally {
+    globalThis.SpokenMarginsBrowserTextCapture = previous;
+  }
+});
+
+test("#6520: the page's PDF reader reads only https addresses on the page's own origin", async () => {
+  const source = fs.readFileSync("App/SharedResources/browserTextCapture.js", "utf8");
+  const pdf = new TextEncoder().encode("%PDF-1.7 ok");
+  const rows = [
+    // [address, fetched?]
+    ["https://example.org/a.pdf", true],
+    ["https://EXAMPLE.org/a.pdf#page=2", true],
+    ["https://example.org:443/a.pdf", true],
+    ["https://example.org.evil.test/a.pdf", false],
+    ["https://evil.test/https://example.org/a.pdf", false],
+    ["https://sub.example.org/a.pdf", false],
+    ["https://example.org:8443/a.pdf", false],
+    ["http://example.org/a.pdf", false],
+    ["blob:https://example.org/3f1c", false],
+    ["data:application/pdf;base64,JVBERi0=", false],
+    ["not a url", false],
+    ["", false]
+  ];
+  for (const [address, fetched] of rows) {
+    const requests = [];
+    const context = vm.createContext({
+      location: { href: "https://example.org/view", origin: "https://example.org" },
+      fetch: async (url, options) => { requests.push([String(url), options?.credentials]); return response(pdf); },
+      btoa, AbortController, setTimeout, clearTimeout, URL
+    });
+    vm.runInContext(source, context);
+    const encoded = await context.SpokenMarginsBrowserTextCapture.readPagePDF(address);
+    assert.equal(requests.length, fetched ? 1 : 0, JSON.stringify(address));
+    assert.equal(Boolean(encoded), fetched, JSON.stringify(address));
+    if (fetched) { assert.equal(requests[0][1], "include", JSON.stringify(address)); }
+  }
 });
 
 test("built popup: a transient injection failure still offers Try Again", async () => {

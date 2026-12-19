@@ -23,7 +23,7 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             return errorResponse("Unsupported browser text extension message.")
         }
         if message["action"] as? String == "storeRemotePDFHandoff" {
-            return storeRemotePDFHandoff(urlString: message["url"] as? String)
+            return storeRemotePDFHandoff(urlString: message["url"] as? String, pdfBase64: message["pdfBase64"] as? String)
         }
         guard message["action"] as? String == "storeBrowserTextPayload",
               var payload = message["payload"] as? [String: Any] else {
@@ -54,31 +54,69 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         }
     }
 
-    /// A PDF tab is handed to the app's remote-PDF import, the same route the
-    /// share sheet uses, instead of capturing the PDF viewer's page text (#658).
-    private func storeRemotePDFHandoff(urlString: String?) -> [String: Any] {
+    /// A PDF tab is handed to the app's PDF import (#658). When the page read the PDF with its own cookies, its bytes
+    /// are saved to the App Group and handed off as a file, as the share sheet does (#271, #6520), so the app never
+    /// downloads a link that needs Safari's sign-in. Otherwise, or when the bytes aren't a PDF or can't be saved, the
+    /// link goes as before. `sent` tells the popup which, so it can say when the app will download the link again.
+    private func storeRemotePDFHandoff(urlString: String?, pdfBase64: String?) -> [String: Any] {
         guard let urlString,
               let url = URL(string: urlString),
               url.scheme?.lowercased() == "https",
               url.host != nil else {
             return errorResponse("Only PDFs on an https:// address can be sent to Spoken Margins.")
         }
-        let handoff = SourceLinkHandoff(
-            id: "source-link-\(UUID().uuidString)",
-            inputURL: url.absoluteString,
-            sourceSurface: SourceLinkHandoff.safariExtensionPDFSurface,
-            startSession: true
-        )
         do {
-            let payloadID = try SourceLinkHandoffStore.appGroup().save(handoff)
-            return [
-                "ok": true,
-                "payloadId": payloadID,
-                "openURL": SourceLinkHandoffURL.url(forPayloadID: payloadID).absoluteString
-            ]
+            let store = try SourceLinkHandoffStore.appGroup()
+            if let fileHandoff = pagePDFHandoff(pdfBase64, from: url, store: store) {
+                do {
+                    let payloadID = try store.save(fileHandoff.handoff)
+                    return handoffResponse(payloadID: payloadID, sent: "file")
+                } catch {
+                    store.deleteManagedPDF(at: fileHandoff.fileURL)
+                }
+            }
+            let handoff = SourceLinkHandoff(
+                id: "source-link-\(UUID().uuidString)",
+                inputURL: url.absoluteString,
+                sourceSurface: SourceLinkHandoff.safariExtensionPDFSurface,
+                startSession: true
+            )
+            let payloadID = try store.save(handoff)
+            return handoffResponse(payloadID: payloadID, sent: "link")
         } catch {
             return errorResponse(ListenerErrorText.line(prefix: "Unable to send this PDF to Spoken Margins:", error: error))
         }
+    }
+
+    /// The page's PDF saved to the App Group, with the handoff the app's shared-PDF import reads. Nil when the page sent
+    /// none, the bytes aren't a PDF, or saving failed. The file is named from the address's last part only.
+    private func pagePDFHandoff(
+        _ pdfBase64: String?, from url: URL, store: SourceLinkHandoffStore
+    ) -> (handoff: SourceLinkHandoff, fileURL: URL)? {
+        guard let pdfBase64,
+              let pdf = SourceLinkShareRepresentation.pagePDF(fromPageResults: [
+                  SourceLinkShareRepresentation.pagePDFKey: pdfBase64,
+                  "documentURL": url.absoluteString
+              ]),
+              let fileURL = try? store.savePDF(data: pdf.data, suggestedFilename: pdf.suggestedFilename) else {
+            return nil
+        }
+        let handoff = SourceLinkHandoff(
+            id: "source-link-\(UUID().uuidString)",
+            inputURL: fileURL.absoluteString,
+            sourceSurface: "share_sheet_pdf_file",
+            startSession: true
+        )
+        return (handoff, fileURL)
+    }
+
+    private func handoffResponse(payloadID: String, sent: String) -> [String: Any] {
+        [
+            "ok": true,
+            "payloadId": payloadID,
+            "sent": sent,
+            "openURL": SourceLinkHandoffURL.url(forPayloadID: payloadID).absoluteString
+        ]
     }
 
     private func sanitizedPayloadID(_ rawID: String?) -> String {
