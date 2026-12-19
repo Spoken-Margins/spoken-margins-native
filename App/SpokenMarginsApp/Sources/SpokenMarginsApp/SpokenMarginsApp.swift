@@ -206,7 +206,9 @@ struct SpokenMarginsApp: App {
             ),
             episodes: .live(model),
             guide: guide,
-            guidedListen: { [weak model] sourceId in await model?.startGuidedListen(sourceId: sourceId) ?? false }
+            guidedListen: { [weak model] sourceId in await model?.startGuidedListen(sourceId: sourceId) ?? false },
+            // Listen without following, and the pack tasters (#6005).
+            taste: .live(model)
         )
         model.notForMe.catalog = { [weak drawer] in drawer?.catalog }
         // A closed "Suggested by your AI" preview drops what it settled: what it followed, and what it couldn't offer.

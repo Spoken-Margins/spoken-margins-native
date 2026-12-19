@@ -1,8 +1,9 @@
 import SwiftUI
 import SessionKit
 
-/// One pack on the drawer's Packs chip (#4285 §2a): its own section with two rows, so a tap on one can never reach the
-/// other. Row 1 opens the Pack screen; row 2 is the pack button.
+/// One pack on the drawer's Packs chip (#4285 §2a): its own section of rows, so a tap on one can never reach another.
+/// Row 1 opens the Pack screen; then the pack's taster, when it has one (#6005), so tasting comes before following;
+/// then the pack button.
 struct CatalogPackSection: View {
     @EnvironmentObject private var drawer: CatalogDrawerModel
     let pack: SourceCatalogPack
@@ -14,9 +15,30 @@ struct CatalogPackSection: View {
             }
             .listRowBackground(Color.clear)
             .accessibilityIdentifier("catalog.pack.\(pack.id)")
+            if let listing = drawer.tasterListing(for: pack) {
+                CatalogPackTasterRow(listing: listing)
+            }
             CatalogPackButton(pack: pack)
                 .listRowBackground(Color.clear)
         }
+    }
+}
+
+/// A pack's taster inside the drawer (#6005), on the Packs chip and the Pack screen.
+struct CatalogPackTasterRow: View {
+    @EnvironmentObject private var drawer: CatalogDrawerModel
+    let listing: CatalogTasterListing
+
+    var body: some View {
+        CatalogTasterRow(
+            listing: listing,
+            state: drawer.tasterStarts[listing.id],
+            isOffline: drawer.isOffline,
+            isWaiting: drawer.isStartingSomething,
+            identifier: "catalog.taster.\(listing.id)"
+        ) { drawer.playTaster(listing) }
+        .equatable()
+        .listRowBackground(Color.clear)
     }
 }
 
@@ -72,19 +94,19 @@ struct CatalogPackButton: View {
                     ProgressView()
                     Text(CatalogPackWords.buttonTitle(state))
                 }
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .accessibilityElement(children: .combine)
             case .followedAll:
                 Label(CatalogPackWords.buttonTitle(state), systemImage: "checkmark")
-                    .font(.body.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             case .retry(let failed):
-                followButton(title: CatalogPackWords.buttonTitle(state))
+                followButton(title: CatalogPackWords.buttonTitle(state), symbol: "arrow.clockwise")
                 Text(CatalogPackWords.retryFootnote(failed: failed))
                     .font(.footnote)
                     .foregroundStyle(AppColors.secondaryText)
             case .followRest, .followAll:
-                followButton(title: CatalogPackWords.buttonTitle(state))
+                followButton(title: CatalogPackWords.buttonTitle(state), symbol: "plus")
             }
         }
         // The button's label is centred, and a plain list starts a row's separator at its first text, so the line
@@ -94,11 +116,13 @@ struct CatalogPackButton: View {
         .accessibilityIdentifier("catalog.pack.\(pack.id).followAll")
     }
 
-    private func followButton(title: String) -> some View {
+    /// A small `softGreen` capsule, "+ Follow all N" (#6005), so it reads as the pack's action, under its taster.
+    private func followButton(title: String, symbol: String) -> some View {
         Button { drawer.followAll(pack) } label: {
-            Text(title).font(.body.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+            Label(title, systemImage: symbol).labelStyle(.titleAndIcon)
         }
-        .filledActionButton()
+        .buttonStyle(GuidedListenButtonStyle())
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -141,6 +165,10 @@ struct CatalogPackScreen: View {
             Section {
                 Text(pack.summary).font(.body)
                 Text(drawer.footnote(for: pack)).font(.footnote).foregroundStyle(AppColors.secondaryText)
+                // The same taster row as on the Packs chip, above Follow all and the source list (#6005).
+                if let listing = drawer.tasterListing(for: pack) {
+                    CatalogPackTasterRow(listing: listing)
+                }
                 CatalogPackButton(pack: pack)
                 Text(CatalogPackWords.followingNote).font(.footnote).foregroundStyle(AppColors.secondaryText)
             }
