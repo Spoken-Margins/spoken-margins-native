@@ -24,6 +24,8 @@ public enum PlaybackDiagnosticFields {
         case chapterActionSwitchItem = "chapter_action_switch_item"
         case startNewSession = "start_new_session"
         case itemTrashed = "item_trashed"
+        /// Line Up moved the open item's Margins (and, for a text item, its text) under the player (#6301).
+        case itemLinedUp = "item_lined_up"
     }
 
     /// Whether the narration client says it is still reading, from the fields `narration(...)` builds.

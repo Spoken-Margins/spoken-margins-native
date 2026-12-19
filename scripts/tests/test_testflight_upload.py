@@ -511,7 +511,8 @@ class RequestWorkflow(unittest.TestCase):
     def test_only_the_owners_upload_label_on_an_issue_or_pr_starts_it(self):
         triggers = next(self.doc[key] for key in ('on', True, 'true') if key in self.doc)
         self.assertEqual(triggers, {'issues': {'types': ['labeled']}, 'pull_request_target': {'types': ['labeled']}})
-        self.assertEqual(self.job['if'], "github.event.label.name == 'upload' && github.event.sender.login == 'uncomposed'")
+        self.assertEqual(self.job['if'], "(github.event.label.name == 'upload' || github.event.label.name == 'upload-links') "
+                                         "&& github.event.sender.login == 'uncomposed'")
         self.assertEqual(self.doc['permissions'], {})
 
     def test_it_runs_no_branch_code_and_starts_main_as_the_app(self):
@@ -523,6 +524,11 @@ class RequestWorkflow(unittest.TestCase):
         self.assertEqual(self.job['environment'], 'agent-identity')
         last = steps[-1]
         self.assertEqual(last['env']['GH_TOKEN'], '${{ steps.app-token.outputs.token }}')
-        self.assertIn('actions/workflows/testflight-upload.yml/dispatches" -f ref=main', last['run'])
+        self.assertIn('actions/workflows/testflight-upload.yml/dispatches"', last['run'])
+        self.assertIn('-f ref=main', last['run'])
+        # `upload` leaves share links off; only the owner's `upload-links` label turns them on.
+        self.assertIn('links=off\n[ "$LABEL" = "upload-links" ] && links=on', last['run'])
+        self.assertIn('inputs[share_link_creation]=$links', last['run'])
+        self.assertEqual(last['env']['LABEL'], '${{ github.event.label.name }}')
         self.assertIn('[ "$SENDER" = "uncomposed" ]', last['run'])
         self.assertNotIn('${{ github.event', last['run'], 'event text reaches the shell only through env')

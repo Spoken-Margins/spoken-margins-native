@@ -90,7 +90,7 @@ public enum ZoteroMarginGatherer {
             if let known = items[session.itemId] {
                 entry = known
             } else {
-                guard let item = try? repository.loadItem(id: session.itemId), item.deletedAt == nil else { continue }
+                guard let item = try? repository.loadItem(id: session.itemId), item.deletedAt == nil, !item.isKeptOutOfNotes else { continue } // #5603
                 entry = (item, paper(for: item) {
                     try (repository as? StructuredDocumentRepository)?.loadStructuredDocument(itemId: item.id)
                 })

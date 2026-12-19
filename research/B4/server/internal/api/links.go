@@ -132,6 +132,12 @@ func (s *Server) uploadLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.Now()
+	// An owner's audience link (#6012, audience_upload.go): checked before anything is stored, and refused
+	// whole (no link made) when it cannot be one, so the owner's script never prints a link that is not.
+	opts, isAudience, ok := s.audienceUpload(w, r, permit, packet, preview, now)
+	if !ok {
+		return
+	}
 	handle := ""
 	if permit != "" {
 		var ok bool
@@ -148,7 +154,7 @@ func (s *Server) uploadLink(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	id, expires, err := s.Links.Put(packet, preview, now)
+	id, expires, err := s.Links.PutWith(packet, preview, now, opts)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "internal")
 		return
@@ -168,6 +174,15 @@ func (s *Server) uploadLink(w http.ResponseWriter, r *http.Request) {
 	// to its sender; if it cannot be made the link still stands, answered without "replyBox".
 	if s.makeReplyBox(r, id, expires, now) {
 		out["replyBox"] = true
+	} else if isAudience {
+		// An audience link exists for its answers: without its box it is not made at all.
+		log.Print("audience: reply box not made, link removed")
+		s.Links.Takedown(id)
+		fail(w, http.StatusServiceUnavailable, "replies_off")
+		return
+	}
+	if isAudience {
+		out["audience"] = map[string]int{"reports": opts.AudienceReports, "days": opts.Days}
 	}
 	writeJSON(w, http.StatusCreated, out)
 }
@@ -204,6 +219,20 @@ func linkHeaders(w http.ResponseWriter) {
 // The page a friend opens in a browser. Every way it can fail answers a page in plain words, never the
 // API's JSON, which the apps keep on /preview and /packet (#3251). The status code still tells a caller
 // not found, gone and off apart; the words do not, so a taken-down link reads like an expired one.
+// liveLinkInfo answers as Store.Live, then reads what the landing page says about the link (#6012). A link
+// that ended between the two reads answers ErrGone, like any ended link.
+func (s *Server) liveLinkInfo(id string) (links.LinkInfo, error) {
+	now := s.Now()
+	if err := s.Links.Live(id, now); err != nil {
+		return links.LinkInfo{}, err
+	}
+	info, err := s.Links.Info(id, now)
+	if err != nil {
+		return links.LinkInfo{}, links.ErrGone
+	}
+	return info, nil
+}
+
 func (s *Server) getLink(w http.ResponseWriter, r *http.Request) {
 	linkHeaders(w)
 	if !s.linksUp() {
@@ -211,7 +240,8 @@ func (s *Server) getLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	if err := s.Links.Live(id, s.Now()); err != nil {
+	info, err := s.liveLinkInfo(id)
+	if err != nil {
 		switch {
 		case errors.Is(err, links.ErrNotFound):
 			s.linkUnavailablePage(w, r, http.StatusNotFound, links.UnavailableGone)
@@ -223,7 +253,7 @@ func (s *Server) getLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var page bytes.Buffer
-	if err := links.Render(&page, id, s.LinkInstallURL, s.LinkWebURL); err != nil {
+	if err := links.RenderLink(&page, id, s.LinkInstallURL, s.LinkWebURL, info); err != nil {
 		s.linkUnavailablePage(w, r, http.StatusInternalServerError, links.UnavailableError)
 		return
 	}
@@ -307,6 +337,7 @@ func (s *Server) getLinkPacket(w http.ResponseWriter, r *http.Request) {
 	// This server keeps opened marks, so a friend's client may offer to send one (#5275). A client that
 	// doesn't see it, against a server from before, sends nothing and shows no notice.
 	w.Header().Set(LinkOpenedHeader, "1")
+	s.setAudienceHeader(w, r.PathValue("id"))
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", `attachment; filename="shared.spokenmargins"`)
 	http.ServeContent(w, r, "", time.Time{}, f)
@@ -432,6 +463,11 @@ func (s *Server) reportLink(w http.ResponseWriter, r *http.Request) {
 	d := cfg.Intake(reportrules.Submission{Category: categories[0], Reason: reason, Channel: reportrules.ChannelForm}, prior, now)
 	if d.Err != nil {
 		fail(w, http.StatusBadRequest, "bad_category")
+		return
+	}
+	// An audience link outside the categories that act at once (#6012, audience_reports.go): filed and
+	// counted, and down only on the report that reaches its number.
+	if s.audienceReport(w, r, id, d, reason, now) {
 		return
 	}
 	ref, err := reports.NewRef()

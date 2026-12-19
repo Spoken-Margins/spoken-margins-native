@@ -341,7 +341,10 @@ final class AppColorUsageGuardTests: XCTestCase {
         "listeningAccent@0.55": .noText,
         // #5736: the sleep timer's stop preview strip, the part of each queued item that won't play (listening text at 16%,
         // as the Design draws it); a 10 pt capsule, no text.
-        "text@0.16": .noText
+        "text@0.16": .noText,
+        // #6005: the outline of the drawer's round + Follow button (`CatalogFollowCircle`); its glyph is evergreen on
+        // softGreen inside the ring, never on the 1 pt stroke.
+        "evergreen@0.35": .noText
     ]
 
     func testEveryTintTheAppDrawsIsClassified() throws {
@@ -580,6 +583,8 @@ final class AppColorUsageGuardTests: XCTestCase {
     /// (#5623).
     /// DraftChangesViews: the "Hear what changed" card's Margin words (white at 85%) and fill (white at 10%), as the
     /// footnote card (#6006).
+    /// PlaybackQuoteLinkCard: a quote link's card in the Now tab, white at 10% as the footnote card, its ✕ plate at 12%
+    /// and its divider at 20%, none behind text that isn't white (#6376).
     private static let systemColorBaseline: [String: Int] = [
         "AppTopBanners.swift": 1, "DraftChangesViews.swift": 2, "EdgeSwipeBackTransition.swift": 1, "MarginRecordingScreen.swift": 2,
         "FirstMarginPromptCard.swift": 2, "SaveFromSafariPicture.swift": 3, // #5837 Design: the share sheet's own greys
@@ -588,6 +593,7 @@ final class AppColorUsageGuardTests: XCTestCase {
         "LiveSessionDock.swift": 1, "LiveSessionLineUpPicture.swift": 1, "MiniPlayer.swift": 1,
         "PinnedMarginCardView.swift": 4, "PlaybackFeedbackTagView.swift": 3, "PlaybackLivePassageView.swift": 1,
         "PlaybackMarginRowView.swift": 1, "PlaybackMarginsView.swift": 1, "PlaybackMarginTranscriptionStatusView.swift": 1, "PlaybackPositionSlider.swift": 1,
+        "PlaybackQuoteLinkCard.swift": 3,
         "PlaybackScreen.swift": 5, "PlaybackSpokenNoteAudioVersion.swift": 1, "SafariShareStepsPicture.swift": 1,
         "SpeechAskCardView.swift": 3, "WatchUntetheredView.swift": 28
     ]

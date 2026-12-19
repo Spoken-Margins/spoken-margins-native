@@ -1120,7 +1120,10 @@ final class CatalogDrawerTests: XCTestCase {
     private func packDrawer(
         log: FollowLog, packLog: PackLog, snapshotGate: Gate? = nil,
         follow: (@MainActor (String) async throws -> String)? = nil,
-        startFirstListen: (@MainActor ([String], Bool) async -> Void)? = nil
+        startFirstListen: (@MainActor ([String], Bool) async -> Void)? = nil,
+        episodes: CatalogDrawerEpisodeActions? = nil,
+        guidedListen: (@MainActor (String) async -> Bool)? = nil,
+        taste: CatalogDrawerTasteActions? = nil
     ) throws -> CatalogDrawerModel {
         let bundled = try XCTUnwrap(Bundle.main.url(forResource: "catalog", withExtension: "json"))
         let cache = FileManager.default.temporaryDirectory.appending(path: "catalog-packs-\(UUID().uuidString)")
@@ -1140,7 +1143,10 @@ final class CatalogDrawerTests: XCTestCase {
             subscriptions: { log.subscriptions },
             follow: follow ?? defaultFollow,
             startFirstListen: startFirstListen,
-            packs: packActions(packLog, log: log, snapshotGate: snapshotGate)
+            packs: packActions(packLog, log: log, snapshotGate: snapshotGate),
+            episodes: episodes,
+            guidedListen: guidedListen,
+            taste: taste
         )
     }
 
@@ -1287,6 +1293,111 @@ final class CatalogDrawerTests: XCTestCase {
         XCTAssertEqual(packLog.shownAgain, [target.feedURL])
         XCTAssertEqual(drawer.hiddenCount, 0)
         XCTAssertEqual(drawer.visibleSources(of: pack).map(\.id), before.map(\.id), "back in its place")
+    }
+
+    // MARK: Tasters and import's place (#6005)
+
+    private final class TasteLog {
+        var tastersAdded: [String] = []
+        var tastersPlayed: [(itemId: String, packId: String)] = []
+        var libraryHasOwnItems = false
+    }
+
+    private func tasteActions(_ tasteLog: TasteLog) -> CatalogDrawerTasteActions {
+        CatalogDrawerTasteActions(
+            addNewestEpisode: { _, _ in nil },
+            addTaster: { listing in
+                tasteLog.tastersAdded.append(listing.id)
+                return "taster-\(listing.id)"
+            },
+            playTaster: { itemId, listing in tasteLog.tastersPlayed.append((itemId, listing.id)) },
+            isOffline: { false },
+            libraryHasOwnItems: { tasteLog.libraryHasOwnItems }
+        )
+    }
+
+    func testEveryPackOffersItsTasterInPackOrderAndNotForMeHidesItWithItsPackOrSource() async throws {
+        let log = FollowLog(), packLog = PackLog(), tasteLog = TasteLog()
+        let drawer = try packDrawer(log: log, packLog: packLog, taste: tasteActions(tasteLog))
+        await drawer.load()
+        let catalog = try XCTUnwrap(drawer.catalog)
+        let packs = try XCTUnwrap(catalog.packs)
+        XCTAssertEqual(drawer.tasterListings.map(\.id), packs.map(\.id), "one taster per pack, in pack order")
+        for pack in drawer.visiblePacks {
+            let listing = try XCTUnwrap(drawer.tasterListing(for: pack), pack.id)
+            XCTAssertEqual(listing.source?.kind, .articleFeed, "\(pack.id): from one of the pack's own article sources")
+        }
+
+        // Not for me on the taster's source hides the taster; its pack stays.
+        let first = try XCTUnwrap(packs.first)
+        let source = try XCTUnwrap(drawer.tasterListing(for: first)?.source)
+        packLog.snapshot = NotForMeSnapshot(hiddenFeedKeys: [try XCTUnwrap(SourceCatalog.feedKey(source.feedURL))])
+        drawer.present()
+        XCTAssertTrue(drawer.visiblePacks.contains { $0.id == first.id })
+        XCTAssertNil(drawer.tasterListing(for: first))
+        XCTAssertFalse(drawer.tasterListings.contains { $0.id == first.id })
+
+        // A pack whose every source is hidden is hidden, and its taster with it.
+        let second = packs[1]
+        packLog.snapshot.hiddenEntryIds = Set(second.entryIds)
+        drawer.present()
+        XCTAssertFalse(drawer.visiblePacks.contains { $0.id == second.id })
+        XCTAssertFalse(drawer.tasterListings.contains { $0.id == second.id })
+        XCTAssertEqual(drawer.tasterListings.count, packs.count - 2)
+    }
+
+    func testATasterStartsOnceTheDrawerHasClosedAndNothingElsePlays() async throws {
+        let log = FollowLog(), packLog = PackLog(), tasteLog = TasteLog()
+        var firstListens = 0
+        let drawer = try packDrawer(log: log, packLog: packLog, startFirstListen: { _, _ in firstListens += 1 }, taste: tasteActions(tasteLog))
+        drawer.presentIfFirstRun(libraryWasEmptyAtLaunch: true, followedSourceCount: 0)
+        await drawer.load()
+        let listing = try XCTUnwrap(drawer.tasterListings.first)
+        drawer.playTaster(listing)
+        drawer.playTaster(listing) // a second tap while it starts does nothing
+        try await waitFor { !drawer.isPresented }
+        XCTAssertTrue(tasteLog.tastersPlayed.isEmpty, "it starts once the sheet has closed")
+        drawer.didDismiss()
+        XCTAssertEqual(tasteLog.tastersAdded, [listing.id])
+        XCTAssertEqual(tasteLog.tastersPlayed.map(\.itemId), ["taster-\(listing.id)"])
+        await drawer.playFirstListenIfRequested()
+        XCTAssertEqual(firstListens, 0, "neither a pick's episode nor the Welcome starts")
+        XCTAssertEqual(log.feeds, [], "tasting follows nothing")
+    }
+
+    func testImportRowsWaitUntilTheLibraryHasSomethingOrTheListFailed() async throws {
+        let log = FollowLog(), packLog = PackLog(), tasteLog = TasteLog()
+        let drawer = try packDrawer(log: log, packLog: packLog, taste: tasteActions(tasteLog))
+        await drawer.load()
+        XCTAssertFalse(drawer.showsImportRows, "a Library with only the Welcome: search comes before import")
+        tasteLog.libraryHasOwnItems = true
+        XCTAssertTrue(drawer.showsImportRows)
+
+        tasteLog.libraryHasOwnItems = false
+        let failed = CatalogDrawerModel(store: nil, subscriptions: { [] }, follow: { _ in "unused" }, taste: tasteActions(tasteLog))
+        await failed.load()
+        XCTAssertNotNil(failed.loadError)
+        XCTAssertTrue(failed.showsImportRows, "with no show list, import is the way out (#463)")
+    }
+
+    func testTheDrawersImportEndsOnTheNewestFromTheFirstShowAsTheResultListsIt() async throws {
+        let log = FollowLog(), packLog = PackLog()
+        var listened: [String] = []
+        let drawer = try packDrawer(log: log, packLog: packLog, guidedListen: { sourceId in listened.append(sourceId); return true })
+        log.subscriptions = [
+            FeedSubscription(id: "sub-z", source: SourceIdentity(id: "source-zed", kind: .podcastFeed, canonicalURL: "https://z.example/feed", host: "z.example")),
+            FeedSubscription(id: "sub-a", source: SourceIdentity(id: "source-alpha", kind: .podcastFeed, canonicalURL: "https://a.example/feed", host: "a.example")),
+        ]
+        func candidate(_ title: String, _ feed: String) -> SourceCandidate {
+            SourceCandidate(id: title, kind: .podcastFeed, contentKind: .podcast, title: title, feed: SourceCandidateFeed(url: feed),
+                            confidence: .exact, reason: "opml", resolverId: "opml")
+        }
+        drawer.present()
+        XCTAssertTrue(drawer.canPlayAfterImport)
+        let played = await drawer.playNewestAfterImport(followed: [candidate("Zed Show", "https://z.example/feed"), candidate("Alpha Show", "https://a.example/feed")])
+        XCTAssertTrue(played)
+        XCTAssertEqual(listened, ["source-alpha"], "A to Z, as the result lists them")
+        XCTAssertFalse(drawer.isPresented, "the drawer closes on the play")
     }
 }
 

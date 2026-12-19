@@ -78,8 +78,6 @@ final class SharedMarginAudioGuardTests: XCTestCase {
                    reason: "sharing the listener's own Margins"),
             Excuse(file: app + "Gate1AppModel+ShareExport.swift", line: "guard let url = draft.interjection.audioPath.flatMap(resolvedInterjectionAudioURL(for:)),",
                    reason: "sharing the listener's own Margins"),
-            Excuse(file: app + "Gate1AppModel+SourceWindowContext.swift", line: #"return interjections.last { $0.transcriptionStatus == "pending" && $0.audioPath != nil }"#,
-                   reason: "transcribing the listener's own recordings"),
             Excuse(file: app + "Gate1AppModel+SourceWindowContext.swift", line: "guard let audioPath = interjection.audioPath else { return }",
                    reason: "transcribing the listener's own recordings"),
             Excuse(file: app + "Gate1AppModel+SharedMarginReview.swift", line: "guard let url = parent.audioPath.flatMap(resolvedInterjectionAudioURL(for:)) else { return false }",

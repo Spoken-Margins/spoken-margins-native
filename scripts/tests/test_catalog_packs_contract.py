@@ -102,6 +102,33 @@ class PacksContractTests(unittest.TestCase):
                 entry["kind"] = "bridged_site"  # this build can't follow it
         self.assertTrue(any("does not offer" in error for error in self.semantic_errors(catalog)))
 
+    def test_schema_bounds_on_a_taster(self):
+        cases = {
+            "http page": lambda t: t.update(url="http://writer.example.com/p/a"),
+            "quote under 24": lambda t: t.update(quote="x" * 23),
+            "quote over 1000": lambda t: t.update(quote="x" * 1001),
+            "note over 120": lambda t: t.update(note="x" * 121),
+            "title over 120": lambda t: t.update(title="x" * 121),
+            "no minutes": lambda t: t.update(minutes=0),
+            "start over 100": lambda t: t.update(startPercent=101),
+            "missing quote": lambda t: t.pop("quote"),
+            "unknown field": lambda t: t.update(color="red"),
+        }
+        self.assertIn("taster", fixture()["packs"][0], "the fixture must carry a taster, or this proves nothing")
+        for name, change in cases.items():
+            with self.subTest(name):
+                catalog = fixture()
+                change(catalog["packs"][0]["taster"])
+                self.assertTrue(self.schema_errors(catalog), name)
+
+    def test_a_taster_from_none_of_its_packs_sources_is_reported(self):
+        catalog = fixture()
+        taster = catalog["packs"][0]["taster"]
+        taster.update(url="https://elsewhere.example.org/p/a", source="Somebody Else")
+        self.assertTrue(any("taster comes from none" in error for error in self.semantic_errors(catalog)))
+        taster.update(source="the weekly essay")  # a pack source's title, in any case
+        self.assertEqual(self.semantic_errors(catalog), [])
+
     def test_a_catalog_without_packs_still_passes(self):
         catalog = fixture()
         del catalog["packs"]
