@@ -32,6 +32,11 @@ extension Gate1AppModel {
     /// The card, or nil when the slot is free. The slot is held for the whole of a friend's listen: a review or moment
     /// keeps its card between Margins, and with auto-play on the card shows the Margin still ahead, so the title below
     /// never moves when a Margin starts or ends.
+    /// Whose card it is: a stop reached in play names its stop set (owner, 2026-12-18), a friend's Margin its friend.
+    private static func cardSubject(_ prompt: ImportedCommentaryPrompt) -> PinnedMarginCard.Subject {
+        prompt.layer.isStopLayer ? SilentMarginLanding.subject(for: prompt.layer) : .friend(SharedPacketArrival.senderName(prompt.senderLabel))
+    }
+
     var pinnedMarginCard: PinnedMarginCard? {
         if let playing = playingImportedCommentary {
             let stage: PinnedMarginCard.Stage
@@ -42,13 +47,13 @@ extension Gate1AppModel {
             case .failed: stage = .failed
             }
             return PinnedMarginCard(
-                subject: .friend(SharedPacketArrival.senderName(playing.senderLabel)), stage: stage,
+                subject: Self.cardSubject(playing), stage: stage,
                 position: PinnedMarginCard.position(playing.index, of: playing.count), voiceTime: playingVoiceTime,
                 noun: sourceNoun, nextPress: nextMarginPress, canStartEarlier: stage == .speaking && startEarlierPlanForPlayingSharedMargin != nil)
         }
         if let pending = pendingImportedCommentary {
             return PinnedMarginCard(
-                subject: .friend(SharedPacketArrival.senderName(pending.senderLabel)), stage: .waitingForTap,
+                subject: Self.cardSubject(pending), stage: .waitingForTap,
                 position: PinnedMarginCard.position(pending.index, of: pending.count), noun: sourceNoun)
         }
         if let moment = marginMoment {

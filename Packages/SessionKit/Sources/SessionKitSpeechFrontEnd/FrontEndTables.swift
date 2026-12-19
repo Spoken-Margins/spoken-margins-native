@@ -96,7 +96,33 @@ enum FrontEndTables {
         "$": "dollars",
         "£": "pounds",
         "€": "euros",
+        "¥": "yen",
+        "US$": "US dollars",
+        "A$": "Australian dollars",
+        "C$": "Canadian dollars",
     ]
+
+    /// Scales abbreviated after an amount ('bn', 'M') to their word.
+    static let scaleAbbreviations: [String: String] = [
+        "k": "thousand",
+        "K": "thousand",
+        "m": "million",
+        "M": "million",
+        "mn": "million",
+        "mln": "million",
+        "b": "billion",
+        "B": "billion",
+        "bn": "billion",
+        "bln": "billion",
+        "tn": "trillion",
+        "trn": "trillion",
+    ]
+
+    /// Words that head a named thing with a year: '(Vision 2030)' is spoken.
+    static let namedThings: [String] = ["Accord", "Act", "Agenda", "Budget", "Census", "Class", "Cup", "Edition", "Election", "Euro", "Expo", "Games", "Horizon", "Mission", "Model", "Office", "Olympics", "Plan", "Project", "Protocol", "Season", "Series", "Strategy", "Summit", "Survey", "Treaty", "Version", "Vision", "Windows"]
+
+    /// Capitalised words after which an abbreviation's full stop also ends the sentence.
+    static let sentenceStarters = "The|A|An|It|Its|He|She|They|We|I|You|His|Her|Their|Our|My|This|That|These|Those|There|Then|When|While|After|Before|Last|Next|Now|Today|Yesterday|Tomorrow|Since|As|If|In|On|At|But|And|Or|So|Yet|Still|Some|Many|Most|What|How|Why|Meanwhile|However"
 
     /// Symbols to the words they are read as, in the reference's order.
     static let symbols: [(String, String)] = [

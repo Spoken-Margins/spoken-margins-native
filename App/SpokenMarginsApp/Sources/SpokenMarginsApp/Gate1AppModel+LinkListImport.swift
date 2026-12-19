@@ -11,6 +11,23 @@ extension Gate1AppModel {
         await Task.detached(priority: .userInitiated) { LinkListPick.sort(files: urls, folders: folders) }.value
     }
 
+    /// The one route for `.json` files, whether picked in the Add sheet's Files route or opened from Files, AirDrop or
+    /// Mail (#6439). The file's own `schemaVersion` (`LinkListPick`) decides: a link list adds its links, a titled one
+    /// comes back in `collections` for the caller to import as a collection, and any other `.json` goes to the edition
+    /// import as before. Each import reports its own banner; `message` is what did not go in, for a sheet to show.
+    func importJSONFiles(_ urls: [URL]) async -> (allImported: Bool, message: String?, collections: [LinkListPick.Found]) {
+        let split = await splitLinkLists(from: urls).splittingCollections()
+        let picks = split.rest
+        let editionImportRuns = picks.needsEditionImport(foldersPicked: false)
+        var linkResult: (allImported: Bool, message: String?) = (true, nil)
+        if !picks.isEmpty { linkResult = await importLinkLists(picks, noteFolderTruncation: !editionImportRuns) }
+        var editionsImported = true
+        if editionImportRuns { editionsImported = await importListeningEditionFiles(picks.others) }
+        let allImported = linkResult.allImported && editionsImported
+        let message = allImported ? nil : (editionsImported ? linkResult.message : (lastError ?? linkResult.message))
+        return (allImported, message, split.collections)
+    }
+
     /// Adds each link, one at a time and in file order, the way a pasted link is added: the existing link import
     /// resolves podcast, article and PDF links, so there is no second resolver. Nothing starts playing. A link that
     /// can't be resolved is named and the rest still arrive. `message` is what to tell the listener when something did

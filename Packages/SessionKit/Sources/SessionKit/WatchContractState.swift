@@ -248,7 +248,9 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
 /// The session as the Watch knows it (DESIGN section 3; WATCH.md 2.2, 2.4, 2.13): the phone's board, a session
 /// started here that the phone hasn't confirmed, and Ends made here. It picks Home's state line.
 public struct WatchSessionModel: Codable, Equatable, Sendable {
-    /// The phone's latest board, and when it arrived by the Watch's clock.
+    /// The phone's latest board, and when it arrived by the Watch's clock. The arrival is kept for the record only:
+    /// the board's age is judged by when the phone made it (`boardMadeAt`), since WatchConnectivity re-delivers an old
+    /// application context at every activation, stamped "now" (#5621, #6426).
     public private(set) var board: WatchBoard?
     public private(set) var boardReceivedAt: Date?
     /// A session started or resumed on this Watch that the board doesn't show running yet. Times by the Watch's clock.
@@ -310,6 +312,10 @@ public struct WatchSessionModel: Codable, Equatable, Sendable {
         return phoneTime.addingTimeInterval(clock.offset)
     }
 
+    /// When the phone made the board, on the Watch's clock when an offset was measured. Every reader of the board's age
+    /// uses this, never `boardReceivedAt` (#6426).
+    public var boardMadeAt: Date? { board.map { watchTime($0.phoneTime) } }
+
     private func onWatchClock(_ info: WatchSessionInfo) -> WatchSessionInfo {
         var converted = info
         converted.startedAt = watchTime(info.startedAt)
@@ -342,24 +348,20 @@ public struct WatchSessionModel: Codable, Equatable, Sendable {
         return watchTime.addingTimeInterval(-clock.offset)
     }
 
-    /// The item the phone has loaded, for the first screen: shown while the phone is reachable, or while its last board is
-    /// less than `WatchContract.nowPlayingStaleAfter` old. Nil when the board names no item, so Home stays the single Record.
+    /// The item the phone has loaded, for Home and for the record button: shown while the phone is reachable, or while
+    /// its last board is less than `WatchContract.nowPlayingStaleAfter` old by when the phone made it (`boardMadeAt`), not
+    /// when the Watch applied it: an old board re-applied at launch would otherwise offer "On this episode" and aim the
+    /// Margin hours past where the phone stopped, at the episode's end (#6426). Nil when the board names no item, or is
+    /// stale and the phone can't be asked, so Home stays the single Record.
     public func nowPlaying(now: Date, phoneReachable: Bool) -> WatchNowPlaying? {
-        guard let playing = board?.nowPlaying, let received = boardReceivedAt else { return nil }
+        guard let playing = board?.nowPlaying, let made = boardMadeAt else { return nil }
         if phoneReachable { return playing }
-        return now.timeIntervalSince(received) <= WatchContract.nowPlayingStaleAfter ? playing : nil
+        return now.timeIntervalSince(made) <= WatchContract.nowPlayingStaleAfter ? playing : nil
     }
 
-    /// The item the phone has loaded, for the complication's one tap (#5621). Like `nowPlaying(now:phoneReachable:)`, but
-    /// with the phone out of reach the board's age is judged by when the phone made it (`WatchBoard.phoneTime`, on the
-    /// Watch's clock when a clock offset was measured), not when the Watch applied it: WatchConnectivity re-delivers an
-    /// old application context at every activation, which would otherwise look a moment old. Nil when the board names
-    /// no item, or is stale and the phone can't be asked.
+    /// The item the phone has loaded, for the complication's one tap (#5621): the same rule as Home's.
     public func nowPlayingForOneTap(now: Date, phoneReachable: Bool) -> WatchNowPlaying? {
-        guard let board, let playing = board.nowPlaying else { return nil }
-        if phoneReachable { return playing }
-        let made = watchTime(board.phoneTime)
-        return now.timeIntervalSince(made) <= WatchContract.nowPlayingStaleAfter ? playing : nil
+        nowPlaying(now: now, phoneReachable: phoneReachable)
     }
 
     /// Where the item is now, by the phone's clock as the Watch works it out. Nil when the board names no item.
@@ -386,9 +388,9 @@ public struct WatchSessionModel: Codable, Equatable, Sendable {
     public func home(now: Date, phoneReachable: Bool) -> Home {
         if let (session, place) = running(now: now) {
             var asOf: Date?
-            if place == .onPhone, !phoneReachable, let received = boardReceivedAt,
-               now.timeIntervalSince(received) > WatchContract.staleBoardAfter {
-                asOf = received
+            if place == .onPhone, !phoneReachable, let made = boardMadeAt,
+               now.timeIntervalSince(made) > WatchContract.staleBoardAfter {
+                asOf = made
             }
             return Home(place: place, session: session, asOf: asOf, resumable: nil, endNote: nil)
         }
@@ -491,7 +493,8 @@ public struct WatchSessionModel: Codable, Equatable, Sendable {
 
     private mutating func endPhoneSide(_ session: WatchSessionInfo, note: String, at: Date?) {
         var ended = session
-        ended.endedAt = at ?? boardReceivedAt
+        // With no end on the board, the phone ended it no later than it made the board (#6426).
+        ended.endedAt = at ?? boardMadeAt.map { max(session.startedAt, $0) }
         lastEnded = ended
         local = nil
         endNote = note

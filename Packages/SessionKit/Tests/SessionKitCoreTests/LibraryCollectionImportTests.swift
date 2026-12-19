@@ -78,6 +78,40 @@ final class LibraryCollectionImportTests: XCTestCase {
         XCTAssertFalse(LibraryCollectionImport.savesCollection(begun))
     }
 
+    /// #6439 review: a list opened from Mail or AirDrop lands at a new Inbox or staging path each time. Keyed by that path,
+    /// opening the same titled list twice makes a second collection; keyed by the list itself (`LinkListArrivalPlan.key`,
+    /// as every other arrival is) it is the same collection, with nothing to add again.
+    func testTheSameTitledListOpenedTwiceFromNewPathsIsOneCollectionOnlyWhenKeyedByTheList() {
+        let list = LinkListFile(title: "Week 3", entries: [.init(url: "https://a.example/1"), .init(url: "https://a.example/2")])
+        func begin(_ place: String, folders: [LibraryFolderRecord], collections: [ItemCollection]) -> LibraryCollectionImport.Start {
+            LibraryCollectionImport.start(walk: LibraryFolderWalk.linkList(list, named: place), pickedPath: place, bookmark: nil,
+                                          name: "Week 3", folders: folders, collections: collections, otherNames: [], now: now,
+                                          collectionID: "collection-\(place.count)", makeItemID: { self.nextID() })
+        }
+        func settled(_ first: LibraryCollectionImport.Start) -> (LibraryFolderRecord, ItemCollection) {
+            var record = first.record
+            var collection = first.collection
+            for (index, job) in first.jobs.enumerated() {
+                LibraryCollectionImport.settle(job, outcome: .added(itemID: "item-\(index)"), record: &record, collection: &collection, now: now)
+            }
+            return (record, collection)
+        }
+        // By path: the second open is a new collection that adds both links again.
+        let byPath = begin("/private/var/mobile/tmp/Inbox/week-1.json", folders: [], collections: [])
+        let (pathRecord, pathCollection) = settled(byPath)
+        let byPathAgain = begin("/private/var/mobile/tmp/Inbox/week-2.json", folders: [pathRecord], collections: [pathCollection])
+        XCTAssertTrue(byPathAgain.isNew)
+        XCTAssertEqual(byPathAgain.jobs.count, 2)
+        // By the list's own key: the same collection, nothing added twice.
+        let key = LinkListArrivalPlan.key(for: list)
+        let byKey = begin(key, folders: [], collections: [])
+        let (keyRecord, keyCollection) = settled(byKey)
+        let byKeyAgain = begin(key, folders: [keyRecord], collections: [keyCollection])
+        XCTAssertFalse(byKeyAgain.isNew)
+        XCTAssertEqual(byKeyAgain.collection.id, keyCollection.id)
+        XCTAssertEqual(byKeyAgain.jobs.count, 0)
+    }
+
     func testOneLinkListReadsLikeAFolderHoldingIt() {
         let list = LinkListFile(title: "Week 3", entries: [.init(url: "https://a.example/1", title: "One"), .init(url: "https://a.example/2")],
                                 skipped: [.init(position: 3, text: "ftp://x", reason: "not https")])

@@ -458,6 +458,19 @@ public final class SessionEngine {
         try audio.pause()
     }
 
+    /// A written Margin is open. Navigation, and so a stop for an engine rebuild, is refused until Save or Cancel.
+    public var hasOpenWrittenCapture: Bool { pendingWrittenInterjection != nil }
+
+    /// Takes a profile that differs from the current one only in its `ai` capabilities (Apple's on-device model became
+    /// ready or stopped being ready, #6384), without stopping anything: every command reads `profile` when it runs.
+    /// Returns false and changes nothing for any other difference, which needs a new engine.
+    @discardableResult
+    public func adoptProfileChangingOnlyAI(_ replacement: RuntimeCapabilityProfile) -> Bool {
+        guard replacement.differsOnlyInAI(from: profile) else { return false }
+        profile = replacement
+        return true
+    }
+
     /// The system ended an interruption and asks the item to resume while a written Margin is open. Navigation is refused
     /// while it is, so a resume now would throw and, with the arming spent, leave the item silent after Save or Cancel.
     /// Returns true when a capture is open: the resume waits for Save or Cancel, which then play the item as they do

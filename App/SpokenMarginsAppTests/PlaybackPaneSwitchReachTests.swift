@@ -91,13 +91,15 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// branch-t3 (e2e7ea8) with the count's 51 pt line still under the filter: the row ended 20 pt past the pane. The count
     /// stays above the first Margin, as the Design has it (audit on 12a86c7: 12a86c7 moved it to the list's end instead of
     /// capping its words). With the cap alone, upright on an iPhone SE the row still ended 10 pt past (branch-t3 on 77cb2cd).
+    /// The first row is a friend's with the Test Desk's real sender label, "Ben (synthetic test)": on an iPhone 17 at
+    /// accessibility5 its place line wrapped to three lines beside the controls and no Margin was whole (desk, 2d259c93c).
     func testTheMarginsPaneShowsAWholeMarginAtAccessibility5() async throws {
         let panes: [(name: String, size: CGSize, columnNamesItem: Bool)] = [
             ("on its side", CGSize(width: 395, height: 260), true),
             ("upright on an iPhone SE", CGSize(width: 375, height: Self.compactListMinimum), false),
         ]
         for pane in panes {
-            let model = makePodcastModelWithMargins()
+            let model = makePodcastModelWithMargins(friendLabel: "Ben (synthetic test)", firstFriendMs: 50_000)
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
             let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
             let host = UIHostingController(rootView: AnyView(
@@ -970,7 +972,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     }
 
     /// The podcast with #5775's Margins: one of the listener's own and two of a friend's, short enough for one line each.
-    private func makePodcastModelWithMargins() -> Gate1AppModel {
+    /// `friendLabel` names the friend, and `firstFriendMs` places the friend's first Margin (before the listener's own at
+    /// 1:49 puts the friend's row first).
+    private func makePodcastModelWithMargins(friendLabel: String = "Sam", firstFriendMs: Int = 1_300_000) -> Gate1AppModel {
         let model = makePodcastModel()
         let itemID = model.selectedItem.id
         model.selectedItem.interjections = [Interjection(
@@ -981,9 +985,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             cleanedTranscript: nil, displayText: nil, status: "active", captureKind: .written)]
         let layer = ImportedCommentaryLayer(id: "reach-friend", itemId: itemID, packageDigest: "digest-\(UUID().uuidString)",
             packageId: "package", itemIdentity: SharedItemIdentity(itemType: .podcast, title: "An episode"),
-            displayLabel: "Sam", importedAt: Date(), sourceResolutionStatus: .resolved,
+            displayLabel: friendLabel, importedAt: Date(), sourceResolutionStatus: .resolved,
             isEnabled: true, isMuted: false, revealMode: .companion)
-        let records = [(1, 1_300_000), (2, 1_900_000)].map { index, ms in
+        let records = [(1, firstFriendMs), (2, 1_900_000)].map { index, ms in
             ImportedCommentaryInterjection(id: "reach-friend-\(index)", layerId: layer.id, packageScopedId: "reach-friend-\(index)",
                 createdAt: Date(), anchorEvidence: PortableAnchorEvidence(anchorType: .media),
                 approvedTranscript: "So true.", audioPath: nil, audioDurationMs: 2_000,

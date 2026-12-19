@@ -37,6 +37,7 @@ import (
 	"spokenmargins.dev/bridge/internal/api"
 	"spokenmargins.dev/bridge/internal/appattest"
 	"spokenmargins.dev/bridge/internal/appattest/fakeattest"
+	"spokenmargins.dev/bridge/internal/audience"
 	"spokenmargins.dev/bridge/internal/clubs"
 	"spokenmargins.dev/bridge/internal/config"
 	"spokenmargins.dev/bridge/internal/links"
@@ -146,6 +147,7 @@ func serve(args []string) error {
 	dcKey := fs.String("devicecheck-key", "", "path to the DeviceCheck .p8 key (#1728); with -devicecheck-key-id, a reinstall keeps a sender's strikes")
 	dcKeyID := fs.String("devicecheck-key-id", "", "key id of the DeviceCheck key")
 	dcDev := fs.Bool("devicecheck-development", false, "use Apple's development DeviceCheck servers (debug builds)")
+	audienceKeys := fs.String("audience-keys", "", "file of owner public keys for audience links (#6012), for local testing; empty uses the keys built in from internal/audience/owner.pub")
 	linkWebURL := fs.String("links-web-url", "", "origin of the web app whose page plays a share link (https://app.example.com); empty keeps the share page text only")
 	var mf mapsFlags
 	mf.register(fs)
@@ -255,6 +257,21 @@ func serve(args []string) error {
 		log.Printf("tokens: unavailable: %v", err)
 		issuer = nil
 	}
+	// Audience links (#6012): the owner's public keys, built in unless a test server names a file.
+	ownerKeys, err := audience.OwnerKeys()
+	if *audienceKeys != "" {
+		data, readErr := os.ReadFile(*audienceKeys)
+		if readErr != nil {
+			return readErr
+		}
+		ownerKeys, err = audience.ParseKeys(string(data))
+	}
+	if err != nil {
+		return err
+	}
+	if len(ownerKeys) == 0 {
+		log.Print("audience: no owner key, audience links are off")
+	}
 	srv := &api.Server{
 		Verifier:          &appattest.Verifier{Roots: pool, AppID: *appID, AllowDevelopment: *allowDev},
 		Store:             st,
@@ -276,6 +293,7 @@ func serve(args []string) error {
 		LinkWebURL:        *linkWebURL,
 		Relay:             feedRelay,
 		LinkOrigins:       webOrigins,
+		Audience:          audience.NewVerifier(ownerKeys),
 	}
 	httpServer := &http.Server{
 		Addr:              *listen,
@@ -401,6 +419,7 @@ func serve(args []string) error {
 				if err := srv.Flush(); err != nil {
 					log.Printf("hourly flush failed: %v", err)
 				}
+				srv.ForgetEndedAudienceReporters(time.Now())
 				// Hourly, with a 23-hour limit, so no transcript outlives a day.
 				sweepTranscripts()
 			}
