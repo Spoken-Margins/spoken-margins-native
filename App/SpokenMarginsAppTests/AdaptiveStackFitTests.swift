@@ -284,6 +284,12 @@ final class FirstRunArticleSheetFitTests: XCTestCase {
         }
     }
 
+    /// With the tasters under Paste (#6005) the sheet opens at half height, and still full height at the accessibility sizes.
+    func testTheArticleSheetOpensTallerWithTasters() {
+        XCTAssertEqual(FirstRunArticleSheet.detents(for: .large, showsTasters: true), [.medium, .large])
+        XCTAssertEqual(FirstRunArticleSheet.detents(for: .accessibility3, showsTasters: true), [.large])
+    }
+
     /// A step's circle is at least as high as its number at every size, so the number stays inside it; at the
     /// default size it is the 26 pt circle it was.
     func testAStepNumberStaysInsideItsCircle() {

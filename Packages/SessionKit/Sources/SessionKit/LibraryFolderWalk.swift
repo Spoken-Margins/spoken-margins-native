@@ -24,6 +24,18 @@ public enum LibraryFolderWalk {
         case edition
         /// One entry of a link list: `key` is `list.json#001`, `address` its https link.
         case link
+        /// A Word document (`.docx`), added with #6407. A build before it can't decode this case, so a folder record never
+        /// writes it in `kind`: `LibraryFolderRecord.Member` stores `text` there and `word` in `fileKind` (`storedKind`).
+        case word
+
+        /// The kind a folder record writes in its `kind` field, which every build since #3769 can decode. Builds before
+        /// #6407 read a Word member as text; they only tell a link from a file by it, so nothing they do changes.
+        public var storedKind: Kind {
+            switch self {
+            case .word: return .text
+            case .pdf, .text, .markdown, .epub, .audio, .edition, .link: return self
+            }
+        }
     }
 
     public struct Member: Equatable, Sendable {
@@ -67,6 +79,9 @@ public enum LibraryFolderWalk {
 
     public static let packetReason = "Margins packets open on their own"
     public static let unreadableJSONReason = "Not a file the app can read"
+    /// An old binary Word file. A single pick of one is refused with the same advice (`WordDocumentImport`), so a folder
+    /// names it with the fix instead of counting it with the pictures.
+    public static let oldWordReason = "Older Word file: save it as .docx in Word or Pages"
 
     private struct Candidate {
         var key: String
@@ -122,6 +137,10 @@ public enum LibraryFolderWalk {
                     if depth < maxDepth { subfolders.append((child, realName)) } else { deeper = true }
                     continue
                 }
+                if ext == "doc" {
+                    notAdded.append(NotAdded(key: nfcRelative, name: realName, reason: oldWordReason))
+                    continue
+                }
                 guard let kind = kind(forExtension: ext) else { skippedOther += 1; continue }
                 candidates.append(Candidate(key: nfcRelative, url: child, kind: kind.kind, isJSON: kind.isJSON, placeholder: isPlaceholder))
             }
@@ -165,6 +184,7 @@ public enum LibraryFolderWalk {
         case "txt": return (.text, false)
         case "md", "markdown": return (.markdown, false)
         case "epub": return (.epub, false)
+        case "docx": return (.word, false)
         case "mp3", "m4a", "m4b", "mp4": return (.audio, false)
         case "json": return (.edition, true)
         default: return nil

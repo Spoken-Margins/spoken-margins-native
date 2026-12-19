@@ -78,6 +78,8 @@ struct FirstRunPickScreen: View {
     /// An item a tile's sheet added, played once that sheet has closed, so the Terms sheet the play may need has
     /// nothing to collide with.
     @State private var itemToPlay: String?
+    /// The taster the article sheet added (#6005): its item starts at its passage once the sheet has closed.
+    @State private var tasterToPlay: CatalogTasterListing?
     @State private var tileFrames: [FirstRunGuide.Tile: CGRect] = [:]
     /// A document that didn't import, in the import's own words.
     @State private var documentProblem: String?
@@ -106,9 +108,10 @@ struct FirstRunPickScreen: View {
         .trackedSheet(item: $guide.openSheet, onDismiss: playAddedItem) { tile in
             switch tile {
             case .article:
-                FirstRunArticleSheet(itemToPlay: $itemToPlay)
+                FirstRunArticleSheet(itemToPlay: $itemToPlay, tasterToPlay: $tasterToPlay, connectivity: model.connectivity)
                     .environmentObject(model)
                     .environmentObject(guide)
+                    .environmentObject(drawer)
             default:
                 FirstRunDocumentSheet(itemToPlay: $itemToPlay)
                     .environmentObject(model)
@@ -243,9 +246,15 @@ struct FirstRunPickScreen: View {
     }
 
     private func playAddedItem() {
+        let taster = tasterToPlay
+        tasterToPlay = nil
         guard let itemId = itemToPlay else { return }
         itemToPlay = nil
-        _ = model.startItem(id: itemId)
+        if let taster {
+            model.startTaster(itemId: itemId, listing: taster) // opens at its passage once it plays (#6005)
+        } else {
+            _ = model.startItem(id: itemId)
+        }
     }
 }
 
@@ -382,12 +391,20 @@ struct FirstRunTilePressStyle: ButtonStyle {
 }
 
 /// The article tile's sheet (#5602): one way in, the system Paste button. A link is added and plays once the sheet
-/// has closed; anything that isn't a link says so and leaves Paste under it.
+/// has closed; anything that isn't a link says so and leaves Paste under it. Under Save pages from Safari, "Or hear a
+/// good part" lists the eight pack tasters in pack order (#6005); offline the section hides, as Paste already says.
 struct FirstRunArticleSheet: View {
     @EnvironmentObject private var model: Gate1AppModel
     @EnvironmentObject private var guide: FirstRunGuideModel
+    @EnvironmentObject private var drawer: CatalogDrawerModel
     @Environment(\.dismiss) private var dismiss
     @Binding var itemToPlay: String?
+    @Binding var tasterToPlay: CatalogTasterListing?
+    /// Watched here: the model doesn't redraw for a change of network.
+    @ObservedObject var connectivity: ConnectivityMonitor
+    /// The taster being added, by pack id, and the ones that failed with their words.
+    @State private var startingTaster: String?
+    @State private var tasterFailures: [String: String] = [:]
     @State private var isAdding = false
     @State private var host: String?
     @State private var problem: (title: String, detail: String)?
@@ -399,8 +416,15 @@ struct FirstRunArticleSheet: View {
     /// The sheet's heights. At the accessibility sizes its content is taller than 376 pt, and the fixed height squeezed
     /// it: the title was cut at the top and "Save pages from Safari" read "Save pa…" (#6145). There it opens full
     /// height, as the music-mix and destination sheets do, and its content scrolls if it is taller still.
-    static func detents(for size: DynamicTypeSize) -> Set<PresentationDetent> {
-        size.isAccessibilitySize ? [.large] : [.height(376), .large]
+    /// With the tasters showing (#6005) it opens at half height, full height at the accessibility sizes.
+    static func detents(for size: DynamicTypeSize, showsTasters: Bool = false) -> Set<PresentationDetent> {
+        if size.isAccessibilitySize { return [.large] }
+        return showsTasters ? [.medium, .large] : [.height(376), .large]
+    }
+
+    /// The tasters to offer: none offline, none from a catalog without them (an older cached copy).
+    private var tasters: [CatalogTasterListing] {
+        connectivity.isOffline ? [] : drawer.tasterListings
     }
 
     var body: some View {
@@ -410,7 +434,8 @@ struct FirstRunArticleSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(AppColors.bone.ignoresSafeArea())
-        .presentationDetents(Self.detents(for: dynamicTypeSize))
+        .presentationDetents(Self.detents(for: dynamicTypeSize, showsTasters: !tasters.isEmpty))
+        .task { await drawer.loadSnapshot() } // the bundled catalog, read without a refresh, if the drawer hasn't yet
         .presentationDragIndicator(.visible)
         // A link shared from Safari while the sheet is up arrives the usual way; the sheet makes room for it. The share
         // drain doesn't set `sourceLinkImportState`, so the coach's practice share leaves this sheet up under it (#5837).
@@ -483,10 +508,71 @@ struct FirstRunArticleSheet: View {
                 FirstRunSaveFromSafariButton { showsSaveFromSafari = true }
                     .padding(.top, -6) // 10 pt under Paste
             }
+            if !tasters.isEmpty { tasterSection }
         }
         .padding(.horizontal, 20)
         .padding(.top, 8)
         .padding(.bottom, 16)
+    }
+
+    private var tasterSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(CatalogTasterWords.sectionTitle.uppercased())
+                .font(.caption.weight(.semibold))
+                .tracking(0.6)
+                .foregroundStyle(AppColors.secondaryText)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityLabel(CatalogTasterWords.sectionTitle)
+            VStack(spacing: 0) {
+                ForEach(Array(tasters.enumerated()), id: \.element.id) { index, listing in
+                    if index > 0 { Divider().padding(.leading, 80) }
+                    CatalogTasterRow(
+                        listing: listing,
+                        state: tasterState(for: listing),
+                        isOffline: false,
+                        isWaiting: startingTaster != nil || isAdding,
+                        identifier: "firstRun.article.taster.\(listing.id)"
+                    ) { playTaster(listing) }
+                    .padding(.horizontal, 12)
+                }
+            }
+            .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(AppColors.border, lineWidth: 0.75) }
+        }
+        .padding(.top, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("firstRun.article.tasters")
+    }
+
+    private func tasterState(for listing: CatalogTasterListing) -> CatalogGuidedListenState? {
+        if startingTaster == listing.id { return .starting }
+        if let message = tasterFailures[listing.id] { return .failed(message) }
+        return nil
+    }
+
+    /// A taster: its article is added with its one stop, the sheet closes, and the pick starts it at its passage, as a
+    /// pasted article plays once the sheet has closed.
+    private func playTaster(_ listing: CatalogTasterListing) {
+        guard startingTaster == nil, !isAdding else { return }
+        problem = nil
+        tasterFailures[listing.id] = nil
+        startingTaster = listing.id
+        Task { @MainActor in
+            do {
+                let itemId = try await model.addTaster(listing)
+                model.hangTelemetry.labels.scoped("firstRun.taster") {
+                    startingTaster = nil
+                    tasterToPlay = listing
+                    itemToPlay = itemId
+                    dismiss()
+                }
+            } catch {
+                model.hangTelemetry.labels.scoped("firstRun.taster") {
+                    startingTaster = nil
+                    tasterFailures[listing.id] = (error as? SourceLinkNotPlayableError)?.message ?? ListenerErrorText.message(for: error)
+                }
+            }
+        }
     }
 
     private func paste(_ content: String?) {
