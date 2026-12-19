@@ -178,8 +178,7 @@ struct ScreenshotChecksSheet: View {
                     Text(ScreenshotPictureChecks.buttonTitle(removing: controller.removing.count))
                         .frame(maxWidth: .infinity, minHeight: 50)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(AppColors.primaryAction)
+                .filledActionButton()
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
                 .accessibilityIdentifier("screenshotChecks.done")
@@ -282,7 +281,7 @@ struct ScreenshotMarginsHelp: View {
                         Text(step.text).font(.subheadline)
                     } icon: {
                         Image(systemName: Self.symbol(step.glyph))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(AppColors.onEvergreen)
                             .frame(width: 26, height: 26)
                             .background(Self.tile(step.glyph), in: RoundedRectangle(cornerRadius: 6))
                     }
@@ -296,8 +295,7 @@ struct ScreenshotMarginsHelp: View {
                 } label: {
                     Text(ScreenshotShortcutRecipe.openShortcutsTitle).frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(AppColors.primaryAction)
+                .filledActionButton()
                 .listRowBackground(Color.clear)
                 .accessibilityIdentifier("help.screenshots.openShortcuts")
             }
@@ -333,9 +331,9 @@ struct ScreenshotMarginsHelp: View {
 
     private static func tile(_ glyph: ScreenshotShortcutRecipe.Glyph) -> Color {
         switch glyph {
-        case .trigger: .gray
+        case .trigger: AppColors.plum
         case .check, .add: AppColors.evergreen
-        case .screenshot: .blue
+        case .screenshot: AppColors.plum
         case .record: AppColors.coral
         }
     }
