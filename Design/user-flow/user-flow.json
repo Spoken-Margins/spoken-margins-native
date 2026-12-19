@@ -656,13 +656,13 @@
   },
   {
    "id": "export-listening-signals",
-   "name": "Export Listening Signals (Settings › Privacy)",
-   "job": "send listening data to my ai",
+   "name": "Export Research Log (Settings › Help & Diagnostics)",
+   "job": "send diagnostics to the developer",
    "use_cases": [
     "your_ai"
    ],
    "stage": "expert",
-   "shown_from": "familiar",
+   "shown_from": "expert",
    "needs": [
     "history:2w"
    ],
@@ -671,29 +671,25 @@
    "entry": {
     "screen": "SettingsScreen",
     "taps_from_launch": 3,
-    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/SettingsScreen.swift:629"
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/SettingsScreen.swift:792"
    },
    "output": {
     "kind": "leaves_app",
     "what": "raw I4 JSONL research log via share sheet, no prompt",
     "returns_via": null,
-    "terminal": null
+    "terminal": "A raw research and support log the listener hands to a person (the developer, a researcher); nothing is meant to come back. Your AI gets the readable what-I've-heard file instead (#5872)."
    },
    "feeds": [],
    "fed_by": [],
-   "siblings": [
-    "rules-send-my-listening",
-    "your-ai-new-shows",
-    "your-ai-share-with-signals"
-   ],
+   "siblings": [],
    "origin": {
     "issue": "#483",
     "kind": "research",
-    "designed": false,
-    "design_ref": null
+    "designed": true,
+    "design_ref": "#5872 Design 2026-12-18"
    },
    "status": "shipped",
-   "notes": "Born as a D3 research tap: '#483 Done when 4: Settings › Diagnostics has Export listening signals… Owner check: export the file for the D3 M2 evaluation'. Kept in Privacy when #5472 replaced it on Your AI (ExportListeningSignalsButton.swift:3-4). Shown on a fresh install; says 'Nothing Recorded Yet' only after a tap. No real end outside the app: none: no consumer in the app reads the file back; it was built so the owner could feed research/D3/evaluate.py",
+   "notes": "Born as a D3 research tap (#483). #5872 moved it out of Privacy into Help & Diagnostics as Export Research Log, so it is no longer a door to the listener's AI.",
    "role": "step"
   },
   {
@@ -1890,7 +1886,9 @@
     "returns_via": null,
     "terminal": null
    },
-   "feeds": [],
+   "feeds": [
+    "research-play-the-stops"
+   ],
    "fed_by": [
     "your-ai-new-shows",
     "your-ai-share-with-signals"
@@ -1907,7 +1905,8 @@
    },
    "status": "merged-unproven",
    "notes": "Shows only when iOS's link check fires for the copied reply and a reply is expected (#5472 Design; whether probableWebURL fires for JSON is unknown).",
-   "role": "step"
+   "role": "step",
+   "distinct_because": "The same paste reader, offered where the reply already is: on the clipboard when the Library opens (#5472)."
   },
   {
    "id": "library-collections",
@@ -3482,22 +3481,22 @@
   },
   {
    "id": "pasted-assistant-response",
-   "name": "Paste Assistant Response (Conversation panel)",
+   "name": "Timeline: Reflect on this session › Import and play response",
    "job": "bring my ai's answer back into the app",
    "use_cases": [
     "your_ai"
    ],
    "stage": "expert",
-   "shown_from": "familiar",
+   "shown_from": "expert",
    "needs": [
     "ai.handed"
    ],
    "before": "ai.handed",
    "after": "ai.answer_in",
    "entry": {
-    "screen": "PastedAssistantResponseView",
+    "screen": "ExperienceTimelineRailScreen",
     "taps_from_launch": 3,
-    "cite": "PlaybackScreen.swift:1828"
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/ExperienceTimelineRailScreen.swift:328"
    },
    "output": {
     "kind": "in_app",
@@ -3519,8 +3518,9 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Always in Listening options with an active session (PlaybackScreen.swift:519), copy 'paste a response from another chatbot' (line 1833), no prompt or handoff out. Gate1AppModel+Summary.swift:215 reroutes stop replies to #5475's preview: a second door for J17's job.",
-   "role": "step"
+   "notes": "The Conversation panel's + paste (PastedAssistantResponseView) was removed in #5872, so a first listen carries no second door back. The Timeline's reflection composer keeps its paste for a session's own reflection.",
+   "role": "step",
+   "distinct_because": "Answers one listen's reflection as a turn played on that item, not a list or rules; the Conversation panel's paste went in #5872."
   },
   {
    "id": "pdf-arxiv-import",
@@ -4297,7 +4297,8 @@
    },
    "status": "merged-unproven",
    "notes": "Cards with Would skip m of n preview (RulesScreen.swift:225-240). A worthSending reply pasted through the Add sheet bar opens Rules (J18 step 8).",
-   "role": "step"
+   "role": "step",
+   "distinct_because": "Its answer is listening rules, read on the Rules screen, not a list (#4050)."
   },
   {
    "id": "rules-send-my-listening",
@@ -4331,7 +4332,6 @@
    ],
    "fed_by": [],
    "siblings": [
-    "export-listening-signals",
     "your-ai-new-shows",
     "your-ai-share-with-signals"
    ],
@@ -4343,7 +4343,8 @@
    },
    "status": "merged-unproven",
    "notes": "Following › Collections button (hidden while nothing is followed, ExperienceSourcesScreen.swift:322-331) › Rules (FollowListsScreen.swift:115) › Send my listening. Includes 'Include what my Margins say' switch (SendMyListeningSheet.swift:35). Merged in PR #5757 (2026-12-04); #4050 open.",
-   "role": "step"
+   "role": "step",
+   "distinct_because": "Same listening file as Your AI's Send to My AI, opened from Rules because its answer is rules, not a list (#5872)."
   },
   {
    "id": "session-export",
@@ -5748,7 +5749,9 @@
     "returns_via": null,
     "terminal": null
    },
-   "feeds": [],
+   "feeds": [
+    "research-play-the-stops"
+   ],
    "fed_by": [
     "your-ai-share-with-signals"
    ],
@@ -5771,7 +5774,7 @@
   },
   {
    "id": "your-ai-share-with-signals",
-   "name": "Your AI: Include my listening signals + Share with Your AI / Copy Prompt",
+   "name": "Your AI: Send to My AI (Crash course) / Share, with my listening history: the brief and the what-I've-heard file",
    "job": "send listening data to my ai",
    "use_cases": [
     "your_ai",
@@ -5786,13 +5789,13 @@
    "before": "pod.listening",
    "after": "ai.handed",
    "entry": {
-    "screen": "YourAISettingsScreen",
-    "taps_from_launch": 3,
-    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/YourAISettingsScreen.swift:179"
+    "screen": "AIBriefFlow",
+    "taps_from_launch": 4,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/AIBriefFlow.swift:568"
    },
    "output": {
     "kind": "leaves_app",
-    "what": "prompt text plus 'Spoken Margins listening signals.jsonl' via share sheet",
+    "what": "the brief plus 'Spoken Margins listening <date>.md' (6 months, titles and how far, optional Margin words, instructions that follow the job) via share sheet; the brief is copied too",
     "returns_via": "your-ai-paste-reply",
     "terminal": null
    },
@@ -5802,7 +5805,6 @@
    ],
    "fed_by": [],
    "siblings": [
-    "export-listening-signals",
     "rules-send-my-listening",
     "your-ai-new-shows"
    ],
@@ -5810,7 +5812,7 @@
     "issue": "#5472",
     "kind": "product",
     "designed": true,
-    "design_ref": "#5472 Design 2026-11-29"
+    "design_ref": "#5872 Design 2026-12-18"
    },
    "status": "merged-unproven",
    "notes": "Settings › Connected Apps › Your AI (SettingsScreen.swift:591), also 'Where should this go?' › An AI (MarginDestinationSheet.swift:324). The signals file is the same raw JSONL Export Listening Signals makes (#5472 Design: ListeningSignals.swift:69-108). #5472 open needs-owner.",
@@ -5863,6 +5865,97 @@
    "notes": "PR #5864 armed 2026-12-06, not on main. Same Zotero connection already used for following (#4341), so sending is a second job on one Settings screen.",
    "role": "step",
    "distinct_because": "a different destination: Zotero"
+  },
+  {
+   "id": "research-play-the-stops",
+   "name": "Library collection: Play the Stops / Continue the Stops, Next Stop across sources",
+   "job": "skim a research queue at its stops",
+   "use_cases": [
+    "your_ai"
+   ],
+   "stage": "expert",
+   "shown_from": "expert",
+   "needs": [
+    "ai.answer_in"
+   ],
+   "before": "ai.answer_in",
+   "after": "ai.answer_in",
+   "entry": {
+    "screen": "LibraryCollectionScreen",
+    "taps_from_launch": 2,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/LibraryCollectionScreen.swift:269"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "the collection heard stop to stop across its sources: the stop card with Next Stop, Skim forward and next-track hop to the next source",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "research-what-next"
+   ],
+   "fed_by": [
+    "library-ai-reply-card",
+    "your-ai-paste-reply"
+   ],
+   "siblings": [
+    "find-the-good-parts"
+   ],
+   "origin": {
+    "issue": "#5872",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#5872 Design 2026-12-18"
+   },
+   "status": "armed",
+   "notes": "Trail = CollectionStopTrail (SessionKit) from the Library's stop rows; Gate1AppModel+StopTrail.swift lands each stop through Skim's silent-stop card. Nothing skips by itself (Cole, 2026-12-07).",
+   "role": "step"
+  },
+  {
+   "id": "research-what-next",
+   "name": "Library collection: What next? › Send to My AI (the next round)",
+   "job": "send listening data to my ai",
+   "use_cases": [
+    "your_ai"
+   ],
+   "stage": "expert",
+   "shown_from": "expert",
+   "needs": [
+    "ai.answer_in"
+   ],
+   "before": "ai.answer_in",
+   "after": "ai.handed",
+   "entry": {
+    "screen": "LibraryCollectionScreen",
+    "taps_from_launch": 3,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/LibraryCollectionScreen.swift:125"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "the round's prompt (sources heard and how far, the listener's own Margins with or without words, stops moved past) via share sheet, copied too",
+    "returns_via": "your-ai-paste-reply",
+    "terminal": null
+   },
+   "feeds": [
+    "your-ai-paste-reply",
+    "library-ai-reply-card"
+   ],
+   "fed_by": [
+    "research-play-the-stops"
+   ],
+   "siblings": [
+    "your-ai-share-with-signals"
+   ],
+   "distinct_because": "Sent from the research collection itself, carrying this round's listening and Margins rather than the 6-month file.",
+   "origin": {
+    "issue": "#5872",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#5872 Design 2026-12-18"
+   },
+   "status": "armed",
+   "notes": "ResearchNextRound (SessionKit) writes the prompt; the reply lands as '<topic>, round 2' through the one paste route.",
+   "role": "step"
   },
   {
    "id": "quote-link-arrival",

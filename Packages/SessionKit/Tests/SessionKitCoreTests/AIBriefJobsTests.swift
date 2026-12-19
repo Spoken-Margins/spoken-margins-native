@@ -53,12 +53,22 @@ final class AIBriefJobsTests: XCTestCase {
         let text = prompt(.crashCourse(topic: "Soil", level: .basics, pace: .longWeekend, quickFolderName: "AI Inbox"))
         XCTAssertTrue(text.contains("crash course on \"Soil\""))
         XCTAssertTrue(text.contains("know the basics (skip the intro, keep it plain)"))
-        XCTAssertTrue(text.contains("about three hours, in order"))
+        XCTAssertTrue(text.contains("How much time I have: about three hours."))
         XCTAssertEqual(list(text)?.title, "Crash course: Soil")
         XCTAssertTrue(text.contains("in the order I should hear them"))
         XCTAssertFalse(text.contains("AI Inbox"), "only Every morning saves to the Quick Folder")
         XCTAssertFalse(text.contains("later days"), "a one-off course has no daily rules")
         XCTAssertFalse(text.contains("\"follow\""), "a Library job suggests no shows")
+    }
+
+    /// #5872 Design mockup 4: the brief's first row reads "Know the basics · a long day".
+    func testCrashCourseBriefTopicRow() {
+        var answers = AIBriefAnswers(tile: .crashCourse)
+        answers.level = .basics
+        answers.pace = .longDay
+        XCTAssertEqual(AIBriefJob.crashCourseTopicDetail(answers), "Know the basics \u{B7} a long day")
+        answers.level = nil
+        XCTAssertEqual(AIBriefJob.crashCourseTopicDetail(answers), "a long day")
     }
 
     // Host test 4: Every morning keeps the daily brief's rules.
