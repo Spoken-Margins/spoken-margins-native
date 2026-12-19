@@ -224,3 +224,31 @@ public enum GoogleDocExportOutcome: Equatable, Sendable {
         return name
     }
 }
+
+/// How long the app leaves a Google Doc link from the share sheet alone, so a Doc is added once (#6529).
+///
+/// The share card writes the link hand-off first, so swiping the card away loses nothing, then waits up to
+/// `exportCeiling` for Google's Word export and swaps the link for the Word file. An app drain in that window (the app
+/// beside Safari on an iPad, or any activation) would fetch the link while the card saves the Word file: two items. So the
+/// app skips such a link until `window` has passed since it was written; by then the card has replaced it, deleted it,
+/// or left it for the app. Foundation-only: the share extension compiles this file and reads `exportCeiling` from here.
+public enum GoogleDocShareHold {
+    /// The longest the share card waits for Google before it leaves the link for the app.
+    public static let exportCeiling: TimeInterval = 8
+
+    /// The ceiling, plus time for the card to copy a 10 MB export into the App Group and delete the link.
+    public static let window: TimeInterval = exportCeiling + 6
+
+    /// The share-sheet surface the card writes a Doc link under (`SourceLinkHandoff.sourceSurface`).
+    public static let shareSheetSurface = "share_sheet"
+
+    /// When the app may fetch this hand-off, or nil when it may now. Only a Google Doc link the share sheet wrote is held;
+    /// a link opened in the app, from Safari's toolbar or from a feed is never held. A file date ahead of the clock by more
+    /// than the window (a clock change) holds nothing, so a hand-off can't be stuck.
+    public static func heldUntil(sourceSurface: String, inputURL: String, writtenAt: Date, now: Date) -> Date? {
+        guard sourceSurface == shareSheetSurface, GoogleDocLink.parse(inputURL) != nil else { return nil }
+        let age = now.timeIntervalSince(writtenAt)
+        guard age > -window, age < window else { return nil }
+        return writtenAt.addingTimeInterval(window)
+    }
+}
