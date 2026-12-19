@@ -51,7 +51,11 @@ extension Gate1AppModel {
     /// A link list with a title, picked in Files: a collection of its links in the list's order. Picking the same list
     /// again adds only its new links. Follow entries are never members: they go to the shows the listener's AI suggested.
     @discardableResult
-    func importLinkListAsCollection(_ url: URL, list: LinkListFile, title: String) async -> LibraryCollectionImport.Summary? {
+    /// `collectionKey`, when given, places the collection by the list instead of the file's path: an opened file's copy
+    /// is at a new path each time (#6439).
+    func importLinkListAsCollection(
+        _ url: URL, list: LinkListFile, title: String, collectionKey: String? = nil
+    ) async -> LibraryCollectionImport.Summary? {
         let suggested = suggestShows(from: list)
         let itemList = LinkListFile(title: list.title, entries: list.entries.filter { !$0.follow }, skipped: list.skipped)
         guard !itemList.entries.isEmpty else {
@@ -65,7 +69,8 @@ extension Gate1AppModel {
         }
         // The banner is presented here, once, never by the import as well (a list with no stops showed it twice).
         let result = await importLinkListAsCollection(
-            pickedPath: LibraryFolderRecord.standardizedPath(of: url), walkName: url.lastPathComponent, list: itemList, title: title,
+            pickedPath: collectionKey ?? LibraryFolderRecord.standardizedPath(of: url), walkName: collectionKey ?? url.lastPathComponent,
+            list: itemList, title: title,
             reportsBanner: false, onboarding: [.addedOwnSource, .addedFromFiles])
         guard let result, !result.deleted else { return nil }
         // A titled brief picked in Files carries its stops too (#5475): they go on once its items are in, and one banner
