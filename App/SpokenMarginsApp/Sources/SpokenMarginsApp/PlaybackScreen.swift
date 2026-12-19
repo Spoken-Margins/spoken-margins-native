@@ -47,6 +47,11 @@ struct PlaybackScreen: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// The floating cards' height over the pane's bottom (#6512): the Now page's end leaves this much room.
     @State private var floatingCardsHeight: CGFloat = 0
+    /// The footnote card the listener closed (#6512), held here, outside the card slot `ViewThatFits` draws twice.
+    @State private var closedFootnote: FootnoteCard?
+    /// The follow card's and the feedback tag's last heights in the floating stack: the cards' cap leaves them room.
+    @State private var floatingFollowHeight: CGFloat = 0
+    @State private var floatingTagHeight: CGFloat = 0
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.playbackOpeningWindow) private var openingWindow
     @Environment(\.playbackSplitProbe) private var splitProbe
@@ -473,6 +478,23 @@ struct PlaybackScreen: View {
         }
     }
 
+    /// Whether the follow card's place is in the floating stack: Now, once the item is finished (#6512).
+    private var followCardFloats: Bool {
+        selectedPane == .now && model.snapshot.phase == .finished && !ListenBackItem.isListenBack(itemId: model.selectedItem.id)
+    }
+
+    /// The cards' cap inside the floating stack (#6512): the slot's cap less the lift above Next Margin and the follow
+    /// card's and the tag's room, never below the card's floor, so the stack never rises under the bar.
+    private var floatingCardsCap: CGFloat? {
+        pinnedSlotCap.map { cap in
+            let lift = pillDrawnOverPane ? CGFloat(NextMarginPillClearance.points) : 0
+            let follow = followCardFloats ? floatingFollowHeight : 0
+            let tag = !model.recordingNavigationIsLocked && model.playbackFeedbackTag != nil ? floatingTagHeight : 0
+            return max(cap - lift - follow - tag,
+                       CGFloat(PlayerSplitLayout.pinnedCardFloor + PlayerSplitLayout.pinnedCardPadding))
+        }
+    }
+
     /// The cards and the feedback tag that float over the pane's bottom (#6512). The cards as a whole are held to the
     /// card cap and scroll past it (#6352): a card with no cap of its own (the speech ask, before it had one) filled the
     /// pane on its side at accessibility-large. The scroll is there only while the cards overflow. Opaque, so the passage
@@ -482,14 +504,16 @@ struct PlaybackScreen: View {
         VStack(spacing: 0) {
             // "Follow <show>?" once an item is finished: it comes from async discovery, so it floats here with its
             // Follow and Not now instead of heading the page (#6512). "Finished" itself is on the status line.
-            if selectedPane == .now, model.snapshot.phase == .finished,
-               !ListenBackItem.isListenBack(itemId: model.selectedItem.id) {
+            if followCardFloats {
                 ArrivalFollowCard()
                     .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 22)
                     .frame(maxWidth: 620)
                     .frame(maxWidth: .infinity)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { floatingFollowHeight = $0 }
             }
-            PinnedSlotHeightCap(maxHeight: pinnedSlotCap) {
+            // The whole floating stack stays within the pane's visible height: the cards' cap gives up the lift above Next
+            // Margin and the room the follow card and the tag take (audit on e3c9807), down to the card's floor.
+            PinnedSlotHeightCap(maxHeight: floatingCardsCap) {
                 ViewThatFits(in: .vertical) {
                     AnyView(pinnedSlotCards)
                     ScrollView {
@@ -506,6 +530,7 @@ struct PlaybackScreen: View {
                     .frame(maxWidth: 620)
                     .frame(maxWidth: .infinity)
                     .background(AppColors.listeningBackground)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { floatingTagHeight = $0 }
             }
         }
         .background(AppColors.listeningBackground)
@@ -521,7 +546,7 @@ struct PlaybackScreen: View {
             // scrolling stack, so it can't scroll away or shove the header down (#3220, #1577).
             if selectedPane == .now { PinnedMarginCardView() }
             // A note read where it is cited: the same slot, never beside a friend's card (#3777).
-            if selectedPane == .now { FootnoteCardPinnedView() }
+            if selectedPane == .now { FootnoteCardPinnedView(closed: $closedFootnote) }
             // The app's line before iOS asks about Speech Recognition; a friend's card keeps the slot first (#4715).
             if selectedPane == .now { SpeechAskCardSlot() }
         }
@@ -1807,7 +1832,6 @@ struct PlaybackScreen: View {
     /// (the end of the item, a transcription finishing, the publisher's voice found) and moved the auto-play switch and
     /// Nearby Margins under the listener's finger. One line, two at the accessibility sizes; VoiceOver hears all the words.
     private func nowStatusLine(titleMode: PlaybackTitleMode) -> some View {
-        let lines = dynamicTypeSize.isAccessibilitySize ? 2 : 1
         let transcription = PlaybackMarginTranscriptionStatus(
             selectedItemId: model.selectedItem.id,
             playingItemId: model.snapshot.itemId,
@@ -1822,11 +1846,7 @@ struct PlaybackScreen: View {
                 source: model.snapshot.publisherAudioSource,
                 siteHost: PublisherAudioAttribution.siteName(fromOriginalLink: model.selectedItem.originalSourceURL?.absoluteString))
             : nil
-        return KeepsRoom(alignment: .topLeading) {
-            Text(String(repeating: "Finished\n", count: lines - 1) + "Finished")
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity, alignment: .leading)
-        } content: {
+        return NowStatusLineSlot {
             Group {
                 if model.snapshot.phase == .finished {
                     // A tick and the word, never a colour alone.
@@ -1844,8 +1864,6 @@ struct PlaybackScreen: View {
                         .accessibilityIdentifier("playback.publisherAudioLine")
                 }
             }
-            .lineLimit(lines)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

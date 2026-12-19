@@ -45,7 +45,7 @@ SCANS = (
     'test_ordered_store_requests', 'test_outer_tap_frame', 'test_overview_docs', 'test_package_resolved',
     'test_package_watch', 'test_phone_build_gate', 'test_playback_one_share', 'test_playback_now_per_item', 'test_playback_stack_boundaries', 'test_playback_clock_followers', 'test_podcast_anchor_benchmark', 'test_publisher_audio_admission_gate',
     'test_public_source_check_callers', 'test_recorder_failed_start', 'test_redraw_guarded_screen_dismiss', 'test_reduce_motion', 'test_release_gate',
-    'test_repeat_trigger_scan', 'test_resume_owners', 'test_retired_names', 'test_row_accessibility_actions',
+    'test_repeat_trigger_scan', 'test_resume_owners', 'test_retired_names', 'test_row_accessibility_actions', 'test_rows_stay_put',
     'test_screen_change_cue', 'test_screen_title_heading', 'test_search_field_keyboard', 'test_segmented_picker_guard',
     'test_selected_checkmarks_hidden', 'test_selected_trait', 'test_settings_info', 'test_notes_folder_row', 'test_settings_form_observation', 'test_server_contact_consent', 'test_sessionkit_test_inputs',
     'test_share_cleanup_words', 'test_share_export_glyphs', 'test_share_sheet_observation', 'test_share_link_flag_symbols', 'test_share_link_policy_pages', 'test_share_preview_no_packet_codes', 'test_share_review_card_words',

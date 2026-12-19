@@ -35,6 +35,53 @@ final class ListRowsStayPutTests: XCTestCase {
         }
     }
 
+    // MARK: - Now: the status line and the scene summary keep their room
+
+    func testNowRowsStayPutWhenTheStatusLineComesAndGoes() async throws {
+        let statuses: [String?] = [nil, "Finished", "Writing out 2 Margins… one of them is long enough to need more room than a line"]
+        for size in [DynamicTypeSize.large, .accessibility3] {
+            var frames: [CGRect] = []
+            for status in statuses {
+                let view = VStack(alignment: .leading, spacing: 12) {
+                    Text("The AI Bubble Question").font(.title2)
+                    NowStatusLineSlot {
+                        if let status { Text(status) }
+                    }
+                    Toggle("Play Samantha's Margins as they come", isOn: .constant(true)).accessibilityIdentifier("probe.toggle")
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 22)
+                frames.append(try await frame(of: "probe.toggle", in: view, size: size))
+            }
+            assertSame(frames, "the auto-play switch", size)
+        }
+    }
+
+    func testNearbyMarginsStayPutWhenTheSceneSummaryChanges() async throws {
+        let summaries = [
+            "Kevin and Casey work through the data-center math: who pays for the buildout and how long the chips last.",
+            "A short one.",
+            "The hosts ask whether the spending looks like the railways or the dot-com years, and what the difference means for anyone holding the debt when the music stops.",
+        ]
+        let room = SceneSummarySelector.roomSummaries(in: summaries.enumerated().map {
+            SceneSummarySpan(sceneId: "s\($0.offset)", startMs: $0.offset * 1_000, endMs: nil, summary: $0.element)
+        })
+        for size in [DynamicTypeSize.large, .accessibility3] {
+            var frames: [CGRect] = []
+            for summary in ([nil] as [String?]) + summaries.map { $0 } {
+                let view = VStack(alignment: .leading, spacing: 8) {
+                    SceneSummaryRoom(room: room, summary: summary, followsChapters: true)
+                    Text("Nearby Margins")
+                    Button("Samantha · now") {}.accessibilityIdentifier("probe.margin")
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 22)
+                frames.append(try await frame(of: "probe.margin", in: view, size: size))
+            }
+            assertSame(frames, "the first Nearby Margins row", size)
+        }
+    }
+
     // MARK: - Holds: an arrival while the screen shows waits; a line leaving keeps its room
 
     func testAButtonUnderACardThatArrivesWhileTheScreenShowsStaysPut() async throws {
@@ -143,6 +190,28 @@ final class ListRowsStayPutTests: XCTestCase {
             .fixedSize(horizontal: false, vertical: true)
             .environment(\.dynamicTypeSize, size)
         return UIHostingController(rootView: root).sizeThatFits(in: CGSize(width: 302, height: 4_000)).height
+    }
+
+    private func assertSame(_ frames: [CGRect], _ name: String, _ size: DynamicTypeSize,
+                            file: StaticString = #filePath, line: UInt = #line) {
+        guard let first = frames.first else { return }
+        for other in frames.dropFirst() {
+            XCTAssertEqual(first.minY, other.minY, accuracy: 0.5, "\(name) moved from \(first) to \(other) (\(size))",
+                           file: file, line: line)
+        }
+    }
+
+    /// Mounts `view` at the top of a phone window and reads the control's frame once it holds still.
+    private func frame(of id: String, in view: some View, size: DynamicTypeSize) async throws -> CGRect {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(origin: .zero, size: Self.phone)
+        window.rootViewController = UIHostingController(rootView: AnyView(view.environment(\.dynamicTypeSize, size)))
+        window.makeKeyAndVisible()
+        let mounted = MountedTree(window: window, previousKeyWindow: previousKeyWindow)
+        defer { mounted.close() }
+        return try await steadyFrame(of: id, in: mounted)
     }
 
     private func mount(_ view: some View, visit: ArrivalVisit) throws -> MountedTree {

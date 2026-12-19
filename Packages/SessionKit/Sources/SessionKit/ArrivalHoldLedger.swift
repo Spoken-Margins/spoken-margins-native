@@ -27,6 +27,9 @@ public struct ArrivalHoldLedger: Sendable, Equatable {
     private struct Entry: Equatable, Sendable {
         var shown = false
         var roomKept = false
+        /// Seen absent this visit: only then is its coming an arrival. A row a list draws late (scrolled into view after
+        /// the opening) with its line already there was there all along, so it shows.
+        var seenAbsent = false
     }
 
     private var visitStart: Date?
@@ -46,8 +49,7 @@ public struct ArrivalHoldLedger: Sendable, Equatable {
         entries = [:]
     }
 
-    /// Whether `key` is drawn now. `keepsRoomWhenGone` keeps a line's room once it leaves on its own. Meant for cards and
-    /// lines at the top of a screen, which a visit always draws: one first drawn after the opening counts as an arrival.
+    /// Whether `key` is drawn now. `keepsRoomWhenGone` keeps a line's room once it leaves on its own.
     ///
     /// With `holdsArrivals` false nothing waits: only the room rule applies. For a block a listener's own tap can bring
     /// in (the item screen's preparing line after Prepare), where waiting would leave the tap unanswered.
@@ -63,17 +65,20 @@ public struct ArrivalHoldLedger: Sendable, Equatable {
             // Still opening: whatever is there is part of the screen loading.
             entry.shown = isPresent
             entry.roomKept = false
+            if !isPresent { entry.seenAbsent = true }
             return isPresent ? .show : .hide
         }
         if isPresent {
-            // Shown, or back in the room it left: draw it. Otherwise it arrived on its own and waits for the next visit.
-            if entry.shown || entry.roomKept || !holdsArrivals {
+            // Shown, back in the room it left, or never seen absent (its row only now drawn): draw it. Otherwise it
+            // arrived on its own and waits for the next visit.
+            if entry.shown || entry.roomKept || !entry.seenAbsent || !holdsArrivals {
                 entry.shown = true
                 entry.roomKept = false
                 return .show
             }
             return .hide
         }
+        entry.seenAbsent = true
         if entry.shown {
             // Left on its own while showing.
             entry.shown = false

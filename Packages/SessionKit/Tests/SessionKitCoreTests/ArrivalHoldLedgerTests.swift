@@ -33,16 +33,25 @@ final class ArrivalHoldLedgerTests: XCTestCase {
         XCTAssertEqual(ledger.decide("card", isPresent: true, at: at(60)), .show)
     }
 
-    func testFirstLookedAtLateCountsAsAnArrival() {
+    func testARowFirstDrawnLateWithItsLineThereShowsIt() {
+        // A list row scrolled into view after the opening: its line was there all along (audit on e3c9807).
         var ledger = ArrivalHoldLedger()
         ledger.begin(at: at(0))
-        XCTAssertEqual(ledger.decide("card", isPresent: true, at: at(3)), .hide)
+        XCTAssertEqual(ledger.decide("line", isPresent: true, keepsRoomWhenGone: true, at: at(3)), .show)
+        XCTAssertEqual(ledger.decide("line", isPresent: true, keepsRoomWhenGone: true, at: at(5)), .show)
+    }
+
+    func testARowFirstDrawnLateHoldsWhatArrivesAfterIt() {
+        var ledger = ArrivalHoldLedger()
+        ledger.begin(at: at(0))
+        XCTAssertEqual(ledger.decide("card", isPresent: false, at: at(3)), .hide)
+        XCTAssertEqual(ledger.decide("card", isPresent: true, at: at(5)), .hide)
     }
 
     func testABodyBeforeTheAppearanceStartsTheVisit() {
         var ledger = ArrivalHoldLedger()
-        XCTAssertEqual(ledger.decide("card", isPresent: true, at: at(0)), .show)
-        XCTAssertEqual(ledger.decide("line", isPresent: true, at: at(2)), .hide)
+        XCTAssertEqual(ledger.decide("card", isPresent: false, at: at(0)), .hide)
+        XCTAssertEqual(ledger.decide("card", isPresent: true, at: at(2)), .hide)
     }
 
     func testALineLeavingOnItsOwnKeepsItsRoomUntilTheVisitEnds() {

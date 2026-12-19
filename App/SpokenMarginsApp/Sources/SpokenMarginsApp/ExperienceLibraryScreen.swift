@@ -71,6 +71,9 @@ struct ExperienceLibraryScreen: View {
     @StateObject private var clipboardLink = ClipboardLinkOfferModel()
     /// How far above the bottom the player's pill reaches, for the floating copied-link card (#6512).
     @Environment(\.miniPlayerClearance) private var miniPlayerClearance
+    @State private var clipboardCardHeight: CGFloat = 0
+    /// The copied-link card floats over the list's bottom; not while Select's bar holds the bottom, which it would cover.
+    private var clipboardCardFloats: Bool { clipboardLink.showsCard && !isSelecting }
 
     private var continueItem: LibraryItemRow? {
         LibraryPresentation.continueItem(in: model.libraryItems, activeItemId: model.activePlaybackItemId)
@@ -236,13 +239,15 @@ struct ExperienceLibraryScreen: View {
                     .environmentObject(model)
                     .miniPlayerKeepOut()
             }
+            // Room at the list's end for the floating copied-link card, so the last rows scroll clear of it (#6512). Only
+            // the end grows: no row on screen moves.
+            .contentMargins(.bottom, clipboardCardFloats ? clipboardCardHeight + 12 : 0, for: .scrollContent)
             .miniPlayerKeepOut()
             // The copied-link offer floats at the bottom, above the player's pill, with its own dismiss (#6512): it comes a
             // moment after the app returns, and at the top of the list it pushed the search box, the chips and every row
             // down under the listener's finger.
             .overlay(alignment: .bottom) {
-                // Not while Select's bar holds the bottom: the card would cover it.
-                if clipboardLink.showsCard, !isSelecting {
+                if clipboardCardFloats {
                     ClipboardLinkOfferCard(clipboard: clipboardLink)
                         .padding(14)
                         .background(AppColors.bone, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -251,6 +256,7 @@ struct ExperienceLibraryScreen: View {
                         .padding(.horizontal, horizontalSizeClass == .regular ? 28 : 16)
                         // 12 pt above the player's pill: the pill floats over the screen and the keep-out above is
                         // not seen by an overlay, so the card sat under the pill on the Test Desk (46805af).
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { clipboardCardHeight = $0 }
                         .padding(.bottom, miniPlayerClearance + 12)
                         .frame(maxWidth: 620)
                         .transition(.opacity)

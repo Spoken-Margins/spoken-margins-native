@@ -10,7 +10,9 @@ import SessionKit
 struct FootnoteCardPinnedView: View {
     @EnvironmentObject private var model: Gate1AppModel
     /// The note the listener closed: the card floats over Now's rows, so it can be put away (#6512). Another note shows.
-    @State private var closed: FootnoteCard?
+    /// Held by the player, outside the card slot that `ViewThatFits` draws twice, so a closed note stays closed when the
+    /// other copy is the one that fits (audit on e3c9807).
+    @Binding var closed: FootnoteCard?
 
     var body: some View {
         Group {

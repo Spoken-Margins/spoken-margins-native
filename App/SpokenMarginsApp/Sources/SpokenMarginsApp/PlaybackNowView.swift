@@ -17,22 +17,6 @@ struct PlaybackNowView: View {
         let map: SpokenNoteCleanMap?
     }
 
-    /// "In this chapter" (or scene) and its summary (#1629, #2060).
-    private func sceneSummaryBlock(_ summary: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(model.selectedItem.listeningMapFollowsChapters ? "In this chapter" : "In this scene") // #2060
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(AppColors.watchSecondary)
-                .accessibilityAddTraits(.isHeader)
-            Text(summary)
-                .font(.body)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("playback.now.sceneSummary")
-                .padding(.bottom, 12)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     var body: some View {
         let _ = playbackTick
         let own = model.marginRows
@@ -63,18 +47,9 @@ struct PlaybackNowView: View {
         VStack(alignment: .leading, spacing: 8) {
             // The summary keeps the room of the item's longest few from the start of the listen, so a scene passing
             // changes its words and never moves Nearby Margins' rows (#6512). Empty before the first scene.
-            let room = isSourceClock ? SceneSummarySelector.roomSummaries(in: model.selectedItem.listeningMapSummarySpans) : []
-            if !room.isEmpty {
-                KeepsRoom(alignment: .topLeading) {
-                    ZStack(alignment: .topLeading) {
-                        ForEach(room, id: \.self) { summary in
-                            sceneSummaryBlock(summary)
-                        }
-                    }
-                } content: {
-                    if let sceneSummary { sceneSummaryBlock(sceneSummary) }
-                }
-            }
+            SceneSummaryRoom(
+                room: isSourceClock ? SceneSummarySelector.roomSummaries(in: model.selectedItem.listeningMapSummarySpans) : [],
+                summary: sceneSummary, followsChapters: model.selectedItem.listeningMapFollowsChapters)
             Text("Nearby Margins")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(AppColors.watchSecondary)
