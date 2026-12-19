@@ -19,13 +19,28 @@ public enum ScannedPDFText {
         }
     }
 
-    /// The pages to read from their pictures, given how many non-space characters each page's text layer has. A PDF
-    /// is read this way only when half or more of its pages are pictures, so a PDF of text with a few figure pages
-    /// keeps its exact text; a scan with a typed cover page is still read. Empty means: use the text layer as it is.
-    public static func pagesToRecognize(textLayerCharactersByPage counts: [Int]) -> [Int] {
-        let pictures = counts.indices.filter { counts[$0] < minimumTextLayerCharacters }
-        guard !counts.isEmpty, pictures.count * 2 >= counts.count else { return [] }
+    /// The pages to read from their pictures, given each page's text layer. A page is a picture when its text layer
+    /// is empty, or is short and the same short text sits on other short pages too (a stamp over every scan). A short
+    /// page of its own words (a slide, a poem, a chapter opener) is text. A PDF is read this way only when half or more
+    /// of its pages are pictures, so a PDF of text with a few figure pages keeps its exact text, and a scan with a
+    /// typed cover page is still read. Empty means: use the text layer as it is.
+    public static func pagesToRecognize(textLayerByPage texts: [String?]) -> [Int] {
+        guard !texts.isEmpty else { return [] }
+        let counts = texts.map(textLayerCharacterCount)
+        let short = texts.indices.filter { counts[$0] < minimumTextLayerCharacters }
+        var stampPages: [String: Int] = [:]
+        for index in short where counts[index] > 0 { stampPages[stampKey(texts[index]), default: 0] += 1 }
+        let pictures = short.filter { index in
+            counts[index] == 0 || (stampPages[stampKey(texts[index])] ?? 0) >= max(2, (short.count + 1) / 2)
+        }
+        guard pictures.count * 2 >= texts.count else { return [] }
         return pictures
+    }
+
+    /// A short text layer with its numbers and spacing taken out, so the same stamp on pages 3 and 4 matches.
+    static func stampKey(_ text: String?) -> String {
+        let folded = (text ?? "").folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        return String(String.UnicodeScalarView(folded.unicodeScalars.filter { CharacterSet.letters.contains($0) }))
     }
 
     /// Non-space characters in a page's text layer, as `pagesToRecognize` counts them.
@@ -35,11 +50,16 @@ public enum ScannedPDFText {
     }
 
     /// One page's lines in reading order: top to bottom, and on a two-column page the left column before the right.
-    /// A line that crosses the page's middle (a title, a one-column paragraph) closes the columns above it.
+    /// A page is two columns only when at least three lines sit wholly in each half; then a line that crosses the
+    /// page's middle (a title, a one-column paragraph) closes the columns above it. Any other page (a short last line,
+    /// an indented quote, a date set right) reads top to bottom.
     public static func readingOrder(_ lines: [RecognizedLine]) -> [RecognizedLine] {
         func top(_ line: RecognizedLine) -> Double { line.bounds.y + line.bounds.height }
         func spansMiddle(_ line: RecognizedLine) -> Bool { line.bounds.x < 0.45 && line.bounds.x + line.bounds.width > 0.55 }
         let sorted = lines.sorted { top($0) != top($1) ? top($0) > top($1) : $0.bounds.x < $1.bounds.x }
+        let leftOnly = lines.filter { $0.bounds.x + $0.bounds.width <= 0.52 }.count
+        let rightOnly = lines.filter { $0.bounds.x >= 0.48 }.count
+        guard leftOnly >= 3, rightOnly >= 3 else { return sorted }
         var ordered: [RecognizedLine] = []
         var left: [RecognizedLine] = []
         var right: [RecognizedLine] = []
@@ -59,7 +79,6 @@ public enum ScannedPDFText {
             }
         }
         closeBand()
-        // A page with no right column at all is one column of short lines: keep it top to bottom as sorted.
         return ordered
     }
 
@@ -125,11 +144,13 @@ public enum ScannedPDFText {
         return nil
     }
 
-    /// "12", "- 12 -", "Page 12", "xii": a printed page number.
+    /// "12", "- 12 -", "Page 12", "xii": a printed page number. Roman numbers only in lower case, as front matter is
+    /// numbered, and only well formed, so "civil" or a lone "I" is a word.
     static func isPageNumber(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: CharacterSet(charactersIn: " -–—.|[]()"))
         if trimmed.range(of: #"^(?i:page\s+|p\.\s*)?[0-9]{1,4}$"#, options: .regularExpression) != nil { return true }
-        return trimmed.range(of: #"^(?i:[ivxlc]{1,7})$"#, options: .regularExpression) != nil
+        return !trimmed.isEmpty
+            && trimmed.range(of: #"^(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$"#, options: .regularExpression) != nil
     }
 
     /// An edge line's words with numbers taken out, folded, so "Chapter 3 · 41" and "Chapter 3 · 42" match. Empty for

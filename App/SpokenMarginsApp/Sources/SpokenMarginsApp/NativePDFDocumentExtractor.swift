@@ -120,17 +120,17 @@ enum NativePDFDocumentExtractor {
     /// The pages of a scanned PDF to read from their pictures (#6408), by `ScannedPDFText.pagesToRecognize`. Stops
     /// counting once more than half the pages have a text layer, so a long PDF of text pays for only half its pages.
     static func pagesToReadFromPictures(in document: PDFDocument) -> [Int] {
-        var counts: [Int] = []
+        var texts: [String?] = []
         var textPages = 0
         for pageIndex in 0..<document.pageCount {
-            let count = ScannedPDFText.textLayerCharacterCount(document.page(at: pageIndex)?.string)
-            counts.append(count)
-            if count >= ScannedPDFText.minimumTextLayerCharacters {
+            let text = document.page(at: pageIndex)?.string
+            texts.append(text)
+            if ScannedPDFText.textLayerCharacterCount(text) >= ScannedPDFText.minimumTextLayerCharacters {
                 textPages += 1
                 if textPages * 2 > document.pageCount { return [] }
             }
         }
-        return ScannedPDFText.pagesToRecognize(textLayerCharactersByPage: counts)
+        return ScannedPDFText.pagesToRecognize(textLayerByPage: texts)
     }
 
     /// A scanned PDF (#6408): each picture page is drawn and read on the device, one at a time so memory stays flat on
@@ -138,13 +138,11 @@ enum NativePDFDocumentExtractor {
     private static func scannedExtraction(
         from document: PDFDocument, pages: [Int], originalData: Data?, sourceSHA256: String?, progress: ScannedPageProgress?
     ) throws -> NativePDFStructuredImport {
-        let readPages = Set(pages)
-        let textLayer = readPages.count == document.pageCount
+        let textLayer = pages.count == document.pageCount
             ? [] : ((try? PDFStructuredTextExtractor.structuredLines(from: document)) ?? [])
         var recognizedPages: [Int: [ScannedPDFText.RecognizedLine]] = [:]
         var readCount = 0
         for (position, pageIndex) in pages.enumerated() {
-            if Task.isCancelled { throw CancellationError() }
             progress?(position + 1, pages.count)
             // A hot phone gets a breath between pages rather than a refusal: the listener asked for this import.
             if [.serious, .critical].contains(ProcessInfo.processInfo.thermalState) { Thread.sleep(forTimeInterval: 1) }
@@ -152,9 +150,16 @@ enum NativePDFDocumentExtractor {
             readCount += 1
             recognizedPages[pageIndex] = lines
         }
-        var recognized = ScannedPDFText.documentLines(recognizedPages: recognizedPages)
-        PDFStructuredTextExtractor.markSoftHyphens(&recognized)
-        let lines = ScannedPDFText.merge(textLayer: textLayer, recognized: recognized, recognizedPages: readPages)
+        // A word split at a line end is joined within its page; a page starts its own passage, so never across pages.
+        let recognized = ScannedPDFText.documentLines(recognizedPages: recognizedPages)
+        let byPage = Dictionary(grouping: recognized, by: { $0.pageIndex ?? -1 })
+        let joined = byPage.keys.sorted().flatMap { page -> [StructuredDocumentLine] in
+            var lines = byPage[page] ?? []
+            PDFStructuredTextExtractor.markSoftHyphens(&lines)
+            return lines
+        }
+        // A page that could not be read keeps whatever text layer it had.
+        let lines = ScannedPDFText.merge(textLayer: textLayer, recognized: joined, recognizedPages: Set(recognizedPages.keys))
         guard lines.contains(where: { ![.pageHeader, .pageFooter].contains($0.role) && !$0.text.isEmpty }) else {
             throw PDFStructuredTextExtractor.ExtractionError.noExtractableText
         }

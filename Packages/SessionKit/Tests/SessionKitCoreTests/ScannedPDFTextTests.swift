@@ -10,28 +10,36 @@ final class ScannedPDFTextTests: XCTestCase {
 
     // MARK: Text-layer check
 
+    private let page = String(repeating: "A page of real words. ", count: 20)
+    private let stamp = "This material may be protected by copyright law (Title 17 U.S. Code). Licensed to one student."
+
     func testAPDFOfOnlyPicturesIsReadOnEveryPage() {
-        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerCharactersByPage: [0, 0, 0]), [0, 1, 2])
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [nil, "", " \n"]), [0, 1, 2])
     }
 
     func testAStampOverEachScanStillCountsAsAPicture() {
-        let stamp = ScannedPDFText.textLayerCharacterCount("This material may be protected by copyright law (Title 17 U.S. Code). Licensed to one student.")
-        XCTAssertLessThan(stamp, ScannedPDFText.minimumTextLayerCharacters)
-        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerCharactersByPage: [stamp, stamp]), [0, 1])
+        XCTAssertLessThan(ScannedPDFText.textLayerCharacterCount(stamp), ScannedPDFText.minimumTextLayerCharacters)
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [stamp, stamp + " 2", stamp]), [0, 1, 2])
     }
 
     func testATypedCoverPageBeforeAScanReadsOnlyTheScannedPages() {
-        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerCharactersByPage: [900, 0, 12, 0]), [1, 2, 3])
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [page, "", stamp, stamp]), [1, 2, 3])
     }
 
     func testAPDFOfTextWithAFewFigurePagesKeepsItsTextLayer() {
-        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerCharactersByPage: [3_000, 40, 2_800, 3_100, 0]), [])
-        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerCharactersByPage: [3_000]), [])
-        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerCharactersByPage: []), [])
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [page, "Figure 2", page, page, ""]), [])
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [page]), [])
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: []), [])
+    }
+
+    func testShortPagesOfTheirOwnWordsAreTextNotPictures() {
+        // A slide deck or a book of poems: every page short, each in its own words.
+        let slides = ["Why we sleep", "Memory and the hippocampus", "Naps help 1", "Questions?"]
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: slides), [])
     }
 
     func testHalfPicturesIsRead() {
-        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerCharactersByPage: [3_000, 0]), [1])
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [page, nil]), [1])
     }
 
     func testCharacterCountIgnoresSpacesAndLineBreaks() {
@@ -52,10 +60,25 @@ final class ScannedPDFTextTests: XCTestCase {
             line("Left one", x: 0.07, y: 0.8, width: 0.38),
             line("Right two", x: 0.55, y: 0.77, width: 0.38),
             line("Left two", x: 0.07, y: 0.77, width: 0.38),
+            line("Right three", x: 0.55, y: 0.74, width: 0.38),
+            line("Left three", x: 0.07, y: 0.74, width: 0.38),
             line("The Title Across Both", x: 0.2, y: 0.9, width: 0.6),
         ]
         XCTAssertEqual(ScannedPDFText.readingOrder(lines).map(\.text),
-                       ["The Title Across Both", "Left one", "Left two", "Right one", "Right two"])
+                       ["The Title Across Both", "Left one", "Left two", "Left three", "Right one", "Right two", "Right three"])
+    }
+
+    func testOneColumnWithShortLinesOnTheRightStaysTopToBottom() {
+        let lines = [
+            line("December 3", x: 0.7, y: 0.9, width: 0.2),
+            line("A full line of the letter.", y: 0.8),
+            line("ending here.", x: 0.1, y: 0.77, width: 0.2),
+            line("Next paragraph starts.", y: 0.74),
+            line("Signed, a friend", x: 0.6, y: 0.6, width: 0.3),
+            line("P.S. one more line.", y: 0.5),
+        ]
+        XCTAssertEqual(ScannedPDFText.readingOrder(lines).map(\.text),
+                       ["December 3", "A full line of the letter.", "ending here.", "Next paragraph starts.", "Signed, a friend", "P.S. one more line."])
     }
 
     // MARK: Lines and furniture
@@ -97,7 +120,7 @@ final class ScannedPDFTextTests: XCTestCase {
         for text in ["12", "- 12 -", "Page 12", "p. 7", "xii", "[3]"] {
             XCTAssertTrue(ScannedPDFText.isPageNumber(text), text)
         }
-        for text in ["12 Angry Men", "Figure 3", "", "Index"] {
+        for text in ["12 Angry Men", "Figure 3", "", "Index", "civil", "vivid", "I", "XII CHAPTER"] {
             XCTAssertFalse(ScannedPDFText.isPageNumber(text), text)
         }
     }
