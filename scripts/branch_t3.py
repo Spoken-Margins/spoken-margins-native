@@ -49,7 +49,10 @@ TEST_JOB = 'branch-t3: app tests on the branch'
 YIELD_JOB = 'branch-t3: wait for the merge queue'
 # The plan allows five Macs and the queue asks for up to six (three groups of two), so at most two branch runs at once.
 BRANCH_MAC_CAP = 2
-YIELD_POLL_SECONDS = 180
+# A poll costs about ten API calls, and every Actions token in the repository shares about 1,000 an hour, so a
+# five-minute poll keeps even a dozen waiting runs near that budget; below API_RESERVE left it skips the poll.
+YIELD_POLL_SECONDS = 300
+API_RESERVE = 300
 YIELD_CEILING_SECONDS = 3600
 NOT_STARTED = ('queued', 'waiting', 'pending', 'requested')
 
@@ -136,14 +139,19 @@ def branch_runs_holding_macs(runs: list, jobs_of, own_run_id: int) -> int:
 
 
 def wait_for_the_queue(snapshot, sleep=time.sleep, clock=time.monotonic,
-                       poll: float = YIELD_POLL_SECONDS, ceiling: float = YIELD_CEILING_SECONDS) -> tuple:
+                       poll: float = YIELD_POLL_SECONDS, ceiling: float = YIELD_CEILING_SECONDS,
+                       budget=lambda: API_RESERVE) -> tuple:
     """Polls `snapshot()` -> (merge_waiting, branch_holding) until it may go. Returns (seconds waited, why).
-    A snapshot that raises goes ahead: a fault in this check never holds a requested run."""
+    A snapshot that raises goes ahead: a fault in this check never holds a requested run. While `budget()` (API calls
+    left) is under API_RESERVE it keeps the last answer instead of polling, so waiting runs can't drain the token."""
     start = clock()
+    last = None
     while True:
         waited = clock() - start
         try:
-            merge_waiting, branch_holding = snapshot()
+            if last is None or budget() >= API_RESERVE:
+                last = snapshot()
+            merge_waiting, branch_holding = last
         except Exception as error:  # noqa: BLE001
             return waited, f'went ahead: could not read the queue ({T.truncate(str(error), 200)})'
         action, why = yield_decision(merge_waiting, branch_holding, waited, ceiling)
@@ -275,7 +283,11 @@ def command_yield(args) -> int:
                                         '&per_page=100'))['workflow_runs']
         return 0, branch_runs_holding_macs(branch, jobs_of, args.run_id)
 
-    waited, why = wait_for_the_queue(snapshot)
+    def budget():
+        # /rate_limit itself costs nothing against the limit.
+        return int(json.loads(T.gh('api', 'rate_limit'))['resources']['core']['remaining'])
+
+    waited, why = wait_for_the_queue(snapshot, budget=budget)
     T.write_outputs(waited=int(waited), note=re.sub(r'[\r\n]', ' ', why))
     T.write_summary(f'## branch-t3 wait for the merge queue\n\nWaited {int(waited // 60)} min: {why}')
     return 0

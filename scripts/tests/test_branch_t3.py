@@ -270,6 +270,19 @@ class YieldToTheMergeQueueTests(unittest.TestCase):
         self.assertIn('could not read the queue', why)
         self.assertIn('Did not wait', B.yield_line(waited, why))
 
+    def test_a_low_api_budget_keeps_waiting_without_polling(self):
+        now, clock, sleep = self.fake_clock()
+        calls = []
+        budgets = iter([10, 10, B.API_RESERVE])  # the first poll always runs
+
+        def snapshot():
+            calls.append(now[0])
+            return (1, 0) if len(calls) == 1 else (0, 0)
+        waited, why = B.wait_for_the_queue(snapshot, sleep=sleep, clock=clock, poll=300, ceiling=3600,
+                                           budget=lambda: next(budgets))
+        self.assertEqual(calls, [0, 900])   # no poll at 300 or 600: the budget was low
+        self.assertEqual(waited, 900)
+
     def test_a_run_that_did_not_wait_says_nothing_about_it(self):
         self.assertEqual(B.yield_line(0, 'no merge-group Mac job waiting'), '')
         body = B.comment_body({'state': 'success', 'sha': SHA, 'results': {'passed': 1}}, 'https://run')
