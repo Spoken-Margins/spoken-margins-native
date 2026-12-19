@@ -174,7 +174,8 @@ class WorkflowTests(unittest.TestCase):
     def test_the_report_job_runs_mains_script_not_the_branchs(self):
         job = self.load()['jobs']['report']
         self.assertEqual(job['steps'][0]['with']['ref'], '${{ github.sha }}')
-        self.assertEqual(job['permissions'], {'contents': 'read', 'pull-requests': 'write'})
+        # actions: write reads this run's jobs and retries a request GitHub gave no Mac (#6612)
+        self.assertEqual(job['permissions'], {'contents': 'read', 'pull-requests': 'write', 'actions': 'write'})
 
     def test_the_pr_check_lets_an_empty_pr_through_and_refuses_anything_but_digits(self):
         # Run 45250843509 (2026-11-23) was dispatched with no pr; `printf '%s' "" | grep -Eq '^[0-9]*$'` matches no

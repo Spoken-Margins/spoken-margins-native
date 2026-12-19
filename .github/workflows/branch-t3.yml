@@ -17,7 +17,8 @@
 #   test    runs the branch's scripts on a hosted Mac with `contents: read` only, no GH_TOKEN in its environment, and
 #           leaves one result file;
 #   report  runs main's scripts/branch_t3.py on Linux with `pull-requests: write`, reads that file (handed over as a
-#           job output) as data and posts the comment. Nobody with push access is stopped by this (they can already push a workflow of their own); it
+#           job output) as data and posts the comment. With `actions: write` it reads this run's jobs and, when GitHub
+#           never gave the test job a Mac, dispatches the same request once more with `retry_of` set (#6612). Nobody with push access is stopped by this (they can already push a workflow of their own); it
 #           keeps a bug or a hostile test from posting or writing as the workflow.
 name: branch-t3
 
@@ -33,6 +34,10 @@ on:
         default: ''
       pr:
         description: 'Pull request number to comment on (optional; the job summary always has the result)'
+        required: false
+        default: ''
+      retry_of:
+        description: 'Set by the report job only: the run this one retries after GitHub gave it no Mac. Never retried again'
         required: false
         default: ''
 
@@ -195,6 +200,9 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      # Reads this run's jobs to tell "GitHub gave the test job no Mac" from a crash, and dispatches that request once
+      # more (#6612). The job runs main's script only, never the branch's.
+      actions: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -209,6 +217,9 @@ jobs:
           RESULT_B64: ${{ needs.test.outputs.result }}
           PR: ${{ inputs.pr }}
           SHA: ${{ needs.test.outputs.sha }}
+          BRANCH: ${{ inputs.branch }}
+          TESTS: ${{ inputs.tests }}
+          RETRY_OF: ${{ inputs.retry_of }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           # Empty is allowed (no comment, the job summary still has the result). Not `printf | grep`: grep sees no
@@ -217,4 +228,5 @@ jobs:
           # No result (the job stopped early) leaves an empty file, which the report reads as a runner fault.
           printf '%s' "$RESULT_B64" | base64 -d > "$RUNNER_TEMP/branch-t3-result.json" || : > "$RUNNER_TEMP/branch-t3-result.json"
           python3 scripts/branch_t3.py report --result "$RUNNER_TEMP/branch-t3-result.json" \
-            --run-url "$RUN_URL" --sha "$SHA" --pr "${PR:-0}"
+            --run-url "$RUN_URL" --sha "$SHA" --pr "${PR:-0}" --run-id "$GITHUB_RUN_ID" \
+            --branch="$BRANCH" --tests="$TESTS" --retry-of="$RETRY_OF"
