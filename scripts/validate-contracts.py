@@ -341,6 +341,14 @@ def validate_source_catalog(path: Path) -> list[str]:
             titles = [entry["title"].casefold() for entry in members]
             if host(taster["url"]) not in hosts and not any(title.startswith(taster["source"].casefold()) for title in titles):
                 errors.append(f"{path}: pack {pack['id']}'s taster comes from none of its sources")
+        # An episode taster (#6491) plays an episode of one of its pack's own shows, so Follow on its item page follows
+        # a pack show: its feed is a pack podcast entry's feed.
+        podcast_taster = pack.get("podcastTaster")
+        if podcast_taster:
+            feeds = {entry["feedURL"] for entry in catalog.get("entries", [])
+                     if entry["id"] in pack["entryIds"] and entry["kind"] == "podcast_feed"}
+            if podcast_taster["episode"]["feedURL"] not in feeds:
+                errors.append(f"{path}: pack {pack['id']}'s podcast taster plays none of its shows")
     return errors
 
 

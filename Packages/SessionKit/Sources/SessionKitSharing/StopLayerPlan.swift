@@ -390,7 +390,8 @@ public enum StopLayerPlan {
     }
 
     private static func sameContributor(_ layer: ImportedCommentaryLayer, _ reply: StopLayerReply) -> Bool {
-        layer.stopMaker == reply.madeBy && (layer.displayLabel ?? "") == (reply.by ?? "")
+        // A podcast taster's set (#6491) is the app's own: a pasted list "by Spoken Margins" never replaces it.
+        !PodcastTasterStops.isTimePlaced(layer) && layer.stopMaker == reply.madeBy && (layer.displayLabel ?? "") == (reply.by ?? "")
     }
 
     static func stopNumber(_ record: ImportedCommentaryInterjection) -> Int {
@@ -508,7 +509,9 @@ public enum StopLayerPlan {
     /// Whether a stored set needs placing against `textEditionSHA256` (the item's text now): it is waiting for its text,
     /// or it was placed on another edition of the text.
     public static func needsPlacement(_ layer: ImportedCommentaryLayer, textEditionSHA256: String?) -> Bool {
-        guard layer.isStopLayer, layer.deletedAt == nil, let textEditionSHA256 else { return false }
+        // A podcast taster's stop is placed by time in the audio (#6491): a transcript that later becomes the item's text
+        // must not re-place it by characters, which would drop its time.
+        guard layer.isStopLayer, layer.deletedAt == nil, !PodcastTasterStops.isTimePlaced(layer), let textEditionSHA256 else { return false }
         if layer.sourceResolutionStatus == .pending { return true }
         return layer.resolvedRecipientEditionSHA256 != textEditionSHA256
     }

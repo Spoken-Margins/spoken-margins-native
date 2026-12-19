@@ -695,13 +695,19 @@ final class CatalogDrawerModel: ObservableObject {
 
     // MARK: Tasters (#6005)
 
-    /// Every visible pack's taster, in pack order: first run's article sheet lists these.
+    /// Every visible pack's article taster, in pack order: first run's article sheet lists these.
     var tasterListings: [CatalogTasterListing] {
         guard let catalog else { return [] }
         return CatalogTasters.listings(in: catalog, notForMe: notForMeSnapshot)
     }
 
-    /// One pack's taster, unless it has none or Not for me hid its source.
+    /// One pack's taster rows: its episode (#6491), then its article, each unless Not for me hid its source.
+    func tasterListings(for pack: SourceCatalogPack) -> [CatalogTasterListing] {
+        guard taste != nil, let catalog else { return [] }
+        return CatalogTasters.packListings(for: pack, in: catalog, notForMe: notForMeSnapshot)
+    }
+
+    /// One pack's article taster, unless it has none or Not for me hid its source.
     func tasterListing(for pack: SourceCatalogPack) -> CatalogTasterListing? {
         guard taste != nil, let catalog else { return nil }
         return CatalogTasters.listing(for: pack, in: catalog, notForMe: notForMeSnapshot)

@@ -8,8 +8,12 @@ public struct CatalogTasterListing: Equatable, Sendable, Identifiable {
     /// The pack's article source the taster's page belongs to, matched by host, else by title.
     public var source: SourceCatalogEntry?
 
-    public var id: String { pack.id }
+    /// The pack's id for its article taster; "<pack>.episode" for its episode taster (#6491), so the two rows' taps
+    /// never share a state.
+    public var id: String { isEpisode ? pack.id + ".episode" : pack.id }
     public var minutesFromStop: Int { taster.minutesFromStop }
+    /// An episode taster (#6491) rather than an article.
+    public var isEpisode: Bool { taster.episode != nil }
 
     public init(pack: SourceCatalogPack, taster: SourceCatalogTaster, source: SourceCatalogEntry?) {
         self.pack = pack
@@ -31,12 +35,30 @@ public enum CatalogTasters {
         }
     }
 
-    /// One pack's taster, or nil when it has none or its source is hidden.
+    /// One pack's article taster, or nil when it has none or its source is hidden. An article taster that names an
+    /// episode is not an article: it is left out.
     public static func listing(for pack: SourceCatalogPack, in catalog: SourceCatalog, notForMe: NotForMeSnapshot) -> CatalogTasterListing? {
-        guard let taster = pack.taster else { return nil }
+        guard let taster = pack.taster, taster.episode == nil else { return nil }
         let source = sourceEntry(for: taster, in: pack, catalog: catalog)
         if let source, notForMe.isHidden(source) { return nil }
         return CatalogTasterListing(pack: pack, taster: taster, source: source)
+    }
+
+    /// One pack's episode taster (#6491), or nil when it has none or Not for me hid its show. Its source is the pack
+    /// show whose feed is the episode's feed; a show that isn't in the pack is still offered, with no artwork.
+    public static func episodeListing(for pack: SourceCatalogPack, in catalog: SourceCatalog, notForMe: NotForMeSnapshot) -> CatalogTasterListing? {
+        guard let taster = pack.podcastTaster, let episode = taster.episode else { return nil }
+        let feedKey = FeedURLKey.make(episode.feedURL)
+        let source = CatalogPackRanking.members(of: pack, in: catalog).first { entry in
+            feedKey != nil && FeedURLKey.make(entry.feedURL) == feedKey
+        } ?? sourceEntry(for: taster, in: pack, catalog: catalog)
+        if let source, notForMe.isHidden(source) { return nil }
+        return CatalogTasterListing(pack: pack, taster: taster, source: source)
+    }
+
+    /// The rows a pack's section shows (#6005, #6491): its episode taster, then its article taster.
+    public static func packListings(for pack: SourceCatalogPack, in catalog: SourceCatalog, notForMe: NotForMeSnapshot) -> [CatalogTasterListing] {
+        [episodeListing(for: pack, in: catalog, notForMe: notForMe), listing(for: pack, in: catalog, notForMe: notForMe)].compactMap { $0 }
     }
 
     /// The pack member the taster's page belongs to: the first whose website or feed has the page's host (a leading
