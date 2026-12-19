@@ -261,6 +261,29 @@ public final class SessionEngine {
         return snapshot
     }
 
+    /// A new session of an item with its own audio, paused at `atMediaTimeMs`, as a value to save (#6376): a quote link
+    /// cues an episode and never plays it. The app saves it off the main thread and opens it with `inspectSession`, as a
+    /// launch restores a session, so no audio starts and the first Play opens the source at this place. Nil for an item
+    /// with no audio of its own. The fields are `startSession`'s.
+    public static func pausedMediaSession(for item: Item, atMediaTimeMs startMs: Int, now: Date) -> Session? {
+        let type = Self.targetType(of: item)
+        guard type == .transcriptBackedMedia || type == .browserOwnedMedia else { return nil }
+        return Session(
+            id: "session-\(item.id)-\(UUID().uuidString)",
+            itemId: item.id,
+            createdAt: now,
+            updatedAt: now,
+            completedAt: nil,
+            status: "in_progress",
+            phase: .itemPlayback,
+            currentTargetType: type,
+            currentTargetId: Self.targetId(of: item, targetType: type),
+            position: Position(charOffset: 0, mediaTimeMs: max(0, startMs), chapterId: nil),
+            completionPercent: 0,
+            playbackRate: 1
+        )
+    }
+
     /// A spoken note moving to its other version (#4779). The two files run on different clocks, so the open session is
     /// set aside (kept, never resumed: a Continue can't then pick up its place on the wrong clock) and a new one starts at
     /// `atMediaTimeMs` on the file now attached to the item, playing or paused as asked. Nothing else the app holds (the
@@ -4320,7 +4343,9 @@ public final class SessionEngine {
         ]
     }
 
-    private func playbackTargetType(for item: Item) -> TargetType {
+    private func playbackTargetType(for item: Item) -> TargetType { Self.targetType(of: item) }
+
+    private static func targetType(of item: Item) -> TargetType {
         if item.mediaType == TargetType.transcriptBackedMedia.rawValue || item.media?.url != nil {
             return .transcriptBackedMedia
         }
@@ -4410,6 +4435,10 @@ public final class SessionEngine {
     }
 
     private func itemPlaybackTargetId(for item: Item, targetType: TargetType) -> String {
+        Self.targetId(of: item, targetType: targetType)
+    }
+
+    private static func targetId(of item: Item, targetType: TargetType) -> String {
         guard targetType == .transcriptBackedMedia || targetType == .browserOwnedMedia else {
             return item.id
         }
