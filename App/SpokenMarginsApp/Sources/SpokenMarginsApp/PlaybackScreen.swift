@@ -237,20 +237,46 @@ struct PlaybackScreen: View {
     /// For text the prompt is pinned above the page, an inset of the scroll view as Back to playing's band is: reading
     /// follow scrolls the page to the playing sentence, and a card inside the page was carried out of view within a
     /// second of appearing (#5694). The same card, on the screen's own opaque colour so no text shows through behind it.
+    ///
+    /// Held to `pinnedFirstMarginPromptCap` and drawn no larger than `FirstMarginPromptCardBody.largestPinnedTypeSize`
+    /// (#6368): at accessibility5 it had neither, took about a third of the screen, cut off its own words and left a
+    /// sliver of the article. Its words now fit whole in two lines; should they not, they scroll inside the cap.
     private var pinnedFirstMarginPrompt: some View {
         VStack(spacing: 0) {
             if model.isFirstMarginPromptShowing, firstMarginPromptPlacement == .pinnedAbovePage {
-                FirstMarginPromptCard()
-                    .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 22)
-                    .padding(.top, 10)
-                    .padding(.bottom, 8)
-                    .frame(maxWidth: 620)
-                    .frame(maxWidth: .infinity)
-                    .background(AppColors.listeningBackground)
-                    .motionTransition(.opacity)
+                PinnedSlotHeightCap(maxHeight: pinnedFirstMarginPromptCap) {
+                    ViewThatFits(in: .vertical) {
+                        pinnedFirstMarginPromptCard
+                        ScrollView { pinnedFirstMarginPromptCard }
+                            .scrollBounceBehavior(.basedOnSize)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .background(AppColors.listeningBackground)
+                .motionTransition(.opacity)
             }
         }
         .motionAnimation(.smooth(duration: 0.2), value: model.isFirstMarginPromptShowing)
+    }
+
+    private var pinnedFirstMarginPromptCard: some View {
+        FirstMarginPromptCard()
+            .dynamicTypeSize(...FirstMarginPromptCardBody.largestPinnedTypeSize)
+            .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 22)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
+            .frame(maxWidth: 620)
+            .frame(maxWidth: .infinity)
+    }
+
+    /// The tallest the pinned prompt may be, its padding included (#6368): a share of the page the listener can see, the
+    /// room above the dock upright and the pane under the switch on its side, so the passage stays readable under it.
+    private var pinnedFirstMarginPromptCap: CGFloat? {
+        guard paneAreaHeight > 0 else { return nil }
+        let visible = activeSplit != nil
+            ? paneAreaHeight - splitSwitchRowHeight
+            : paneAreaHeight - (timelineDock.hidesDock ? 0 : dockHeight)
+        return CGFloat(PlayerSplitLayout.firstMarginPromptMaxHeight(visiblePane: Double(visible)))
     }
 
     private var leadingControlPane: PlaybackLeadingControl.Pane {
