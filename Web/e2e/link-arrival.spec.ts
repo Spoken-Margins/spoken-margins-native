@@ -959,6 +959,33 @@ test('Get the app on the app card opens the join page and closes the card: it st
   await context.close();
 });
 
+test('closing See what it does with Escape puts focus back on the episode’s Play or Pause, not the page (#6582)', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
+  const page = await friendPage(context);
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await playing.getByRole('button', { name: 'Write a Margin' }).click();
+  await playing.getByLabel(/Your Margin at/).fill('My answer.');
+  await playing.getByRole('button', { name: 'Save Margin' }).click();
+  const downloading = page.waitForEvent('download');
+  await playing.getByRole('button', { name: 'Save as a file' }).click();
+  await downloading;
+  const offer = playing.getByRole('region', { name: APP_CARD });
+  await offer.getByRole('button', { name: 'See what it does' }).focus();
+  await page.keyboard.press('Enter');
+  const pitch = page.getByRole('dialog', { name: 'What Spoken Margins does' });
+  await expect(pitch.getByRole('button', { name: 'Close' })).toBeFocused();
+  // The app card that opened it hid in the same tap, so there is no opener to go back to.
+  await expect(offer).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(pitch).toHaveCount(0);
+  // Escape closed the layer, not Now Playing under it.
+  await expect(playing).toBeVisible();
+  await expect(page.locator(':focus')).toHaveAttribute('aria-label', /^(Play|Pause)$/);
+  await context.close();
+});
+
 test('the sender’s Margin ending offers Answer <sender> in their card for 8 s while the episode plays on; then the app card reaches a friend who never replied (#5802)', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
   const page = await friendPage(context);
@@ -994,6 +1021,8 @@ test('the sender’s Margin ending offers Answer <sender> in their card for 8 s 
   await pitch.getByRole('button', { name: 'Close' }).click();
   await expect(pitch).toHaveCount(0);
   await expect(playing).toBeVisible();
+  // The app card that opened it is gone, so focus lands on the episode's Play or Pause, not the page (#6582).
+  await expect(page.locator(':focus')).toHaveAttribute('aria-label', /^(Play|Pause)$/);
   // Once per browser: hearing the Margin again brings the offer (two per browser) but not the app card.
   await page.reload();
   await page.goto(LINK);
