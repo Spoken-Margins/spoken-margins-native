@@ -16,7 +16,8 @@
 //     Every redirect hop goes through the same dialer, and there are at most
 //     five.
 //   - Abuse: 10 s for the whole fetch, 5 MB of body, feed and HTML content
-//     types only, and a cap on fetches in flight. The per-client hourly
+//     types only, and a cap on fetches in flight; a fetch that finds the cap
+//     full waits a few seconds for a slot before it answers busy. The per-client hourly
 //     limit is the API's (api.relayWindow).
 package relay
 
@@ -42,6 +43,17 @@ const (
 	DefaultMaxBytes      = 5 << 20
 	DefaultMaxRedirects  = 5
 	DefaultMaxConcurrent = 4
+	// DefaultSlotWait is how long a fetch waits for one of the
+	// MaxConcurrent slots before it answers busy (#6541). One listener's
+	// refresh reads up to three feeds at once (Web refresh.ts), so two
+	// listeners refreshing together, or a link open during someone's
+	// refresh, would otherwise find the four slots full and fail at once.
+	// A feed read usually takes about a second, so a few seconds clears the
+	// overlap. The wait plus DefaultTimeout (13 s) leaves the web app's
+	// 15 s feed timeout (Web sources/apple.ts FEED_TIMEOUT_MS) about two
+	// seconds for its own request and the body, so a slot that comes late
+	// still leaves the fetch its whole time.
+	DefaultSlotWait = 3 * time.Second
 	// MaxURLLength bounds the query parameter before anything parses it.
 	MaxURLLength = 2048
 
@@ -109,6 +121,9 @@ type Relay struct {
 	Allowed func(netip.Addr) bool
 	// Lookup overrides DNS resolution. Tests only.
 	Lookup func(ctx context.Context, host string) ([]netip.Addr, error)
+	// SlotWait is how long a fetch waits for a free slot before ErrBusy
+	// (DefaultSlotWait when zero). A negative value never waits.
+	SlotWait time.Duration
 
 	once   sync.Once
 	client *http.Client
@@ -128,6 +143,9 @@ func (r *Relay) init() {
 		}
 		if r.MaxConcurrent == 0 {
 			r.MaxConcurrent = DefaultMaxConcurrent
+		}
+		if r.SlotWait == 0 {
+			r.SlotWait = DefaultSlotWait
 		}
 		if r.Allowed == nil {
 			r.Allowed = PublicAddr
@@ -425,12 +443,10 @@ func (r *Relay) Fetch(ctx context.Context, raw string) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	select {
-	case r.slots <- struct{}{}:
-		defer func() { <-r.slots }()
-	default:
-		return nil, ErrBusy
+	if err := r.takeSlot(ctx); err != nil {
+		return nil, err
 	}
+	defer func() { <-r.slots }()
 	ctx, cancel := context.WithTimeout(ctx, r.Timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
@@ -470,6 +486,31 @@ func (r *Relay) Fetch(ctx context.Context, raw string) (*Result, error) {
 		final = resp.Request.URL.String()
 	}
 	return &Result{ContentType: contentType, Body: body, FinalURL: final}, nil
+}
+
+// takeSlot waits up to SlotWait for one of the MaxConcurrent slots. Waiting
+// callers hold no slot and no connection, only a goroutine, and the API's
+// per-client limit bounds how many can wait. A caller that goes away while
+// waiting stops waiting.
+func (r *Relay) takeSlot(ctx context.Context) error {
+	select {
+	case r.slots <- struct{}{}:
+		return nil
+	default:
+	}
+	if r.SlotWait < 0 {
+		return ErrBusy
+	}
+	timer := time.NewTimer(r.SlotWait)
+	defer timer.Stop()
+	select {
+	case r.slots <- struct{}{}:
+		return nil
+	case <-timer.C:
+		return ErrBusy
+	case <-ctx.Done():
+		return ErrBusy
+	}
 }
 
 func classify(ctx context.Context, err error) error {
