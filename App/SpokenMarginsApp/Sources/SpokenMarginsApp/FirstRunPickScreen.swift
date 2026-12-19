@@ -115,10 +115,12 @@ struct FirstRunPickScreen: View {
                     .environmentObject(guide)
             }
         }
-        .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: ExperienceAddSourceFlow.documentContentTypes) { result in
-            guard case .success(let url) = result else { return }
+        .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: ExperienceAddSourceFlow.documentContentTypes,
+                      allowsMultipleSelection: true) { result in
+            // Several files may be an assignment and its readings (#6007).
+            guard case .success(let urls) = result, !urls.isEmpty else { return }
             documentProblem = nil
-            FirstRunDocumentImport.start(url, model: model, failed: { documentProblem = $0 }) { itemId in
+            FirstRunDocumentImport.start(urls, model: model, failed: { documentProblem = $0 }) { itemId in
                 _ = model.startItem(id: itemId)
             }
         }
@@ -646,13 +648,23 @@ struct FirstRunDocumentSheet: View {
                         .accessibilityLabel("Close")
                 }
             }
-            .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: ExperienceAddSourceFlow.documentContentTypes) { result in
-                guard case .success(let url) = result else { return }
-                importAndClose(url)
+            .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: ExperienceAddSourceFlow.documentContentTypes,
+                          allowsMultipleSelection: true) { result in
+                // Several files may be an assignment and its readings (#6007).
+                guard case .success(let urls) = result, !urls.isEmpty else { return }
+                if urls.count == 1 { importAndClose(urls[0]) } else { importManyAndClose(urls) }
             }
         }
         .presentationDetents([.height(300)])
         .accessibilityIdentifier("firstRun.document.sheet")
+    }
+
+    /// Several files: the sheet closes as the import starts, so "Keep these together?" can show over the app (#6007).
+    private func importManyAndClose(_ urls: [URL]) {
+        problem = nil
+        let play: @MainActor (String) -> Void = { [weak model] itemId in _ = model?.startItem(id: itemId) }
+        FirstRunDocumentImport.start(urls, model: model, failed: { [weak model] line in model?.reportFailure(line) }, play: play)
+        dismiss()
     }
 
     private func importAndClose(_ url: URL) {
@@ -664,7 +676,7 @@ struct FirstRunDocumentSheet: View {
     }
 }
 
-/// A picked PDF or Word file goes through the Files import (`importFilesWithTranscriptRule`, which `AddFromFilesPlan`
+/// Picked PDF or Word files go through the Files import (`importFilesWithTranscriptRule`, which `AddFromFilesPlan`
 /// sends documents to); the first item it saved is handed back to play.
 enum FirstRunDocumentImport {
     @MainActor
@@ -684,6 +696,32 @@ enum FirstRunDocumentImport {
                     return
                 }
                 play(itemId)
+            }
+        ))
+    }
+
+    /// Several files picked at once (#6007): one file goes the single way; two or more saved documents offer "Keep these
+    /// together?", whose answer plays the first (the assignment when kept together, the rest queued).
+    @MainActor
+    static func start(
+        _ urls: [URL],
+        model: Gate1AppModel,
+        failed: @escaping @MainActor (String) -> Void,
+        play: @escaping @MainActor (String) -> Void
+    ) {
+        guard urls.count > 1 else {
+            if let url = urls.first { start(url, model: model, failed: failed, play: play) }
+            return
+        }
+        model.importFilesWithTranscriptRule(urls: urls, route: .init(
+            securityScopedURLs: urls,
+            navigatesWhenFinished: false,
+            onFinished: { [weak model] outcome in
+                guard let model, !outcome.itemIds.isEmpty else {
+                    failed(model?.lastError ?? "Spoken Margins couldn't open those files. Try others.")
+                    return
+                }
+                AssignmentKeepTogetherState.shared.offer(itemIds: outcome.itemIds, urls: urls, model: model, play: play)
             }
         ))
     }

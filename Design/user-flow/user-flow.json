@@ -1930,10 +1930,12 @@
     "terminal": null
    },
    "feeds": [
+    "essay-page",
     "now-playing-player",
     "play-queue"
    ],
    "fed_by": [
+    "assignment-keep-together",
     "following-collections",
     "link-list-arrival",
     "quick-folder"
@@ -5814,6 +5816,96 @@
    "notes": "PR #5864 armed 2026-12-06, not on main. Same Zotero connection already used for following (#4341), so sending is a second job on one Settings screen.",
    "role": "step",
    "distinct_because": "a different destination: Zotero"
+  },
+  {
+   "id": "assignment-keep-together",
+   "name": "Keep these together? (several documents picked at once)",
+   "job": "add something to my library",
+   "use_cases": [
+    "papers"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "pap.none"
+   ],
+   "before": "pap.none",
+   "after": "pap.added",
+   "entry": {
+    "screen": "AssignmentKeepTogetherSheet",
+    "taps_from_launch": 3,
+    "cite": "AssignmentKeepTogetherSheet.swift:1"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "one Library collection named for the assignment, the assignment first and marked; first run plays it"
+   },
+   "feeds": [
+    "library-collections",
+    "essay-page"
+   ],
+   "fed_by": [
+    "import-from-files",
+    "first-run-pick"
+   ],
+   "siblings": [
+    "import-from-files"
+   ],
+   "origin": {
+    "issue": "#6007",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#6007 Design 2026-12-18"
+   },
+   "status": "shipped",
+   "notes": "Only when a pick saves two or more documents; Add them separately is today's result. The assignment guess reads file names (AssignmentPick).",
+   "role": "step"
+  },
+  {
+   "id": "essay-page",
+   "name": "Your page to write from (collection screen, Word file)",
+   "job": "get margins into my notes",
+   "use_cases": [
+    "papers"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "pap.answered"
+   ],
+   "before": "pap.answered",
+   "after": "pap.exported",
+   "entry": {
+    "screen": "LibraryCollectionScreen",
+    "taps_from_launch": 2,
+    "cite": "EssayPageCard.swift:1"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "one .docx of the collection's Margins in the listener's own words, each under its quoted, cited passage, via share sheet",
+    "returns_via": "revised-drafts-reimport",
+    "terminal": "the student writes the essay in their own tool"
+   },
+   "feeds": [],
+   "fed_by": [
+    "assignment-keep-together",
+    "library-collections"
+   ],
+   "siblings": [
+    "margins-export-menu",
+    "batch-export-sessions",
+    "pdf-word-comment-export"
+   ],
+   "origin": {
+    "issue": "#6007",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#6007 Design 2026-12-18"
+   },
+   "status": "shipped",
+   "notes": "The only door that gathers one assignment's Margins from several items into one Word page with each passage quoted and cited; #5874's one export door should take it as a destination. Never the tidy text; Margins without words are counted, not written.",
+   "role": "step",
+   "distinct_because": "One assignment's Margins from several items in one Word page, each under its quoted, cited passage, for writing an essay; no other door gathers by assignment or writes Word (#6007)."
   }
  ],
  "new_listener_path": {
