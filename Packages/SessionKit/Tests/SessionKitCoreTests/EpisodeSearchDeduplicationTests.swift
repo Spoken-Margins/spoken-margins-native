@@ -181,6 +181,30 @@ final class EpisodeSearchDeduplicationTests: XCTestCase {
         XCTAssertEqual(mondayAgain.id, tuesday.id, "a second link to one address keeps that address's own id, as before")
     }
 
+    /// A long title (over the packet's 500) spelled with "\u{2026}" by search and "..." by the feed, same GUID under the
+    /// same show: the whole titles fold to the same words, so it is one episode, as it was before packet titles were cut.
+    func testALongTitleSpelledWithOtherPunctuationIsOneEpisode() throws {
+        let words = String(repeating: "abcde ", count: 100)
+        let searched = try addFromSearch(candidate(audio: "https://cdn.example.com/apple-copy.mp3", title: "Part 1\u{2026} " + words))
+        let followed = try addFromFollowing(candidate(audio: "https://cdn.example.com/feed-copy.mp3", title: "Part 1... " + words))
+        XCTAssertEqual(followed.id, searched.id)
+        XCTAssertEqual(try podcastItems().count, 1)
+    }
+
+    /// An item added from a packet holds the packet's cut title; the same episode from the feed, with its full title,
+    /// same GUID and show, is that item, whichever came first.
+    func testACutTitleAndTheFullTitleAreOneEpisode() throws {
+        let full = "Episode 12: " + String(repeating: "a long description in the title ", count: 20)
+        let cut = SharedItemTitle.packetTitle(full)
+        XCTAssertLessThan(cut.count, full.count)
+        let fromPacket = try addFromSearch(candidate(audio: "https://cdn.example.com/apple-copy.mp3", title: cut))
+        let followed = try addFromFollowing(candidate(audio: "https://cdn.example.com/feed-copy.mp3", title: full))
+        XCTAssertEqual(followed.id, fromPacket.id)
+        let again = try addFromSearch(candidate(audio: "https://cdn.example.com/third-copy.mp3", title: full))
+        XCTAssertEqual(again.id, fromPacket.id)
+        XCTAssertEqual(try podcastItems().count, 1)
+    }
+
     /// Following's import of a bare audio address carries the entry's own title, GUID and show (#5449), which is what
     /// lets it find the episode search added.
     func testAFeedEntryLendsItsIdentityToTheResolvedAddress() throws {
