@@ -63,8 +63,8 @@ public struct SharedMarginNarrationMap: Sendable {
 ///
 /// - On `media`: its time in the listener's copy, else the sender's time, marked approximate (as
 ///   `SharedMarginPlaybackPosition`).
-/// - On `text`: the passage matched in the listener's text (approximate unless the match is verified), else the sender's
-///   own character offset, approximate. A time from another voice's clock is never a place here.
+/// - On `text`: the passage matched in the listener's text (approximate unless the match is verified), as before. A time
+///   from another voice's clock is never a place here.
 /// - On `narration`: the matched passage, found on the narration's clock. Only when the listener's text has no match does
 ///   the sender's offset stand in, found on the same clock, and only when the Margin carries no offset at all does the
 ///   sender's time stand in; both approximate. A verified passage the recording doesn't reach yet has no place: the
@@ -88,13 +88,10 @@ public struct SharedMarginSessionPlace: Sendable, Equatable {
             guard let playback = SharedMarginPlaybackPosition(margin) else { return nil }
             self.init(position: playback.mediaTimeMs, isApproximate: playback.isApproximate)
         case .text:
-            if let local = Self.localText(margin) {
-                self.init(position: local.offset, isApproximate: !local.verified)
-            } else if let sender = Self.senderText(margin) {
-                self.init(position: sender, isApproximate: true)
-            } else {
-                return nil
-            }
+            // Offsets as before #6459: only a match in the listener's own text. A Skim stop at the sender's offset would be one
+            // no tap can start (a text Margin plays only from a match, `SharedMarginReplyPlace`).
+            guard let local = Self.localText(margin) else { return nil }
+            self.init(position: local.offset, isApproximate: !local.verified)
         case .narration(let map):
             if let local = Self.localText(margin) {
                 guard let ms = map.mediaTimeMs(textOffset: local.offset) else { return nil }
@@ -127,5 +124,20 @@ public struct SharedMarginSessionPlace: Sendable, Equatable {
     private static func senderPlaceAllowed(_ margin: ImportedCommentaryInterjection) -> Bool {
         let resolution = margin.resolution
         return !resolution.isAmbiguous && resolution.evidenceClass != .absentFromRecipientEdition
+    }
+}
+
+/// Where a friend's Margin's moment (lead-in, voice, then the source) plays (#6459). On an article's narration it is the
+/// Margin's place there (`SharedMarginSessionPlace`), the one its Skim stop and its Margins row show; anywhere else the
+/// moment keeps `SharedMarginPlaybackPosition`, a podcast's time or the sender's.
+public enum SharedMarginMomentPlace {
+    public static func position(
+        _ margin: ImportedCommentaryInterjection, sessionClock: SharedMarginClock?
+    ) -> SharedMarginPlaybackPosition? {
+        if let sessionClock, case .narration = sessionClock {
+            return SharedMarginSessionPlace(margin, clock: sessionClock)
+                .map { SharedMarginPlaybackPosition(mediaTimeMs: $0.position, isApproximate: $0.isApproximate) }
+        }
+        return SharedMarginPlaybackPosition(margin)
     }
 }
