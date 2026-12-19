@@ -225,6 +225,19 @@ final class ZeroWidthVoiceMarginPlacementTests: XCTestCase {
                 let placed: ImportedAnchorResolution? = resolution.anchorsByPackageScopedId[id]
                 XCTAssertEqual(placed?.evidenceClass, .articleTextVerified, "\(label) \(kind) \(edition)", file: file, line: line)
                 XCTAssertNotNil(placed?.localStartChar, "\(label) \(kind) \(edition)", file: file, line: line)
+                // The friend's Reply, Margins-tab Play and go-to take the passage matched in their copy, never the sender's
+                // narration time: that clock is another voice's, and a text session can't seek to it (#6425).
+                let record = try XCTUnwrap(layer.interjections.first { $0.packageScopedId == id }, file: file, line: line)
+                let imported = ImportedCommentaryInterjection(
+                    id: "imported-\(id)", layerId: "layer", packageScopedId: id, createdAt: record.createdAt,
+                    anchorEvidence: record.anchor, approvedTranscript: "A thought.",
+                    resolution: placed ?? ImportedAnchorResolution(evidenceClass: .unresolved))
+                if let start = placed?.localStartChar {
+                    XCTAssertEqual(SharedMarginReplyPlace(imported), .text(charOffset: start),
+                                   "\(label) \(kind) \(edition): reply place", file: file, line: line)
+                    XCTAssertEqual(SharedMarginListPlay(imported), .textPassage,
+                                   "\(label) \(kind) \(edition): Margins tab play", file: file, line: line)
+                }
                 if kind == "voice", let voiceQuote, let start = placed?.localStartChar, let end = placed?.localEndChar, end > start {
                     XCTAssertEqual(PointAnchorSpan.slice(friendText, start..<end).trimmingCharacters(in: .whitespaces),
                                    voiceQuote, "\(label) voice \(edition)", file: file, line: line)
