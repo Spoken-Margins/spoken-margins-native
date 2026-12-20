@@ -232,7 +232,12 @@ public enum LiveSessionItemLineUp {
             guard var item = try? repository.loadItem(id: undo.itemId), item.deletedAt == nil else { throw Failure.itemNotFound }
             let sessions = try repository.loadSessions(itemId: item.id)
             let margins = try sessions.flatMap { try repository.loadInterjections(sessionId: $0.id) }
-            let kept = Dictionary(undo.margins.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            // Keyed by `Interjection.sessionScopedId`: Margin ids are numbered per session, so two sessions of the item
+            // can each hold `ij-001`, and each gets back only its own place (#6435).
+            let kept = Dictionary(
+                undo.margins.map { (Interjection.sessionScopedId(sessionId: $0.sessionId, id: $0.id), $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
             if let text = undo.itemText {
                 let oldLength = (item.text ?? "").count
                 item.text = text
@@ -240,13 +245,13 @@ public enum LiveSessionItemLineUp {
                 if let status = undo.itemStatus { item.status = status }
                 try repository.saveItem(item)
                 var added: [String: Target] = [:]
-                for margin in margins where margin.status == "active" && kept[margin.id] == nil {
-                    added[margin.id] = .text(proportional(margin.anchor.startChar, from: oldLength, to: text.count))
+                for margin in margins where margin.status == "active" && kept[margin.sessionScopedId] == nil {
+                    added[margin.sessionScopedId] = .text(proportional(margin.anchor.startChar, from: oldLength, to: text.count))
                 }
                 try reanchor(margins, to: added, itemId: item.id, repository: repository, now: now)
             }
             for var margin in margins {
-                guard let place = kept[margin.id] else { continue }
+                guard let place = kept[margin.sessionScopedId] else { continue }
                 margin.anchor = place.anchor
                 margin.roughPercent = place.roughPercent
                 margin.anchorContextStatus = place.anchorContextStatus
