@@ -197,8 +197,8 @@ struct DraftChangesCardBody: View {
     /// Every title a run can show, with its symbol, for the room the title keeps.
     static func titleRows(changeCount: Int) -> [(symbol: String, title: String)] {
         let kinds: [DraftChange.Kind] = [.rewritten, .added, .moved, .cut]
-        return kinds.map { ($0.symbol, $0.title) }
-            + [("checkmark", "That's all \(changeCount) changes"), ("checkmark", "That's the one change")]
+        return kinds.map { (symbol: $0.symbol, title: $0.title) }
+            + [(symbol: "checkmark", title: "That's all \(changeCount) changes"), (symbol: "checkmark", title: "That's the one change")]
     }
 
     private func eyebrow(_ text: String) -> some View {
