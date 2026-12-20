@@ -62,23 +62,39 @@ public enum MarginProjectSuggestion {
         return lines.joined(separator: "\n")
     }
 
-    /// The project the answer names, or nil for 0, an out-of-range number or anything that isn't a number. A reply that
-    /// names a project by name instead is accepted only when exactly one project's name matches.
+    /// The project the answer names, or nil for 0, an out-of-range number or anything else. The reply counts as a number
+    /// only when the number stands alone ("2", "2.", "Project 2", "Answer: 1"), so "Q3 planning project" or "None of them;
+    /// maybe 2" is never read as a number. A reply that names a project instead counts only when exactly one project's
+    /// name appears in it as whole words, so "None" never selects a project called "No" or "One".
     public static func parse(_ reply: String, projects: [Candidate]) -> String? {
         let shown = shown(projects)
         let trimmed = reply.trimmingCharacters(in: .whitespacesAndNewlines)
         // A reply that is exactly one project's name ("Q3 planning") is that project, not the number in its name.
         let exact = shown.filter { !fold($0.name).isEmpty && fold($0.name) == fold(trimmed) }
         if exact.count == 1 { return exact[0].id }
-        if let match = trimmed.range(of: #"^\D{0,12}?(\d{1,3})"#, options: .regularExpression) {
+        if let match = trimmed.range(
+            of: #"^(?:(?:answer|project|number)\s*[:#]?\s*)?#?(\d{1,3})\s*[.)]?$"#,
+            options: [.regularExpression, .caseInsensitive]
+        ) {
             let digits = trimmed[match].filter(\.isNumber)
             guard let number = Int(digits), number >= 1, number <= shown.count else { return nil }
             return shown[number - 1].id
         }
-        let folded = fold(trimmed)
-        guard !folded.isEmpty else { return nil }
-        let named = shown.filter { folded.contains(fold($0.name)) && !fold($0.name).isEmpty }
+        let words = wordsOf(trimmed)
+        guard let first = words.first, first != "none", first != "0" else { return nil }
+        let named = shown.filter { project in
+            let name = wordsOf(project.name)
+            guard !name.isEmpty, name.count <= words.count else { return false }
+            return (0...(words.count - name.count)).contains { Array(words[$0..<($0 + name.count)]) == name }
+        }
         return named.count == 1 ? named[0].id : nil
+    }
+
+    /// Folded words: case and accents ignored, split on anything that isn't a letter or digit.
+    static func wordsOf(_ text: String) -> [String] {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .split { !$0.isLetter && !$0.isNumber }
+            .map(String.init)
     }
 
     /// What the model was asked against: names, notes and order. A change asks unanswered Margins again; examples don't
