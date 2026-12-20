@@ -806,10 +806,18 @@ extension MarginOutputCoordinator {
 
         // Rule 3: the folder the notes go in, compared with every grown folder's and every old folder's, including one
         // whose bookmark no longer resolves (#5641 rule 5). Resolving and comparing folders stays off the main thread.
-        let grownNow = grownDestinations, oldNow = destinations, access = self.folders
-        let match = await Task.detached(priority: .userInitiated) {
-            Self.repickMatch(picked: url, notesFolder: notesFolder, grown: grownNow, old: oldNow, folders: access)
-        }.value
+        // The lists can change while it compares (another pick), so it compares again until they held still: a folder
+        // added meanwhile is found rather than added twice.
+        let access = self.folders
+        var match: RepickMatch?
+        var compared: [String] = []
+        repeat {
+            let grownNow = grownDestinations, oldNow = destinations
+            compared = grownNow.map(\.id) + oldNow.map(\.id)
+            match = await Task.detached(priority: .userInitiated) {
+                Self.repickMatch(picked: url, notesFolder: notesFolder, grown: grownNow, old: oldNow, folders: access)
+            }.value
+        } while compared != grownDestinations.map(\.id) + destinations.map(\.id)
         if let match, grownDestination(match.id) != nil || destination(match.id) != nil {
             if let fresh = match.freshBookmark {
                 // Saving an older folder's list is a small write on the main thread, as Reselect Folder's is.
