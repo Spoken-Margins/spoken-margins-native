@@ -355,18 +355,26 @@ extension Gate1AppModel {
             return false
         }
         let sourceWasPlaying = snapshot.status.isPlaybackActive
+        let offersBefore = sharedMarginOffers // a refused seek gives the Margin back to the crossing (audit on b533097)
         sharedMarginOffers.markAnnounced(prompt.id)
         if sourceWasPlaying { pause() }
         // A Margin still waiting for its placement pass is at the sender's time (#3059), as it is when the episode reaches it.
+        // A seek that failed (a prepared narration refuses a passage past its render, audit on 476eeb7) has reported why;
+        // the friend's voice must not then play at wherever the source was, so the jump stops and the source goes on.
+        // It was never heard, so it stays unannounced: the source offers it when it does reach that place.
+        func failed() -> Bool {
+            sharedMarginOffers.undoAnnouncement(prompt.id, restoringFrom: offersBefore)
+            return jumpFailed(sourceWasPlaying: sourceWasPlaying)
+        }
         if let mediaTimeMs = prompt.mediaTimeMs {
-            seekMedia(toMediaTimeMs: mediaTimeMs)
+            guard seekMedia(toMediaTimeMs: mediaTimeMs) else { return failed() }
         } else if let charOffset = prompt.interjection.resolution.localStartChar {
-            seekText(toCharOffset: charOffset)
+            guard seekText(toCharOffset: charOffset) else { return failed() }
         } else if prompt.plan == .afterOthers {
             // No usable time in this copy (#3789): a tap plays the Margin where the listener is, never at a made-up place.
         } else {
             reportFailure("The selected Shared Margin does not have a verified local position.")
-            return false
+            return failed() // the same: never heard, and the source it paused goes on
         }
         // Only a listener's go-to lands here (#5689), and only one that found its Margin turns Margins on.
         endQuietListenOnExplicitStart(itemId: selectedItem.id)
@@ -374,6 +382,12 @@ extension Gate1AppModel {
         screen = .playback
         diagnostics["lastSharedMarginNavigation"] = "opened:\(interjectionID)"
         return true
+    }
+
+    /// The jump's seek failed and reported why: the source the jump paused plays on from where it was, and no card shows.
+    private func jumpFailed(sourceWasPlaying: Bool) -> Bool {
+        if sourceWasPlaying, !snapshot.status.isPlaybackActive { resumePlayback(returningFromMargin: true) } // the item keeps its mode (#4677)
+        return false
     }
 
     /// Only one Margin voice sounds at a time (#1671). A moment's voice is the conductor's own player, apart from
@@ -680,7 +694,13 @@ extension Gate1AppModel {
         // A Margin matched at a passage of the listener's text goes there, not to the sender's time (#6425).
         let route = SharedMarginListPlay.route(
             row.interjection, in: row.layer, sessionItemId: hasActiveSession ? snapshot.itemId : nil, selectedItemId: selectedItem.id)
-        guard route == .textPassage else {
+        // On a partly rendered narration a Margin matched past the render has no time there yet: it goes to its passage,
+        // read on with on-device speech, rather than failing an enabled button (audit on 0253d69, finding 1).
+        let passageOnNarration = row.layer.itemId.map { itemId in
+            selectedItem.id == itemId && SharedMarginMomentPlace.goesToPassage(
+                row.interjection, in: row.layer, sessionClock: engine?.sharedMarginClock(itemId: itemId))
+        } ?? false
+        guard route == .textPassage || passageOnNarration else {
             let outcome = startSharedMarginMoment(row)
             recordMarginTap(.shared, outcome)
             return marginMoment != nil // what Skim asked before #6425
@@ -697,7 +717,9 @@ extension Gate1AppModel {
             reportFailure("The source for this shared Margin isn't in your Library.")
             return .refused(.sourceNotInLibrary)
         }
-        guard let position = SharedMarginPlaybackPosition(row.interjection) else {
+        // On the listener's narration a text-matched Margin plays where its Skim stop and its row put it (#6459).
+        guard let position = SharedMarginMomentPlace.position(
+            row.interjection, sessionClock: engine?.sharedMarginClock(itemId: itemID)) else {
             reportFailure("This shared Margin has no position in the episode.")
             return .refused(.noPosition)
         }

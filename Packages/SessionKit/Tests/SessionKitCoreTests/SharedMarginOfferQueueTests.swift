@@ -143,6 +143,40 @@ final class SharedMarginOfferQueueTests: XCTestCase {
         XCTAssertEqual(tick(&queue, all, from: 90, to: 200)?.id, "b")
     }
 
+    /// Audit on b533097: a tap on a friend's Margin whose seek was refused (a prepared narration past its render) never
+    /// played it, so it must still be offered when the source later crosses its place.
+    func testAMarginWhoseJumpWasRefusedIsStillOfferedWhenTheSourceCrossesIt() {
+        let all = prompts(["a": 1_000, "b": 2_000])
+        var queue = SharedMarginOfferQueue()
+        let before = queue
+        queue.markAnnounced("b") // the jump announces before it seeks
+        queue.undoAnnouncement("b", restoringFrom: before) // the seek was refused
+        XCTAssertEqual(queue, before)
+        XCTAssertNil(tick(&queue, all, from: 0, to: 500))
+        XCTAssertEqual(tick(&queue, all, from: 1_900, to: 2_100)?.id, "b")
+    }
+
+    func testUndoingARefusedJumpPutsAWaitingMarginBackInItsPlaceAndKeepsOtherChanges() {
+        let all = prompts(["a": 100, "b": 110, "c": 120])
+        var queue = SharedMarginOfferQueue()
+        XCTAssertEqual(tick(&queue, all, from: 90, to: 200)?.id, "a")
+        XCTAssertEqual(queue.waitingIDs, ["b", "c"])
+        let before = queue
+        queue.markAnnounced("b")
+        queue.markAnnounced("z") // something else announced meanwhile stays announced
+        queue.undoAnnouncement("b", restoringFrom: before)
+        XCTAssertEqual(queue.waitingIDs, ["b", "c"], "b waits ahead of c again")
+        XCTAssertTrue(queue.announcedIDs.isSuperset(of: ["a", "b", "c", "z"]), "b was announced before the jump, so it stays")
+
+        // A Margin that was announced earlier (already offered) stays announced after a refused jump.
+        var heard = SharedMarginOfferQueue()
+        heard.markAnnounced("a")
+        let heardBefore = heard
+        heard.markAnnounced("a")
+        heard.undoAnnouncement("a", restoringFrom: heardBefore)
+        XCTAssertEqual(heard.announcedIDs, ["a"])
+    }
+
     func testStartingASessionClearsAnnouncedAndWaiting() {
         let all = prompts(["a": 100, "b": 110])
         var queue = SharedMarginOfferQueue()
