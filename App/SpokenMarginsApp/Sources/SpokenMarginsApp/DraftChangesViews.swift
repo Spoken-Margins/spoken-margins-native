@@ -134,7 +134,13 @@ struct DraftChangesCardBody: View {
                     eyebrow(run.eyebrow)
                 }
                 KeepsRoom(alignment: .leading) {
-                    titleRow(symbol: "checkmark", title: Self.longestTitle(changeCount: run.changes.count))
+                    // Every title the run can show, each with its own symbol: the longest wording is not always the
+                    // one that wraps to the most lines (#6678).
+                    ZStack(alignment: .leading) {
+                        ForEach(Array(Self.titleRows(changeCount: run.changes.count).enumerated()), id: \.offset) { _, row in
+                            titleRow(symbol: row.symbol, title: row.title)
+                        }
+                    }
                 } content: {
                     titleRow(symbol: run.isFinished ? "checkmark" : run.current.kind.symbol, title: run.title)
                 }
@@ -142,7 +148,12 @@ struct DraftChangesCardBody: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("now.draftChanges.title")
             KeepsRoom(alignment: .top) {
-                buttonRow(finished: false)
+                // Room for both rows: at the largest text sizes Play the whole draft can wrap to more lines than Next
+                // change and Play on take stacked (#6678).
+                ZStack(alignment: .top) {
+                    buttonRow(finished: false)
+                    buttonRow(finished: true)
+                }
             } content: {
                 buttonRow(finished: run.isFinished)
             }
@@ -164,6 +175,10 @@ struct DraftChangesCardBody: View {
                 }
             }
         }
+        // Always its full height, as Now's pinned slot draws it (whole, or in a scroll view past the card cap): squeezed
+        // shorter, each wording truncates differently, so the card's height and its buttons' place would follow the
+        // run's state (main-t3 on 4bf57a8, #6678).
+        .fixedSize(horizontal: false, vertical: true)
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
@@ -179,11 +194,11 @@ struct DraftChangesCardBody: View {
     /// Never drawn: fills the Margin row's line limit in the room kept below the buttons.
     static let roomWords = String(repeating: "Room for the words of the Margin that asked for this change. ", count: 12)
 
-    /// The longest title a run can show, for the room the title keeps.
-    static func longestTitle(changeCount: Int) -> String {
+    /// Every title a run can show, with its symbol, for the room the title keeps.
+    static func titleRows(changeCount: Int) -> [(symbol: String, title: String)] {
         let kinds: [DraftChange.Kind] = [.rewritten, .added, .moved, .cut]
-        let titles = kinds.map(\.title) + ["That's all \(changeCount) changes", "That's the one change"]
-        return titles.max { $0.count < $1.count } ?? ""
+        return kinds.map { (symbol: $0.symbol, title: $0.title) }
+            + [(symbol: "checkmark", title: "That's all \(changeCount) changes"), (symbol: "checkmark", title: "That's the one change")]
     }
 
     private func eyebrow(_ text: String) -> some View {
