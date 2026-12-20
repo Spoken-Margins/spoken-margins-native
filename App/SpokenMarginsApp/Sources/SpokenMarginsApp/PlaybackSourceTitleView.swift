@@ -19,8 +19,8 @@ struct PlaybackSourceTitleView: View {
     var inSplitColumn = false
 
     var body: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize || inSplitColumn
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: inSplitColumn ? 4 : 8))
+        let layout = dynamicTypeSize.isAccessibilitySize || inSplitColumn || mode == .paneLine
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: inSplitColumn || mode == .paneLine ? 4 : 8))
             : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
         layout {
             Button(action: showItem) {
@@ -36,6 +36,16 @@ struct PlaybackSourceTitleView: View {
                 case .full:
                     PlaybackHeaderTitle(title: title)
                         .foregroundStyle(.white)
+                case .paneLine:
+                    // On its side with the title left out of the column (#5490 Design, 2026-12-20): the item's own title
+                    // in one quiet line, so the passage under it keeps three lines. The full title is one tap away.
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .foregroundStyle(AppColors.watchSecondary)
+                        .accessibilityLabel(title)
                 case .compact:
                     Text(PlaybackTitleMode.compactLine(title: title, sourceName: sourceName))
                         .font(.subheadline)

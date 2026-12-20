@@ -434,6 +434,53 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
     }
 
+    /// #5490 Design (2026-12-20): on an iPhone 17 on its side at accessibility5, Now showed only the article's title (Test
+    /// Desk on 2d259c93c): the full serif title, left out of the column, filled the pane and pushed the passage below it.
+    /// When the column leaves the title out, the pane names the item in one quiet line, so at least three lines of
+    /// passage are in view at the top of the article. When the column keeps the title (its plan may, now that the times
+    /// are capped, #5970), the pane starts with the passage and this holds all the more.
+    func testOnItsSideAtAccessibility5NowShowsThreeLinesOfPassage() async throws {
+        let window = CGSize(width: 874, height: 402)
+        let place = "article, iPhone 17 on its side, accessibility5"
+        let model = makeArticleModel()
+        model.selectedItem.title = "A long article title that wraps over several lines at the largest text size"
+        model.snapshot.currentTextStart = 0 // the top of the article, where the header heads the pane
+        let mounted = try mount(model, size: window, textSize: .accessibility5)
+        defer { mounted.close() }
+        let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+        _ = try await tree.waitForNode("the play button in \(place)") { $0.identifier == "playback.play.button" }
+        let body = UIFont.preferredFont(
+            forTextStyle: .body,
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge))
+        let needed = 3 * body.lineHeight
+        var problems: [String] = []
+        let pollDeadline = ContinuousClock.now + .seconds(10)
+        repeat {
+            let nodes = tree.nodes()
+            problems = Self.splitProblems(in: nodes, window: window)
+            if let column = nodes.first(where: { $0.identifier == "playback.splitColumn" })?.frame,
+               let slot = nodes.first(where: { $0.identifier == "playback.now.button" })?.frame {
+                // The pane is right of the column, between the switch row and the window's edge.
+                let pane = slot.midY < window.height / 2
+                    ? CGRect(x: column.maxX, y: slot.maxY, width: window.width - column.maxX, height: window.height - slot.maxY)
+                    : CGRect(x: column.maxX, y: 0, width: window.width - column.maxX, height: slot.minY)
+                let sentences = nodes.filter { $0.identifier?.hasPrefix("playback.now.passage.sentence.") == true }
+                let inView = sentences.reduce(CGFloat(0)) { sum, node in
+                    let part = node.frame.intersection(pane)
+                    return part.isNull ? sum : sum + part.height
+                }
+                if sentences.isEmpty {
+                    problems.append("no passage sentences are in the accessibility tree")
+                } else if inView + 0.5 < needed {
+                    problems.append("only \(Int(inView)) pt of passage in the pane \(pane); three lines need \(Int(needed)) pt")
+                }
+            }
+            if problems.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(50))
+        } while ContinuousClock.now < pollDeadline
+        for problem in problems { XCTFail("\(place): \(problem)") }
+    }
+
     /// #6023: on an iPhone SE on its side at the default size, a podcast's two-line title and two-line show headed the
     /// column and pushed Add a Margin off its bottom (a sliver showed). The show's name, then the title, give way first
     /// (#5623 Design), so Add a Margin and the pencil are whole in the column at rest. The title takes two lines in the
