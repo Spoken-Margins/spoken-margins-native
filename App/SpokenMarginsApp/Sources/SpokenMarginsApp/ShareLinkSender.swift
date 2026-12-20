@@ -76,6 +76,9 @@ final class ShareLinkSender: ObservableObject {
     @Published private(set) var canCheckFeed = false
     /// What "Check the feed again" found, or that it is running.
     @Published private(set) var repairResult: ShareLinkRepair.Result?
+    /// "Check the feed again" reads still running. Only a read's own end lowers it: `reset()` clears the line and its
+    /// result while the read goes on, and a send made then must still wait for it (audit on #6681).
+    @Published private(set) var feedReadsInFlight = 0
     /// Set by the screen: reads the item's cause, and reads its feed again. Neither runs on the main actor's time.
     var repairLookup: ShareLinkRepairLookup?
     /// A link this install made was taken down after a report (#2239). One line, no button, kept until a screen has
@@ -384,14 +387,22 @@ final class ShareLinkSender: ObservableObject {
 
     var isCheckingFeed: Bool { repairResult == .checking }
 
+    /// True from a "Check the feed again" tap until that read returns, whatever happened to the line meanwhile. A lift
+    /// the read saves changes the shared item, so a send waits on this, not on `isCheckingFeed` (audit on #6681).
+    var isReadingFeed: Bool { feedReadsInFlight > 0 }
+
     func checkFeedAgain() {
         guard offersFeedCheck, !isCheckingFeed, let itemId, let repairLookup, let linkID = playCheckLinkID else { return }
         repairResult = .checking
+        feedReadsInFlight += 1
         Task { @MainActor [weak self] in
             // A lift is reported to the sheet inside `checkFeed` (packet made again on the next share); this guard
             // only decides whether the line and the announcement still belong to the link on screen.
             let result = await repairLookup.checkFeed(itemId)
-            guard let self, self.playCheckLinkID == linkID, self.repairResult == .checking else { return }
+            guard let self else { return }
+            // The read is over whether or not its line is still on show: a send held for it may go now.
+            self.feedReadsInFlight = max(0, self.feedReadsInFlight - 1)
+            guard self.playCheckLinkID == linkID, self.repairResult == .checking else { return }
             self.repairResult = result
             #if canImport(UIKit)
             UIAccessibility.post(notification: .announcement, argument: ShareLinkRepair.line(for: result))
