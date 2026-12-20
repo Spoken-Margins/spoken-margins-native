@@ -173,6 +173,21 @@ final class MarginFilingTests: XCTestCase {
         XCTAssertEqual(MarginProjectSuggestion.parse("q3 Planning.", projects: projects), "p-q3")
         XCTAssertEqual(MarginProjectSuggestion.parse("3", projects: projects), "p-q3")
         XCTAssertEqual(MarginProjectSuggestion.parse("1", projects: projects), "p-sm")
+        // The audit's rows (#6636): a name with more words, a hedged "none", and a project whose name sits inside "None".
+        let rows: [(String, String?)] = [
+            ("Q3 planning project", "p-q3"), ("Q3 planning (1)", "p-q3"), ("Project: Q3 planning", "p-q3"),
+            ("None of them; maybe 2", nil), ("Maybe 2", nil), ("I'd say 3 or so", nil), ("#3", "p-q3"), ("3)", "p-q3"),
+            ("Answer: 3.", "p-q3"), ("Q3", nil), ("planning", nil),
+        ]
+        for (reply, expected) in rows {
+            XCTAssertEqual(MarginProjectSuggestion.parse(reply, projects: projects), expected, "reply \(reply.debugDescription)")
+        }
+        let short = [MarginProjectSuggestion.Candidate(id: "p-no", name: "No"), MarginProjectSuggestion.Candidate(id: "p-one", name: "One")]
+        for reply in ["None", "none.", "None of these", "0", "0. None"] {
+            XCTAssertNil(MarginProjectSuggestion.parse(reply, projects: short), "reply \(reply.debugDescription)")
+        }
+        XCTAssertEqual(MarginProjectSuggestion.parse("One", projects: short), "p-one")
+        XCTAssertEqual(MarginProjectSuggestion.parse("Project one", projects: short), "p-one")
     }
 
     func testTheProjectsKeyIgnoresExamplesButNotNamesOrNotes() {
@@ -265,20 +280,101 @@ final class MarginFilingTests: XCTestCase {
         return store
     }
 
-    func testAProjectFolderGathersOnlyItsFiledMarginsAndAnItemWithNoneComesBackEmpty() throws {
+    func testAProjectFolderGathersOnlyItsFiledMarginsAndSkipsAnItemWithNone() throws {
         let store = try makeStore()
         let all = try GrownNotesComposer.items(store: store)
         XCTAssertEqual(all.first?.margins.count, 3)
 
         let filed = try GrownNotesComposer.items(store: store, onlyMargins: ["session-1::ij-1", "session-1::ij-3"])
         XCTAssertEqual(filed.first?.margins.map(\.id), ["ij-1", "ij-3"])
-        XCTAssertEqual(try GrownNotesComposer.items(store: store, onlyMargins: ["ij-1"]).first?.margins, [], "a bare Margin id names no Margin")
+        XCTAssertEqual(try GrownNotesComposer.items(store: store, onlyMargins: ["ij-1"]).map(\.id), [], "a bare Margin id names no Margin")
         XCTAssertEqual(filed.first?.title, "Weekly product sync")
 
-        // An item with Margins but none filed here comes back empty, so the writer can take away its old note.
-        let none = try GrownNotesComposer.items(store: store, onlyMargins: [])
-        XCTAssertEqual(none.map(\.id), ["item-1"])
-        XCTAssertEqual(none.first?.margins, [])
+        // An item with Margins but none filed here is left out, so its note is left as it was (Design rule 8).
+        XCTAssertEqual(try GrownNotesComposer.items(store: store, onlyMargins: []).map(\.id), [])
+    }
+
+    /// The audit on #6636: on a cold launch a project's pass ran before `MarginFilings.json` was read, saw an empty book
+    /// and deleted every project note the app had written. Here a real Library, a real filings file and the real writer
+    /// go through a launch: the pass waits while the file is unread or unreadable, and the project's note is still there,
+    /// byte for byte, afterwards.
+    func testAProjectsNotesSurviveAColdLaunchBeforeAndWithoutTheFilingsFile() async throws {
+        let store = try makeStore()
+        let filingsURL = directory.appending(path: "MarginFilings.json")
+        let notes = directory.appending(path: "House")
+        let journal = directory.appending(path: "journal.json")
+        try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
+        var project = GrownNotesDestination(id: "p-house", name: "House", bookmark: Data(), notesSubfolder: nil, linksNotes: false, shape: .item)
+        project.filedOnly = true
+
+        // Before the launch: two Margins filed in House, saved, and the project's note written.
+        var book = MarginFilingBook()
+        _ = book.file(marginID: "session-1::ij-1", sessionID: "session-1", itemID: "item-1", in: "p-house")
+        _ = book.file(marginID: "session-1::ij-3", sessionID: "session-1", itemID: "item-1", in: "p-house")
+        try MarginFilingStore(fileURL: filingsURL).save(book)
+        func pass(_ delivery: MarginProjectDelivery) async throws {
+            guard case .write(let only) = delivery else { return }
+            let items = try GrownNotesComposer.items(store: store, onlyMargins: only)
+            try await GrownNotesWriter(journalURL: journal).deliver(
+                items: items, destination: project, access: directory, notesFolder: notes, recreateFolder: false)
+        }
+        try await pass(MarginProjectDelivery.decide(book: book, bookRead: true, projectID: "p-house"))
+        let note = notes.appending(path: "Weekly product sync.md")
+        let written = try Data(contentsOf: note)
+        let text = String(decoding: written, as: UTF8.self)
+        XCTAssertTrue(text.contains("TestFlight build 41") && text.contains("second consent screen"))
+        XCTAssertFalse(text.contains("roofer"), "a Margin not filed here stays out")
+
+        // Cold launch: the app's book is empty until the file is read. The pass waits.
+        let launching = MarginFilingBook()
+        let early = MarginProjectDelivery.decide(book: launching, bookRead: false, projectID: "p-house")
+        XCTAssertEqual(early, .wait)
+        try await pass(early)
+        XCTAssertEqual(try Data(contentsOf: note), written, "the note survives the pass before the filings are read")
+
+        // Even a pass that did see the empty book would write nothing: the item is left out, its note as it was.
+        try await pass(.write(only: launching.filedMarginIDs(project: "p-house")))
+        XCTAssertEqual(try Data(contentsOf: note), written, "an empty book never takes a project's note away")
+
+        // The file is read: the same note, unchanged.
+        let loaded = try MarginFilingStore(fileURL: filingsURL).load()
+        try await pass(MarginProjectDelivery.decide(book: loaded, bookRead: true, projectID: "p-house"))
+        XCTAssertEqual(try Data(contentsOf: note), written)
+
+        // A filings file that can't be read: load throws, the book is never read, and every pass waits.
+        try Data("not json".utf8).write(to: filingsURL)
+        XCTAssertThrowsError(try MarginFilingStore(fileURL: filingsURL).load())
+        let unreadable = MarginProjectDelivery.decide(book: MarginFilingBook(), bookRead: false, projectID: "p-house")
+        XCTAssertEqual(unreadable, .wait)
+        try await pass(unreadable)
+        XCTAssertEqual(try Data(contentsOf: note), written, "an unreadable filings file never costs the listener a note")
+    }
+
+    // MARK: - The bar keeps its place (#6478)
+
+    private func bar(_ ids: [String]) -> MarginFilingBar {
+        MarginFilingBar(marginIDs: ids, counts: [(name: "House", count: ids.count)])
+    }
+
+    func testABarDueAfterTheScreenAppearedWaitsForTheNextVisit() {
+        var hold = MarginFilingBarHold(appearing: nil)
+        XCTAssertEqual(hold.display(current: nil), .none)
+        hold.see(bar(["a", "b"]))
+        XCTAssertEqual(hold.display(current: bar(["a", "b"])), .none, "a bar the model made due later never pushes the rows down")
+        XCTAssertEqual(MarginFilingBarHold(appearing: bar(["a", "b"])).display(current: bar(["a", "b"])), .bar(bar(["a", "b"])),
+                       "the next visit shows it")
+    }
+
+    func testABarKeepsItsRoomUntilTheListenerFilesAll() {
+        var hold = MarginFilingBarHold(appearing: bar(["a", "b"]))
+        XCTAssertEqual(hold.display(current: bar(["a", "b"])), .bar(bar(["a", "b"])))
+        hold.see(bar(["a", "b", "c"]))
+        XCTAssertEqual(hold.display(current: bar(["a", "b", "c"])), .bar(bar(["a", "b", "c"])), "new content, same room")
+        hold.see(nil)
+        XCTAssertEqual(hold.display(current: nil), .room(bar(["a", "b", "c"])), "suggestions gone on their own: the room stays")
+        hold.listenerFiledAll()
+        XCTAssertEqual(hold.display(current: nil), .none, "the listener's File all takes the room away")
+        XCTAssertEqual(hold.display(current: bar(["d", "e"])), .none, "and a later bar waits for the next visit")
     }
 
     func testAFilingChangeRebuildsItsSessionOnTheNextPassNotTheRepairPass() throws {

@@ -361,22 +361,21 @@ final class GrownNotesTests: XCTestCase {
         XCTAssertEqual(try read("The Quiet Engine.md"), before)
     }
 
-    /// A project (#6061): its last Margin from an item moved or un-filed takes away the note the app wrote, unless the
-    /// listener changed it.
-    func testAProjectsNoteGoesWhenItsLastMarginIsUnfiledUnlessItWasEdited() async throws {
+    /// A project (#6061, Design rule 8): a Margin moved out of an open note is taken out of it, and when the item has no
+    /// filed Margin left (the composer then returns nothing for it) the note is left as it was, edited or not.
+    func testAProjectsNoteIsLeftAsItWasWhenItsLastMarginMovesAway() async throws {
         var project = destination()
         project.filedOnly = true
         try await deliver(item([margin("m1", "One"), margin("m2", "Two", ms: 800_000)]), project)
         try await deliver(item([margin("m2", "Two", ms: 800_000)]), project)
-        XCTAssertFalse(try read("The Quiet Engine.md").contains("One"), "a moved Margin leaves the open note")
-        try await deliver(item([]), project)
-        XCTAssertEqual(files(), [], "the app's unchanged note goes with its last filed Margin")
+        let before = try read("The Quiet Engine.md")
+        XCTAssertFalse(before.contains("One"), "a moved Margin leaves the open note")
+        XCTAssertTrue(before.contains("Two"))
 
-        try await deliver(item([margin("m3", "Three")]), project)
-        let edited = try read("The Quiet Engine.md") + "\nMine\n"
-        try Data(edited.utf8).write(to: folder.appendingPathComponent("The Quiet Engine.md"))
-        try await deliver(item([]), project)
-        XCTAssertEqual(try read("The Quiet Engine.md"), edited, "an edited note stays the listener's")
+        let writer = GrownNotesWriter(journalURL: journal)
+        try await writer.deliver(items: [], destination: project, access: root, notesFolder: folder, recreateFolder: false)
+        XCTAssertEqual(files(), ["The Quiet Engine.md"])
+        XCTAssertEqual(try read("The Quiet Engine.md"), before, "the note whose only Margin moved away is left as it was")
     }
 
     func testForgetStartsAfresh() async throws {

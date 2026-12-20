@@ -166,17 +166,6 @@ public actor GrownNotesWriter {
                 report.waitingForDownload += 1
                 continue
             }
-            // No Margins left for a project (its last one from this item moved or un-filed, #6061): the note the app wrote
-            // goes, if it is still as written. One the listener changed was closed above and stays theirs. Any other folder
-            // keeps a note whose last Margin was deleted.
-            if item.margins.isEmpty, destination.filedOnly {
-                for record in itemRecords() where record.written && records[record.noteID]?.closed == false {
-                    let file = notesFolder.appendingPathComponent(record.fileName)
-                    AutomaticMarginWriter.deleteIfUnchanged(file, digest: record.intended)
-                    if AutomaticMarginWriter.textDigest(at: file) == nil { records[record.noteID] = nil }
-                }
-                continue
-            }
             // When a note's name holds one of the app's own notes from a lost record (rule 10), it is taken as closed,
             // holding its Margins, and the rest of the round stops: that plan still put those Margins in other notes. The
             // plan is made again around it, until a round adopts nothing. Each adoption adds a record, so it ends.

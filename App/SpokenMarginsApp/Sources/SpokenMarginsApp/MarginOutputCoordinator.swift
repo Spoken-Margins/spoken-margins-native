@@ -1254,6 +1254,18 @@ extension MarginOutputCoordinator {
                 return
             }
             claimedFolders[path] = destination.name
+            // A project (#6061) writes only the Margins the listener filed in it. Until `MarginFilings.json` has been read
+            // (a cold launch reaches here first), or for good when it can't be read, the book is empty: the pass waits and
+            // commits nothing, so the listener's project notes are never rebuilt from an empty guess (audit on #6636).
+            // `MarginFilingCenter.finishLoad` starts the pass once the filings are in.
+            var projectOnly: Set<String>?
+            if destination.filedOnly {
+                let center = MarginFilingCenter.shared
+                switch MarginProjectDelivery.decide(book: center.book, bookRead: center.isBookRead, projectID: destination.id) {
+                case .wait: return
+                case .write(let only): projectOnly = only
+                }
+            }
             let key = [
                 "grown", destination.id, path, destination.shape.rawValue, String(destination.linksNotes),
                 String(destination.includesContext), String(destination.marginsSince?.timeIntervalSince1970 ?? 0),
@@ -1268,8 +1280,7 @@ extension MarginOutputCoordinator {
                 if case .sessions(let changed) = pass.scope { sessionIds = changed }
                 let since = destination.marginsSince
                 let earlier = Set(destination.earlierMargins ?? [])
-                // A project (#6061) writes only the Margins the listener filed in it.
-                let only: Set<String>? = destination.filedOnly ? MarginFilingCenter.shared.book.filedMarginIDs(project: destination.id) : nil
+                let only = projectOnly
                 deliveredFilings = only
                 // Composed on a background task; the writer is an actor, so the writes stay off the main thread too.
                 let items = try await Task.detached(priority: .utility) {
@@ -1509,6 +1520,12 @@ extension MarginOutputCoordinator {
         guard project.name != name || project.filingNote != trimmed else { return }
         updateGrown(id, save: true) { $0.name = name; $0.filingNote = trimmed }
         MarginFilingCenter.shared.setProjects(grownDestinations)
+    }
+
+    /// The listener's filings have been read (#6061): every project's pass, held until now, runs from a full read.
+    func filingsRead() {
+        for project in projects { grownPlanners[project.id] = nil }
+        deliverSoon()
     }
 
     /// A Margin was filed, moved or un-filed: each project rebuilds those sessions on the next pass, within seconds.

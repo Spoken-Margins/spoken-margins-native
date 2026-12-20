@@ -175,6 +175,65 @@ public struct MarginFilingBook: Codable, Equatable, Sendable {
     }
 }
 
+/// What a project's delivery pass may do (#6061, audit on #6636). Until `MarginFilings.json` has been read, and for good
+/// when it exists but can't be read, the book in memory is empty: a pass then would see no filed Margins at all. So the
+/// pass waits, and commits nothing, until the listener's filings are in; the listener's project notes are never rebuilt
+/// from an empty guess.
+public enum MarginProjectDelivery: Equatable, Sendable {
+    /// Leave the project's folder alone this pass and keep its planner as it is.
+    case wait
+    /// Write only these Margins (session-scoped ids).
+    case write(only: Set<String>)
+
+    public static func decide(book: MarginFilingBook, bookRead: Bool, projectID: String) -> MarginProjectDelivery {
+        guard bookRead else { return .wait }
+        return .write(only: book.filedMarginIDs(project: projectID))
+    }
+}
+
+/// How the File all bar keeps its place (#6061; AGENTS.md "A button moves only when the listener moved it", #6478).
+///
+/// Whether the bar has room is decided once, when the screen appears. A bar that becomes due later (the model answered,
+/// Apple Intelligence came back) waits for the next visit instead of pushing every Margin row down. A bar that was there
+/// keeps its room when its suggestions go away on their own (the model turned off, Low Power Mode): the room stays,
+/// empty, until the listener leaves. Only the listener's own File all takes the room away.
+public struct MarginFilingBarHold: Equatable, Sendable {
+    public enum Display: Equatable, Sendable {
+        /// No bar and no room.
+        case none
+        /// The bar, drawn.
+        case bar(MarginFilingBar)
+        /// The room the last bar took, kept empty so nothing under it moves.
+        case room(MarginFilingBar)
+    }
+
+    /// The last bar drawn on this screen, while it keeps its room.
+    public private(set) var held: MarginFilingBar?
+
+    /// The screen appeared with `current` due (nil: no bar this visit).
+    public init(appearing current: MarginFilingBar?) {
+        held = current
+    }
+
+    /// What to draw now, given the bar that would be due.
+    public func display(current: MarginFilingBar?) -> Display {
+        guard let held else { return .none }
+        if let current { return .bar(current) }
+        return .room(held)
+    }
+
+    /// The due bar changed: a bar with room takes the new content.
+    public mutating func see(_ current: MarginFilingBar?) {
+        guard held != nil, let current else { return }
+        held = current
+    }
+
+    /// The listener tapped File all: the bar and its room go, which the listener caused.
+    public mutating func listenerFiledAll() {
+        held = nil
+    }
+}
+
 /// `MarginFilingBook` as one JSON file in Application Support (#6061). A file that can't be read is never replaced by a
 /// guess: `load` throws and the caller files nothing until it can be read.
 public struct MarginFilingStore: Sendable {
@@ -213,6 +272,11 @@ public struct MarginFilingBar: Equatable, Sendable {
     public var marginIDs: [String]
     /// Per project, in the listener's project order: (name, how many).
     public var counts: [(name: String, count: Int)]
+
+    public init(marginIDs: [String], counts: [(name: String, count: Int)]) {
+        self.marginIDs = marginIDs
+        self.counts = counts
+    }
 
     public static func == (lhs: MarginFilingBar, rhs: MarginFilingBar) -> Bool {
         lhs.marginIDs == rhs.marginIDs && lhs.counts.map(\.name) == rhs.counts.map(\.name) && lhs.counts.map(\.count) == rhs.counts.map(\.count)
