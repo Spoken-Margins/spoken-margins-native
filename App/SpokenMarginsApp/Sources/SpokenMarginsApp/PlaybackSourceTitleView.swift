@@ -19,8 +19,8 @@ struct PlaybackSourceTitleView: View {
     var inSplitColumn = false
 
     var body: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize || inSplitColumn || mode == .paneLine
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: inSplitColumn || mode == .paneLine ? 4 : 8))
+        let layout = dynamicTypeSize.isAccessibilitySize || inSplitColumn
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: inSplitColumn ? 4 : 8))
             : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
         layout {
             Button(action: showItem) {
