@@ -37,7 +37,8 @@ extension Gate1AppModel {
         var layerIsEligible: [String: Bool] = [:] // once per layer, not once per Margin
         // A friend's Margin that is never read aloud is a stop too: Skim goes to its place and plays on, with nothing spoken (#4934).
         let silent = sharedMarginRows.filter {
-            $0.layer.itemId == itemId && !$0.interjection.isEndStop && SharedMarginListPlay.isSilentSkimStop($0.interjection, in: $0.layer)
+            $0.layer.itemId == itemId && !($0.layer.isStopLayer && $0.interjection.isEndStop)
+                && SharedMarginListPlay.isSilentSkimStop($0.interjection, in: $0.layer)
         }.map(\.interjection)
         let shared = sharedMarginRows.filter { row in
             guard row.layer.itemId == itemId, SharedMarginAudio.canOffer(row.interjection) else { return false }

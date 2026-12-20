@@ -158,7 +158,7 @@ extension Gate1AppModel {
         }
         guard let next = shown.flatMap({ trail.next(after: $0.id) }) ?? trail.next(itemID: itemID, playhead: playhead) else { return false }
         // Moving on from an end mark is the AI's own suggestion, not a stop the listener skipped (What next?'s list).
-        if let here = shown.flatMap({ $0.isEnd ? nil : $0 }) ?? trail.current(itemID: itemID, playhead: playhead) {
+        if shown?.isEnd != true, let here = shown ?? trail.current(itemID: itemID, playhead: playhead) {
             StopTrailState.shared.movedPast(here.id, in: trail.collectionID)
         }
         goToTrailStop(next, in: trail, fromSavedPlace: false)

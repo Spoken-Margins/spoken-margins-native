@@ -131,6 +131,10 @@ final class StopEndMarkTrailTests: XCTestCase {
     func testMovingOnFromAnEndMark() throws {
         let aEnd = try XCTUnwrap(trail.stop(id: "aEnd")), bEnd = try XCTUnwrap(trail.stop(id: "bEnd"))
         XCTAssertEqual(trail.next(after: "aEnd")?.id, "a3", "a later stop in the same source comes first")
+        let close = CollectionStopTrail(collectionID: "c", sources: [
+            .init(itemID: "a", isFinished: false, stops: [stop("e", "a", 100_000, end: true), stop("x", "a", 101_000)]),
+        ])
+        XCTAssertEqual(close.next(after: "e")?.id, "x", "a stop just past the mark is still the next one")
         XCTAssertEqual(trail.nextTitle(for: aEnd), "Skip to Next Stop")
         XCTAssertEqual(trail.next(after: "bEnd")?.id, "c1", "else the next unfinished source, past a finished one")
         XCTAssertEqual(trail.nextTitle(for: bEnd), "Skip the Rest")

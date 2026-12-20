@@ -119,7 +119,11 @@ public struct CollectionStopTrail: Equatable, Sendable {
     /// The stop after `stopID` on the trail, passing over finished sources. Nil after the last. After an end mark: the
     /// next stop past it in its source, else the next unfinished source's first stop.
     public func next(after stopID: String) -> Stop? {
-        if let end = ends.first(where: { $0.id == stopID }) { return next(itemID: end.itemID, playhead: end.position) }
+        if let end = ends.first(where: { $0.id == stopID }) {
+            // Any stop past the mark counts, however close: no slack, since the playhead is at the mark, not past a stop.
+            let ahead = sources.first { $0.itemID == end.itemID }?.stops.first { $0.position > end.position }
+            return ahead ?? firstStop(after: end.itemID)
+        }
         guard let index = stops.firstIndex(where: { $0.id == stopID }) else { return nil }
         let done = finished
         return stops[(index + 1)...].first { !done.contains($0.itemID) || $0.itemID == stops[index].itemID }
