@@ -680,7 +680,13 @@ extension Gate1AppModel {
         // A Margin matched at a passage of the listener's text goes there, not to the sender's time (#6425).
         let route = SharedMarginListPlay.route(
             row.interjection, in: row.layer, sessionItemId: hasActiveSession ? snapshot.itemId : nil, selectedItemId: selectedItem.id)
-        guard route == .textPassage else {
+        // On a partly rendered narration a Margin matched past the render has no time there yet: it goes to its passage,
+        // read on with on-device speech, rather than failing an enabled button (audit on 0253d69, finding 1).
+        let passageOnNarration = row.layer.itemId.map { itemId in
+            selectedItem.id == itemId && SharedMarginMomentPlace.goesToPassage(
+                row.interjection, in: row.layer, sessionClock: engine?.sharedMarginClock(itemId: itemId))
+        } ?? false
+        guard route == .textPassage || passageOnNarration else {
             let outcome = startSharedMarginMoment(row)
             recordMarginTap(.shared, outcome)
             return marginMoment != nil // what Skim asked before #6425

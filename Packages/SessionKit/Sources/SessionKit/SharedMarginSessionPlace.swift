@@ -110,7 +110,7 @@ public struct SharedMarginSessionPlace: Sendable, Equatable {
     /// The evidence classes that place a text Margin for sure, as `SharedMarginPlacementStatus.isPlaced` has it.
     static let verifiedTextClasses: Set<AnchorResolutionEvidenceClass> = [.articleTextVerified, .exactEdition, .recipientConfirmed]
 
-    private static func localText(_ margin: ImportedCommentaryInterjection) -> (offset: Int, verified: Bool)? {
+    static func localText(_ margin: ImportedCommentaryInterjection) -> (offset: Int, verified: Bool)? {
         let resolution = margin.resolution
         guard !resolution.isAmbiguous, let start = resolution.localStartChar, start >= 0 else { return nil }
         return (start, verifiedTextClasses.contains(resolution.evidenceClass))
@@ -130,14 +130,34 @@ public struct SharedMarginSessionPlace: Sendable, Equatable {
 /// Where a friend's Margin's moment (lead-in, voice, then the source) plays (#6459). On an article's narration it is the
 /// Margin's place there (`SharedMarginSessionPlace`), the one its Skim stop and its Margins row show; anywhere else the
 /// moment keeps `SharedMarginPlaybackPosition`, a podcast's time or the sender's.
+///
+/// On a partly rendered narration a Margin matched past the render has no place on the narration's clock. Its Play button
+/// is still offered (`SharedMarginListPlay.canPlay` knows no clock), so the tap must not fail there (audit on 0253d69,
+/// finding 1): a Margin the passage route can find (`goesToPassage`) goes to its passage, as `seekText` does, reading on
+/// with on-device speech past the render; any other keeps the moment at `SharedMarginPlaybackPosition`, as before #6459.
 public enum SharedMarginMomentPlace {
     public static func position(
         _ margin: ImportedCommentaryInterjection, sessionClock: SharedMarginClock?
     ) -> SharedMarginPlaybackPosition? {
-        if let sessionClock, case .narration = sessionClock {
-            return SharedMarginSessionPlace(margin, clock: sessionClock)
-                .map { SharedMarginPlaybackPosition(mediaTimeMs: $0.position, isApproximate: $0.isApproximate) }
+        if let sessionClock, case .narration = sessionClock,
+           let place = SharedMarginSessionPlace(margin, clock: sessionClock) {
+            return SharedMarginPlaybackPosition(mediaTimeMs: place.position, isApproximate: place.isApproximate)
         }
         return SharedMarginPlaybackPosition(margin)
+    }
+
+    /// Whether a tap that would play this Margin's moment goes to its passage instead: the session is on the listener's
+    /// narration, the narration doesn't reach the Margin's place yet, and the Margin is matched at one passage of the
+    /// listener's text in a way the passage route finds (a text placement the prompts offer, `SharedMarginPrompts.plan`,
+    /// on a layer they include, `isLayerPlaybackEligible`). A match the prompts don't offer would only fail there.
+    public static func goesToPassage(
+        _ margin: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer, sessionClock: SharedMarginClock?
+    ) -> Bool {
+        guard let sessionClock, case .narration = sessionClock,
+              SharedMarginSessionPlace(margin, clock: sessionClock) == nil,
+              SharedMarginSessionPlace.localText(margin) != nil,
+              margin.resolution.localMediaTimeMs == nil,
+              SharedMarginPlacementStatus.isPlaced(margin.resolution) else { return false }
+        return SharedMarginPrompts.isLayerPlaybackEligible(layer, records: [margin])
     }
 }
