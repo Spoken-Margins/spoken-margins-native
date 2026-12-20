@@ -41,9 +41,13 @@
 #   -quote-minutes-per-day 300 -quote-concurrent 1
 # and optionally -quote-ffmpeg-args / -quote-whisper-args (whisper-cli reading WAV on
 # stdin with "-f -" is not yet checked on the box's build). Both programs run as children
-# of this service and share its limits below: MemoryMax=128M is too small for a whisper
-# model (raise it, e.g. to 512M for base), CPUQuota=50% slows transcription, and
-# MemoryDenyWriteExecute=yes must be checked against the installed binaries. Then
+# of this service and share its limits below, which were raised for them (#6505):
+# MemoryMax=512M holds the base model (whisper.cpp's README lists about 390 MB for it)
+# beside the server and one ffmpeg, and CPUQuota=100% gives whisper's two threads one
+# whole core between them (-quote-concurrent 1 keeps it to one transcription at a time).
+# With the finder off the server stays as small as before; the limits only cap it. Check
+# MemoryDenyWriteExecute=yes against the installed binaries (whisper.cpp and ffmpeg
+# don't JIT, but a build with a JIT-ing BLAS would die on start). Then
 #   runuser -u smserver -- smserver switch -public @SERVER_ROOT@ quote on
 [Unit]
 Description=Spoken Margins server (bridge and attestation)
@@ -67,8 +71,8 @@ LogNamespace=smserver
 # Keep a small service small, and contained if it is ever compromised. The
 # public root is read-only to the service: config.json is created at install
 # and changed only by the admin CLI running as smserver outside this sandbox.
-MemoryMax=128M
-CPUQuota=50%
+MemoryMax=512M
+CPUQuota=100%
 TasksMax=64
 NoNewPrivileges=yes
 ProtectSystem=strict
