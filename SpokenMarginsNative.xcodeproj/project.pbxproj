@@ -32,6 +32,7 @@
 		50CB2702E8C858DA64B35EBB /* WatchContract.swift in Sources */ = {isa = PBXBuildFile; fileRef = 319720F5D1C48499C77B9EE3 /* WatchContract.swift */; };
 		545D2DA552D87F91ECB94A97 /* TranscriptHandoffFolder.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4496EC29B7D27207827F29D /* TranscriptHandoffFolder.swift */; };
 		5582E774F89977B1BEA8AD66 /* BundledJavaScript-NOTICES.txt in Resources */ = {isa = PBXBuildFile; fileRef = 9DCA8BA796D0A4F2D17C342F /* BundledJavaScript-NOTICES.txt */; };
+		55C079B996E489E154D8A07A /* SharedFileBatchFolder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 560D52A721FF5CC518CC1D21 /* SharedFileBatchFolder.swift */; };
 		5B04BF1EB67F10D7DE9C944B /* SharedPDFTooLarge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EADF0ADF906AD86C7BAA9FB /* SharedPDFTooLarge.swift */; };
 		5B4E03A859E5419E39089F1D /* GoogleDocExportFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = F880D283CD69EDE7CF89B1FB /* GoogleDocExportFetcher.swift */; };
 		5CB55322C5E78BE68FC70E90 /* WatchContractState.swift in Sources */ = {isa = PBXBuildFile; fileRef = C35CC3A6D5622D241C4A34DB /* WatchContractState.swift */; };
@@ -44,6 +45,7 @@
 		625F347349DB0CCC66048253 /* Welcome in Resources */ = {isa = PBXBuildFile; fileRef = D1EB6D8C5B105EBB5F051CDC /* Welcome */; };
 		6304A6370B93105D89F1B52B /* WatchDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DFB70895F5471D1B12C9AFC /* WatchDiagnostics.swift */; };
 		65126FD4AD9AE90D96C36EC7 /* icon-256.png in Resources */ = {isa = PBXBuildFile; fileRef = 742BEE6988765C9B1F078C8B /* icon-256.png */; };
+		65AB4903CF34E56E77B63E18 /* ToolbarPDFHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3F5228790D3E0C2E397EDB5 /* ToolbarPDFHandoff.swift */; };
 		684EA2C33191BCFF763905E3 /* catalog.json in Resources */ = {isa = PBXBuildFile; fileRef = 454A82B2CAACCCAED5C33E03 /* catalog.json */; };
 		6868081D16F070053E862F47 /* browserTextCapture.js in Resources */ = {isa = PBXBuildFile; fileRef = 98C26CB68BDFFFA8A1B7578B /* browserTextCapture.js */; };
 		68EFC63296D10802FDE30831 /* substack-shared-text-post.html in Resources */ = {isa = PBXBuildFile; fileRef = AA3E54540069285190E19D1B /* substack-shared-text-post.html */; };
@@ -92,6 +94,7 @@
 		D8FED511D7C45D211D991D9E /* popup.css in Resources */ = {isa = PBXBuildFile; fileRef = 1213A7465ECB99E1E9FCE12A /* popup.css */; };
 		DCD0BCAD510043A1EB4EF202 /* SpokenMarginsGate2Widget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = E3D5265FADF5995640D6FB31 /* SpokenMarginsGate2Widget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		DCF2AB420A460F475B45C6AF /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = D8F75089EB72A10C4E2E79E1 /* PrivacyInfo.xcprivacy */; };
+		DEDCD039286DB955CF60396D /* WatchRecordingFolder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19FA72DFF2A4AD472A5334DE /* WatchRecordingFolder.swift */; };
 		E1A30C458CE0DA8DB0031D9C /* Legal in Resources */ = {isa = PBXBuildFile; fileRef = E253416A15B5108380F819E8 /* Legal */; };
 		E3274F151D1933E8743EA4CE /* popup.html in Resources */ = {isa = PBXBuildFile; fileRef = 968283859946C995CD8FA20C /* popup.html */; };
 		E4762968FD947B368A68C263 /* CompactCommandInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FCE0AD069AAE865F7860A7D /* CompactCommandInbox.swift */; };
@@ -201,6 +204,7 @@
 		1213A7465ECB99E1E9FCE12A /* popup.css */ = {isa = PBXFileReference; lastKnownFileType = text.css; path = popup.css; sourceTree = "<group>"; };
 		12BCAD96EDD33184A779F29E /* sharing-loop-sam-margin.spokenmargins */ = {isa = PBXFileReference; path = "sharing-loop-sam-margin.spokenmargins"; sourceTree = "<group>"; };
 		13B8FED93087CC3C8B2ABB2B /* VoiceCatalog */ = {isa = PBXFileReference; lastKnownFileType = folder; name = VoiceCatalog; path = App/SpokenMarginsApp/Resources/VoiceCatalog; sourceTree = SOURCE_ROOT; };
+		19FA72DFF2A4AD472A5334DE /* WatchRecordingFolder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRecordingFolder.swift; sourceTree = "<group>"; };
 		1EF39AB56D81B9CC450B08A2 /* emoji-article-crash-regression.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "emoji-article-crash-regression.txt"; sourceTree = "<group>"; };
 		1FB65F7C5B34151CFB025D14 /* licenses */ = {isa = PBXFileReference; lastKnownFileType = folder; name = licenses; path = "Contracts/voice-models/licenses"; sourceTree = SOURCE_ROOT; };
 		24A38466A3585C2A50A7F79A /* capabilities */ = {isa = PBXFileReference; lastKnownFileType = folder; name = capabilities; path = Contracts/fixtures/capabilities; sourceTree = SOURCE_ROOT; };
@@ -219,6 +223,7 @@
 		534726939CEC57D001157DD9 /* icon-48.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icon-48.png"; sourceTree = "<group>"; };
 		554AB90C8F67E25771B27AE9 /* ListenerErrorText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListenerErrorText.swift; sourceTree = "<group>"; };
 		560C4E54442E123E42855A02 /* SpokenMarginsAppTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = SpokenMarginsAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		560D52A721FF5CC518CC1D21 /* SharedFileBatchFolder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedFileBatchFolder.swift; sourceTree = "<group>"; };
 		56AD3FBAE5A4EBD7B16F6BFC /* icon-128.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icon-128.png"; sourceTree = "<group>"; };
 		57C1F61B420E53CF05698E57 /* icon-512.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icon-512.png"; sourceTree = "<group>"; };
 		5990E7D7943F6BA780972F84 /* MeetingDocTitle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingDocTitle.swift; sourceTree = "<group>"; };
@@ -547,6 +552,7 @@
 				261FBCD93B6140C45A4FF81F /* PlainTextFileDecoding.swift */,
 				838F9A73D3449159D88A569D /* ShareAttemptFailure.swift */,
 				B7320FFAE0B872D361CC2789 /* SharedAudioHandoffFolder.swift */,
+				560D52A721FF5CC518CC1D21 /* SharedFileBatchFolder.swift */,
 				6EADF0ADF906AD86C7BAA9FB /* SharedPDFTooLarge.swift */,
 				45170E0354730F22BB2E258A /* SharedTextIntake.swift */,
 				C3F5228790D3E0C2E397EDB5 /* ToolbarPDFHandoff.swift */,
@@ -557,6 +563,7 @@
 				3DFB70895F5471D1B12C9AFC /* WatchDiagnostics.swift */,
 				60B1E4E7560C333DF4DBE526 /* WatchOneTapRecord.swift */,
 				BBFD987B0AAF2917B912987E /* WatchPlatePalette.swift */,
+				19FA72DFF2A4AD472A5334DE /* WatchRecordingFolder.swift */,
 			);
 			name = SessionKit;
 			path = Packages/SessionKit/Sources/SessionKit;
@@ -1074,6 +1081,7 @@
 				6304A6370B93105D89F1B52B /* WatchDiagnostics.swift in Sources */,
 				71B86095F8D6F351C9B266F6 /* WatchOneTapRecord.swift in Sources */,
 				344D0C91A3B1ECFB2EE6A882 /* WatchPlatePalette.swift in Sources */,
+				DEDCD039286DB955CF60396D /* WatchRecordingFolder.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1124,8 +1132,10 @@
 				9DF71AB10602E88078877626 /* PlainTextFileDecoding.swift in Sources */,
 				74CE4ECF69B039FF0A1366F3 /* ShareAttemptFailure.swift in Sources */,
 				4107C26D658CC87B390521AA /* SharedAudioHandoffFolder.swift in Sources */,
+				55C079B996E489E154D8A07A /* SharedFileBatchFolder.swift in Sources */,
 				5B04BF1EB67F10D7DE9C944B /* SharedPDFTooLarge.swift in Sources */,
 				A2D0366161FA302E7139746D /* SharedTextIntake.swift in Sources */,
+				65AB4903CF34E56E77B63E18 /* ToolbarPDFHandoff.swift in Sources */,
 				545D2DA552D87F91ECB94A97 /* TranscriptHandoffFolder.swift in Sources */,
 				826EF23535DB6538A03405DF /* TranscriptImportMessage.swift in Sources */,
 			);
@@ -1177,7 +1187,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = App/SpokenMarginsGate2Widget/SpokenMarginsGate2Widget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 39;
+				CURRENT_PROJECT_VERSION = 40;
 				ENABLE_DEBUG_DYLIB = NO;
 				INFOPLIST_FILE = App/SpokenMarginsGate2Widget/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1202,7 +1212,7 @@
 				CODE_SIGN_ENTITLEMENTS = App/SpokenMarginsApp/SpokenMarginsApp.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 39;
+				CURRENT_PROJECT_VERSION = 40;
 				INFOPLIST_FILE = App/SpokenMarginsApp/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Spoken Margins";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
@@ -1225,7 +1235,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = App/SpokenMarginsShareExtension/SpokenMarginsShareExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 39;
+				CURRENT_PROJECT_VERSION = 40;
 				ENABLE_DEBUG_DYLIB = NO;
 				INFOPLIST_FILE = App/SpokenMarginsShareExtension/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1266,7 +1276,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = App/SpokenMarginsGate2Widget/SpokenMarginsGate2Widget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 39;
+				CURRENT_PROJECT_VERSION = 40;
 				ENABLE_DEBUG_DYLIB = NO;
 				INFOPLIST_FILE = App/SpokenMarginsGate2Widget/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1287,7 +1297,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 39;
+				CURRENT_PROJECT_VERSION = 40;
 				INFOPLIST_FILE = App/SpokenMarginsWatchWidget/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1307,7 +1317,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 39;
+				CURRENT_PROJECT_VERSION = 40;
 				INFOPLIST_FILE = App/SpokenMarginsWatchWidget/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -1331,7 +1341,7 @@
 				CODE_SIGN_ENTITLEMENTS = App/SpokenMarginsApp/SpokenMarginsApp.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 39;
+				CURRENT_PROJECT_VERSION = 40;
 				INFOPLIST_FILE = App/SpokenMarginsApp/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Spoken Margins";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
@@ -1388,7 +1398,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 39;
+				CURRENT_PROJECT_VERSION = 40;
 				INFOPLIST_FILE = App/SpokenMarginsWatchApp/Info.plist;
 				MARKETING_VERSION = 0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.spokenmargins.native.watchkitapp;
@@ -1484,7 +1494,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = App/SpokenMarginsShareExtension/SpokenMarginsShareExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 39;
+				CURRENT_PROJECT_VERSION = 40;
 				ENABLE_DEBUG_DYLIB = NO;
 				INFOPLIST_FILE = App/SpokenMarginsShareExtension/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1506,7 +1516,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 39;
+				CURRENT_PROJECT_VERSION = 40;
 				INFOPLIST_FILE = App/SpokenMarginsWatchApp/Info.plist;
 				MARKETING_VERSION = 0.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.spokenmargins.native.watchkitapp;
@@ -1614,7 +1624,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = App/SpokenMarginsBrowserTextExtension/SpokenMarginsBrowserTextExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 39;
+				CURRENT_PROJECT_VERSION = 40;
 				ENABLE_DEBUG_DYLIB = NO;
 				INFOPLIST_FILE = App/SpokenMarginsBrowserTextExtension/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1635,7 +1645,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = App/SpokenMarginsBrowserTextExtension/SpokenMarginsBrowserTextExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 39;
+				CURRENT_PROJECT_VERSION = 40;
 				ENABLE_DEBUG_DYLIB = NO;
 				INFOPLIST_FILE = App/SpokenMarginsBrowserTextExtension/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (

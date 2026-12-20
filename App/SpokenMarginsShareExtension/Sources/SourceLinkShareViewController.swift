@@ -33,10 +33,182 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         var createdAt = ISO8601DateFormatter().string(from: Date())
     }
 
+    /// What one attachment says about itself, for `SharedFileShare`, without loading anything.
+    nonisolated private static func shareAttachment(_ provider: NSItemProvider) -> SharedFileShare.Attachment {
+        let identifiers = provider.registeredTypeIdentifiers
+        return SharedFileShare.Attachment(
+            suggestedName: provider.suggestedName,
+            typeExtensions: identifiers.compactMap { UTType($0)?.preferredFilenameExtension },
+            isAudioType: identifiers.contains { UTType($0)?.conforms(to: .audio) == true },
+            hasFileData: identifiers.contains { identifier in
+                guard let type = UTType(identifier) else { return false }
+                return type.conforms(to: .data) && !type.conforms(to: .url) && !type.conforms(to: .propertyList)
+            })
+    }
+
+    /// The type to load an attachment's file by: the one whose extension the file name ends in, else the first that is
+    /// data (never a link or an address).
+    nonisolated private static func fileIdentifier(of provider: NSItemProvider, fileExtension: String?) -> String? {
+        let identifiers = provider.registeredTypeIdentifiers
+        if let fileExtension, let match = identifiers.first(where: { UTType($0)?.preferredFilenameExtension?.lowercased() == fileExtension }) {
+            return match
+        }
+        return identifiers.first { identifier in
+            guard let type = UTType(identifier) else { return false }
+            return type.conforms(to: .data) && !type.conforms(to: .url) && !type.conforms(to: .propertyList)
+        }
+    }
+
+    /// What a several-file share sent.
+    private struct SeveralFilesReport: Sendable {
+        var batchId: String?
+        var sent = 0
+        /// The documents counted in `sent`, which reach the app only if the batch commits.
+        var batchedNames: [String] = []
+        var failedNames: [String] = []
+        var others = 0
+        var routes: [ShareExtensionShareRecord.Candidate] = []
+    }
+
+    /// Hands off each file of a several-file share, one after another (#6406): documents into one batch the app imports
+    /// as a several-file pick, audio and packets each to the folder they go to when shared alone. Every file is copied by
+    /// the file system, never read into the extension's memory. A class with a `step` method, not a nested recursive
+    /// function, for the Release optimizer crash `ShareSheetCandidateWalk` notes (#1453).
+    private final class SeveralFilesHandOff: @unchecked Sendable {
+        private let providers: [NSItemProvider]
+        private let attachments: [SharedFileShare.Attachment]
+        private let completion: @Sendable (SeveralFilesReport) -> Void
+        private let batch: SharedFileBatchFolder.Writer?
+        private var report = SeveralFilesReport()
+
+        init(providers: [NSItemProvider], attachments: [SharedFileShare.Attachment], completion: @escaping @Sendable (SeveralFilesReport) -> Void) {
+            self.providers = providers
+            self.attachments = attachments
+            self.completion = completion
+            batch = (try? SourceLinkHandoffStore.appGroup().rootDirectory).map { SharedFileBatchFolder(baseDirectory: $0).begin() }
+        }
+
+        func start() { step(0) }
+
+        private func step(_ index: Int) {
+            guard index < providers.count else { finish(); return }
+            let provider = providers[index]
+            let next: @Sendable () -> Void = { DispatchQueue.main.async { self.step(index + 1) } }
+            switch SharedFileShare.kind(of: attachments[index], index: index) {
+            case .other:
+                report.others += 1
+                note("other", "skipped")
+                step(index + 1)
+            case .document(let fileName):
+                let fileExtension = (fileName as NSString).pathExtension.lowercased()
+                guard let batch, let identifier = SourceLinkShareViewController.fileIdentifier(of: provider, fileExtension: fileExtension) else {
+                    fail(fileName, route: "document"); step(index + 1); return
+                }
+                provider.loadFileRepresentation(forTypeIdentifier: identifier) { url, _ in
+                    // The provider's file lasts only for this call, so the copy happens here.
+                    let copied = url.map { (try? batch.add(from: $0, fileName: fileName)) != nil } ?? false
+                    DispatchQueue.main.async {
+                        if copied {
+                            self.report.batchedNames.append(fileName)
+                            self.sent("document")
+                        } else {
+                            self.fail(fileName, route: "document")
+                        }
+                        next()
+                    }
+                }
+            case .audio:
+                let name = provider.suggestedName ?? "Audio file \(index + 1)"
+                guard let identifier = provider.registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: .audio) == true })
+                    ?? SourceLinkShareViewController.fileIdentifier(of: provider, fileExtension: nil) else {
+                    fail(name, route: "audio"); step(index + 1); return
+                }
+                let candidate = ProviderCandidate(provider: provider, identifier: identifier)
+                provider.loadFileRepresentation(forTypeIdentifier: identifier) { url, _ in
+                    let copied: Bool
+                    if let url, case .content = SourceLinkShareViewController.audioOutcome(copying: url, candidate: candidate) {
+                        copied = true
+                    } else {
+                        copied = false
+                    }
+                    DispatchQueue.main.async {
+                        if copied { self.sent("audio") } else { self.fail(name, route: "audio") }
+                        next()
+                    }
+                }
+            case .packet:
+                let name = provider.suggestedName ?? "Shared session \(index + 1)"
+                let identifier = provider.registeredTypeIdentifiers.contains(SpokenMarginsPackageHandoffStore.uniformTypeIdentifier)
+                    ? SpokenMarginsPackageHandoffStore.uniformTypeIdentifier
+                    : SourceLinkShareViewController.fileIdentifier(of: provider, fileExtension: SpokenMarginsPackageHandoffStore.fileExtension)
+                guard let identifier else { fail(name, route: "packet"); step(index + 1); return }
+                let suggestedName = provider.suggestedName
+                provider.loadFileRepresentation(forTypeIdentifier: identifier) { url, _ in
+                    let copied = url.map {
+                        (try? SpokenMarginsPackageHandoffStore.appGroup().savePackage(from: $0, suggestedFilename: suggestedName)) != nil
+                    } ?? false
+                    DispatchQueue.main.async {
+                        if copied { self.sent("packet") } else { self.fail(name, route: "packet") }
+                        next()
+                    }
+                }
+            }
+        }
+
+        private func sent(_ route: String) {
+            report.sent += 1
+            note(route, "content")
+        }
+
+        private func fail(_ name: String, route: String) {
+            report.failedNames.append(SharedFileShare.shownName(name))
+            note(route, "failed")
+        }
+
+        /// Routes and outcomes only, never names, for the share diagnostics (#5338).
+        private func note(_ route: String, _ outcome: String) {
+            report.routes.append(.init(type: route, outcome: outcome))
+        }
+
+        private func finish() {
+            report.batchId = (try? batch?.commit()) ?? nil
+            // Copied documents reach the app only in a committed batch: if the commit failed (a full disk, say), they
+            // were not sent, and the card names them.
+            if report.batchId == nil, !report.batchedNames.isEmpty {
+                report.sent -= report.batchedNames.count
+                report.failedNames.append(contentsOf: report.batchedNames.map(SharedFileShare.shownName))
+                note("document", "failed_commit")
+            }
+            completion(report)
+        }
+    }
+
+    private func handleSeveralFiles(_ report: SeveralFilesReport) {
+        let record = ShareExtensionShareRecord(
+            attachmentTypes: sharedAttachmentTypes,
+            route: "several_files",
+            candidates: report.routes,
+            handoffId: report.batchId,
+            errorCode: report.sent == 0 ? "nothing_sent" : (report.failedNames.isEmpty ? nil : "some_not_sent")
+        )
+        if let containerURL = FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: SourceLinkHandoffStore.appGroupIdentifier
+        ) {
+            try? record.save(inAppGroupRoot: containerURL)
+        }
+        if let words = SharedFileShare.sentText(sent: report.sent, failedNames: report.failedNames, others: report.others) {
+            showSaved(words)
+        } else {
+            showError(SharedFileShare.nothingSentText)
+        }
+    }
+
     private enum SharedImport: Sendable {
         case sourceLink(String)
         case remotePDF(String)
-        case localPDF(String)
+        /// A PDF copied into the App Group. `sourceAddress` is the https address of the page the share sheet read it in
+        /// (#6559), kept as the item's source like the toolbar's (#6520); nil for a file from Files or another app.
+        case localPDF(String, sourceAddress: String?)
         case browserText(BrowserTextSharePayload)
         /// Plain text another app shared, such as a ChatGPT response (#662). Used only when
         /// nothing else in the share yields a file, PDF, page or link.
@@ -97,6 +269,18 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         super.viewDidAppear(animated)
         guard !didProcess else { return }
         didProcess = true
+        // Several files shared at once (#6406): every one goes, not just the first the walk below would pick.
+        let providers = extensionContext?.inputItems
+            .compactMap { $0 as? NSExtensionItem }
+            .flatMap { $0.attachments ?? [] } ?? []
+        let attachments = providers.map(Self.shareAttachment)
+        if SharedFileShare.isSeveralFiles(attachments) {
+            sharedAttachmentTypes = providers.map(\.registeredTypeIdentifiers)
+            SeveralFilesHandOff(providers: providers, attachments: attachments) { [weak self] report in
+                DispatchQueue.main.async { self?.handleSeveralFiles(report) }
+            }.start()
+            return
+        }
         extractSharedImport { [weak self] result in
             DispatchQueue.main.async {
                 self?.handle(result)
@@ -415,12 +599,13 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                 )
                 handoffId = try SourceLinkHandoffStore.appGroup().save(handoff)
                 showSaved("Sent PDF to Spoken Margins.")
-            case .success(.localPDF(let inputURL)):
+            case .success(.localPDF(let inputURL, let sourceAddress)):
                 let handoff = SourceLinkHandoff(
                     id: "source-link-\(UUID().uuidString)",
                     inputURL: inputURL,
                     sourceSurface: "share_sheet_pdf_file",
-                    startSession: false
+                    startSession: false,
+                    sourceAddress: sourceAddress
                 )
                 handoffId = try SourceLinkHandoffStore.appGroup().save(handoff)
                 // A PDF saved from Google Docs under Meet's long name is called by its short title (#2998).
@@ -720,8 +905,13 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                 return .googleDoc(doc, link: url.absoluteString)
             }
             if browserResultsDescribePDF(results) {
+                // The page's own address goes with its bytes, so the item keeps its link and is found again (#6559).
                 if let pagePDF,
-                   let persisted = persistedPDFImport(from: pagePDF.data, suggestedName: pagePDF.suggestedFilename) {
+                   let persisted = persistedPDFImport(
+                       from: pagePDF.data,
+                       suggestedName: pagePDF.suggestedFilename,
+                       sourceAddress: ToolbarPDFHandoff.pageSourceAddress(fromPageResults: results)
+                   ) {
                     return persisted
                 }
                 if let url = firstWebURL(in: results) {
@@ -975,12 +1165,16 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         }
     }
 
-    nonisolated private static func persistedPDFCopy(from data: Data, suggestedName: String? = nil) -> PDFCopy {
+    nonisolated private static func persistedPDFCopy(
+        from data: Data,
+        suggestedName: String? = nil,
+        sourceAddress: String? = nil
+    ) -> PDFCopy {
         // Bytes that aren't a PDF aren't one to copy; that refusal comes before any write.
         guard SourceLinkShareRepresentation.isPDFData(data) else { return .notPDF }
         do {
             let copiedURL = try SourceLinkHandoffStore.appGroup().savePDF(data: data, suggestedFilename: suggestedName)
-            return .copied(.localPDF(copiedURL.absoluteString))
+            return .copied(.localPDF(copiedURL.absoluteString, sourceAddress: sourceAddress))
         } catch {
             return .failed(copyFailure(error, kind: .pdf, fileName: suggestedName))
         }
@@ -990,8 +1184,12 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         persistedPDFCopy(from: url, suggestedName: suggestedName).sharedImport
     }
 
-    nonisolated private static func persistedPDFImport(from data: Data, suggestedName: String? = nil) -> SharedImport? {
-        persistedPDFCopy(from: data, suggestedName: suggestedName).sharedImport
+    nonisolated private static func persistedPDFImport(
+        from data: Data,
+        suggestedName: String? = nil,
+        sourceAddress: String? = nil
+    ) -> SharedImport? {
+        persistedPDFCopy(from: data, suggestedName: suggestedName, sourceAddress: sourceAddress).sharedImport
     }
 
     nonisolated private static func browserPayloadFromFile(
