@@ -226,8 +226,8 @@ public actor LiveSessionFileWorker {
         sessions()[id]
     }
 
-    /// When each Margin saved from a live session was made there, by its id in the database (`LiveSessionRecord`). The
-    /// database holds the save time for these; the record keeps the real one.
+    /// When each Margin saved from a live session was made there, keyed by `Interjection.sessionScopedId` (its session
+    /// and id, never the bare id, #6435). The database holds the save time for these; the record keeps the real one.
     public func savedMarginTimes() -> [String: Date] {
         guard let root else { return [:] }
         return TodaysMarginsDigest.madeAt(records: LiveSessionRecord.loadAll(from: root))

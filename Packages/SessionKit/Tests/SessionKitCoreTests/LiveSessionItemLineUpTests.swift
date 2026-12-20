@@ -64,7 +64,7 @@ final class LiveSessionItemLineUpTests: XCTestCase {
     }
 
     private func placed(for record: LiveSessionRecord, in store: SQLiteSessionStore) throws -> [LiveSessionAlignment.Placed] {
-        let active = Set(try margins(store, itemId: record.itemId).filter { $0.status == "active" }.map(\.id))
+        let active = Set(try margins(store, itemId: record.itemId).filter { $0.status == "active" }.map(\.sessionScopedId))
         let live = LiveSessionItemLineUp.session(of: record, activeMarginIds: active)
         return TranscriptAlignment.align(session: live, transcript: transcript()).placed
     }
@@ -162,6 +162,41 @@ final class LiveSessionItemLineUpTests: XCTestCase {
         }
         _ = try LiveSessionItemLineUp.undo(applied.undo, record: applied.record, repository: store)
         XCTAssertEqual(try margins(store, itemId: item.id).map(\.anchor.mediaTimeMs), before.map(\.anchor.mediaTimeMs))
+    }
+
+    /// Margin ids are numbered per session, so another session of the item can hold a Margin with a linked Margin's
+    /// bare id (#6435). Line Up moves only the placer's Margins, and a deleted linked Margin stays out even when the
+    /// other session's same-id Margin is active.
+    func testAnotherSessionsMarginWithTheSameIdIsNeverLinedUp() throws {
+        let store = try makeStore()
+        let (record, item) = try savedRecording(in: store)
+        let links = try XCTUnwrap(record.savedMarginIds)
+        let placerSession = LiveSessionMarginPlacer.sessionId(itemId: item.id)
+        var other = try XCTUnwrap(store.loadSessions(itemId: item.id).first { $0.id == placerSession })
+        other.id = "session-\(item.id)-other"
+        try store.saveSession(other)
+        for margin in try store.loadInterjections(sessionId: placerSession) {
+            var copy = margin
+            copy.sessionId = other.id
+            copy.anchor.mediaTimeMs = 5_000
+            try store.saveInterjection(copy)
+        }
+        var gone = try XCTUnwrap(try store.loadInterjections(sessionId: placerSession).first { $0.id == links["m2"] })
+        gone.status = "deleted"
+        try store.saveInterjection(gone)
+
+        let placed = try placed(for: record, in: store)
+        XCTAssertEqual(Set(placed.map(\.id)), ["m0", "m1"], "a deleted linked Margin stays out though another session's same id is active")
+        let applied = try LiveSessionItemLineUp.apply(transcript: transcript(), placed: placed, record: record, repository: store)
+
+        XCTAssertEqual(applied.linedUp, 2)
+        let others = try store.loadInterjections(sessionId: other.id)
+        XCTAssertEqual(others.count, 3)
+        XCTAssertTrue(others.allSatisfy { $0.anchor.mediaTimeMs == 5_000 }, "another session's Margin was moved")
+        let own = try store.loadInterjections(sessionId: placerSession)
+        for spot in placed {
+            XCTAssertEqual(try XCTUnwrap(own.first { $0.id == links[spot.id] }).anchor.mediaTimeMs, spot.offsetMs)
+        }
     }
 
     func testTheListenersPlaceAndAFinishedSessionAreKept() throws {
