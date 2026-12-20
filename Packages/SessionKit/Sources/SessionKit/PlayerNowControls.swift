@@ -58,9 +58,6 @@ public enum PlayerNowControls {
                        share: atEnd && !pillIsShareCallout)
     }
 
-    /// The end line's three text sizes above Large, smallest first: accessibility1, 2 and 3 (#5970). The app maps an
-    /// index from `endLineTextSizeIndex` to these.
-    public static let endLineAccessibilitySizeCount = 3
     /// The gap between the end line's controls at accessibility sizes, where Export and Share are icons.
     public static let endLineIconSpacing = 14.0
     /// Export's and Share's icon width at accessibility sizes (their 44 pt tap target).

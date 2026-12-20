@@ -452,6 +452,14 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                         problems.append("\(id) at \(frame) is not whole between the times' bottom at y \(timesBottom) and the switch's top at y \(switchTop)")
                     }
                     if id == "playback.play.button" { playTops[fraction] = frame.minY }
+                    if id == "playback.markComplete.button" {
+                        // One line of words, never two (the wrap this fixes) and never more than the tap target.
+                        let cap = PlaybackEndLineTextSize.cap(rowWidth: Double(window.size.width) - 44)
+                        let oneLine = max(44, CGFloat(PlaybackEndLineTextSize.lineHeight(at: cap.size)))
+                        if !cap.oneLine || frame.height > oneLine + 1 {
+                            problems.append("Mark complete at \(frame) takes more than one line (\(oneLine) pt) at \(cap.size)")
+                        }
+                    }
                 }
                 if problems.isEmpty { break }
                 try await Task.sleep(for: .milliseconds(50))

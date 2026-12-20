@@ -85,14 +85,26 @@ enum PlaybackEndLineTextSize {
     private static let categories: [UIContentSizeCategory] = [.accessibilityMedium, .accessibilityLarge, .accessibilityExtraLarge]
 
     /// The Mark complete label's one-line width at each of `sizes`: the words in the font `PlaybackMarkCompleteButton`
-    /// draws ("Mark complete", subheadline at medium weight) plus the checkmark glyph and the Label's gap, which together
-    /// are about 1.25 of the font's point size. Fonts don't change while the app runs, so this is measured once.
+    /// draws ("Mark complete", subheadline at medium weight), the `checkmark.circle` glyph measured in that font, and the
+    /// Label's gap, taken as a quarter of the point size. A marginal miss is cheap one way and dear the other: a label a
+    /// few points too wide shrinks within the line's 0.8 scale floor, while one judged too wide drops to accessibility1
+    /// and wraps to two lines, the very height this fixes. Fonts don't change while the app runs, so this is measured once.
     static let markCompleteLabelWidths: [Double] = categories.map { category in
         let base = UIFont.preferredFont(forTextStyle: .subheadline,
                                         compatibleWith: UITraitCollection(preferredContentSizeCategory: category))
         let font = UIFont.systemFont(ofSize: base.pointSize, weight: .medium)
         let words = ("Mark complete" as NSString).size(withAttributes: [.font: font]).width
-        return Double(ceil(words) + ceil(base.pointSize * 1.25))
+        let glyph = UIImage(systemName: "checkmark.circle", withConfiguration: UIImage.SymbolConfiguration(font: font))?
+            .size.width ?? base.pointSize * 1.3
+        return Double(ceil(words) + ceil(glyph) + ceil(base.pointSize * 0.25))
+    }
+
+    /// The line height of the end line's font at `size`, for a test that the words took one line.
+    static func lineHeight(at size: DynamicTypeSize) -> Double {
+        guard let index = sizes.firstIndex(of: size) else { return 0 }
+        let base = UIFont.preferredFont(forTextStyle: .subheadline,
+                                        compatibleWith: UITraitCollection(preferredContentSizeCategory: categories[index]))
+        return Double(UIFont.systemFont(ofSize: base.pointSize, weight: .medium).lineHeight)
     }
 
     /// The cap for a line `rowWidth` wide, and whether Mark complete fits on one line at it. With no size that fits
@@ -100,6 +112,6 @@ enum PlaybackEndLineTextSize {
     static func cap(rowWidth: Double) -> (size: DynamicTypeSize, oneLine: Bool) {
         guard let index = PlayerNowControls.endLineTextSizeIndex(rowWidth: rowWidth, labelWidths: markCompleteLabelWidths)
         else { return (.accessibility1, false) }
-        return (sizes[index], true)
+        return (sizes[min(index, sizes.count - 1)], true)
     }
 }
