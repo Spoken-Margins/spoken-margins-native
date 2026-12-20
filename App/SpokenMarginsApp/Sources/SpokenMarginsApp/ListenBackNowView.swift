@@ -183,18 +183,12 @@ struct ListenBackNowView: View {
 
     @ViewBuilder private func end(_ episode: ListenBackHistory.Episode) -> some View {
         let thoughts = week.thoughts(model: model)
-        eyebrow("LISTEN BACK · \(ListenBackItem.dateRange(weekStart: episode.weekStart, weekEnd: episode.weekEnd).uppercased())")
-        Text("That's your week")
-            .font(.system(.largeTitle, design: .serif).weight(.bold))
-            .foregroundStyle(.white)
-            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-            .accessibilityAddTraits(.isHeader)
         let kept = week.keptRows(model: model)
-        Text([ListenBackSort.endLine(heard: episode.marginIds.count, kept: kept.count),
-              thoughts.isEmpty ? nil : "\(thoughts.count) \(thoughts.count == 1 ? "thought" : "thoughts") added"]
+        ListenBackEndHeading(
+            eyebrowText: "LISTEN BACK · \(ListenBackItem.dateRange(weekStart: episode.weekStart, weekEnd: episode.weekEnd).uppercased())",
+            line: [ListenBackSort.endLine(heard: episode.marginIds.count, kept: kept.count),
+                   thoughts.isEmpty ? nil : "\(thoughts.count) \(thoughts.count == 1 ? "thought" : "thoughts") added"]
                 .compactMap { $0 }.joined(separator: " · "))
-            .font(.subheadline)
-            .foregroundStyle(AppColors.watchSecondary)
         keptSection(kept, episode: episode)
         ForEach(thoughts) { row in
             Button { notebook = MarginsReadingTarget(itemId: row.interjection.itemId, itemTitle: row.itemTitle) } label: {
@@ -274,16 +268,50 @@ struct ListenBackNowView: View {
         .accessibilityIdentifier("listenBack.kept")
     }
 
-    private func eyebrow(_ text: String) -> some View {
-        Text(text)
-            .font(.caption.weight(.bold))
-            .tracking(1.15)
-            .foregroundStyle(AppColors.listeningAccent)
-            .accessibilityLabel(text.capitalized)
-    }
+    private func eyebrow(_ text: String) -> some View { ListenBackEndHeading.eyebrow(text) }
 
     static func clock(_ ms: Int) -> String {
         let seconds = max(0, ms) / 1_000
         return "\(seconds / 60):\(String(format: "%02d", seconds % 60))"
+    }
+}
+
+/// The top of the week's end screen: the eyebrow, "That's your week" and the "5 heard · 1 kept" line (#6501). At AX5 the
+/// Now pane above the pinned "Make a note" band is short, and the eyebrow (three lines of caption capitals) and the line
+/// (two lines of subheadline) pushed the count under the band (Test Desk look on 6ebb5d4). The eyebrow and the line are
+/// capped at AX1, as the band is, so the three fit in the room the eyebrow and title alone took before. Below the accessibility
+/// sizes nothing changes.
+struct ListenBackEndHeading: View {
+    let eyebrowText: String
+    let line: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Self.eyebrow(eyebrowText)
+            Text("That's your week")
+                .font(.system(.largeTitle, design: .serif).weight(.bold))
+                .foregroundStyle(.white)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                .accessibilityAddTraits(.isHeader)
+            Text(line)
+                .font(.subheadline)
+                .foregroundStyle(AppColors.watchSecondary)
+                .dynamicTypeSize(...Self.lineCap)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("listenBack.endLine")
+        }
+    }
+
+    static let eyebrowCap = DynamicTypeSize.accessibility1
+    static let lineCap = DynamicTypeSize.accessibility1
+
+    /// The small capitals above a week's Margin and its end. Capped at AX1: past it, the date range alone took three lines.
+    static func eyebrow(_ text: String) -> some View {
+        Text(text)
+            .font(.caption.weight(.bold))
+            .tracking(1.15)
+            .foregroundStyle(AppColors.listeningAccent)
+            .dynamicTypeSize(...eyebrowCap)
+            .accessibilityLabel(text.capitalized)
     }
 }

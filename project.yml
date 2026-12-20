@@ -99,6 +99,8 @@ targets:
       # The Lock Screen and Live Activity command inbox (#6535), host-tested in SessionKit; Gate2CompactCommandQueue
       # uses it in the app and the widget.
       - path: Packages/SessionKit/Sources/SessionKit/CompactCommandInbox.swift
+      # The payload-id rule SourceLinkHandoff.swift checks before it builds a path (#6536); Foundation-only, host-tested.
+      - path: Packages/SessionKit/Sources/SessionKit/HandoffPayloadID.swift
       # The Live Activity's Lock Screen card, so LiveActivityLayoutTests can lay it out at real text sizes (#1940).
       # The widget's `@main` bundle stays in its own file, which the app does not compile.
       - path: App/SpokenMarginsGate2Widget/Sources/Gate2LiveActivityWidget.swift
@@ -406,6 +408,8 @@ targets:
         type: syncedFolder
       - path: Packages/SessionKit/Sources/SessionKit/LiveSessionMarkInbox.swift
       - path: Packages/SessionKit/Sources/SessionKit/CompactCommandInbox.swift
+      # The payload-id rule SourceLinkHandoff.swift checks before it builds a path (#6536); Foundation-only, host-tested.
+      - path: Packages/SessionKit/Sources/SessionKit/HandoffPayloadID.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.spokenmargins.native.gate2widget
@@ -440,6 +444,8 @@ targets:
       - path: Packages/SessionKit/Sources/SessionKit/ListenerErrorText.swift
       - path: Packages/SessionKit/Sources/SessionKit/ToolbarPDFHandoff.swift
       - path: App/Gate2Shared/Sources/SourceLinkHandoff.swift
+      # The payload-id rule SourceLinkHandoff.swift checks before it builds a path (#6536); Foundation-only, host-tested.
+      - path: Packages/SessionKit/Sources/SessionKit/HandoffPayloadID.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.spokenmargins.native.browsertext
@@ -488,6 +494,8 @@ targets:
       - path: Packages/SessionKit/Sources/SessionKit/GoogleDocExportFetcher.swift
       - path: Packages/SessionKit/Sources/SessionKit/MeetingDocTitle.swift
       - path: Packages/SessionKit/Sources/SessionKit/GoogleDocStepsPalette.swift
+      # The payload-id rule SourceLinkHandoff.swift checks before it builds a path (#6536); Foundation-only, host-tested.
+      - path: Packages/SessionKit/Sources/SessionKit/HandoffPayloadID.swift
       - path: App/GoogleDocSteps
       - path: App/Gate2Shared/Sources
         type: syncedFolder
