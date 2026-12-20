@@ -17,6 +17,16 @@ public struct PinnedMarginCard: Equatable, Sendable {
         /// aloud and never a friend's, so the card names no one ("Link note · about 31:05").
         case linkNote(atMs: Int?)
 
+        /// Whether the card floats over the top of the pane instead of taking the pinned slot's room (#6653 audit; the
+        /// owner's rule of 2026-12-18, #6478: a button moves only when the listener moved it). A link note's card comes up
+        /// by itself when play reaches the note and leaves by itself 30 s later; in the slot it pushed the whole Now pane,
+        /// the quote link card's Keep, ✕ and More and the Nearby Margins rows included, down and back up. Floating, it
+        /// covers the pane's top for those 30 s instead, and its Dismiss takes it away.
+        public var floatsOverPane: Bool {
+            if case .linkNote = self { return true }
+            return false
+        }
+
         /// Whether this is a stop, not a Margin.
         public var isStop: Bool {
             if case .stop = self { return true }

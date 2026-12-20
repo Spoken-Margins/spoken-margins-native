@@ -28,7 +28,7 @@ extension Gate1AppModel {
                 now: ProcessInfo.processInfo.systemUptime, voiceOverIsOnCard: UIAccessibility.isVoiceOverRunning)
             guard let timeMs = snapshot.currentMediaTimeMs,
                   let card = footnoteMediaChime.session?.card(atMs: timeMs, mode: footnoteCardMode),
-                  pinnedMarginCard == nil else { return nil }
+                  !marginCardHoldsSlot else { return nil }
             return card
         }
         // The player's answer comes first: `pinnedMarginCard` builds a good deal, and a note is the rare case.
@@ -36,7 +36,7 @@ extension Gate1AppModel {
         // "Chime where cited": an offered note's card goes after 30 seconds, and never while VoiceOver is running, because
         // the app can't see where its focus is (Design, Flow 5).
         client.expireChimeCardIfDue(voiceOverIsOnCard: UIAccessibility.isVoiceOverRunning)
-        guard let card = client.currentFootnoteCard(), pinnedMarginCard == nil else { return nil }
+        guard let card = client.currentFootnoteCard(), !marginCardHoldsSlot else { return nil }
         return card
     }
 

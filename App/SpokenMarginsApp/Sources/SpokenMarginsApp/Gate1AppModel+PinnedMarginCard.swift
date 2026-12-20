@@ -37,6 +37,13 @@ extension Gate1AppModel {
         prompt.layer.isStopLayer ? SilentMarginLanding.subject(for: prompt.layer) : .friend(SharedPacketArrival.senderName(prompt.senderLabel))
     }
 
+    /// Whether a card holds the pinned slot above the title: the slot's own cards, never one that floats over the pane (a
+    /// link note's, `Subject.floatsOverPane`, #6653 audit). The title's compact mode and the slot's other cards (the
+    /// footnote card, the speech ask, "Hear what changed") give way only to a card in the slot: a floating card that made
+    /// the title shrink or hid the speech ask would move Now's buttons all the same. `scripts/tests/test_floating_card_slot.py`
+    /// keeps every such check on this.
+    var marginCardHoldsSlot: Bool { pinnedMarginCard.map { !$0.subject.floatsOverPane } ?? false }
+
     var pinnedMarginCard: PinnedMarginCard? {
         if let playing = playingImportedCommentary {
             let stage: PinnedMarginCard.Stage

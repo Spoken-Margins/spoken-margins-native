@@ -7,7 +7,13 @@ import SessionKit
 /// no blank row (#3597). The buttons take the flattest rows that keep every title whole (#5707). The words and the
 /// buttons are `PinnedMarginCard`; this only draws them.
 struct PinnedMarginCardView: View {
+    /// Where this copy draws (#6653 audit). The slot above the title takes the cards that hold the slot; a card that comes
+    /// and goes by itself as play moves on (`Subject.floatsOverPane`, a link note's) floats over the pane's top instead, so
+    /// it moves no button. The player puts one copy in each place; each draws only its own cards.
+    enum Placement { case slot, floating }
+
     @EnvironmentObject private var model: Gate1AppModel
+    var placement: Placement = .slot
     @State private var playbackTick = 0 // bumped by each progress tick: the countdown follows the playhead (#2074)
     @State private var caughtUpShare: PlainTextShare? // "Let Cole know" on the caught-up card (#4785)
     /// Says a line to VoiceOver. A test's own, so it can show the first card is announced (#6255).
@@ -24,9 +30,9 @@ struct PinnedMarginCardView: View {
         // has 0 spacing too, so an empty slot still takes no room.
         VStack(spacing: 0) {
             // The voice's own clock runs while the episode is paused, so no playback tick moves this: refresh twice a second.
-            if model.pinnedMarginCard != nil {
+            if let card = model.pinnedMarginCard, draws(card) {
                 TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                    if let card = model.pinnedMarginCard { content(card) }
+                    if let card = model.pinnedMarginCard, draws(card) { content(card) }
                 }
                 .followsPlaybackClock(model.playbackClock, tick: $playbackTick) // only while a card is up, as before
             }
@@ -38,11 +44,16 @@ struct PinnedMarginCardView: View {
         // decides; the stages that play aloud, and a guided Margin's 420 ms beat, stay silent. The key carries the Margin's
         // id because two single-Margin packets from one sender make equal cards, and `onChange` ignores equal values.
         .onChange(of: announcementKey) { previous, key in
+            guard placement == .slot else { return } // said once, by the slot's copy, wherever the card draws
             let guided = model.pendingImportedCommentary.map(model.effectiveRevealMode) == .guided
             if let text = VoiceOverAnnouncements.marginCard(from: previous, to: key, playsByItself: guided) {
                 announce(text)
             }
         }
+    }
+
+    private func draws(_ card: PinnedMarginCard) -> Bool {
+        card.subject.floatsOverPane == (placement == .floating)
     }
 
     private var announcementKey: VoiceOverAnnouncements.CardKey {

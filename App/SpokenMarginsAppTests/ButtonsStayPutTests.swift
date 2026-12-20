@@ -192,6 +192,43 @@ final class ButtonsStayPutTests: XCTestCase {
         }
     }
 
+    // MARK: - A link note's card (#6653 audit)
+
+    /// Play reaching a quote link's note raises "Link note · about 31:05" for 30 s and takes it away. It floats over the top of
+    /// Now (`floatingCard`), so the quote link card's Keep and More, and a Nearby Margins row under them, hold still whether
+    /// the card is up or not. In the pinned slot it pushed them all down by its height and back up 30 s later.
+    func testALinkNotesCardMovesNoButtonOnNowWhenPlayRaisesIt() async throws {
+        let note = QuoteLinkNotes.Note(
+            id: QuoteLinkNotes.arrivingId(2), number: 2, note: "The counterpoint", quote: nil, timeMs: 1_865_000, heard: false)
+        let landing = try XCTUnwrap(QuoteLinkNotes.landing(note, itemId: "item-1"))
+        let card = landing.card(noun: .episode)
+        XCTAssertTrue(card.subject.floatsOverPane)
+        let ids = ["probe.keep", "probe.more", "probe.goTo"]
+        for window in [Self.phone, Self.small] {
+            for size in [DynamicTypeSize.large, .accessibility1, .accessibility5] {
+                var perState: [[CGRect]] = []
+                for showing in [false, true] {
+                    let now = VStack(spacing: 12) {
+                        Text("Found it. About here.")
+                        HStack {
+                            Button("Keep") {}.accessibilityIdentifier("probe.keep")
+                            Button("2 more link notes") {}.accessibilityIdentifier("probe.more")
+                        }
+                        Button("Go to 31:05") {}.accessibilityIdentifier("probe.goTo")
+                    }
+                    .frame(maxWidth: .infinity)
+                    .floatingCard(maxHeight: 400) {
+                        if showing {
+                            PinnedMarginCardBody(card: card, detail: card.detail, isReview: false, navigationLocked: false, perform: { _ in })
+                        }
+                    }
+                    perState.append(try await frames(of: ids, in: now, size: size, window: window, pinnedTop: true))
+                }
+                for (index, id) in ids.enumerated() { assertSame(perState.map { $0[index] }, id, size, window) }
+            }
+        }
+    }
+
     // MARK: - Mounting
 
     private struct ControlsMissing: Error {}

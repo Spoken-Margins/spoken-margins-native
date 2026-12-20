@@ -294,8 +294,9 @@ extension Gate1AppModel {
         let notes = linkNotes(itemId: itemId)
         guard !notes.isEmpty,
               let note = QuoteLinkNotes.crossed(notes, previousMs: previous.currentMediaTimeMs, currentMs: current.currentMediaTimeMs),
-              // Never over another card still up (a friend's, an AI stop's, or a link note's): it keeps the slot.
-              silentMarginLanding.map({ !$0.isShowing(playhead: current.currentMediaTimeMs ?? 0) }) ?? true,
+              // Never over a friend's or an AI stop's card still up: it keeps the slot. A dismissed card, or another link
+              // note's, gives way, so no note's card is lost (#6653 audit).
+              QuoteLinkNotes.mayRaise(over: silentMarginLanding, playheadMs: current.currentMediaTimeMs ?? 0),
               let landing = QuoteLinkNotes.landing(note, itemId: itemId) else { return }
         silentMarginLanding = landing
     }

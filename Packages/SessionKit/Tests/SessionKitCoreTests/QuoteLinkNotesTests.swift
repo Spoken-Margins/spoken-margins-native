@@ -207,6 +207,31 @@ final class QuoteLinkNotesTests: XCTestCase {
         XCTAssertNil(QuoteLinkNotes.landing(notes[2], itemId: "item-1"), "a note with no place raises no card")
     }
 
+    /// Notes 15 s apart each raise their card (#6653 audit): a link note's card, up or dismissed, gives way to the next
+    /// note's. Before, the dismissed card for note 2 still "showed" until 31:35 and note 3 at 31:20 raised nothing, ever.
+    func testTheNextNotesCardReplacesALinkNotesCardUpOrDismissed() throws {
+        let two = try XCTUnwrap(QuoteLinkNotes.landing(
+            .init(id: QuoteLinkNotes.arrivingId(2), number: 2, note: "Two", quote: nil, timeMs: 1_865_000, heard: true), itemId: "item-1"))
+        XCTAssertTrue(QuoteLinkNotes.mayRaise(over: nil, playheadMs: 1_880_000), "a free slot")
+        XCTAssertTrue(QuoteLinkNotes.mayRaise(over: two, playheadMs: 1_880_000), "another link note's card still up")
+        XCTAssertTrue(QuoteLinkNotes.mayRaise(over: two.dismissed(), playheadMs: 1_880_000), "a dismissed card")
+        XCTAssertTrue(QuoteLinkNotes.mayRaise(over: two, playheadMs: 1_900_000), "its 30 s are over")
+    }
+
+    /// A friend's or an AI stop's card still up keeps the slot; dismissed or over, it gives way.
+    func testAFriendsOrAStopsCardStillUpKeepsTheSlot() throws {
+        for subject: PinnedMarginCard.Subject in [.friend("Ben"), .stop("Claude", .ai)] {
+            let friend = SilentMarginLanding(
+                itemId: "item-1", marginId: "m", subject: subject, words: "Hi", isApproximate: false, position: 1_860_000,
+                unit: .milliseconds)
+            XCTAssertFalse(QuoteLinkNotes.mayRaise(over: friend, playheadMs: 1_865_000), "\(subject) up")
+            XCTAssertTrue(QuoteLinkNotes.mayRaise(over: friend.dismissed(), playheadMs: 1_865_000), "\(subject) dismissed")
+            XCTAssertTrue(QuoteLinkNotes.mayRaise(over: friend, playheadMs: 1_900_000), "\(subject) over")
+            XCTAssertFalse(subject.floatsOverPane, "\(subject) holds the pinned slot")
+        }
+        XCTAssertTrue(PinnedMarginCard.Subject.linkNote(atMs: 1_865_000).floatsOverPane, "a link note's card floats over Now")
+    }
+
     /// Going to a kept note from its row lands on the same card, not on "Stop from Claude".
     func testGoingToAKeptNoteNamesItALinkNote() throws {
         let (layer, stops) = kept(try threeStops(), first: .init(mediaTimeMs: 1_492_000, heard: true))

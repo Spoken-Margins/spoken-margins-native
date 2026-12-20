@@ -212,6 +212,15 @@ public enum QuoteLinkNotes {
         }
     }
 
+    /// Whether a note reached in play may raise its card over `landing`, the landing already set (#6653 audit). A free
+    /// slot, a dismissed card and a card whose 30 s are over all give way, and so does another link note's card: notes 15 s
+    /// apart each get theirs. A friend's card or a stop's that is still up keeps the slot.
+    public static func mayRaise(over landing: SilentMarginLanding?, playheadMs: Int) -> Bool {
+        guard let landing else { return true }
+        if landing.isDismissed || !landing.isShowing(playhead: playheadMs) { return true }
+        return landing.subject.floatsOverPane
+    }
+
     /// The silent-stop card for a note the playhead reached (screen 9): "Link note · about 31:05" over the note, for 30 s
     /// of the episode (`SilentMarginLanding.showingMs`), nothing read aloud. Nil for a note with no place.
     public static func landing(_ note: Note, itemId: String) -> SilentMarginLanding? {
