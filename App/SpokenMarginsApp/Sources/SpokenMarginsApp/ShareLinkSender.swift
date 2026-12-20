@@ -107,6 +107,13 @@ final class ShareLinkSender: ObservableObject {
     /// A problem found while the share sheet was open is announced when the sheet closes, once.
     private var announcementWaitsForSheet = false
     private var announcedLinkID: String?
+    /// The shared item's cause for the link on screen (#6109), looked up as soon as the link is made, so it is known
+    /// before the check says the episode won't play and neither the line nor VoiceOver ever says the fallback "no public
+    /// audio link" for a blocked or private episode (audit on #6649). `found` stays nil until `done`, and after it when
+    /// the item couldn't be read.
+    private var causeLookup: (linkID: String, done: Bool, found: ShareLinkRepairLookup.Found?)?
+    /// A missing-audio problem waits for its cause before it is announced.
+    private var announcementWaitsForCause = false
     /// The text the share sheet hands over (#5264): the sentence for this share, then the link. Kept current here, on
     /// the main actor, whenever it could change; the sheet's item source reads it at the moment a destination is
     /// picked, so a finished check reaches the send and nothing ever waits on the check.
@@ -231,6 +238,10 @@ final class ShareLinkSender: ObservableObject {
                 // the sheet never sees an empty or stale text. The check runs beside the sheet and never delays it (#4454).
                 playCheckLinkID = playChecker.check(link: url, title: preview.source.title, packetBytes: packet.count)
                 announcedLinkID = nil
+                announcementWaitsForCause = false
+                // A cause or feed-check result belongs to the link it was found for; the new link reads its own.
+                clearRepair()
+                if let playCheckLinkID { startCauseLookup(linkID: playCheckLinkID) }
                 message.linkReady(url, linkID: playCheckLinkID)
                 state = .ready(url, companionFile: preview.needsCompanionFile ? packageURL : nil, packet: packageURL)
                 playOutcomesChanged(playChecker.outcomes)
@@ -313,6 +324,7 @@ final class ShareLinkSender: ObservableObject {
             playCheckLinkID = nil
             playCheckLine = nil
             clearRepair()
+            forgetCause()
             announcementWaitsForSheet = false
             return
         }
@@ -321,6 +333,7 @@ final class ShareLinkSender: ObservableObject {
         playCheckLinkID = nil
         playCheckLine = nil
         clearRepair()
+        forgetCause()
         announcementWaitsForSheet = false
     }
 
@@ -359,16 +372,7 @@ final class ShareLinkSender: ObservableObject {
     /// The line the screen draws: the check's, with its remedy replaced by the cause the app knows, or by what the
     /// feed check found. A fixed item's line says so plainly, with no warning.
     var shownPlayCheckLine: ShareLinkPlayCheck.Line? {
-        guard let line = playCheckLine else { return nil }
-        if let repairResult {
-            if repairResult.isFixed {
-                return ShareLinkPlayCheck.Line(kind: .checked, heading: ShareLinkRepair.line(for: repairResult), remedy: nil)
-            }
-            if repairResult == .checking, let repairCause { return line.naming(cause: ShareLinkRepair.causeLine(repairCause)) }
-            return line.naming(cause: ShareLinkRepair.line(for: repairResult))
-        }
-        guard let repairCause else { return line }
-        return line.naming(cause: ShareLinkRepair.causeLine(repairCause))
+        playCheckLine.map { ShareLinkRepair.shown($0, cause: repairCause, result: repairResult) }
     }
 
     /// Whether the line offers "Check the feed again" now.
@@ -396,14 +400,47 @@ final class ShareLinkSender: ObservableObject {
     }
 
     private func lookUpRepairCause(for line: ShareLinkPlayCheck.Line, linkID: String) {
-        guard let reason = line.reason, ShareLinkRepair.isRepairable(reason), repairCause == nil,
-              let itemId, let repairLookup else { return }
-        Task { @MainActor [weak self] in
-            guard let found = await repairLookup.cause(itemId) else { return }
-            guard let self, self.playCheckLinkID == linkID, self.repairCause == nil else { return }
-            self.repairCause = found.cause
-            self.canCheckFeed = found.canCheckFeed
+        guard ShareLinkRepair.announcementWaitsForCause(line) else { return }
+        startCauseLookup(linkID: linkID)
+        applyCause()
+    }
+
+    /// Reads the shared item's cause once per link; the line takes it when the check says the episode won't play.
+    private func startCauseLookup(linkID: String) {
+        guard causeLookup?.linkID != linkID else { return }
+        guard let itemId, let repairLookup else {
+            causeLookup = nil
+            return
         }
+        causeLookup = (linkID, false, nil)
+        Task { @MainActor [weak self] in
+            let found = await repairLookup.cause(itemId)
+            guard let self, self.causeLookup?.linkID == linkID else { return }
+            self.causeLookup = (linkID, true, found)
+            self.applyCause()
+        }
+    }
+
+    /// Gives a missing-audio line its cause once both are in, then says the problem if it waited for the cause.
+    private func applyCause() {
+        guard let id = playCheckLinkID, let lookup = causeLookup, lookup.linkID == id, lookup.done else { return }
+        if let line = playCheckLine, ShareLinkRepair.announcementWaitsForCause(line), repairCause == nil,
+           let found = lookup.found {
+            repairCause = found.cause
+            canCheckFeed = found.canCheckFeed
+        }
+        guard announcementWaitsForCause else { return }
+        announcementWaitsForCause = false
+        if case .ready = state {
+            announcementWaitsForSheet = true
+        } else {
+            announceProblemIfNeeded()
+        }
+    }
+
+    private func forgetCause() {
+        causeLookup = nil
+        announcementWaitsForCause = false
     }
 
     private func clearRepair() {
@@ -416,9 +453,18 @@ final class ShareLinkSender: ObservableObject {
     private func announceProblemIfNeeded() {
         guard let id = playCheckLinkID, announcedLinkID != id, let line = playCheckLine, line.isAnnounced,
               playChecker.isLineDrawn(for: id), !playChecker.bannerWasShown(for: id) else { return }
+        // A missing-audio problem is said with its cause, never the fallback words the screen won't show (audit on
+        // #6649): while the item is still being read, the announcement waits for it.
+        if ShareLinkRepair.announcementWaitsForCause(line), let lookup = causeLookup, lookup.linkID == id, !lookup.done {
+            announcementWaitsForCause = true
+            return
+        }
         announcedLinkID = id
+        let spoken = ShareLinkRepair.shown(line, cause: repairCause, result: repairResult)
         #if canImport(UIKit)
-        UIAccessibility.post(notification: .announcement, argument: line.accessibilityLabel)
+        UIAccessibility.post(notification: .announcement, argument: spoken.accessibilityLabel)
+        #else
+        _ = spoken
         #endif
     }
 

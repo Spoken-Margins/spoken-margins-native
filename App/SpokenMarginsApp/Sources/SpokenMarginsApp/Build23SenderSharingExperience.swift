@@ -1261,7 +1261,13 @@ struct Build23SenderSharingExperience: View {
         presentVerifiedSystemShare()
     }
 
+    /// Every way of sending the file comes through here, so none sends a packet made before "Check the feed again"
+    /// changed the item (#6109; "Send as a file" and "Open system share sheet" did, audit on #6649).
     private func presentVerifiedSystemShare() {
+        if coordinator.packetOutdated {
+            coordinator.send(.rebuildAndShare(.file))
+            return
+        }
         coordinator.send(.presentSystemShare)
         guard let verifiedURL = coordinator.verifiedShareFileURL else { return }
         coordinator.recordSystemShareShown()

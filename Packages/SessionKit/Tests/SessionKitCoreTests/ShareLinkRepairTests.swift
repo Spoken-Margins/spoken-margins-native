@@ -186,4 +186,78 @@ final class ShareLinkRepairTests: XCTestCase {
         XCTAssertFalse(SessionEngine.reimportLiftsFeedBlock(candidate(blocked: true), item: blocked, listenerAdded: true), "still blocked")
         XCTAssertFalse(SessionEngine.reimportLiftsFeedBlock(candidate(blocked: nil), item: Self.episode(), listenerAdded: true), "nothing to lift")
     }
+
+    // MARK: What the screen shows and VoiceOver says (audit on #6649)
+
+    /// The announcement reads the same line the screen draws, so a blocked, private or phone-only episode is never
+    /// said to have "no public audio link", whatever the feed check is doing.
+    func testTheSpokenLineNamesTheCauseNeverTheFallback() throws {
+        let line = try XCTUnwrap(ShareLinkPlayCheck.line(for: .problem(.noEpisodeAudio)))
+        XCTAssertTrue(ShareLinkRepair.announcementWaitsForCause(line), "a missing-audio problem waits for its cause")
+        XCTAssertTrue(line.accessibilityLabel.contains("no public audio"), "the fallback the screen must replace")
+        let results: [ShareLinkRepair.Result?] = [nil, .checking, .feedCleared, .clearedButPrivate, .stillHidden, .notInFeed, .couldNotReach]
+        for cause in [ShareLinkRepair.Cause.showHidesEpisode, .privateFeed, .audioOnlyOnPhone] {
+            for result in results {
+                let spoken = ShareLinkRepair.shown(line, cause: cause, result: result).accessibilityLabel
+                XCTAssertFalse(spoken.contains("no public audio"), "\(cause) \(String(describing: result)): \(spoken)")
+            }
+        }
+        XCTAssertEqual(
+            ShareLinkRepair.shown(line, cause: .showHidesEpisode, result: nil).accessibilityLabel,
+            "Warning. Your friend's browser plays your Margins without the episode. The show hides this episode from podcast apps.")
+        let fixed = ShareLinkRepair.shown(line, cause: .showHidesEpisode, result: .feedCleared)
+        XCTAssertFalse(fixed.isAnnounced, "a fixed item is no warning")
+        XCTAssertEqual(fixed.accessibilityLabel, "Fixed: your next link plays the episode.")
+        for reason in ShareLinkPlayCheck.Reason.allCases where reason != .noEpisodeAudio {
+            let other = try XCTUnwrap(ShareLinkPlayCheck.line(for: .problem(reason)))
+            XCTAssertFalse(ShareLinkRepair.announcementWaitsForCause(other), "\(reason) keeps its own words")
+        }
+    }
+
+    // MARK: The followed show's stored entry takes the lift (audit on #6649)
+
+    private static func entry(id: String, subscription: String, guid: String?, audio: String = enclosure, blocked: Bool?) -> FeedEntry {
+        var entry = FeedEntry(
+            id: id, subscriptionId: subscription, canonicalURL: "https://example.com/show/\(id)", audioURL: audio,
+            title: "Episode", episodeGUID: guid)
+        entry.publisherBlocked = blocked
+        return entry
+    }
+
+    private static func subscription(id: String, feed: String) -> FeedSubscription {
+        FeedSubscription(id: id, source: SourceIdentity(id: id, kind: .podcastFeed, canonicalURL: feed, host: "feeds.example.com"))
+    }
+
+    /// After "Check the feed again" lifts the item's block, adding the episode again from the show's list before the
+    /// next refresh must not put the block back from the entry stored while the feed was blocked.
+    func testALiftReachesTheShowsStoredEntrySoAReAddKeepsItLifted() throws {
+        let repository = InMemorySessionRepository()
+        try repository.saveFeedSubscription(Self.subscription(id: "own", feed: "HTTPS://FEEDS.example.com/show.rss/"))
+        try repository.saveFeedSubscription(Self.subscription(id: "other", feed: "https://feeds.example.com/other.rss"))
+        try repository.saveFeedEntry(Self.entry(id: "this", subscription: "own", guid: "show-ep-12", blocked: true))
+        try repository.saveFeedEntry(Self.entry(id: "sibling", subscription: "own", guid: "show-ep-11", audio: "https://media.example.com/episode-11.mp3", blocked: true))
+        try repository.saveFeedEntry(Self.entry(id: "elsewhere", subscription: "other", guid: "show-ep-12", blocked: true))
+        try repository.saveFeedEntry(Self.entry(id: "no-guid", subscription: "own", guid: nil, audio: "HTTPS://MEDIA.example.com/episode-12.mp3#t=0", blocked: true))
+
+        let lifted = Self.episode() // the item after the recheck: no block
+        let blockedEntry = try XCTUnwrap(repository.loadFeedEntries(subscriptionId: "own").first { $0.id == "this" })
+        var reAdded = lifted
+        blockedEntry.fillEpisodeIdentity(of: &reAdded, showTitle: "Harbor Review", liftsFeedBlock: true)
+        XCTAssertEqual(reAdded.publisherBlocked, true, "without the entry lift a re-add puts the block back")
+
+        XCTAssertEqual(try PublisherBlockRecheck.liftStoredEntries(for: lifted, in: repository), 2)
+        let stored = Dictionary(uniqueKeysWithValues: try repository.loadFeedEntries(subscriptionId: nil).map { ($0.id, $0.publisherBlocked) })
+        XCTAssertEqual(stored["this"], .some(false))
+        XCTAssertEqual(stored["no-guid"], .some(false), "matched by its audio address when it has no GUID")
+        XCTAssertEqual(stored["sibling"], .some(true), "another episode keeps its block")
+        XCTAssertEqual(stored["elsewhere"], .some(true), "another feed's entry is not this feed's answer")
+
+        let liftedEntry = try XCTUnwrap(repository.loadFeedEntries(subscriptionId: "own").first { $0.id == "this" })
+        for listenerAdded in [true, false] {
+            var again = lifted
+            liftedEntry.fillEpisodeIdentity(of: &again, showTitle: "Harbor Review", liftsFeedBlock: listenerAdded)
+            XCTAssertNil(again.publisherBlocked, "listenerAdded \(listenerAdded)")
+        }
+        XCTAssertEqual(try PublisherBlockRecheck.liftStoredEntries(for: Self.episode(feed: nil), in: repository), 0, "no feed known")
+    }
 }

@@ -42,6 +42,30 @@ public enum ShareLinkRepair {
         }
     }
 
+    /// The line the screen draws and VoiceOver reads: the check's own line with its remedy replaced by the cause the app
+    /// found on its item, or by what "Check the feed again" found. A fixed item's line says so plainly, with no warning.
+    /// The screen and its announcement both read this, so VoiceOver never says a remedy the screen doesn't show (audit on
+    /// #6649).
+    public static func shown(
+        _ line: ShareLinkPlayCheck.Line, cause: Cause?, result: Result?
+    ) -> ShareLinkPlayCheck.Line {
+        if let result {
+            if result.isFixed {
+                return ShareLinkPlayCheck.Line(kind: .checked, heading: Self.line(for: result), remedy: nil)
+            }
+            if result == .checking, let cause { return line.naming(cause: causeLine(cause)) }
+            return line.naming(cause: Self.line(for: result))
+        }
+        guard let cause else { return line }
+        return line.naming(cause: causeLine(cause))
+    }
+
+    /// Whether a problem line must wait for the item's cause before it is announced: only a missing-audio line, whose
+    /// fallback remedy ("no public audio link") is wrong for a blocked or private episode.
+    public static func announcementWaitsForCause(_ line: ShareLinkPlayCheck.Line) -> Bool {
+        line.reason.map(isRepairable) == true
+    }
+
     /// Whether the cause has a repair: only a feed block, which the publisher can take off.
     public static func offersFeedCheck(_ cause: Cause) -> Bool { cause == .showHidesEpisode }
 

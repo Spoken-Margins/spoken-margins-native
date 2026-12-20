@@ -47,7 +47,15 @@ enum ShareLinkFeedRecheck {
         do {
             try engine.liftPublisherBlock(itemId: itemId)
             itemChanged()
-            if let store = try? model.requireStore() { _ = try? await model.reloadLibraryRowsOffMain(store: store) }
+            if let store = try? model.requireStore() {
+                // The followed show's stored entries for this episode take the lift too, or adding it again from the
+                // show's list before the next refresh puts the block back (audit on #6649).
+                let lifted = repair.item
+                let entriesLifted = (try? await StoreReader(store).read { try PublisherBlockRecheck.liftStoredEntries(for: lifted, in: $0) }) ?? 0
+                // The show's list on screen hands its own copy of an entry to an add, so it is read again.
+                if entriesLifted > 0 { await model.reloadFollowedSourceEntries() }
+                _ = try? await model.reloadLibraryRowsOffMain(store: store)
+            }
         } catch {
             return .couldNotReach
         }
