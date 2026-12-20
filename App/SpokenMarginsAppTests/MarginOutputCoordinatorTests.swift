@@ -382,7 +382,9 @@ final class MarginOutputCoordinatorTests: XCTestCase {
         try GrownNotesDestinationStore(fileURL: f.root.appendingPathComponent("destinations.json").appendingPathExtension("grown-notes.json"))
             .save(grown)
         let coordinator = try f.makeCoordinator(old)
-        try await pollUntil { coordinator.grownDestinations.count == grown.count }
+        // Wait for the load itself, never for the count: with no grown folders the count is right at once, and a pick
+        // made before the load ends is refused ("Your notes folders couldn't be read"), as it was on main-t3 (#6685).
+        try await pollUntil { coordinator.canSaveGrown }
         XCTAssertEqual(coordinator.grownDestinations.count, grown.count)
         return coordinator
     }

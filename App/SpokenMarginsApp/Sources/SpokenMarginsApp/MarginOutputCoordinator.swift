@@ -137,8 +137,9 @@ final class MarginOutputCoordinator: ObservableObject {
     private let grownStore: GrownNotesDestinationStore
     private let grownJournalURL: () throws -> URL
     /// False until the grown folders are loaded (off the main thread, just after launch), and for good if they can't be
-    /// read: nothing saves over a file this build hasn't read.
-    private var canSaveGrown = false
+    /// read: nothing saves over a file this build hasn't read. Tests wait on it: a count of grown folders is already
+    /// right before the load ends when there are none (#6685).
+    private(set) var canSaveGrown = false
     /// Every read and write of `GrownNotesDestinations.json` runs here, in order, off the main thread.
     private let grownFileQueue = DispatchQueue(label: "com.spokenmargins.grown-notes-destinations")
     private var grownWriter: GrownNotesWriter?
