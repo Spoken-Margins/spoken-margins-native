@@ -141,7 +141,11 @@ final class MarginFilingCenter: ObservableObject {
 
     /// Shown Margins still waiting for the phone's suggestion: none while the model can't run, since none will come.
     private func waitingCount(_ marginIDs: [String]) -> Int {
-        guard hasProjects, modelReady, canSave, conditions().allowsModel else { return 0 }
+        // The model's availability is read here, not `modelReady`, which is set only once asking starts: on a cold launch
+        // the screen draws first. Before the filings file is read every Margin counts as waiting; a file that can't be
+        // read never gets asks, so nothing waits.
+        guard hasProjects, client?.availability().isAvailable == true, !isLoaded || canSave, conditions().allowsModel
+        else { return 0 }
         let key = MarginProjectSuggestion.projectsKey(projects.map {
             MarginProjectSuggestion.Candidate(id: $0.id, name: $0.name, note: $0.filingNote)
         })
@@ -151,19 +155,14 @@ final class MarginFilingCenter: ObservableObject {
         return book.waitingForSuggestion(marginIDs, askable: askable, projectsKey: key)
     }
 
-    /// Whether chips show on `screen` this visit. Without a screen (a view not in a list) they follow the projects.
+    /// Whether chips show on `screen` this visit, decided by the first chip the screen draws: a screen that drew with no
+    /// projects yet keeps its chips off this visit, even if projects load later. Without a screen (a view not in a list)
+    /// they follow the projects.
     func chipsShown(screen: String?) -> Bool {
-        guard hasProjects else { return false }
-        guard let screen else { return true }
-        if let held = chipHolds[screen] { return held }
-        chipHolds[screen] = true
-        return true
-    }
-
-    /// A screen drew with no projects yet: its chips stay off this visit, even if projects load later.
-    func noteNoChips(screen: String?) {
-        guard let screen, chipHolds[screen] == nil else { return }
-        chipHolds[screen] = false
+        guard let screen else { return hasProjects }
+        if let held = chipHolds[screen] { return held && hasProjects }
+        chipHolds[screen] = hasProjects
+        return hasProjects
     }
 
     /// The listener made a project (New Project in Settings or a chip's menu): chips show on every open screen.

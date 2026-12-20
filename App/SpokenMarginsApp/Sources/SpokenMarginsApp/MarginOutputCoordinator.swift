@@ -405,7 +405,9 @@ final class MarginOutputCoordinator: ObservableObject {
         switch destinationUsing(folder: url) {
         case .old(let existing): return existing
         case .grown(let existing):
-            notice = MarginOutputStatus.failure("\(existing.name) already gets your Margins from this folder.")
+            notice = MarginOutputStatus.failure(existing.filedOnly
+                ? MarginFilingWords.folderTaken(by: existing.name) // a project gets only filed Margins (#6061)
+                : "\(existing.name) already gets your Margins from this folder.")
             return nil
         case nil: return addNewDestination(folder: url)
         }

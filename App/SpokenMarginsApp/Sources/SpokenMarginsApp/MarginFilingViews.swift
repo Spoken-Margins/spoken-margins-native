@@ -55,9 +55,6 @@ struct MarginFilingChip: View {
             .trackedSheet(isPresented: $addingProject) {
                 if let output = center.output { NewProjectSheet(coordinator: output) }
             }
-        } else {
-            Color.clear.frame(width: 0, height: 0)
-                .onAppear { center.noteNoChips(screen: screen) }
         }
     }
 

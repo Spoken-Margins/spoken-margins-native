@@ -10,6 +10,8 @@ struct PlaybackMarginsView: View {
     @EnvironmentObject private var model: Gate1AppModel
     @State private var filter: PlaybackMarginsList.Filter = .all
     @State private var playbackTick = 0 // the jump icons follow the playhead (#2074)
+    /// The item the filing holds (#6061) were made for, so they are cleared for that item, not whatever is selected now.
+    @State private var drawnItemID: String?
 
     var body: some View {
         let _ = playbackTick
@@ -71,7 +73,12 @@ struct PlaybackMarginsView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("margins.screen")
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
-        .onDisappear { MarginFilingCenter.shared.screenLeft(Self.filingScreen(model.selectedItem.id)) }
+        // Another item on the same screen is a new visit: the old item's holds go, and they go for the item drawn.
+        .task(id: source.itemId) {
+            if let old = drawnItemID, old != source.itemId { MarginFilingCenter.shared.screenLeft(Self.filingScreen(old)) }
+            drawnItemID = source.itemId
+        }
+        .onDisappear { MarginFilingCenter.shared.screenLeft(Self.filingScreen(drawnItemID ?? source.itemId)) }
     }
 
     /// The File all bar's hold (#6061) is per item: a newly loaded item decides again.
