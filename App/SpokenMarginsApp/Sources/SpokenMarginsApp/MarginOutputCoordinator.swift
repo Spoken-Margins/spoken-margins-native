@@ -801,6 +801,8 @@ extension MarginOutputCoordinator {
         for existing in grownDestinations {
             guard let picked = try? folders.resolve(existing.bookmark).url,
                   existing.notesFolder(in: picked).standardizedFileURL.path == notesPath else { continue }
+            // A project's folder takes only the Margins filed in it (#6061); Grow your notes would write every Margin there.
+            if existing.filedOnly { return .failed(MarginFilingWords.folderTaken(by: existing.name)) }
             return .picked(GrownPick(destinationID: existing.id, created: false, name: existing.name,
                                      notesFolderName: existing.notesFolder(in: picked).lastPathComponent, alreadyWriting: true))
         }
@@ -1145,6 +1147,7 @@ extension MarginOutputCoordinator {
         let before = grownDestinations
         grownDestinations.removeAll { $0.id == id }
         guard persistGrown() else { grownDestinations = before; return }
+        MarginFilingCenter.shared.setProjects(grownDestinations)
         grownPlanners[id] = nil
         grownRecreate.remove(id)
         grownFolderMissing.remove(id)
@@ -1254,19 +1257,24 @@ extension MarginOutputCoordinator {
             let key = [
                 "grown", destination.id, path, destination.shape.rawValue, String(destination.linksNotes),
                 String(destination.includesContext), String(destination.marginsSince?.timeIntervalSince1970 ?? 0),
-                (destination.earlierMargins ?? []).joined(separator: ","),
+                (destination.earlierMargins ?? []).joined(separator: ","), String(destination.filedOnly),
             ].joined(separator: "|")
             let planner = grownPlanners[destination.id] ?? MarginNotePassPlanner()
             let pass = try await Task.detached(priority: .utility) { try planner.plan(store: store, targetKey: key) }.value
             guard isCurrentGrown(destination) else { return }
+            var deliveredFilings: Set<String>?
             if pass.scope != .nothing {
                 var sessionIds: Set<String>?
                 if case .sessions(let changed) = pass.scope { sessionIds = changed }
                 let since = destination.marginsSince
                 let earlier = Set(destination.earlierMargins ?? [])
+                // A project (#6061) writes only the Margins the listener filed in it.
+                let only: Set<String>? = destination.filedOnly ? MarginFilingCenter.shared.book.filedMarginIDs(project: destination.id) : nil
+                deliveredFilings = only
                 // Composed on a background task; the writer is an actor, so the writes stay off the main thread too.
                 let items = try await Task.detached(priority: .utility) {
-                    try GrownNotesComposer.items(store: store, sessionIds: sessionIds, marginsSince: since, earlierMargins: earlier)
+                    try GrownNotesComposer.items(
+                        store: store, sessionIds: sessionIds, marginsSince: since, earlierMargins: earlier, onlyMargins: only)
                 }.value
                 guard isCurrentGrown(destination) else { return }
                 let recreate = grownRecreate.remove(destination.id) != nil
@@ -1293,6 +1301,12 @@ extension MarginOutputCoordinator {
                 setGrownStatus(Self.grownStatus(GrownNotesWriter.Report(), name: destination.name), for: destination.id)
             }
             grownPlanners[destination.id, default: MarginNotePassPlanner()].commit(pass, noteIDs: [], keptEditIDs: [])
+            // A Margin filed or moved while this pass wrote: its change was cleared with the pass, so the next pass reads
+            // every session again rather than leave that note wrong until the repair pass.
+            if let deliveredFilings, MarginFilingCenter.shared.book.filedMarginIDs(project: destination.id) != deliveredFilings {
+                grownPlanners[destination.id] = nil
+                deliverSoon()
+            }
         } catch is NeedsFolderAccess {
         } catch {
             setGrownStatus(.failure(ListenerErrorText.line(prefix: "Delivery needs attention:", error: error)), for: destination.id)
@@ -1398,6 +1412,7 @@ extension MarginOutputCoordinator {
                 return loaded
             }
             grownDestinations = loaded
+            MarginFilingCenter.shared.setProjects(loaded)
             // A folder switched over is in both files until the switch finishes: the new file wins, so it is never
             // delivered twice.
             destinations = GrownNotesDestinationStore.merged(old: destinations, grown: loaded)
@@ -1430,5 +1445,81 @@ private final class BackgroundWork {
         UIApplication.shared.endBackgroundTask(identifier)
         identifier = .invalid
         #endif
+    }
+}
+
+// MARK: - Projects (#6061)
+
+/// A project is a grown notes folder that writes only the Margins the listener filed in it (`MarginFilingCenter`). It is
+/// saved in `ProjectFolders.json` (`GrownNotesDestinationStore`), so a build from before #6061 never sees it.
+extension MarginOutputCoordinator {
+    var projects: [GrownNotesDestination] { grownDestinations.filter(\.filedOnly) }
+
+    enum ProjectAddOutcome: Equatable {
+        case added(String)
+        case failed(String)
+    }
+
+    /// New Project: a name, "What goes here", and the folder its notes go in. The folder may not be one another folder
+    /// already writes into (#6004 rule 3), or the two would write over each other.
+    func addProject(name: String, note: String?, folder url: URL) async -> ProjectAddOutcome {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return .failed("Give the project a name.") }
+        guard canSaveGrown else {
+            return .failed("Your notes folders couldn't be read, so no project can be added. Your Margins remain safely in the Library.")
+        }
+        let granted = url.startAccessingSecurityScopedResource()
+        defer { if granted { url.stopAccessingSecurityScopedResource() } }
+        let pickedPath = url.standardizedFileURL.path
+        for existing in grownDestinations {
+            guard let picked = try? folders.resolve(existing.bookmark).url,
+                  existing.notesFolder(in: picked).standardizedFileURL.path == pickedPath else { continue }
+            return .failed(MarginFilingWords.folderTaken(by: existing.name))
+        }
+        for old in destinations {
+            guard let oldFolder = try? folders.resolve(old.bookmark).url, oldFolder.standardizedFileURL.path == pickedPath else { continue }
+            return .failed(MarginFilingWords.folderTaken(by: old.name))
+        }
+        do {
+            var project = GrownNotesDestination(
+                name: name, bookmark: try folders.makeBookmark(url), notesSubfolder: nil, linksNotes: false, shape: .item
+            )
+            project.filedOnly = true
+            project.filingNote = Self.trimmedNote(note)
+            grownDestinations.append(project)
+            guard persistGrown() else {
+                grownDestinations.removeAll { $0.id == project.id }
+                return .failed(notice?.message ?? "Couldn't save the project.")
+            }
+            folderNames[project.id] = url.lastPathComponent
+            MarginFilingCenter.shared.setProjects(grownDestinations)
+            start()
+            deliverSoon()
+            return .added(project.id)
+        } catch {
+            return .failed(ListenerErrorText.line(prefix: "Couldn't use that folder:", error: error))
+        }
+    }
+
+    /// The project's page: its name and "What goes here". A change asks still-unanswered Margins again.
+    func updateProject(_ id: String, name: String, note: String?) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let project = grownDestination(id), project.filedOnly else { return }
+        let trimmed = Self.trimmedNote(note)
+        guard project.name != name || project.filingNote != trimmed else { return }
+        updateGrown(id, save: true) { $0.name = name; $0.filingNote = trimmed }
+        MarginFilingCenter.shared.setProjects(grownDestinations)
+    }
+
+    /// A Margin was filed, moved or un-filed: each project rebuilds those sessions on the next pass, within seconds.
+    func noteFilingChange(sessions: Set<String>) {
+        guard !sessions.isEmpty else { return }
+        for project in projects { grownPlanners[project.id, default: MarginNotePassPlanner()].noteChanges(inSessions: sessions) }
+        deliverSoon()
+    }
+
+    nonisolated static func trimmedNote(_ note: String?) -> String? {
+        let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed
     }
 }

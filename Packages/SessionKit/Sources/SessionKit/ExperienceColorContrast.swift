@@ -516,6 +516,11 @@ public enum AppColorContrastAudit {
         onTint("link run pressed row words", foreground: AppSemanticColorRGB.text, tint: "evergreen", tintColor: AppSemanticColorRGB.evergreen, alpha: 0.1, over: AppSemanticColorRGB.panel, baseName: "panel"),
         onTint("link run pressed row destination", foreground: AppSemanticColorRGB.secondaryText, tint: "evergreen", tintColor: AppSemanticColorRGB.evergreen, alpha: 0.1, over: AppSemanticColorRGB.panel, baseName: "panel"),
         onTint("line-up picture landed line", foreground: AppSemanticColorRGB.white, tint: "listeningAccent", tintColor: AppSemanticColorRGB.listeningAccent, alpha: 0.14, over: AppSemanticColorRGB.watchControl, baseName: "watch control"),
+        // #6061: the filing chip and the file-all bar on the listening surface. A filed chip is white on listeningAccent at 0.16;
+        // the bar is listeningAccent at 0.12, with its title white and its counts line in the listening secondary.
+        onTint("filed chip label", foreground: AppSemanticColorRGB.white, tint: "listeningAccent", tintColor: AppSemanticColorRGB.listeningAccent, alpha: 0.16, over: AppSemanticColorRGB.listeningBackground, baseName: "listening background"),
+        onTint("file-all bar title", foreground: AppSemanticColorRGB.white, tint: "listeningAccent", tintColor: AppSemanticColorRGB.listeningAccent, alpha: 0.12, over: AppSemanticColorRGB.listeningBackground, baseName: "listening background"),
+        onTint("file-all bar counts", foreground: AppSemanticColorRGB.listeningSecondary, tint: "listeningAccent", tintColor: AppSemanticColorRGB.listeningAccent, alpha: 0.12, over: AppSemanticColorRGB.listeningBackground, baseName: "listening background"),
         // #5475: Find the good parts' refused Paste, its message in text on ochre at 0.14, on the sheet's bone or a panel.
         onTint("good parts refusal message", foreground: AppSemanticColorRGB.text, tint: "ochre", tintColor: AppSemanticColorRGB.ochre, alpha: 0.14, over: AppSemanticColorRGB.bone, baseName: "bone"),
         onTint("good parts refusal message", foreground: AppSemanticColorRGB.text, tint: "ochre", tintColor: AppSemanticColorRGB.ochre, alpha: 0.14, over: AppSemanticColorRGB.panel, baseName: "panel")

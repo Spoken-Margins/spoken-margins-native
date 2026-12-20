@@ -3175,6 +3175,54 @@
    "distinct_because": "a different destination: an Obsidian vault with links"
   },
   {
+   "id": "margin-project-filing",
+   "name": "File each Margin in a project (on-device suggestions)",
+   "job": "get margins into my notes",
+   "use_cases": [
+    "meetings",
+    "pkm"
+   ],
+   "stage": "expert",
+   "shown_from": "expert",
+   "needs": [
+    "c.first_margin"
+   ],
+   "before": "pkm.destination_set",
+   "after": "pkm.note_written",
+   "entry": {
+    "screen": "PlaybackMarginsView",
+    "taps_from_launch": 2,
+    "cite": "MarginFilingViews.swift:18"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "each filed Margin written into its project's folder, one note per item holding only that project's Margins (the #6004 writer)",
+    "returns_via": null,
+    "terminal": "the project's folder IS the destination; the chip on each Margin says where it went and re-files it"
+   },
+   "feeds": [],
+   "fed_by": [
+    "record-margin-button"
+   ],
+   "siblings": [
+    "notes-folder-destination",
+    "obsidian-linked-notes"
+   ],
+   "origin": {
+    "issue": "#6061",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "https://github.com/Spoken-Margins/spoken-margins-native/issues/6061#issuecomment-7849040438"
+   },
+   "status": "armed",
+   "notes": "A project is a grown notes folder with filedOnly, saved in ProjectFolders.json. Suggestions from FoundationModels on the phone only; no chip until a project exists. New Project in Settings > Notes & Files and in the chip's menu.",
+   "role": "step",
+   "passes": [
+    "pkm.note_written"
+   ],
+   "distinct_because": "sorts each Margin among the listener's own notes folders; it writes through the same grown notes writer, not a new way out"
+  },
+  {
    "id": "offline-storage",
    "name": "Offline Storage (budget, clear reproducible audio, Recently Deleted)",
    "job": "free up storage",
