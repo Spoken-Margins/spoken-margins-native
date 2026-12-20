@@ -18,6 +18,10 @@ final class PlaybackBarRenderer {
         var thumbX: CGFloat
         var scale: CGFloat
         var fill: CGColor
+        /// The thumb's top edge: a quote link's cue diamond sits just above it (#6505).
+        var thumbMinY: CGFloat = 0
+        /// `evergreen` as the player draws it: a quote link's notes and its finding band (#6505).
+        var linkNote: CGColor = UIColor.systemGreen.cgColor
     }
 
     /// The segments and diamonds sit in this layer, which the slider puts behind its thumb.
@@ -36,6 +40,14 @@ final class PlaybackBarRenderer {
     /// The actual drawn stacks and diamond bounds, reused by VoiceOver without a second layout calculation.
     private(set) var renderedStacks: [RenderedStack] = []
 
+    struct RenderedLinkNote: Equatable {
+        let note: PlaybackBarLayout.LinkNote
+        let frame: CGRect
+    }
+
+    /// A quote link's drawn notes (#6505), each its own VoiceOver element: "Link note, about 31 minutes".
+    private(set) var renderedLinkNotes: [RenderedLinkNote] = []
+
     static let trackThickness: CGFloat = 4
     private static let gap: CGFloat = 2
     private static let diamondHalf: CGFloat = 4.5
@@ -45,6 +57,25 @@ final class PlaybackBarRenderer {
 
     private let trackLayer = CALayer()
     private let marksLayer = CALayer()
+    /// A quote link's notes (#6505): hollow evergreen diamonds centred on the track, never dimmed (they are silent, so
+    /// Margins off changes nothing), and the soft band under the track while its card is finding the quote.
+    private let linkNotesLayer = CALayer()
+    private let bandLayer = CALayer()
+    private static let linkNoteHalf: CGFloat = 5
+    private static let bandHeight: CGFloat = 14
+    /// Wider than the thumb, so the band shows around it even when the stretch is a sliver of a long episode.
+    private static let bandMinimumWidth: CGFloat = 44
+    private static let bandAlpha: CGFloat = 0.45
+    private var drawnLinkNotes: DrawnLinkNotes?
+
+    private struct DrawnLinkNotes: Equatable {
+        var notes: [PlaybackBarLayout.LinkNote]
+        var length: Double
+        var lower: CGFloat
+        var upper: CGFloat
+        var trackMidY: CGFloat
+        var thumbMinY: CGFloat
+    }
     /// The stop set's ticks (#5475), above the track and never dimmed: stops are silent, so Margins off changes nothing.
     private let stopTicksLayer = CALayer()
     private var stopTicks: [CALayer] = []
@@ -68,8 +99,13 @@ final class PlaybackBarRenderer {
         trackLayer.name = "playback-bar-track"
         marksLayer.name = "playback-bar-marks"
         stopTicksLayer.name = "playback-bar-stops"
+        linkNotesLayer.name = "playback-bar-link-notes"
+        bandLayer.name = "bar-link-band"
+        bandLayer.isHidden = true
+        layer.addSublayer(bandLayer)
         layer.addSublayer(trackLayer)
         layer.addSublayer(stopTicksLayer)
+        layer.addSublayer(linkNotesLayer)
         layer.addSublayer(marksLayer)
     }
 
@@ -83,6 +119,8 @@ final class PlaybackBarRenderer {
             layoutSegments(nil, geometry)
             layoutMarks(nil, geometry)
             layoutStopTicks(nil, geometry)
+            layoutLinkNotes(nil, geometry)
+            layoutBand(nil, geometry)
             return false
         }
         let track = PlaybackBarLayout.track(chapterStarts: content.chapterStarts, length: content.length, position: value)
@@ -90,7 +128,70 @@ final class PlaybackBarRenderer {
         layoutSegments(replacesTrack ? track : nil, geometry)
         layoutMarks(content, geometry)
         layoutStopTicks(content, geometry)
+        layoutLinkNotes(content, geometry)
+        layoutBand(content, geometry)
         return replacesTrack
+    }
+
+    // MARK: A quote link's notes and its finding band (#6505)
+
+    /// Each note is a hollow evergreen diamond centred on the track; the one at the card's cue sits just above the thumb,
+    /// dashed while its place is a guess ("about here"), so the cue's move to the heard start is visible.
+    private func layoutLinkNotes(_ content: PlaybackBarContent?, _ g: Geometry) {
+        let key = content.map {
+            DrawnLinkNotes(notes: $0.linkNotes, length: $0.length, lower: g.lower, upper: g.upper, trackMidY: g.track.midY,
+                           thumbMinY: g.thumbMinY)
+        }
+        guard key != drawnLinkNotes else { return }
+        drawnLinkNotes = key
+        linkNotesLayer.sublayers?.forEach { $0.removeFromSuperlayer() }
+        renderedLinkNotes = []
+        guard let content else { return }
+        let span = g.upper - g.lower
+        for note in content.linkNotes {
+            guard let fraction = note.fraction(of: content.length) else { continue }
+            let half = Self.linkNoteHalf
+            let x = g.lower + CGFloat(fraction) * span
+            let y = note.isCue ? min(g.thumbMinY, g.track.midY - half) - half - 2 : g.track.midY
+            let path = UIBezierPath()
+            path.move(to: CGPoint(x: x, y: y - half))
+            path.addLine(to: CGPoint(x: x + half, y: y))
+            path.addLine(to: CGPoint(x: x, y: y + half))
+            path.addLine(to: CGPoint(x: x - half, y: y))
+            path.close()
+            let diamond = CAShapeLayer()
+            diamond.name = "bar-link-note"
+            diamond.path = path.cgPath
+            // Hollow: the player's dark green inside, so the track never shows through and no Margin's fill is mistaken.
+            diamond.fillColor = UIColor(red: 0.09, green: 0.13, blue: 0.11, alpha: 1).cgColor
+            diamond.strokeColor = g.linkNote
+            diamond.lineWidth = 1.5
+            if note.isCue, note.isEstimate { diamond.lineDashPattern = [2, 1.5] }
+            linkNotesLayer.addSublayer(diamond)
+            let frame = path.bounds.insetBy(dx: -diamond.lineWidth / 2, dy: -diamond.lineWidth / 2)
+            renderedLinkNotes.append(RenderedLinkNote(note: note, frame: frame))
+        }
+    }
+
+    /// A soft evergreen band over the stretch being heard, under the track, at least as wide as `bandMinimumWidth` around
+    /// its middle. It doesn't move or pulse, so it reads the same under Reduce Motion.
+    private func layoutBand(_ content: PlaybackBarContent?, _ g: Geometry) {
+        guard let content, let band = content.band, let fractions = band.fractions(of: content.length) else {
+            bandLayer.isHidden = true
+            return
+        }
+        let span = g.upper - g.lower
+        var left = g.lower + CGFloat(fractions.start) * span
+        var right = g.lower + CGFloat(fractions.end) * span
+        if right - left < Self.bandMinimumWidth {
+            let middle = (left + right) / 2
+            left = middle - Self.bandMinimumWidth / 2
+            right = middle + Self.bandMinimumWidth / 2
+        }
+        bandLayer.isHidden = false
+        bandLayer.backgroundColor = UIColor(cgColor: g.linkNote).withAlphaComponent(Self.bandAlpha).cgColor
+        bandLayer.cornerRadius = Self.bandHeight / 2
+        bandLayer.frame = CGRect(x: left, y: g.track.midY - Self.bandHeight / 2, width: right - left, height: Self.bandHeight)
     }
 
     // MARK: Stop ticks (#5475)

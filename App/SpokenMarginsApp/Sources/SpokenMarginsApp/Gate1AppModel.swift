@@ -940,7 +940,7 @@ final class Gate1AppModel: ObservableObject {
                let store = self.store {
                 self.offerFollowSuggestionIfEligible(itemId: itemId, store: store)
             }
-            self.reconcileImportedCommentary(previous: previousSnapshot, current: updated)
+            self.reconcileImportedCommentary(previous: previousSnapshot, current: updated); self.observeLinkNoteCrossing(previous: previousSnapshot, current: updated) // a quote link's note reached: its silent card (#6505)
             self.endQuietListenIfReachedEnd(updated) // after the gate above, so nothing sounds as it ends (#5689)
             self.observeMarginMoment(updated); self.observeFootnoteMediaChime(updated); self.observeDraftChanges(updated) // footnote chime (#3777); a changes run's hop (#6006)
             let playedPendingTurn = self.playPendingTurnIfReady(completedCurrentAudio: completedCurrentAudio)

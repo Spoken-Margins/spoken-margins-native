@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import SessionKit
 import UniformTypeIdentifiers
@@ -49,6 +50,9 @@ struct PlaybackScreen: View {
     @Environment(\.playbackOpeningWindow) private var openingWindow
     @Environment(\.playbackSplitProbe) private var splitProbe
     @State private var selectedPane: PlaybackPane = .now
+    /// A quote link's card and the stretch it is listening to (#6505), read for the bar's link notes and band.
+    @State private var quoteLinkCard: QuoteLinkArrival.Card?
+    @State private var quoteLinkHearing: QuoteLinkArrival.Hearing?
     @State private var timelineDock = TimelineEditingDock()
     /// The height of the cards pinned over the panes (a friend's Margin, a footnote, the speech ask, the failure tag). The
     /// dock gives way to them in a short window when it is above zero (#5483).
@@ -653,6 +657,11 @@ struct PlaybackScreen: View {
                 }
                 // "Go to this moment in the source" lands on Now for a written Margin too (#3961); a spoken one is also covered
                 // above, and both set the same pane. The first value is never acted on, so a later open never jumps panes.
+                // A quote link's card and its "More" line (#6505): the bar draws the card's notes and its finding band, and
+                // "2 more link notes" opens the Margins tab, which scrolls to the first link note itself.
+                .onReceive(model.quoteLink.cardUpdates) { quoteLinkCard = $0 }
+                .onReceive(model.quoteLink.hearingUpdates) { quoteLinkHearing = $0 }
+                .onReceive(model.quoteLink.linkNotesRequestUpdates.dropFirst()) { _ in selectedPane = .margins }
                 .onChange(of: model.showNowRequests) { _, _ in
                     let onMargins = selectedPane == .margins
                     if PlaybackOpeningPane.nowRequestSwitchesPane(
@@ -2581,6 +2590,7 @@ struct PlaybackScreen: View {
     /// The chapters and Margins the bar draws for a playing podcast, where the Timeline lists them (#428).
     private var mediaBarContent: PlaybackBarContent? {
         guard model.snapshot.itemId == model.selectedItem.id else { return nil }
+        let imported = importedBarSplit
         return PlaybackBarContent.media(
             durationMs: mediaDurationMs,
             chapterStartsMs: PlaybackBarContent.chapterStartsMs(
@@ -2589,8 +2599,18 @@ struct PlaybackScreen: View {
             ),
             // A written-over text's missing passages have no mark; a moved one's mark is at its new place (#5523).
             own: model.selectedItem.drafts.placedForPositions(model.selectedItem.interjections),
-            shared: activeImportedMargins
+            // A quote link's notes are link notes, never shared Margins' diamonds: the kept layer's, and the card's before
+            // Keep (#6505).
+            shared: imported.margins,
+            linkNotes: QuoteLinkArrival.notes(quoteLinkCard, itemId: model.selectedItem.id) + imported.linkNotes,
+            hearing: quoteLinkHearing.flatMap { $0.itemId == model.selectedItem.id ? $0.window : nil }
         )
+    }
+
+    /// The open item's imported Margins for the bar: Margins, and a quote link's kept notes apart (#6505).
+    private var importedBarSplit: (margins: [ImportedCommentaryInterjection], linkNotes: [QuoteLinkNotes.Note]) {
+        QuoteLinkNotes.partition(
+            layers: model.selectedItem.importedCommentaryLayers, records: model.selectedItem.importedCommentaryInterjections)
     }
 
     /// The same for a text source. A spoken summary or reply has its own text and no bar content.

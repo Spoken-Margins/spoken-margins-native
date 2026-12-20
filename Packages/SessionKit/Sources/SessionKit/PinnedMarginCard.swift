@@ -13,6 +13,9 @@ public struct PinnedMarginCard: Equatable, Sendable {
         case friend(String?)
         /// A stop someone marked as worth hearing (#5475): the contributor's name (`by`), nil for "your AI", and who made it.
         case stop(String?, StopLayerReply.Maker)
+        /// A quote link's note reached in play (#6376 screen 9, #6505), at its place in the listener's copy: never read
+        /// aloud and never a friend's, so the card names no one ("Link note · about 31:05").
+        case linkNote(atMs: Int?)
 
         /// Whether this is a stop, not a Margin.
         public var isStop: Bool {
@@ -23,7 +26,7 @@ public struct PinnedMarginCard: Equatable, Sendable {
         /// The sender's cleaned name, nil for your own Margin and for a sender with no name.
         public var name: String? {
             switch self {
-            case .yours: nil
+            case .yours, .linkNote: nil
             case .friend(let name): Self.cleaned(name)
             case .stop(let name, _):
                 name.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -62,6 +65,7 @@ public struct PinnedMarginCard: Equatable, Sendable {
             case .yours: "Your Margin"
             case .friend: name.map { "Margin from \($0)" } ?? "Shared Margin"
             case .stop(_, let maker): "Stop from \(name ?? (maker == .person ? "a friend" : "your AI"))"
+            case .linkNote(let atMs): QuoteLinkNotes.eyebrow(timeMs: atMs, heard: false)
             }
         }
 
@@ -71,6 +75,7 @@ public struct PinnedMarginCard: Equatable, Sendable {
             case .yours: "Loading your Margin"
             case .friend: name.map { "Loading \($0)'s Margin" } ?? "Loading this Margin"
             case .stop: "Loading this stop"
+            case .linkNote: "Loading this link note"
             }
         }
 
@@ -80,6 +85,7 @@ public struct PinnedMarginCard: Equatable, Sendable {
             case .yours: "your words"
             case .friend: name.map { "\($0)'s words" } ?? "this Margin"
             case .stop: "this stop's note"
+            case .linkNote: "this link note"
             }
         }
     }
@@ -250,7 +256,10 @@ public struct PinnedMarginCard: Equatable, Sendable {
         case .failed: return "\(title) could not play"
         case .comingUp(let ms): return ms.map { "\(title) in \(Self.countdown($0))" } ?? "\(title) is coming up"
         case .waitingForTap: return "\(title) is here"
-        case .silentHere(_, let isApproximate): return "\(title) is \(isApproximate ? "about here" : "here")"
+        case .silentHere(_, let isApproximate):
+            // A link note's headline is its eyebrow, "Link note · about 31:05" (#6376 screen 9).
+            if case .linkNote(let atMs) = subject { return QuoteLinkNotes.eyebrow(timeMs: atMs, heard: !isApproximate) }
+            return "\(title) is \(isApproximate ? "about here" : "here")"
         case .upNext(let ms, let arrival): return upNextHeadline(msRemaining: ms, arrival: arrival)
         case .answerSaved(let atMs, _), .savedHere(let atMs, _):
             return "Your Margin is saved" + (atMs.map { " at \(SharedMarginReview.ReplyContext.clock($0))" } ?? "")

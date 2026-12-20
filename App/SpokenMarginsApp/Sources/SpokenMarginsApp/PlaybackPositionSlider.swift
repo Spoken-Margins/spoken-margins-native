@@ -85,7 +85,7 @@ final class TrackingPlaybackSlider: UISlider {
     var onEditing: ((Bool) -> Void)?
     var onCancelled: (() -> Void)?
     private var valueAtTouchDown: Float = 0
-    var onBarLayout: (([PlaybackBarRenderer.RenderedStack]) -> Void)?
+    var onBarLayout: (([PlaybackBarRenderer.RenderedStack], [PlaybackBarRenderer.RenderedLinkNote]) -> Void)?
     private(set) var gestureActive = false
     var preparedFraction: Double? { didSet { if oldValue != preparedFraction { setNeedsLayout() } } }
     private let preparedTrack = CALayer()
@@ -125,10 +125,12 @@ final class TrackingPlaybackSlider: UISlider {
             upper: thumbRect(forBounds: bounds, trackRect: track, value: maximumValue).midX,
             thumbX: thumbRect(forBounds: bounds, trackRect: track, value: value).midX,
             scale: max(1, traitCollection.displayScale),
-            fill: (minimumTrackTintColor ?? tintColor).resolvedColor(with: traitCollection).cgColor
+            fill: (minimumTrackTintColor ?? tintColor).resolvedColor(with: traitCollection).cgColor,
+            thumbMinY: thumbRect(forBounds: bounds, trackRect: track, value: value).minY,
+            linkNote: UIColor(AppColors.evergreen).resolvedColor(with: traitCollection).cgColor
         )
         let replacesTrack = bar.update(content: barContent, value: Double(value), geometry: geometry)
-        onBarLayout?(bar.renderedStacks)
+        onBarLayout?(bar.renderedStacks, bar.renderedLinkNotes)
         guard replacesTrack != systemTrackHidden else { return }
         systemTrackHidden = replacesTrack
         let image = replacesTrack ? Self.clearTrackImage : nil

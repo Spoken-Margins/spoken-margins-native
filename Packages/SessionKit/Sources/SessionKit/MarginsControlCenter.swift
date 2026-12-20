@@ -85,6 +85,11 @@ public enum MarginsControlCenter {
         /// The words are this phone's, written out from a friend's voice Margin that arrived without words (#6155):
         /// the row says so under them.
         public var wordsWrittenHere = false
+        /// A quote link's kept note (#6505): the row is a "Link note" with the hollow diamond, the note in SF Body and the
+        /// quote's first words (`linkNoteQuote`) in italic under it.
+        public var isLinkNote = false
+        /// The quote's opening, in curly quotes, on a link note's row (`QuoteLinkNotes.opening`).
+        public var linkNoteQuote: String?
 
         public var id: String {
             switch reference {
@@ -132,6 +137,7 @@ public enum MarginsControlCenter {
         let local = ownIndex(localMargins) { $0 }
         let imported = Dictionary(importedMargins.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let stopLayerIds = Set(layers.filter(\.isStopLayer).map(\.id))
+        let linkNoteLayerIds = Set(layers.filter(QuoteLinkNotes.isLinkNoteLayer).map(\.id))
         return thread.compactMap { row in
             switch row.reference {
             case .local(let id):
@@ -142,12 +148,14 @@ public enum MarginsControlCenter {
                     timeMs: row.timeMs, isStarred: margin.isStarredForSharing == true, note: row.note)
             case .imported(let id):
                 guard let margin = imported[id] else { return nil }
+                let isLinkNote = linkNoteLayerIds.contains(margin.layerId)
                 return Row(
                     reference: row.reference, depth: row.depth, senderLabel: row.senderLabel,
                     hearing: margin.isNewToListener ? .unheard : .heard,
-                    words: words(margin.shownTranscript), leadIn: leadInExcerpt(margin.anchorEvidence.prefix),
+                    words: words(margin.shownTranscript), leadIn: isLinkNote ? nil : leadInExcerpt(margin.anchorEvidence.prefix),
                     timeMs: row.timeMs, isStarred: false, note: row.note, isStop: stopLayerIds.contains(margin.layerId),
-                    wordsWrittenHere: margin.showsWordsWrittenHere)
+                    wordsWrittenHere: margin.showsWordsWrittenHere, isLinkNote: isLinkNote,
+                    linkNoteQuote: isLinkNote ? QuoteLinkNotes.opening(of: margin.anchorEvidence.exactText) : nil)
             }
         }
     }

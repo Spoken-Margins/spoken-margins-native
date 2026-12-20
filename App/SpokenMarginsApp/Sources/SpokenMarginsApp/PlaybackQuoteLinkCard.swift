@@ -10,7 +10,8 @@ struct QuoteLinkCardSlot: View {
 
     var body: some View {
         if let card = arrival.card, card.itemId == model.selectedItem.id {
-            QuoteLinkCard(state: card.state, keep: { model.keepQuoteLinkNotes() }, dismiss: { model.dismissQuoteLinkCard() })
+            QuoteLinkCard(state: card.state, keep: { model.keepQuoteLinkNotes() }, dismiss: { model.dismissQuoteLinkCard() },
+                          showMore: { arrival.showLinkNotes() })
                 // Play before the quote was found: listening stops, the episode plays from the estimate (Default taken 5).
                 .onChange(of: model.snapshot.status.isPlaybackActive) { _, playing in
                     if playing { arrival.playbackStarted(itemId: model.snapshot.itemId) }
@@ -23,6 +24,8 @@ struct QuoteLinkCard: View {
     let state: QuoteLinkCardState
     let keep: () -> Void
     let dismiss: () -> Void
+    /// The "More" line: the player's Margins tab opens at the first link note (#6505).
+    var showMore: () -> Void = {}
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -55,14 +58,28 @@ struct QuoteLinkCard: View {
             statusLine
             if let more = state.moreLine(compact: dynamicTypeSize.isAccessibilitySize) {
                 Divider().overlay(Color.white.opacity(0.2))
-                Label {
-                    Text(verbatim: more)
-                        .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "diamond")
+                // Tappable (#6505): the notes list in the Margins tab as "Link note" rows, before and after Keep.
+                Button(action: showMore) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Label {
+                            Text(verbatim: more)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } icon: {
+                            Image(systemName: "diamond")
+                        }
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .accessibilityHidden(true)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
                 .font(.subheadline)
                 .foregroundStyle(AppColors.evergreen)
+                .accessibilityHint("Opens the Margins tab at the link notes")
+                .accessibilityIdentifier("quoteLink.more")
             }
         }
         .padding(16)

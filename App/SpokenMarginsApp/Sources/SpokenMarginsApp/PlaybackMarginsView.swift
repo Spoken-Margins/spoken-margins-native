@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import SessionKit
 
@@ -10,6 +11,8 @@ struct PlaybackMarginsView: View {
     @EnvironmentObject private var model: Gate1AppModel
     @State private var filter: PlaybackMarginsList.Filter = .all
     @State private var playbackTick = 0 // the jump icons follow the playhead (#2074)
+    /// A quote link's card (#6505): its notes list here as "Link note" rows before Keep.
+    @State private var quoteLinkCard: QuoteLinkArrival.Card?
 
     var body: some View {
         let _ = playbackTick
@@ -26,6 +29,11 @@ struct PlaybackMarginsView: View {
         // At accessibility sizes the gaps tighten: with the capped count still under the filter, the first Margin's row
         // ended 10 pt past an iPhone SE's 240 pt list upright (branch-t3 on 77cb2cd).
         let large = dynamicTypeSize.isAccessibilitySize
+        // A quote link's notes before Keep (#6505), for the open item only: kept ones are rows among the threads.
+        let arrivingNotes = weekRow == nil
+            ? QuoteLinkArrival.notes(quoteLinkCard, itemId: model.selectedItem.id).filter(\.isListed) : []
+        let linkNotesTarget = QuoteLinkNotesScroll.target(arriving: arrivingNotes, threads: shown)
+        ScrollViewReader { proxy in
         ScrollView {
             LazyVStack(alignment: .leading, spacing: large ? 4 : 8) {
                 // Not at accessibility sizes, where it took three lines and pushed the first Margin off the screen, and
@@ -43,7 +51,10 @@ struct PlaybackMarginsView: View {
                     Text(MarginsPaneHeader.filterEmptyLine)
                         .foregroundStyle(AppColors.watchSecondary)
                 }
-                if header.showsEmptyOutline { MarginsEmptyOutline() }
+                if header.showsEmptyOutline, arrivingNotes.isEmpty { MarginsEmptyOutline() }
+                ForEach(arrivingNotes) { note in
+                    QuoteLinkNoteRow(note: note, identifier: "margins.linkNote.\(note.number)")
+                }
                 MarginsThreadListView(
                     source: source, threads: shown, mode: weekRow == nil ? .playback : .arrival,
                     playheadMs: weekRow.map { $0.interjection.anchor.mediaTimeMs ?? 0 } ?? model.snapshot.currentMediaTimeMs ?? 0)
@@ -62,9 +73,35 @@ struct PlaybackMarginsView: View {
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity)
         }
+        // The card's "More" line (#6505): the tab opens at the first link note. The request is taken once, here, so a tab
+        // the tap opened scrolls when it appears and one already showing scrolls when the request comes.
+        // A request that came before the rows (the Margins list still loading) is kept until a target appears.
+        .onReceive(model.quoteLink.linkNotesRequestUpdates) { _ in scrollToLinkNotes(linkNotesTarget, proxy: proxy) }
+        .onChange(of: linkNotesTarget) { _, target in scrollToLinkNotes(target, proxy: proxy) }
+        }
+        .onReceive(model.quoteLink.cardUpdates) { quoteLinkCard = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("margins.screen")
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
+    }
+}
+
+extension PlaybackMarginsView {
+    private func scrollToLinkNotes(_ target: String?, proxy: ScrollViewProxy) {
+        guard let target, model.quoteLink.takeLinkNotesRequest() else { return }
+        Task { @MainActor in
+            await Task.yield() // the rows are laid out first
+            withMotion { proxy.scrollTo(target, anchor: .top) }
+        }
+    }
+}
+
+/// Where the Margins tab scrolls for the card's "More" line (#6505): the first of the card's notes after the cue (the
+/// "2 more link notes"), else its first note, else the first kept link note's thread.
+enum QuoteLinkNotesScroll {
+    static func target(arriving: [QuoteLinkNotes.Note], threads: [MarginsTabList.Thread]) -> String? {
+        if let note = arriving.first(where: { !$0.isCue }) ?? arriving.first { return note.id }
+        return threads.first { $0.root.row.isLinkNote }?.id
     }
 }
 

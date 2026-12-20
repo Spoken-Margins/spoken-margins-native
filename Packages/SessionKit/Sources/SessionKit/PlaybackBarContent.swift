@@ -10,12 +10,39 @@ public struct PlaybackBarContent: Sendable, Equatable {
     public let marks: [PlaybackBarLayout.Mark]
     /// Where the placed stops of a live stop set are (#5475), in `length`'s unit: plum ticks across the track, never diamonds.
     public let stopTicks: [Double]
+    /// A quote link's notes (#6505): hollow evergreen diamonds centred on the track, never among `marks`.
+    public let linkNotes: [PlaybackBarLayout.LinkNote]
+    /// The stretch a quote link's card is listening to ("Finding these words…"), in `length`'s unit: a soft evergreen band.
+    public let band: Band?
 
-    public init(length: Double, chapterStarts: [Double], marks: [PlaybackBarLayout.Mark], stopTicks: [Double] = []) {
+    /// A stretch of the bar, in its own unit.
+    public struct Band: Sendable, Equatable {
+        public let start: Double
+        public let end: Double
+
+        public init(start: Double, end: Double) {
+            self.start = start
+            self.end = end
+        }
+
+        /// Its start and end as fractions of a bar of `length`, clamped to the bar; nil when nothing of it is on the bar.
+        public func fractions(of length: Double) -> (start: Double, end: Double)? {
+            guard length.isFinite, length > 0, start.isFinite, end.isFinite else { return nil }
+            let from = min(max(start / length, 0), 1), to = min(max(end / length, 0), 1)
+            return to > from ? (from, to) : nil
+        }
+    }
+
+    public init(
+        length: Double, chapterStarts: [Double], marks: [PlaybackBarLayout.Mark], stopTicks: [Double] = [],
+        linkNotes: [PlaybackBarLayout.LinkNote] = [], band: Band? = nil
+    ) {
         self.length = length
         self.chapterStarts = chapterStarts
         self.marks = marks
         self.stopTicks = stopTicks
+        self.linkNotes = linkNotes
+        self.band = band
     }
 
     /// Where a podcast's chapters start, by the rule the rest of the app uses: the media chapters when there are any,
@@ -27,11 +54,15 @@ public struct PlaybackBarContent: Sendable, Equatable {
     }
 
     /// A podcast bar. `chapterStartsMs` are the chapters the Timeline lists. Nil when the duration isn't known yet.
+    /// `shared` must not hold a quote link's kept notes: they come as `linkNotes` (`QuoteLinkNotes.partition`), drawn
+    /// as link notes, with `hearing`, the stretch a quote link's card is listening to (#6505).
     public static func media(
         durationMs: Int,
         chapterStartsMs: [Int],
         own: [Interjection],
-        shared: [ImportedCommentaryInterjection]
+        shared: [ImportedCommentaryInterjection],
+        linkNotes: [QuoteLinkNotes.Note] = [],
+        hearing: QuoteSearchPlan.Window? = nil
     ) -> PlaybackBarContent? {
         guard durationMs > 0 else { return nil }
         let seconds = Double(durationMs) / 1_000
@@ -39,7 +70,9 @@ public struct PlaybackBarContent: Sendable, Equatable {
             length: seconds,
             chapterStarts: chapterStartsMs.map { Double($0) / 1_000 },
             marks: own.compactMap { PlaybackBarLayout.Mark.media($0, durationSeconds: seconds) }
-                + shared.compactMap { PlaybackBarLayout.Mark.media($0, durationSeconds: seconds) }
+                + shared.compactMap { PlaybackBarLayout.Mark.media($0, durationSeconds: seconds) },
+            linkNotes: QuoteLinkNotes.barMarks(linkNotes),
+            band: QuoteLinkNotes.band(window: hearing, durationMs: durationMs)
         )
     }
 

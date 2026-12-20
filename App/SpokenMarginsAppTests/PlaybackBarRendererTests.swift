@@ -99,6 +99,30 @@ final class PlaybackBarRendererTests: XCTestCase {
 
     // MARK: Helpers
 
+    /// A quote link's notes (#6505): hollow diamonds centred on the track, never Margin diamonds; the cue's rides above
+    /// the thumb, dashed while its place is a guess; the finding band is wider than the thumb.
+    func testAQuoteLinksNotesAreCentredOnTheTrackAndTheCueRidesAboveTheThumb() throws {
+        let notes = [
+            PlaybackBarLayout.LinkNote(id: "cue", position: 1_390, isCue: true, isEstimate: true, accessibilityLabel: "Link note, about 23 minutes"),
+            PlaybackBarLayout.LinkNote(id: "two", position: 1_865, isCue: false, isEstimate: true, accessibilityLabel: "Link note, about 31 minutes"),
+        ]
+        let content = PlaybackBarContent(
+            length: 3_600, chapterStarts: [], marks: [], linkNotes: notes, band: .init(start: 1_380, end: 1_381))
+        let slider = makeSlider(content: content, value: 1_390)
+        XCTAssertTrue(layers(named: "bar-diamond", in: slider).isEmpty, "no link note is a Margin's diamond")
+        let drawn = layers(named: "bar-link-note", in: slider).compactMap { $0 as? CAShapeLayer }
+        XCTAssertEqual(drawn.count, 2)
+        let track = slider.trackRect(forBounds: slider.bounds)
+        let thumb = slider.thumbRect(forBounds: slider.bounds, trackRect: track, value: 1_390)
+        let cue = try XCTUnwrap(drawn.first { $0.lineDashPattern != nil }, "the guessed cue is dashed")
+        let two = try XCTUnwrap(drawn.first { $0.lineDashPattern == nil })
+        XCTAssertLessThanOrEqual(try XCTUnwrap(cue.path).boundingBox.maxY, thumb.minY, "above the thumb")
+        XCTAssertEqual(try XCTUnwrap(two.path).boundingBox.midY, track.midY, accuracy: 0.5, "centred on the track")
+        let band = try XCTUnwrap(layers(named: "bar-link-band", in: slider).first)
+        XCTAssertFalse(band.isHidden)
+        XCTAssertGreaterThan(band.frame.width, thumb.width, "wider than the thumb")
+    }
+
     private func makeSlider(content: PlaybackBarContent?, value: Float = 0) -> TrackingPlaybackSlider {
         let slider = TrackingPlaybackSlider(frame: CGRect(x: 0, y: 0, width: 300, height: 44))
         slider.minimumValue = 0

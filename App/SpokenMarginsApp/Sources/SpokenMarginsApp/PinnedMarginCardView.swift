@@ -191,7 +191,7 @@ struct PinnedMarginCardBody: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: icon)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(isLinkNote ? AppColors.evergreen : Color.white)
                     .accessibilityHidden(true)
                 Text(card.headline)
                     .font(.headline)
@@ -259,9 +259,15 @@ struct PinnedMarginCardBody: View {
         return Text("\(parts.before)\(Image(systemName: "square.and.arrow.up"))\u{00A0}\(parts.after)")
     }
 
+    private var isLinkNote: Bool {
+        if case .linkNote = card.subject { return true }
+        return false
+    }
+
     private var icon: String {
         // A stop someone marked (#5475): sparkles for an AI's, a person for a person's, whatever the stage.
         if case .stop(_, let maker) = card.subject { return maker == .person ? "person.crop.circle" : "sparkles" }
+        if case .linkNote = card.subject { return "diamond" } // a quote link's note (#6505): the bar's and the rows' shape
         return switch card.stage {
         case .speaking, .reading, .voicePaused, .loading: "waveform"
         case .failed: "exclamationmark.triangle"

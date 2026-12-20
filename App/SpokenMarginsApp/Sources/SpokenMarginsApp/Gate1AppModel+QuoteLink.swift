@@ -166,7 +166,11 @@ extension Gate1AppModel {
         quoteLink.listen(Task { @MainActor [weak self] in
             let result = await QuoteLinkFinder.find(
                 quote: quote, audioURL: audioURL, itemId: itemId, durationMs: opening.durationMs,
-                estimateMs: opening.estimateMs, transcriber: transcriber)
+                estimateMs: opening.estimateMs, transcriber: transcriber,
+                hearing: { [weak self] window in
+                    guard let self, quoteLink.isNewest(arrival) else { return }
+                    quoteLink.nowHearing(window, itemId: itemId)
+                })
             guard !Task.isCancelled, let self, quoteLink.isNewest(arrival) else { return }
             hangTelemetry.labels.scoped("quoteLink.heard") { quoteLinkHeard(result, itemId: itemId) }
         })
@@ -261,9 +265,38 @@ extension Gate1AppModel {
         refreshMarginRowsInBackground(forItem: itemId)
     }
 
-    /// ✕: the card and its notes go from this listen; the episode stays.
+    /// ✕: the card and its notes go from this listen; the episode stays. A link note's card it raised goes too.
     func dismissQuoteLinkCard() {
+        if let landing = silentMarginLanding, QuoteLinkNotes.isArrivingId(landing.marginId) {
+            silentMarginLanding = nil
+        }
         quoteLink.dismiss()
+    }
+
+    /// The open item's link notes (#6505): the card's before Keep, for this listen only, and the kept layers'.
+    func linkNotes(itemId: String) -> [QuoteLinkNotes.Note] {
+        guard selectedItem.id == itemId else { return QuoteLinkArrival.notes(quoteLink.card, itemId: itemId) }
+        let kept = QuoteLinkNotes.partition(
+            layers: selectedItem.importedCommentaryLayers, records: selectedItem.importedCommentaryInterjections).linkNotes
+        return QuoteLinkArrival.notes(quoteLink.card, itemId: itemId) + kept
+    }
+
+    /// Notes 2 to 5 reached in play (#6376 screen 9; after Keep, every kept note): the silent-stop card, "Link note · about
+    /// 31:05" over the note, for 30 s of the episode. Nothing is read aloud and no tone sounds (`StopCues` offers no link
+    /// note). Only in play: a seek or a Skim past a note raises nothing. A friend's Margin waiting or sounding keeps the
+    /// slot, and Margins off for this listen raises nothing.
+    func observeLinkNoteCrossing(previous: SessionSnapshot, current: SessionSnapshot) {
+        guard current.status.isPlaybackActive, let itemId = current.itemId, itemId == selectedItem.id,
+              previous.itemId == itemId,
+              !SharedMarginOfferQueue.isPlayheadJump(previous: previous, current: current),
+              playingImportedCommentary == nil, pendingImportedCommentary == nil, marginMoment == nil,
+              allowsAutomaticMargin(itemId: itemId) else { return }
+        let notes = linkNotes(itemId: itemId)
+        guard !notes.isEmpty,
+              let note = QuoteLinkNotes.crossed(notes, previousMs: previous.currentMediaTimeMs, currentMs: current.currentMediaTimeMs),
+              silentMarginLanding?.marginId != note.id,
+              let landing = QuoteLinkNotes.landing(note, itemId: itemId) else { return }
+        silentMarginLanding = landing
     }
 
     /// Called by `startItem` once the item has started: a link that came in during a recording cues it at the guess.

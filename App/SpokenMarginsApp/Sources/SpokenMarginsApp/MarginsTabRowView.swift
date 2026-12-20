@@ -98,6 +98,7 @@ struct MarginsTabRowView: View {
                     header.marginHeaderLine(trailingInset: headerInset)
                     if !entry.isReply, let leadIn = row.leadIn { leadInLine(leadIn) }
                     words
+                    if let quote = row.linkNoteQuote { linkNoteQuoteLine(quote) }
                     if row.wordsWrittenHere, case .text = row.words { writtenHereLine }
                 }
             }
@@ -127,8 +128,13 @@ struct MarginsTabRowView: View {
 
     private var headerText: Text {
         var parts: [Text] = []
-        if row.isStop { parts.append(Text(Image(systemName: "sparkles"))) } // a stop from a stop set (#5475)
-        parts.append(Text(row.shownName)
+        if row.isLinkNote {
+            // A quote link's kept note (#6505): the hollow evergreen diamond of the bar, and "Link note", never a name.
+            parts.append(Text(Image(systemName: "diamond")).foregroundStyle(AppColors.evergreen))
+        } else if row.isStop {
+            parts.append(Text(Image(systemName: "sparkles"))) // a stop from a stop set (#5475)
+        }
+        parts.append(Text(row.isLinkNote ? QuoteLinkNotes.name : row.shownName)
             .font(isHeard ? .subheadline.weight(.semibold) : .body.weight(.semibold))
             .foregroundStyle(isHeard ? AppColors.watchSecondary : .white))
         if let replyTo = entry.replyTo { parts.append(Text("to \(replyTo)")) }
@@ -144,6 +150,14 @@ struct MarginsTabRowView: View {
         return parts.dropFirst().reduce(parts[0]) { Text("\($0) \($1)") }
     }
 
+    /// A link note's quote, its first words, in italic Footnote under the note (#6376 Design "After Keep").
+    private func linkNoteQuoteLine(_ quote: String) -> some View {
+        Text(verbatim: quote)
+            .font(.footnote.italic())
+            .foregroundStyle(AppColors.watchSecondary)
+            .lineLimit(2)
+    }
+
     private func leadInLine(_ leadIn: String) -> some View {
         Text("After \(Text("“\(leadIn)”").italic())")
             .font(.footnote)
@@ -156,14 +170,14 @@ struct MarginsTabRowView: View {
         switch row.words {
         case .text(let text):
             Text(text)
-                .font(.system(isHeard ? .subheadline : .body, design: .serif))
+                .font(wordsFont)
                 .foregroundStyle(isHeard ? AppColors.watchSecondary : .white)
                 .lineLimit(isExpanded ? nil : 2)
                 .fixedSize(horizontal: false, vertical: true)
                 .background {
                     // The same words with no limit, measured unseen: "See more" only when the two lines cut them.
                     Text(text)
-                        .font(.system(isHeard ? .subheadline : .body, design: .serif))
+                        .font(wordsFont)
                         .fixedSize(horizontal: false, vertical: true)
                         .hidden()
                         .overlay {
@@ -193,6 +207,11 @@ struct MarginsTabRowView: View {
                 .padding(.top, 2)
                 .accessibilityIdentifier("\(identifier).noTranscript")
         }
+    }
+
+    /// The words' font: serif for a Margin, SF Body for a quote link's note (#6376 Design "After Keep").
+    private var wordsFont: Font {
+        row.isLinkNote ? Font.body : Font.system(isHeard ? .subheadline : .body, design: .serif)
     }
 
     /// Under words this phone wrote out from a friend's voice (#6155), so they aren't taken for words the friend typed.
@@ -248,7 +267,7 @@ struct MarginsTabRowView: View {
 
     private var accessibilityLabel: String {
         // Your own row's name is "you", which read aloud as "you's Margin" (Test Desk, #5773).
-        var parts = [row.isYours ? "Your Margin" : "\(row.shownName)'s Margin"]
+        var parts = [row.isYours ? "Your Margin" : row.isLinkNote ? QuoteLinkNotes.name : "\(row.shownName)'s Margin"]
         if let replyTo = entry.replyTo { parts.append("to \(replyTo)") }
         if let ms = row.timeMs { parts.append("at \(MarginReplyWords.clock(milliseconds: ms))") }
         if hasNoPlace { parts.append(MarginRowWording.noPlace) }
@@ -264,6 +283,7 @@ struct MarginsTabRowView: View {
         case .text(let text):
             parts.append(text)
             if row.wordsWrittenHere { parts.append(MarginsControlCenter.wordsWrittenHereLine) }
+            if let quote = row.linkNoteQuote { parts.append("Quote: \(quote)") }
         case .coming: parts.append(attention ?? "No transcript yet")
         }
         return parts.joined(separator: ", ")
