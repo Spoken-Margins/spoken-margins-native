@@ -143,14 +143,16 @@ final class MarginFilingCenter: ObservableObject {
     private func waitingCount(_ marginIDs: [String]) -> Int {
         // The model's availability is read here, not `modelReady`, which is set only once asking starts: on a cold launch
         // the screen draws first. Before the filings file is read every Margin counts as waiting; a file that can't be
-        // read never gets asks, so nothing waits.
+        // read never gets asks, so nothing waits. Once it is read, only Margins the phone will ask about count
+        // (`willAsk`): an older Margin whose chip never drew in the lazy list is never asked, so it never waits.
         guard hasProjects, client?.availability().isAvailable == true, !isLoaded || canSave, conditions().allowsModel
         else { return 0 }
         let key = MarginProjectSuggestion.projectsKey(projects.map {
             MarginProjectSuggestion.Candidate(id: $0.id, name: $0.name, note: $0.filingNote)
         })
         let askable = Set(marginIDs.filter { id in
-            rows[id].map { MarginProjectSuggestion.usableWords(Self.words(of: $0)) != nil } ?? false
+            guard let row = rows[id], MarginProjectSuggestion.usableWords(Self.words(of: row)) != nil else { return false }
+            return !isLoaded || book.willAsk(createdAt: row.interjection.createdAt, shown: shown.contains(id))
         })
         return book.waitingForSuggestion(marginIDs, askable: askable, projectsKey: key)
     }
@@ -279,11 +281,10 @@ final class MarginFilingCenter: ObservableObject {
     /// The next Margins to ask about, oldest first: words the model can read, not asked against these projects, and
     /// made since the first project or shown on screen.
     private func nextToAsk(key: String) -> [MarginRow] {
-        guard let startedAt = book.startedAt else { return [] }
         let due = rowOrder.compactMap { rows[$0] }.filter { row in
             let id = row.id
             guard book.needsAsk(id, projectsKey: key), MarginProjectSuggestion.usableWords(Self.words(of: row)) != nil else { return false }
-            return row.interjection.createdAt >= startedAt || shown.contains(id)
+            return book.willAsk(createdAt: row.interjection.createdAt, shown: shown.contains(id))
         }
         return Array(due.sorted { $0.interjection.createdAt < $1.interjection.createdAt }.prefix(MarginProjectSuggestion.asksPerPass))
     }

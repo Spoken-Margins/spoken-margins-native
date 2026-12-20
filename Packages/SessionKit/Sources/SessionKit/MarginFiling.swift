@@ -78,6 +78,14 @@ public struct MarginFilingBook: Codable, Equatable, Sendable {
         return filing.askedProjectsKey != projectsKey
     }
 
+    /// Whether the phone asks about this Margin at all: one made since the first project, or an older one once its chip
+    /// was shown on screen. Nothing is asked before the first project. The asking pass and the File all bar's waiting
+    /// count both read this, so the bar never waits for a Margin the phone will never ask about (audit on 31ae877).
+    public func willAsk(createdAt: Date, shown: Bool) -> Bool {
+        guard let startedAt else { return false }
+        return createdAt >= startedAt || shown
+    }
+
     /// Records the model's answer. An answer that comes back after the listener filed or declined changes nothing.
     public mutating func recordSuggestion(
         marginID: String, sessionID: String, itemID: String, projectID: String?, projectsKey: String
@@ -170,8 +178,8 @@ public struct MarginFilingBook: Codable, Equatable, Sendable {
     }
 
     /// How many of `marginIDs` are still waiting for the phone's suggestion against these projects: Margins the model can
-    /// read (`askable`) that it hasn't answered and the listener hasn't filed or declined. The File all bar keeps room for
-    /// them when the screen opens (`MarginFilingBarHold`).
+    /// read and will ask about (`askable`, see `willAsk`) that it hasn't answered and the listener hasn't filed or
+    /// declined. The File all bar keeps room for them when the screen opens (`MarginFilingBarHold`).
     public func waitingForSuggestion(_ marginIDs: [String], askable: Set<String>, projectsKey: String) -> Int {
         marginIDs.reduce(0) { count, id in
             count + (askable.contains(id) && needsAsk(id, projectsKey: projectsKey) ? 1 : 0)

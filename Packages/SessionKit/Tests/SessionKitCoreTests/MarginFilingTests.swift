@@ -389,6 +389,23 @@ final class MarginFilingTests: XCTestCase {
                        "a fresh Margin and one asked against older projects wait; answered, filed and wordless don't")
     }
 
+    func testAnOlderMarginNeverShownIsNotAskedSoItNeverWaits() {
+        let started = Date(timeIntervalSince1970: 1_000)
+        XCTAssertFalse(MarginFilingBook().willAsk(createdAt: started, shown: true), "nothing is asked before the first project")
+        let book = MarginFilingBook(startedAt: started)
+        XCTAssertTrue(book.willAsk(createdAt: started, shown: false), "a Margin made since the first project is asked")
+        XCTAssertTrue(book.willAsk(createdAt: started.addingTimeInterval(60), shown: false))
+        XCTAssertTrue(book.willAsk(createdAt: started.addingTimeInterval(-60), shown: true), "an older Margin once its chip shows")
+        XCTAssertFalse(book.willAsk(createdAt: started.addingTimeInterval(-60), shown: false),
+                       "an older Margin below the fold is never asked")
+        // The audit's case: 40 older Margins, 6 drawn on screen. Only those 6 can wait, so the card can settle.
+        let created = Dictionary(uniqueKeysWithValues: (0..<40).map { ("old\($0)", started.addingTimeInterval(-Double($0 + 1))) })
+        let drawn = Set((0..<6).map { "old\($0)" })
+        let ids = (0..<40).map { "old\($0)" }
+        let askable = Set(ids.filter { book.willAsk(createdAt: created[$0]!, shown: drawn.contains($0)) })
+        XCTAssertEqual(book.waitingForSuggestion(ids, askable: askable, projectsKey: "k"), 6)
+    }
+
     func testProjectRowCountsOnlyMarginsStillInTheLibrary() {
         var book = MarginFilingBook()
         for id in ["a", "b", "c"] { _ = book.file(marginID: id, sessionID: "s", itemID: "i", in: "p") }
