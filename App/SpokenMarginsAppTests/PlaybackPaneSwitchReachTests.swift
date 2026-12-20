@@ -399,6 +399,78 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
     }
 
+    /// #5970: upright on an iPhone SE at accessibility5, near the end of a 4-hour episode, Mark complete sat under the
+    /// pane switch at rest and the scroll that showed it hid play/pause under the pinned bar (Test Desk on 4c2b791): the
+    /// times took a line each and "Mark complete" wrapped to two lines. With the times capped at accessibility3 and the
+    /// end line's words at the largest size where they fit one line, play/pause and the whole end line (Mark complete,
+    /// Export, Share) rest between the pinned times and the switch. Play/pause stays where it was before three quarters,
+    /// so the end line's arrival moves nothing (#6479).
+    func testOnAnIPhoneSEAtAccessibility5PlayAndTheEndLineAreBothInViewNearTheEndOfALongEpisode() async throws {
+        let window = Self.windows[0]
+        var playTops: [Double: CGFloat] = [:]
+        for fraction in [0.5, 0.8] {
+            let place = "a 4-hour episode at \(Int(fraction * 100))%, \(window.name), accessibility5"
+            let model = makePodcastModel()
+            var item = model.selectedItem
+            item.mediaDurationMs = 13_681_000
+            model.selectedItem = item
+            var snapshot = model.snapshot
+            snapshot.currentPlaybackDurationMs = 13_681_000
+            snapshot.currentMediaTimeMs = Int(13_681_000 * fraction)
+            model.snapshot = snapshot
+            // A Library row that isn't complete, so Mark complete is offered past three quarters as for a real item.
+            model.libraryItems = [LibraryItemRow(id: item.id, title: item.title, status: "Ready", canDelete: true,
+                                                 mediaType: "podcast", hasNativeAudio: true)]
+            let mounted = try mount(model, size: window.size, textSize: .accessibility5)
+            defer { mounted.close() }
+            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            _ = try await tree.waitForNode("the play button in \(place)") { $0.identifier == "playback.play.button" }
+            let ids = fraction > 0.75
+                ? ["playback.play.button", "playback.markComplete.button", "playback.export.button", PlaybackScreen.endLineShareIdentifier]
+                : ["playback.play.button"]
+            if fraction > 0.75 {
+                XCTAssertEqual(model.playbackCompletionPresence, .offered, "\(place): Mark complete must be offered, or this proves nothing")
+                _ = try await tree.waitForNode("Mark complete in \(place)") { $0.identifier == "playback.markComplete.button" }
+            }
+            var problems: [String] = []
+            let pollDeadline = ContinuousClock.now + .seconds(10)
+            repeat {
+                let nodes = tree.nodes()
+                problems = []
+                guard let switchTop = Self.slots.compactMap({ id in nodes.first(where: { $0.identifier == id })?.frame.minY }).min(),
+                      let timesBottom = Self.progressLabelFrames(in: nodes).map(\.maxY).max() else {
+                    problems = ["the switch or the times are not in the accessibility tree"]
+                    try await Task.sleep(for: .milliseconds(50))
+                    continue
+                }
+                for id in ids {
+                    guard let frame = nodes.first(where: { $0.identifier == id })?.frame else {
+                        problems.append("\(id) is not in the accessibility tree")
+                        continue
+                    }
+                    if frame.minY < timesBottom - 0.5 || frame.maxY > switchTop + 0.5 {
+                        problems.append("\(id) at \(frame) is not whole between the times' bottom at y \(timesBottom) and the switch's top at y \(switchTop)")
+                    }
+                    if id == "playback.play.button" { playTops[fraction] = frame.minY }
+                    if id == "playback.markComplete.button" {
+                        // One line of words, never two (the wrap this fixes) and never more than the tap target.
+                        let cap = PlaybackEndLineTextSize.cap(rowWidth: Double(window.size.width) - 44)
+                        let oneLine = max(44, CGFloat(PlaybackEndLineTextSize.lineHeight(at: cap.size)))
+                        if !cap.oneLine || frame.height > oneLine + 1 {
+                            problems.append("Mark complete at \(frame) takes more than one line (\(oneLine) pt) at \(cap.size)")
+                        }
+                    }
+                }
+                if problems.isEmpty { break }
+                try await Task.sleep(for: .milliseconds(50))
+            } while ContinuousClock.now < pollDeadline
+            for problem in problems { XCTFail("\(place): \(problem)") }
+        }
+        if let before = playTops[0.5], let after = playTops[0.8] {
+            XCTAssertEqual(before, after, accuracy: 0.5, "play/pause moved when Mark complete arrived")
+        }
+    }
+
     /// #5968, #5976, #5623 Design: on an iPhone SE on its side at accessibility3 and 5, past three quarters, the column
     /// couldn't hold the bar, the times, the transport, Now's five-button row, Record and Mark complete, so Record was cut
     /// at rest (and, before #5968, the bar scrolled away). Now's row (speed, Export, Mark complete) folds into ⋯ there:

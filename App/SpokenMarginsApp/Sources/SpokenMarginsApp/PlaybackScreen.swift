@@ -1213,9 +1213,11 @@ struct PlaybackScreen: View {
 
     /// The end line under Add a Margin on Now (#6166): "Mark complete", then Export and Share, which the owner asked to
     /// "come with it". Words at the standard sizes, where all three fit an iPhone SE; above them Export and Share are
-    /// 44 pt icons (VoiceOver still says "Export" and "Share Margins") and the line stops growing at accessibility3, the
-    /// cap the old row under play had (#5501); there "Mark complete" may wrap to two lines rather than be cut. Fixed
-    /// layouts, not ViewThatFits: the bounded dock measures its rows.
+    /// 44 pt icons (VoiceOver still says "Export" and "Share Margins") and the line stops growing at the largest of
+    /// accessibility1, 2 and 3 where "Mark complete" stays on one line beside them (#5970, `endLineTextSize`): on an
+    /// iPhone SE at accessibility5 its two-line wrap at accessibility3 hid the line under the pane switch. Where no size
+    /// fits, accessibility1 and the words may wrap rather than be cut. Fixed layouts, not ViewThatFits: the bounded dock
+    /// measures its rows.
     ///
     /// The line keeps the room of all three from the first moment of the item (#6479): Mark complete arriving at three
     /// quarters, with Export and Share, rose Add a Margin and the pencil a row under the listener's finger mid-listen. Now
@@ -1232,14 +1234,15 @@ struct PlaybackScreen: View {
     private func nowEndLineView(_ line: PlayerNowControls.EndLine) -> some View {
         if !line.isEmpty {
             let words = dynamicTypeSize <= .large
-            HStack(spacing: words ? 20 : 14) {
+            let textSize = endLineTextSize
+            HStack(spacing: words ? 20 : CGFloat(PlayerNowControls.endLineIconSpacing)) {
                 if line.markComplete {
-                    // At accessibility sizes "Mark complete" may take two lines: on an iPhone SE at accessibility3 to 5
-                    // the 212 pt beside the two icons cut it to "Mark comp…" even at the 0.8 scale floor (Test Desk on
-                    // 5917961). Its own line limit wins over the line's one; it is laid out first so the icons keep
-                    // their 44 pt and the words wrap rather than shrink.
+                    // At accessibility sizes the line's size is chosen so "Mark complete" fits on one line (#5970). Where
+                    // no size does, it may take two: on an iPhone SE at accessibility3 the 212 pt beside the two icons cut
+                    // it to "Mark comp…" even at the 0.8 scale floor (Test Desk on 5917961). Its own line limit wins over
+                    // the line's one; it is laid out first so the icons keep their 44 pt and the words wrap, not shrink.
                     PlaybackMarkCompleteButton(presence: .offered)
-                        .lineLimit(words ? 1 : 2)
+                        .lineLimit(words || textSize.oneLine ? 1 : 2)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .layoutPriority(1)
@@ -1252,11 +1255,22 @@ struct PlaybackScreen: View {
             .buttonStyle(.plain)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
-            .dynamicTypeSize(...PlaybackSecondaryControlsRow<EmptyView>.largestTypeSize)
+            .dynamicTypeSize(...(words ? PlaybackSecondaryControlsRow<EmptyView>.largestTypeSize : textSize.size))
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("playback.endLine")
         }
+    }
+
+    /// The end line's text size cap above the Large size (#5970, `PlaybackEndLineTextSize`). Its width comes from the
+    /// screen's geometry, never the line's own frame, so it is known on the first layout, and it depends only on that
+    /// width (the line always keeps the room of all three controls), so the line's height holds through a listen: the
+    /// landscape split's column, or upright the dock's width (at most 620 pt) less its 22 pt sides.
+    private var endLineTextSize: (size: DynamicTypeSize, oneLine: Bool) {
+        let window = layoutWindow
+        let rowWidth = activeSplit.map(\.columnWidth)
+            ?? Double(min(window.width - window.leading - window.trailing, 620) - 44)
+        return PlaybackEndLineTextSize.cap(rowWidth: rowWidth)
     }
 
     /// The line along the dock's top, and between the landscape split's column and pane (#5490): one colour, one use.
