@@ -50,10 +50,8 @@ struct MarginFilingChip: View {
                 Label(MarginFilingWords.fileIn(name), systemImage: "sparkles")
             }
         }
-        ForEach(center.projects.filter { project in
-            if case .suggested(let id) = state { return project.id != id }
-            return true
-        }) { project in
+        // Every project by name, the suggested one too (Design, screen 4 rule: "File in <suggested>", then every project).
+        ForEach(center.projects) { project in
             Button { center.file(marginID, in: project.id) } label: {
                 if case .filed(let id) = state, id == project.id {
                     Label(project.name, systemImage: "checkmark")
@@ -106,51 +104,100 @@ struct MarginFilingChip: View {
 
 /// "File N as suggested · Spoken Margins 1 · House 1 · File all" (#6061 Design, screen 2): shown when two or more of the
 /// shown Margins carry a suggestion the listener hasn't answered. File all is the screen's one filled accent button.
+///
+/// It never moves a Margin row on its own (AGENTS.md, #6478): whether it has room is decided when the screen appears
+/// (`MarginFilingBarHold`). A bar that becomes due later waits for the next visit; a bar whose suggestions go away on their
+/// own keeps its room, empty, until the listener leaves; only File all takes it away.
 struct MarginFilingBarView: View {
     /// The shown Margins' session-scoped ids, in the order shown.
     let marginIDs: [String]
     var surface: MarginFilingSurface = .listening
     @ObservedObject private var center = MarginFilingCenter.shared
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hold: MarginFilingBarHold
+
+    init(marginIDs: [String], surface: MarginFilingSurface = .listening) {
+        self.marginIDs = marginIDs
+        self.surface = surface
+        // Read when the view is made, which is when its screen appears: the room is there from the first frame.
+        _hold = State(initialValue: MarginFilingBarHold(appearing: MarginFilingCenter.shared.bar(for: marginIDs)))
+    }
 
     var body: some View {
-        if let bar = center.bar(for: marginIDs) {
-            let layout = dynamicTypeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
-            layout {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(bar.title).font(.subheadline.weight(.semibold))
-                        .foregroundStyle(surface == .listening ? .white : AppColors.text)
-                    Text(bar.countsLine).font(.footnote).foregroundStyle(surface.secondary)
+        let current = center.bar(for: marginIDs)
+        MarginFilingBarContent(display: hold.display(current: current), surface: surface) { bar in
+            hold.listenerFiledAll()
+            center.fileAll(bar)
+        }
+        .onChange(of: current) { _, next in hold.see(next) }
+    }
+}
+
+/// What the File all bar draws for a `MarginFilingBarHold.Display`: the bar, its room kept empty, or nothing. Separate
+/// from `MarginFilingBarView` so a test can mount each state and compare where the rows under it land.
+struct MarginFilingBarContent: View {
+    let display: MarginFilingBarHold.Display
+    var surface: MarginFilingSurface = .listening
+    let fileAll: (MarginFilingBar) -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The Design's rise (8 pt, 0.45 s), drawn as an offset so nothing under the bar moves; still under Reduce Motion.
+    @State private var risen = false
+
+    var body: some View {
+        switch display {
+        case .none:
+            EmptyView()
+        case .bar(let bar):
+            card(bar)
+                .offset(y: risen || reduceMotion ? 0 : 8)
+                .opacity(risen || reduceMotion ? 1 : 0)
+                .onAppear {
+                    guard !risen else { return }
+                    withAnimation(.easeOut(duration: 0.45)) { risen = true }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(bar.accessibilityLabel)
-                Button { center.fileAll(bar) } label: {
-                    Text(MarginFilingWords.fileAll)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(surface == .listening ? AppColors.captureText : .white)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 36)
-                        .background(Capsule().fill(surface == .listening ? AppColors.listeningAccent : AppColors.primaryAction))
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("marginFiling.fileAll")
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("marginFiling.bar")
+        case .room(let bar):
+            // The last bar's size, drawn as nothing: the rows under it stay where they were.
+            card(bar)
+                .hidden()
+                .accessibilityHidden(true)
+                .accessibilityIdentifier("marginFiling.barRoom")
+        }
+    }
+
+    private func card(_ bar: MarginFilingBar) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(bar.title).font(.subheadline.weight(.semibold))
+                    .foregroundStyle(surface == .listening ? .white : AppColors.text)
+                Text(bar.countsLine).font(.footnote).foregroundStyle(surface.secondary)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background {
-                RoundedRectangle(cornerRadius: 14)
-                    .fill(surface == .listening ? AppColors.listeningAccent.opacity(0.12) : AppColors.panel)
-                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(
-                        surface == .listening ? AppColors.listeningAccent.opacity(0.35) : AppColors.border, lineWidth: 0.75))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(bar.accessibilityLabel)
+            Button { fileAll(bar) } label: {
+                Text(MarginFilingWords.fileAll)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(surface == .listening ? AppColors.captureText : .white)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 36)
+                    .background(Capsule().fill(surface == .listening ? AppColors.listeningAccent : AppColors.primaryAction))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
             }
-            .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("marginFiling.bar")
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("marginFiling.fileAll")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background {
+            RoundedRectangle(cornerRadius: 14)
+                .fill(surface == .listening ? AppColors.listeningAccent.opacity(0.12) : AppColors.panel)
+                .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(
+                    surface == .listening ? AppColors.listeningAccent.opacity(0.35) : AppColors.border, lineWidth: 0.75))
         }
     }
 }
