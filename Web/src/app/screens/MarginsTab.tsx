@@ -9,7 +9,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { formatClock } from '../../shared/clock.ts';
 import type { Margin } from '../../shared/model.ts';
 import { useData } from '../data.tsx';
-import { BubbleIcon, BubbleOffIcon, CheckIcon, DownIcon, PlayIcon, SkipBackIcon, SkipIcon, StarIcon } from '../icons.tsx';
+import { BubbleIcon, BubbleOffIcon, CheckIcon, CloseIcon, DownIcon, PlayIcon, SkipBackIcon, SkipIcon, StarIcon } from '../icons.tsx';
 import {
   AUTOPLAY_CHOICES, CONSTANTS, LABELS, autoplayTitle, threads, type Autoplay, type NextMargin, type Row,
 } from '../logic/margins-control-center.ts';
@@ -259,8 +259,13 @@ export function NextMarginPill({
   onQuiet = () => undefined,
   onAgain = () => undefined,
   onSkip,
+  done,
+  onHideDone = () => undefined,
 }: {
   next: NextMargin | null;
+  /** Every one of the sender's Margins was heard and the last is behind (#5857): "That was X's last Margin", tap to hide. */
+  done?: { who: string };
+  onHideDone?: () => void;
   quiet?: boolean;
   /** A friend's Margin is playing: the pill is how to be done with it and carry on from here (#4473, #5801). */
   onSkip?: () => void;
@@ -297,6 +302,20 @@ export function NextMarginPill({
         <button type="button" className="mc-next" aria-label={`Next Margin, in ${next.countdown}`} onClick={() => onPress(next)} data-testid="next-margin">
           <SkipIcon />
           Next Margin in <span className="mc-next-clock">{next.countdown}</span>
+        </button>
+      </div>
+    );
+  }
+  if (done && !again) {
+    return (
+      <div className="mc-pill mc-pill-done" data-testid="margins-pill">
+        {/* One button, like "Margins off": a label beside a separate ✕ was the two-part shape Cole called unclear (#5801). */}
+        <button type="button" className="mc-pill-main" aria-label={`That was ${done.who}’s last Margin. Tap to hide.`} onClick={onHideDone} data-testid="margins-done">
+          <BubbleIcon size={20} />
+          <span className="mc-done-words">
+            That was <span className="mc-done-who">{done.who}</span>’s last Margin
+          </span>
+          <CloseIcon />
         </button>
       </div>
     );
