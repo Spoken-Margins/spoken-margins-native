@@ -1852,9 +1852,7 @@ struct PlaybackScreen: View {
                     sessionId: model.snapshot.sessionId,
                     interjections: model.selectedItem.interjections,
                     isRetrying: model.isRetryingInterjectionTranscription
-                ))
-                .lineLimit(paneLine ? 1 : nil)
-                .truncationMode(.tail)
+                ), singleLine: paneLine)
             }
 
             // The chapter title is not repeated here: the dock's chapter row, right above the bar (just under it at

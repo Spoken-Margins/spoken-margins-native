@@ -65,6 +65,8 @@ struct PlaybackSourceTitleView: View {
 
             PlaybackSleepTagView(state: sleepTimerState, remainingSeconds: sleepTimerRemainingSeconds, noun: sleepTimerNoun)
                 .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: false)
+                // One line under the pane line, so a running sleep timer adds at most one line (#5490 Design).
+                .lineLimit(mode == .paneLine ? 1 : nil)
         }
     }
 }

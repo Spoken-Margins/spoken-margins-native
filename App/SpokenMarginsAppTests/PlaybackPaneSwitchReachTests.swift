@@ -469,6 +469,14 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     let part = node.frame.intersection(pane)
                     return part.isNull ? sum : sum + part.height
                 }
+                // The title heads the column, or the pane as one quiet line; never the full title in the pane.
+                if let title = nodes.first(where: { $0.identifier == "playback.itemTitle.button" })?.frame {
+                    if title.minX >= column.maxX - 0.5, title.height > 60 {
+                        problems.append("the pane's title at \(title) is more than one quiet line")
+                    }
+                } else {
+                    problems.append("the item's title is not in the accessibility tree")
+                }
                 if sentences.isEmpty {
                     problems.append("no passage sentences are in the accessibility tree")
                 } else if inView + 0.5 < needed {
