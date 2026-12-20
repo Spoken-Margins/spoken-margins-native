@@ -295,6 +295,8 @@ public enum StopLayerPlan {
         public var mediaTimeMs: Int?
         /// The AI says the listener has heard this before (#5872).
         public var heard: Bool = false
+        /// The AI says the source's useful part ends here (#6468).
+        public var end: Bool = false
         public var id: Int { number }
 
         /// Minutes in at 1×: the time, or the offset ÷ `ListeningTimeEstimator.defaultCharactersPerSecond`.
@@ -303,18 +305,19 @@ public enum StopLayerPlan {
             return StopLayerPlan.minutesIn(offset: offset)
         }
 
-        /// "5 min in · Summary", "About 12 min in" for an audio stop.
+        /// "5 min in · Summary", "About 12 min in" for an audio stop, "Good part ends here · 31 min in" for an end mark.
         public var footnote: String {
             let time = mediaTimeMs == nil ? "\(minutesIn) min in" : "About \(minutesIn) min in"
-            guard let chapterTitle, !chapterTitle.isEmpty else { return time }
-            return "\(time) · \(chapterTitle)"
+            let line = (chapterTitle?.isEmpty ?? true) ? time : "\(time) · \(chapterTitle ?? "")"
+            return end ? "\(CollectionStopTrail.endTag) · \(line)" : line
         }
 
         /// "Stop 1, 5 minutes in, Summary. The one-paragraph claim the whole review defends."
         public var accessibilityLabel: String {
             let minutes = (mediaTimeMs == nil ? "" : "about ") + (minutesIn == 1 ? "1 minute in" : "\(minutesIn) minutes in")
             let chapter = chapterTitle.map { ", \($0)" } ?? ""
-            return "Stop \(number), \(minutes)\(chapter). \(note)"
+            let tag = end ? ". \(CollectionStopTrail.endTag)" : ""
+            return "Stop \(number), \(minutes)\(chapter)\(tag). \(note)"
         }
     }
 
@@ -422,7 +425,8 @@ public enum StopLayerPlan {
     /// The digest that names one set: the prefix for its maker, then the SHA-256 of the item, `by` and the sorted
     /// (quote, note) pairs. The same set pasted twice is the same layer.
     public static func digest(itemId: String, reply: StopLayerReply, entry: StopLayerReply.Entry) -> String {
-        let pairs = entry.stops.map { "\($0.quote)\u{1F}\($0.note)" }.sorted()
+        // An end mark (#6468) is part of what the set says; a set without one hashes as it always did.
+        let pairs = entry.stops.map { "\($0.quote)\u{1F}\($0.note)" + ($0.end ? "\u{1F}end" : "") }.sorted()
         let text = ([itemId, reply.by ?? ""] + pairs).joined(separator: "\u{1E}")
         let hash = SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
         return ImportedCommentaryLayer.stopLayerDigestPrefix(reply.madeBy) + hash
@@ -438,7 +442,7 @@ public enum StopLayerPlan {
     ) -> Preview {
         let resolutions = place(entry.stops, in: item)
         let (rows, unplaced) = listed(
-            stops: zip(entry.stops, resolutions).map { ($0.quote, $0.note, placement($1), $0.heard) },
+            stops: zip(entry.stops, resolutions).map { ($0.quote, $0.note, placement($1), $0.heard, $0.end) },
             dropped: entry.dropped, item: item)
         let digest = digest(itemId: item.id, reply: reply, entry: entry)
         let stopLayers = existing.filter { $0.layer.isStopLayer && $0.layer.itemId == item.id }
@@ -466,10 +470,10 @@ public enum StopLayerPlan {
     public static func managed(layer: ImportedCommentaryLayer, records: [ImportedCommentaryInterjection], item: ItemText?) -> Managed {
         let ordered = records.sorted { stopNumber($0) < stopNumber($1) }
         let pending = layer.sourceResolutionStatus == .pending
-        let stops = ordered.map { record -> (String, String, Placement, Bool) in
+        let stops = ordered.map { record -> (String, String, Placement, Bool, Bool) in
             let unplacedYet = record.resolution.localStartChar == nil && record.resolution.localMediaTimeMs == nil
             let state = pending && unplacedYet ? .pending : placement(record.resolution)
-            return (record.anchorEvidence.exactText ?? "", record.approvedTranscript, state, record.isHeardStop)
+            return (record.anchorEvidence.exactText ?? "", record.approvedTranscript, state, record.isHeardStop, record.isEndStop)
         }
         let (rows, unplaced) = listed(
             stops: stops, dropped: [],
@@ -478,16 +482,16 @@ public enum StopLayerPlan {
     }
 
     private static func listed(
-        stops: [(quote: String, note: String, placement: Placement, heard: Bool)], dropped: [StopLayerReply.DroppedStop], item: ItemText
+        stops: [(quote: String, note: String, placement: Placement, heard: Bool, end: Bool)], dropped: [StopLayerReply.DroppedStop], item: ItemText
     ) -> ([Row], [Unplaced]) {
         let length = max(1, item.text.count)
         let duration = max(1, item.audio?.durationMs ?? 0)
-        var placed: [(offset: Int, ms: Int?, quote: String, note: String, heard: Bool)] = []
+        var placed: [(offset: Int, ms: Int?, quote: String, note: String, heard: Bool, end: Bool)] = []
         var unplaced: [Unplaced] = []
         for stop in stops {
             switch stop.placement {
-            case .placed(let offset): placed.append((offset, nil, stop.quote, stop.note, stop.heard))
-            case .placedAt(let ms): placed.append((0, ms, stop.quote, stop.note, stop.heard))
+            case .placed(let offset): placed.append((offset, nil, stop.quote, stop.note, stop.heard, stop.end))
+            case .placedAt(let ms): placed.append((0, ms, stop.quote, stop.note, stop.heard, stop.end))
             case .ambiguous: unplaced.append(Unplaced(number: unplaced.count + 1, note: stop.note, reason: ambiguousReason))
             case .notFound:
                 unplaced.append(Unplaced(
@@ -503,11 +507,11 @@ public enum StopLayerPlan {
             if let ms = stop.ms {
                 return Row(number: index + 1, note: stop.note, quote: stop.quote, offset: 0,
                            chapterTitle: item.audio?.chapters.last { $0.startMs <= ms }?.title,
-                           fraction: min(1, Double(ms) / Double(duration)), mediaTimeMs: ms, heard: stop.heard)
+                           fraction: min(1, Double(ms) / Double(duration)), mediaTimeMs: ms, heard: stop.heard, end: stop.end)
             }
             return Row(number: index + 1, note: stop.note, quote: stop.quote, offset: stop.offset,
                        chapterTitle: chapter(containing: stop.offset, in: item.chapters)?.title,
-                       fraction: min(1, Double(stop.offset) / Double(length)), heard: stop.heard)
+                       fraction: min(1, Double(stop.offset) / Double(length)), heard: stop.heard, end: stop.end)
         }
         return (rows, unplaced)
     }
@@ -549,7 +553,8 @@ public enum StopLayerPlan {
     static func stopRecord(
         layerId: String, number: Int, stop: StopLayerReply.Stop, resolution: ImportedAnchorResolution, now: Date
     ) -> ImportedCommentaryInterjection {
-        let scoped = (stop.heard ? ImportedCommentaryInterjection.heardStopPrefix : "") + "stop-\(number)"
+        let mark = stop.end ? ImportedCommentaryInterjection.endStopPrefix : (stop.heard ? ImportedCommentaryInterjection.heardStopPrefix : "")
+        let scoped = mark + "stop-\(number)"
         // The AI's time and chapter ride on the stored anchor, so a later placement (a transcript that came in) has them.
         let anchor = PortableAnchorEvidence(
             anchorType: .text, exactText: stop.quote, mediaTimeMs: stop.atMs, chapterTitle: stop.chapter)

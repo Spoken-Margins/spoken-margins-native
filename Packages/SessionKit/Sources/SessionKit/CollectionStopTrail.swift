@@ -19,18 +19,22 @@ public struct CollectionStopTrail: Equatable, Sendable {
         /// Placed by a transcript or a guess, not checked in this copy: "About here".
         public var isApproximate: Bool
         public var note: String
+        /// The AI says the source's useful part ends here (#6468). Not a stop to go to: its card rises when play reaches
+        /// it and offers to move on (Skip the Rest), and Next Stop, Skim and Play the Stops never land on it.
+        public var isEnd: Bool
 
         public init(
             id: String, itemID: String, position: Int, usesTextPositions: Bool, heard: Bool = false,
-            isApproximate: Bool = false, note: String
+            isApproximate: Bool = false, note: String, isEnd: Bool = false
         ) {
             self.id = id
             self.itemID = itemID
             self.position = max(0, position)
             self.usesTextPositions = usesTextPositions
-            self.heard = heard
+            self.heard = heard && !isEnd
             self.isApproximate = isApproximate
             self.note = note
+            self.isEnd = isEnd
         }
     }
 
@@ -38,8 +42,10 @@ public struct CollectionStopTrail: Equatable, Sendable {
     public struct Source: Equatable, Sendable {
         public var itemID: String
         public var isFinished: Bool
-        /// Its placed stops; sorted by position here.
+        /// Its placed stops to go to, sorted by position here; the end marks given to `init` are in `ends`.
         public var stops: [Stop]
+        /// Where the AI says the source's useful part ends (#6468), sorted by position.
+        public var ends: [Stop]
         /// Stops the reply listed that were never placed (not found, or waiting for the text).
         public var unplacedCount: Int
         /// The set still waits for the source's text (it isn't on the phone yet).
@@ -48,7 +54,9 @@ public struct CollectionStopTrail: Equatable, Sendable {
         public init(itemID: String, isFinished: Bool, stops: [Stop], unplacedCount: Int = 0, isWaiting: Bool = false) {
             self.itemID = itemID
             self.isFinished = isFinished
-            self.stops = stops.sorted { ($0.position, $0.id) < ($1.position, $1.id) }
+            let sorted = stops.sorted { ($0.position, $0.id) < ($1.position, $1.id) }
+            self.stops = sorted.filter { !$0.isEnd }
+            self.ends = sorted.filter(\.isEnd)
             self.unplacedCount = unplacedCount
             self.isWaiting = isWaiting
         }
@@ -61,13 +69,21 @@ public struct CollectionStopTrail: Equatable, Sendable {
 
     public let collectionID: String
     public let sources: [Source]
-    /// Every placed stop, in collection order then place order.
+    /// Every placed stop to go to, in collection order then place order. End marks are not among them.
     public let stops: [Stop]
+    /// Every end mark (#6468), in collection order then place order.
+    public let ends: [Stop]
 
     public init(collectionID: String, sources: [Source]) {
         self.collectionID = collectionID
         self.sources = sources
         self.stops = sources.flatMap(\.stops)
+        self.ends = sources.flatMap(\.ends)
+    }
+
+    /// The stop or end mark with `id`: what a card that rose for it is about.
+    public func stop(id: String) -> Stop? {
+        stops.first { $0.id == id } ?? ends.first { $0.id == id }
     }
 
     /// Whether the collection has a stop to play: the header then offers Play the Stops.
@@ -100,8 +116,10 @@ public struct CollectionStopTrail: Equatable, Sendable {
         return nil
     }
 
-    /// The stop after `stopID` on the trail, passing over finished sources. Nil after the last.
+    /// The stop after `stopID` on the trail, passing over finished sources. Nil after the last. After an end mark: the
+    /// next stop past it in its source, else the next unfinished source's first stop.
     public func next(after stopID: String) -> Stop? {
+        if let end = ends.first(where: { $0.id == stopID }) { return next(itemID: end.itemID, playhead: end.position) }
         guard let index = stops.firstIndex(where: { $0.id == stopID }) else { return nil }
         let done = finished
         return stops[(index + 1)...].first { !done.contains($0.itemID) || $0.itemID == stops[index].itemID }
@@ -170,8 +188,13 @@ public struct CollectionStopTrail: Equatable, Sendable {
     /// The most dots a row draws; the rest are "+N".
     public static let maxDots = 8
 
-    /// The card's caption: "STOP 5 OF 23", "STOP 5 OF 23 · ABOUT HERE", "STOP 23 OF 23 · LAST STOP".
+    /// The card's caption: "STOP 5 OF 23", "STOP 5 OF 23 · ABOUT HERE", "STOP 23 OF 23 · LAST STOP", and for an end
+    /// mark "GOOD PART ENDS HERE" (· "ABOUT HERE").
     public func caption(for stop: Stop) -> String? {
+        if stop.isEnd {
+            guard ends.contains(where: { $0.id == stop.id }) else { return nil }
+            return (stop.isApproximate ? "\(Self.endTag) \u{B7} About here" : Self.endTag).uppercased()
+        }
         guard let number = number(of: stop.id) else { return nil }
         var parts = ["Stop \(number) of \(count)"]
         if stop.isApproximate { parts.append("About here") }
@@ -179,15 +202,20 @@ public struct CollectionStopTrail: Equatable, Sendable {
         return parts.joined(separator: " \u{B7} ").uppercased()
     }
 
-    /// The card's button: "Next Stop", "Skip to Next Stop" on a heard-before stop, nil on the last stop.
+    /// The card's button: "Next Stop", "Skip to Next Stop" on a heard-before stop, nil on the last stop. On an end mark:
+    /// "Skip the Rest" when what follows is another source, "Skip to Next Stop" when a later stop of this source is next,
+    /// nil when nothing is ahead (the source plays on).
     public func nextTitle(for stop: Stop) -> String? {
-        guard next(after: stop.id) != nil else { return nil }
-        return stop.heard ? "Skip to Next Stop" : "Next Stop"
+        guard let next = next(after: stop.id) else { return nil }
+        if stop.isEnd { return next.itemID == stop.itemID ? Self.skipToNextTitle : Self.skipRestTitle }
+        return stop.heard ? Self.skipToNextTitle : "Next Stop"
     }
 
     /// The card's count, where a stop set's "3 of 5" goes: "Stop 5 of 23", "Stop 5 of 23 · Heard before",
     /// "Stop 23 of 23 · Last stop". "About here" is in the card's headline already.
+    /// An end mark's count is "Good part ends here": it is not one of the stops counted.
     public func cardPosition(for stop: Stop) -> String? {
+        if stop.isEnd { return ends.contains(where: { $0.id == stop.id }) ? Self.endTag : nil }
         guard let number = number(of: stop.id) else { return nil }
         var parts = ["Stop \(number) of \(count)"]
         if stop.heard { parts.append(Self.heardTag) }
@@ -208,6 +236,10 @@ public struct CollectionStopTrail: Equatable, Sendable {
     }
 
     public static let heardTag = "Heard before"
+    /// What an end mark's card and the Find the good parts row say (#6468).
+    public static let endTag = "Good part ends here"
+    public static let skipRestTitle = "Skip the Rest"
+    public static let skipToNextTitle = "Skip to Next Stop"
     public static let playTitle = "Play the Stops"
     public static let continueTitle = "Continue the Stops"
 }
@@ -297,10 +329,10 @@ extension CollectionStopTrail {
         let resolution = margin.resolution
         if !resolution.isAmbiguous, let char = resolution.localStartChar, char >= 0 {
             return Stop(id: margin.id, itemID: itemID, position: char, usesTextPositions: true,
-                        heard: margin.isHeardStop, isApproximate: false, note: note)
+                        heard: margin.isHeardStop, isApproximate: false, note: note, isEnd: margin.isEndStop)
         }
         guard let place = SharedMarginPlaybackPosition(margin) else { return nil }
         return Stop(id: margin.id, itemID: itemID, position: place.mediaTimeMs, usesTextPositions: false,
-                    heard: margin.isHeardStop, isApproximate: place.isApproximate, note: note)
+                    heard: margin.isHeardStop, isApproximate: place.isApproximate, note: note, isEnd: margin.isEndStop)
     }
 }

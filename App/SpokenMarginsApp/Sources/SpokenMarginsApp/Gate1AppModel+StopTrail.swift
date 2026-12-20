@@ -148,15 +148,17 @@ extension Gate1AppModel {
         guard let trail = activeStopTrail, let itemID = skimSource?.itemId ?? snapshot.itemId else { return false }
         let playhead = skimCurrentMediaTimeMs ?? 0
         // While a stop's card shows, Next Stop is the stop after that one, even if the playhead has passed a close stop.
+        // An end mark's card (#6468) counts too: Skip the Rest goes past the rest of its source.
         var shown = silentMarginLanding.flatMap { landing in
-            landing.isDismissed ? nil : trail.stops.first(where: { $0.id == landing.marginId })
+            landing.isDismissed ? nil : trail.stop(id: landing.marginId)
         }
         if shown == nil, let pending = pendingImportedCommentary, crossedTrailCard(for: pending.interjection.id) != nil {
-            shown = trail.stops.first { $0.id == pending.interjection.id }
+            shown = trail.stop(id: pending.interjection.id)
             dismissPendingImportedCommentary()
         }
         guard let next = shown.flatMap({ trail.next(after: $0.id) }) ?? trail.next(itemID: itemID, playhead: playhead) else { return false }
-        if let here = shown ?? trail.current(itemID: itemID, playhead: playhead) {
+        // Moving on from an end mark is the AI's own suggestion, not a stop the listener skipped (What next?'s list).
+        if let here = shown.flatMap({ $0.isEnd ? nil : $0 }) ?? trail.current(itemID: itemID, playhead: playhead) {
             StopTrailState.shared.movedPast(here.id, in: trail.collectionID)
         }
         goToTrailStop(next, in: trail, fromSavedPlace: false)
@@ -212,7 +214,9 @@ extension Gate1AppModel {
 
     /// The card's count and Next Stop for a stop the listener landed on, when it is on the active trail.
     func stopTrailCard(forStop stopID: String) -> (position: String?, next: String?)? {
-        guard let trail = activeStopTrail, let stop = trail.stops.first(where: { $0.id == stopID }) else { return nil }
+        guard let trail = activeStopTrail, let stop = trail.stop(id: stopID) else { return nil }
+        // An end mark (#6468) is no stop the trail reached: Continue the Stops resumes from the last real one.
+        if stop.isEnd { return (trail.cardPosition(for: stop), trail.nextTitle(for: stop)) }
         StopTrailState.shared.reached(stopID, in: trail.collectionID)
         let card = (trail.cardPosition(for: stop), trail.nextTitle(for: stop))
         // The trail ends at its last stop (Design "Around it"): the source plays on as an ordinary listen.
