@@ -148,7 +148,10 @@ struct DraftChangesCardBody: View {
             }
             KeepsRoom(alignment: .topLeading) {
                 ZStack(alignment: .topLeading) {
-                    marginRow(caption: askingCaption(more: 9), words: "")
+                    // Words long enough to fill every line the Margin's words may take: an empty string reserves
+                    // less than its lines, so the asked change's row stood 20 pt taller than this room and moved the
+                    // buttons as the run hopped (main-t3, #6644).
+                    marginRow(caption: askingCaption(more: 9), words: Self.roomWords)
                     DraftChangeStrip(plan: active.plan)
                 }
             } content: {
@@ -172,6 +175,9 @@ struct DraftChangesCardBody: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("now.draftChanges.card")
     }
+
+    /// Never drawn: fills the Margin row's line limit in the room kept below the buttons.
+    static let roomWords = String(repeating: "Room for the words of the Margin that asked for this change. ", count: 12)
 
     /// The longest title a run can show, for the room the title keeps.
     static func longestTitle(changeCount: Int) -> String {

@@ -284,9 +284,15 @@ struct ListenBackNowView: View {
 struct ListenBackEndHeading: View {
     let eyebrowText: String
     let line: String
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// 16 pt as before below the accessibility sizes. At them the longest heading (a week across two months, with
+    /// thoughts) stood 1 pt taller than the room the eyebrow and title took before (main-t3, #6644), so the gaps close to
+    /// 10 pt there.
+    private var spacing: CGFloat { dynamicTypeSize.isAccessibilitySize ? 10 : 16 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: spacing) {
             Self.eyebrow(eyebrowText)
             Text("That's your week")
                 .font(.system(.largeTitle, design: .serif).weight(.bold))
