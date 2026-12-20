@@ -112,6 +112,32 @@ public enum StopLayerPlan {
                 return found.count == 1 ? found[0].startMs : nil
             }
 
+            /// The transcript's words, each timed at its first character (interpolated inside its segment), in time
+            /// order: what `QuoteHeardMatch` reads, as it reads the words the phone hears.
+            public func heardWords(of text: String) -> [QuoteHeardMatch.Word] {
+                guard isTimed else { return [] }
+                let characters = Array(text)
+                var words: [QuoteHeardMatch.Word] = []
+                for segment in segments.sorted(by: { $0.startMs < $1.startMs }) {
+                    let lower = max(0, min(segment.startChar, characters.count))
+                    let upper = max(lower, min(segment.endChar, characters.count))
+                    var index = lower
+                    while index < upper {
+                        guard !characters[index].isWhitespace else {
+                            index += 1
+                            continue
+                        }
+                        let start = index
+                        while index < upper, !characters[index].isWhitespace { index += 1 }
+                        let span = max(1, segment.endChar - segment.startChar)
+                        let fraction = Double(start - segment.startChar) / Double(span)
+                        let ms = segment.startMs + Int((Double(max(0, segment.endMs - segment.startMs)) * fraction).rounded())
+                        words.append(QuoteHeardMatch.Word(String(characters[start..<index]), startMs: ms))
+                    }
+                }
+                return words
+            }
+
             func clamped(_ ms: Int) -> Int {
                 guard let durationMs, durationMs > 0 else { return max(0, ms) }
                 return min(max(0, ms), durationMs)
@@ -234,21 +260,32 @@ public enum StopLayerPlan {
         return stops.map { resolveInAudio(quote: $0.quote, atMs: $0.atMs, chapter: $0.chapter, text: item.text, audio: audio) }
     }
 
-    /// Where a stop lands in an audio item (#5872, Design "Podcasts"), in this order:
-    /// 1. its quote, found exactly once in a timed transcript: the time of that character;
+    /// Where a stop lands in an audio item (#5872, Design "Podcasts"; #6505), in this order:
+    /// 1. its quote, found once in a timed transcript by `QuoteHeardMatch`, the matcher a quote link uses on the words
+    ///    the phone hears (#6376): the time those words start. A quote said twice is not placed by the transcript (it
+    ///    falls to the guess, as a quote link's "About here" does); a quote too short for the matcher (under
+    ///    `QuoteHeardMatch.minQuoteTokens` words) is placed only when its exact words appear once;
     /// 2. the AI's `at` guess;
     /// 3. the start of the chapter it names.
     /// Every one is approximate (`mapInterpolated` for the transcript, `timestampFallback` for a guess), so the card says
     /// "About here": a publisher's transcript times another edition, and a transcript alone was confidently wrong on
-    /// 123 of 226 anchors in the 2026-11-07 benchmark (`docs/podcast-anchor-plan.md`). #6376's matcher upgrades it.
+    /// 123 of 226 anchors in the 2026-11-07 benchmark (`docs/podcast-anchor-plan.md`).
     public static func resolveInAudio(
         quote: String, atMs: Int?, chapter: String?, text: String, audio: ItemText.Audio
     ) -> ImportedAnchorResolution {
         if audio.isTimed, !text.isEmpty {
-            let found = resolve(quote, in: text)
-            if case .placed(let char) = placement(found), let ms = audio.mediaTimeMs(atChar: char) {
+            switch QuoteHeardMatch.find(quote: quote, in: audio.heardWords(of: text)) {
+            case .found(let startMs, _):
                 return ImportedAnchorResolution(
-                    evidenceClass: .mapInterpolated, localStartChar: nil, localMediaTimeMs: audio.clamped(ms))
+                    evidenceClass: .mapInterpolated, localStartChar: nil, localMediaTimeMs: audio.clamped(startMs))
+            case .tooShort:
+                let found = resolve(quote, in: text)
+                if case .placed(let char) = placement(found), let ms = audio.mediaTimeMs(atChar: char) {
+                    return ImportedAnchorResolution(
+                        evidenceClass: .mapInterpolated, localStartChar: nil, localMediaTimeMs: audio.clamped(ms))
+                }
+            case .ambiguous, .notHeard:
+                break
             }
         }
         if let atMs {
