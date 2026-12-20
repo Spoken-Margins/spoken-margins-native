@@ -1159,7 +1159,7 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         }
         do {
             let copiedURL = try SourceLinkHandoffStore.appGroup().savePDF(from: url, suggestedFilename: suggestedName)
-            return .copied(.localPDF(copiedURL.absoluteString))
+            return .copied(.localPDF(copiedURL.absoluteString, sourceAddress: nil))
         } catch {
             return .failed(copyFailure(error, kind: .pdf, fileName: suggestedName ?? url.lastPathComponent))
         }
