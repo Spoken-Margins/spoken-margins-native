@@ -129,22 +129,23 @@ struct ShareSheetRouting: Sendable {
         // The walk is shared with the app's tests (#1049): it hands off the first content any candidate
         // yields, a link only once no file, PDF or page result is left to try (#271), and shared text
         // only once nothing else is left (#662).
-        // A PDF over the size limit doesn't end the walk (#6446): a web PDF's link in another candidate still wins, and the
-        // app's download says its own limit. The size sentence is said only when nothing else was found.
-        let tooLarge = SharedPDFTooLargeHolder()
+        // A file refused with its own sentence doesn't end the walk (#6446, #6477): a PDF over the size limit, or a text
+        // file too large or unreadable. A web PDF's link or a readable attachment in another candidate still wins, and the
+        // refusal is said only when nothing else was found.
+        let refusals = SharedFileRefusals()
         ShareSheetCandidateWalk.run(
             ordered,
             identifier: \.identifier,
             load: { (candidate: ProviderCandidate, report: @escaping CandidateReport) in
                 self.loadCandidate(candidate, detail: { trace.note(detail: $0, for: candidate.identifier) }) { outcome in
                     trace.record(outcome, for: candidate.identifier)
-                    report(self.keepingTooLargePDF(outcome, in: tooLarge))
+                    report(self.keepingRefusal(outcome, in: refusals))
                 }
             },
             resume: { next in DispatchQueue.main.async(execute: next) },
             completion: { (result: Result<SharedImport, Error>?) in
                 guard let result else {
-                    if let refusal = tooLarge.first {
+                    if let refusal = refusals.first {
                         completion(.failure(refusal))
                         return
                     }
@@ -157,12 +158,11 @@ struct ShareSheetRouting: Sendable {
         )
     }
 
-    /// A too-large PDF refusal is kept for the end of the walk and reported as nothing, so the walk goes on (#6446).
-    private func keepingTooLargePDF(
-        _ outcome: ShareSheetCandidateOutcome<SharedImport>, in holder: SharedPDFTooLargeHolder
+    /// A file's own refusal is kept for the end of the walk and reported as nothing, so the walk goes on (#6446, #6477).
+    private func keepingRefusal(
+        _ outcome: ShareSheetCandidateOutcome<SharedImport>, in refusals: SharedFileRefusals
     ) -> ShareSheetCandidateOutcome<SharedImport> {
-        guard case .failed(let error) = outcome, let refusal = error as? SharedPDFTooLarge else { return outcome }
-        holder.keep(refusal)
+        guard case .failed(let error) = outcome, refusals.keep(error) else { return outcome }
         return .nothing
     }
 
@@ -287,7 +287,8 @@ struct ShareSheetRouting: Sendable {
                         loadCandidateItem(candidate, detail: detail, report: report)
                     }
                 } catch {
-                    // A text file too large or in an encoding the decoder won't read says so (#6457).
+                    // A text file too large or in an encoding the decoder won't read (#6457): kept by the walk, which says
+                    // so only if nothing else in the share is usable (#6477).
                     report(.failed(error))
                 }
             }
@@ -338,14 +339,22 @@ struct ShareSheetRouting: Sendable {
             let pdfFallbackLink = isPDFCandidate
                 ? SourceLinkShareRepresentation.pdfFallbackLink(from: item).map { SharedImport.remotePDF($0.absoluteString) }
                 : nil
-            let sharedImport = isPDFCandidate
-                ? sharedPDFImport(from: item, suggestedName: candidate.provider.suggestedName)
-                : self.sharedImport(
-                    from: item,
-                    identifier: candidate.identifier,
-                    presentsPDF: presentsPDF,
-                    suggestedName: candidate.provider.suggestedName
-                )
+            let sharedImport: SharedImport?
+            do {
+                sharedImport = try isPDFCandidate
+                    ? sharedPDFImport(from: item, suggestedName: candidate.provider.suggestedName)
+                    : self.sharedImport(
+                        from: item,
+                        identifier: candidate.identifier,
+                        presentsPDF: presentsPDF,
+                        suggestedName: candidate.provider.suggestedName
+                    )
+            } catch {
+                // A text file by address that is too large or in an encoding the decoder won't read (#6477): kept by the
+                // walk, which still tries the share's other attachments and says this sentence only if none is usable.
+                report(.failed(error))
+                return
+            }
             if let sharedImport, case .sharedText = sharedImport {
                 // A file, PDF, page or link elsewhere in the share wins over its text (#662).
                 report(.sharedText(sharedImport))
@@ -381,7 +390,7 @@ struct ShareSheetRouting: Sendable {
         identifier: String,
         presentsPDF: Bool,
         suggestedName: String? = nil
-    ) -> SharedImport? {
+    ) throws -> SharedImport? {
         if identifier == UTType.propertyList.identifier,
            var results = browserResultsFromPropertyList(item) {
             // The preprocessor sends the open PDF's bytes when it can (#271). Take them out
@@ -421,8 +430,8 @@ struct ShareSheetRouting: Sendable {
                 if url.pathExtension.lowercased() == "pdf" {
                     return persistedPDFImport(from: url)
                 }
-                // A refusal on this route falls back to the walk; the named-file route above says the sentence (#6457).
-                return (try? browserPayloadFromFile(url, identifier: identifier)).map(SharedImport.browserText)
+                // A text file the decoder refuses throws its `PlainTextFileRefusal`, as on the named-file route (#6477).
+                return try browserPayloadFromFile(url, identifier: identifier).map(SharedImport.browserText)
             }
             return validatedWebURL(url).map { sharedURLImport($0, forcePDF: presentsPDF) }
         }
@@ -771,24 +780,6 @@ struct ShareSheetRouting: Sendable {
     private func validatedWebURL(_ url: URL) -> URL? {
         guard url.scheme?.lowercased() == "https" else { return nil }
         return url
-    }
-}
-
-/// The first too-large PDF refusal a share's walk met (#6446). The walk's loads report from the providers' queues.
-final class SharedPDFTooLargeHolder: @unchecked Sendable {
-    private let lock = NSLock()
-    private var kept: SharedPDFTooLarge?
-
-    func keep(_ refusal: SharedPDFTooLarge) {
-        lock.lock()
-        defer { lock.unlock() }
-        if kept == nil { kept = refusal }
-    }
-
-    var first: SharedPDFTooLarge? {
-        lock.lock()
-        defer { lock.unlock() }
-        return kept
     }
 }
 

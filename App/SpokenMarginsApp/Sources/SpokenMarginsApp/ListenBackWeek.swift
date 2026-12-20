@@ -200,6 +200,7 @@ final class ListenBackWeek: ObservableObject {
             guard let episode, verdict(for: episode, model: model) == .fresh, hasRenderedFile(episode) else {
                 return prepare(model: model, requested: true)
             }
+            model.noteItemStartForStopTrail(id: episode.itemId, trigger: .play) // ends Play the Stops (#5872)
             model.startNewSession(id: episode.itemId)
         case .paused, .playing:
             guard let episode else { return }
@@ -228,6 +229,7 @@ final class ListenBackWeek: ObservableObject {
             history.episode?.pausedAtMs = nil
             savedPausedAtMs = nil
             saveHistory()
+            model.noteItemStartForStopTrail(id: episode.itemId, trigger: .play) // ends Play the Stops (#5872)
             model.startNewSession(id: episode.itemId)
         }
     }

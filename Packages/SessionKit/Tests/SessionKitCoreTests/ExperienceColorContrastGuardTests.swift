@@ -581,10 +581,12 @@ final class AppColorUsageGuardTests: XCTestCase {
     /// SafariShareStepsPicture: the app icon's drop shadow in Help, black at 18%, with no text on it (#5527).
     /// PlaybackMarginsView: the empty pane's outline of a Margin, white at 10% behind white words, as the footnote card
     /// (#5623).
+    /// DraftChangesViews: the "Hear what changed" card's Margin words (white at 85%) and fill (white at 10%), as the
+    /// footnote card (#6006).
     /// PlaybackQuoteLinkCard: a quote link's card in the Now tab, white at 10% as the footnote card, its ✕ plate at 12%
     /// and its divider at 20%, none behind text that isn't white (#6376).
     private static let systemColorBaseline: [String: Int] = [
-        "AppTopBanners.swift": 1, "EdgeSwipeBackTransition.swift": 1, "MarginRecordingScreen.swift": 2,
+        "AppTopBanners.swift": 1, "DraftChangesViews.swift": 2, "EdgeSwipeBackTransition.swift": 1, "MarginRecordingScreen.swift": 2,
         "FirstMarginPromptCard.swift": 2, "SaveFromSafariPicture.swift": 3, // #5837 Design: the share sheet's own greys
         "FootnoteCardView.swift": 2, "Gate1RootView.swift": 1, "Gate2LiveActivityWidget.swift": 14,
         "ListeningOptionsLayout.swift": 1, "LiveActivityTourPreview.swift": 1, "LiveSessionActivityWidget.swift": 8,
