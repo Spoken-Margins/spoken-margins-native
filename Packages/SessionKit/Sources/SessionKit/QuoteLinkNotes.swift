@@ -121,6 +121,19 @@ public enum QuoteLinkNotes {
         return (margins, inPlaceOrder(notes))
     }
 
+    /// The card's notes and the kept notes as one list for the bar and for play-through. A kept note with the cue's number
+    /// at the cue's place (within `QuoteHeardMatch.samePlaceMs`, or either unplaced) is the cue kept: one diamond, and no
+    /// silent card for a note the card already shows (#6505 review).
+    public static func combined(arriving: [Note], kept: [Note]) -> [Note] {
+        guard let cue = arriving.first(where: \.isCue) else { return inPlaceOrder(arriving + kept) }
+        let rest = kept.filter { note in
+            guard note.number == cue.number else { return true }
+            guard let a = note.timeMs, let b = cue.timeMs else { return false }
+            return abs(a - b) >= QuoteHeardMatch.samePlaceMs
+        }
+        return inPlaceOrder(arriving + rest)
+    }
+
     /// Earliest first, unplaced last, ties by number.
     public static func inPlaceOrder(_ notes: [Note]) -> [Note] {
         notes.sorted { lhs, rhs in

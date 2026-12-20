@@ -78,6 +78,9 @@ struct PlaybackMarginsView: View {
         // A request that came before the rows (the Margins list still loading) is kept until a target appears.
         .onReceive(model.quoteLink.linkNotesRequestUpdates) { _ in scrollToLinkNotes(linkNotesTarget, proxy: proxy) }
         .onChange(of: linkNotesTarget) { _, target in scrollToLinkNotes(target, proxy: proxy) }
+        // A request no row answered (a filter hiding the link notes) ends with the tab, so a later change never scrolls
+        // the list without a tap.
+        .onDisappear { _ = model.quoteLink.takeLinkNotesRequest() }
         }
         .onReceive(model.quoteLink.cardUpdates) { quoteLinkCard = $0 }
         .accessibilityElement(children: .contain)

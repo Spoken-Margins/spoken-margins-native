@@ -55,6 +55,20 @@ final class QuoteLinkNotesTests: XCTestCase {
         XCTAssertFalse(notes[0].isListed)
     }
 
+    /// Right after Keep the card still shows its cue and the kept layer holds stop 1 too: one diamond, and play-through
+    /// never raises a card for the note the card already shows. Another link's stop 1 elsewhere stays.
+    func testTheKeptCueIsNotDrawnTwiceBesideTheCard() {
+        typealias Note = QuoteLinkNotes.Note
+        let cue = Note(id: QuoteLinkNotes.arrivingId(1), number: 1, note: "Why", quote: nil, timeMs: 100_000, heard: true,
+                       isCue: true, isListed: false)
+        let keptCue = Note(id: "k1", number: 1, note: "Why", quote: nil, timeMs: 100_400, heard: true)
+        let keptTwo = Note(id: "k2", number: 2, note: "Then", quote: nil, timeMs: 300_000, heard: false)
+        let otherLinksFirst = Note(id: "o1", number: 1, note: "Else", quote: nil, timeMs: 900_000, heard: false)
+        let combined = QuoteLinkNotes.combined(arriving: [cue], kept: [otherLinksFirst, keptTwo, keptCue])
+        XCTAssertEqual(combined.map(\.id), [cue.id, "k2", "o1"])
+        XCTAssertEqual(QuoteLinkNotes.combined(arriving: [], kept: [keptTwo, keptCue]).map(\.id), ["k1", "k2"])
+    }
+
     func testACueWithNoNoteIsDrawnButNotListed() throws {
         let encoded = quote.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
         let link = try link("episode=https%3A%2F%2Fa.example%2Fep.mp3&quote=\(encoded)&at2=31:05&note2=Later")

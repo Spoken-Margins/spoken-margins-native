@@ -138,6 +138,11 @@ public enum StopLayerPlan {
                 return words
             }
 
+            /// `heardWords(of:)` split into the matcher's tokens: build once per item and pass to each stop's placing.
+            public func heardTokens(of text: String) -> QuoteHeardMatch.HeardTokens {
+                QuoteHeardMatch.HeardTokens(heardWords(of: text))
+            }
+
             func clamped(_ ms: Int) -> Int {
                 guard let durationMs, durationMs > 0 else { return max(0, ms) }
                 return min(max(0, ms), durationMs)
@@ -257,7 +262,10 @@ public enum StopLayerPlan {
     /// Places each stop in `item`: by quote in its text, or, for an audio item, at a time (`resolveInAudio`).
     public static func place(_ stops: [StopLayerReply.Stop], in item: ItemText) -> [ImportedAnchorResolution] {
         guard let audio = item.audio else { return place(stops, in: item.text) }
-        return stops.map { resolveInAudio(quote: $0.quote, atMs: $0.atMs, chapter: $0.chapter, text: item.text, audio: audio) }
+        let heard = audio.heardTokens(of: item.text) // once per item, not once per stop
+        return stops.map {
+            resolveInAudio(quote: $0.quote, atMs: $0.atMs, chapter: $0.chapter, text: item.text, audio: audio, heard: heard)
+        }
     }
 
     /// Where a stop lands in an audio item (#5872, Design "Podcasts"; #6505), in this order:
@@ -271,10 +279,11 @@ public enum StopLayerPlan {
     /// "About here": a publisher's transcript times another edition, and a transcript alone was confidently wrong on
     /// 123 of 226 anchors in the 2026-11-07 benchmark (`docs/podcast-anchor-plan.md`).
     public static func resolveInAudio(
-        quote: String, atMs: Int?, chapter: String?, text: String, audio: ItemText.Audio
+        quote: String, atMs: Int?, chapter: String?, text: String, audio: ItemText.Audio,
+        heard: QuoteHeardMatch.HeardTokens? = nil
     ) -> ImportedAnchorResolution {
         if audio.isTimed, !text.isEmpty {
-            switch QuoteHeardMatch.find(quote: quote, in: audio.heardWords(of: text)) {
+            switch QuoteHeardMatch.find(quote: quote, in: heard ?? audio.heardTokens(of: text)) {
             case .found(let startMs, _):
                 return ImportedAnchorResolution(
                     evidenceClass: .mapInterpolated, localStartChar: nil, localMediaTimeMs: audio.clamped(startMs))
@@ -691,13 +700,14 @@ public enum StopLayerPlan {
         layer: ImportedCommentaryLayer, records: [ImportedCommentaryInterjection], item: ItemText
     ) -> (layer: ImportedCommentaryLayer, stops: [ImportedCommentaryInterjection]) {
         var placedAny = false
+        let heard = item.audio.map { $0.heardTokens(of: item.text) } // once per item, not once per stop
         let stops = records.map { record -> ImportedCommentaryInterjection in
             var copy = record
             let quote = record.anchorEvidence.exactText ?? ""
             if let audio = item.audio {
                 copy.resolution = resolveInAudio(
                     quote: quote, atMs: record.anchorEvidence.mediaTimeMs, chapter: record.anchorEvidence.chapterTitle,
-                    text: item.text, audio: audio)
+                    text: item.text, audio: audio, heard: heard)
             } else {
                 copy.resolution = resolve(quote, in: item.text)
             }

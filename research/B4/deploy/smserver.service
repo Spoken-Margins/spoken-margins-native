@@ -45,7 +45,10 @@
 # MemoryMax=512M holds the base model (whisper.cpp's README lists about 390 MB for it)
 # beside the server and one ffmpeg, and CPUQuota=100% gives whisper's two threads one
 # whole core between them (-quote-concurrent 1 keeps it to one transcription at a time).
-# With the finder off the server stays as small as before; the limits only cap it. Check
+# On a one-vCPU box that core is the whole box while a quote is heard. With the finder off
+# the server stays as small as before; the limits only cap it. OOMPolicy=continue keeps the
+# server (relay, links, attestation) up when a whisper child is killed for memory: that one
+# request fails, nothing else. Check
 # MemoryDenyWriteExecute=yes against the installed binaries (whisper.cpp and ffmpeg
 # don't JIT, but a build with a JIT-ing BLAS would die on start). Then
 #   runuser -u smserver -- smserver switch -public @SERVER_ROOT@ quote on
@@ -73,6 +76,7 @@ LogNamespace=smserver
 # and changed only by the admin CLI running as smserver outside this sandbox.
 MemoryMax=512M
 CPUQuota=100%
+OOMPolicy=continue
 TasksMax=64
 NoNewPrivileges=yes
 ProtectSystem=strict

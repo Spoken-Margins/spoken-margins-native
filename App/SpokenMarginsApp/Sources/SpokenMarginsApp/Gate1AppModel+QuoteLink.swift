@@ -278,7 +278,7 @@ extension Gate1AppModel {
         guard selectedItem.id == itemId else { return QuoteLinkArrival.notes(quoteLink.card, itemId: itemId) }
         let kept = QuoteLinkNotes.partition(
             layers: selectedItem.importedCommentaryLayers, records: selectedItem.importedCommentaryInterjections).linkNotes
-        return QuoteLinkArrival.notes(quoteLink.card, itemId: itemId) + kept
+        return QuoteLinkNotes.combined(arriving: QuoteLinkArrival.notes(quoteLink.card, itemId: itemId), kept: kept)
     }
 
     /// Notes 2 to 5 reached in play (#6376 screen 9; after Keep, every kept note): the silent-stop card, "Link note · about
@@ -294,7 +294,8 @@ extension Gate1AppModel {
         let notes = linkNotes(itemId: itemId)
         guard !notes.isEmpty,
               let note = QuoteLinkNotes.crossed(notes, previousMs: previous.currentMediaTimeMs, currentMs: current.currentMediaTimeMs),
-              silentMarginLanding?.marginId != note.id,
+              // Never over another card still up (a friend's, an AI stop's, or a link note's): it keeps the slot.
+              silentMarginLanding.map({ !$0.isShowing(playhead: current.currentMediaTimeMs ?? 0) }) ?? true,
               let landing = QuoteLinkNotes.landing(note, itemId: itemId) else { return }
         silentMarginLanding = landing
     }

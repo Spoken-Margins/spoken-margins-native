@@ -2602,7 +2602,8 @@ struct PlaybackScreen: View {
             // A quote link's notes are link notes, never shared Margins' diamonds: the kept layer's, and the card's before
             // Keep (#6505).
             shared: imported.margins,
-            linkNotes: QuoteLinkArrival.notes(quoteLinkCard, itemId: model.selectedItem.id) + imported.linkNotes,
+            linkNotes: QuoteLinkNotes.combined(
+                arriving: QuoteLinkArrival.notes(quoteLinkCard, itemId: model.selectedItem.id), kept: imported.linkNotes),
             hearing: quoteLinkHearing.flatMap { $0.itemId == model.selectedItem.id ? $0.window : nil }
         )
     }
