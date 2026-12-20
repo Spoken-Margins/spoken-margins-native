@@ -1124,6 +1124,8 @@ HANG_PROBE_TIMING_TESTS = frozenset(f'SessionKitCoreTests/MainThreadHangProbeTes
     'testAStallWithNoLabelNamesItsRunLoopPhaseAndCarriesTheThreadsFramesOnce',
     'testAStallACodeLabelNamesTakesNoStack',
     'testAPhaseSeenAfterACodeLabelInTheSameStallDoesNotReplaceIt',
+    'testAnUnnamedStallAtTheBackgroundPaceReadsTheStackOnItsFirstTick',
+    'testAOneTickGapBetweenCodeLabelsTakesNoStack',
 ))
 
 # StoreReadMeterTests skip by design (#2258): the cost table builds the large fixtures only when asked for. The Library
