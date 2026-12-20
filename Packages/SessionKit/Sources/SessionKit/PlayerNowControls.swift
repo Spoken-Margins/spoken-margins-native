@@ -58,6 +58,30 @@ public enum PlayerNowControls {
                        share: atEnd && !pillIsShareCallout)
     }
 
+    /// The end line's three text sizes above Large, smallest first: accessibility1, 2 and 3 (#5970). The app maps an
+    /// index from `endLineTextSizeIndex` to these.
+    public static let endLineAccessibilitySizeCount = 3
+    /// The gap between the end line's controls at accessibility sizes, where Export and Share are icons.
+    public static let endLineIconSpacing = 14.0
+    /// Export's and Share's icon width at accessibility sizes (their 44 pt tap target).
+    public static let endLineIconWidth = 44.0
+
+    /// The largest accessibility text size at which "Mark complete" stays on one line beside the Export and Share icons
+    /// (#5970). On an iPhone SE upright at accessibility5 the line's old cap (accessibility3) wrapped the words to two
+    /// lines, the dock's rows from play/pause down outgrew their room, and Mark complete sat under the pane switch.
+    ///
+    /// - Parameters:
+    ///   - rowWidth: the end line's width, from the screen's geometry (never the line's own frame, so the answer is known
+    ///     on the first layout and the line's height never changes during a listen).
+    ///   - labelWidths: the Mark complete label's one-line width (glyph, gap and words) at accessibility1, 2 and 3.
+    /// - Returns: the index into `labelWidths` of the largest size that fits, or nil when none does (the line then draws
+    ///   at accessibility1 and lets the words wrap). The line always keeps the room of all three controls, so the answer
+    ///   depends only on the width.
+    public static func endLineTextSizeIndex(rowWidth: Double, labelWidths: [Double]) -> Int? {
+        let icons = 2 * (endLineIconSpacing + endLineIconWidth)
+        return labelWidths.indices.last { labelWidths[$0] + icons <= rowWidth }
+    }
+
     /// Whether Now's ⋯ lists Export: only while the end line doesn't draw it, so the pane has one Export door (#5601).
     public static func menuIncludesExport(endLine: EndLine) -> Bool { !endLine.export }
 }

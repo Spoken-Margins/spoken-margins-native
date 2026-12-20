@@ -1,5 +1,6 @@
-import SwiftUI
 import SessionKit
+import SwiftUI
+import UIKit
 
 /// "Mark complete" on the playback screen, once the listener is past the end of the body (#2393): the first
 /// reference list or back matter of a text or PDF, or three quarters of the way through anything without one.
@@ -71,5 +72,34 @@ extension Gate1AppModel {
         return PlaybackCompletionOffer.presence(
             positionOffered: positionOffered,
             row: positionOffered ? libraryItems.first(where: { $0.id == item.id }) : nil)
+    }
+}
+
+/// The text size of Now's end line above the Large size (#5970): the largest of accessibility1, 2 and 3 at which
+/// "Mark complete" stays on one line beside the Export and Share icons (`PlayerNowControls.endLineTextSizeIndex`).
+/// On an iPhone SE upright at accessibility5 the old accessibility3 cap wrapped the words to two lines, the rows from
+/// play/pause down outgrew the dock, and Mark complete sat under the pane switch.
+enum PlaybackEndLineTextSize {
+    /// The sizes the decision chooses from, smallest first, and the matching UIKit categories to measure them in.
+    static let sizes: [DynamicTypeSize] = [.accessibility1, .accessibility2, .accessibility3]
+    private static let categories: [UIContentSizeCategory] = [.accessibilityMedium, .accessibilityLarge, .accessibilityExtraLarge]
+
+    /// The Mark complete label's one-line width at each of `sizes`: the words in the font `PlaybackMarkCompleteButton`
+    /// draws ("Mark complete", subheadline at medium weight) plus the checkmark glyph and the Label's gap, which together
+    /// are about 1.25 of the font's point size. Fonts don't change while the app runs, so this is measured once.
+    static let markCompleteLabelWidths: [Double] = categories.map { category in
+        let base = UIFont.preferredFont(forTextStyle: .subheadline,
+                                        compatibleWith: UITraitCollection(preferredContentSizeCategory: category))
+        let font = UIFont.systemFont(ofSize: base.pointSize, weight: .medium)
+        let words = ("Mark complete" as NSString).size(withAttributes: [.font: font]).width
+        return Double(ceil(words) + ceil(base.pointSize * 1.25))
+    }
+
+    /// The cap for a line `rowWidth` wide, and whether Mark complete fits on one line at it. With no size that fits
+    /// (or a width not yet known) the line draws at accessibility1 and the words may wrap to two lines, as before.
+    static func cap(rowWidth: Double) -> (size: DynamicTypeSize, oneLine: Bool) {
+        guard let index = PlayerNowControls.endLineTextSizeIndex(rowWidth: rowWidth, labelWidths: markCompleteLabelWidths)
+        else { return (.accessibility1, false) }
+        return (sizes[index], true)
     }
 }
