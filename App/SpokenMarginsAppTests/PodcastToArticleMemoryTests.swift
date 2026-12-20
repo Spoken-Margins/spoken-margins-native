@@ -48,8 +48,9 @@ final class PodcastToArticleMemoryTests: XCTestCase {
         // within 5 s more. On a busy hosted Mac a chunk player can stall at its start, and in this test the iOS voice
         // was still cold: it loaded its voices at the hand-over and missed the 5 s, so the article failed (#6663, at
         // d4f4b35 and 7b5f86e). On the phone that voice answers at once, so warm it here as the iOS-voice test does.
-        // `try?`: a speech service that stalled earlier in the run skips the iOS-voice test, not this measurement.
-        try? await SystemVoiceRuntime.requireAnsweringVoice()
+        // `try?`: a speech service that stalled earlier in the run skips the iOS-voice test, not this measurement. 30 s,
+        // not the 100 s cold-start allowance: a wedged service must leave the run its 180 s.
+        try? await SystemVoiceRuntime.requireAnsweringVoice(timeout: 30)
         let installed = try Self.installedScenarioVoice()
         let voiceFolder = installed.deletingLastPathComponent()
         let voiceFolderExisted = FileManager.default.fileExists(atPath: voiceFolder.path)
