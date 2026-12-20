@@ -91,6 +91,7 @@ final class MarginOutputCoordinator: ObservableObject {
     /// location line when the two differ. Zotero and Readwise are the card's to add after these.
     var outgoingFolders: [SettingsNotesFlow.Folder] {
         rows.map { Self.cardFolder(folderName: $0.folderName, destinationName: $0.destination.name) }
+            + grownRows.map { Self.cardFolder(folderName: $0.folderName, destinationName: $0.destination.name) }
     }
 
     private static func cardFolder(folderName: String, destinationName: String) -> SettingsNotesFlow.Folder {
