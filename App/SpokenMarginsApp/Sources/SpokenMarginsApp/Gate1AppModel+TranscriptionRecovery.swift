@@ -8,20 +8,23 @@ extension Gate1AppModel {
     /// alone, whenever it was made; the screen is read again after, when any were settled.
     ///
     /// Then, once per install, the Listen Back thoughts stranded before #6409 are handed to transcription (#6410). That
-    /// pass reads after the settle, so a thought the last run left "pending" is already "failed" and is found.
+    /// pass runs only after the settle succeeds, so a thought the last run left "pending" is already "failed" and is found;
+    /// a settle that throws leaves the pass for the next launch.
     func settleOrphanedTranscriptions(store: SQLiteSessionStore) {
         Task.detached(priority: .utility) { [weak self] in
-            do {
-                let settled = try store.settleOrphanedTranscriptions(skippingMarginsSavedThisRun: true)
-                await self?.orphanedTranscriptionsSettled(settled)
-            } catch {
-                await self?.orphanedTranscriptionsSettled(failure: error)
+            let outcome = StrandedListenBackThought.settleThenTakeOnce(
+                defaults: .standard,
+                settle: { try store.settleOrphanedTranscriptions(skippingMarginsSavedThisRun: true) },
+                read: { try store.strandedListenBackThoughts() }
+            )
+            switch outcome.settled {
+            case .success(let settled): await self?.orphanedTranscriptionsSettled(settled)
+            case .failure(let error): await self?.orphanedTranscriptionsSettled(failure: error)
             }
-            do {
-                let stranded = try StrandedListenBackThought.takeOnce(defaults: .standard) { try store.strandedListenBackThoughts() }
-                await self?.requeueStrandedListenBackThoughts(stranded)
-            } catch {
-                await self?.recordStrandedThoughtReadFailure(error)
+            switch outcome.stranded {
+            case .success(let stranded): await self?.requeueStrandedListenBackThoughts(stranded)
+            case .failure(let error): await self?.recordStrandedThoughtReadFailure(error)
+            case nil: break
             }
         }
     }

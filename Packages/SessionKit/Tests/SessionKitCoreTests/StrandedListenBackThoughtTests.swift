@@ -68,6 +68,45 @@ final class StrandedListenBackThoughtTests: XCTestCase {
         XCTAssertEqual(after, before, "finding them writes nothing: no status, words or audio path changes")
     }
 
+    func testAThoughtThatFailedForRealIsLeftAlone() throws {
+        let path = makePath()
+        let store = try makeStore(path: path)
+        // Made on a build with #6409: it went to transcription, which failed, so the row is "failed" with no words.
+        let afterFix = StrandedListenBackThought.fixedBuildsReachListeners.timeIntervalSince1970 + 60
+        try store.saveInterjection(margin(id: "ij-thought-real", transcription: "failed", createdAt: afterFix))
+        try store.saveInterjection(margin(id: "ij-thought-settled", transcription: "failed", createdAt: afterFix - 120))
+        try store.saveInterjection(margin(id: "ij-002", transcription: "failed", createdAt: 1)) // a plain Margin
+
+        let found = try StrandedListenBackThought.takeOnce(defaults: makeDefaults()) { try store.strandedListenBackThoughts() }
+
+        XCTAssertEqual(found.map(\.id), ["ij-thought-settled"], "a real failure and a plain Margin are left alone")
+    }
+
+    func testASettleThatThrowsLeavesThePassForTheNextLaunch() throws {
+        struct SettleFailed: Error {}
+        let path = makePath()
+        let store = try makeStore(path: path)
+        // The last run, on a build without #6409, saved the thought and never transcribed it.
+        try store.saveInterjection(margin(id: "ij-thought-A", transcription: "pending"))
+        let defaults = makeDefaults()
+
+        let failed = StrandedListenBackThought.settleThenTakeOnce(
+            defaults: defaults, settle: { throw SettleFailed() }, read: { try store.strandedListenBackThoughts() }
+        )
+        XCTAssertThrowsError(try failed.settled.get())
+        XCTAssertNil(failed.stranded, "no settle, no pass")
+        XCTAssertFalse(defaults.bool(forKey: StrandedListenBackThought.requeuedDefaultsKey))
+
+        let relaunched = try SQLiteSessionStore(path: path)
+        let next = StrandedListenBackThought.settleThenTakeOnce(
+            defaults: defaults,
+            settle: { try relaunched.settleOrphanedTranscriptions() },
+            read: { try relaunched.strandedListenBackThoughts() }
+        )
+        XCTAssertEqual(try next.settled.get(), 1)
+        XCTAssertEqual(try next.stranded?.get().map(\.id), ["ij-thought-A"], "the next launch settles it, then hands it on")
+    }
+
     func testAThoughtInAnotherSessionIsFound() throws {
         let store = try makeStore(path: makePath())
         var other = margin(id: "ij-thought-C", transcription: "failed")
