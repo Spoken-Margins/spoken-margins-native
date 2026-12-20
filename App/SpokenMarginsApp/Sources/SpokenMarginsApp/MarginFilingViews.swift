@@ -153,7 +153,7 @@ struct MarginFilingBarContent: View {
                 .opacity(risen || reduceMotion ? 1 : 0)
                 .onAppear {
                     guard !risen else { return }
-                    withAnimation(.easeOut(duration: 0.45)) { risen = true }
+                    withMotion(.easeOut(duration: 0.45)) { risen = true }
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("marginFiling.bar")
