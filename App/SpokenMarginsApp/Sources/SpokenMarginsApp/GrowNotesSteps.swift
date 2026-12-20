@@ -832,13 +832,15 @@ struct GrowNotesWrittenScreen: View {
 }
 
 /// "Delivering" or "Paused", in Settings' words (`GrownNotesDestinationRow`), glyph and word always both shown (#5641).
+/// Paused is drawn in text, not secondaryText: secondaryText on its own 14% fill over bone is 4.1:1 in light mode
+/// (`AppColorContrastAudit.tintedFillPairs`, "notes folder paused label").
 struct GrowNotesDeliveryLabel: View {
     let delivers: Bool
 
     var body: some View {
         Label(delivers ? "Delivering" : "Paused", systemImage: delivers ? "arrow.up.right" : "pause.fill")
             .font(.caption.weight(.semibold))
-            .foregroundStyle(delivers ? AppColors.evergreen : AppColors.secondaryText)
+            .foregroundStyle(delivers ? AppColors.evergreen : AppColors.text)
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
             .background(delivers ? AppColors.softGreen : AppColors.secondaryText.opacity(0.14), in: Capsule())
