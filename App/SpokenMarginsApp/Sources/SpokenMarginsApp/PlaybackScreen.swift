@@ -324,7 +324,7 @@ struct PlaybackScreen: View {
 
     private func nowScrollView(proxy: ScrollViewProxy) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: Self.nowStackSpacing) {
                 // The week's Listen Back (#5630) draws its own Now: the Margin being heard, not the text and Nearby Margins.
                 if ListenBackItem.isListenBack(itemId: model.selectedItem.id) {
                     ListenBackNowView()
@@ -1784,11 +1784,21 @@ struct PlaybackScreen: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { splitSwitchRowHeight = $0 }
     }
 
+    /// The Now page's title mode: on its side with the title left out of the column, one pane line (#5490 Design,
+    /// 2026-12-20). Keyed on the card slot being held, the same test PinnedMarginCardView uses to draw it, so the
+    /// title is small for the whole friend listen and never changes with the card's stage (#3598, #3220).
+    private var nowTitleMode: PlaybackTitleMode {
+        PlaybackTitleMode.choose(
+            cardSlotHeld: model.pinnedMarginCard != nil,
+            onSideTitleInColumn: activeSplit == nil ? nil : titleInSplitColumn)
+    }
+
+    /// On its side as the one pane line, the header's lines keep one line each, sit 4 pt apart, stop growing at
+    /// accessibility3, and the passage starts 8 pt under them (#5490 Design, Screen 1).
     private var playbackHeader: some View {
-        // Keyed on the card slot being held, the same test PinnedMarginCardView uses to draw it, so the
-        // title is small for the whole friend listen and never changes with the card's stage (#3598, #3220).
-        let titleMode = PlaybackTitleMode.choose(cardSlotHeld: model.pinnedMarginCard != nil)
-        return VStack(alignment: .leading, spacing: 12) {
+        let titleMode = nowTitleMode
+        let paneLine = titleMode == .paneLine
+        return VStack(alignment: .leading, spacing: paneLine ? CGFloat(PlayerSplitLayout.nowHeaderSpacing) : 12) {
             // On its side the title, and the show's name under it, head the controls column when the column's plan
             // keeps them there (#5490, #5623); what gives way heads the Now page instead.
             if !titleInSplitColumn {
@@ -1816,6 +1826,8 @@ struct PlaybackScreen: View {
                     Text(chapter)
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(AppColors.watchSecondary)
+                        .lineLimit(paneLine ? 1 : nil)
+                        .truncationMode(.tail)
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
                 }
@@ -1825,6 +1837,8 @@ struct PlaybackScreen: View {
 
             if let noteId = playingSpokenNoteId {
                 SpokenNoteAudioVersionLine(clean: model.spokenNoteClean, noteId: noteId)
+                    .lineLimit(paneLine ? 1 : nil)
+                    .truncationMode(.tail)
             }
 
             // Whose audio reads the article (#4640): only while the publisher's recording plays it.
@@ -1835,6 +1849,8 @@ struct PlaybackScreen: View {
                 Text(line)
                     .font(.subheadline)
                     .foregroundStyle(AppColors.watchSecondary)
+                    .lineLimit(paneLine ? 1 : nil)
+                    .truncationMode(.tail)
                     .accessibilityIdentifier("playback.publisherAudioLine")
             }
 
@@ -1846,23 +1862,31 @@ struct PlaybackScreen: View {
                     sessionId: model.snapshot.sessionId,
                     interjections: model.selectedItem.interjections,
                     isRetrying: model.isRetryingInterjectionTranscription
-                ))
+                ), singleLine: paneLine)
             }
 
             // The chapter title is not repeated here: the dock's chapter row, right above the bar (just under it at
             // accessibility sizes, #5898), already shows it and opens the same item details (#1475).
         }
+        // The pane line's header stops growing at accessibility3, like the dock's secondary row; the passage keeps the
+        // listener's own size (#5490 Design, Screen 1).
+        .dynamicTypeSize(.xSmall...(paneLine ? PlaybackSecondaryControlsRow<EmptyView>.largestTypeSize : .accessibility5))
         // A container, so the title button and the lines below keep their own identifiers: an identifier on a plain
         // stack is copied onto every child, which made the old Library chevron the first "playback.title" button (#2894).
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("playback.title")
+        // The page's stack spaces its rows 20 pt; the passage starts 8 pt under the pane line's header.
+        .padding(.bottom, paneLine ? CGFloat(PlayerSplitLayout.nowHeaderToPassage) - Self.nowStackSpacing : 0)
     }
+
+    /// The spacing of the Now page's stack (`nowScrollView`).
+    private static let nowStackSpacing: CGFloat = 20
 
     /// The item's title (with the sleep-timer readout it carries) and, for a podcast, the show: the top of the Now page,
     /// or the top of the landscape split's controls column (#5490).
     @ViewBuilder
     private var playbackTitleBlock: some View {
-        let titleMode = PlaybackTitleMode.choose(cardSlotHeld: model.pinnedMarginCard != nil)
+        let titleMode = nowTitleMode
         // The title starts at the left margin, in line with the text below; the Library arrow is in the bar (#5329).
         PlaybackSourceTitleView(
             title: model.playbackItemHeaderTitle,
@@ -1881,6 +1905,8 @@ struct PlaybackScreen: View {
             Text(show)
                 .font(.subheadline)
                 .foregroundStyle(AppColors.watchSecondary)
+                .lineLimit(titleMode == .paneLine ? 1 : nil)
+                .truncationMode(.tail)
                 .accessibilityIdentifier("playback.showTitle")
         }
 

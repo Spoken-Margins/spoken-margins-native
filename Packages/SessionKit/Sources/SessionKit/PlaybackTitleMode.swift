@@ -8,14 +8,27 @@ public enum PlaybackTitleMode: Equatable, Sendable {
     case full
     /// One small line: the show or source name when known, else the title itself.
     case compact
+    /// On its side, when the split's column left the title out (#5490 Design, 2026-12-20): the item's own title (never
+    /// the show's name) in one quiet line at the top of the Now pane, so the passage under it keeps at least three lines.
+    /// The full serif title filled the pane at accessibility5 and pushed the passage below it (Test Desk on 2d259c93c).
+    case paneLine
 
     public static func choose(cardSlotHeld: Bool) -> PlaybackTitleMode {
         cardSlotHeld ? .compact : .full
     }
 
+    /// The title's mode at the top of the Now page. `onSideTitleInColumn` is nil upright (and on an iPad), else whether
+    /// the split's column drew the title. A friend's card keeps its compact line in every layout (#3598); on its side
+    /// with the title left out of the column, one pane line; otherwise the full title.
+    public static func choose(cardSlotHeld: Bool, onSideTitleInColumn: Bool?) -> PlaybackTitleMode {
+        if cardSlotHeld { return .compact }
+        if onSideTitleInColumn == false { return .paneLine }
+        return .full
+    }
+
     /// The separate show-name line under the title. The compact title already shows the show name, so it is drawn
-    /// only with the full title, and the show appears once (#3598).
-    public var showsSeparateShowLine: Bool { self == .full }
+    /// only with the full title or the pane line, which names the item, and the show appears once (#3598).
+    public var showsSeparateShowLine: Bool { self != .compact }
 
     /// The small line. VoiceOver keeps reading the full title.
     public static func compactLine(title: String, sourceName: String?) -> String {
