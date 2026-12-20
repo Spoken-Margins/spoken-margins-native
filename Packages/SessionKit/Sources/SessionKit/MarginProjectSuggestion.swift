@@ -110,6 +110,62 @@ public enum MarginProjectSuggestion {
         return trimmed.count >= 3 ? trimmed : nil
     }
 
+    /// How one ask ended, as `runPass` reads it.
+    public enum Ask: Equatable, Sendable {
+        /// The model answered: the project's id, or nil for none of them.
+        case answered(String?)
+        /// The same words fail every time (a language the model doesn't support, a reply it can't decode, a refusal):
+        /// kept as none, so this Margin isn't asked again and the Margins after it still are.
+        case unanswerable
+        /// The projects changed while the model answered: the answer is dropped, and the Margin is asked again against
+        /// the new list.
+        case projectsChanged
+        /// A fault of the moment (busy, rate limited, cancelled, an error nobody classified): nothing is kept and the
+        /// pass stops, to start again after `retryDelay`.
+        case momentaryFailure
+    }
+
+    /// Why a pass stopped.
+    public enum PassEnd: Equatable, Sendable {
+        /// Nothing left to ask now, or the phone can't ask now (Low Power Mode, heat, the model not ready).
+        case nothingDue
+        /// The pass asked `asksPerPass` times with Margins maybe still due: the next pass starts after the usual pause.
+        case capReached
+        /// An ask failed for the moment: the next pass starts after `retryDelay`.
+        case momentaryFailure
+    }
+
+    /// The wait before asking again after a momentary failure, doubling with each failure in a row up to ten minutes,
+    /// so a fault that lasts never turns into a model call every second.
+    public static func retryDelay(failuresInARow: Int) -> Duration {
+        let doublings = min(max(failuresInARow - 1, 0), 5)
+        return .seconds(min(30 * (1 << doublings), 600))
+    }
+
+    /// One pass of asks (#6061): `next` gives the oldest Margin still due, `ask` asks the model about it, and `record`
+    /// keeps its answer. A Margin the model can never answer is kept as none and the pass goes on, so one such Margin
+    /// never stops every suggestion after it (audit on d885302). The closures run on the caller's actor.
+    public static func runPass<Due>(
+        isolation: isolated (any Actor)? = #isolation,
+        cap: Int = asksPerPass,
+        next: () -> Due?,
+        ask: (Due) async -> Ask,
+        record: (Due, String?) -> Void
+    ) async -> PassEnd {
+        var asked = 0
+        while asked < cap {
+            guard let due = next() else { return .nothingDue }
+            asked += 1
+            switch await ask(due) {
+            case .answered(let projectID): record(due, projectID)
+            case .unanswerable: record(due, nil)
+            case .projectsChanged: continue
+            case .momentaryFailure: return .momentaryFailure
+            }
+        }
+        return .capReached
+    }
+
     static func clip(_ text: String, _ limit: Int) -> String {
         let flat = text.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\"", with: "'")
             .trimmingCharacters(in: .whitespacesAndNewlines)

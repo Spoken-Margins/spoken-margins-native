@@ -289,50 +289,95 @@ final class MarginFilingCenter: ObservableObject {
         return Array(due.sorted { $0.interjection.createdAt < $1.interjection.createdAt }.prefix(MarginProjectSuggestion.asksPerPass))
     }
 
+    /// Momentary ask failures in a row, for the wait before the next retry (`MarginProjectSuggestion.retryDelay`). Any
+    /// answer resets it.
+    private var failuresInARow = 0
+    /// The retry after a momentary failure, waiting out its backoff. Kept apart from `asking`, so a Margin shown or
+    /// added meanwhile is asked about at once, as before; only the self-scheduled retry waits.
+    private var retry: Task<Void, Never>?
+
     private func askSoon() {
         let ready = client?.availability().isAvailable == true
         if ready != modelReady { modelReady = ready }
         guard asking == nil, hasProjects, canSave, let client, client.availability().isAvailable else { return }
+        retry?.cancel()
+        retry = nil
         asking = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
-            await self?.askPass()
+            guard let end = await self?.askPass() else { return }
             self?.asking = nil
+            self?.passEnded(end)
         }
     }
 
-    private func askPass() async {
-        guard let client else { return }
-        var asked = 0
-        while !Task.isCancelled {
-            let projects = candidates
-            let key = MarginProjectSuggestion.projectsKey(projects)
-            guard !projects.isEmpty, let row = nextToAsk(key: key).first, conditions().allowsModel,
-                  client.availability().isAvailable, asked < MarginProjectSuggestion.asksPerPass,
-                  let words = MarginProjectSuggestion.usableWords(Self.words(of: row))
-            else { break }
-            asked += 1
-            let title = row.itemTitle
-            let prompt = await Task.detached(priority: .utility) {
-                MarginProjectSuggestion.prompt(itemTitle: title, words: words, projects: projects)
-            }.value
-            let projectID: String?
-            do {
-                projectID = MarginProjectSuggestion.parse(try await client.suggestMarginProject(prompt: prompt), projects: projects)
-            } catch {
-                // The client reads a refusal or a full context as "0", none, so such a Margin isn't asked again and
-                // again. Anything else (not ready, busy, cancelled) records nothing: the Margin is asked on a later pass.
-                break
+    private func passEnded(_ end: MarginProjectSuggestion.PassEnd) {
+        switch end {
+        case .nothingDue:
+            break
+        case .capReached:
+            // Margins may still be due: the next pass starts after the usual pause.
+            askSoon()
+        case .momentaryFailure:
+            // Busy or rate limited: asked again after a backoff, not only when the rows next change (audit on d885302).
+            failuresInARow += 1
+            let delay = MarginProjectSuggestion.retryDelay(failuresInARow: failuresInARow)
+            retry?.cancel()
+            retry = Task { [weak self] in
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled else { return }
+                self?.retry = nil
+                self?.askSoon()
             }
-            // The projects may have changed while the model answered: the answer counts only against the list it saw.
-            guard MarginProjectSuggestion.projectsKey(candidates) == key else { continue }
-            book.recordSuggestion(
-                marginID: row.id, sessionID: row.interjection.sessionId, itemID: row.interjection.itemId,
-                projectID: projectID, projectsKey: key)
-            save()
         }
-        // The pass stopped at its cap with Margins still due: the next one starts after the usual pause.
-        if asked >= MarginProjectSuggestion.asksPerPass, !Task.isCancelled {
-            Task { @MainActor [weak self] in self?.askSoon() }
-        }
+    }
+
+    private struct Due {
+        let row: MarginRow
+        let words: String
+        let projects: [MarginProjectSuggestion.Candidate]
+        let key: String
+    }
+
+    private func nextDue() -> Due? {
+        guard !Task.isCancelled, let client, conditions().allowsModel, client.availability().isAvailable else { return nil }
+        let projects = candidates
+        let key = MarginProjectSuggestion.projectsKey(projects)
+        guard !projects.isEmpty, let row = nextToAsk(key: key).first,
+              let words = MarginProjectSuggestion.usableWords(Self.words(of: row))
+        else { return nil }
+        return Due(row: row, words: words, projects: projects, key: key)
+    }
+
+    private func askPass() async -> MarginProjectSuggestion.PassEnd {
+        guard let client else { return .nothingDue }
+        return await MarginProjectSuggestion.runPass(
+            next: { nextDue() },
+            ask: { due in
+                let title = due.row.itemTitle
+                let words = due.words
+                let projects = due.projects
+                let prompt = await Task.detached(priority: .utility) {
+                    MarginProjectSuggestion.prompt(itemTitle: title, words: words, projects: projects)
+                }.value
+                let outcome: MarginProjectSuggestion.Ask
+                do {
+                    outcome = .answered(MarginProjectSuggestion.parse(try await client.suggestMarginProject(prompt: prompt), projects: projects))
+                } catch {
+                    // An error the same words cause every time (an unsupported language, a reply that can't be decoded)
+                    // is kept as none, so one such Margin never stops the asks after it (audit on d885302). Anything else
+                    // (busy, rate limited, cancelled) keeps nothing, and the pass tries again later.
+                    outcome = SceneSummaryLabeler.repeatsForTheSameText(error) ? .unanswerable : .momentaryFailure
+                }
+                // The projects may have changed while the model answered: the answer counts only against the list it saw.
+                if outcome != .momentaryFailure, MarginProjectSuggestion.projectsKey(candidates) != due.key { return .projectsChanged }
+                return outcome
+            },
+            record: { due, projectID in
+                book.recordSuggestion(
+                    marginID: due.row.id, sessionID: due.row.interjection.sessionId, itemID: due.row.interjection.itemId,
+                    projectID: projectID, projectsKey: due.key)
+                save()
+                failuresInARow = 0
+            })
     }
 }

@@ -445,4 +445,67 @@ final class MarginFilingTests: XCTestCase {
         let after = try planner.plan(store: store, targetKey: "project", now: start.addingTimeInterval(15))
         XCTAssertEqual(after.scope, .nothing, "a committed pass forgets the filing change")
     }
+
+    // MARK: - One pass of asks (audit on d885302)
+
+    /// The audit's case: the oldest Margin's words are in a language the model can't take, so every ask about it fails
+    /// the same way. It is kept as none and the Margins after it still get their suggestions.
+    @MainActor
+    func testAMarginTheModelCanNeverAnswerIsKeptAsNoneAndTheNextIsStillAsked() async {
+        var due = ["unsupported-language", "second", "third"]
+        var asked: [String] = []
+        var kept: [String: String?] = [:]
+        let end = await MarginProjectSuggestion.runPass(
+            next: { due.first },
+            ask: { id in
+                asked.append(id)
+                return id == "unsupported-language" ? .unanswerable : .answered("house")
+            },
+            record: { id, project in
+                kept[id] = .some(project)
+                due.removeAll { $0 == id }
+            })
+        XCTAssertEqual(end, .nothingDue)
+        XCTAssertEqual(asked, ["unsupported-language", "second", "third"], "each Margin is asked once")
+        XCTAssertEqual(kept["unsupported-language"], .some(nil), "kept as none, so it is never asked again")
+        XCTAssertEqual(kept["second"], .some("house"))
+        XCTAssertEqual(kept["third"], .some("house"))
+    }
+
+    /// A fault of the moment keeps nothing and stops the pass, so the caller asks again later.
+    @MainActor
+    func testAMomentaryFailureKeepsNothingAndStopsThePass() async {
+        var kept: [String] = []
+        var asks = 0
+        let end = await MarginProjectSuggestion.runPass(
+            next: { "busy" },
+            ask: { _ in asks += 1; return .momentaryFailure },
+            record: { id, _ in kept.append(id) })
+        XCTAssertEqual(end, .momentaryFailure)
+        XCTAssertEqual(asks, 1)
+        XCTAssertTrue(kept.isEmpty)
+    }
+
+    /// An answer given against a project list that changed meanwhile is dropped, and the pass goes on; the cap still holds.
+    @MainActor
+    func testAStaleAnswerIsDroppedAndThePassStopsAtItsCap() async {
+        var kept = 0
+        var asks = 0
+        let end = await MarginProjectSuggestion.runPass(
+            cap: 3,
+            next: { "margin" },
+            ask: { _ in asks += 1; return .projectsChanged },
+            record: { _, _ in kept += 1 })
+        XCTAssertEqual(end, .capReached)
+        XCTAssertEqual(asks, 3)
+        XCTAssertEqual(kept, 0)
+    }
+
+    func testTheRetryWaitDoublesUpToTenMinutes() {
+        XCTAssertEqual(MarginProjectSuggestion.retryDelay(failuresInARow: 1), .seconds(30))
+        XCTAssertEqual(MarginProjectSuggestion.retryDelay(failuresInARow: 2), .seconds(60))
+        XCTAssertEqual(MarginProjectSuggestion.retryDelay(failuresInARow: 5), .seconds(480))
+        XCTAssertEqual(MarginProjectSuggestion.retryDelay(failuresInARow: 6), .seconds(600))
+        XCTAssertEqual(MarginProjectSuggestion.retryDelay(failuresInARow: 50), .seconds(600))
+    }
 }
