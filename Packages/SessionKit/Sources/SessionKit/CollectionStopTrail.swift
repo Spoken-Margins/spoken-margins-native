@@ -42,14 +42,21 @@ public struct CollectionStopTrail: Equatable, Sendable {
         public var stops: [Stop]
         /// Stops the reply listed that were never placed (not found, or waiting for the text).
         public var unplacedCount: Int
+        /// The AI's quotes for the stops counted in `unplacedCount`, in the reply's order (#6471: What next? tells the AI
+        /// which quotes weren't found). Empty while the set is waiting; a stop stored with no quote has none here.
+        public var unplacedQuotes: [String]
         /// The set still waits for the source's text (it isn't on the phone yet).
         public var isWaiting: Bool
 
-        public init(itemID: String, isFinished: Bool, stops: [Stop], unplacedCount: Int = 0, isWaiting: Bool = false) {
+        public init(
+            itemID: String, isFinished: Bool, stops: [Stop], unplacedCount: Int = 0, unplacedQuotes: [String] = [],
+            isWaiting: Bool = false
+        ) {
             self.itemID = itemID
             self.isFinished = isFinished
             self.stops = stops.sorted { ($0.position, $0.id) < ($1.position, $1.id) }
             self.unplacedCount = unplacedCount
+            self.unplacedQuotes = unplacedQuotes
             self.isWaiting = isWaiting
         }
     }
@@ -267,14 +274,18 @@ extension CollectionStopTrail {
             guard seen.insert(entry.itemID).inserted else { return nil }
             let rows = byItem[entry.itemID] ?? []
             var stops: [Stop] = []
-            var unplaced = 0
+            var unplaced: [SharedMarginRow] = []
             for row in rows {
-                if let stop = stop(row, itemID: entry.itemID) { stops.append(stop) } else { unplaced += 1 }
+                if let stop = stop(row, itemID: entry.itemID) { stops.append(stop) } else { unplaced.append(row) }
             }
             // A set never placed yet (its text or transcript isn't on the phone) is waiting, not missing.
             let waiting = stops.isEmpty && rows.contains { $0.layer.resolvedRecipientEditionSHA256 == nil }
+            let quotes = waiting ? [] : unplaced.compactMap { row -> String? in
+                let quote = (row.interjection.anchorEvidence.exactText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                return quote.isEmpty ? nil : quote
+            }
             return Source(itemID: entry.itemID, isFinished: entry.isFinished, stops: stops,
-                          unplacedCount: waiting ? 0 : unplaced, isWaiting: waiting)
+                          unplacedCount: waiting ? 0 : unplaced.count, unplacedQuotes: quotes, isWaiting: waiting)
         }
         return CollectionStopTrail(collectionID: collectionID, sources: sources)
     }
