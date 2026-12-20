@@ -16,12 +16,17 @@ public struct ListeningReviewInput: Sendable {
     public var rules: [ListeningRule]
     public var marks: [ShowLessMark]
     public var includeMarginWords: Bool
+    /// What the file is sent for: Rules' review (30 days, rule-writing instructions) or a research brief (#5872: 180 days,
+    /// instructions that say only "this is what I've heard"). One file, one door out, for every AI job.
+    public var purpose: ListeningReviewFile.Purpose = .rules
 
     public init(
         now: Date = Date(), items: [Item] = [], sessions: [Session] = [], margins: [Interjection] = [],
         friendMarginCounts: [String: Int] = [:], subscriptions: [FeedSubscription] = [], lists: [FollowList] = [],
-        rules: [ListeningRule] = [], marks: [ShowLessMark] = [], includeMarginWords: Bool = false
+        rules: [ListeningRule] = [], marks: [ShowLessMark] = [], includeMarginWords: Bool = false,
+        purpose: ListeningReviewFile.Purpose = .rules
     ) {
+        self.purpose = purpose
         self.now = now
         self.items = items
         self.sessions = sessions
@@ -72,6 +77,28 @@ public enum ListeningReviewFile {
     public static let format = "spokenmargins.review"
     public static let version = 1
     public static let periodDays = 30
+
+    /// What the file is for (#5872). The JSON is the same; the period and the instructions differ.
+    public enum Purpose: String, Sendable, Equatable {
+        /// Rules' "Send my listening" (#4050): 30 days, and the AI writes rules.
+        case rules
+        /// A Your AI brief (#5872): 180 days, and the AI uses it only to know what the listener has heard.
+        case research
+
+        public var periodDays: Int {
+            switch self {
+            case .rules: ListeningReviewFile.periodDays
+            case .research: 180
+            }
+        }
+
+        public var instructions: String {
+            switch self {
+            case .rules: ListeningReviewFile.instructions
+            case .research: ListeningReviewFile.researchInstructions
+            }
+        }
+    }
     public static let maxItems = 1_000
     public static let maxMarginCharacters = 500
     /// Started, not finished, and not played for this many days.
@@ -85,7 +112,7 @@ public enum ListeningReviewFile {
 
     public static func make(_ input: ListeningReviewInput) -> Built {
         let to = input.now
-        let from = input.now.addingTimeInterval(-Double(periodDays) * 86_400)
+        let from = input.now.addingTimeInterval(-Double(input.purpose.periodDays) * 86_400)
         let sessionsByItem = Dictionary(grouping: input.sessions, by: \.itemId)
         let marginsByItem = Dictionary(grouping: input.margins.filter(isOwnActiveMargin), by: \.itemId)
         let liveItems = Set(input.items.filter { $0.externalReference == "live-session" }.map(\.id))
@@ -185,7 +212,7 @@ public enum ListeningReviewFile {
 
         ## For your AI
 
-        \(instructions)
+        \(input.purpose.instructions)
 
         ## My listening
 
@@ -204,8 +231,8 @@ public enum ListeningReviewFile {
     }
 
     /// The items the file covers: added or played in the last 30 days. The loader reads Margins only for these.
-    public static func itemIDsInPeriod(items: [Item], sessions: [Session], now: Date) -> Set<String> {
-        let from = now.addingTimeInterval(-Double(periodDays) * 86_400)
+    public static func itemIDsInPeriod(items: [Item], sessions: [Session], now: Date, purpose: Purpose = .rules) -> Set<String> {
+        let from = now.addingTimeInterval(-Double(purpose.periodDays) * 86_400)
         let played = Set(sessions.filter { ($0.updatedAt ?? .distantPast) >= from }.map(\.itemId))
         return Set(items.filter { item in
             item.deletedAt == nil && (played.contains(item.id) || (ItemFinishedRule.addedAt(item).map { $0 >= from } ?? false))
@@ -237,6 +264,14 @@ public enum ListeningReviewFile {
     - Don't repeat a rule I already have. Never write a rule that skips almost everything a show publishes; suggest I set that show to Quiet instead.
     - "worthSending" is optional, three at most.
     4. End by telling me: "Tap Copy on the block above, then Paste reply in Spoken Margins."
+    """
+
+    /// What the AI is told when the file comes with a Your AI brief (#5872): it is context, not a task. The brief beside it
+    /// says what to make and in which format.
+    public static let researchInstructions = """
+    This is what I have heard in Spoken Margins over the last 6 months: an app where I listen to podcasts, articles and PDFs and leave spoken or written notes called Margins. It comes with a message from me that says what I want. The line above says how many items the file holds; if you can see fewer, tell me first.
+
+    Use it only to know what I already know: what I finished, what I stopped early, and (when it is included) what my Margins say. When a passage you suggest explains something I have already heard, mark that stop "heard": true, as my message describes, so I can choose to skip it. Don't write rules from this file, and answer in the format my message asks for.
     """
 
     // MARK: Pieces

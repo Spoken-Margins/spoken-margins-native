@@ -404,10 +404,10 @@ A listener asks their own AI (Claude, ChatGPT or another) for a crash course and
    - Pass: "What should your AI help with?" over four tiles: New shows, Crash course, For a friend (plum), and Tidy my shows dimmed with "Follow a few shows first" (`yourAI.job.tidy`, not a button). Under them, "Bring it back": **Paste your AI's reply** with no "Last" line, **Choose a file**, and Quick Folder reading "Not chosen". The footnote reads "Nothing goes to an AI unless you copy or share it."
 2. Tap **Crash course** (`yourAI.job.crashCourse`).
    - Pass: a sheet on "What do you want to learn?" with example chips; Next (`aiBrief.next`) is off while the field is blank; three progress dots.
-3. Tap the "Soil" chip, Next. On "Where are you starting?" Next stays off until a pick; tap **Know the basics**, Next, keep **All at once**, Next.
-   - Pass: the brief reads "You'll get back", a panel of three numbered lines, "Crash course: Soil", "About an hour, in order · a collection in your Library". There is no listening-history Share.
-4. Tap **Copy brief to my AI** (`aiBrief.copy`).
-   - Pass: the first circle reads "Copied", and the button becomes **Paste your AI's reply** (`aiBrief.paste`).
+3. Tap the "Soil" chip (under the field: "Or attach a syllabus in your AI's chat."), Next. On "Where are you starting?" Next stays off until a pick; tap **Know the basics**, Next. On "How much time do you have?" keep **About an hour** (the others: An afternoon, A long day, Every morning), Next.
+   - Pass: the brief reads "Your crash course brief", then one panel: "Soil" with its level and time ("… · about an hour"), **What you've heard** reading "Nothing heard yet" on a fresh install, and the **My Margins' words** switch, off (#5872). The buttons are **Send to My AI** (`aiBrief.send`) and **Paste your AI's reply** (`aiBrief.paste`); the toolbar's ⋯ (`aiBrief.more`) holds **Copy Brief Only**.
+4. Tap ⋯ (`aiBrief.more`), then **Copy Brief Only** (`aiBrief.copy`).
+   - Pass: **Paste your AI's reply** (`aiBrief.paste`) is the main button, with **Copy brief again** under it.
 5. Put a valid titled reply on the pasteboard (typed into Notes, then Select All and Copy; simulator `pbcopy` doesn't reach the app), and tap **Paste your AI's reply**. Allow Paste if iOS asks.
    - Pass: "Reading your AI's reply…", then "In your Library" with the collection row, its first three entries numbered, and a pinned **Play All** (`aiBrief.playAll`); no banner shows behind the sheet. **Play All** starts the first item and closes the sheet; back on Your AI, the Paste row reads "Last: <title> · today".
 6. Copy the brief itself (Copy brief again) and tap **Paste your AI's reply** on Your AI.
@@ -417,6 +417,11 @@ A listener asks their own AI (Claude, ChatGPT or another) for a crash course and
 
 7. With Settings › About › Labs › **Find the good parts with your AI** on (`labs.goodParts`), open a text item of 20 minutes or more (`Contracts/fixtures/link-list/long-essay-with-appendices.txt` brought in as text) and tap ⋯ › **Find the good parts** (`item.menu.findGoodParts`). Tap **Ask your AI** and close the share sheet, then copy `Contracts/fixtures/link-list/brief-with-stops.json` (its one entry with stops applies to the open item) and **Paste your AI's reply** (`goodParts.paste`) (#5475).
    - Pass: the sheet goes large with "3 stops from Claude", the strip with three dots, three rows (`goodParts.stop.1` to `.3`), and two under "Not found in this copy". **Add 3 stops** (`goodParts.add`) closes it; ❯❯ on Now lands on stop 1 with the card "Stop from Claude is here" and "1 of 3", and the scrubber shows three ticks. Playback and the listener's own Margins are unchanged.
+
+8. Research stops (#5872). Copy `Contracts/fixtures/link-list/research-with-stops.json` and **Paste your AI's reply**, then open the collection it makes in the Library.
+   - Pass: the detail line ends "· N stops from Claude"; the header's first button is **Play the Stops** (`library.collection.playStops`), then Play All; Add to Queue is in ⋯; each source with stops has dots and "2 stops · 1 heard before" under it; the foot reads **What next?** (`library.collection.whatNext`).
+   - Tap **Play the Stops**. Pass: the first source opens at its first stop with the card "Stop from Claude is here", "Stop 1 of N" and **Next Stop** (`stopCard.nextStop`); the mini-player reads "Stop 1 of N". Tap **Next Stop** until the last stop of the first source, then once more: the next source opens at its first stop. A podcast stop's card says "is about here". On the last stop there is no Next Stop and the count ends "· Last stop". Doing nothing keeps the source playing.
+   - Tap **What next?**: the sheet "The next round" shows the sources line, "Your N Margins here" with its switch on, "Stops you skipped", and **Send to My AI** (`whatNext.send`).
 
 Not testable in a simulator: what a real AI does with the prompt (asks first, then lists) and which share targets take the prompt and the file together. The owner's real-use proof is on the issue.
 

@@ -325,6 +325,7 @@ extension Gate1AppModel {
         if pausesSource, snapshot.status.isPlaybackActive { pause() }
         if !prompt.layer.isMuted { playImportedCommentaryCue() }
         silentMarginLanding = nil // a Margin that sounds, or waits to, takes the silent one's card (#4934)
+        noteStopTrailCrossing(prompt.interjection.id) // a trail stop's card counts the trail (#5872)
         pendingImportedCommentary = prompt
         importedCommentaryAutoPlayTask?.cancel()
         importedCommentaryAutoPlayTask = nil

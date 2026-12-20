@@ -336,6 +336,8 @@ targets:
       - path: Packages/SessionKit/Sources/SessionKit/WatchDiagnostics.swift
       # The plates' colours, read by the Watch and by the contrast audit (#3731). Foundation only.
       - path: Packages/SessionKit/Sources/SessionKit/WatchPlatePalette.swift
+      # The recordings folder's rules: a recording reported as not saved is removed, never adopted (#6550). Foundation only.
+      - path: Packages/SessionKit/Sources/SessionKit/WatchRecordingFolder.swift
       # The watch-face complication's link (#5621), shared with the widget extension below.
       - path: Packages/SessionKit/Sources/SessionKit/WatchOneTapRecord.swift
     dependencies:
@@ -470,8 +472,12 @@ targets:
       - path: Packages/SessionKit/Sources/SessionKit/PlainTextFileDecoding.swift
       # An MP3 or audiobook file is copied into the App Group unread (#5683), for the app's import from Files to add.
       - path: Packages/SessionKit/Sources/SessionKit/SharedAudioHandoffFolder.swift
+      # Several files shared at once go into one batch the app imports as a several-file pick (#6406).
+      - path: Packages/SessionKit/Sources/SessionKit/SharedFileBatchFolder.swift
       # A shared PDF over the 50 MB limit ends the share with its own sentence (#6446). Foundation-only, host-tested.
       - path: Packages/SessionKit/Sources/SessionKit/SharedPDFTooLarge.swift
+      # A PDF read in a Safari page keeps the page's https address as its source (#6559), by the toolbar's rule (#6520).
+      - path: Packages/SessionKit/Sources/SessionKit/ToolbarPDFHandoff.swift
       # A Google Doc link is tried once as a Word export on the share (#2998): the link rule, the fetch, Meet's short
       # titles and the copy steps' colours are Foundation-only and host-tested in SessionKit; the copy steps' view is the
       # app's own, compiled here too (SM_SHARE_EXTENSION keeps it from importing SessionKit).
