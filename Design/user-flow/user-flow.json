@@ -2461,7 +2461,7 @@
     "design_ref": "#4672 Design 2026-11-22"
    },
    "status": "merged-unproven",
-   "notes": "Asked once on a cold install after the first Margin is heard (MarginDestinationSheet.swift:5-12); re-openable from Settings > Notes & Files (SettingsScreen.swift:568). Quiz row is off: quizAvailable false until #4709 (Gate1AppModel+MarginDestination.swift:40).",
+   "notes": "Asked once on a cold install after the first Margin is heard (MarginDestinationSheet.swift:5-12); re-openable from Settings > Notes & Files (SettingsScreen.swift:568). Quiz row is off: quizAvailable false until #4709 (Gate1AppModel+MarginDestination.swift:40). #5641 re-pick variant: a folder already set up, picked again, opens Grow your notes' Screen 2 as \"Already set up\" (GrowNotesSteps.swift); leaving changes nothing but a tapped picture, and only Start Delivery starts a paused folder.",
    "role": "step"
   },
   {
