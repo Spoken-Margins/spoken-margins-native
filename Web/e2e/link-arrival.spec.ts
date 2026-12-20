@@ -582,22 +582,61 @@ test('a browser that refuses the share sheet: Send goes, Save as a file stays, a
   await context.close();
 });
 
-test('after the last Margin has been heard, the card stops saying the sender is speaking and the cue says it was the last (#3797)', async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
+// The words moved from a card on Now into the floating pill lane, and need every one of the sender's Margins heard
+// (#5857): the test hears the written one at 0:30 before the spoken one at 2:05.
+test('after the last Margin has been heard, the card stops saying the sender is speaking and the pill says it was the last (#3797, #5857)', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const context = await browser.newContext({ viewport: { width: 375, height: 812 }, hasTouch: true, serviceWorkers: 'block' });
   const page = await friendPage(context);
+  await page.clock.install();
   await page.goto(LINK);
   await startFromBeginning(page);
   const playing = page.getByRole('dialog', { name: EPISODE });
   await expect(playing.getByTestId('next-margin')).toContainText('Next Margin in');
-  // Just before the second Margin (spoken, at 2:05), rather than sitting through two minutes of playback.
+  const done = playing.getByTestId('margins-done');
+  // The written Margin at 0:30 is heard; its answer row comes and folds away.
+  await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 27; });
+  const answer = playing.getByRole('region', { name: 'Answer Web fixture' });
+  await expect(answer).toBeVisible({ timeout: 40_000 });
+  await runOutAnswerOffer(page);
+  await expect(answer).toHaveCount(0);
+  await expect(done).toHaveCount(0);
+  // Then the spoken one at 2:05, the last.
   await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 124; });
   const arrived = playing.getByTestId('arrived-margin');
   await expect(arrived).toContainText('Web fixture is speaking', { timeout: 30_000 });
   await expect(arrived).toContainText('2 of 2');
-  // The clip ends: nothing is speaking any more, and the cue is the one the app shows after a last Margin.
+  // The clip ends: nothing is speaking any more.
   await expect(arrived).toHaveCount(0, { timeout: 30_000 });
   await expect(playing.getByText('is speaking')).toHaveCount(0);
-  await expect(playing.getByTestId('margin-cue')).toContainText('That was Web fixture\u2019s last Margin.');
+  // One ask at a time: the answer row first, then the app card, and the status waits for both.
+  await expect(answer).toBeVisible();
+  await expect(done).toHaveCount(0);
+  await runOutAnswerOffer(page);
+  await expect(answer).toHaveCount(0);
+  const appCard = playing.getByRole('region', { name: APP_CARD });
+  await expect(appCard).toBeVisible();
+  await expect(done).toHaveCount(0);
+  // Nothing on the page moves when the status arrives (#6478): the rows' buttons keep their frames.
+  const rowButtons = playing.locator('.np-margins button');
+  const frames = () => rowButtons.evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; }));
+  await appCard.getByRole('button', { name: 'Not now' }).click();
+  await expect(appCard).toHaveCount(0);
+  const before = await frames();
+  expect(before.length).toBeGreaterThan(0);
+  // The status is in the pill lane, not a card on Now.
+  await expect(done).toHaveText('That was Web fixture’s last Margin');
+  await expect(done).toHaveAccessibleName('That was Web fixture’s last Margin. Tap to hide.');
+  await expect(playing.getByTestId('margin-cue')).toHaveCount(0);
+  await expect(page.getByTestId('margins-done-said')).toHaveText('That was Web fixture’s last Margin.');
+  expect(await frames()).toEqual(before);
+  // A tap hides it for this episode, and focus goes to Play/Pause.
+  await done.click();
+  await expect(done).toHaveCount(0);
+  await expect(playing.locator('.play-button')).toBeFocused();
+  await expect(page.getByTestId('margins-done-said')).toHaveText('');
+  await page.waitForTimeout(1500);
+  await expect(done).toHaveCount(0);
   await context.close();
 });
 

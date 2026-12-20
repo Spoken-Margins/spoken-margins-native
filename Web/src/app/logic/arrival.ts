@@ -272,6 +272,9 @@ export function cueFor(margins: readonly Margin[], time: number, sender: string 
   }
   const index = friends.findIndex((m) => m.atSeconds > time + PAST_SECONDS);
   if (index === -1) {
+    // "That was X's last Margin" only once every one of the sender's Margins sounded on this copy (#5857): after a quiet
+    // listen, tones ignored or a scrub past the end, the Margins wait unheard and the pill offers them instead.
+    if (friends.some((m) => m.heard !== true)) return undefined;
     const last = senderName(namedAuthor(friends[friends.length - 1].author, sender));
     return { kind: 'after-last', who: last, lead: leading(last) };
   }
