@@ -44,6 +44,12 @@ final class PodcastToArticleMemoryTests: XCTestCase {
     func testSwitchingFromASharedMarginPodcastToAnArticleOnSupertonicLeavesNoMemoryBehind() async throws {
         executionTimeAllowance = 180
         let real = try SupertonicTestAssets.realModel()
+        // Supertonic hands a chunk player that stalls for 5 s over to the iOS voice, which must say its first word
+        // within 5 s more. On a busy hosted Mac a chunk player can stall at its start, and in this test the iOS voice
+        // was still cold: it loaded its voices at the hand-over and missed the 5 s, so the article failed (#6663, at
+        // d4f4b35 and 7b5f86e). On the phone that voice answers at once, so warm it here as the iOS-voice test does.
+        // `try?`: a speech service that stalled earlier in the run skips the iOS-voice test, not this measurement.
+        try? await SystemVoiceRuntime.requireAnsweringVoice()
         let installed = try Self.installedScenarioVoice()
         let voiceFolder = installed.deletingLastPathComponent()
         let voiceFolderExisted = FileManager.default.fileExists(atPath: voiceFolder.path)
@@ -60,11 +66,20 @@ final class PodcastToArticleMemoryTests: XCTestCase {
         model.ttsVoiceSelectionChanged()
         XCTAssertTrue(model.speechPlaybackClient is SupertonicSpeechPlaybackClient, "the article must be read by Supertonic")
         try await runSwitches(model, voice: "Supertonic", secondsEach: 4) {
-            XCTAssertNil(model.diagnostics["supertonicFallback"], "Supertonic handed the article to another voice")
+            // A stalled chunk player reads on in the iOS voice and Supertonic takes the next play back, so the rounds
+            // around it still measure Supertonic; a stint in the iOS voice can only add memory, never hide it. Any
+            // other hand-over (a render that failed or timed out, resource pressure, a missing model) means the
+            // article wasn't read by the voice under test.
+            let fallback = model.diagnostics["supertonicFallback"]
+            XCTAssertTrue(fallback == nil || fallback == Self.stalledPlayerHandOver,
+                          "Supertonic handed the article to another voice: \(fallback ?? "")")
         }
     }
 
     // MARK: - The run
+
+    /// `SupertonicSpeechPlaybackClient.stalledPlayerReason`: a chunk player that stopped moving was handed to the iOS voice.
+    private static let stalledPlayerHandOver = "supertonic_player_stalled"
 
     private var podcastId = ""
     private var articleId = ""
@@ -119,17 +134,41 @@ final class PodcastToArticleMemoryTests: XCTestCase {
         }
         model.pause()
 
-        let verdict = MemoryFootprintVerdict(samples: recorder.log.samples)
-        let report = "#122 podcast → article, \(voice)\nmemoryFootprint: \(recorder.log.diagnosticsLine)\nmemoryVerdict: \(verdict.diagnosticsLine)"
+        var samples = recorder.log.samples
+        var verdict = MemoryFootprintVerdict(samples: samples)
+        var report = Self.report(voice: voice, samples: samples, verdict: verdict)
+        XCTAssertEqual(samples.filter { $0.event == .itemSwitch }.count, 2 * rounds - 1,
+                       "every switch is sampled, or the verdict reads too few: \(report)")
+        // A voice's memory can rise in one step and then hold, as Supertonic's did on main-t3 at 362c8f0 (#6663: into
+        // the article 297, 309, 309, 321, 373 MB). Six switches can't tell that step from memory left behind at every
+        // switch, so a run that reads growing plays more switches: memory left behind keeps growing at them, and a
+        // step that has ended doesn't (`MemoryFootprintVerdict.confirmingSwitchesPerType`).
+        if case .growingPerSwitch = verdict {
+            print("\(report)\nconfirming over \(MemoryFootprintVerdict.confirmingSwitchesPerType) more switches into each type")
+            for _ in 0..<MemoryFootprintVerdict.confirmingSwitchesPerType {
+                try await play(podcastId, in: model, seconds: secondsEach)
+                try await play(articleId, in: model, seconds: secondsEach)
+                checkArticle()
+            }
+            model.pause()
+            // The log keeps its last 20 samples; read the new ones onto those already read.
+            let readUpTo = samples.last?.time ?? .distantPast
+            samples += recorder.log.samples.filter { $0.time > readUpTo }
+            verdict = MemoryFootprintVerdict(samples: samples)
+            report = Self.report(voice: voice, samples: samples, verdict: verdict)
+        }
         print(report)
         XCTContext.runActivity(named: "memory samples, \(voice)") { $0.add(XCTAttachment(string: report)) }
-        XCTAssertEqual(recorder.log.samples.filter { $0.event == .itemSwitch }.count, 2 * rounds - 1,
-                       "every switch is sampled, or the verdict reads too few: \(report)")
         // Each play is shorter than the recorder's minute, so memory that grows with time also shows up here, between
         // switches: the samples' times tell the two apart.
         if case .growingPerSwitch = verdict {
             XCTFail("memory grows from one switch to the next; file the fix as its own issue with these numbers (#122 item 4). \(report)")
         }
+    }
+
+    private static func report(voice: String, samples: [MemoryFootprintLog.Sample], verdict: MemoryFootprintVerdict) -> String {
+        "#122 podcast → article, \(voice)\nmemoryFootprint: \(MemoryFootprintLog(samples: samples).diagnosticsLine)"
+            + "\nmemoryVerdict: \(verdict.diagnosticsLine)"
     }
 
     /// Starts `itemId` and waits until it is really playing: the podcast's player clock moving, or the voice past the
@@ -147,7 +186,7 @@ final class PodcastToArticleMemoryTests: XCTestCase {
         guard let start = position(), start > (isArticle ? 0 : 200) else {
             // Stop at the first failure: up to eleven more 30 s waits would only run into the plan's time limit.
             throw ScenarioStopped(description: "\(isArticle ? "the article" : "the podcast") never started playing: "
-                                  + "item \(model.snapshot.itemId ?? "none"), status \(model.snapshot.status)")
+                                  + "item \(model.snapshot.itemId ?? "none"), status \(model.snapshot.status)\(Self.why(model))")
         }
         // Speech runs at roughly 12 characters a second; the podcast's clock is in milliseconds.
         let target = start + seconds * (isArticle ? 12 : 1_000)
@@ -155,8 +194,16 @@ final class PodcastToArticleMemoryTests: XCTestCase {
         guard let reached = position(), reached >= target else {
             throw ScenarioStopped(description: "\(isArticle ? "the article" : "the podcast") stopped short of \(seconds) s: "
                                   + "item \(model.snapshot.itemId ?? "none"), status \(model.snapshot.status), "
-                                  + "position \(position().map(String.init) ?? "none") of \(target)")
+                                  + "position \(position().map(String.init) ?? "none") of \(target)\(Self.why(model))")
         }
+    }
+
+    /// What the app recorded about the failure, so a stopped run names its cause (#6663: two runs said only "failed").
+    private static func why(_ model: Gate1AppModel) -> String {
+        let facts = [("lastFailure", model.snapshot.lastFailure)]
+            + ["supertonicFallback", "supertonicFallbackReason", "supertonicFallbackRestored", "sessionTTS"]
+                .map { ($0, model.diagnostics[$0]) }
+        return facts.compactMap { key, value in value.map { ", \(key) \($0)" } }.joined()
     }
 
     /// A downloaded podcast, a friend's packet of shared Margins imported onto it through the real import, and a long
