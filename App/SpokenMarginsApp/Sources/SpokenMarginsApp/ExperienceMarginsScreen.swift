@@ -162,7 +162,10 @@ struct ExperienceMarginsScreen: View, Equatable {
             .onChange(of: model.marginCollectionQuery.text) { old, new in
                 if old.isEmpty, !new.isEmpty { SpeechAskController.shared.reachedForText(on: .margins) }
             }
-            .onDisappear { SpeechAskController.shared.surfaceLeft(.margins) }
+            .onDisappear {
+                SpeechAskController.shared.surfaceLeft(.margins)
+                MarginFilingCenter.shared.barScreenLeft("marginsTab") // the File all bar decides again next visit (#6061)
+            }
             .fileShareSheet($markdownFileURL)
             .navigationTitle("Margins")
             .navigationBarTitleDisplayMode(.inline)
@@ -473,7 +476,7 @@ struct ExperienceMarginsScreen: View, Equatable {
     private func collection(_ inputs: Inputs) -> some View {
         if inputs.query.filter == .all, let news = inputs.newFromFriends { newFromFriendsRow(news) }
         // File all (#6061): every suggestion in the shown list, which search, scope and filter narrow.
-        MarginFilingBarView(marginIDs: inputs.groups.flatMap { $0.rows.map(\.id) }, surface: .page)
+        MarginFilingBarView(screen: "marginsTab", marginIDs: inputs.groups.flatMap { $0.rows.map(\.id) }, surface: .page)
             .padding(.vertical, 8)
         if inputs.privateRowCount == 0 {
             SMExperienceEmptyState(

@@ -58,7 +58,13 @@ final class MarginFilingCenter: ObservableObject {
         self.client = client
         self.output = output
         self.confirm = confirm
-        guard let store else { return }
+        guard let store else {
+            // No Application Support: nothing can be read or saved. Projects show, but nothing is filed and their
+            // delivery keeps waiting (`isBookRead` stays false), so no note is ever rebuilt from an empty book.
+            isLoaded = true
+            if let pending = pendingProjects { pendingProjects = nil; setProjects(pending) }
+            return
+        }
         // Read off the main thread (scripts/main_thread_reads.py); filing and asking start once it is in.
         Task { [weak self] in
             let read = await Task.detached(priority: .userInitiated) { () -> MarginFilingBook? in try? store.load() }.value
@@ -110,6 +116,32 @@ final class MarginFilingCenter: ObservableObject {
     func bar(for marginIDs: [String]) -> MarginFilingBar? {
         guard hasProjects, modelReady else { return nil }
         return MarginFilingBar.decide(book: book, shown: marginIDs, projects: projects.map { (id: $0.id, name: $0.name) })
+    }
+
+    /// Each open screen's File all bar hold (#6478), by screen. Kept here, not in the bar's own `@State`, because the
+    /// bar sits in a `LazyVStack` that drops its views' state when they scroll far away: a hold made again on the way
+    /// back would let a bar arrive or leave on its own. A screen forgets its hold when it closes (`barScreenLeft`).
+    /// Not published: a change to it alone needs no redraw.
+    private var barHolds: [String: MarginFilingBarHold] = [:]
+
+    /// What the bar on `screen` draws now. The first call for a screen decides whether its bar has room this visit.
+    func barDisplay(screen: String, marginIDs: [String]) -> MarginFilingBarHold.Display {
+        let current = bar(for: marginIDs)
+        var hold = barHolds[screen] ?? MarginFilingBarHold(appearing: current)
+        hold.see(current)
+        barHolds[screen] = hold
+        return hold.display(current: current)
+    }
+
+    /// The listener tapped File all on `screen`: its bar and room go.
+    func barFiledAll(screen: String, _ bar: MarginFilingBar) {
+        barHolds[screen]?.listenerFiledAll()
+        fileAll(bar)
+    }
+
+    /// The screen closed: its next visit decides again.
+    func barScreenLeft(_ screen: String) {
+        barHolds[screen] = nil
     }
 
     func filedCount(_ projectID: String) -> Int { book.filedCounts()[projectID] ?? 0 }

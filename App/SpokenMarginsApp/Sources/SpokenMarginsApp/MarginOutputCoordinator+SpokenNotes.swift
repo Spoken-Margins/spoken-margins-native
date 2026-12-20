@@ -38,7 +38,8 @@ extension MarginOutputCoordinator {
         let targets = destinations.filter(\.isEnabled)
         // Folders set up through "Grow your notes" (#6004) get Spoken Notes too (#5551), in their notes folder.
         // A folder still awaiting its first note was made by a pick and may yet be removed: no Spoken Note makes it.
-        let grownTargets = grownDestinations.filter { $0.isEnabled && !$0.awaitingFirstNote }
+        // A project (#6061) takes only the Margins filed in it, so no Spoken Note goes there.
+        let grownTargets = grownDestinations.filter { $0.isEnabled && !$0.awaitingFirstNote && !$0.filedOnly }
         guard !targets.isEmpty || !grownTargets.isEmpty else {
             return destinations.isEmpty && grownDestinations.isEmpty ? .noFolder : .folderPaused
         }

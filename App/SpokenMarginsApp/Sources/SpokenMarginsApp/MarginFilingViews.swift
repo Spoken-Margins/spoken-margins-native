@@ -106,29 +106,20 @@ struct MarginFilingChip: View {
 /// shown Margins carry a suggestion the listener hasn't answered. File all is the screen's one filled accent button.
 ///
 /// It never moves a Margin row on its own (AGENTS.md, #6478): whether it has room is decided when the screen appears
-/// (`MarginFilingBarHold`). A bar that becomes due later waits for the next visit; a bar whose suggestions go away on their
+/// (`MarginFilingBarHold`, kept per screen by `MarginFilingCenter`; the screen calls `barScreenLeft` when it closes). A bar that becomes due later waits for the next visit; a bar whose suggestions go away on their
 /// own keeps its room, empty, until the listener leaves; only File all takes it away.
 struct MarginFilingBarView: View {
+    /// The screen this bar belongs to, for its hold (`MarginFilingCenter.barDisplay`): one per screen visit.
+    let screen: String
     /// The shown Margins' session-scoped ids, in the order shown.
     let marginIDs: [String]
     var surface: MarginFilingSurface = .listening
     @ObservedObject private var center = MarginFilingCenter.shared
-    @State private var hold: MarginFilingBarHold
-
-    init(marginIDs: [String], surface: MarginFilingSurface = .listening) {
-        self.marginIDs = marginIDs
-        self.surface = surface
-        // Read when the view is made, which is when its screen appears: the room is there from the first frame.
-        _hold = State(initialValue: MarginFilingBarHold(appearing: MarginFilingCenter.shared.bar(for: marginIDs)))
-    }
 
     var body: some View {
-        let current = center.bar(for: marginIDs)
-        MarginFilingBarContent(display: hold.display(current: current), surface: surface) { bar in
-            hold.listenerFiledAll()
-            center.fileAll(bar)
+        MarginFilingBarContent(display: center.barDisplay(screen: screen, marginIDs: marginIDs), surface: surface) { bar in
+            center.barFiledAll(screen: screen, bar)
         }
-        .onChange(of: current) { _, next in hold.see(next) }
     }
 }
 
