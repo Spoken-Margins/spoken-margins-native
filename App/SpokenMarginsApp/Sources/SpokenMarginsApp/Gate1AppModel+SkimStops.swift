@@ -17,8 +17,10 @@ extension Gate1AppModel {
             ? .characters(perSecond: ListeningTimeEstimator.defaultCharactersPerSecond) : .milliseconds
         // A set of stops the listener's AI or a friend marked (#5475): silent stops, kept even with Margins off (they never
         // interrupt), and while it has placed stops Skim goes stop to stop instead of chapter to chapter.
+        // An end mark (#6468) is where the useful part ends, never a place to go to: Skim passes over it.
         let stopLayerStops = sharedMarginRows.filter {
-            $0.layer.itemId == itemId && $0.layer.isStopLayer && SharedMarginListPlay.isSilentSkimStop($0.interjection, in: $0.layer)
+            $0.layer.itemId == itemId && $0.layer.isStopLayer && !$0.interjection.isEndStop
+                && SharedMarginListPlay.isSilentSkimStop($0.interjection, in: $0.layer)
         }.map(\.interjection)
         let prefersStops = !stopLayerStops.isEmpty
         // Margins off for this listen (#5689): Skim keeps its chapters and scenes and leaves every Margin stop out.
@@ -35,7 +37,8 @@ extension Gate1AppModel {
         var layerIsEligible: [String: Bool] = [:] // once per layer, not once per Margin
         // A friend's Margin that is never read aloud is a stop too: Skim goes to its place and plays on, with nothing spoken (#4934).
         let silent = sharedMarginRows.filter {
-            $0.layer.itemId == itemId && SharedMarginListPlay.isSilentSkimStop($0.interjection, in: $0.layer)
+            $0.layer.itemId == itemId && !($0.layer.isStopLayer && $0.interjection.isEndStop)
+                && SharedMarginListPlay.isSilentSkimStop($0.interjection, in: $0.layer)
         }.map(\.interjection)
         let shared = sharedMarginRows.filter { row in
             guard row.layer.itemId == itemId, SharedMarginAudio.canOffer(row.interjection) else { return false }

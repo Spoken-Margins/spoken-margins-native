@@ -2629,7 +2629,8 @@ struct PlaybackScreen: View {
             ),
             // A written-over text's missing passages have no mark; a moved one's mark is at its new place (#5523).
             own: model.selectedItem.drafts.placedForPositions(model.selectedItem.interjections),
-            shared: activeImportedMargins
+            shared: activeImportedMargins,
+            stopLayerIds: stopLayerIds // an end mark in a stop set draws nothing (#6468)
         )
     }
 

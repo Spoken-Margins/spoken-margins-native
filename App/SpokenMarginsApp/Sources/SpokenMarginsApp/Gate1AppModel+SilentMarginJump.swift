@@ -116,7 +116,9 @@ extension Gate1AppModel {
 
     /// "3 of 5": the stop's place among its layer's placed stops, in article order.
     private func stopPosition(of row: SharedMarginRow) -> String? {
-        let placed = sharedMarginRows.filter { $0.layer.id == row.layer.id }
+        // An end mark (#6468) says where the good part ends; it isn't counted among the set's stops.
+        if row.interjection.isEndStop { return CollectionStopTrail.endTag }
+        let placed = sharedMarginRows.filter { $0.layer.id == row.layer.id && !$0.interjection.isEndStop }
             .compactMap { other in SharedMarginReplyPlace(other.interjection).flatMap { place -> (String, Int)? in
                 if case .text(let offset) = place { return (other.interjection.id, offset) }
                 return nil
