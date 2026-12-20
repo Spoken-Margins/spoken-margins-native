@@ -2509,17 +2509,22 @@ body:not(:has(.mini-player)) .toasts {
 }
 
 .mc-done-words {
+  display: flex;
   min-width: 0;
+}
+
+.mc-done-fixed {
+  flex: none;
   white-space: nowrap;
 }
 
 .mc-done-who {
-  display: inline-block;
-  vertical-align: bottom;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 12ch;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 12ch;
 }
 
 .mc-pill-done .mc-pill-main .icon:last-child {

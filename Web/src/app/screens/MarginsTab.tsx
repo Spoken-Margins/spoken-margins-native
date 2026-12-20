@@ -312,8 +312,11 @@ export function NextMarginPill({
         {/* One button, like "Margins off": a label beside a separate ✕ was the two-part shape Cole called unclear (#5801). */}
         <button type="button" className="mc-pill-main" aria-label={`That was ${done.who}’s last Margin. Tap to hide.`} onClick={onHideDone} data-testid="margins-done">
           <BubbleIcon size={20} />
+          {/* A long name gives way, never "last Margin": the name alone shrinks and ends in "…". */}
           <span className="mc-done-words">
-            That was <span className="mc-done-who">{done.who}</span>’s last Margin
+            <span className="mc-done-fixed">That was{'\u00a0'}</span>
+            <span className="mc-done-who">{done.who}</span>
+            <span className="mc-done-fixed">’s last Margin</span>
           </span>
           <CloseIcon />
         </button>
