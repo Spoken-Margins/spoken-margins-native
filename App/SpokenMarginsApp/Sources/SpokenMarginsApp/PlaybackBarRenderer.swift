@@ -21,7 +21,7 @@ final class PlaybackBarRenderer {
         /// The thumb's top edge: a quote link's cue diamond sits just above it (#6505).
         var thumbMinY: CGFloat = 0
         /// `evergreen` as the player draws it: a quote link's notes and its finding band (#6505).
-        var linkNote: CGColor = UIColor.systemGreen.cgColor
+        var linkNote: CGColor = UIColor(AppColors.evergreen).cgColor
     }
 
     /// The segments and diamonds sit in this layer, which the slider puts behind its thumb.

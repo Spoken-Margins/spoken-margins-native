@@ -340,6 +340,8 @@ final class AppColorContrastCoverageTests: XCTestCase {
         "ListenBackNowView.swift",
         // The Library's meeting card is drawn on the Live session's always-dark listening background (#6059).
         "MeetingSuggestionCard.swift",
+        // A quote link's note row, drawn only in the player's Now tab and Margins pane (#6505).
+        "QuoteLinkNoteRow.swift",
     ]
 
     func testWatchColoursStayOnTheAlwaysDarkPlaybackSurface() throws {

@@ -585,6 +585,7 @@ final class AppColorUsageGuardTests: XCTestCase {
     /// footnote card (#6006).
     /// PlaybackQuoteLinkCard: a quote link's card in the Now tab, white at 10% as the footnote card, its ✕ plate at 12%
     /// and its divider at 20%, none behind text that isn't white (#6376).
+    /// QuoteLinkNoteRow: the link note row's divider, white at 16% on the player's dark surface, with no text on it (#6505).
     private static let systemColorBaseline: [String: Int] = [
         "AppTopBanners.swift": 1, "DraftChangesViews.swift": 2, "EdgeSwipeBackTransition.swift": 1, "MarginRecordingScreen.swift": 2,
         "FirstMarginPromptCard.swift": 2, "SaveFromSafariPicture.swift": 3, // #5837 Design: the share sheet's own greys
@@ -593,7 +594,7 @@ final class AppColorUsageGuardTests: XCTestCase {
         "LiveSessionDock.swift": 1, "LiveSessionLineUpPicture.swift": 1, "MiniPlayer.swift": 1,
         "PinnedMarginCardView.swift": 4, "PlaybackFeedbackTagView.swift": 3, "PlaybackLivePassageView.swift": 1,
         "PlaybackMarginRowView.swift": 1, "PlaybackMarginsView.swift": 1, "PlaybackMarginTranscriptionStatusView.swift": 1, "PlaybackPositionSlider.swift": 1,
-        "PlaybackQuoteLinkCard.swift": 3,
+        "PlaybackQuoteLinkCard.swift": 3, "QuoteLinkNoteRow.swift": 1,
         "PlaybackScreen.swift": 5, "PlaybackSpokenNoteAudioVersion.swift": 1, "SafariShareStepsPicture.swift": 1,
         "SpeechAskCardView.swift": 3, "WatchUntetheredView.swift": 28
     ]
