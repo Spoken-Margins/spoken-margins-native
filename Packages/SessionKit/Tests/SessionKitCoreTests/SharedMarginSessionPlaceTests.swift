@@ -108,6 +108,57 @@ final class SharedMarginSessionPlaceTests: XCTestCase {
         XCTAssertEqual(SharedMarginMomentPlace.position(narrated, sessionClock: nil), SharedMarginPlaybackPosition(narrated))
     }
 
+    /// Audit on 0253d69, finding 1: on a partly rendered narration (`timeline` ends at char 1000) a Margin matched at char
+    /// 5000 has no time there, but its Play button is offered. The tap must go somewhere, never "no position".
+    func testATapOnAMarginPastTheRenderStillGoesSomewhere() {
+        let layer = articleLayer()
+        // A text placement the passage route finds: the tap goes to the passage (seekText reads on with on-device speech).
+        let exact = margin("exact", senderMs: 120_000, resolution: .init(evidenceClass: .exactEdition, localStartChar: 5_000))
+        XCTAssertTrue(SharedMarginMomentPlace.goesToPassage(exact, in: layer, sessionClock: narration))
+        XCTAssertNotNil(SharedMarginMomentPlace.position(exact, sessionClock: narration), "never a tap that only fails")
+        // An interpolated match the prompts don't offer on an article: the moment plays at the sender's time, as before #6459.
+        let interpolated = margin("interp", senderMs: 120_000, resolution: .init(evidenceClass: .mapInterpolated, localStartChar: 5_000))
+        XCTAssertFalse(SharedMarginMomentPlace.goesToPassage(interpolated, in: layer, sessionClock: narration))
+        XCTAssertEqual(
+            SharedMarginMomentPlace.position(interpolated, sessionClock: narration), .init(mediaTimeMs: 120_000, isApproximate: true))
+        XCTAssertNotNil(SharedMarginPlaybackPosition(interpolated))
+        // Inside the render, or on any other clock, the moment route stands.
+        let reached = margin("reached", senderMs: 120_000, resolution: .init(evidenceClass: .exactEdition, localStartChar: 500))
+        XCTAssertFalse(SharedMarginMomentPlace.goesToPassage(reached, in: layer, sessionClock: narration))
+        XCTAssertEqual(SharedMarginMomentPlace.position(reached, sessionClock: narration), .init(mediaTimeMs: 50_000, isApproximate: false))
+        XCTAssertFalse(SharedMarginMomentPlace.goesToPassage(exact, in: layer, sessionClock: .media))
+        XCTAssertFalse(SharedMarginMomentPlace.goesToPassage(exact, in: layer, sessionClock: nil))
+        // A layer the listener turned off: the passage route would refuse, so the moment stays.
+        var off = layer
+        off.isEnabled = false
+        XCTAssertFalse(SharedMarginMomentPlace.goesToPassage(exact, in: off, sessionClock: narration))
+    }
+
+    /// Audit on 0253d69, finding 2: the card after a Skim press to a silent Margin takes "approximate" from the same clock as
+    /// the stop. A verified passage on narration is not approximate, even with a sender's time or none.
+    func testASilentLandingOnNarrationIsApproximateOnlyWhenItsStopIs() {
+        let layer = articleLayer()
+        func silent(_ id: String, senderMs: Int?, resolution: ImportedAnchorResolution) -> ImportedCommentaryInterjection {
+            // The landing asks only that the stop is silent; the stop list decides that (`isSilentSkimStop`).
+            margin(id, senderMs: senderMs, senderChar: 480, resolution: resolution)
+        }
+        let onDeviceSender = silent("quiet", senderMs: nil, resolution: verified(500))
+        let narratedSender = silent("quiet2", senderMs: 200_000, resolution: verified(500))
+        let interpolated = silent("quiet3", senderMs: nil, resolution: .init(evidenceClass: .mapInterpolated, localStartChar: 500))
+        for (m, expected) in [(onDeviceSender, false), (narratedSender, false), (interpolated, true)] {
+            let stop = SkimStop.silentMargin(m, unit: .milliseconds, clock: narration)
+            XCTAssertEqual(stop?.position, 50_000, m.id)
+            let landing = stop.flatMap {
+                SilentMarginLanding(skipping: $0, margin: m, in: layer, itemId: "item", unit: .milliseconds, sharedClock: narration)
+            }
+            XCTAssertEqual(landing?.isApproximate, expected, m.id)
+        }
+        // A podcast's own time keeps its rule: the sender's time is approximate.
+        let pod = margin("pod", senderMs: 40_000, resolution: .init(evidenceClass: .unresolved))
+        let podStop = SkimStop(kind: .margin, id: "pod", position: 40_000, isSilent: true)
+        XCTAssertEqual(SilentMarginLanding(skipping: podStop, margin: pod, in: layer, itemId: "item", unit: .milliseconds)?.isApproximate, true)
+    }
+
     // MARK: The four readers on the listener's narration
 
     func testSkimStopsAtThePassageOnNarration() {

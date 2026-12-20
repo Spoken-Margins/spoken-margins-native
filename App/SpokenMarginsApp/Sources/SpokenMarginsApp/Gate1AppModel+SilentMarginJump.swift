@@ -85,7 +85,10 @@ extension Gate1AppModel {
         else { return }
         let unit: SkimStops.PositionUnit = source.usesTextPositions
             ? .characters(perSecond: ListeningTimeEstimator.defaultCharactersPerSecond) : .milliseconds
-        guard let landing = SilentMarginLanding(skipping: stop, margin: row.interjection, in: row.layer, itemId: itemId, unit: unit)
+        // The clock `skimStopList` placed the stop on, so the card's "approximate" follows that place (#6459).
+        guard let landing = SilentMarginLanding(
+            skipping: stop, margin: row.interjection, in: row.layer, itemId: itemId, unit: unit,
+            sharedClock: engine?.sharedMarginClock(itemId: itemId))
         else { return }
         if land(on: landing, friend: row) { showNowRequests += 1 } // a screen already showing switches to Now, where the card is
     }
