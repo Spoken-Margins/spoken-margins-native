@@ -317,6 +317,37 @@ final class MarginOutputCoordinatorTests: XCTestCase {
 
     /// #5641's sibling: a grown notes folder (#6004) picked in the sheet adds no old destination beside it, which would
     /// write the same Margins a second time; `pickGrownFolder` already does the reverse (rule 3).
+    /// Settings' top card read only the old destinations, so a folder set up from the first-Margin sheet (#6004) showed as
+    /// "Margins go out to: No folder yet" while it delivered (#5550). The card's folders are `outgoingFolders`.
+    func testSettingsCardListsGrownFoldersAfterOldOnes() async throws {
+        let f = try Fixture()
+        let notes = try f.folder("Notes5550")
+        let grown = GrownNotesDestination(
+            name: "Notes5550", bookmark: try f.bookmark(notes), notesSubfolder: nil, linksNotes: false
+        )
+        try GrownNotesDestinationStore(fileURL: f.root.appendingPathComponent("destinations.json").appendingPathExtension("grown-notes.json"))
+            .save([grown])
+
+        let grownOnly = try f.makeCoordinator([])
+        defer { grownOnly.stop() }
+        try await pollUntil { grownOnly.grownDestinations.count == 1 }
+        XCTAssertEqual(grownOnly.outgoingFolders, [SettingsNotesFlow.Folder(name: "Notes5550")])
+        let flow = SettingsNotesFlow(incoming: [], outgoing: grownOnly.outgoingFolders)
+        XCTAssertEqual(flow.outTitle, "Notes5550", "never \(SettingsNotesFlow.noOutFolder) while a grown folder takes Margins")
+        XCTAssertEqual(flow.outSideLabel, SettingsNotesFlow.outLabel)
+        grownOnly.stop()
+
+        let both = try f.makeCoordinator([
+            MarginOutputDestination(id: "old", name: "Work notes", bookmark: try f.bookmark(try f.folder("Vault"))),
+        ])
+        defer { both.stop() }
+        try await pollUntil { both.grownDestinations.count == 1 }
+        XCTAssertEqual(both.outgoingFolders, [
+            SettingsNotesFlow.Folder(name: "Vault", location: "Work notes"),
+            SettingsNotesFlow.Folder(name: "Notes5550"),
+        ], "old first, then grown")
+    }
+
     func testTheSheetsPickOfAGrownFolderAddsNothing() async throws {
         let f = try Fixture()
         let vault = try f.folder("Vault")

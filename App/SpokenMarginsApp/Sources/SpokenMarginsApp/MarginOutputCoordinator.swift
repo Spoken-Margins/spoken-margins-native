@@ -86,6 +86,17 @@ final class MarginOutputCoordinator: ObservableObject {
         }
     }
 
+    /// The folders Margins go out to, as Settings' top card lists them (#5550): the old destinations, then the folders set
+    /// up through "Grow your notes" (#6004). Each shows by its folder's own name, with the listener's name for it as the
+    /// location line when the two differ. Zotero and Readwise are the card's to add after these.
+    var outgoingFolders: [SettingsNotesFlow.Folder] {
+        rows.map { Self.cardFolder(folderName: $0.folderName, destinationName: $0.destination.name) }
+    }
+
+    private static func cardFolder(folderName: String, destinationName: String) -> SettingsNotesFlow.Folder {
+        SettingsNotesFlow.Folder(name: folderName, location: destinationName == folderName ? nil : destinationName)
+    }
+
     /// Whether a delivering destination's last attempt failed (#5550). Since #5553 Settings has no "Retry Delivery" row; the
     /// failing folder's row says why and its page leads with Try Again. Kept for the rule's tests.
     var offersRetry: Bool {
