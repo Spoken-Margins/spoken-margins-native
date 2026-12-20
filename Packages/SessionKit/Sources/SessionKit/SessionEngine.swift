@@ -1310,8 +1310,21 @@ public final class SessionEngine {
         guard item.publisherBlocked == true else { return nil }
         item.publisherBlocked = nil
         try saveItem(item)
-        if currentItem?.id == itemId { currentItem?.publisherBlocked = nil }
+        heldItemTookFeedBlockLift(itemId: itemId)
         return item
+    }
+
+    /// The held copy of an item whose feed block came off in the store takes the lift too, whether or not its session
+    /// is still going, so no later save of that copy puts the block back (#6109). Reads nothing.
+    public func heldItemTookFeedBlockLift(itemId: String) {
+        if currentItem?.id == itemId { currentItem?.publisherBlocked = nil }
+    }
+
+    /// Whether re-adding `item` from `candidate` takes its feed block off (#6109): only the listener's own add, through
+    /// a read of the item's own feed that found no block. An automatic add (a followed show's refresh) never lifts a
+    /// block on a Library item (Design default 4).
+    static func reimportLiftsFeedBlock(_ candidate: LinkResolutionCandidate, item: Item, listenerAdded: Bool) -> Bool {
+        listenerAdded && item.publisherBlocked == true && candidate.publisherBlocked != true && isReadOfOwnFeed(candidate, item: item)
     }
 
     /// "Their paper" on the first-run sheet or the item's ⋯ menu (#5603): marks the item as someone else's paper, or
@@ -4923,8 +4936,9 @@ public final class SessionEngine {
         // carries it (#6109): a self-hosted feed blocked only to stay out of directories kept its audio out of every share.
         if candidate.publisherBlocked == true {
             existing.publisherBlocked = true
-        } else if existing.publisherBlocked == true, Self.isReadOfOwnFeed(candidate, item: existing) {
+        } else if Self.reimportLiftsFeedBlock(candidate, item: existing, listenerAdded: listenerAdded) {
             existing.publisherBlocked = nil
+            heldItemTookFeedBlockLift(itemId: existing.id) // a playing copy too, which `keepHeldItemInStep` skips
         }
         // An episode the listener added again shows as just added and not finished, as an article does (#4178).
         // One the engine holds with its session still going is left as it is.

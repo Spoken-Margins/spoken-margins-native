@@ -20,13 +20,19 @@ enum ShareLinkFeedRecheck {
             },
             checkFeed: { [weak model] itemId in
                 guard let model else { return .couldNotReach }
-                return await check(itemId, model: model)
-            },
-            itemChanged: itemChanged
+                return await check(itemId, model: model, itemChanged: itemChanged)
+            }
         )
     }
 
-    private static func check(_ itemId: String, model: Gate1AppModel) async -> ShareLinkRepair.Result {
+    /// `itemChanged` runs as soon as the lift is saved, whatever the screen shows by then: the sender may have made a
+    /// link or gone back to the list while the feed was read, and a packet made before the lift must still be made
+    /// again, or every later link from this sheet carries no audio (audit on #6642).
+    private static func check(
+        _ itemId: String,
+        model: Gate1AppModel,
+        itemChanged: @escaping () -> Void
+    ) async -> ShareLinkRepair.Result {
         guard let item = await loadItem(itemId, model: model), let feed = feedURL(of: item) else { return .couldNotReach }
         let parsed: ParsedFeed
         do {
@@ -36,8 +42,11 @@ enum ShareLinkFeedRecheck {
         }
         let repair = PublisherBlockRecheck.repair(item, with: parsed)
         guard repair.item.publisherBlocked != item.publisherBlocked else { return repair.result }
+        // No engine, no save: never say "fixed" or rebuild the packet for a lift that was not written.
+        guard let engine = model.engine else { return .couldNotReach }
         do {
-            try model.engine?.liftPublisherBlock(itemId: itemId)
+            try engine.liftPublisherBlock(itemId: itemId)
+            itemChanged()
             if let store = try? model.requireStore() { _ = try? await model.reloadLibraryRowsOffMain(store: store) }
         } catch {
             return .couldNotReach

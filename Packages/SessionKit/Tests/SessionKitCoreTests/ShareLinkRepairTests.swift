@@ -168,4 +168,22 @@ final class ShareLinkRepairTests: XCTestCase {
         XCTAssertFalse(SessionEngine.isReadOfOwnFeed(candidate(Self.ordinaryFeed, role: "source"), item: item), "not a feed read")
         XCTAssertFalse(SessionEngine.isReadOfOwnFeed(candidate(Self.ordinaryFeed, role: "canonical_feed"), item: Self.episode(feed: nil)), "no feed known")
     }
+
+    /// Only the listener's own re-add lifts a block on a Library item; a followed show's automatic add never does
+    /// (Design default 4), and a read that still finds the block never does (audit on #6642).
+    func testOnlyTheListenersOwnReAddLiftsTheBlock() {
+        var blocked = Self.episode()
+        blocked.publisherBlocked = true
+        func candidate(blocked: Bool?) -> LinkResolutionCandidate {
+            var candidate = LinkResolutionCandidate(
+                sourceLink: SourceLink(url: Self.ordinaryFeed, role: "canonical_feed"), title: "Episode 12: The Tide Line",
+                durationMs: 3_600_000, audioURL: Self.enclosure, confidence: 1)
+            candidate.publisherBlocked = blocked
+            return candidate
+        }
+        XCTAssertTrue(SessionEngine.reimportLiftsFeedBlock(candidate(blocked: nil), item: blocked, listenerAdded: true))
+        XCTAssertFalse(SessionEngine.reimportLiftsFeedBlock(candidate(blocked: nil), item: blocked, listenerAdded: false), "automatic add")
+        XCTAssertFalse(SessionEngine.reimportLiftsFeedBlock(candidate(blocked: true), item: blocked, listenerAdded: true), "still blocked")
+        XCTAssertFalse(SessionEngine.reimportLiftsFeedBlock(candidate(blocked: nil), item: Self.episode(), listenerAdded: true), "nothing to lift")
+    }
 }

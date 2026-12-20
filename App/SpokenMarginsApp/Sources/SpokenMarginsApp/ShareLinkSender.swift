@@ -384,13 +384,14 @@ final class ShareLinkSender: ObservableObject {
         guard offersFeedCheck, !isCheckingFeed, let itemId, let repairLookup, let linkID = playCheckLinkID else { return }
         repairResult = .checking
         Task { @MainActor [weak self] in
+            // A lift is reported to the sheet inside `checkFeed` (packet made again on the next share); this guard
+            // only decides whether the line and the announcement still belong to the link on screen.
             let result = await repairLookup.checkFeed(itemId)
             guard let self, self.playCheckLinkID == linkID, self.repairResult == .checking else { return }
             self.repairResult = result
             #if canImport(UIKit)
             UIAccessibility.post(notification: .announcement, argument: ShareLinkRepair.line(for: result))
             #endif
-            if result.isFixed || result == .clearedButPrivate { repairLookup.itemChanged() }
         }
     }
 
@@ -689,9 +690,9 @@ struct ShareLinkRepairLookup {
     }
 
     let cause: (String) async -> Found?
+    /// Reads the feed again. When it takes the block off, it also tells the sheet at once (the next share makes the
+    /// packet again), even if the link it was asked for is no longer on screen.
     let checkFeed: (String) async -> ShareLinkRepair.Result
-    /// The item changed (its block came off): the next share makes the packet again.
-    let itemChanged: () -> Void
 }
 
 /// Reports a line as seen (#5411). In the pinned bar a line on screen is seen, so it reports on appearing. In scrolling
