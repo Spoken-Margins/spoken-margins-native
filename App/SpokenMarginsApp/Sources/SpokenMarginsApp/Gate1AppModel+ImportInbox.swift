@@ -219,6 +219,18 @@ extension Gate1AppModel {
         await importSharedFileBatches()
     }
 
+    /// PDFs no hand-off names and half-copied packets an interrupted share left in the App Group (#6530), swept off the
+    /// main thread before the pass reads the records. The rule, and what it never touches, is `ShareHandoffLeftovers`.
+    private func sweepShareHandoffLeftovers() async {
+        guard let links = try? resolvedSourceLinkHandoffStore() else { return }
+        let packets = try? SpokenMarginsPackageHandoffStore.appGroup().packageDirectoryURL
+        let swept = try? await Self.offMain {
+            ShareHandoffLeftovers.sweepUnnamedPDFFolders(in: links.pdfHandoffsDirectory, namedIn: links.handoffRecordDirectories)
+                + (packets.map { ShareHandoffLeftovers.sweepStagedPackets(in: $0) } ?? 0)
+        }
+        if let swept, swept > 0 { diagnostics["shareHandoffLeftoversSwept"] = "\(swept)" }
+    }
+
     private func drainPendingHandoffsOnce() async {
         do {
             try await consumePendingSpokenMarginsPackageHandoffs(
@@ -227,6 +239,7 @@ extension Gate1AppModel {
         } catch {
             diagnostics["pendingSpokenMarginsPackageImport"] = "unavailable:\(SafeErrorText.describe(error))"
         }
+        await sweepShareHandoffLeftovers()
         var addedItemIds: [String] = []
         // What each shared Markdown or text file was to the drafts already here (#5523), for its banner.
         var importOutcomes: [String: ImportOutcome] = [:]

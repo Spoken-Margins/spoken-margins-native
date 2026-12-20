@@ -128,11 +128,12 @@ public final class ShareFailureLog: @unchecked Sendable {
     public var refusal: Error? { Self.refusal(for: failures) }
 
     /// The failures the walk goes on past: a copy that failed, and a file refused with its own sentence (a PDF over
-    /// 50 MB, a transcript over 10 MB or empty). A packet's failure is never kept: it ends the share at once, as before,
-    /// so a link beside a friend's packet is never sent in its place while the packet is silently dropped.
+    /// 50 MB, a transcript over 10 MB or empty, a text file too large or in an encoding the decoder won't read, #6477).
+    /// A packet's failure is never kept: it ends the share at once, as before, so a link beside a friend's packet is
+    /// never sent in its place while the packet is silently dropped.
     public static func isKept(_ error: Error) -> Bool {
         if let failure = error as? ShareAttemptFailure { return failure.kind != .packet }
-        return error is SharedPDFTooLarge || error is TranscriptImportMessage
+        return error is SharedPDFTooLarge || error is TranscriptImportMessage || error is PlainTextFileRefusal
     }
 
     /// The one sentence's failure, by what the listener can act on: a full disk first, since every other attempt fails
