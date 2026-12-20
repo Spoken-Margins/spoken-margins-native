@@ -201,10 +201,11 @@ public final class MainThreadHangProbe: @unchecked Sendable {
     private var lastAnsweredSent: TimeInterval?
     private var stuckReportsSent = 0
     private var stackTaken = false
-    /// Whether the stall's previous tick found no code label. The stack is read only on the second such tick running,
-    /// so a tick that lands in the instant between one label popping and the next phase or label starting (#6670)
-    /// does not read frames for a stall a code label names.
-    private var previousSampleUnnamed = false
+    /// Whether the stall's previous tick found no code label; nil before the stall's first tick. The stack is read only
+    /// when that tick found none too, so a tick that lands in the instant between one label popping and the next phase
+    /// or label starting (#6670) does not read frames for a stall a code label names. A stall's first tick has nothing
+    /// before it and may read at once: in the background (1 s ticks) it is already past the threshold.
+    private var previousSampleUnnamed: Bool?
     private var stalledStack: [String] = []
 
     /// - Parameters:
@@ -216,7 +217,8 @@ public final class MainThreadHangProbe: @unchecked Sendable {
     ///   - onStuck: called on a queue of the probe's own while `watched` is still stuck, never on `watched`, which can't
     ///     run it. A freeze that ends in a kill is seen only this way.
     ///   - stackSampler: reads the watched thread's frames, on the probe's queue, once per stall that has waited
-    ///     `thresholdMs` with no code label set on two ticks running (#5741, #6670). The frames go in the hang's `stack`.
+    ///     `thresholdMs` with no code label set on two ticks running, or on the stall's first tick (#5741, #6670).
+    ///     The frames go in the hang's `stack`.
     public init(
         thresholdMs: Int = 250,
         watched: DispatchQueue = .main,
@@ -255,7 +257,7 @@ public final class MainThreadHangProbe: @unchecked Sendable {
         stalledOperation = ""
         stalledSamples = StallSamples()
         stackTaken = false
-        previousSampleUnnamed = false
+        previousSampleUnnamed = nil
         stalledStack = []
         lastTick = nil
         lastAnsweredSent = nil
@@ -278,7 +280,7 @@ public final class MainThreadHangProbe: @unchecked Sendable {
         stalledOperation = ""
         stalledSamples = StallSamples()
         stackTaken = false
-        previousSampleUnnamed = false
+        previousSampleUnnamed = nil
         stalledStack = []
         lastTick = nil
         lastAnsweredSent = nil
@@ -316,7 +318,7 @@ public final class MainThreadHangProbe: @unchecked Sendable {
             stalledOperation = ""
             stalledSamples = StallSamples()
             stackTaken = false
-            previousSampleUnnamed = false
+            previousSampleUnnamed = nil
             stalledStack = []
             lastAnsweredSent = nil
             stuckReportsSent = 0
@@ -343,7 +345,7 @@ public final class MainThreadHangProbe: @unchecked Sendable {
             // running must find no label: one tick can land in the gap between a label popping and the next starting.
             let unnamed = sample.isEmpty || MainRunLoopPhase.isPhaseOnly(sample)
             let takeStack = stackSampler != nil && !stackTaken && waitedMs >= thresholdMs
-                && unnamed && previousSampleUnnamed
+                && unnamed && (previousSampleUnnamed ?? true)
             previousSampleUnnamed = unnamed
             if takeStack { stackTaken = true }
             let stallEpoch = epoch
@@ -383,7 +385,7 @@ public final class MainThreadHangProbe: @unchecked Sendable {
             stalledOperation = ""
             stalledSamples = StallSamples()
             stackTaken = false
-            previousSampleUnnamed = false
+            previousSampleUnnamed = nil
             stalledStack = []
             lastAnsweredSent = nil
             lock.unlock()
@@ -395,7 +397,7 @@ public final class MainThreadHangProbe: @unchecked Sendable {
         stalledSamples = StallSamples()
         let stack = stalledStack
         stackTaken = false
-        previousSampleUnnamed = false
+        previousSampleUnnamed = nil
         stalledStack = []
         let estimate = estimateMs(now: now, sent: sent, previousSent: lastAnsweredSent)
         lastAnsweredSent = sent
