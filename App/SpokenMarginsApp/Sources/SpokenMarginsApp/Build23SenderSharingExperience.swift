@@ -386,7 +386,7 @@ struct Build23SenderSharingExperience: View {
         case .review where linksStopped:
             Build23SendFileButton(
                 isEnabled: snapshot.canAdvance, identifier: "build23.sender.review.share.file", compact: barMode != .standard,
-                prominent: true
+                prominent: true, isPreparing: heldShare != nil
             ) {
                 share(.file)
             }
@@ -407,7 +407,7 @@ struct Build23SenderSharingExperience: View {
             Build23SendFileButton(
                 isEnabled: snapshot.previewState == .ready && coordinator.verifiedShareFileURL != nil,
                 identifier: "build23.sender.share.present", compact: barMode != .standard, prominent: true,
-                isPreparing: snapshot.previewState == .building
+                isPreparing: snapshot.previewState == .building || heldShare != nil
             ) {
                 sendPreviewedFile()
             }
@@ -1210,6 +1210,7 @@ struct Build23SenderSharingExperience: View {
                             presentVerifiedSystemShare()
                         }
                         .filledActionButton()
+                        .disabled(heldShare != nil) // waits for "Check the feed again" (#6109)
                         .accessibilityIdentifier("build23.sender.share.reopen")
                     }
                 }
