@@ -156,10 +156,8 @@ extension Gate1AppModel {
             identified.externalReference = feedEntry.canonicalURL
             identified.author = feedEntry.author ?? identified.author
             let wasBlocked = identified.publisherBlocked == true
-            feedEntry.fillEpisodeIdentity(of: &identified, showTitle: subscription?.source.title)
-            // An entry's "no block" lifts one only on the listener's own add; an automatic add from a followed show
-            // never lifts it on a Library item (#6109, Design default 4).
-            if wasBlocked, !listenerAdded { identified.publisherBlocked = true }
+            // An entry's "no block" lifts one only on the listener's own add, never on an automatic add (#6109).
+            feedEntry.fillEpisodeIdentity(of: &identified, showTitle: subscription?.source.title, liftsFeedBlock: listenerAdded)
             let identifiedItem = identified
             try await StoreReader(store).read { try $0.saveItem(identifiedItem) } // off the main actor (#2509)
             // The playing copy takes a lift too, so no later save of it puts the block back (#6109).

@@ -90,10 +90,13 @@ final class AutomaticSourceAccessTests: XCTestCase {
         XCTAssertEqual(LibraryItemSummary(item).publisherBlocked, true)
         XCTAssertEqual(LibraryItemSummary(item).fromPrivateFeed, true)
 
-        // #6109: a read that found no block says so, and lifts the feed block; a private feed stays private.
+        // #6109: a read that found no block says so. Only the listener's own add lifts the feed block on it (an
+        // automatic add, recovery or a taster never does); a private feed stays private.
         var unblocked = plain
         unblocked.publisherBlocked = false
         unblocked.fillEpisodeIdentity(of: &item, showTitle: "Show")
+        XCTAssertEqual(item.publisherBlocked, true, "no listener add, no lift")
+        unblocked.fillEpisodeIdentity(of: &item, showTitle: "Show", liftsFeedBlock: true)
         XCTAssertNil(item.publisherBlocked, "the publisher took the block off")
         XCTAssertEqual(item.fromPrivateFeed, true, "a private feed is never lifted by a read")
     }
