@@ -355,20 +355,26 @@ extension Gate1AppModel {
             return false
         }
         let sourceWasPlaying = snapshot.status.isPlaybackActive
+        let offersBefore = sharedMarginOffers // a refused seek gives the Margin back to the crossing (audit on b533097)
         sharedMarginOffers.markAnnounced(prompt.id)
         if sourceWasPlaying { pause() }
         // A Margin still waiting for its placement pass is at the sender's time (#3059), as it is when the episode reaches it.
         // A seek that failed (a prepared narration refuses a passage past its render, audit on 476eeb7) has reported why;
         // the friend's voice must not then play at wherever the source was, so the jump stops and the source goes on.
+        // It was never heard, so it stays unannounced: the source offers it when it does reach that place.
+        func failed() -> Bool {
+            sharedMarginOffers.undoAnnouncement(prompt.id, restoringFrom: offersBefore)
+            return jumpFailed(sourceWasPlaying: sourceWasPlaying)
+        }
         if let mediaTimeMs = prompt.mediaTimeMs {
-            guard seekMedia(toMediaTimeMs: mediaTimeMs) else { return jumpFailed(sourceWasPlaying: sourceWasPlaying) }
+            guard seekMedia(toMediaTimeMs: mediaTimeMs) else { return failed() }
         } else if let charOffset = prompt.interjection.resolution.localStartChar {
-            guard seekText(toCharOffset: charOffset) else { return jumpFailed(sourceWasPlaying: sourceWasPlaying) }
+            guard seekText(toCharOffset: charOffset) else { return failed() }
         } else if prompt.plan == .afterOthers {
             // No usable time in this copy (#3789): a tap plays the Margin where the listener is, never at a made-up place.
         } else {
             reportFailure("The selected Shared Margin does not have a verified local position.")
-            return false
+            return failed() // the same: never heard, and the source it paused goes on
         }
         // Only a listener's go-to lands here (#5689), and only one that found its Margin turns Margins on.
         endQuietListenOnExplicitStart(itemId: selectedItem.id)
