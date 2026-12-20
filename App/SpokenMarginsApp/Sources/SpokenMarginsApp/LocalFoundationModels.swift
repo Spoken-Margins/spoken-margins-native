@@ -52,6 +52,9 @@ protocol LocalFoundationModelClient: Sendable {
     /// A spoken Margin's words rewritten as clear written sentences (#4339), given the passage before and after it. The
     /// reply has not passed `MarginTidyGuard` yet: `MarginTidyProposer` checks it.
     func tidyMargin(transcript: String, before: String, after: String) async throws -> String
+    /// Which of the listener's projects a Margin belongs to (#6061): the reply to `MarginProjectSuggestion.prompt`, read by
+    /// `MarginProjectSuggestion.parse`. On the phone only; no client sends it anywhere.
+    func suggestMarginProject(prompt: String) async throws -> String
 }
 
 extension LocalFoundationModelClient {
@@ -68,6 +71,10 @@ extension LocalFoundationModelClient {
     }
 
     func tidyMargin(transcript: String, before: String, after: String) async throws -> String {
+        throw LocalFoundationModelError.unavailable(availability().description)
+    }
+
+    func suggestMarginProject(prompt: String) async throws -> String {
         throw LocalFoundationModelError.unavailable(availability().description)
     }
 }
@@ -123,6 +130,11 @@ final class UITestingLocalFoundationModelClient: LocalFoundationModelClient, @un
         let tidy = MarginTidy.fillerOnly(transcript).trimmingCharacters(in: .whitespacesAndNewlines)
         guard let last = tidy.last, !".!?".contains(last) else { return tidy }
         return tidy + "."
+    }
+
+    /// The first project, so a UI test sees a suggestion on every Margin; `fail` answers none.
+    func suggestMarginProject(prompt: String) async throws -> String {
+        mode == .fail ? "0" : "1"
     }
 }
 #endif
@@ -216,6 +228,28 @@ struct AppleFoundationModelClient: LocalFoundationModelClient {
             return try await tidy(MarginTidyPrompt.request(transcript: transcript, before: before, after: after))
         } catch LanguageModelSession.GenerationError.exceededContextWindowSize {
             return try await tidy(MarginTidyPrompt.request(transcript: transcript, before: "", after: ""))
+        }
+    }
+
+    /// One short greedy request (#6061): the instructions name the task, the prompt carries the projects and the Margin,
+    /// and the reply is a number. Guardrails as for a tidy: the Margin is the listener's own words.
+    func suggestMarginProject(prompt: String) async throws -> String {
+        try requireAvailability()
+        let session = LanguageModelSession(
+            model: SystemLanguageModel(useCase: .general, guardrails: .permissiveContentTransformations),
+            instructions: MarginProjectSuggestion.instructions
+        )
+        do {
+            let response = try await session.respond(
+                to: prompt,
+                options: GenerationOptions(sampling: .greedy, maximumResponseTokens: MarginProjectSuggestion.maximumResponseTokens)
+            )
+            return response.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        } catch LanguageModelSession.GenerationError.exceededContextWindowSize {
+            // A Margin the model can never take: answered as none, so it isn't asked again (#6061).
+            return "0"
+        } catch where Self.isSafetyRejection(error) {
+            return "0"
         }
     }
 

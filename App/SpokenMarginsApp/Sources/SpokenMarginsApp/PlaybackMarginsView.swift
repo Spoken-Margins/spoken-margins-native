@@ -39,6 +39,10 @@ struct PlaybackMarginsView: View {
                 }
                 MarginsFilterControls(filter: $filter, count: header.count, from: header.from,
                                       showsAutoplay: header.autoplay == .countLine)
+                // File all (#6061), under the count line, on the item's own Margins; not in Listen Back's week.
+                if weekRow == nil {
+                    MarginFilingBarView(screen: Self.filingScreen(source.itemId), marginIDs: Self.ownMarginIDs(shown), surface: .listening)
+                }
                 if header.showsFilterEmptyLine {
                     Text(MarginsPaneHeader.filterEmptyLine)
                         .foregroundStyle(AppColors.watchSecondary)
@@ -61,10 +65,24 @@ struct PlaybackMarginsView: View {
             .padding(.bottom, 18)
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity)
+            // The filing chips show for the whole visit or not at all (#6061, #6478).
+            .environment(\.marginFilingScreen, Self.filingScreen(source.itemId))
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("margins.screen")
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
+        .onDisappear { MarginFilingCenter.shared.screenLeft(Self.filingScreen(model.selectedItem.id)) }
+    }
+
+    /// The File all bar's hold (#6061) is per item: a newly loaded item decides again.
+    static func filingScreen(_ itemId: String) -> String { "player|\(itemId)" }
+
+    /// The session-scoped ids of your own Margins among the shown threads: what File all may file (#6061).
+    static func ownMarginIDs(_ threads: [MarginsTabList.Thread]) -> [String] {
+        threads.flatMap(\.entries).compactMap { entry in
+            guard entry.row.isYours, !entry.row.isStop, case .local(let id) = entry.row.reference else { return nil }
+            return id
+        }
     }
 }
 

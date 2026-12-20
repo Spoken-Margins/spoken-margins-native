@@ -339,6 +339,40 @@ final class MarginOutputCoordinatorTests: XCTestCase {
         XCTAssertNil(coordinator.addDestination(folder: vault))
     }
 
+    /// A project (#6061) takes only the Margins the listener filed in it, so it is never a notes folder for every Margin
+    /// (audit on 6b28604): it doesn't count as a connected folder, the sheet's folder pick refuses it rather than say
+    /// "Margins already go to House", and the first-Margin sheet's first note ("Show in Files") never writes the item's
+    /// unfiled Margins into it, which no later pass would take back (Design rule 8).
+    func testAProjectIsNeverWhereEveryMarginGoes() async throws {
+        let f = try Fixture()
+        try f.addMargin("m-1", text: "An unfiled thought.")
+        let folder = try f.folder("House")
+        var project = GrownNotesDestination(name: "House", bookmark: try f.bookmark(folder), notesSubfolder: nil, linksNotes: false)
+        project.filedOnly = true
+        try GrownNotesDestinationStore(fileURL: f.root.appendingPathComponent("destinations.json").appendingPathExtension("grown-notes.json"))
+            .save([project])
+        let coordinator = try f.makeCoordinator([])
+        defer { coordinator.stop() }
+        try await pollUntil { coordinator.grownDestinations.count == 1 }
+
+        XCTAssertEqual(coordinator.projects.map(\.id), [project.id])
+        XCTAssertTrue(coordinator.everyMarginFolders.isEmpty, "a project is not where every Margin goes")
+        XCTAssertFalse(coordinator.hasNotesFolder, "with only a project, unfiled Margins are kept in the app")
+
+        var sheet = MarginDestinationFolderPick()
+        XCTAssertFalse(sheet.pick(folder, in: coordinator), "the sheet refuses a project's folder")
+        XCTAssertNil(sheet.destinationID)
+        XCTAssertEqual(coordinator.notice?.message, MarginFilingWords.folderTaken(by: "House"))
+        XCTAssertTrue(coordinator.destinations.isEmpty, "no every-Margin destination added beside the project")
+
+        let pick = MarginOutputCoordinator.GrownPick(
+            destinationID: project.id, created: false, name: "House", notesFolderName: "House", alreadyWriting: true)
+        let first = await coordinator.writeFirstGrownNote(pick, itemID: "item-1", marginID: "m-1")
+        XCTAssertEqual(first, .success(nil))
+        _ = await coordinator.finishGrown(project.id, shape: .margin, firstWrite: true, itemID: "item-1", marginID: "m-1")
+        XCTAssertEqual(try f.notes(in: folder), [], "nothing unfiled is written into the project's folder")
+    }
+
     /// A switched notes folder's page asks for its older notes' count, so "Rename N Notes" can come (#6255). The count was
     /// asked for by a `.task` on a `Group` whose children were all hidden until it came, so it never was; the Destination
     /// row, which is always on the page, asks now, and the card is drawn. The count is the test's own: the renamer's is

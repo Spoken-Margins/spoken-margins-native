@@ -127,7 +127,7 @@ struct GrowNotesFlow: View {
             started = true
             if !fromSettings { margin = model.marginDestinationMargin.map(currentMargin) }
             if !fromSettings, margin != nil {
-                landed = marginOutput.grownDestinations.first { $0.isEnabled }
+                landed = marginOutput.everyMarginFolders.first { $0.isEnabled }  // never a project (#6061)
             }
             await followPaper()
         }
