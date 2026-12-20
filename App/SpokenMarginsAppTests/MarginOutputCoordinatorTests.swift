@@ -315,8 +315,6 @@ final class MarginOutputCoordinatorTests: XCTestCase {
         XCTAssertEqual(try f.makeCoordinator(nil).destinations.map(\.id), ["kept"])
     }
 
-    /// #5641's sibling: a grown notes folder (#6004) picked in the sheet adds no old destination beside it, which would
-    /// write the same Margins a second time; `pickGrownFolder` already does the reverse (rule 3).
     /// Settings' top card read only the old destinations, so a folder set up from the first-Margin sheet (#6004) showed as
     /// "Margins go out to: No folder yet" while it delivered (#5550). The card's folders are `outgoingFolders`.
     func testSettingsCardListsGrownFoldersAfterOldOnes() async throws {
@@ -348,6 +346,8 @@ final class MarginOutputCoordinatorTests: XCTestCase {
         ], "old first, then grown")
     }
 
+    /// #5641's sibling: a grown notes folder (#6004) picked in the sheet adds no old destination beside it, which would
+    /// write the same Margins a second time; `pickGrownFolder` already does the reverse (rule 3).
     func testTheSheetsPickOfAGrownFolderAddsNothing() async throws {
         let f = try Fixture()
         let vault = try f.folder("Vault")
