@@ -2,6 +2,11 @@ import Foundation
 #if canImport(Darwin)
 import Darwin
 #endif
+// notify_post and friends live in the SDK's own `notify` module (<notify.h>); `import Darwin` doesn't bring them in.
+// The calls below stay under canImport(Darwin), so a missing module fails the build instead of switching the ping off.
+#if canImport(notify)
+import notify
+#endif
 
 /// A ping from the share extension to the app: "a share was just handed off" (#6529).
 ///
