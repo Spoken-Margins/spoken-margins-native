@@ -16,6 +16,8 @@ recipient_transcript_prefix="$cache_root/recipient-transcript"
 sender_transcript="$sender_transcript_prefix.json"
 recipient_transcript="$recipient_transcript_prefix.json"
 result_path="${SPOKEN_MARGINS_BENCHMARK_RESULT_PATH:-$repo_root/artifacts/validation/sharing-next/podcast-anchor-benchmark-result.json}"
+# The AI quote mode (#6505) writes beside the result; the summary folds it into the result under `aiQuote`.
+ai_quote_result_path="${result_path%.json}-ai-quote.json"
 
 for command_name in curl ffmpeg python3 swift whisper-cli; do
     command -v "$command_name" >/dev/null || {
@@ -76,7 +78,7 @@ fi
 
 # A result left by an earlier run must not pass for this one: the test writes it before its gate asserts,
 # and a skip or a filter that matches nothing leaves `swift test` green with no result (#2133).
-rm -f "$result_path"
+rm -f "$result_path" "$ai_quote_result_path"
 test_status=0
 SPOKEN_MARGINS_RUN_ANCHOR_CORPUS=1 \
 SPOKEN_MARGINS_BENCHMARK_SENDER_AUDIO="$sender_audio" \
@@ -84,21 +86,36 @@ SPOKEN_MARGINS_BENCHMARK_RECIPIENT_AUDIO="$recipient_audio" \
 SPOKEN_MARGINS_BENCHMARK_SENDER_TRANSCRIPT="$sender_transcript" \
 SPOKEN_MARGINS_BENCHMARK_RECIPIENT_TRANSCRIPT="$recipient_transcript" \
 SPOKEN_MARGINS_BENCHMARK_RESULT_PATH="$result_path" \
+SPOKEN_MARGINS_BENCHMARK_AI_QUOTE_RESULT_PATH="$ai_quote_result_path" \
 swift test --package-path "$repo_root/Packages/SessionKit" \
-    --filter SharingTests/testHeldOutPublicDomainPodcastAnchorCorpus || test_status=$?
+    --filter 'SharingTests/testHeldOutPublicDomainPodcastAnchorCorpus|AIQuoteAnchorBenchmarkTests/testHeldOutPublicDomainPodcastAIQuoteCorpus' \
+    || test_status=$?
 
 if [[ ! -s "$result_path" ]]; then
     echo "The held-out corpus test wrote no result: it skipped, failed early or did not run." >&2
     exit 1
 fi
-python3 - "$result_path" <<'SUMMARY'
+if [[ ! -s "$ai_quote_result_path" ]]; then
+    echo "The held-out AI quote test wrote no result: it skipped, failed early or did not run." >&2
+    exit 1
+fi
+python3 - "$result_path" "$ai_quote_result_path" <<'SUMMARY'
 import json, sys
 result = json.load(open(sys.argv[1]))
+result['aiQuote'] = json.load(open(sys.argv[2]))['aiQuote']
+with open(sys.argv[1], 'w') as out:
+    json.dump(result, out, indent=2, sort_keys=True)
 anchors = result['anchors']
 print(f"Anchors: total {anchors['total']}, eligible {anchors['eligible']}, absent {anchors['absent']}")
 for method in ('timestampOnly', 'transcript', 'acoustic', 'fusedMonotonic'):
     metrics = result[method]
     print(f"{method}: p95 {metrics['p95ErrorMs']} ms, false-confident {metrics['falseConfident']}")
+quote = result['aiQuote']
+print(f"aiQuote: total {quote['total']}, eligible {quote['eligible']}, absent {quote['absent']}, "
+      f"found {quote['found']}, about here {quote['aboutHere']}, not heard {quote['notHeard']}, "
+      f"false-confident {quote['falseConfident']}, p95 {quote['p95ErrorMs']} ms, "
+      f"windows p50 {quote['windowsListenedP50']} p95 {quote['windowsListenedP95']}, "
+      f"matcher p95 {quote['matcherSecondsP95']} s")
 SUMMARY
 echo "Benchmark result: $result_path"
 exit "$test_status"
