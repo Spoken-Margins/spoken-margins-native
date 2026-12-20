@@ -84,6 +84,12 @@ final class WatchMarginRecorder: ObservableObject {
             state = .failed("Spoken Margins can't use the microphone. Turn it on in the Watch app on your iPhone.")
             return
         }
+        // What the tap judged by (Home's item, or the one tap's), then checked with a reachable phone when the board says
+        // "playing" but is old: a phone app that ended while playing must not get the Margin aimed by a clock that ran on,
+        // nor a pause and later a Play (#6523). Never an item the tap didn't see. Asked before recording starts, so the
+        // pause still goes out as the recording begins; the switching gate is held meanwhile, so a second tap waits.
+        let judged = oneTapNowPlaying ?? link.nowPlaying(now: Date())
+        let nowPlaying = judged == nil ? nil : await link.nowPlayingForRecord()
         let id = UUID().uuidString.lowercased()
         do {
             // The "speak now" cue, before the record category is set, so a recording can't mute it or catch its tone (#5621).
@@ -91,7 +97,6 @@ final class WatchMarginRecorder: ObservableObject {
             try await capture.start(id: id)
             currentId = id
             let now = Date()
-            let nowPlaying = oneTapNowPlaying ?? link.nowPlaying(now: now)
             // Record pauses the phone's item, as a Margin on the phone does (#3494).
             var plan = WatchRecordingPlan.begin(target: target, nowPlaying: nowPlaying, phoneNow: link.phoneTime(of: now))
             // A pause that never left the Watch (the phone out of reach) is not ours to undo later with a Play.
@@ -187,17 +192,25 @@ actor WatchMarginCapture {
         try session.setCategory(.record, mode: .default)
         try session.setActive(true)
         guard let directory = WatchLinkFiles.recordingsDirectory() else { throw CaptureError.noFolder }
-        let url = directory.appending(path: "\(id).m4a")
-        let recorder = try AVAudioRecorder(url: url, settings: [
-            AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
-            AVSampleRateKey: 22_050,
-            AVNumberOfChannelsKey: 1,
-            AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue
-        ])
+        let url = directory.appending(path: "\(id).\(WatchRecordingFolder.recordingExtension)")
+        let recorder: AVAudioRecorder
+        do {
+            recorder = try AVAudioRecorder(url: url, settings: [
+                AVFormatIDKey: Int(kAudioFormatMPEG4AAC),
+                AVSampleRateKey: 22_050,
+                AVNumberOfChannelsKey: 1,
+                AVEncoderAudioQualityKey: AVAudioQuality.medium.rawValue
+            ])
+        } catch {
+            // The Watch says "Couldn't start recording", so whatever the recorder left must not be adopted later (#6550).
+            WatchRecordingFolder.keepIfSaved(url, sha256: nil)
+            throw error
+        }
         recorder.isMeteringEnabled = true // the level bars beside the clock (#5621)
         guard recorder.record() else {
             recorder.stop() // its audio queue may be running; freed unstopped, it crashes (#3633)
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            WatchRecordingFolder.keepIfSaved(url, sha256: nil) // never adopted and sent later (#6550)
             throw CaptureError.wouldNotStart
         }
         self.recorder = recorder
@@ -212,7 +225,8 @@ actor WatchMarginCapture {
     }
 
     /// Stops the recorder, releases the microphone and checksums the closed file. Nil when nothing was recording or
-    /// the file can't be read.
+    /// the file can't be read; then the file is removed, because the Watch says "The recording didn't save" and the
+    /// next launch's adoption would otherwise send it to the phone anyway (#6550).
     func stop() -> Finished? {
         guard let recorder, let url else { return nil }
         let duration = recorder.currentTime
@@ -220,7 +234,7 @@ actor WatchMarginCapture {
         self.recorder = nil
         self.url = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        guard let sha256 = Self.digest(of: url) else { return nil }
+        guard let sha256 = WatchRecordingFolder.keepIfSaved(url, sha256: Self.digest(of: url)) else { return nil }
         return Finished(url: url, duration: duration, sha256: sha256)
     }
 

@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"spokenmargins.dev/bridge/internal/sweep"
 )
 
 const (
@@ -184,6 +186,9 @@ func (s *Store) PutWith(packet []byte, preview []byte, now time.Time, opts PutOp
 	return id, expires, nil
 }
 
+// readMetaFile reads a link's meta.json. A test swaps it to make one read fail.
+var readMetaFile = os.ReadFile
+
 func (s *Store) live(id string, now time.Time) error {
 	_, err := s.liveUntil(id, now)
 	return err
@@ -194,7 +199,7 @@ func (s *Store) liveUntil(id string, now time.Time) (time.Time, error) {
 	if !ValidID(id) {
 		return time.Time{}, ErrNotFound
 	}
-	data, err := os.ReadFile(filepath.Join(s.dir, id, "meta.json"))
+	data, err := readMetaFile(filepath.Join(s.dir, id, "meta.json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return time.Time{}, ErrNotFound
 	}
@@ -212,14 +217,18 @@ func (s *Store) liveUntil(id string, now time.Time) (time.Time, error) {
 }
 
 // parked reports whether a disabled link's content is still inside its original lifetime, so the sweep
-// must leave it for a hold to be made by hand.
-func (s *Store) parked(id string, now time.Time) bool {
-	data, err := os.ReadFile(filepath.Join(s.dir, id, "meta.json"))
+// must leave it for a hold to be made by hand. It fails closed: a meta.json it can't read or parse is an
+// error, which the sweep counts and skips, never "not parked", which would delete a reported link's content.
+func (s *Store) parked(id string, now time.Time) (bool, error) {
+	data, err := readMetaFile(filepath.Join(s.dir, id, "meta.json"))
 	if err != nil {
-		return false
+		return false, err
 	}
 	var meta metadata
-	return json.Unmarshal(data, &meta) == nil && meta.Disabled && now.Before(meta.ExpiresAt)
+	if err := json.Unmarshal(data, &meta); err != nil {
+		return false, err
+	}
+	return meta.Disabled && now.Before(meta.ExpiresAt), nil
 }
 
 // Live answers nil while the link can be opened, ErrNotFound or ErrGone otherwise.
@@ -346,6 +355,8 @@ func (s *Store) deleteContent(id string) error {
 
 // Sweep uses the stored deadline, not access or modification times. Tombstones
 // remain so an expired id cannot turn into a misleading 404 after the sweep.
+// A folder it can't read or clear is counted and skipped, never a reason to stop: it returns how many links
+// it cleared and, when it skipped any, a *sweep.Error.
 func (s *Store) Sweep(now time.Time) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -354,13 +365,13 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 		return 0, err
 	}
 	n := 0
+	var skips sweep.Skips
 	for _, e := range entries {
+		skips.Saw()
 		if !ValidID(e.Name()) {
 			// An interrupted upload may leave a temporary directory. Avoid active writes.
 			if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) >= time.Hour {
-				if err := os.RemoveAll(filepath.Join(s.dir, e.Name())); err != nil {
-					return n, err
-				}
+				skips.Add(os.RemoveAll(filepath.Join(s.dir, e.Name())))
 			}
 			continue
 		}
@@ -371,7 +382,8 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 			_ = s.rewriteMetaLocked(e.Name(), false)
 			continue
 		} else if errors.Is(err, ErrGone) {
-			if s.parked(e.Name(), now) {
+			if parked, err := s.parked(e.Name(), now); err != nil || parked {
+				skips.Add(err)
 				continue
 			}
 			stored := false
@@ -381,7 +393,8 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 				}
 			}
 			if err := s.deleteContent(e.Name()); err != nil {
-				return n, err
+				skips.Add(err)
+				continue
 			}
 			// After the content is gone, so a mark that can't be dropped never keeps content past its life; the
 			// next sweep tries again.
@@ -389,11 +402,12 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 			if stored {
 				n++
 			}
-		} else if err != nil {
-			return n, err
+		} else {
+			// One unreadable link must not keep every link that sorts after it past its 30 days.
+			skips.Add(err)
 		}
 	}
-	return n, nil
+	return n, skips.Err()
 }
 
 // Takedown works from a separate CLI process too: publish the tombstone before

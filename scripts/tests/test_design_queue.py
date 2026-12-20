@@ -56,10 +56,15 @@ class DesignHeading(unittest.TestCase):
     def test_design_updates_are_their_own_kind(self):
         updates = ('**Design update (2026-12-04): link run tints and phrase length**', '## Design update',
                    '**Design update**\n\n1. Lit word', '**Design Update:** tints', '__Design update__ — v2',
-                   '  **Design  update**  \n')
+                   '  **Design  update**  \n',
+                   # #6575: a ruling answering an audit is the same kind of amendment (#5603, #5873)
+                   '**Design ruling**', '**Design ruling** (2026-12-18, answers the audit on 84bb335)',
+                   '## Design ruling', '**Design ruling (2026-12-08): tints**\n\n1. 40%', '__Design Ruling__: v2')
         not_updates = ('**Design**', '**Design updated by hand**', 'Design updates are below', '**Design updates**',
                        '> **Design update**', 'The **Design update** is above', '**Design question: update?**',
-                       '**Update to the Design**', '')
+                       '**Update to the Design**', '',
+                       '> **Design ruling**', 'The **Design ruling** is above', '**Design rulings**',
+                       '**Design ruled out**', 'Design ruling below')
         for body in updates:
             with self.subTest(body=body):
                 self.assertTrue(dq.is_design_update(comment(body)))
@@ -68,6 +73,7 @@ class DesignHeading(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertFalse(dq.is_design_update(comment(body)))
         self.assertFalse(dq.is_design_update(comment('**Design update**', association='NONE', login='someone')))
+        self.assertFalse(dq.is_design_update(comment('**Design ruling**', association='NONE', login='someone')))
 
     def test_only_trusted_authors_design(self):
         self.assertFalse(dq.is_design_comment(comment('**Design**', association='NONE', login='someone')))

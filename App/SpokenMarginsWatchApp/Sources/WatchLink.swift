@@ -39,15 +39,20 @@ final class WatchLink: NSObject, ObservableObject {
     private var activationApplied = false
     /// When the phone last answered a hello with a fresh board, by the Watch's clock.
     private var lastHelloReplyAt: Date?
+    /// When the Watch last asked a reachable phone whether its old "playing" board still holds (#6523), by the Watch's clock.
+    private var lastBoardAskAt: Date?
 
     private override init() {
         super.init()
         Task { [files] in
-            let saved = await files.loadState()
-            if let saved {
+            let read = await files.loadState()
+            if let saved = read?.state {
                 ledger = saved.ledger
                 model = saved.model
                 seq = saved.seq
+            }
+            if let read, !read.lost.isEmpty {
+                WatchDiagnostics.failed(read.keptAside == nil ? "stateUnreadable" : "stateUnreadableKeptAside")
             }
             isLoaded = true
             let waiting = waitingForLoad
@@ -73,7 +78,9 @@ final class WatchLink: NSObject, ObservableObject {
         let session = WCSession.default
         session.delegate = self
         session.activate()
-        contentPendingObservation = session.observe(\.hasContentPending, options: [.new]) { [weak self] _, _ in
+        // KVO calls this on whatever queue changed the value, which for WatchConnectivity is its own. Without @Sendable the
+        // closure takes on this class's main-actor isolation and Swift's check at its top stops the app (#2964, #6524).
+        contentPendingObservation = session.observe(\.hasContentPending, options: [.new]) { @Sendable [weak self] _, _ in
             Task { @MainActor in self?.completeRefreshTasksIfDone() }
         }
         Task { await adoptOrphans() }
@@ -94,6 +101,7 @@ final class WatchLink: NSObject, ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(10))
                 self?.sendDue()
+                self?.recheckPlayingBoardIfDue()
             }
         }
     }
@@ -129,6 +137,25 @@ final class WatchLink: NSObject, ObservableObject {
     /// The item the phone is playing, when the board names one (#3494).
     func nowPlaying(now: Date) -> WatchNowPlaying? {
         model.nowPlaying(now: now, phoneReachable: isReachable)
+    }
+
+    /// The item Record aims a Margin at and pauses (#6523). With the phone in reach and a "playing" board too old to
+    /// trust, asks the phone first and waits up to `WatchContract.playingBoardRecheckWait` for its answer; a phone app
+    /// that crashed or was ended is woken by the question and answers with what it has now. No answer in time leaves the
+    /// old board as unknown, so the Margin is not aimed by a clock that may have run on from a dead phone.
+    func nowPlayingForRecord() async -> WatchNowPlaying? {
+        if model.playingBoardNeedsRecheck(now: Date(), phoneReachable: isReachable) {
+            let asked = Date()
+            // No question went out (WatchConnectivity not ready, or the phone just left reach): nothing to wait for.
+            if askForBoard(now: asked) {
+                let deadline = asked.addingTimeInterval(WatchContract.playingBoardRecheckWait)
+                // The phone's answer brings a board made just now, or one that names no playing item: either ends the wait.
+                while Date() < deadline, !Task.isCancelled, model.playingBoardNeedsRecheck(now: Date(), phoneReachable: isReachable) {
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+            }
+        }
+        return model.nowPlayingForRecord(now: Date(), phoneReachable: isReachable)
     }
 
     /// The item the phone has loaded, for the complication's one tap: with the phone out of reach, a board older than a
@@ -321,6 +348,29 @@ final class WatchLink: NSObject, ObservableObject {
         WatchDiagnostics.didSend(report)
     }
 
+    /// While the Watch app is in front, asks a reachable phone about an old "playing" board at most once per
+    /// `WatchContract.playingBoardRecheckAfter`, so Home stops offering "On this episode" from a phone app that has since
+    /// ended (#6523). The question wakes such an app, and its answer is the board it has now.
+    private func recheckPlayingBoardIfDue() {
+        let now = Date()
+        guard model.playingBoardNeedsRecheck(now: now, phoneReachable: isReachable, lastAskedAt: lastBoardAskAt) else { return }
+        askForBoard(now: now)
+    }
+
+    /// A hello holding nothing, on the fast lane only: the phone answers it with its board and nothing else. It names no
+    /// held Margins and its reply skips the after-hello ledger step, so asking every 30 s never sends a Margin again; and it
+    /// stays off the sure lane, which would queue a copy for every question asked while the phone stays silent. False
+    /// when nothing was sent.
+    @discardableResult
+    private func askForBoard(now: Date) -> Bool {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated, WCSession.default.isReachable else {
+            return false
+        }
+        lastBoardAskAt = now
+        sendFast(envelope(.hello(holding: [])))
+        return true
+    }
+
     private func sayHello() {
         guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
         let holding = ledger.holdingIds
@@ -451,13 +501,6 @@ extension WatchLink: WCSessionDelegate {
     }
 }
 
-/// What the Watch keeps across launches.
-struct WatchLinkState: Codable, Sendable {
-    var ledger: WatchMarginLedger
-    var model: WatchSessionModel
-    var seq: Int
-}
-
 /// The Watch's files: recordings, and the state file, written off the main thread on one serial queue, so writes land
 /// in the order they were made.
 final class WatchLinkFiles: @unchecked Sendable {
@@ -486,15 +529,16 @@ final class WatchLinkFiles: @unchecked Sendable {
         return support.appending(path: "WatchLinkState.json")
     }
 
-    /// Read once at launch, on the files queue: a few kilobytes.
-    func loadState() async -> WatchLinkState? {
-        await withCheckedContinuation { (done: CheckedContinuation<WatchLinkState?, Never>) in
+    /// Read once at launch, on the files queue: a few kilobytes. What doesn't read is left out part by part, and the
+    /// file is kept aside first, so the next save never writes over a ledger this build couldn't read (#6549).
+    func loadState() async -> WatchLinkStateFile.Read? {
+        await withCheckedContinuation { (done: CheckedContinuation<WatchLinkStateFile.Read?, Never>) in
             queue.async {
-                guard let url = Self.stateURL(), let data = try? Data(contentsOf: url) else {
+                guard let url = Self.stateURL() else {
                     done.resume(returning: nil)
                     return
                 }
-                done.resume(returning: try? WatchContractCoding.decoder.decode(WatchLinkState.self, from: data))
+                done.resume(returning: WatchLinkStateFile.read(url))
             }
         }
     }
@@ -521,13 +565,11 @@ final class WatchLinkFiles: @unchecked Sendable {
     func orphanRecordings(excluding known: Set<String>) async -> [Orphan] {
         await withCheckedContinuation { (done: CheckedContinuation<[Orphan], Never>) in
             queue.async {
-                guard let directory = Self.recordingsDirectory(),
-                      let urls = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.creationDateKey]) else {
+                guard let directory = Self.recordingsDirectory() else {
                     done.resume(returning: [])
                     return
                 }
-                let orphans = urls
-                    .filter { $0.pathExtension == "m4a" && !known.contains($0.lastPathComponent) }
+                let orphans = WatchRecordingFolder.orphanCandidates(in: directory, excluding: known)
                     .compactMap { url -> Orphan? in
                         guard let digest = WatchMarginCapture.digest(of: url) else { return nil }
                         let created = (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()
