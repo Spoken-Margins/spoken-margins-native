@@ -260,7 +260,9 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        // Swiped away while a Doc opens: the link handoff stays for the app, as Done keeps it (#2998).
+        // Swiped away while a Doc opens: the link handoff stays for the app, as Done keeps it (#2998), and the app is
+        // pinged as Done pings it, so an app already in front fetches it once its hold ends (#6529).
+        if googleDocTask != nil, !googleDocFinished { HandoffWrittenSignal.post() }
         googleDocFinished = true
         googleDocTask?.cancel()
     }
