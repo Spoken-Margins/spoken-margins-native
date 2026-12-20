@@ -112,26 +112,35 @@ final class SharedMarginSessionPlaceTests: XCTestCase {
     /// 5000 has no time there, but its Play button is offered. The tap must go somewhere, never "no position".
     func testATapOnAMarginPastTheRenderStillGoesSomewhere() {
         let layer = articleLayer()
-        // A text placement the passage route finds: the tap goes to the passage (seekText reads on with on-device speech).
+        // A publisher's recording: a text placement the passage route finds goes to the passage, where seekText reads on
+        // with on-device speech.
+        let timeline = self.timeline
+        let publisher = SharedMarginClock.narration(SharedMarginNarrationMap(readsOnPastItsEnd: true) {
+            PreparedNarrationFallback.mediaTimeMs(textOffset: $0, timeline: timeline)
+        })
         let exact = margin("exact", senderMs: 120_000, resolution: .init(evidenceClass: .exactEdition, localStartChar: 5_000))
-        XCTAssertTrue(SharedMarginMomentPlace.goesToPassage(exact, in: layer, sessionClock: narration))
-        XCTAssertNotNil(SharedMarginMomentPlace.position(exact, sessionClock: narration), "never a tap that only fails")
+        XCTAssertTrue(SharedMarginMomentPlace.goesToPassage(exact, in: layer, sessionClock: publisher))
+        // A prepared narration refuses that seek (audit on 476eeb7): the moment plays at the sender's time instead.
+        XCTAssertFalse(SharedMarginMomentPlace.goesToPassage(exact, in: layer, sessionClock: narration))
+        XCTAssertEqual(
+            SharedMarginMomentPlace.position(exact, sessionClock: narration), .init(mediaTimeMs: 120_000, isApproximate: true),
+            "never a tap that only fails")
         // An interpolated match the prompts don't offer on an article: the moment plays at the sender's time, as before #6459.
         let interpolated = margin("interp", senderMs: 120_000, resolution: .init(evidenceClass: .mapInterpolated, localStartChar: 5_000))
-        XCTAssertFalse(SharedMarginMomentPlace.goesToPassage(interpolated, in: layer, sessionClock: narration))
+        XCTAssertFalse(SharedMarginMomentPlace.goesToPassage(interpolated, in: layer, sessionClock: publisher))
         XCTAssertEqual(
             SharedMarginMomentPlace.position(interpolated, sessionClock: narration), .init(mediaTimeMs: 120_000, isApproximate: true))
         XCTAssertNotNil(SharedMarginPlaybackPosition(interpolated))
         // Inside the render, or on any other clock, the moment route stands.
         let reached = margin("reached", senderMs: 120_000, resolution: .init(evidenceClass: .exactEdition, localStartChar: 500))
-        XCTAssertFalse(SharedMarginMomentPlace.goesToPassage(reached, in: layer, sessionClock: narration))
+        XCTAssertFalse(SharedMarginMomentPlace.goesToPassage(reached, in: layer, sessionClock: publisher))
         XCTAssertEqual(SharedMarginMomentPlace.position(reached, sessionClock: narration), .init(mediaTimeMs: 50_000, isApproximate: false))
         XCTAssertFalse(SharedMarginMomentPlace.goesToPassage(exact, in: layer, sessionClock: .media))
         XCTAssertFalse(SharedMarginMomentPlace.goesToPassage(exact, in: layer, sessionClock: nil))
         // A layer the listener turned off: the passage route would refuse, so the moment stays.
         var off = layer
         off.isEnabled = false
-        XCTAssertFalse(SharedMarginMomentPlace.goesToPassage(exact, in: off, sessionClock: narration))
+        XCTAssertFalse(SharedMarginMomentPlace.goesToPassage(exact, in: off, sessionClock: publisher))
     }
 
     /// Audit on 0253d69, finding 2: the card after a Skim press to a silent Margin takes "approximate" from the same clock as

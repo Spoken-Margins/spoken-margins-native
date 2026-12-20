@@ -187,6 +187,40 @@ final class PreparedNarrationTextSeekTests: XCTestCase {
         }
     }
 
+    /// Audit on 476eeb7, finding 1: on a partly rendered *prepared* narration, a friend's exact-edition Margin past the
+    /// render must not be sent to the passage route, because `seekText` refuses that place there (the friend's voice then
+    /// played wherever the narration was). Its tap keeps the moment at the sender's time, as before #6459.
+    func testATapOnAMarginPastAPreparedRenderNeverGoesToTheRefusedPassage() throws {
+        let (engine, audio) = try narrationEngine(renderedSegments: 2)
+        let clock = engine.sharedMarginClock(itemId: "article")
+        guard case .narration(let map)? = clock else { return XCTFail("a narrated article places Margins on its narration") }
+        XCTAssertFalse(map.readsOnPastItsEnd, "a prepared narration has no on-device reading past its render")
+        var layer = ImportedCommentaryLayer(
+            id: "layer", itemId: "article", packageDigest: String(repeating: "a", count: 64), packageId: "p",
+            itemIdentity: SharedItemIdentity(itemType: .text, title: "Article"), displayLabel: "Sam",
+            importedAt: Date(timeIntervalSince1970: 1))
+        layer.isEnabled = true
+        func margin(_ evidence: AnchorResolutionEvidenceClass) -> ImportedCommentaryInterjection {
+            ImportedCommentaryInterjection(
+                id: "m", layerId: "layer", packageScopedId: "m", createdAt: Date(timeIntervalSince1970: 1),
+                anchorEvidence: PortableAnchorEvidence(anchorType: .media, startChar: nil, mediaTimeMs: 2_500),
+                approvedTranscript: "words", audioPath: "m.m4a",
+                resolution: ImportedAnchorResolution(evidenceClass: evidence, localStartChar: 40))
+        }
+        for evidence in [AnchorResolutionEvidenceClass.exactEdition, .recipientConfirmed, .articleTextVerified] {
+            XCTAssertFalse(
+                SharedMarginMomentPlace.goesToPassage(margin(evidence), in: layer, sessionClock: clock),
+                "\(evidence): the passage route would only throw here")
+        }
+        XCTAssertEqual(
+            SharedMarginMomentPlace.position(margin(.exactEdition), sessionClock: clock),
+            .init(mediaTimeMs: 2_500, isApproximate: true),
+            "the moment plays at the sender's time, marked approximate, as on main")
+        // The passage route's seek is what refused: the reason this route must not be taken.
+        XCTAssertThrowsError(try engine.seekText(toCharOffset: 40))
+        XCTAssertEqual(audio.seeks, [])
+    }
+
     private func narrationEngine(
         renderedSegments: Int = 3, playing: Bool = true, hasPlayer: Bool = true, counting: Bool = false
     ) throws -> (SessionEngine, NarrationAudioClient) {

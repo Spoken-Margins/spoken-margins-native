@@ -358,10 +358,12 @@ extension Gate1AppModel {
         sharedMarginOffers.markAnnounced(prompt.id)
         if sourceWasPlaying { pause() }
         // A Margin still waiting for its placement pass is at the sender's time (#3059), as it is when the episode reaches it.
+        // A seek that failed (a prepared narration refuses a passage past its render, audit on 476eeb7) has reported why;
+        // the friend's voice must not then play at wherever the source was, so the jump stops and the source goes on.
         if let mediaTimeMs = prompt.mediaTimeMs {
-            seekMedia(toMediaTimeMs: mediaTimeMs)
+            guard seekMedia(toMediaTimeMs: mediaTimeMs) else { return jumpFailed(sourceWasPlaying: sourceWasPlaying) }
         } else if let charOffset = prompt.interjection.resolution.localStartChar {
-            seekText(toCharOffset: charOffset)
+            guard seekText(toCharOffset: charOffset) else { return jumpFailed(sourceWasPlaying: sourceWasPlaying) }
         } else if prompt.plan == .afterOthers {
             // No usable time in this copy (#3789): a tap plays the Margin where the listener is, never at a made-up place.
         } else {
@@ -374,6 +376,12 @@ extension Gate1AppModel {
         screen = .playback
         diagnostics["lastSharedMarginNavigation"] = "opened:\(interjectionID)"
         return true
+    }
+
+    /// The jump's seek failed and reported why: the source the jump paused plays on from where it was, and no card shows.
+    private func jumpFailed(sourceWasPlaying: Bool) -> Bool {
+        if sourceWasPlaying, !snapshot.status.isPlaybackActive { resumePlayback(returningFromMargin: true) } // the item keeps its mode (#4677)
+        return false
     }
 
     /// Only one Margin voice sounds at a time (#1671). A moment's voice is the conductor's own player, apart from

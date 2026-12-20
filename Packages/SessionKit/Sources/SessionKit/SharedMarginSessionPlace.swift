@@ -35,20 +35,32 @@ public enum SharedMarginClock: Sendable {
 /// the publisher's map (`PublisherAudioPlayback.mediaTimeMs(textOffset:)`), the same maps `SessionEngine.seekText` uses.
 public struct SharedMarginNarrationMap: Sendable {
     private let lookup: @Sendable (Int) -> Int?
+    /// Whether `seekText` still gets to a passage this map doesn't reach. Only a publisher's recording does: there the
+    /// article reads on from the passage with on-device speech (#547). A prepared narration has no such fallback, so
+    /// `seekText` refuses a place past its render (`PreparedNarrationTextSeekTests`) and a tap must not be sent there
+    /// (audit on 476eeb7, finding 1).
+    public let readsOnPastItsEnd: Bool
 
     /// Prepared narration: `PreparedNarrationFallback.mediaTimeMs(textOffset:timeline:)`.
     public init(timeline: TranscriptTimeline) {
         lookup = { PreparedNarrationFallback.mediaTimeMs(textOffset: $0, timeline: timeline) }
+        readsOnPastItsEnd = false
     }
 
-    /// A publisher's recording, through its text map.
+    /// A publisher's recording, through its text map, then its timeline's segments where the map has no answer, the
+    /// order `seekText` asks them in (audit on 476eeb7, finding 2).
     public init(publisher: PublisherAudioPlayback) {
-        lookup = { publisher.mediaTimeMs(textOffset: $0) }
+        lookup = {
+            publisher.mediaTimeMs(textOffset: $0)
+                ?? PreparedNarrationFallback.mediaTimeMs(textOffset: $0, timeline: publisher.timeline)
+        }
+        readsOnPastItsEnd = true
     }
 
     /// A map from a lookup, for tests and for callers that already hold one.
-    public init(_ lookup: @escaping @Sendable (Int) -> Int?) {
+    public init(readsOnPastItsEnd: Bool = false, _ lookup: @escaping @Sendable (Int) -> Int?) {
         self.lookup = lookup
+        self.readsOnPastItsEnd = readsOnPastItsEnd
     }
 
     /// The time the recording reaches `textOffset`, or nil where it doesn't (a partly rendered article).
@@ -133,8 +145,9 @@ public struct SharedMarginSessionPlace: Sendable, Equatable {
 ///
 /// On a partly rendered narration a Margin matched past the render has no place on the narration's clock. Its Play button
 /// is still offered (`SharedMarginListPlay.canPlay` knows no clock), so the tap must not fail there (audit on 0253d69,
-/// finding 1): a Margin the passage route can find (`goesToPassage`) goes to its passage, as `seekText` does, reading on
-/// with on-device speech past the render; any other keeps the moment at `SharedMarginPlaybackPosition`, as before #6459.
+/// finding 1): on a publisher's recording, a Margin the passage route can find (`goesToPassage`) goes to its passage, where
+/// `seekText` reads on with on-device speech; any other, and every one on a prepared narration (whose `seekText` refuses a
+/// place past the render, audit on 476eeb7), keeps the moment at `SharedMarginPlaybackPosition`, as before #6459.
 public enum SharedMarginMomentPlace {
     public static func position(
         _ margin: ImportedCommentaryInterjection, sessionClock: SharedMarginClock?
@@ -146,14 +159,15 @@ public enum SharedMarginMomentPlace {
         return SharedMarginPlaybackPosition(margin)
     }
 
-    /// Whether a tap that would play this Margin's moment goes to its passage instead: the session is on the listener's
-    /// narration, the narration doesn't reach the Margin's place yet, and the Margin is matched at one passage of the
+    /// Whether a tap that would play this Margin's moment goes to its passage instead: the session is on a recording whose
+    /// `seekText` reads on past its map (`readsOnPastItsEnd`: a publisher's, never a prepared narration), the recording
+    /// doesn't reach the Margin's place yet, and the Margin is matched at one passage of the
     /// listener's text in a way the passage route finds (a text placement the prompts offer, `SharedMarginPrompts.plan`,
     /// on a layer they include, `isLayerPlaybackEligible`). A match the prompts don't offer would only fail there.
     public static func goesToPassage(
         _ margin: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer, sessionClock: SharedMarginClock?
     ) -> Bool {
-        guard let sessionClock, case .narration = sessionClock,
+        guard let sessionClock, case .narration(let map) = sessionClock, map.readsOnPastItsEnd,
               SharedMarginSessionPlace(margin, clock: sessionClock) == nil,
               SharedMarginSessionPlace.localText(margin) != nil,
               margin.resolution.localMediaTimeMs == nil,
