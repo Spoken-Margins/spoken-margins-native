@@ -259,6 +259,22 @@ public struct WatchBoard: Codable, Equatable, Sendable {
         self.phoneTime = phoneTime
         self.nowPlaying = nowPlaying
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case running, recentlyEnded, endNotes, phoneTime, nowPlaying
+    }
+
+    /// `endNotes` reads as empty when absent (#6549): a board without notes means none, not an unreadable board.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            running: try container.decodeIfPresent(WatchSessionInfo.self, forKey: .running),
+            recentlyEnded: try container.decodeIfPresent(WatchSessionInfo.self, forKey: .recentlyEnded),
+            endNotes: try container.decodeIfPresent([String: String].self, forKey: .endNotes) ?? [:],
+            phoneTime: try container.decode(Date.self, forKey: .phoneTime),
+            nowPlaying: try container.decodeIfPresent(WatchNowPlaying.self, forKey: .nowPlaying)
+        )
+    }
 }
 
 /// The Watch's clock against the phone's, measured on a fast-lane round trip (WATCH.md 3.5).

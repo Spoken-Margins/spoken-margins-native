@@ -26,10 +26,11 @@ final class ShareSheetRoutingTests: XCTestCase {
         let destination = try folder("destination")
         let result = try route([try fileProvider("paper.pdf", contents: Self.pdfBytes)], into: destination)
 
-        guard case .success(.localPDF(let address)) = result else { return XCTFail("expected a copied PDF, got \(result)") }
+        guard case .success(.localPDF(let address, let sourceAddress)) = result else { return XCTFail("expected a copied PDF, got \(result)") }
         let copied = try XCTUnwrap(URL(string: address))
         XCTAssertTrue(copied.path.hasPrefix(destination.path), "copied outside the destination: \(copied.path)")
         XCTAssertEqual(try Data(contentsOf: copied), Self.pdfBytes)
+        XCTAssertNil(sourceAddress, "a file from Files has no page address")
     }
 
     /// A full phone: the PDF can't be copied, so the share says it couldn't read it rather than "Sent PDF", and writes

@@ -66,7 +66,9 @@ struct ShareSheetRouting: Sendable {
     enum SharedImport: Sendable {
         case sourceLink(String)
         case remotePDF(String)
-        case localPDF(String)
+        /// A PDF copied into the App Group. `sourceAddress` is the https address of the page the share sheet read it in
+        /// (#6559), kept as the item's source like the toolbar's (#6520); nil for a file from Files or another app.
+        case localPDF(String, sourceAddress: String?)
         case browserText(BrowserTextSharePayload)
         /// Plain text another app shared, such as a ChatGPT response (#662). Used only when
         /// nothing else in the share yields a file, PDF, page or link.
@@ -391,8 +393,13 @@ struct ShareSheetRouting: Sendable {
                 return .googleDoc(doc, link: url.absoluteString)
             }
             if browserResultsDescribePDF(results) {
+                // The page's own address goes with its bytes, so the item keeps its link and is found again (#6559).
                 if let pagePDF,
-                   let persisted = persistedPDFImport(from: pagePDF.data, suggestedName: pagePDF.suggestedFilename) {
+                   let persisted = persistedPDFImport(
+                       from: pagePDF.data,
+                       suggestedName: pagePDF.suggestedFilename,
+                       sourceAddress: ToolbarPDFHandoff.pageSourceAddress(fromPageResults: results)
+                   ) {
                     return persisted
                 }
                 if let url = firstWebURL(in: results) {
@@ -587,12 +594,13 @@ struct ShareSheetRouting: Sendable {
         ) else {
             return nil
         }
-        return .localPDF(copiedURL.absoluteString)
+        return .localPDF(copiedURL.absoluteString, sourceAddress: nil)
     }
 
     private func persistedPDFImport(
         from data: Data,
-        suggestedName: String? = nil
+        suggestedName: String? = nil,
+        sourceAddress: String? = nil
     ) -> SharedImport? {
         guard let copiedURL = try? destination.handoffs().savePDF(
             data: data,
@@ -600,7 +608,7 @@ struct ShareSheetRouting: Sendable {
         ) else {
             return nil
         }
-        return .localPDF(copiedURL.absoluteString)
+        return .localPDF(copiedURL.absoluteString, sourceAddress: sourceAddress)
     }
 
     private func browserPayloadFromFile(

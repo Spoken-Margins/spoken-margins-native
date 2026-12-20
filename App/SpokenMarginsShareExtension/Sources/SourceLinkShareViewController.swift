@@ -266,12 +266,13 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                 )
                 handoffId = try SourceLinkHandoffStore.appGroup().save(handoff)
                 showSaved("Sent PDF to Spoken Margins.")
-            case .success(.localPDF(let inputURL)):
+            case .success(.localPDF(let inputURL, let sourceAddress)):
                 let handoff = SourceLinkHandoff(
                     id: "source-link-\(UUID().uuidString)",
                     inputURL: inputURL,
                     sourceSurface: "share_sheet_pdf_file",
-                    startSession: false
+                    startSession: false,
+                    sourceAddress: sourceAddress
                 )
                 handoffId = try SourceLinkHandoffStore.appGroup().save(handoff)
                 // A PDF saved from Google Docs under Meet's long name is called by its short title (#2998).
