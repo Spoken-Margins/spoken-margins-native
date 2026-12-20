@@ -231,6 +231,18 @@ final class Build23SenderSharingExperienceTests: XCTestCase {
         XCTAssertEqual(hold.release(isCheckingFeed: false, stage: .review), nil)
     }
 
+    /// Review of the #6681 audit fix: an edit to the selection on the review step discards no packet the screen
+    /// watches, so only the discard count shows it. A send held before the edit is dropped.
+    func testASendHeldBeforeAnEditIsDroppedWhenTheReadEnds() {
+        var hold = Build23FeedCheckShareHold()
+        XCTAssertTrue(hold.hold(.link, isCheckingFeed: true, packetDiscards: 3))
+        XCTAssertNil(hold.release(isCheckingFeed: false, stage: .review, packetDiscards: 4))
+        XCTAssertNil(hold.held)
+
+        XCTAssertTrue(hold.hold(.file, isCheckingFeed: true, packetDiscards: 4))
+        XCTAssertEqual(hold.release(isCheckingFeed: false, stage: .review, packetDiscards: 4), .file)
+    }
+
     /// #3751 audit: "Making link…" showed on the preview while a file or a plain preview was being made.
     func testMakingLinkShowsOnlyForALink() {
         typealias Policy = Build23ShareRequestPolicy

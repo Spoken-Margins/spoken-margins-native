@@ -68,7 +68,8 @@ struct Build23SenderSharingExperience: View {
                 // from the packet as it is now, or drop it when the screen no longer shows that packet. Keyed on the
                 // read itself, not on the line's "checking" state, which `reset()` clears mid-read (audit on #6681).
                 guard let held = feedCheckHold.release(
-                    isCheckingFeed: isReading, stage: coordinator.snapshot.stage) else { return }
+                    isCheckingFeed: isReading, stage: coordinator.snapshot.stage,
+                    packetDiscards: coordinator.packetDiscards) else { return }
                 sendFromCurrentPacket(held)
             }
             .onDisappear { linkSender.takedownNoticeWasShown() }
@@ -160,7 +161,7 @@ struct Build23SenderSharingExperience: View {
     /// the send was held.
     private func holdsForFeedCheck(_ kind: Build23PendingShare) -> Bool {
         #if SM_SHARE_LINK_CREATION
-        feedCheckHold.hold(kind, isCheckingFeed: linkSender.isReadingFeed)
+        feedCheckHold.hold(kind, isCheckingFeed: linkSender.isReadingFeed, packetDiscards: coordinator.packetDiscards)
         #else
         false
         #endif
@@ -392,7 +393,7 @@ struct Build23SenderSharingExperience: View {
             .motionTransition(Self.stoppedBarEntrance)
         case .review where sharesLink:
             linkShareButton(isWorking: Build23ShareRequestPolicy.showsMakingLink(isMakingLink: isMakingLink, pendingShare: coordinator.pendingShare ?? heldShare))
-                .disabled(!snapshot.canAdvance || linkButtonBlocked)
+                .disabled(!snapshot.canAdvance || linkButtonBlocked || heldShare == .file)
                 .accessibilityIdentifier("build23.sender.review.share")
                 .motionTransition(.opacity.combined(with: .scale(scale: 0.92)))
         case .review:
@@ -413,7 +414,7 @@ struct Build23SenderSharingExperience: View {
             .motionTransition(Self.stoppedBarEntrance)
         case .recipientPreview where sharesLink:
             linkShareButton(isWorking: Build23ShareRequestPolicy.showsMakingLink(isMakingLink: isMakingLink, pendingShare: coordinator.pendingShare ?? heldShare))
-                .disabled(snapshot.previewState != .ready || linkButtonBlocked)
+                .disabled(snapshot.previewState != .ready || linkButtonBlocked || heldShare == .file)
                 .accessibilityIdentifier("build23.sender.preview.share")
                 .motionTransition(.opacity.combined(with: .scale(scale: 0.92)))
         case .recipientPreview:
@@ -549,7 +550,7 @@ struct Build23SenderSharingExperience: View {
                 isEnabled: snapshot.canAdvance && !isMakingLink,
                 identifier: "build23.sender.review.share.file",
                 compact: barMode != .standard,
-                isPreparing: heldShare == .file
+                isPreparing: heldShare != nil
             ) {
                 share(.file)
             }
@@ -559,7 +560,7 @@ struct Build23SenderSharingExperience: View {
                     isEnabled: coordinator.verifiedShareFileURL != nil && !isMakingLink,
                     identifier: "build23.sender.share.present",
                     compact: barMode != .standard,
-                    isPreparing: heldShare == .file
+                    isPreparing: heldShare != nil
                 ) {
                     sendPreviewedFile()
                 }
@@ -1342,13 +1343,15 @@ struct Build23SenderSharingExperience: View {
             }
             return
         }
-        if holdsForFeedCheck(kind) { return }
         sendFromCurrentPacket(kind)
     }
 
     /// Sends from the packet as the item is now: made again after "Check the feed again" changed the item, sent at
     /// once when it is ready, otherwise made first.
     private func sendFromCurrentPacket(_ kind: Build23PendingShare) {
+        // Here, not only at the tap: a share asked for before "Check the feed again" was tapped reaches this from the
+        // finished build, and must wait for the read too (review of the #6681 audit fix).
+        if holdsForFeedCheck(kind) { return }
         // "Check the feed again" changed the item after this packet was made (#6109): make it again.
         if coordinator.packetOutdated {
             coordinator.send(.rebuildAndShare(kind))
@@ -1446,20 +1449,28 @@ enum Build23PendingShare: Equatable {
 /// Design asks. The first send asked for is the one kept, as with a share waiting for its packet (#4647).
 struct Build23FeedCheckShareHold: Equatable {
     private(set) var held: Build23PendingShare?
+    /// The coordinator's `packetDiscards` when the send was held: a change made since drops it.
+    private var discardsWhenHeld = 0
 
     /// Holds the send while the feed is read; false when nothing is being read and the send goes now.
-    mutating func hold(_ kind: Build23PendingShare, isCheckingFeed: Bool) -> Bool {
+    mutating func hold(_ kind: Build23PendingShare, isCheckingFeed: Bool, packetDiscards: Int = 0) -> Bool {
         guard isCheckingFeed else { return false }
-        if held == nil { held = kind }
+        if held == nil {
+            held = kind
+            discardsWhenHeld = packetDiscards
+        }
         return true
     }
 
     /// The send to make now that the read has ended, or nil. A send tapped on the review step, before any packet, is
     /// kept: it is made from the item as the read left it (audit on #6681, where the hold dropped it). Back on the
     /// selection it goes.
-    mutating func release(isCheckingFeed: Bool, stage: Build23SharingStage) -> Build23PendingShare? {
+    mutating func release(isCheckingFeed: Bool, stage: Build23SharingStage, packetDiscards: Int = 0) -> Build23PendingShare? {
         guard !isCheckingFeed, let kind = held else { return nil }
         held = nil
+        // The selection changed while the send waited, even where no watched state moved (an edit on the review step
+        // before any packet): what was asked for is no longer what the screen shows.
+        guard packetDiscards == discardsWhenHeld else { return nil }
         return stage == .select ? nil : kind
     }
 

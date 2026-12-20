@@ -403,6 +403,10 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
     @Published var pendingShare: Build23PendingShare?
     /// The packet on hand was made before the shared item changed (#6109): the next share makes a new one.
     private(set) var packetOutdated = false
+    /// Counts discarded packets (any change to the selection, or going back to it). A send held for "Check the feed
+    /// again" compares it, so an edit made while it waited drops it even when no state the screen watches changed
+    /// (#6109, review of the #6681 audit fix).
+    private(set) var packetDiscards = 0
     /// A share tapped while voices were being made (#4647): which Margins it waits on. Nil when no share waits.
     @Published private(set) var sendWait: ShareSendWait?
     /// Set once every wait ended with voices that didn't come; it raises the failure alert.
@@ -1083,6 +1087,7 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
 
     private func discardPreview(resetTo newStage: Build23SharingStage) {
         packetOutdated = false // the next packet is made from the item as it is now (#6109)
+        packetDiscards += 1
         previewGeneration += 1
         previewTask?.cancel()
         previewTask = nil
