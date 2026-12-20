@@ -188,6 +188,33 @@ final class Build23SenderSharingExperienceTests: XCTestCase {
         XCTAssertFalse(Policy.keepsLink(stage: .recipientPreview, previewState: .building))
     }
 
+    /// Audit on #6662: "Share link" tapped while "Check the feed again" read the feed made a link from the packet made
+    /// before the lift, so the link carried no audio and named the wrong cause. The send now waits for the read.
+    func testASendTappedWhileTheFeedIsReadWaitsForTheRead() {
+        var hold = Build23FeedCheckShareHold()
+        XCTAssertFalse(hold.hold(.link, isCheckingFeed: false), "no read: the send goes now")
+        XCTAssertNil(hold.held)
+
+        XCTAssertTrue(hold.hold(.link, isCheckingFeed: true))
+        XCTAssertTrue(hold.hold(.file, isCheckingFeed: true), "a second tap waits too")
+        XCTAssertEqual(hold.held, .link, "the first send asked for is kept")
+        XCTAssertNil(hold.release(isCheckingFeed: true, stage: .recipientPreview, previewState: .ready), "still reading")
+        XCTAssertEqual(hold.held, .link)
+
+        XCTAssertEqual(hold.release(isCheckingFeed: false, stage: .recipientPreview, previewState: .ready), .link)
+        XCTAssertNil(hold.held, "sent once")
+        XCTAssertNil(hold.release(isCheckingFeed: false, stage: .recipientPreview, previewState: .ready))
+    }
+
+    func testASendHeldForTheFeedReadIsDroppedWithThePacket() {
+        for (stage, state) in [(Build23SharingStage.select, Build23SharingPreviewState.ready), (.recipientPreview, .stale), (.recipientPreview, .notBuilt)] {
+            var hold = Build23FeedCheckShareHold()
+            _ = hold.hold(.link, isCheckingFeed: true)
+            XCTAssertNil(hold.release(isCheckingFeed: false, stage: stage, previewState: state), "\(stage) \(state)")
+            XCTAssertNil(hold.held, "\(stage) \(state)")
+        }
+    }
+
     /// #3751 audit: "Making link…" showed on the preview while a file or a plain preview was being made.
     func testMakingLinkShowsOnlyForALink() {
         typealias Policy = Build23ShareRequestPolicy

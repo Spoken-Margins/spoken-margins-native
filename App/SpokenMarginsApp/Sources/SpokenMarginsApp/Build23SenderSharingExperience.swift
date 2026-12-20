@@ -28,6 +28,8 @@ struct Build23SenderSharingExperience: View {
     @StateObject private var linkSender = ShareLinkSender()
     /// The server's `links` switch, asked once when the screen opens. Off, Share sends the file as before.
     @State private var isLinkOffered = false
+    /// A send tapped while "Check the feed again" reads the feed, held until the read returns (#6109, audit on #6662).
+    @State private var feedCheckHold = Build23FeedCheckShareHold()
     #endif
 
     var body: some View {
@@ -60,6 +62,14 @@ struct Build23SenderSharingExperience: View {
                 // After a tap's answer stops links, say the row once; a later visit or a quiet check says nothing.
                 guard linkSender.standingChangedByTap, let label = ShareLinkStandingWords.accessibilityLabel(standing) else { return }
                 AccessibilityNotification.Announcement(label).post()
+            }
+            .onChange(of: linkSender.isCheckingFeed) { _, isChecking in
+                // The read returned (a lift, if any, has already marked the packet out of date) or the link was
+                // dropped: send what was held from the packet as it is now, or drop it with the link.
+                let snapshot = coordinator.snapshot
+                guard let held = feedCheckHold.release(
+                    isCheckingFeed: isChecking, stage: snapshot.stage, previewState: snapshot.previewState) else { return }
+                sendFromCurrentPacket(held)
             }
             .onDisappear { linkSender.takedownNoticeWasShown() }
         #else
@@ -131,6 +141,26 @@ struct Build23SenderSharingExperience: View {
     private var isMakingLink: Bool {
         #if SM_SHARE_LINK_CREATION
         linkSender.state == .making
+        #else
+        false
+        #endif
+    }
+
+    /// A send waiting for "Check the feed again", so a held link shows "Making link…" as a link asked for does.
+    private var heldShare: Build23PendingShare? {
+        #if SM_SHARE_LINK_CREATION
+        feedCheckHold.held
+        #else
+        nil
+        #endif
+    }
+
+    /// While "Check the feed again" reads the feed, a send waits for the read: a lift it saves changes the item, and a
+    /// packet sent before it carries no audio and its link's line names the wrong cause (audit on #6662). True when
+    /// the send was held.
+    private func holdsForFeedCheck(_ kind: Build23PendingShare) -> Bool {
+        #if SM_SHARE_LINK_CREATION
+        feedCheckHold.hold(kind, isCheckingFeed: linkSender.isCheckingFeed)
         #else
         false
         #endif
@@ -359,7 +389,7 @@ struct Build23SenderSharingExperience: View {
             }
             .motionTransition(Self.stoppedBarEntrance)
         case .review where sharesLink:
-            linkShareButton(isWorking: Build23ShareRequestPolicy.showsMakingLink(isMakingLink: isMakingLink, pendingShare: coordinator.pendingShare))
+            linkShareButton(isWorking: Build23ShareRequestPolicy.showsMakingLink(isMakingLink: isMakingLink, pendingShare: coordinator.pendingShare ?? heldShare))
                 .disabled(!snapshot.canAdvance || linkButtonBlocked)
                 .accessibilityIdentifier("build23.sender.review.share")
                 .motionTransition(.opacity.combined(with: .scale(scale: 0.92)))
@@ -380,7 +410,7 @@ struct Build23SenderSharingExperience: View {
             }
             .motionTransition(Self.stoppedBarEntrance)
         case .recipientPreview where sharesLink:
-            linkShareButton(isWorking: Build23ShareRequestPolicy.showsMakingLink(isMakingLink: isMakingLink, pendingShare: coordinator.pendingShare))
+            linkShareButton(isWorking: Build23ShareRequestPolicy.showsMakingLink(isMakingLink: isMakingLink, pendingShare: coordinator.pendingShare ?? heldShare))
                 .disabled(snapshot.previewState != .ready || linkButtonBlocked)
                 .accessibilityIdentifier("build23.sender.preview.share")
                 .motionTransition(.opacity.combined(with: .scale(scale: 0.92)))
@@ -1264,6 +1294,7 @@ struct Build23SenderSharingExperience: View {
     /// Every way of sending the file comes through here, so none sends a packet made before "Check the feed again"
     /// changed the item (#6109; "Send as a file" and "Open system share sheet" did, audit on #6649).
     private func presentVerifiedSystemShare() {
+        if holdsForFeedCheck(.file) { return }
         if coordinator.packetOutdated {
             coordinator.send(.rebuildAndShare(.file))
             return
@@ -1307,6 +1338,13 @@ struct Build23SenderSharingExperience: View {
             }
             return
         }
+        if holdsForFeedCheck(kind) { return }
+        sendFromCurrentPacket(kind)
+    }
+
+    /// Sends from the packet as the item is now: made again after "Check the feed again" changed the item, sent at
+    /// once when it is ready, otherwise made first.
+    private func sendFromCurrentPacket(_ kind: Build23PendingShare) {
         // "Check the feed again" changed the item after this packet was made (#6109): make it again.
         if coordinator.packetOutdated {
             coordinator.send(.rebuildAndShare(kind))
@@ -1395,6 +1433,33 @@ struct Build23SenderSharingExperience: View {
 enum Build23PendingShare: Equatable {
     case file
     case link
+}
+
+/// A send tapped while "Check the feed again" reads the feed (#6109). The read may lift a feed block and mark the packet
+/// out of date; a link made from the old packet before that carried no audio, its line named the wrong cause and the
+/// "Fixed" line never showed (audit on #6662). So the send waits for the read, and the button stays tappable as the
+/// Design asks. The first send asked for is the one kept, as with a share waiting for its packet (#4647).
+struct Build23FeedCheckShareHold: Equatable {
+    private(set) var held: Build23PendingShare?
+
+    /// Holds the send while the feed is read; false when nothing is being read and the send goes now.
+    mutating func hold(_ kind: Build23PendingShare, isCheckingFeed: Bool) -> Bool {
+        guard isCheckingFeed else { return false }
+        if held == nil { held = kind }
+        return true
+    }
+
+    /// The send to make now that the read has ended, or nil. A held send for a packet the screen no longer shows
+    /// (back to the selection, or the packet discarded) is dropped, as a pending share is (#3751 audit).
+    mutating func release(
+        isCheckingFeed: Bool,
+        stage: Build23SharingStage,
+        previewState: Build23SharingPreviewState
+    ) -> Build23PendingShare? {
+        guard !isCheckingFeed, let kind = held else { return nil }
+        held = nil
+        return Build23ShareRequestPolicy.keepsLink(stage: stage, previewState: previewState) ? kind : nil
+    }
 }
 
 /// When a share the listener asked for still matches what the screen shows (#3751 audit). Going back to the
