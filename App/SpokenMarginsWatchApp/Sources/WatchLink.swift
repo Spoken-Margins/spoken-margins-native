@@ -280,10 +280,10 @@ final class WatchLink: NSObject, ObservableObject {
         let session = WCSession.default
         let inFlight = Set(session.outstandingFileTransfers.compactMap { $0.file.metadata?[WatchMarginTransfer.Key.id] as? String })
         let now = Date()
+        guard let directory = WatchLinkFiles.recordingsDirectory() else { return }
         var sent = false
-        for id in ledger.due(now: now, inFlight: inFlight) {
-            guard let item = ledger.held(id), let url = WatchLinkFiles.recordingURL(named: item.fileName),
-                  FileManager.default.fileExists(atPath: url.path) else { continue }
+        // Which due Margins still have their recording on disk is decided in SessionKit, where a host test runs it (#6526).
+        for (id, url) in WatchRecordingFolder.sendable(ledger.due(now: now, inFlight: inFlight), in: ledger, directory: directory) {
             guard let transfer = ledger.markSent(id, now: now) else { continue }
             session.transferFile(url, metadata: transfer.metadata)
             sendFast(.marginDetails(transfer))
@@ -438,14 +438,8 @@ final class WatchLink: NSObject, ObservableObject {
         let known = Set(ledger.held.map(\.fileName))
         let orphans = await files.orphanRecordings(excluding: known)
         guard !orphans.isEmpty else { return }
-        for orphan in orphans {
-            let id = orphan.url.deletingPathExtension().lastPathComponent
-            guard ledger.held(id) == nil else { continue }
-            let transfer = WatchMarginTransfer(
-                id: id, wallStart: orphan.createdAt, durationMs: WatchContract.milliseconds(seconds: orphan.duration), sha256: orphan.sha256
-            )
-            ledger.record(transfer, fileName: orphan.url.lastPathComponent, now: Date())
-        }
+        // Host-tested in SessionKit (#6526).
+        WatchRecordingFolder.adopt(orphans, into: &ledger, now: Date())
         saveState()
         sendDue()
     }
@@ -504,12 +498,7 @@ extension WatchLink: WCSessionDelegate {
 /// The Watch's files: recordings, and the state file, written off the main thread on one serial queue, so writes land
 /// in the order they were made.
 final class WatchLinkFiles: @unchecked Sendable {
-    struct Orphan: Sendable {
-        var url: URL
-        var createdAt: Date
-        var duration: TimeInterval
-        var sha256: String
-    }
+    typealias Orphan = WatchRecordingFolder.Orphan
 
     private let queue = DispatchQueue(label: "com.spokenmargins.watch.files", qos: .utility)
 
