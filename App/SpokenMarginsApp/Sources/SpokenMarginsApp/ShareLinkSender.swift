@@ -237,7 +237,8 @@ final class ShareLinkSender: ObservableObject {
             case .link(let url, let expiresAt):
                 // The item's picture link, from the Library's own record (a file read); the picture loads only when Messages asks (#5625).
                 var artworkURL: URL?
-                if let itemId {
+                // The offline seed's card draws no picture, so nothing is fetched from the publisher either.
+                if let itemId, !ShareLinkUITestSeed.isOn {
                     await ItemArtworkModel.shared.loadIfNeeded()
                     artworkURL = ItemArtworkModel.shared.url(forItem: itemId)
                 }
