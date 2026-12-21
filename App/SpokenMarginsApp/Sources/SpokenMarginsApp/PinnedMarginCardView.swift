@@ -333,8 +333,9 @@ struct PinnedMarginCardBody: View {
         let held = action.job.followsNavigationLock && navigationLocked
         // The identifier goes on the button itself, not on a container around the switch (#2898).
         return styledButton(action, fills: fills)
-            // A long press shows the title full size where the card's words stop growing (on its side, `body`).
-            .accessibilityShowsLargeContentViewer { Label(action.title, systemImage: Self.symbol(action.job)) }
+            // A long press shows the title full size only where the card's words stop growing (on its side, `body`);
+            // upright the title is already full size (audit on 6bb4580).
+            .modifier(SplitCardButtonLargeContent(on: onItsSide, title: action.title, symbol: Self.symbol(action.job)))
             // On the button, not its label, so the row lays the hugging buttons out first.
             .layoutPriority(fills ? 0 : 1)
             .disabled(held)
@@ -400,6 +401,22 @@ struct PinnedMarginCardBody: View {
         case .letFriendKnow: "paperplane"
         case .changeMarginDestination: "tray.full"
         case .nextStop: "forward.end.fill"
+        }
+    }
+}
+
+/// The Large Content Viewer on a friend's card's button, only on its side, where the card's words stop at xxxLarge
+/// (#5490 Design ruling, call 2). Upright nothing changes.
+private struct SplitCardButtonLargeContent: ViewModifier {
+    let on: Bool
+    let title: String
+    let symbol: String
+
+    func body(content: Content) -> some View {
+        if on {
+            content.accessibilityShowsLargeContentViewer { Label(title, systemImage: symbol) }
+        } else {
+            content
         }
     }
 }
