@@ -99,7 +99,7 @@ extension Gate1AppModel {
         } catch {
             if let listenerMessage {
                 reportFailure(listenerMessage)
-                diagnostics["recentFailure"] = "\(context): \(String(describing: error))"
+                diagnostics["recentFailure"] = "\(context): \(SafeErrorText.describe(error))"
             } else {
                 reportFailure(error, context: context)
             }
