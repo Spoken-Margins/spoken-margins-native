@@ -138,12 +138,11 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// first Margin was cut by the pane switch, and at accessibility2 the Margin's words were whole but its "See more" sat
     /// under the switch. The rows there now stop growing at xxxLarge, so the first Margin, "See more" included, is whole
     /// above the switch. Mounted as the player draws it, with a friend's Margin long enough to need "See more".
-    func testOnAnIPhoneSEOnItsSideTheFirstMarginIsWholeAboveTheSwitch() async throws {
-        let window = Self.windows[1]
+    func testOnItsSideTheFirstMarginIsWholeAboveTheSwitch() async throws {
         let words = "That point about the long tail of the network is the one I keep coming back to, because it decides "
             + "who pays for the last mile and who gets left out of it."
-        for size in [DynamicTypeSize.accessibility2, .accessibility5] {
-            let place = "iPhone SE on its side, \(size)"
+        for (window, size) in Self.onItsSideCases {
+            let place = "\(window.name), \(size)"
             let model = makePodcastModelWithMargins(friendLabel: "Ben", firstFriendMs: 50_000, friendWords: words)
             let mounted = try mount(model, size: window.size, textSize: size)
             defer { mounted.close() }
@@ -194,10 +193,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// #5490 (Test Desk on 8f7361a): on an iPhone SE on its side at accessibility sizes, with a friend's card pinned on Now,
     /// the column leaves the title out and the pane's one title line sits under the card, where Next Margin floated and
     /// covered it. The pill now has a lane over the switch there: the title is whole and clear of it.
-    func testOnAnIPhoneSEOnItsSideWithAFriendsCardNextMarginLeavesTheTitleClear() async throws {
-        let window = Self.windows[1]
-        for size in [DynamicTypeSize.accessibility2, .accessibility5] {
-            let place = "iPhone SE on its side, a friend's card pinned, \(size)"
+    func testOnItsSideWithAFriendsCardTheTitleAndTheCardsHeadlineAreWhole() async throws {
+        for (window, size) in Self.onItsSideCases {
+            let place = "\(window.name), a friend's card pinned, \(size)"
             let mounted = try mount(makePodcastModelWithAFriendsCard(), size: window.size, textSize: size)
             defer { mounted.close() }
             let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
@@ -219,10 +217,73 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 if let pill, let switchTop, pill.maxY > switchTop + 0.5 {
                     problems.append("the pill at \(pill) reaches under the switch at y \(switchTop)")
                 }
+                // Test Desk on c1e4462: the title line cut through the middle under the card, and the card's headline
+                // "Ne" with the buttons over the rest.
+                let card = nodes.first { $0.identifier == "marginCard" }?.frame
+                if let title, let card, title.minY < card.maxY - 0.5 {
+                    problems.append("the title at \(title) starts under the card, which ends at y \(card.maxY)")
+                }
+                if let title, let pill, title.maxY > pill.minY + 0.5 {
+                    problems.append("the title at \(title) runs under the pill's lane at y \(pill.minY)")
+                }
+                let headline = nodes.first { $0.identifier == "marginCard.headline" }?.frame
+                let buttonTop = nodes.filter { Self.cardButtons.contains($0.identifier ?? "") }.map(\.frame.minY).min()
+                if headline == nil { problems.append("the card's headline is not in the accessibility tree") }
+                if let headline, let card, !card.insetBy(dx: -0.5, dy: -0.5).contains(headline) {
+                    problems.append("the card's headline at \(headline) is not whole in the card \(card)")
+                }
+                if let headline, let buttonTop, headline.maxY > buttonTop + 0.5 {
+                    problems.append("the card's headline at \(headline) runs under its first button at y \(buttonTop)")
+                }
                 if problems.isEmpty { break }
                 try await Task.sleep(for: .milliseconds(50))
             } while ContinuousClock.now < pollDeadline
             for problem in problems { XCTFail("\(place): \(problem)") }
+        }
+    }
+
+    /// The windows and sizes the Test Desk saw fail on its side (#5490, on 8f7361a and c1e4462).
+    private static let onItsSideCases: [(window: (name: String, size: CGSize), size: DynamicTypeSize)] = [
+        (windows[1], .accessibility2), (windows[1], .accessibility5),
+        (("iPhone 17 landscape", CGSize(width: 874, height: 402)), .accessibility5),
+    ]
+
+    /// #6478 (audit on c1e4462): on its side at accessibility sizes Next Margin's lane is keyed on the item's friend layer,
+    /// never on a card being pinned, so a card leaving on its own moves neither the switch nor the pill.
+    func testOnItsSideACardLeavingMovesNeitherTheSwitchNorThePill() async throws {
+        let window = Self.windows[1]
+        let model = makePodcastModelWithAFriendsCard()
+        let mounted = try mount(model, size: window.size, textSize: .accessibility3)
+        defer { mounted.close() }
+        let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+        _ = try await tree.waitForNode("the card") { $0.identifier == "marginCard" }
+        let watched = Self.slots + ["playback.nextMargin.pill"]
+        func frames() -> [String: CGRect] {
+            var found: [String: CGRect] = [:]
+            for node in tree.nodes() { if let id = node.identifier, watched.contains(id) { found[id] = node.frame } }
+            return found
+        }
+        var before: [String: CGRect] = [:]
+        let settleDeadline = ContinuousClock.now + .seconds(10)
+        repeat {
+            before = frames()
+            if before.count == watched.count { break }
+            try await Task.sleep(for: .milliseconds(50))
+        } while ContinuousClock.now < settleDeadline
+        XCTAssertEqual(Set(before.keys), Set(watched), "the switch and the pill must both show with the card, or this proves nothing")
+        model.pendingImportedCommentary = nil
+        let goneDeadline = ContinuousClock.now + .seconds(10)
+        while tree.nodes().contains(where: { $0.identifier == "marginCard" }), ContinuousClock.now < goneDeadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertFalse(tree.nodes().contains { $0.identifier == "marginCard" }, "the card did not leave")
+        try await Task.sleep(for: .milliseconds(300)) // let any layout the card's leaving starts finish
+        let after = frames()
+        for id in watched {
+            guard let old = before[id] else { continue }
+            guard let new = after[id] else { XCTFail("\(id) went with the card"); continue }
+            XCTAssertEqual(old.minY, new.minY, accuracy: 0.5, "\(id) moved from \(old) to \(new) when the card left")
+            XCTAssertEqual(old.minX, new.minX, accuracy: 0.5, "\(id) moved from \(old) to \(new) when the card left")
         }
     }
 

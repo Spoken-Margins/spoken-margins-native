@@ -44,19 +44,22 @@ final class PlayerSplitLayoutTests: XCTestCase {
         for phone in Self.phones { _ = try split(phone) }
     }
 
-    /// #5490 (Test Desk on 8f7361a): only an iPhone SE's pane is narrow, where the Margin rows and a card's buttons stop
-    /// growing at xxxLarge; an iPhone 17's held at every size and keeps the full sizes.
-    func testOnlyAnIPhoneSEsPaneIsNarrow() throws {
-        for phone in Self.phones {
-            let pane = try split(phone)
-            let expected = phone.width <= 667
-            XCTAssertEqual(PlayerSplitLayout.paneIsNarrow(pane), expected,
-                           "\(phone.name): pane \(pane.paneWidth) pt, narrow should be \(expected)")
+    /// #5490 (Test Desk on c1e4462): with Next Margin's lane over the switch, an iPhone SE's pane at accessibility5 is
+    /// about 243 pt; 75% of it left a friend's card 142 pt, its buttons took all of it and the headline read "Ne". Keeping
+    /// one title line under it, the card gets the rest, and never less than the 75% rule or the floor gives.
+    func testWithTheLaneTheCardKeepsOneTitleLineUnderIt() {
+        for pane in [243.0, 260, 300, 120] {
+            let kept = PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: pane, keepingOneTitleLine: true)
+            let share = PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: pane)
+            XCTAssertGreaterThanOrEqual(kept, share, "pane \(pane): the title-line cap may not be tighter than 75%")
+            XCTAssertGreaterThanOrEqual(kept, PlayerSplitLayout.pinnedCardFloor, "pane \(pane): under the floor")
+            if pane > 200 {
+                XCTAssertEqual(kept + PlayerSplitLayout.pinnedCardPadding + PlayerSplitLayout.compactTitleReserve, pane,
+                               accuracy: 0.5, "pane \(pane): the card plus one title line should fill the pane")
+            }
         }
-        // An iPhone mini (812 x 375, 44 pt sides), the next smallest pane.
-        let mini = try XCTUnwrap(PlayerSplitLayout.decide(
-            width: 812, height: 375, safeLeading: 44, safeTrailing: 44, safeBottom: 21, isPhone: true))
-        XCTAssertFalse(PlayerSplitLayout.paneIsNarrow(mini), "an iPhone mini's \(mini.paneWidth) pt pane is not narrow")
+        XCTAssertEqual(PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: 243, keepingOneTitleLine: false),
+                       PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: 243))
     }
 
     func testPortraitAndIPadKeepTheStackedLayout() {

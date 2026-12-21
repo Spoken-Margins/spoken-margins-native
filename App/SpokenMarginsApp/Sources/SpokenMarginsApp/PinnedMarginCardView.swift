@@ -127,7 +127,7 @@ struct PinnedMarginCardBody: View {
     let navigationLocked: Bool
     let perform: (PinnedMarginCard.Action.Job) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.playerSplitPaneIsNarrow) private var narrowPane
+    @Environment(\.playerSplitPane) private var onItsSide
     /// The player's tighter cap: 75% of the pane in the landscape split (#5490), the room above the dock upright (#5707).
     /// Nil outside the player.
     @Environment(\.pinnedCardCap) private var playerCap
@@ -151,6 +151,9 @@ struct PinnedMarginCardBody: View {
     var body: some View {
         PinnedCardHeightCap(maxHeight: min(Self.maxContentHeight, playerCap ?? Self.maxContentHeight)) {
             VStack(alignment: .leading, spacing: 8) {
+                // On its side the card's words and buttons stop growing at xxxLarge: at accessibility5 "Skip to just
+                // before Ben" broke mid-word and the buttons took the whole card, leaving the headline "Ne" (#5490 Design
+                // amendment, 2026-12-21). Read outside, `isLargeText` still stacks the buttons.
                 // The words scroll inside the card once they would push it past its cap; the buttons are always whole.
                 ViewThatFits(in: .vertical) {
                     words
@@ -161,6 +164,7 @@ struct PinnedMarginCardBody: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .layoutPriority(1)
             }
+            .dynamicTypeSize(DynamicTypeSize.paneRange(onItsSide: onItsSide))
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -329,9 +333,7 @@ struct PinnedMarginCardBody: View {
         let held = action.job.followsNavigationLock && navigationLocked
         // The identifier goes on the button itself, not on a container around the switch (#2898).
         return styledButton(action, fills: fills)
-            // In an iPhone SE's split pane the title stops growing at xxxLarge: at accessibility5 "Skip to just before
-            // Ben" broke mid-word ("Ski / p to", #5490, Test Desk on 8f7361a). A long press shows it full size.
-            .dynamicTypeSize(DynamicTypeSize.paneRange(narrow: narrowPane))
+            // A long press shows the title full size where the card's words stop growing (on its side, `body`).
             .accessibilityShowsLargeContentViewer { Label(action.title, systemImage: Self.symbol(action.job)) }
             // On the button, not its label, so the row lays the hugging buttons out first.
             .layoutPriority(fills ? 0 : 1)
