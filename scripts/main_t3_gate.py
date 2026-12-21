@@ -61,7 +61,7 @@ Gh = Callable[..., Optional[str]]
 HISTORY_QUERY = '''query($owner: String!, $name: String!, $expr: String!, $cursor: String) {
   repository(owner: $owner, name: $name) { object(expression: $expr) { ... on Commit {
     history(first: %d, after: $cursor) { pageInfo { hasNextPage endCursor }
-      nodes { oid status { t3: context(name: "%s") { state } launch: context(name: "%s") { state } } }
+      nodes { oid parents(first: 10) { nodes { oid } } status { t3: context(name: "%s") { state } launch: context(name: "%s") { state } } }
     } } } } }''' % (HISTORY_PAGE, CONTEXT, LAUNCH_CONTEXT)
 # The GraphQL alias each context is read under in HISTORY_QUERY.
 ALIASES = {CONTEXT: 't3', LAUNCH_CONTEXT: 'launch'}
@@ -101,13 +101,39 @@ def newest_state(statuses, context: str = CONTEXT) -> tuple[Optional[str], Optio
 
 
 def newest_green(nodes) -> Optional[str]:
-    """The oid of the first commit in a history (the commit itself first) that both checks passed, or None."""
+    """The oid of the newest commit in a history that both checks passed, or None.
+
+    GitHub lists a history by commit date, not by which commit contains which. On 2026-12-21 a merge that contained
+    another green merge was dated two minutes before it, was listed after it, and the older commit was picked. So a
+    green commit gives way to any green commit that has it as an ancestor, whatever their dates say."""
+    parents, green = {}, []
     for node in nodes or []:
-        status = (node or {}).get('status') or {}
+        node = node or {}
+        oid, status = node.get('oid'), node.get('status') or {}
+        if not oid:
+            continue
+        parents[oid] = [p.get('oid') for p in (node.get('parents') or {}).get('nodes') or [] if p]
         states = [((status.get(ALIASES[c]) or {}).get('state') or '').lower() for c in CONTEXTS]
-        if all(state == 'success' for state in states) and node.get('oid'):
-            return node['oid']
-    return None
+        if all(state == 'success' for state in states):
+            green.append(oid)
+    best = green[0] if green else None
+    for oid in green[1:]:
+        if _contains(parents, oid, best):
+            best = oid
+    return best
+
+
+def _contains(parents: dict, newer: str, older: str) -> bool:
+    """Whether `older` is an ancestor of `newer`, going only through the commits in `parents`."""
+    seen, queue = set(), [newer]
+    while queue:
+        for parent in parents.get(queue.pop()) or []:
+            if parent == older:
+                return True
+            if parent not in seen:
+                seen.add(parent)
+                queue.append(parent)
+    return False
 
 
 def pair_state(statuses) -> tuple[Optional[str], Optional[str], str]:

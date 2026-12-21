@@ -87,6 +87,18 @@ class NewestGreenTests(unittest.TestCase):
         nodes = [{'oid': SHA, 'status': None}, node(OLD, 'SUCCESS', 'SUCCESS'), node('c' * 40, 'SUCCESS', 'SUCCESS')]
         self.assertEqual(G.newest_green(nodes), OLD)
 
+    def test_a_green_commit_that_contains_another_wins_whatever_their_dates(self):
+        """2026-12-21: 4be2da5 contained d7f597e but was dated two minutes earlier, so GitHub listed it second."""
+        def merge(oid, *parents, green=True):
+            made = node(oid, 'SUCCESS', 'SUCCESS') if green else node(oid)
+            return {**made, 'parents': {'nodes': [{'oid': p} for p in parents]}}
+        older, newer, between = 'd' * 40, '4' * 40, 'b' * 40
+        self.assertEqual(G.newest_green([merge(older, OLD), merge(newer, older, 'e' * 40)]), newer)
+        self.assertEqual(G.newest_green([merge(older, OLD), merge(newer, between), merge(between, older, green=False)]), newer)
+        self.assertEqual(G.newest_green([merge(newer, older), merge(older, OLD)]), newer, 'the usual order still holds')
+        self.assertEqual(G.newest_green([merge(older, OLD), merge(newer, OLD)]), older, 'neither contains the other: list order')
+        self.assertIn('parents(first: 10) { nodes { oid } }', G.HISTORY_QUERY)
+
     def test_main_t3_green_alone_is_not_green(self):
         """#6028: 89e4337 had main-t3 green and still crashed on the phone; the Release launch must pass too."""
         nodes = [node(SHA, 'SUCCESS', None), node('c' * 40, 'SUCCESS', 'FAILURE'), node('d' * 40, None, 'SUCCESS'),
