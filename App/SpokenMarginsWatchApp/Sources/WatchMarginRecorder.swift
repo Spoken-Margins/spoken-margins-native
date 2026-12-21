@@ -120,13 +120,17 @@ final class WatchMarginRecorder: ObservableObject {
         stopPollingLevel()
         let finished = await capture.stop()
         playStopHaptics()
-        resumePhone(after: plan)
+        // Done plays the paused item again through the Margin itself (#6695): its details on the fast lane and its file
+        // on the sure lane both carry the item, and the phone resumes on the first to arrive. A bare Play went on the
+        // fast lane once, and was lost whenever a locked phone couldn't take it at that moment.
+        let resumesItemId = plan?.resumeItemOnDone(nowPlaying: link.nowPlaying(now: Date()))
         guard let finished else {
+            resumePhone(after: plan) // no Margin to carry it
             WatchDiagnostics.failed("recordingNotSaved")
             state = .failed("The recording didn't save.")
             return
         }
-        link.record(finished, id: id, wallStart: since, itemTarget: plan?.itemTarget)
+        link.record(finished, id: id, wallStart: since, itemTarget: plan?.itemTarget, resumesItemId: resumesItemId)
     }
 
     func discard() async {
