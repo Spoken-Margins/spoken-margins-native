@@ -130,4 +130,16 @@ final class PausedItemAgeOutTests: XCTestCase {
         XCTAssertEqual(lifecycle.observe(sessionId: "s1", isListening: false, isPaused: true, now: second),
                        .show(staleDate: second.addingTimeInterval(5 * 60)))
     }
+
+    func testAnInterruptionThatPausedNothingLeavesTheNextPauseAtFiveMinutes() {
+        var lifecycle = LiveActivityLifecycle()
+        _ = lifecycle.observe(sessionId: "s1", isListening: true, isPaused: false, now: t0)
+        lifecycle.audioInterruptionBegan()
+        XCTAssertNil(lifecycle.audioInterruptionEnded(.audioMayStart))
+        _ = lifecycle.observe(sessionId: "s1", isListening: true, isPaused: false, now: t0.addingTimeInterval(5))
+        let pausedAt = t0.addingTimeInterval(60)
+        XCTAssertEqual(lifecycle.observe(sessionId: "s1", isListening: false, isPaused: true, now: pausedAt),
+                       .show(staleDate: pausedAt.addingTimeInterval(5 * 60)))
+        XCTAssertNotNil(lifecycle.scheduleHandOff(appInBackground: true, now: pausedAt), "the listener's pause hands off again")
+    }
 }

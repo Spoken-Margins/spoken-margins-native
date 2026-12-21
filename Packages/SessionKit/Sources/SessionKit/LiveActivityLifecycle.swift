@@ -99,6 +99,9 @@ public struct LiveActivityLifecycle: Equatable, Sendable {
     /// Call when `AVAudioSession` reports that an interruption ended. Returns `.end` when a paused
     /// activity should go now, or nil when nothing changes.
     public mutating func audioInterruptionEnded(_ end: InterruptionEnd) -> Decision? {
+        // An interruption that came and went with nothing paused leaves no mark, or the listener's next pause by hand
+        // would get the call's thirty minutes and no hand-off (#6708 audit).
+        if pausedSessionId == nil { pauseCausedByInterruption = false }
         guard !end.iosAllowsAudioToStart, pausedSessionId != nil, endReason == nil else { return nil }
         endReason = .interruptionWithoutResume
         return .end(.interruptionWithoutResume)
