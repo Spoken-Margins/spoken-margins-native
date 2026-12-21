@@ -308,6 +308,9 @@ final class Gate2CompactControlController {
     private let isOtherAudioPlaying: @MainActor () -> Bool
     private let isPhoneCallActive: @MainActor () -> Bool
     private let beginBackgroundTask: @MainActor (String) -> (@MainActor () -> Void)
+    /// Runs when a paused item's card ends while the app runs (idle limit, another app's audio, an interruption with no
+    /// resume), so the Watch drops the item at the same moment (#6708).
+    private let pausedCardEnded: @MainActor () -> Void
     #if canImport(AVFoundation) && os(iOS)
     private var audioInterruptionObserver: Gate2AudioInterruptionObserver?
     #endif
@@ -337,7 +340,8 @@ final class Gate2CompactControlController {
         isAppInBackground: @escaping @MainActor () -> Bool = Gate2AppState.isInBackground,
         isOtherAudioPlaying: @escaping @MainActor () -> Bool = Gate2AppState.isOtherAudioPlaying,
         isPhoneCallActive: @escaping @MainActor () -> Bool = Gate2AppState.isPhoneCallActive,
-        beginBackgroundTask: @escaping @MainActor (String) -> (@MainActor () -> Void) = Gate2AppState.beginBackgroundTask
+        beginBackgroundTask: @escaping @MainActor (String) -> (@MainActor () -> Void) = Gate2AppState.beginBackgroundTask,
+        pausedCardEnded: @escaping @MainActor () -> Void = { PlayerRunController.pausedCardEnded() }
     ) {
         self.liveActivity = liveActivity ?? Gate2LiveActivityController()
         self.now = now
@@ -345,6 +349,7 @@ final class Gate2CompactControlController {
         self.isOtherAudioPlaying = isOtherAudioPlaying
         self.isPhoneCallActive = isPhoneCallActive
         self.beginBackgroundTask = beginBackgroundTask
+        self.pausedCardEnded = pausedCardEnded
         #if canImport(AVFoundation) && os(iOS)
         audioInterruptionObserver = Gate2AudioInterruptionObserver(
             center: notificationCenter,
@@ -475,6 +480,7 @@ final class Gate2CompactControlController {
         liveActivityLifecycleStatus = "ended_\(reason.rawValue)"
         scheduleIdleDeadlineCheck()
         cancelWatch()
+        pausedCardEnded()
     }
 
     /// A phone call or another app took the audio: that pause never hands off to iOS. A call keeps
@@ -501,6 +507,7 @@ final class Gate2CompactControlController {
         liveActivityLifecycleStatus = "ended_\(reason.rawValue)"
         scheduleIdleDeadlineCheck()
         cancelWatch()
+        pausedCardEnded()
         return true
     }
 
@@ -690,6 +697,7 @@ final class Gate2CompactControlController {
             liveActivity.endAll()
             liveActivityLifecycleStatus = "ended_\(reason.rawValue)"
             cancelWatch()
+            pausedCardEnded()
         case .hidden(let reason):
             liveActivityLifecycleStatus = "ended_\(reason.rawValue)"
         }
