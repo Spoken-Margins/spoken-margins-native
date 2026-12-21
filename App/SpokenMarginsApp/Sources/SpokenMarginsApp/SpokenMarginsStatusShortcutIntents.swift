@@ -23,7 +23,7 @@ enum SpokenMarginsStatusShortcutAction {
 struct IsSpokenMarginsPlayingIntent: AppIntent {
     static let title: LocalizedStringResource = "Is Spoken Margins Playing?"
     static let description = IntentDescription(
-        "Returns true when Spoken Margins is playing something now. Paused, finished, or nothing open returns false. A live session alone is not playing: use Is a Live Session Running? for that. Use it in an If so a shortcut only goes on while you listen. Run by voice, Siri may pause playback first, so it works best from an automation, Back Tap or the Action button. It doesn't open the app and changes nothing."
+        "Returns true when Spoken Margins is playing something now. Paused, finished, or nothing open returns false. A live session alone is not playing: use Is a Live Session Running? for that. Use it in an If so a shortcut only goes on while you listen. Asked by voice, playback may pause first, so it works best from an automation, Back Tap or the Action button. It doesn't open the app and changes nothing."
     )
     static let openAppWhenRun = false
 
