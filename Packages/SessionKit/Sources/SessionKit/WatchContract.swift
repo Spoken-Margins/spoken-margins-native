@@ -50,8 +50,11 @@ public enum WatchContract {
     public static let nowPlayingStaleAfter: TimeInterval = 60
     /// A paused item stops being the Watch's item this long after the phone paused it, reachable phone or not (#6708): the
     /// Watch drops "On this episode" and its player, and Record and the complication's tap go to the session. The same
-    /// time as the phone's paused Live Activity (`LiveActivityLifecycle.pausedIdleLimit`), so card and Watch go together;
-    /// the Watch works it out from the board itself because a suspended phone sends nothing when its card goes.
+    /// time as the phone's card for a pause the listener made (`LiveActivityLifecycle.pausedIdleLimit`), so the two go
+    /// together; the Watch works it out from the board itself because a suspended phone sends nothing when its card goes.
+    /// A pause a call caused keeps the phone's card thirty minutes, but the board doesn't say why the item paused, so the
+    /// Watch drops it after five all the same: the risk here is a Margin recorded by accident, and the listener resumes
+    /// from the phone after a call.
     public static let pausedItemShownFor: TimeInterval = 5 * 60
     /// With the phone in reach, a "playing" board older than this, by when the phone made it, is asked about again before
     /// Record aims a Margin by it, and while the Watch app is in front: the phone sends a board only when something changes,

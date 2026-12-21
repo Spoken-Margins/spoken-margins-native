@@ -21,7 +21,7 @@ public struct LiveActivityLifecycle: Equatable, Sendable {
     /// pause (a question, a doorbell), and is short enough that a listener who stopped for good, say
     /// with a minute of ads left, doesn't keep a card that the Lock Screen and the Watch treat as
     /// listening. Was thirty minutes until 2026-12-21. The Watch drops a paused item after the same
-    /// time (`WatchContract.pausedItemShownFor`), so the two stay in step.
+    /// time (`WatchContract.pausedItemShownFor`), whatever caused the pause.
     public static let pausedIdleLimit: TimeInterval = 5 * 60
     /// How long a card paused by an interruption (a phone call, Siri, an alarm) stays: thirty
     /// minutes covers a call, after which the listener comes back to resume (#3321).
