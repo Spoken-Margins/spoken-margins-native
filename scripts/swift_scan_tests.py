@@ -34,7 +34,7 @@ LOADED = re.compile(r'''^\s*(?:import|from)\s+([A-Za-z_]\w*)|["']([\w-]+)\.py["'
 
 SCANS = (
     'test_calendar_privacy_guard',
-    'test_accent_color_wiring', 'test_week_grouping_trial', 'test_app_shortcuts_bundle', 'test_release_launch', 'test_adaptive_stack_fit', 'test_app_test_negative_sleeps', 'test_app_test_poll_loops',
+    'test_accent_color_wiring', 'test_week_grouping_trial', 'test_app_shortcuts_bundle', 'test_app_intent_no_siri', 'test_release_launch', 'test_adaptive_stack_fit', 'test_app_test_negative_sleeps', 'test_app_test_poll_loops',
     'test_article_entry_followups', 'test_baseline_build_34', 'test_core_env_skips', 'test_beat_kindle_job_table', 'test_building_md',
     'test_book_session_sheets_a11y', 'test_camera_wording', 'test_collection_word', 'test_container_identifiers', 'test_dark_environment_sheets', 'test_dark_plate_toolbar_glass', 'test_dark_toolbar_background_visible', 'test_designated_agent_links',
     'test_dock_dynamic_type', 'test_dynamic_type_add_and_browse', 'test_dynamic_type_clock_and_titles', 'test_dynamic_type_following_rows',
