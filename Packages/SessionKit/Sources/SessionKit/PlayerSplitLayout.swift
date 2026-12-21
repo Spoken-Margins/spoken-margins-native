@@ -81,6 +81,24 @@ public enum PlayerSplitLayout {
             extraBottom: max(minimumBottom - max(safeBottom, 0), 0))
     }
 
+    /// The widest pane that counts as narrow: an iPhone SE's (667 pt window, a 302 pt pane). Every larger iPhone's pane is
+    /// 370 pt or more (an iPhone mini's 375, an iPhone 17's 400).
+    public static let narrowPaneMaximum: Double = 340
+
+    /// Whether the split's pane is an iPhone SE's (#5490, Test Desk on 8f7361a). At accessibility sizes a pane that narrow
+    /// cut its first Margin under the switch, broke a card's button title mid-word ("Ski / p to") and left the item's
+    /// title line under the card where Next Margin floats, while an iPhone 17's pane held at every size. Only there do the
+    /// Margin rows and the card's buttons stop growing at xxxLarge, and the pill take a lane over the switch on Now while a
+    /// friend's card is pinned.
+    public static func paneIsNarrow(_ split: Split) -> Bool {
+        split.paneWidth <= narrowPaneMaximum
+    }
+
+    /// The room Next Margin's lane over the switch keeps on an iPhone SE's Now while a friend's card is pinned (#5490): a
+    /// pill of two lines at its xxxLarge cap ("Skip to Sam's Margins · 2 min" wraps in a 302 pt pane) and the 6 pt under
+    /// it, held whatever shape shows so nothing above moves when the pill changes.
+    public static let pillLaneHeight: Double = 80
+
     /// Where the pane switch's row starts, from the top of the window. `barBottom` is the window's top inset: in the split
     /// the navigation bar is hidden and its Back, Find and Export are drawn level with the switch (#5490 Design), so on
     /// an iPhone held on its side, which has no status bar, it is 0 and the switch is `topPadding` from the top. A bar

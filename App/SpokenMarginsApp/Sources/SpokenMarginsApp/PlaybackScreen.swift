@@ -580,6 +580,7 @@ struct PlaybackScreen: View {
                             // while the listener reads (#5623 Design, audit on 81b9ff5).
                             .environment(\.marginsPaneColumnNamesItem, marginsPaneTitleInColumn)
                             .environment(\.pinnedCardCap, pinnedCardCap)
+                            .environment(\.playerSplitPaneIsNarrow, activeSplit.map(PlayerSplitLayout.paneIsNarrow) ?? false)
                             // In the split the content starts level with Back, where the switch was before #5803.
                             .safeAreaInset(edge: .top, spacing: 0) {
                                 if activeSplit != nil {
@@ -861,7 +862,21 @@ struct PlaybackScreen: View {
     /// Whether the floating pill is mounted over the pane: one value for the overlay and for the end line's Share
     /// (#6166 audit on 4b667f7), so the end line never gives way to a pill that isn't drawn.
     private var pillDrawnOverPane: Bool {
-        pillFloatsOverPane && !timelineDock.hidesDock && !(selectedPane == .now && nowBandShowsBackToPlaying)
+        pillFloatsOverPane && !splitNowPillLane && !timelineDock.hidesDock && !(selectedPane == .now && nowBandShowsBackToPlaying)
+    }
+
+    /// On an iPhone SE on its side at accessibility sizes, while a friend's card holds its slot on Now, the pill sits in a
+    /// lane of its own over the pane switch instead of floating over the pane (#5490, Test Desk on 8f7361a). There the card
+    /// takes three quarters of the pane, the column leaves the title out, and the pane's one title line under the card was
+    /// where the floating pill sat: it covered the title. The lane keeps its room for the whole friend listen, whether or
+    /// not the pill shows, so the card and the title never move when the pill comes and goes (#6478). Its height is part
+    /// of the switch row's, so the card's cap (`pinnedCardCap`) leaves it out. Larger iPhones keep the title in the column
+    /// at every size and the pill floats as before.
+    private var splitNowPillLane: Bool {
+        guard let split = activeSplit, PlayerSplitLayout.paneIsNarrow(split), dynamicTypeSize.isAccessibilitySize else {
+            return false
+        }
+        return selectedPane == .now && model.pinnedMarginCard != nil && pillFloatsOverPane && !timelineDock.hidesDock
     }
 
     private var pillInColumnLane: Bool { pillPlacement == .columnLane && NextMarginPill.isShowing(model: model) }
@@ -1206,7 +1221,7 @@ struct PlaybackScreen: View {
     /// Whether the floating Margins pill is on screen as its end-of-item share callout (#6157): mounted over this pane
     /// (`pillDrawnOverPane`, the overlay's own test) and in its `.share` shape, as `NextMarginPill` decides.
     private var endSharePillShowing: Bool {
-        guard pillDrawnOverPane, !model.recordingNavigationIsLocked else { return false }
+        guard pillDrawnOverPane || splitNowPillLane, !model.recordingNavigationIsLocked else { return false }
         if case .share = MarginsTabSource(model: model).pillState(model: model) { return true }
         return false
     }
@@ -1759,6 +1774,27 @@ struct PlaybackScreen: View {
     /// The pane switch at the bottom of the split's pane, as in the stacked dock (#5803), at a fixed width for the phone so
     /// it never moves as Timeline's Find comes and goes. Words where they fit, icons at accessibility sizes, as in the dock.
     private func splitSwitchRow(_ split: PlayerSplitLayout.Split) -> some View {
+        VStack(spacing: 0) {
+            if splitNowPillLane {
+                // Next Margin's lane over the switch (`splitNowPillLane`): one fixed height, a two-line pill's, kept while
+                // the pill is away or changes shape, so the card's cap and the title above never move with it (#6478). The
+                // plain pill: the lane stays, so a held last shape would stay drawn, dead to taps.
+                NextMarginPill()
+                    .frame(maxWidth: .infinity, alignment: .bottomTrailing)
+                    .frame(height: CGFloat(PlayerSplitLayout.pillLaneHeight), alignment: .bottomTrailing)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("playback.splitPillLane")
+            }
+            splitSwitchControls(split)
+        }
+        // On the bottom safe area, with the gap to the content above it (#5803).
+        .padding(.top, CGFloat(PlayerSplitLayout.switchToContent))
+        .background(AppColors.listeningBackground)
+        // Its drawn height, which is more than the host figure at accessibility sizes: what the card's cap leaves out.
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { splitSwitchRowHeight = $0 }
+    }
+
+    private func splitSwitchControls(_ split: PlayerSplitLayout.Split) -> some View {
         HStack(spacing: 0) {
             PlaybackPaneSwitchView(selection: $selectedPane, friends: friendMargins)
                 .frame(width: CGFloat(split.switchWidth))
@@ -1777,11 +1813,6 @@ struct PlaybackScreen: View {
                 }
             }
         }
-        // On the bottom safe area, with the gap to the content above it (#5803).
-        .padding(.top, CGFloat(PlayerSplitLayout.switchToContent))
-        .background(AppColors.listeningBackground)
-        // Its drawn height, which is more than the host figure at accessibility sizes: what the card's cap leaves out.
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { splitSwitchRowHeight = $0 }
     }
 
     /// The Now page's title mode: on its side with the title left out of the column, one pane line (#5490 Design,

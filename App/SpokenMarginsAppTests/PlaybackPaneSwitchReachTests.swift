@@ -134,6 +134,98 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
     }
 
+    /// #5490 (Test Desk on 8f7361a): on an iPhone SE on its side the Margins pane is 302 pt wide. At accessibility5 its
+    /// first Margin was cut by the pane switch, and at accessibility2 the Margin's words were whole but its "See more" sat
+    /// under the switch. The rows there now stop growing at xxxLarge, so the first Margin, "See more" included, is whole
+    /// above the switch. Mounted as the player draws it, with a friend's Margin long enough to need "See more".
+    func testOnAnIPhoneSEOnItsSideTheFirstMarginIsWholeAboveTheSwitch() async throws {
+        let window = Self.windows[1]
+        let words = "That point about the long tail of the network is the one I keep coming back to, because it decides "
+            + "who pays for the last mile and who gets left out of it."
+        for size in [DynamicTypeSize.accessibility2, .accessibility5] {
+            let place = "iPhone SE on its side, \(size)"
+            let model = makePodcastModelWithMargins(friendLabel: "Ben", firstFriendMs: 50_000, friendWords: words)
+            let mounted = try mount(model, size: window.size, textSize: size)
+            defer { mounted.close() }
+            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            _ = try await tree.waitForNode("the switch in \(place)") { $0.identifier == "playback.margins.button" }
+            XCTAssertTrue(tree.activate { $0.identifier == "playback.margins.button" }, "\(place): the switch did not take the tap")
+            func isRow(_ node: AccessibilityNode) -> Bool {
+                guard let id = node.identifier else { return false }
+                for prefix in ["margins.row.", "margins.shared.row."] where id.hasPrefix(prefix) {
+                    return !id.dropFirst(prefix.count).contains(".")
+                }
+                return false
+            }
+            var problems: [String] = []
+            let pollDeadline = ContinuousClock.now + .seconds(10)
+            repeat {
+                problems = []
+                let nodes = tree.nodes()
+                guard let switchTop = Self.slots.compactMap({ id in nodes.first { $0.identifier == id }?.frame.minY }).min() else {
+                    problems.append("the switch is not in the accessibility tree")
+                    try await Task.sleep(for: .milliseconds(50))
+                    continue
+                }
+                guard let first = nodes.filter(isRow).min(by: { $0.frame.minY < $1.frame.minY }), let id = first.identifier else {
+                    problems.append("no Margin row is in the accessibility tree")
+                    try await Task.sleep(for: .milliseconds(50))
+                    continue
+                }
+                let pane = CGRect(x: 0, y: 0, width: window.size.width, height: switchTop).insetBy(dx: -0.5, dy: -0.5)
+                if !pane.contains(first.frame) {
+                    problems.append("the first Margin at \(first.frame) is not whole above the switch at y \(switchTop)")
+                }
+                // `MarginsTabRowView` names "See more" after its row.
+                if let more = nodes.first(where: { $0.identifier == "margins.more.\(id)" })?.frame {
+                    if !pane.contains(more) {
+                        problems.append("its See more at \(more) is not whole above the switch at y \(switchTop)")
+                    }
+                } else {
+                    problems.append("its See more (margins.more.\(id)) is not drawn: the words must be long enough to be cut")
+                }
+                if problems.isEmpty { break }
+                try await Task.sleep(for: .milliseconds(50))
+            } while ContinuousClock.now < pollDeadline
+            for problem in problems { XCTFail("\(place): \(problem)") }
+        }
+    }
+
+    /// #5490 (Test Desk on 8f7361a): on an iPhone SE on its side at accessibility sizes, with a friend's card pinned on Now,
+    /// the column leaves the title out and the pane's one title line sits under the card, where Next Margin floated and
+    /// covered it. The pill now has a lane over the switch there: the title is whole and clear of it.
+    func testOnAnIPhoneSEOnItsSideWithAFriendsCardNextMarginLeavesTheTitleClear() async throws {
+        let window = Self.windows[1]
+        for size in [DynamicTypeSize.accessibility2, .accessibility5] {
+            let place = "iPhone SE on its side, a friend's card pinned, \(size)"
+            let mounted = try mount(makePodcastModelWithAFriendsCard(), size: window.size, textSize: size)
+            defer { mounted.close() }
+            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            _ = try await tree.waitForNode("the card in \(place)") { $0.identifier == "marginCard" }
+            let pills = ["playback.nextMargin.pill", "playback.marginsOff.pill", "playback.secondListen.pill"]
+            var problems: [String] = []
+            let pollDeadline = ContinuousClock.now + .seconds(10)
+            repeat {
+                problems = []
+                let nodes = tree.nodes()
+                let title = nodes.first { $0.identifier == "playback.itemTitle.button" }?.frame
+                let pill = nodes.first { pills.contains($0.identifier ?? "") }?.frame
+                let switchTop = Self.slots.compactMap { id in nodes.first { $0.identifier == id }?.frame.minY }.min()
+                if pill == nil { problems.append("no pill is showing: this proves nothing without one") }
+                if title == nil { problems.append("the item's title is not in the accessibility tree") }
+                if let title, let pill, title.intersects(pill.insetBy(dx: 0.5, dy: 0.5)) {
+                    problems.append("the pill at \(pill) covers the title at \(title)")
+                }
+                if let pill, let switchTop, pill.maxY > switchTop + 0.5 {
+                    problems.append("the pill at \(pill) reaches under the switch at y \(switchTop)")
+                }
+                if problems.isEmpty { break }
+                try await Task.sleep(for: .milliseconds(50))
+            } while ContinuousClock.now < pollDeadline
+            for problem in problems { XCTFail("\(place): \(problem)") }
+        }
+    }
+
     /// The least list the compact dock leaves on an iPhone SE at accessibility5 (`CompactDockLayoutTests`).
     private static let compactListMinimum: CGFloat = 240
 
@@ -1107,7 +1199,8 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// The podcast with #5775's Margins: one of the listener's own and two of a friend's, short enough for one line each.
     /// `friendLabel` names the friend, and `firstFriendMs` places the friend's first Margin (before the listener's own at
     /// 1:49 puts the friend's row first).
-    private func makePodcastModelWithMargins(friendLabel: String = "Sam", firstFriendMs: Int = 1_300_000) -> Gate1AppModel {
+    private func makePodcastModelWithMargins(friendLabel: String = "Sam", firstFriendMs: Int = 1_300_000,
+                                             friendWords: String = "So true.") -> Gate1AppModel {
         let model = makePodcastModel()
         let itemID = model.selectedItem.id
         model.selectedItem.interjections = [Interjection(
@@ -1123,7 +1216,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         let records = [(1, firstFriendMs), (2, 1_900_000)].map { index, ms in
             ImportedCommentaryInterjection(id: "reach-friend-\(index)", layerId: layer.id, packageScopedId: "reach-friend-\(index)",
                 createdAt: Date(), anchorEvidence: PortableAnchorEvidence(anchorType: .media),
-                approvedTranscript: "So true.", audioPath: nil, audioDurationMs: 2_000,
+                approvedTranscript: friendWords, audioPath: nil, audioDurationMs: 2_000,
                 resolution: ImportedAnchorResolution(evidenceClass: .acousticVerified, localMediaTimeMs: ms, confidence: 1))
         }
         model.selectedItem.importedCommentaryLayers = [layer]

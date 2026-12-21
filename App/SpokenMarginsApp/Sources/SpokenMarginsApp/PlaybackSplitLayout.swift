@@ -34,6 +34,20 @@ struct PlaybackSplitWindow: Equatable {
     }
 }
 
+extension DynamicTypeSize {
+    /// Where the Margin rows and a friend's card's buttons stop growing in an iPhone SE's split pane (#5490, Test Desk on
+    /// 8f7361a): at accessibility5 a 302 pt pane cut the first Margin under the switch and broke "Skip to just before Ben"
+    /// mid-word; at accessibility2 "See more" sat under the switch. xxxLarge is the cap the switch, the filter and Next
+    /// Margin already stop at; a long press on a card's button shows its title full size.
+    static let narrowPaneTextCap = DynamicTypeSize.xxxLarge
+
+    /// The range a view in the player's pane grows through: to `narrowPaneTextCap` in an iPhone SE's split pane, to the
+    /// largest size elsewhere.
+    static func paneRange(narrow: Bool) -> PartialRangeThrough<DynamicTypeSize> {
+        ...(narrow ? narrowPaneTextCap : .accessibility5)
+    }
+}
+
 extension EnvironmentValues {
     /// True inside the landscape split's controls column (#5490). The transport and the Margin buttons are a size
     /// smaller there, every target still 44 pt or more: in a 300 pt column portrait's 62 / 76 pt buttons and 52 pt
@@ -50,6 +64,9 @@ extension EnvironmentValues {
     /// True when the landscape split's controls column shows the item's title, so the Margins pane leaves its own out
     /// (#5623). False upright, on an iPad, and while the column draws the show's compact line instead.
     @Entry var marginsPaneColumnNamesItem = false
+    /// True in the landscape split's pane on an iPhone SE (`PlayerSplitLayout.paneIsNarrow`, #5490): the Margin rows and a
+    /// friend's card's buttons stop growing at `narrowPaneTextCap` there. False upright, on an iPad and on larger iPhones.
+    @Entry var playerSplitPaneIsNarrow = false
     /// On its side, Now's waiting text ("Preparing voice…", or why a start gave up, #5905) while it lasts: the scrubber
     /// row draws it in the times' place, under the bar, as the compact dock does (#5623 Design §5). Nil elsewhere.
     @Entry var playbackScrubberStatus: PlaybackScrubberStatus?

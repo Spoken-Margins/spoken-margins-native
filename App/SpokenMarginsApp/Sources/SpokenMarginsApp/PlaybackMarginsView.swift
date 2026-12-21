@@ -7,6 +7,7 @@ import SessionKit
 struct PlaybackMarginsView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.marginsPaneColumnNamesItem) private var columnNamesItem
+    @Environment(\.playerSplitPaneIsNarrow) private var narrowPane
     @EnvironmentObject private var model: Gate1AppModel
     @State private var filter: PlaybackMarginsList.Filter = .all
     @State private var playbackTick = 0 // the jump icons follow the playhead (#2074)
@@ -47,6 +48,9 @@ struct PlaybackMarginsView: View {
                 MarginsThreadListView(
                     source: source, threads: shown, mode: weekRow == nil ? .playback : .arrival,
                     playheadMs: weekRow.map { $0.interjection.anchor.mediaTimeMs ?? 0 } ?? model.snapshot.currentMediaTimeMs ?? 0)
+                // In an iPhone SE's split pane the rows stop growing at xxxLarge, so the first Margin, its "See more"
+                // included, is whole above the switch (#5490, Test Desk on 8f7361a). The header above keeps its own caps.
+                .dynamicTypeSize(DynamicTypeSize.paneRange(narrow: narrowPane))
                 // At accessibility sizes Autoplay under the count pushed the first Margin out of a landscape pane and an
                 // iPhone SE's list, so it comes after the rows.
                 MarginsCountLine(count: nil, showsAutoplay: header.autoplay == .listEnd)

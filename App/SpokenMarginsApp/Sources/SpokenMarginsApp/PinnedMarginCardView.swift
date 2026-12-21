@@ -127,6 +127,7 @@ struct PinnedMarginCardBody: View {
     let navigationLocked: Bool
     let perform: (PinnedMarginCard.Action.Job) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.playerSplitPaneIsNarrow) private var narrowPane
     /// The player's tighter cap: 75% of the pane in the landscape split (#5490), the room above the dock upright (#5707).
     /// Nil outside the player.
     @Environment(\.pinnedCardCap) private var playerCap
@@ -328,6 +329,10 @@ struct PinnedMarginCardBody: View {
         let held = action.job.followsNavigationLock && navigationLocked
         // The identifier goes on the button itself, not on a container around the switch (#2898).
         return styledButton(action, fills: fills)
+            // In an iPhone SE's split pane the title stops growing at xxxLarge: at accessibility5 "Skip to just before
+            // Ben" broke mid-word ("Ski / p to", #5490, Test Desk on 8f7361a). A long press shows it full size.
+            .dynamicTypeSize(DynamicTypeSize.paneRange(narrow: narrowPane))
+            .accessibilityShowsLargeContentViewer { Label(action.title, systemImage: Self.symbol(action.job)) }
             // On the button, not its label, so the row lays the hugging buttons out first.
             .layoutPriority(fills ? 0 : 1)
             .disabled(held)
