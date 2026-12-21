@@ -332,7 +332,9 @@ struct PlaybackScreen: View {
                 if model.snapshot.phase == .finished {
                     ArrivalFollowCard() // draws the "Finished" line too: its watchers hang on it (#6255)
                 }
-                playbackHeader
+                // On its side at accessibility sizes a friend's card leaves no header under it (#5490 Design ruling,
+                // 2026-12-21): its one line could only sit under Next Margin, which keeps its place (#6478).
+                if !nowHeaderGivesWayToCard { playbackHeader }
                 capturePermissionRecovery
                 importedCommentaryControl
                 switch nowLayout {
@@ -439,14 +441,30 @@ struct PlaybackScreen: View {
     private var pinnedCardCap: CGFloat? {
         guard paneAreaHeight > 0 else { return nil }
         if activeSplit != nil {
-            // With Next Margin's lane the card keeps one title line under it rather than a quarter of a pane the lane
-            // already shortened (#5490 Design amendment, 2026-12-21).
             return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(
                 paneContent: Double(paneAreaHeight - splitSwitchRowHeight) - PlayerSplitLayout.switchTop(barBottom: 0),
-                keepingOneTitleLine: splitNowPillLane && !titleInSplitColumn))
+                pillRoom: splitCardPillRoom))
         }
         let dock = timelineDock.hidesDock ? 0 : dockHeight
         return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: Double(paneAreaHeight - dock)))
+    }
+
+    /// On its side at accessibility sizes while a friend's card holds its slot (#5490 Design ruling, 2026-12-21).
+    /// `model.pinnedMarginCard`, the test `nowTitleMode` uses, never the card's stage; never whether the pill shows.
+    private var friendCardOnItsSideAtLargeText: Bool {
+        activeSplit != nil && dynamicTypeSize.isAccessibilitySize && model.pinnedMarginCard != nil
+    }
+
+    /// The Now page leaves `playbackHeader` out under a friend's card in that state: the card may grow down to Next
+    /// Margin's room, and the header's one line could only sit under the pill (Test Desk on c1e4462). It returns when the
+    /// slot empties.
+    private var nowHeaderGivesWayToCard: Bool { friendCardOnItsSideAtLargeText }
+
+    /// Next Margin's room under a friend's card in that state (`NextMarginPillClearance.points`), else 0: the card's cap is
+    /// the pane less that room, never tighter than #6363's 75% (`PlayerSplitLayout.pinnedCardMaxContentHeight`). It reads
+    /// nothing that comes and goes on its own (the pill showing, recording, Back to playing, the editor).
+    private var splitCardPillRoom: Double {
+        friendCardOnItsSideAtLargeText ? NextMarginPillClearance.points : 0
     }
 
     /// The tallest the whole pinned slot may be: the card cap with the card's padding (#6352). Every card in the slot then
@@ -583,6 +601,7 @@ struct PlaybackScreen: View {
                             // while the listener reads (#5623 Design, audit on 81b9ff5).
                             .environment(\.marginsPaneColumnNamesItem, marginsPaneTitleInColumn)
                             .environment(\.pinnedCardCap, pinnedCardCap)
+                            // On its side the Margin rows and a friend's card stop growing at xxxLarge (#5490 ruling).
                             .environment(\.playerSplitPane, activeSplit != nil)
                             // In the split the content starts level with Back, where the switch was before #5803.
                             .safeAreaInset(edge: .top, spacing: 0) {
@@ -865,23 +884,7 @@ struct PlaybackScreen: View {
     /// Whether the floating pill is mounted over the pane: one value for the overlay and for the end line's Share
     /// (#6166 audit on 4b667f7), so the end line never gives way to a pill that isn't drawn.
     private var pillDrawnOverPane: Bool {
-        pillFloatsOverPane && !splitNowPillLane && !timelineDock.hidesDock && !(selectedPane == .now && nowBandShowsBackToPlaying)
-    }
-
-    /// On its side at accessibility sizes, on an item with a friend's Margins, Next Margin sits in a lane
-    /// of its own over the pane switch on Now instead of floating over the pane (#5490, Test Desk on 8f7361a; Design
-    /// amendment of 2026-12-21). There a friend's card takes three quarters of the pane, the column leaves the title out,
-    /// and the pane's one title line under the card was where the floating pill sat: it covered the title.
-    ///
-    /// Keyed on the item having a friend's layer turned on, never on a card being pinned: a card comes and goes on its own
-    /// (a kept-in-app card expires after 45 s, a silent landing leaves as playback moves on), and a lane that followed it
-    /// moved Back to playing and the pill under the listener's finger (#6478, audit on c1e4462). The lane keeps one height
-    /// whatever the pill shows. Its height is part of the switch row's, so the card's cap (`pinnedCardCap`) leaves it out.
-    /// On every iPhone: an iPhone 17 at accessibility5 showed the same overlap (Test Desk on c1e4462).
-    private var splitNowPillLane: Bool {
-        guard activeSplit != nil, dynamicTypeSize.isAccessibilitySize else { return false }
-        let hasFriendsLayer = model.selectedItem.importedCommentaryLayers.contains { $0.isEnabled }
-        return selectedPane == .now && hasFriendsLayer && pillFloatsOverPane && !timelineDock.hidesDock
+        pillFloatsOverPane && !timelineDock.hidesDock && !(selectedPane == .now && nowBandShowsBackToPlaying)
     }
 
     private var pillInColumnLane: Bool { pillPlacement == .columnLane && NextMarginPill.isShowing(model: model) }
@@ -1226,7 +1229,7 @@ struct PlaybackScreen: View {
     /// Whether the floating Margins pill is on screen as its end-of-item share callout (#6157): mounted over this pane
     /// (`pillDrawnOverPane`, the overlay's own test) and in its `.share` shape, as `NextMarginPill` decides.
     private var endSharePillShowing: Bool {
-        guard pillDrawnOverPane || splitNowPillLane, !model.recordingNavigationIsLocked else { return false }
+        guard pillDrawnOverPane, !model.recordingNavigationIsLocked else { return false }
         if case .share = MarginsTabSource(model: model).pillState(model: model) { return true }
         return false
     }
@@ -1779,29 +1782,6 @@ struct PlaybackScreen: View {
     /// The pane switch at the bottom of the split's pane, as in the stacked dock (#5803), at a fixed width for the phone so
     /// it never moves as Timeline's Find comes and goes. Words where they fit, icons at accessibility sizes, as in the dock.
     private func splitSwitchRow(_ split: PlayerSplitLayout.Split) -> some View {
-        VStack(spacing: 0) {
-            if splitNowPillLane {
-                // Next Margin's lane over the switch (`splitNowPillLane`): one fixed height, a one-line pill's, kept while
-                // the pill is away or changes shape, so the card's cap and the title above never move with it (#6478). Its
-                // words stop at Large, so they stay on one line in the narrowest pane; a long press shows them full size.
-                // The plain pill: the lane stays, so a held last shape would stay drawn, dead to taps.
-                NextMarginPill()
-                    .dynamicTypeSize(...DynamicTypeSize.large)
-                    .frame(maxWidth: .infinity, alignment: .bottomTrailing)
-                    .frame(height: CGFloat(PlayerSplitLayout.pillLaneHeight), alignment: .bottomTrailing)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("playback.splitPillLane")
-            }
-            splitSwitchControls(split)
-        }
-        // On the bottom safe area, with the gap to the content above it (#5803).
-        .padding(.top, CGFloat(PlayerSplitLayout.switchToContent))
-        .background(AppColors.listeningBackground)
-        // Its drawn height, which is more than the host figure at accessibility sizes: what the card's cap leaves out.
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { splitSwitchRowHeight = $0 }
-    }
-
-    private func splitSwitchControls(_ split: PlayerSplitLayout.Split) -> some View {
         HStack(spacing: 0) {
             PlaybackPaneSwitchView(selection: $selectedPane, friends: friendMargins)
                 .frame(width: CGFloat(split.switchWidth))
@@ -1820,6 +1800,11 @@ struct PlaybackScreen: View {
                 }
             }
         }
+        // On the bottom safe area, with the gap to the content above it (#5803).
+        .padding(.top, CGFloat(PlayerSplitLayout.switchToContent))
+        .background(AppColors.listeningBackground)
+        // Its drawn height, which is more than the host figure at accessibility sizes: what the card's cap leaves out.
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { splitSwitchRowHeight = $0 }
     }
 
     /// The Now page's title mode: on its side with the title left out of the column, one pane line (#5490 Design,
@@ -1908,10 +1893,7 @@ struct PlaybackScreen: View {
         }
         // The pane line's header stops growing at accessibility3, like the dock's secondary row; the passage keeps the
         // listener's own size (#5490 Design, Screen 1).
-        // On its side under a friend's card the compact line stops at xxxLarge, so one whole line fits the room the card
-        // leaves (#5490 Design amendment, 2026-12-21; Test Desk on c1e4462 saw it cut in half at accessibility5).
-        .dynamicTypeSize(.xSmall...(paneLine ? PlaybackSecondaryControlsRow<EmptyView>.largestTypeSize
-            : (activeSplit != nil && titleMode == .compact ? DynamicTypeSize.splitPaneTextCap : .accessibility5)))
+        .dynamicTypeSize(.xSmall...(paneLine ? PlaybackSecondaryControlsRow<EmptyView>.largestTypeSize : .accessibility5))
         // A container, so the title button and the lines below keep their own identifiers: an identifier on a plain
         // stack is copied onto every child, which made the old Library chevron the first "playback.title" button (#2894).
         .accessibilityElement(children: .contain)

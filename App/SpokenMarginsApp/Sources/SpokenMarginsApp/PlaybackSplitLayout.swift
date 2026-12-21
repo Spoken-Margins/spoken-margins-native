@@ -35,7 +35,7 @@ struct PlaybackSplitWindow: Equatable {
 }
 
 extension DynamicTypeSize {
-    /// Where the Margin rows and a friend's card stop growing in the landscape split's pane (#5490, Design amendment
+    /// Where the Margin rows and a friend's card stop growing in the landscape split's pane (#5490 Design ruling,
     /// 2026-12-21, Test Desk on 8f7361a and c1e4462): at accessibility5 an iPhone SE's pane cut the first Margin under
     /// the switch and broke "Skip to just before Ben" mid-word, and an iPhone 17's clipped "See more". xxxLarge is the cap
     /// the switch, the filter and Next Margin already stop at; a long press on a card's button shows its title full size.

@@ -190,9 +190,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
     }
 
-    /// #5490 (Test Desk on 8f7361a): on an iPhone SE on its side at accessibility sizes, with a friend's card pinned on Now,
-    /// the column leaves the title out and the pane's one title line sits under the card, where Next Margin floated and
-    /// covered it. The pill now has a lane over the switch there: the title is whole and clear of it.
+    /// #5490 Design ruling (2026-12-21): on its side at accessibility sizes, with a friend's card pinned on Now, the page
+    /// draws no header under the card (its one line sat under Next Margin, Test Desk on 8f7361a and c1e4462), the card's
+    /// headline is whole above its buttons (it read "Ne" on c1e4462), and the card ends above Next Margin.
     func testOnItsSideWithAFriendsCardTheTitleAndTheCardsHeadlineAreWhole() async throws {
         for (window, size) in Self.onItsSideCases {
             let place = "\(window.name), a friend's card pinned, \(size)"
@@ -206,25 +206,14 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             repeat {
                 problems = []
                 let nodes = tree.nodes()
-                let title = nodes.first { $0.identifier == "playback.itemTitle.button" }?.frame
                 let pill = nodes.first { pills.contains($0.identifier ?? "") }?.frame
-                let switchTop = Self.slots.compactMap { id in nodes.first { $0.identifier == id }?.frame.minY }.min()
-                if pill == nil { problems.append("no pill is showing: this proves nothing without one") }
-                if title == nil { problems.append("the item's title is not in the accessibility tree") }
-                if let title, let pill, title.intersects(pill.insetBy(dx: 0.5, dy: 0.5)) {
-                    problems.append("the pill at \(pill) covers the title at \(title)")
-                }
-                if let pill, let switchTop, pill.maxY > switchTop + 0.5 {
-                    problems.append("the pill at \(pill) reaches under the switch at y \(switchTop)")
-                }
-                // Test Desk on c1e4462: the title line cut through the middle under the card, and the card's headline
-                // "Ne" with the buttons over the rest.
                 let card = nodes.first { $0.identifier == "marginCard" }?.frame
-                if let title, let card, title.minY < card.maxY - 0.5 {
-                    problems.append("the title at \(title) starts under the card, which ends at y \(card.maxY)")
+                if pill == nil { problems.append("no pill is showing: this proves nothing without one") }
+                if let header = nodes.first(where: { $0.identifier == "playback.title" })?.frame {
+                    problems.append("the Now page draws its header at \(header) under the card")
                 }
-                if let title, let pill, title.maxY > pill.minY + 0.5 {
-                    problems.append("the title at \(title) runs under the pill's lane at y \(pill.minY)")
+                if let card, let pill, card.maxY > pill.minY + 0.5 {
+                    problems.append("the card ends at y \(card.maxY), under Next Margin at \(pill)")
                 }
                 let headline = nodes.first { $0.identifier == "marginCard.headline" }?.frame
                 let buttonTop = nodes.filter { Self.cardButtons.contains($0.identifier ?? "") }.map(\.frame.minY).min()
@@ -248,8 +237,8 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         (("iPhone 17 landscape", CGSize(width: 874, height: 402)), .accessibility5),
     ]
 
-    /// #6478 (audit on c1e4462): on its side at accessibility sizes Next Margin's lane is keyed on the item's friend layer,
-    /// never on a card being pinned, so a card leaving on its own moves neither the switch nor the pill.
+    /// #6478 (audit on c1e4462, #5490 Design ruling): on its side at accessibility sizes a friend's card leaving on its own
+    /// moves neither the switch nor Next Margin, which floats in one place with or without the card.
     func testOnItsSideACardLeavingMovesNeitherTheSwitchNorThePill() async throws {
         let window = Self.windows[1]
         let model = makePodcastModelWithAFriendsCard()
@@ -457,7 +446,10 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     repeat {
                         let nodes = tree.nodes()
                         problems = Self.splitProblems(in: nodes, window: window.size)
-                            + Self.pinnedCardProblems(in: nodes, window: window.size, card: card.identifier, buttons: card.buttons)
+                            + Self.pinnedCardProblems(
+                                in: nodes, window: window.size, card: card.identifier, buttons: card.buttons,
+                                pillRoom: card.identifier == "marginCard" && size.isAccessibilitySize
+                                    ? CGFloat(NextMarginPillClearance.points) : 0)
                         if problems.isEmpty { break }
                         try await Task.sleep(for: .milliseconds(50))
                     } while ContinuousClock.now < pollDeadline
@@ -471,7 +463,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// Record are whole in the column, the card starts inside the window and is no taller than 75% of the pane's content
     /// (or the cap's floor), and the card's buttons are whole above the switch.
     private static func pinnedCardProblems(in nodes: [AccessibilityNode], window: CGSize, card identifier: String,
-                                           buttons: [String]) -> [String] {
+                                           buttons: [String], pillRoom: CGFloat = 0) -> [String] {
         let bounds = CGRect(origin: .zero, size: window).insetBy(dx: -0.5, dy: -0.5)
         var problems: [String] = []
         for id in ["playback.shareMargins.button", "playback.paneMenu.button"] {
@@ -488,8 +480,10 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         if card.minY < -0.5 { problems.append("the card starts at y \(card.minY), above the window") }
         let paneContent = switchTop - CGFloat(PlayerSplitLayout.switchToContent) - max(card.minY, 0)
         // The cap never goes under the floor that keeps a headline and two stacked buttons whole.
+        // A friend's card at accessibility sizes may grow down to Next Margin's room (#5490 Design ruling, 2026-12-21).
         let cap = max(paneContent * CGFloat(PlayerSplitLayout.pinnedCardShare),
-                      CGFloat(PlayerSplitLayout.pinnedCardFloor + PlayerSplitLayout.pinnedCardPadding))
+                      CGFloat(PlayerSplitLayout.pinnedCardFloor + PlayerSplitLayout.pinnedCardPadding),
+                      pillRoom > 0 ? paneContent - pillRoom : 0)
         if card.height > cap + 1 {
             problems.append("the card is \(card.height) pt tall, over its \(cap) pt cap (75% of the pane's \(paneContent) pt)")
         }
@@ -665,8 +659,13 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// passage are in view at the top of the article. When the column keeps the title (its plan may, now that the times
     /// are capped, #5970), the pane starts with the passage and this holds all the more.
     func testOnItsSideAtAccessibility5NowShowsThreeLinesOfPassage() async throws {
-        let window = CGSize(width: 874, height: 402)
-        let place = "article, iPhone 17 on its side, accessibility5"
+        // The iPhone SE too, with no card (#5490 Design ruling, 2026-12-21): no lane takes the pane's room.
+        try await assertThreePassageLines(window: CGSize(width: 874, height: 402), name: "iPhone 17")
+        try await assertThreePassageLines(window: Self.windows[1].size, name: "iPhone SE")
+    }
+
+    private func assertThreePassageLines(window: CGSize, name: String) async throws {
+        let place = "article, \(name) on its side, accessibility5"
         let model = makeArticleModel()
         model.selectedItem.title = "A long article title that wraps over several lines at the largest text size"
         model.snapshot.currentTextStart = 0 // the top of the article, where the header heads the pane

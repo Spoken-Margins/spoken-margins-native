@@ -44,22 +44,21 @@ final class PlayerSplitLayoutTests: XCTestCase {
         for phone in Self.phones { _ = try split(phone) }
     }
 
-    /// #5490 (Test Desk on c1e4462): with Next Margin's lane over the switch, an iPhone SE's pane at accessibility5 is
-    /// about 243 pt; 75% of it left a friend's card 142 pt, its buttons took all of it and the headline read "Ne". Keeping
-    /// one title line under it, the card gets the rest, and never less than the 75% rule or the floor gives.
-    func testWithTheLaneTheCardKeepsOneTitleLineUnderIt() {
-        for pane in [243.0, 260, 300, 120] {
-            let kept = PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: pane, keepingOneTitleLine: true)
-            let share = PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: pane)
-            XCTAssertGreaterThanOrEqual(kept, share, "pane \(pane): the title-line cap may not be tighter than 75%")
-            XCTAssertGreaterThanOrEqual(kept, PlayerSplitLayout.pinnedCardFloor, "pane \(pane): under the floor")
-            if pane > 200 {
-                XCTAssertEqual(kept + PlayerSplitLayout.pinnedCardPadding + PlayerSplitLayout.compactTitleReserve, pane,
-                               accuracy: 0.5, "pane \(pane): the card plus one title line should fill the pane")
-            }
+    /// #5490 Design ruling (2026-12-21): on its side at accessibility sizes a friend's card may grow down to Next
+    /// Margin's room, never tighter than the 75% rule or the floor, and never into the pill's room.
+    func testAFriendsCardOnItsSideStopsAtNextMarginsRoom() {
+        let pill = NextMarginPillClearance.points
+        for pane in [293.0, 311, 349] {
+            let cap = PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: pane, pillRoom: pill)
+            XCTAssertGreaterThanOrEqual(cap, PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: pane),
+                                        "pane \(pane): tighter than the 75% rule")
+            XCTAssertGreaterThanOrEqual(cap, PlayerSplitLayout.pinnedCardFloor, "pane \(pane): under the floor")
+            XCTAssertLessThanOrEqual(cap + PlayerSplitLayout.pinnedCardPadding + pill, pane + 0.5,
+                                     "pane \(pane): the card reaches into Next Margin's room")
+            XCTAssertEqual(PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: pane, pillRoom: 0),
+                           PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: pane), "pane \(pane): pillRoom 0")
         }
-        XCTAssertEqual(PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: 243, keepingOneTitleLine: false),
-                       PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: 243))
+        XCTAssertEqual(PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: 293, pillRoom: pill), 193, accuracy: 0.5)
     }
 
     func testPortraitAndIPadKeepTheStackedLayout() {

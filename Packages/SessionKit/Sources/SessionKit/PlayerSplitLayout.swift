@@ -81,24 +81,6 @@ public enum PlayerSplitLayout {
             extraBottom: max(minimumBottom - max(safeBottom, 0), 0))
     }
 
-    /// The room Next Margin's lane over the switch keeps on Now at accessibility sizes, on an item with a friend's
-    /// Margins (#5490, Design amendment 2026-12-21): a one-line pill, 44 pt at the lane's Large text cap, and the 6 pt
-    /// under it. One height whatever the pill shows, so nothing above it moves when the pill changes.
-    public static let pillLaneHeight: Double = 50
-
-    /// The Now page's one title line kept under a friend's card when the lane is there: a line of the compact title at
-    /// its xxxLarge cap and the gap above it.
-    public static let compactTitleReserve: Double = 36
-
-    /// The tallest the card's words and buttons may be when the pane must keep one title line under the card (the lane
-    /// case, Design amendment 2026-12-21): at accessibility sizes 75% of a pane already shortened by the lane left the
-    /// card's buttons all its room and its headline read "Ne" (Test Desk on c1e4462). The card may then take the pane
-    /// down to that one line; elsewhere `pinnedCardMaxContentHeight(paneContent:)`.
-    public static func pinnedCardMaxContentHeight(paneContent: Double, keepingOneTitleLine: Bool) -> Double {
-        guard keepingOneTitleLine else { return pinnedCardMaxContentHeight(paneContent: paneContent) }
-        return max(paneContent - compactTitleReserve - pinnedCardPadding, pinnedCardFloor)
-    }
-
     /// Where the pane switch's row starts, from the top of the window. `barBottom` is the window's top inset: in the split
     /// the navigation bar is hidden and its Back, Find and Export are drawn level with the switch (#5490 Design), so on
     /// an iPhone held on its side, which has no status bar, it is 0 and the switch is `topPadding` from the top. A bar
@@ -169,6 +151,16 @@ public enum PlayerSplitLayout {
     /// `paneContent` tall. Never under a floor that keeps the headline and the buttons whole.
     public static func pinnedCardMaxContentHeight(paneContent: Double) -> Double {
         max(paneContent * pinnedCardShare - pinnedCardPadding, pinnedCardFloor)
+    }
+
+    /// The tallest a friend's card's words and buttons may be on its side at accessibility sizes, where the Now page
+    /// draws no header under the card (#5490 Design ruling, 2026-12-21): the pane less Next Margin's room (`pillRoom`,
+    /// `NextMarginPillClearance.points`) and the card's padding, never tighter than the 75% rule (#6363). With `pillRoom`
+    /// 0, the 75% rule alone. On an iPhone SE's 293 pt pane that is 193 pt, where 75% gave 180.
+    public static func pinnedCardMaxContentHeight(paneContent: Double, pillRoom: Double) -> Double {
+        let share = pinnedCardMaxContentHeight(paneContent: paneContent)
+        guard pillRoom > 0 else { return share }
+        return max(share, paneContent - pillRoom - pinnedCardPadding)
     }
 
     /// The least height of the card's words and buttons: a headline line and a stacked pair of 44 pt buttons.
