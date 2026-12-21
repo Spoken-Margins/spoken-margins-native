@@ -278,7 +278,7 @@ private struct MarginsAwayLandingPicture: View {
         HStack(spacing: 10) {
             Text("\(number)")
                 .font(.caption.weight(.bold))
-                .foregroundStyle(first ? AppColors.listeningBackground : AppColors.text)
+                .foregroundStyle(first ? AppColors.interjectText : AppColors.text)
                 .frame(width: discSide, height: discSide)
                 .background(first ? AppColors.listeningAccent : AppColors.softGreen, in: Circle())
             Text(title)
