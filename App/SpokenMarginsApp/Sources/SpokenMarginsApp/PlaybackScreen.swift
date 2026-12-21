@@ -883,8 +883,6 @@ struct PlaybackScreen: View {
         let hasFriendsLayer = model.selectedItem.importedCommentaryLayers.contains { $0.isEnabled }
         return selectedPane == .now && hasFriendsLayer && pillFloatsOverPane && !timelineDock.hidesDock
     }
-        return selectedPane == .now && model.pinnedMarginCard != nil && pillFloatsOverPane && !timelineDock.hidesDock
-    }
 
     private var pillInColumnLane: Bool { pillPlacement == .columnLane && NextMarginPill.isShowing(model: model) }
 
