@@ -602,6 +602,27 @@ Not testable in a simulator: the cue and fade by ear, and real locked background
 
 The script for this journey is not written: scripts follow breaks found on the phone.
 
+## J23 — Hear less of a followed show
+
+A listener triaging a followed show's episodes says what they want less of from one **Hear less…** control, and finds every choice listed in Rules with its undo (#5875). Manual: no scripted test.
+
+**Starting state:** two followed shows, A with at least three unplayed episodes whose titles share one word of four or more letters (say "crypto") and B with any episodes. Neither show is Quiet and no rule skips that word.
+
+1. Following › New: long-press an episode of A about the word › **Hear less…** › **Not this episode**. Do the same for a second one (or swipe left and tap **Hear less…**).
+   - Pass: the sheet closes at each tap; the episode leaves New; the top banner reads "Not this episode: <title>." with **Undo**.
+2. Open **Hear less…** on the third episode about the word.
+   - Pass: the sheet shows four rows, smallest first: Not this episode, Skip episodes about with up to three word chips, Quiet A, No more A. When the learner has suggested the word, its chip comes first with an ochre dot and the line "You passed on N about <word>" (else any word will do). Tap that chip: the sheet closes and the banner reads "Skipping A episodes about “<word>”." with **Undo**; A's screen gains "Skipped by your rules (N)".
+3. Open **Hear less…** on any episode of A › **Quiet A**.
+   - Pass: banner "A is Quiet." with **Undo**; A moves to Following's Quiet group. A's screen's **Hear less** row reads "Quiet · skipping “<word>”".
+4. Following › the Collections button › **Rules**.
+   - Pass: Talk it over and Suggested are above a **Hear less** group listing Quiet shows (1, A) and Episodes passed on (2, "Newest: <title>"); the word rule is in On. Open Episodes passed on, tap **Bring back** on one: it leaves the list. Back, open Quiet shows, tap **Hear as usual**: the list empties and pops back; A leaves Following's Quiet group.
+5. On an episode of B: **Hear less…** › **No more B**.
+   - Pass: banner "No more B." with **Undo**; B leaves Following. Rules › Hear less › Hidden shows lists B with **Show again**. Tap **Undo** on the banner instead (repeat the step to try it): B is followed again, back in its collections, and is not in Hidden shows.
+
+Not testable in a simulator: a real followed show's feed over days (the owner's real-use proof on the issue).
+
+The script for this journey is not written: scripts follow breaks found on the phone.
+
 ## What no journey covers: the Watch app
 
 No journey or scripted journey runs the Watch app, and it has no test target of its own (#6526). What a host test reaches, and what still needs a real Watch paired with a real phone, is named here so it isn't left implied.

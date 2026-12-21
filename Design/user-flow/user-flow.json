@@ -475,7 +475,7 @@
   },
   {
    "id": "catalog-drawer",
-   "name": "Browse podcasts and writers (catalog drawer, packs, Not for me)",
+   "name": "Browse podcasts and writers (catalog drawer, packs, Hidden shows)",
    "job": "find something to hear, then shows to follow",
    "use_cases": [
     "podcasts",
@@ -501,7 +501,7 @@
    },
    "feeds": [
     "following-new-episodes",
-    "not-for-me",
+    "hear-less",
     "follow-from-item"
    ],
    "fed_by": [
@@ -517,7 +517,7 @@
     "design_ref": "#4285 Design 2026-11-14; #6005 Design 2026-12-18"
    },
    "status": "shipped",
-   "notes": "Reached three ways: Following › + › Browse (FollowSheet.swift:66), Library › + › Find a Podcast tile (ExperienceAddSourceFlow.swift:277), and the first-run pick screen's 'A podcast' tile (FirstRunPickScreen.swift:218). Packs and Not for me came from #4285; the drawer itself predates it. #6005: every show row has + (follow outright) and Listen (plays the newest episode, follows nothing); each pack has a taster, a real article that opens at its best passage with one AI stop, between its card and Follow all. Import rows wait until the Library has something besides the Welcome, and the drawer's own import ends on 'Play the newest from <first show>'.",
+   "notes": "Reached three ways: Following › + › Browse (FollowSheet.swift:66), Library › + › Find a Podcast tile (ExperienceAddSourceFlow.swift:277), and the first-run pick screen's 'A podcast' tile (FirstRunPickScreen.swift:218). Packs and Not for me came from #4285; the drawer itself predates it. #6005: every show row has + (follow outright) and Listen (plays the newest episode, follows nothing); each pack has a taster, a real article that opens at its best passage with one AI stop, between its card and Follow all. Import rows wait until the Library has something besides the Welcome, and the drawer's own import ends on 'Play the newest from <first show>'. Since #5875 a source row's Not for me reads No more <source> (Hear less's one-result form, no sheet) and the drawer's Not for me (H) row reads Hidden shows (H), the same rows Rules › Hear less › Hidden shows lists.",
    "role": "step",
    "passes": [
     "pod.following"
@@ -1131,8 +1131,7 @@
    "feeds": [
     "item-details",
     "now-playing-player",
-    "rule-suggestion-card",
-    "show-less"
+    "hear-less"
    ],
    "fed_by": [
     "catalog-drawer",
@@ -1849,7 +1848,7 @@
     "now-playing-player",
     "play-queue",
     "prepare-listening-map",
-    "show-less"
+    "hear-less"
    ],
    "fed_by": [
     "add-paste-and-go",
@@ -2941,11 +2940,12 @@
    "role": "step"
   },
   {
-   "id": "mute-show",
-   "name": "Mute this show / Quiet",
+   "id": "hear-less",
+   "name": "Hear less… (Not this episode, Skip episodes about a word, Quiet a show, No more of a show)",
    "job": "hear less of what i don't want",
    "use_cases": [
-    "podcasts"
+    "podcasts",
+    "articles"
    ],
    "stage": "familiar",
    "shown_from": "familiar",
@@ -2956,32 +2956,33 @@
    "after": "pod.routine",
    "entry": {
     "screen": "ExperienceSourcesScreen",
-    "taps_from_launch": 2,
-    "cite": "ExperienceSourcesScreen.swift:1298"
+    "taps_from_launch": 3,
+    "cite": "ExperienceSourcesScreen.swift:1261"
    },
    "output": {
     "kind": "in_app",
-    "what": "show moved to the collapsed Quiet group",
+    "what": "episode passed on, a word skipped for the show, the show Quiet, or the show unfollowed and hidden; each listed in Rules › Hear less with its undo",
     "returns_via": null,
     "terminal": null
    },
    "feeds": [],
    "fed_by": [
-    "follow-sheet-paste"
+    "following-new-episodes",
+    "item-details",
+    "catalog-drawer",
+    "rules-paste-reply"
    ],
    "siblings": [
-    "not-for-me",
-    "show-less",
     "unfollow-show"
    ],
    "origin": {
-    "issue": "#1865",
+    "issue": "#5875",
     "kind": "product",
-    "designed": false,
-    "design_ref": null
+    "designed": true,
+    "design_ref": "#5875 Design 2026-12-21"
    },
-   "status": "shipped",
-   "notes": "Context menu on a show row (ExperienceSourcesScreen.swift:1298 and :1334) and Quiet on the Show screen (ExperienceShowScreen.swift:4). Guess: Mute and Quiet are the same switch under two names.",
+   "status": "merged-unproven",
+   "notes": "One sheet (HearLessSheet.swift) from Following's and a show's episode rows (menu, ⋯, swipe, VoiceOver), the Item screen's menu and the show screen's Hear less row; the catalog drawer keeps its one-result form, No more <source> (CatalogPackScreen.swift). Merges Show less like this (#4046), Mute/Quiet (#1865), Not for me (#4285) and the rule suggestion card (#4046), which left Following; its question shows in the sheet and in Rules › Suggested. Rules gains a Hear less group (Quiet shows, Hidden shows, Episodes passed on). No new store: HearLessLedger reads the existing ones.",
    "role": "step"
   },
   {
@@ -3026,51 +3027,6 @@
    },
    "status": "shipped",
    "notes": "NextMarginPill.swift:4-7. Same job as Skip to your Margins on the item screen; the two sit on different screens. #5803: over the compact dock on Timeline and Margins the pill has a lane of its own, so the list ends above it; it still floats over Now. #5623: on its side, on Timeline and Margins, the pill has a lane in the controls column when it fits whole; it floats over Now, and over the pane when the column has no room. On its side, on Timeline and Margins, the pill outranks the title for the column's room (#5623). Web (#5857): after the last of a sender's Margins, once every one was heard, the pill says 'That was X's last Margin'; a tap hides it, and it waits for the answer row and the app card.",
-   "role": "step"
-  },
-  {
-   "id": "not-for-me",
-   "name": "Not for me (catalog)",
-   "job": "hear less of what i don't want",
-   "use_cases": [
-    "podcasts",
-    "articles"
-   ],
-   "stage": "new",
-   "shown_from": "new",
-   "needs": [
-    "c.cold"
-   ],
-   "before": "pod.none",
-   "after": "pod.following",
-   "entry": {
-    "screen": "CatalogDrawerView",
-    "taps_from_launch": 5,
-    "cite": "CatalogPackScreen.swift:106"
-   },
-   "output": {
-    "kind": "in_app",
-    "what": "source hidden from the catalog (and unfollowed); 'Not for me (H)' screen with Show again",
-    "returns_via": null,
-    "terminal": null
-   },
-   "feeds": [],
-   "fed_by": [
-    "catalog-drawer"
-   ],
-   "siblings": [
-    "mute-show",
-    "show-less",
-    "unfollow-show"
-   ],
-   "origin": {
-    "issue": "#4285",
-    "kind": "product",
-    "designed": true,
-    "design_ref": "#4285 Design 2026-11-14"
-   },
-   "status": "shipped",
-   "notes": "A fourth way to say 'less of this', kept in its own store (Gate1AppModel+NotForMe.swift:4) apart from Show less marks and rules; only reachable inside the drawer (CatalogDrawer.swift:919).",
    "role": "step"
   },
   {
@@ -4261,51 +4217,6 @@
    "role": "step"
   },
   {
-   "id": "rule-suggestion-card",
-   "name": "Suggested rule card on Following ('Skip <show> episodes about “x”?')",
-   "job": "hear less of what i don't want",
-   "use_cases": [
-    "podcasts",
-    "articles"
-   ],
-   "stage": "expert",
-   "shown_from": "familiar",
-   "needs": [
-    "pod.routine",
-    "history:2w"
-   ],
-   "before": "pod.routine",
-   "after": "pod.routine",
-   "entry": {
-    "screen": "ExperienceSourcesScreen",
-    "taps_from_launch": 1,
-    "cite": "FollowingListCards.swift:100"
-   },
-   "output": {
-    "kind": "in_app",
-    "what": "a listening rule turned on; matching episodes skipped ('Hear it anyway' to override)",
-    "returns_via": null,
-    "terminal": null
-   },
-   "feeds": [],
-   "fed_by": [
-    "following-new-episodes",
-    "show-less"
-   ],
-   "siblings": [
-    "show-less"
-   ],
-   "origin": {
-    "issue": "#4046",
-    "kind": "product",
-    "designed": true,
-    "design_ref": "#4046 Design 2026-11-13"
-   },
-   "status": "merged-unproven",
-   "notes": "On-device learner over Show less marks (RuleSuggestionWords, ShowLessAndSuggestions.swift:64). The Rules screen (Following › Lists › Rules) is where these land and where 'Send my listening' lives, so on-device rules and AI rules overlap.",
-   "role": "step"
-  },
-  {
    "id": "rules-paste-reply",
    "name": "Rules: Paste reply › From your AI rule cards (Turn on / No thanks)",
    "job": "bring my ai's answer back into the app",
@@ -4333,7 +4244,7 @@
    },
    "feeds": [
     "share-margins-sender",
-    "show-less"
+    "hear-less"
    ],
    "fed_by": [
     "rules-send-my-listening"
@@ -4737,55 +4648,6 @@
    },
    "status": "shipped",
    "notes": "Row under an item's heading on the Margins tab once the listener answered a friend's Margins (flow-map s002); Now Playing Share opens the same sheet with replies picked (flow-map s06). Opens the same Build23 sender sheet as share-margins-sender.",
-   "role": "step"
-  },
-  {
-   "id": "show-less",
-   "name": "Show less like this",
-   "job": "hear less of what i don't want",
-   "use_cases": [
-    "podcasts",
-    "articles"
-   ],
-   "stage": "familiar",
-   "shown_from": "familiar",
-   "needs": [
-    "pod.following",
-    "pod.listening"
-   ],
-   "before": "pod.routine",
-   "after": "pod.routine",
-   "entry": {
-    "screen": "ExperienceShowScreen",
-    "taps_from_launch": 4,
-    "cite": "ExperienceSourcesScreen.swift:1319"
-   },
-   "output": {
-    "kind": "in_app",
-    "what": "episode marked; stops counting as new; feeds the rule learner",
-    "returns_via": null,
-    "terminal": null
-   },
-   "feeds": [
-    "rule-suggestion-card"
-   ],
-   "fed_by": [
-    "following-new-episodes"
-   ],
-   "siblings": [
-    "mute-show",
-    "not-for-me",
-    "rule-suggestion-card",
-    "unfollow-show"
-   ],
-   "origin": {
-    "issue": "#4046",
-    "kind": "product",
-    "designed": true,
-    "design_ref": "#4046 Design 2026-11-13"
-   },
-   "status": "merged-unproven",
-   "notes": "On Show screen episode rows and on the item screen's menu (ExperienceItemDetailScreen.swift:284), the same mark. Each mark reruns the learner (Gate1AppModel+ShowLess.swift:31). #4046 is still open.",
    "role": "step"
   },
   {
@@ -5199,7 +5061,7 @@
   {
    "id": "unfollow-show",
    "name": "Unfollow a show",
-   "job": "hear less of what i don't want",
+   "job": "stop following a show",
    "use_cases": [
     "podcasts",
     "articles"
@@ -5227,9 +5089,7 @@
     "follow-sheet-paste"
    ],
    "siblings": [
-    "mute-show",
-    "not-for-me",
-    "show-less"
+    "hear-less"
    ],
    "origin": {
     "issue": "#1865",
@@ -5240,7 +5100,7 @@
    "status": "shipped",
    "notes": "Swipe or long press, then confirm (flow-map job j03, 3 taps). Also on the Show screen and Pack rows (Gate1AppModel+NotForMe.swift:152).",
    "role": "step",
-   "distinct_because": "stops following entirely, not narrowing"
+   "distinct_because": "stops following entirely and keeps the show findable and suggestable; Hear less › No more also hides it"
   },
   {
    "id": "voices",

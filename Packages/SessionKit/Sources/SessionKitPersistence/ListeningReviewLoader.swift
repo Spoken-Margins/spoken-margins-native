@@ -31,9 +31,13 @@ public enum ListeningReviewLoader {
         )
     }
 
+    /// `notForMe` and `hiddenShows` are Hear less's refusals (#5875), read by the caller from `NotForMeStore`.
     public static func build(
-        store: SQLiteSessionStore, includeMarginWords: Bool, now: Date = Date(), purpose: ListeningReviewFile.Purpose = .rules
+        store: SQLiteSessionStore, includeMarginWords: Bool, now: Date = Date(), purpose: ListeningReviewFile.Purpose = .rules,
+        notForMe: [NotForMeStore.MarkedItem] = [], hiddenShows: [NotForMeStore.HiddenSource] = []
     ) throws -> ListeningReviewFile.Built {
-        ListeningReviewFile.make(try input(store: store, includeMarginWords: includeMarginWords, now: now, purpose: purpose))
+        ListeningReviewFile.make(
+            try input(store: store, includeMarginWords: includeMarginWords, now: now, purpose: purpose)
+                .addingHearLess(notForMe: notForMe, hiddenShows: hiddenShows))
     }
 }

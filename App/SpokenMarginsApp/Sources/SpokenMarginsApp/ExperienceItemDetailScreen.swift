@@ -59,6 +59,9 @@ struct ExperienceItemDetailScreen: View {
     @State private var showsDrafts = false
     @State private var earlierDraftMargins: DraftDetail.EarlierMargins?
     @State private var makesDraftOf = false
+    /// Hear less (#5875) for an item from a followed show, and a rule-guard refusal it hands back once closed.
+    @State private var hearLessTarget: ShowLessTarget?
+    @State private var hearLessRefusal: ListeningRuleScreens.Refusal?
     /// The friend help, from a friend's episode whose download failed (#5268).
     @State private var helpTopic: FriendHelpTopic?
     /// "Report this answer" or "Stop answers through this link" picked in the ⋯ menu (#5818).
@@ -401,19 +404,12 @@ struct ExperienceItemDetailScreen: View {
                 Button("Make it a draft of…", systemImage: "doc.on.doc") { makesDraftOf = true }
                     .accessibilityIdentifier("item.menu.makeDraftOf.button")
             }
-            // An episode or post from a followed show (#4046 PR 12): the same mark the Show screen writes.
+            // An episode or post from a followed show: Hear less… (#5875, was Show less like this, #4046 PR 12). An item
+            // from an unfollowed show, a friend or a file gets none.
             if let target = showLessTarget {
-                let marked = model.showLessMark(entryId: target.entryId, itemId: target.item.id) != nil
-                Button(ShowLessWords.menuTitle(isMarked: marked), systemImage: ShowLessWords.symbol) {
-                    Task {
-                        if marked {
-                            await model.unmarkShowLess(entryId: target.entryId, itemId: target.item.id)
-                        } else {
-                            await model.markShowLess(target.mark)
-                        }
-                    }
-                }
-                .accessibilityIdentifier("item.menu.showLess.button")
+                Button(HearLessWords.menuTitle, systemImage: HearLessWords.menuSymbol) { hearLessTarget = target }
+                    .accessibilityHint(HearLessWords.menuHint)
+                    .accessibilityIdentifier("item.menu.hearLess.button")
             }
             if episodeLinkStatus.canLink && !episodeLinkStatus.canChange {
                 Button("Episode can't change: friends' Margins are on it", systemImage: "link") {}
@@ -537,6 +533,18 @@ struct ExperienceItemDetailScreen: View {
             }
             .trackedSheet(isPresented: $showsReadingView) {
                 MarginsReadingView(itemId: model.selectedItem.id, itemTitle: model.selectedItem.title).environmentObject(model)
+            }
+            .trackedSheet(item: $hearLessTarget) { target in
+                HearLessSheet(model: model, subject: .item(target)) { refusal in hearLessRefusal = refusal }
+                    .environmentObject(model)
+            }
+            .alert(
+                hearLessRefusal?.title ?? "",
+                isPresented: Binding(get: { hearLessRefusal != nil }, set: { if !$0 { hearLessRefusal = nil } })
+            ) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(hearLessRefusal?.message ?? "")
             }
             .trackedSheet(isPresented: $showsDrafts) {
                 DraftsSheet(drafts: model.selectedItem.drafts, currentItemId: model.selectedItem.id).environmentObject(model)
