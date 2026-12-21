@@ -47,10 +47,13 @@ permissions:
   contents: read
   pull-requests: read
 
-# One group per dispatched branch, so a session's dispatch is never dropped as the pending run of another; two runs that
-# race on one branch are fine (GitHub refuses the second PR and the script logs it).
+# One group for every run (#6691). Every run sweeps all branches, so two runs side by side both open the same branch's
+# PR: GitHub did not refuse the second when both asked in the same second (#6688 and #6689, 2026-12-20, from two
+# dispatches for different branches). In one group the runs take turns. GitHub keeps at most one pending run and
+# cancels an older pending one, which is safe because the run that stays pending sweeps every branch when it starts,
+# the cancelled run's branch included. The script also closes a duplicate if one still appears (keep_one_pr).
 concurrency:
-  group: open-cloud-prs-${{ inputs.branch || 'all' }}
+  group: open-cloud-prs
   cancel-in-progress: false
 
 jobs:

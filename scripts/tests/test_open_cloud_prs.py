@@ -192,9 +192,11 @@ class SelectionTests(unittest.TestCase):
                 self.assertEqual(bool(ocp.BRANCH_RE.match(name)), ok)
 
 
-def fake_github(branches, ahead=None, fail_open=False, fail_label=False, fail_open_other=False):
+def fake_github(branches, ahead=None, fail_open=False, fail_label=False, fail_open_other=False, open_after=None,
+                fail_close=False):
     """A GitHub whose `gh api` answers from `branches` ({name: (ref node, history newest first)}); `ahead` names, per
-    branch, the oids not on main (default: all of them). Returns (gh, calls)."""
+    branch, the oids not on main (default: all of them). `open_after` is the open PR numbers the head lists after the
+    PR is opened (default: none listed). Returns (gh, calls)."""
     calls = []
 
     def run(cmd, input=None, **kwargs):
@@ -240,6 +242,12 @@ def fake_github(branches, ahead=None, fail_open=False, fail_label=False, fail_op
                 return subprocess.CompletedProcess(cmd, 1, json.dumps(body),
                                                    'gh: Resource not accessible by integration (HTTP 403)\n')
             answer = {'number': 900}
+        elif '/pulls?head=' in args[0]:
+            answer = [{'number': n} for n in reversed(open_after or [])]
+        elif '/pulls/' in args[0] and 'PATCH' in args:
+            if fail_close:
+                return subprocess.CompletedProcess(cmd, 1, '{"message": "Not Found"}', 'gh: Not Found (HTTP 404)\n')
+            answer = {'state': 'closed'}
         elif args[0].endswith('/labels'):
             if fail_label:
                 body = {'message': 'Resource not accessible by integration', 'status': '403'}
@@ -347,6 +355,35 @@ class EndToEndTests(unittest.TestCase):
         gh, _ = fake_github(branches)
         self.assertEqual(ocp.find(gh, NOW, ['claude/asks']), ['claude/asks', 'claude/other'])
 
+    def test_two_runs_racing_on_one_branch_leave_the_first_pr_open(self):
+        # #6691: #6688 and #6689 opened in the same second from one head. The run that opened the later PR sees both,
+        # closes its own and adds no label to it.
+        gh, calls = fake_github(self.BRANCHES, open_after=[899, 900])
+        lines = []
+        self.assertEqual(ocp.open_prs(gh, ['claude/asks'], NOW, log=lines.append), ([], 0))
+        writes = [(a[0], p) for a, p in calls if '-X' in a]
+        self.assertEqual(writes[1:], [('repos/o/r/pulls/900', {'state': 'closed'})])
+        self.assertIn('duplicate of #899', lines[0])
+
+    def test_the_run_that_opened_first_closes_a_later_duplicate_and_keeps_its_labels(self):
+        gh, calls = fake_github(self.BRANCHES, open_after=[900, 901])
+        self.assertEqual(ocp.open_prs(gh, ['claude/asks'], NOW, log=lambda _: None), ([('claude/asks', 900)], 0))
+        writes = [(a[0], p) for a, p in calls if '-X' in a]
+        self.assertEqual(writes[1:], [('repos/o/r/pulls/901', {'state': 'closed'}),
+                                      ('repos/o/r/issues/900/labels', {'labels': ['automerge']})])
+
+    def test_the_duplicate_check_reads_only_this_branch_open_prs_into_main(self):
+        gh, calls = fake_github(self.BRANCHES, open_after=[900])
+        ocp.open_prs(gh, ['claude/asks'], NOW, log=lambda _: None)
+        reads = [a[0] for a, _ in calls if '/pulls?' in a[0]]
+        self.assertEqual(reads, ['repos/o/r/pulls?head=o:claude/asks&base=main&state=open&per_page=100'])
+
+    def test_a_duplicate_that_cannot_be_closed_is_a_failure(self):
+        gh, _ = fake_github(self.BRANCHES, open_after=[899, 900], fail_close=True)
+        lines = []
+        self.assertEqual(ocp.open_prs(gh, ['claude/asks'], NOW, log=lines.append), ([], 1))
+        self.assertIn('NOT closed', lines[0])
+
     def test_a_refused_label_is_a_failure_and_the_pr_still_counts_as_opened(self):
         gh, _ = fake_github(self.BRANCHES, fail_label=True)
         lines = []
@@ -384,6 +421,14 @@ class WorkflowTests(unittest.TestCase):
                 if 'actions/checkout' in step.get('uses', ''):
                     self.assertNotIn('ref', step.get('with') or {})
                     self.assertFalse((step.get('with') or {}).get('persist-credentials', True))
+
+    def test_every_run_shares_one_concurrency_group(self):
+        # #6691: per-branch groups let two full sweeps run side by side and open one branch's PR twice.
+        group = self.workflow['concurrency']['group']
+        self.assertEqual(group, 'open-cloud-prs')
+        self.assertFalse(self.workflow['concurrency']['cancel-in-progress'])
+        for job in self.workflow['jobs'].values():
+            self.assertNotIn('concurrency', job)
 
     def test_dispatch_input_reaches_the_shell_through_env_only(self):
         self.assertNotIn('${{ inputs.branch }}', '\n'.join(

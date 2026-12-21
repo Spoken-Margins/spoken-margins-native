@@ -304,6 +304,15 @@ class GitHub:
                           {'title': request.title, 'head': branch, 'base': BASE, 'body': pr_body(request, branch, oid)})
         return answer['number']
 
+    def open_pr_numbers(self, branch: str) -> list[int]:
+        """Numbers of the open PRs into `main` with this branch as their head, lowest first."""
+        query = f'repos/{self.repo}/pulls?head={self.owner}:{branch}&base={BASE}&state=open&per_page=100'
+        answer = self._gh([query])
+        return sorted(pr['number'] for pr in answer or [] if isinstance(pr, dict) and pr.get('number'))
+
+    def close_pr(self, number: int) -> None:
+        self._gh([f'repos/{self.repo}/pulls/{number}', '-X', 'PATCH', '--input', '-'], {'state': 'closed'})
+
     def add_labels(self, number: int, labels: tuple[str, ...]) -> None:
         self._gh([f'repos/{self.repo}/issues/{number}/labels', '-X', 'POST', '--input', '-'], {'labels': list(labels)})
 
@@ -332,6 +341,27 @@ def find(gh: GitHub, now: dt.datetime, extra: list[str] | None = None) -> list[s
     return pick(refs, ahead, now)
 
 
+def keep_one_pr(gh: GitHub, branch: str, number: int) -> tuple[int, str]:
+    """After opening #number, make sure the branch has one open PR (#6691). GitHub does not refuse a second PR for a
+    head when two runs ask in the same second (#6688 and #6689, 2026-12-20), so every run that opened a PR looks again
+    and closes every open PR on the branch but the lowest, the first one opened. The run that opened last sees both
+    unless GitHub's list lags its create; the workflow's one concurrency group is the main guard, this is the backstop. Returns (the PR kept, a problem to log or '')."""
+    try:
+        numbers = gh.open_pr_numbers(branch)
+    except RuntimeError as err:
+        return number, f'could not check for a duplicate PR ({err})'
+    if len(numbers) < 2:
+        return number, ''
+    kept = numbers[0]
+    problems = []
+    for extra in numbers[1:]:
+        try:
+            gh.close_pr(extra)
+        except RuntimeError as err:
+            problems.append(f'duplicate #{extra} NOT closed ({err}): close it by hand')
+    return kept, '; '.join(problems)
+
+
 def open_prs(gh: GitHub, names: list[str], now: dt.datetime, log=print) -> tuple[list[tuple[str, int]], int]:
     """Open each qualifying branch's PR. Returns (opened, failures); a failure is a PR or label call GitHub refused."""
     opened, failures = [], 0
@@ -352,6 +382,13 @@ def open_prs(gh: GitHub, names: list[str], now: dt.datetime, log=print) -> tuple
                 failures += 1
             continue
         line = f'{name}: opened #{number} "{request.title}"'
+        kept, problem = keep_one_pr(gh, name, number)
+        if problem:
+            line += f'; {problem}'
+            failures += 1
+        if kept != number:
+            log(f'{line}; closed it as a duplicate of #{kept}, which a run racing this one opened')
+            continue
         if request.labels:
             try:
                 gh.add_labels(number, request.labels)
