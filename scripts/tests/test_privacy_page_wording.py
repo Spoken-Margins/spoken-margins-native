@@ -24,7 +24,13 @@ APPROVED = {
                       "reporter sent for one year, so it can be passed to the authorities.",
     "web listener": "The web listener keeps your shows and Margins in your browser. Searches go to Apple. If a show can't be "
                     "read directly and you agree, our server fetches it for you. The speech model comes from Hugging Face.",
+    "install code": "To make a link, your phone makes a random code for this copy of the app. Our server uses it to check "
+                    "the app is real and to count reports, and deletes it after 90 days without use. If your links were "
+                    "reported, it keeps a note of that, with no name, which can last longer.",
 }
+CALENDAR = ("A meeting's name, people and notes go into its session. They leave the phone when you share that session, and the "
+            "name also goes with its Margins if you send Margins to Readwise or a notes folder.")
+CALENDAR_RETIRED = ("Nothing from your calendar is sent anywhere", "Your calendar stays on this phone")
 RETIRED = (
     "does not pass through our server",
     "come straight from their publishers",
@@ -99,6 +105,21 @@ class PrivacyPageWordingTests(unittest.TestCase):
         self.assertIn("if (!options.consent) throw new NeedsRelayConsent(url);", read(ROOT / "Web/src/sources/read.ts"))
         self.assertIn("https://itunes.apple.com/search", read(ROOT / "Web/src/sources/search.ts"))
         self.assertIn("HUGGING_FACE = 'https://huggingface.co'", read(ROOT / "Web/src/transcribe/catalog.ts"))
+
+    def test_the_install_code_is_deleted_after_90_idle_days_unless_a_sender_was_reported(self):
+        self.assertRegex(read(SERVER / "cmd/smserver/main.go"), r'"idle-days", 90\b')
+        self.assertIn("A sender on the ladder keeps their file", read(SERVER / "internal/senders/senders.go"))
+
+    def test_calendar_words_in_settings_and_the_permission_prompt(self):
+        views = APP / "Sources/SpokenMarginsApp/CalendarLinkViews.swift"
+        for path in (views, ROOT / "project.yml", APP / "Info.plist"):
+            words = read(path)
+            self.assertIn(CALENDAR, words, path.relative_to(ROOT))
+            for claim in CALENDAR_RETIRED:
+                self.assertNotIn(claim, words, path.relative_to(ROOT))
+        # Why the name is mentioned: the session takes the meeting's title, and Readwise highlights carry the item's.
+        self.assertIn("title: meeting.title", read(APP / "Sources/SpokenMarginsApp/LiveSessionController.swift"))
+        self.assertIn("export.item.title", read(ROOT / "Packages/SessionKit/Sources/SessionKit/ReadwiseHighlightClient.swift"))
 
 
 if __name__ == "__main__":
