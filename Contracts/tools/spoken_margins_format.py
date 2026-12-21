@@ -347,6 +347,10 @@ _NUMBERED_LABEL = re.compile(
     r'|s[0-9]{1,3}e[0-9]{1,3}|[0-9]{2}t[0-9]{2})', re.IGNORECASE)
 # A query name whose value is a title in words; any other name's value stays under the plain shape rule.
 TITLE_QUERY_NAMES = ('title',)
+# Query names whose hex value is a file's version, put there to refresh a cache (`episode.mp3?v=<hash>`, #6555).
+VERSION_QUERY_NAMES = ('v', 'ver', 'version')
+_HEX_NAME = re.compile(r'[0-9a-f]{32,64}')
+_HEX_NAMED_MEDIA_FILE = re.compile(r'[0-9a-f]{32,64}\.(?:mp3|m4a|aac|ogg|oga|opus|wav|flac|mp4|m4v|webm|vtt|srt)', re.IGNORECASE)
 
 
 def _looks_like_secret(value, allows_word_slug=False):
@@ -405,6 +409,10 @@ def _name_holds_credential(name):
 def _is_public_identifier(segments, index, host):
     """A long path segment a public service puts in every link of its kind: a Drive file id, a commit, a Spotify page."""
     segment = segments[index]
+    # A homemade show's file named by its hash (#6555 Design item 3); Substack's own are left to the feed's verdict.
+    if (index == len(segments) - 1 and host != 'substack.com' and not host.endswith('.substack.com')
+            and _HEX_NAMED_MEDIA_FILE.fullmatch(segment) and _HEX_NAME.fullmatch(segment.split('.', 1)[0])):
+        return True
     if host == 'drive.google.com':
         return index == 2 and segments[:2] == ['file', 'd'] and re.fullmatch(r'[A-Za-z0-9_-]+', segment) is not None
     if host == 'raw.githubusercontent.com':
@@ -463,6 +471,8 @@ def is_shareable_link(value):
             continue
         if _name_holds_credential(name):
             return False
+        if name.lower() in VERSION_QUERY_NAMES and _HEX_NAME.fullmatch(item_value):
+            continue
         if _looks_like_secret(item_value, allows_word_slug=name.lower() in TITLE_QUERY_NAMES):
             return False
     return True

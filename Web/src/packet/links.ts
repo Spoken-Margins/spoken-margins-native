@@ -107,6 +107,11 @@ const LABEL_WORDS = [
 ];
 // A query name whose value is a title in words; any other name's value stays under the plain shape rule.
 const TITLE_QUERY_NAMES = ['title'];
+// Query names whose hex value is a file's version, put there to refresh a cache (`episode.mp3?v=<hash>`, #6555).
+const VERSION_QUERY_NAMES = ['v', 'ver', 'version'];
+// 32 to 64 lowercase hex digits (a file's hash), and an audio, video or transcript file named by one.
+const HEX_NAME = /^[0-9a-f]{32,64}$/;
+const HEX_NAMED_MEDIA_FILE = /^[0-9a-f]{32,64}\.(?:mp3|m4a|aac|ogg|oga|opus|wav|flac|mp4|m4v|webm|vtt|srt)$/i;
 const NUMBERED_LABEL = new RegExp(`^(?:${[
   `(?:${LABEL_WORDS.join('|')})[0-9]{1,4}`,
   '[0-9]{1,5}(?:st|nd|rd|th|am|pm|s|m|h|min|mins|k|kb|kbps|hz|khz)',
@@ -148,6 +153,9 @@ function isPublicIdentifier(segments: readonly string[], index: number, host: st
   const segment = segments[index]!;
   const commit = /^[0-9a-f]{40}$/i;
   const gist = /^[0-9a-f]{32}$/;
+  // A homemade show's file named by its hash (#6555 Design item 3); Substack's own are left to needsFeedVerdict.
+  if (index === segments.length - 1 && host !== 'substack.com' && !host.endsWith('.substack.com') && HEX_NAMED_MEDIA_FILE.test(segment)
+    && HEX_NAME.test(segment.split('.')[0]!)) return true;
   if (host === 'medium.com' || host.endsWith('.medium.com')) {
     const title = index === segments.length - 1 ? /^(.+)-[0-9a-f]{8,12}$/.exec(segment)?.[1] : undefined;
     return title !== undefined && !pathSegmentHoldsCredential(title, false);
@@ -242,6 +250,7 @@ export function shareableLink(value: string | undefined): string | undefined {
     const name = fullyDecoded(eq < 0 ? item : item.slice(0, eq));
     if (shareNames.includes(name.toLowerCase())) continue;
     if (nameHoldsCredential(name)) return undefined;
+    if (eq >= 0 && VERSION_QUERY_NAMES.includes(name.toLowerCase()) && HEX_NAME.test(fullyDecoded(item.slice(eq + 1)))) continue;
     if (eq >= 0 && looksLikeSecret(fullyDecoded(item.slice(eq + 1)), TITLE_QUERY_NAMES.includes(name.toLowerCase()))) return undefined;
   }
   if (url.hash.length > 1 && fragmentHoldsCredential(url.hash.slice(1))) return undefined;

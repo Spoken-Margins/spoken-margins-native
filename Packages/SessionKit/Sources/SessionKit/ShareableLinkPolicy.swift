@@ -89,6 +89,12 @@ public enum ShareableLinkPolicy {
     /// Query names whose value is a title in words, so a word slug there is a title, not a token (`?title=our-family-stories-ep-12`).
     /// Any other name, `?s=` included, can carry anything, so its value stays under the plain shape rule.
     private static let titleQueryNames: Set<String> = ["title"]
+    /// Query names whose hex value is a file's version, put there to refresh a cache (`episode.mp3?v=<hash>`, #6555).
+    private static let versionQueryNames: Set<String> = ["v", "ver", "version"]
+    /// Audio, video and transcript files a show serves, whose name may be the file's hash (#6555).
+    private static let mediaFileExtensions: Set<String> = [
+        "mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "flac", "mp4", "m4v", "webm", "vtt", "srt"
+    ]
     private static let numberUnits: Set<String> = [
         "st", "nd", "rd", "th", "am", "pm", "s", "m", "h", "min", "mins", "k", "kb", "kbps", "hz", "khz"
     ]
@@ -166,6 +172,7 @@ public enum ShareableLinkPolicy {
             let name = fullyDecoded(String(pair[0]))
             if shareNames.contains(name.lowercased()) { continue }
             if nameHoldsCredential(name) { return false }
+            if pair.count > 1, versionQueryNames.contains(name.lowercased()), isHexName(fullyDecoded(String(pair[1]))) { continue }
             if pair.count > 1, looksLikeSecret(fullyDecoded(String(pair[1])), allowsWordSlug: titleQueryNames.contains(name.lowercased())) {
                 return false
             }
@@ -273,6 +280,7 @@ public enum ShareableLinkPolicy {
     ///   link's key is a query value (`?sk=`), judged as usual.
     private static func isPublicIdentifier(_ segments: [String], at index: Int, host: String) -> Bool {
         let segment = segments[index]
+        if isHexNamedMediaFile(segments, at: index, host: host) { return true }
         if host == "medium.com" || host.hasSuffix(".medium.com") {
             guard index == segments.count - 1, let dash = segment.lastIndex(of: "-") else { return false }
             let identifier = segment[segment.index(after: dash)...]
@@ -303,6 +311,22 @@ public enum ShareableLinkPolicy {
         default:
             return false
         }
+    }
+
+    /// The last segment, an audio, video or transcript file named by its hash (`<32 hex>.mp3` on a CDN), as homemade
+    /// shows' hosts name files (#6555 Design item 3: a long code in the address doesn't make a public show private). A paid
+    /// episode's file can look the same; that is the Design's accepted cost, and the audio of a show whose feed is private
+    /// stays out through `AutomaticSourceAccess` (#5340). Substack's own files are left to ``needsFeedVerdict(_:)``.
+    private static func isHexNamedMediaFile(_ segments: [String], at index: Int, host: String) -> Bool {
+        guard index == segments.count - 1, host != "substack.com", !host.hasSuffix(".substack.com") else { return false }
+        let parts = segments[index].split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 2, mediaFileExtensions.contains(parts[1].lowercased()) else { return false }
+        return isHexName(String(parts[0]))
+    }
+
+    /// 32 to 64 lowercase hex digits: an MD5, SHA-1 or SHA-256 written as a name.
+    private static func isHexName(_ value: String) -> Bool {
+        (32...64).contains(value.utf8.count) && value.utf8.allSatisfy(isLowercaseHex)
     }
 
     private static func isGistID(_ value: String) -> Bool {
