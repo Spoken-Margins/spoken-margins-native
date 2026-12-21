@@ -94,6 +94,15 @@ enum PlayerRunController {
         }
     }
 
+    /// The paused item's Live Activity ended (#6708): the Watch drops the item too, so its Home and the complication's tap
+    /// no longer offer "On this episode" for an item the listener left. `publishedNowPlaying` stays as it was, so the
+    /// same paused item is not sent again; the next change (Play, a seek, another item) sends the board as usual.
+    static func pausedCardEnded() {
+        guard let published = publishedNowPlaying, !published.isPlaying else { return }
+        WatchMarginReceiver.shared.nowPlayingChanged(nil)
+        model?.recordDeveloperDiagnostic("watch.paused_item_dropped", ["itemId": published.itemId])
+    }
+
     /// Which file each item had attached, and since when, newest last (#4779).
     static func filesAttached() -> [LiveSessionFiling.FileAttachment] {
         recorder.filesAttached

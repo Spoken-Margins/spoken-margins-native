@@ -388,11 +388,20 @@ public struct WatchSessionModel: Codable, Equatable, Sendable {
     /// its last board is less than `WatchContract.nowPlayingStaleAfter` old by when the phone made it (`boardMadeAt`), not
     /// when the Watch applied it: an old board re-applied at launch would otherwise offer "On this episode" and aim the
     /// Margin hours past where the phone stopped, at the episode's end (#6426). Nil when the board names no item, or is
-    /// stale and the phone can't be asked, so Home stays the single Record.
+    /// stale and the phone can't be asked, so Home stays the single Record. A paused item goes after
+    /// `WatchContract.pausedItemShownFor` from when it was paused (#6708).
     public func nowPlaying(now: Date, phoneReachable: Bool) -> WatchNowPlaying? {
         guard let playing = board?.nowPlaying, let made = boardMadeAt else { return nil }
+        if Self.pausedTooLong(playing, phoneNow: phoneTime(of: now)) { return nil }
         if phoneReachable { return playing }
         return now.timeIntervalSince(made) <= WatchContract.nowPlayingStaleAfter ? playing : nil
+    }
+
+    /// A paused item's `positionAt` is when the phone paused it, or the Watch did (`noteTransport`): the phone sends a
+    /// paused item again only when it changes (`WatchNowPlayingFeed.shouldPublish`), so the time is not refreshed while it
+    /// sits paused (#6708).
+    static func pausedTooLong(_ playing: WatchNowPlaying, phoneNow: Date) -> Bool {
+        !playing.isPlaying && phoneNow.timeIntervalSince(playing.positionAt) > WatchContract.pausedItemShownFor
     }
 
     /// The item the phone has loaded, for the complication's one tap (#5621): the same rule as Home's.
