@@ -103,6 +103,29 @@ public enum ShareableLinkPolicy {
         return isSubstackFile(host: components.host?.lowercased(), path: components.percentEncodedPath)
     }
 
+    /// True when the link names private access outright: a user or password in it, a private provider's host, a private
+    /// path word (`/members/`, `%70remium`) or a credential parameter (`?auth=`, `?accessToken=`). A long code in the
+    /// path or a query value is not counted: that is only a guess from its shape, which ``shareableLink(_:)`` makes each
+    /// time but which nothing should store for good (#6555, `AutomaticSourceAccess.keepingPrivateFeedMark`).
+    public static func namesPrivateAccess(_ value: String?) -> Bool {
+        guard let value, let components = URLComponents(string: value), looksLikeLink(value),
+              let host = components.host?.lowercased(), !host.isEmpty else { return false }
+        if components.user != nil || components.password != nil { return true }
+        if privateHostSuffixes.contains(where: { host == $0 || host.hasSuffix("." + $0) }) { return true }
+        let segments = components.percentEncodedPath.split(separator: "/").map(String.init)
+        if segments.contains(where: { segment in
+            fullyDecoded(segment).split(separator: "/").contains { privatePathMarkers.contains(stem(of: $0).lowercased()) }
+        }) {
+            return true
+        }
+        let shareNames = publicShareParameters
+            .first { $0.hosts.contains(host) && $0.firstSegments.contains(segments.first ?? "") }?.names ?? []
+        return (components.percentEncodedQuery ?? "").split(separator: "&").contains { item in
+            let name = fullyDecoded(String(item.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)[0]))
+            return !shareNames.contains(name.lowercased()) && nameHoldsCredential(name)
+        }
+    }
+
     private static func isSubstackFile(host: String?, path: String) -> Bool {
         guard host == "api.substack.com" else { return false }
         var parts = path.split(separator: "/", omittingEmptySubsequences: false)[...]

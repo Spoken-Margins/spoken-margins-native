@@ -387,6 +387,41 @@ final class AutomaticSourceAccessTests: XCTestCase {
         XCTAssertNil(AutomaticSourceAccess.keepingPrivateFeedMark(Self.episode()).fromPrivateFeed)
     }
 
+    /// The mark is stored for good, so it is written only on what names a private feed: a private host, a private path
+    /// word, a credential parameter or a user and password. A feed judged private only by the shape of a code in it is
+    /// still withheld while it is the source, but stops being once a public feed is named (#6555).
+    func testOnlyAFeedNamedPrivateLeavesAPermanentMark() {
+        let named = [
+            Self.paidSubstackFeed,
+            Self.privateFeed,
+            "https://subscribers.transistor.fm/db5ca9723b4f91",
+            "https://feeds.example.net/members/show.rss",
+            "https://feeds.example.net/%70remium/show.rss",
+            "https://listener:secret@feeds.example.net/show.rss",
+            "https://feeds.example.net/show.rss?accessToken=abc"
+        ]
+        let shapeOnly = [
+            "https://cdn.example.net/Zk9xQ2hTb2tlbjEyMzQ1Njc4OTBhYmNkZWZnaGlq/feed.xml",
+            "https://feeds.example.net/show.rss?s=Zk9xQ2hTb2tlbjEyMzQ1Njc4OTBhYmNkZWZnaGlq",
+            "https://d3ctxlq1ktw2nl.cloudfront.net/0a1b2c3d4e5f60718293a4b5c6d7e8f9.xml"
+        ]
+        for feed in named + shapeOnly {
+            let before = Self.episode(feed: feed)
+            XCTAssertEqual(AutomaticSourceAccess.restriction(of: before), .privateFeed, "\(feed): withheld while it is the source")
+            var followed = AutomaticSourceAccess.keepingPrivateFeedMark(before)
+            followed.sourceURL = Self.ordinaryFeed
+            if named.contains(feed) {
+                XCTAssertEqual(followed.fromPrivateFeed, true, feed)
+                XCTAssertNil(AutomaticSourceAccess.sendableAudioLink(of: followed), feed)
+            } else {
+                XCTAssertNil(followed.fromPrivateFeed, feed)
+                XCTAssertEqual(AutomaticSourceAccess.sendableAudioLink(of: followed), Self.enclosure, feed)
+            }
+        }
+        let open = Self.episode(feed: "https://example.org/podcast/feed.xml")
+        XCTAssertEqual(AutomaticSourceAccess.keepingPrivateFeedMark(open), open)
+    }
+
     private static func export(_ item: Item) throws -> SessionExport {
         let session = Session(id: "session-1", itemId: item.id, status: "completed", phase: .itemPlayback,
                               currentTargetType: .transcriptBackedMedia, currentTargetId: item.id,

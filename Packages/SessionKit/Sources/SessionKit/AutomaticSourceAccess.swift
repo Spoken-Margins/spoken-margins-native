@@ -51,9 +51,12 @@ public enum AutomaticSourceAccess {
     }
 
     /// The item with what is known about a private feed written on it, for a caller about to name another feed as its
-    /// source: the audio it plays still came from the private one (#6555).
+    /// source: the audio it plays still came from the private one (#6555). The mark is stored for good, so it is written
+    /// only when the feed's address names private access (`ShareableLinkPolicy.namesPrivateAccess`). A feed judged
+    /// private by the shape of a code in it alone is a guess, and a later fix to the guess could not reach a stored mark.
     public static func keepingPrivateFeedMark(_ item: Item) -> Item {
-        guard restriction(of: item) == .privateFeed else { return item }
+        guard restriction(of: item) == .privateFeed, item.fromPrivateFeed != true,
+              ShareableLinkPolicy.namesPrivateAccess(item.sourceURL?.trimmingCharacters(in: .whitespacesAndNewlines)) else { return item }
         var marked = item
         marked.fromPrivateFeed = true
         return marked
