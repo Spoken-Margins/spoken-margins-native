@@ -345,7 +345,12 @@ func (s *Store) ParkLink(id string, fullLink []byte) error {
 	} else if err != nil {
 		return err
 	}
-	if _, err := addLinkSlot(filepath.Join(s.dir, id), fullLink, MaxReportedLinks); err != nil && err != errSlotsFull {
+	// A reported link is always kept, even when the links folder is full: it is small and the hold needs it.
+	added, err := addLinkSlot(filepath.Join(s.dir, id), fullLink, MaxReportedLinks)
+	if added {
+		s.stored += int64(len(fullLink))
+	}
+	if err != nil && err != errSlotsFull {
 		return err
 	}
 	return nil
