@@ -709,8 +709,11 @@ private struct NowSceneRow: View {
     /// The body text's line height, scaled with Dynamic Type: the diamonds and the mark are centred in it, below the
     /// text's own padding, so they sit on the sentence's first line at every size (#5936).
     @ScaledMetric(relativeTo: .body) private var firstLineHeight: CGFloat = 22
-    /// A caption glyph's height (the diamonds'), scaled with Dynamic Type; the mark is laid in the same height.
+    /// The diamonds' size: a caption glyph's, scaled with Dynamic Type, capped at 16 pt so it stays in the 18 pt gutter.
+    @ScaledMetric(relativeTo: .caption) private var diamondSize: CGFloat = 12
+    /// The height a gutter glyph is laid in (the mark's frame), for centring both on the first line.
     @ScaledMetric(relativeTo: .caption) private var glyphHeight: CGFloat = 13
+    private var gutterGlyphHeight: CGFloat { min(glyphHeight, 17) }
     /// The strip is held down: the mark shows at full strength.
     @State private var stripPressed = false
 
@@ -725,12 +728,14 @@ private struct NowSceneRow: View {
                     Image(systemName: NowSceneJump.symbol(jump))
                         .font(.system(size: min(markSize, 16), weight: .semibold))
                         .foregroundStyle(AppColors.watchSecondary.opacity(contrast == .increased || stripPressed ? 1 : 0.6))
-                        .frame(height: glyphHeight)
+                        .frame(height: gutterGlyphHeight)
                         .accessibilityHidden(true)
                 }
                 ForEach(sentence.diamonds) { diamond in
                     Image(systemName: diamond.origin == .own ? "diamond.fill" : "diamond")
-                        .font(.caption.weight(.semibold))
+                        // Capped like the mark: at AX5 a caption diamond grew to about 48 pt, out of the gutter and over
+                        // the lit sentence's bar (#5936 before captures).
+                        .font(.system(size: min(diamondSize, 16), weight: .semibold))
                         .foregroundStyle(diamond.origin == .own ? AppColors.listeningAccent : Color.blue)
                         .accessibilityLabel(diamond.origin == .own ? "Your Margin" : "Shared Margin")
                         .accessibilityIdentifier("playback.now.passage.margin.\(diamond.id)")
@@ -738,7 +743,7 @@ private struct NowSceneRow: View {
             }
             .allowsHitTesting(false)
             .frame(width: 18)
-            .padding(.top, 10 + max(0, (firstLineHeight - glyphHeight) / 2))
+            .padding(.top, 10 + max(0, (firstLineHeight - gutterGlyphHeight) / 2))
             Button { onTap(sentence.id) } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(fragments) { fragment in
