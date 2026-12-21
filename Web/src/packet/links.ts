@@ -191,3 +191,35 @@ export function shareableEpisodeGUID(value: string | undefined): string | undefi
   if (!/^https?:/i.test(value)) return value;
   return shareableLink(value);
 }
+
+/** One spelling per address: https, no fragment, no trailing slash, each escape decoded (AutomaticSourceAccess.comparisonKey). */
+function comparisonKey(value: string): string {
+  try {
+    const url = new URL(value.trim());
+    return `${url.host}${decodedOnce(url.pathname).replace(/(.)\/+$/, '$1')}${url.search}`;
+  } catch {
+    return value.trim();
+  }
+}
+
+/**
+ * An episode's links as they may leave the browser, the app's rule for a private feed (AutomaticSourceAccess.swift, #5340):
+ * an audio file from a paid feed is often an ordinary address with no secret in it, so only the feed says it is private.
+ * When the show's feed fails the link check, the audio link stays here, and so does any page link or guid that is the
+ * audio or feed link. The episode's own web page still goes. No feed address is no evidence of anything.
+ */
+export function sendableEpisodeLinks(
+  episode: { pageUrl?: string; audioUrl?: string; guid?: string }, feedUrl: string | undefined,
+): { pageUrl?: string; audioUrl?: string; guid?: string } {
+  const feed = feedUrl?.trim() ?? '';
+  const restricted = /^https?:/i.test(feed) && shareableLink(feed) === undefined;
+  const accessLinks = new Set(restricted ? [episode.audioUrl, feed].flatMap((link) => (link ? [comparisonKey(link)] : [])) : []);
+  const pageUrl = shareableLink(episode.pageUrl);
+  const audioUrl = shareableLink(episode.audioUrl);
+  const guid = shareableEpisodeGUID(episode.guid);
+  return {
+    ...(pageUrl && !accessLinks.has(comparisonKey(pageUrl)) && { pageUrl }),
+    ...(audioUrl && !restricted && { audioUrl }),
+    ...(guid !== undefined && !(/^https?:/i.test(guid) && accessLinks.has(comparisonKey(guid))) && { guid }),
+  };
+}

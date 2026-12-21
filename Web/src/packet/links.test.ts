@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { shareableLink } from './links.ts';
+import { sendableEpisodeLinks, shareableLink } from './links.ts';
 
 // #6555: the table the app's ShareableLinkPolicySharedTableTests and the packet reader's test read too.
 test('every row of the shared link table', () => {
@@ -11,6 +11,22 @@ test('every row of the shared link table', () => {
   assert.ok(table.shareable.length > 100 && table.private.length > 200);
   assert.deepEqual(table.shareable.filter((link) => shareableLink(link) !== link), [], 'public links withheld');
   assert.deepEqual(table.private.filter((link) => shareableLink(link) !== undefined), [], 'private links let through');
+});
+
+// The app's AutomaticSourceAccessTests rows (#5340) on the web (#6555).
+test('an episode of a private feed keeps its page and guid, never its audio or feed link', () => {
+  const page = 'https://example.com/show/episode-12';
+  const audio = 'https://media.example.com/episode-12.mp3';
+  const feed = 'https://subscribers.transistor.fm/db5ca9723b4f91';
+  const whole = { pageUrl: page, audioUrl: audio, guid: 'show-ep-12' };
+  assert.deepEqual(sendableEpisodeLinks(whole, feed), { pageUrl: page, guid: 'show-ep-12' });
+  for (const link of [audio, 'HTTPS://MEDIA.example.com/episode-12.mp3#t=3', 'https://media.example.com/episode%2D12.mp3', 'http://media.example.com/episode-12.mp3', feed]) {
+    assert.deepEqual(sendableEpisodeLinks({ pageUrl: link, audioUrl: audio, guid: link }, feed), {}, link);
+  }
+  for (const open of ['https://feeds.transistor.fm/the-caffeine-show', 'https://me.example.org/podcast.xml', '', undefined]) {
+    assert.deepEqual(sendableEpisodeLinks(whole, open), whole, `${open}`);
+    assert.deepEqual(sendableEpisodeLinks({ audioUrl: audio, guid: audio }, open), { audioUrl: audio, guid: audio }, `${open}, no page`);
+  }
 });
 
 // #6277: the same rule as ShareableLinkPolicyTests.testWordSlugsWithNumbersAreShareableButHyphenatedTokensAreNot.
