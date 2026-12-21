@@ -47,16 +47,22 @@ LAUNCH_CONTEXT = 'release-launch'
 CONTEXTS = (CONTEXT, LAUNCH_CONTEXT)
 WORKFLOW = 'main-t3.yml'
 DEFAULT_REPO = 'Spoken-Margins/spoken-margins-native'
-# How far back in the tip's history a trunk build looks for a commit main-t3 passed. main-t3 runs every 3 hours and on
-# a push (with a 3-hour floor), so a green commit is normally a few merges back; 100 covers a busy day.
-HISTORY_DEPTH = 100
+# How far back in the tip's history a trunk build looks for a commit both checks passed. The history is read a page at
+# a time, newest first, until a green commit turns up. One page was not enough (#6704): on 2026-12-19 a green e5d3b98
+# sat 145 commits behind the tip after a busy day, and the owner build and the phone build found nothing for 36 hours.
+# HISTORY_MAX_PAGES only stops a runaway read; reaching it is logged.
+HISTORY_PAGE = 100
+HISTORY_MAX_PAGES = 10
+HISTORY_DEPTH = HISTORY_PAGE * HISTORY_MAX_PAGES
 
 Gh = Callable[..., Optional[str]]
 
-HISTORY_QUERY = '''query($owner: String!, $name: String!, $expr: String!) {
+# $cursor is left out on the first page (null), then set to the last page's endCursor.
+HISTORY_QUERY = '''query($owner: String!, $name: String!, $expr: String!, $cursor: String) {
   repository(owner: $owner, name: $name) { object(expression: $expr) { ... on Commit {
-    history(first: %d) { nodes { oid status { t3: context(name: "%s") { state } launch: context(name: "%s") { state } }
-    } } } } } }''' % (HISTORY_DEPTH, CONTEXT, LAUNCH_CONTEXT)
+    history(first: %d, after: $cursor) { pageInfo { hasNextPage endCursor }
+      nodes { oid status { t3: context(name: "%s") { state } launch: context(name: "%s") { state } } }
+    } } } } }''' % (HISTORY_PAGE, CONTEXT, LAUNCH_CONTEXT)
 # The GraphQL alias each context is read under in HISTORY_QUERY.
 ALIASES = {CONTEXT: 't3', LAUNCH_CONTEXT: 'launch'}
 
@@ -136,15 +142,30 @@ def state_and_check(gh: Gh, repo: str, sha: str) -> tuple[Optional[str], Optiona
 def green_in_history(gh: Gh, repo: str, sha: str) -> tuple[Optional[str], bool]:
     """(the newest commit both checks passed in `sha`'s history, read). `read` is False when GitHub could not be read."""
     owner, name = repo.split('/', 1)
-    raw = gh('api', 'graphql', '-f', f'query={HISTORY_QUERY}', '-f', f'owner={owner}', '-f', f'name={name}',
-             '-f', f'expr={sha}')
-    if raw is None:
-        return None, False
-    try:
-        nodes = json.loads(raw)['data']['repository']['object']['history']['nodes']
-    except (ValueError, KeyError, TypeError):
-        return None, False
-    return newest_green(nodes), True
+    cursor = None
+    for _ in range(HISTORY_MAX_PAGES):
+        args = ['api', 'graphql', '-f', f'query={HISTORY_QUERY}', '-f', f'owner={owner}', '-f', f'name={name}',
+                '-f', f'expr={sha}']
+        if cursor:
+            args += ['-f', f'cursor={cursor}']
+        raw = gh(*args)
+        if raw is None:
+            return None, False
+        try:
+            history = json.loads(raw)['data']['repository']['object']['history']
+            nodes = history['nodes']
+        except (ValueError, KeyError, TypeError):
+            return None, False
+        green = newest_green(nodes)
+        if green:
+            return green, True
+        page = history.get('pageInfo') or {}
+        cursor = page.get('endCursor') if page.get('hasNextPage') else None
+        if not cursor:
+            return None, True
+    print(f'main_t3_gate: read {HISTORY_DEPTH} commits of {sha[:7]}\'s history (the cap) and found no commit with '
+          f'{CONTEXT} and {LAUNCH_CONTEXT} green; older commits were not read (#6704)', file=sys.stderr)
+    return None, True
 
 
 def refusal(sha: str, state: Optional[str], read: bool = True, check: str = '') -> str:
