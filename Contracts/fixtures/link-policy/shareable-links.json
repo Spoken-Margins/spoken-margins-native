@@ -146,7 +146,8 @@
   "https://example.com/audio/ourFamilyConversationsWithGrandmaPart3.mp3",
   "https://example.com/audio/TheStoryOfUsAndOurFamilyEpisode7.mp3",
   "https://example.com/audio/ConversationsWithGrandmaEpisode12_final.mp3",
-  "https://example.com/feed.rss?Title=ConversationsWithGrandmaEpisode12"
+  "https://example.com/feed.rss?Title=ConversationsWithGrandmaEpisode12",
+  "https://example.com/audio/a/../ConversationsWithGrandma-ep12.mp3"
  ],
  "private": [
   "https://api.substack.com/feed/podcast/135814349/private/b2eb329d905cd62c66e0a8a3367a745a.rss",
@@ -432,6 +433,10 @@
   "https://example.com/feed.rss?subtitle=our-family-stories-episode-12-grandma",
   "https://example.com/feed.rss?title=Zk9xQ2hT-b2tlbjEy-MzQ1Njc4-OTBhYmNk",
   "https://example.com/feed.rss?title=our-family-stories-episode-12-grandma&token=abc",
+  "https://api.substack.com/feed/podcast/x/../135814349/b2eb329d905cd62c66e0a8a3367a745a.mp3",
+  "https://api.substack.com/feed/podcast/135814349/./b2eb329d905cd62c66e0a8a3367a745a.mp3",
+  "https://example.com/premium/../feed.rss",
+  "https://example.com/Zk9xQ2hTb2tlbjEyMzQ1Njc4OTBhYmNkZWZnaGlq/../episode.mp3",
   "https://d3ctxlq1ktw2nl.cloudfront.net/0a1b2c3d4e5f60718293a4b5c6d7e8f9.mp3",
   "https://onedrive.live.com/download?resid=ABC123&authkey=abc",
   "https://example.com/feed.rss?session=2",

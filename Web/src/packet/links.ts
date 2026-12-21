@@ -196,11 +196,20 @@ function fragmentHoldsCredential(encoded: string): boolean {
 export function needsFeedVerdict(value: string | undefined): boolean {
   if (!value) return false;
   try {
-    const url = new URL(value);
-    return isSubstackFile(url.hostname.toLowerCase(), url.pathname);
+    const path = rawPath(value);
+    return path !== undefined && isSubstackFile(new URL(value).hostname.toLowerCase(), path);
   } catch {
     return false;
   }
+}
+
+/**
+ * The path as written, as Swift's URLComponents reads it: a browser's `pathname` resolves `.` and `..` and turns `\`
+ * into `/`, which would let `/premium/../feed.rss` or a token before a `..` go unread. Undefined for a `\` in it.
+ */
+function rawPath(value: string): string | undefined {
+  const path = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#]*([^?#]*)/.exec(value)?.[1];
+  return path === undefined || path.includes('\\') ? undefined : path;
 }
 const SUBSTACK_FILE = /^\/feed\/podcast\/(?:[0-9]+\/[0-9a-f]{32}\.mp3|transcript\/[0-9]+\/[0-9a-f]{32}\.vtt)$/;
 const isSubstackFile = (host: string, path: string): boolean => host === 'api.substack.com' && SUBSTACK_FILE.test(path);
@@ -219,8 +228,10 @@ export function shareableLink(value: string | undefined): string | undefined {
   if (!host || url.username || url.password) return undefined;
   if (PRIVATE_HOST_SUFFIXES.some((suffix) => host === suffix || host.endsWith(`.${suffix}`))) return undefined;
   const allowsHex = PUBLIC_HEX_IDENTIFIER_FEED_HOSTS.includes(host);
-  const segments = url.pathname.split('/').filter(Boolean);
-  const substackFile = isSubstackFile(host, url.pathname);
+  const path = rawPath(value);
+  if (path === undefined) return undefined;
+  const segments = path.split('/').filter(Boolean);
+  const substackFile = isSubstackFile(host, path);
   for (const [index, segment] of segments.entries()) {
     if (substackFile) break;
     if (!isPublicIdentifier(segments, index, host) && pathSegmentHoldsCredential(segment, allowsHex)) return undefined;
