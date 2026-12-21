@@ -115,6 +115,69 @@ class GreenInHistoryTests(unittest.TestCase):
         self.assertEqual(G.green_in_history(lambda *a: 'not json', 'o/r', SHA), (None, False))
 
 
+class PagedGh:
+    """#6704: answers the history query a page at a time, as GitHub does, from one long list of nodes."""
+
+    def __init__(self, nodes, page=G.HISTORY_PAGE):
+        self.nodes, self.page, self.calls = nodes, page, []
+
+    def __call__(self, *args):
+        self.calls.append(args)
+        cursor = next((a.split('=', 1)[1] for a in args if a.startswith('cursor=')), None)
+        start = int(cursor) if cursor else 0
+        end = start + self.page
+        info = {'hasNextPage': end < len(self.nodes), 'endCursor': str(end)}
+        history = {'pageInfo': info, 'nodes': self.nodes[start:end]}
+        return json.dumps({'data': {'repository': {'object': {'history': history}}}})
+
+
+class PagedHistoryTests(unittest.TestCase):
+    """#6704: on 2026-12-19 the only green commit sat 145 commits behind the tip, past the one page that was read."""
+
+    def history(self, green_at=None, length=300):
+        nodes = [node(f'{i:040x}', 'FAILURE' if i % 3 else None, None) for i in range(length)]
+        if green_at is not None:
+            nodes[green_at] = node('e' * 40, 'SUCCESS', 'SUCCESS')
+        return nodes
+
+    def test_a_green_commit_150_back_is_found(self):
+        gh = PagedGh(self.history(green_at=150))
+        self.assertEqual(G.green_in_history(gh, 'o/r', SHA), ('e' * 40, True))
+        self.assertEqual(len(gh.calls), 2)
+        self.assertFalse(any(a.startswith('cursor=') for a in gh.calls[0]), 'the first page sends no cursor')
+        self.assertIn('cursor=100', gh.calls[1])
+
+    def test_a_green_commit_on_the_first_page_reads_one_page(self):
+        gh = PagedGh(self.history(green_at=3))
+        self.assertEqual(G.green_in_history(gh, 'o/r', SHA), ('e' * 40, True))
+        self.assertEqual(len(gh.calls), 1)
+
+    def test_no_green_commit_anywhere_still_says_none(self):
+        gh = PagedGh(self.history(length=250))
+        err = io.StringIO()
+        with redirect_stderr(err):
+            self.assertEqual(G.green_in_history(gh, 'o/r', SHA), (None, True))
+        self.assertEqual(len(gh.calls), 3)
+        self.assertEqual(err.getvalue(), '', 'the whole history was read, so no cap line')
+
+    def test_the_cap_stops_the_read_and_says_so(self):
+        gh = PagedGh(self.history(green_at=G.HISTORY_DEPTH + 5, length=G.HISTORY_DEPTH + 50))
+        err = io.StringIO()
+        with redirect_stderr(err):
+            self.assertEqual(G.green_in_history(gh, 'o/r', SHA), (None, True))
+        self.assertEqual(len(gh.calls), G.HISTORY_MAX_PAGES)
+        self.assertIn('(the cap)', err.getvalue())
+        self.assertIn(SHA[:7], err.getvalue())
+
+    def test_a_later_page_github_cannot_answer_counts_as_unread(self):
+        pages = iter([PagedGh(self.history())('api', 'graphql'), None])
+        self.assertEqual(G.green_in_history(lambda *a: next(pages), 'o/r', SHA), (None, False))
+
+    def test_the_query_pages(self):
+        for part in ('$cursor: String', 'after: $cursor', 'hasNextPage', 'endCursor', f'first: {G.HISTORY_PAGE}'):
+            self.assertIn(part, G.HISTORY_QUERY)
+
+
 class RefusalTests(unittest.TestCase):
     def test_every_refusal_names_the_sha(self):
         for state in (None, 'pending', 'failure', 'error', 'odd'):
