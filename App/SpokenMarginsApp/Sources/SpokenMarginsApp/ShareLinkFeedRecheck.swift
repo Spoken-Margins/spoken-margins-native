@@ -77,4 +77,40 @@ enum ShareLinkFeedRecheck {
     }
 }
 
+/// A made link whose play check says the show hides the episode, for the Test Desk with no share server (#6109, PR
+/// #6690). Launched with `-SMSeedBlockedShareLink` (no `--ui-testing` needed, so it works on any test Library with a
+/// Margin to share): the sender screen offers Share link without asking the server, a Share link tap makes a link on
+/// an `.invalid` host and uploads nothing, its play check says the episode won't play at once, the cause is "The show
+/// hides this episode from podcast apps." with Check the feed again, and that read takes `feedReadSeconds` and then
+/// says "Still hidden by the show." Nothing reaches the network. Debug builds only; Release answers "off".
+@MainActor
+enum ShareLinkUITestSeed {
+    /// Long enough to tap Share link or Send as a file while the read runs, and to take the looks at each text size.
+    nonisolated static let feedReadSeconds = 30
+
+    #if DEBUG
+    static var isOn: Bool { CommandLine.arguments.contains("-SMSeedBlockedShareLink") }
+    #else
+    static var isOn: Bool { false }
+    #endif
+
+    /// A fresh link for each Share link tap, so each one gets its own line, as a real link does.
+    static func madeLink() -> URL? {
+        guard isOn else { return nil }
+        return URL(string: "https://seeded-link.invalid/l/\(UUID().uuidString.lowercased())")
+    }
+
+    /// The cause and the slow feed read, in place of the item's own.
+    static func repairLookup() -> ShareLinkRepairLookup? {
+        guard isOn else { return nil }
+        return ShareLinkRepairLookup(
+            cause: { _ in ShareLinkRepairLookup.Found(cause: .showHidesEpisode, canCheckFeed: true) },
+            checkFeed: { _ in
+                try? await Task.sleep(for: .seconds(feedReadSeconds))
+                return .stillHidden
+            }
+        )
+    }
+}
+
 #endif

@@ -144,6 +144,7 @@ final class ShareLinkSender: ObservableObject {
     /// Whether to show the button at all. The cached config decides; with none, or a stale one, the sender's own
     /// screen asks the server once (our server, no one else's) so a fresh install can offer the button.
     func isOffered() async -> Bool {
+        if ShareLinkUITestSeed.isOn { return true }
         guard let bridge else { return false }
         var links = await bridge.state(of: ServerService.links)
         if links == .off(.noConfig) || links == .off(.staleConfig) {
@@ -202,26 +203,32 @@ final class ShareLinkSender: ObservableObject {
                 state = .useFile(fallback)
                 return
             }
-            var linksState = ServerFeatureState.off(.noConfig)
-            if let bridge {
-                // A fresh switch, not a cached one: the sender is waiting and the request is theirs.
-                await bridge.refreshConfigOnly()
-                linksState = await bridge.state(of: ServerService.links)
-            }
-            guard requests.accepts(ticket) else { return }
-            let client = makeClient()
-            // A build whose links take answers sends a fresh reply box with the link (#4675); any other build sends exactly
-            // today's request. The box is kept only when the server says it made it, and only with the item and the
-            // uploaded package's digest to admit answers by.
-            let replyBox: ReplyBox? = LinkReplies.offered && itemId != nil && packageDigest != nil && replyBoxes != nil
-                ? ReplyBox.random() : nil
-            let made = await client.makeLink(
-                packet: packet, preview: preview, linksState: linksState, faultPolicy: Self.faultPolicy, replyBox: replyBox)
-            let result = made.result
-            // Before the ticket guards: a stale answer still tells the bar the sender's standing (#1728).
-            readStanding(byTap: true)
-            if let itemId, let packageDigest, let record = made.replyBoxRecord(itemId: itemId, sharedPackageDigest: packageDigest) {
-                replyBoxes?.keep(record)
+            let result: ShareLinkResult
+            if let seeded = ShareLinkUITestSeed.madeLink() {
+                // The Test Desk's offline link: nothing is sealed, sent or kept (#6109).
+                result = .link(seeded, expiresAt: nil)
+            } else {
+                var linksState = ServerFeatureState.off(.noConfig)
+                if let bridge {
+                    // A fresh switch, not a cached one: the sender is waiting and the request is theirs.
+                    await bridge.refreshConfigOnly()
+                    linksState = await bridge.state(of: ServerService.links)
+                }
+                guard requests.accepts(ticket) else { return }
+                let client = makeClient()
+                // A build whose links take answers sends a fresh reply box with the link (#4675); any other build sends exactly
+                // today's request. The box is kept only when the server says it made it, and only with the item and the
+                // uploaded package's digest to admit answers by.
+                let replyBox: ReplyBox? = LinkReplies.offered && itemId != nil && packageDigest != nil && replyBoxes != nil
+                    ? ReplyBox.random() : nil
+                let made = await client.makeLink(
+                    packet: packet, preview: preview, linksState: linksState, faultPolicy: Self.faultPolicy, replyBox: replyBox)
+                result = made.result
+                // Before the ticket guards: a stale answer still tells the bar the sender's standing (#1728).
+                readStanding(byTap: true)
+                if let itemId, let packageDigest, let record = made.replyBoxRecord(itemId: itemId, sharedPackageDigest: packageDigest) {
+                    replyBoxes?.keep(record)
+                }
             }
             // The listener went back or changed the selection meanwhile: this link is for a packet the screen no
             // longer shows, so no sheet opens for it.
@@ -239,7 +246,9 @@ final class ShareLinkSender: ObservableObject {
                 pendingSentLink = itemId.flatMap { SentShareLink(link: url, serverExpiresAt: expiresAt, itemID: $0, createdAt: Date()) }
                 // The check starts first so its id is known, then the text is written, all before the sheet opens:
                 // the sheet never sees an empty or stale text. The check runs beside the sheet and never delays it (#4454).
-                playCheckLinkID = playChecker.check(link: url, title: preview.source.title, packetBytes: packet.count)
+                playCheckLinkID = ShareLinkUITestSeed.isOn
+                    ? playChecker.seed(link: url, outcome: .problem(.noEpisodeAudio))
+                    : playChecker.check(link: url, title: preview.source.title, packetBytes: packet.count)
                 announcedLinkID = nil
                 announcementWaitsForCause = false
                 // A cause or feed-check result belongs to the link it was found for; the new link reads its own.
@@ -1188,7 +1197,18 @@ final class ShareLinkPlayChecker: ObservableObject {
     }
 
     private func publish() {
-        outcomes = queue.sessions.mapValues(\.outcome)
+        outcomes = queue.sessions.mapValues(\.outcome).merging(seededOutcomes) { checked, _ in checked }
+    }
+
+    /// Outcomes set by `ShareLinkUITestSeed` for its made links, which no check reads (#6109). Empty in every real use.
+    private var seededOutcomes: [String: ShareLinkPlayCheck.Outcome] = [:]
+
+    /// Gives a seeded link its outcome at once, without loading anything. Returns the link's key, as `check` does.
+    func seed(link: URL, outcome: ShareLinkPlayCheck.Outcome) -> String? {
+        guard let id = ShareLinkPlayCheck.linkID(for: link) else { return nil }
+        seededOutcomes[id] = outcome
+        publish()
+        return id
     }
 
     private func begin(_ id: String) {

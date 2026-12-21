@@ -53,7 +53,7 @@ struct Build23SenderSharingExperience: View {
                 if case .ready = state { coordinator.recordSystemShareShown() }
             }
             .task {
-                linkSender.repairLookup = coordinator.shareLinkRepairLookup() // #6109
+                linkSender.repairLookup = ShareLinkUITestSeed.repairLookup() ?? coordinator.shareLinkRepairLookup() // #6109
                 isLinkOffered = await linkSender.isOffered()
                 // Only once links are offered: at `onAppear` the switch is still unread (#1728 Design, flow 6).
                 if isLinkOffered { await linkSender.refreshStandingIfDue() }

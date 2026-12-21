@@ -30,6 +30,20 @@ final class ShareAsLinkRenderingTests: XCTestCase {
 
     /// #3751 audit: sharing by link recorded no share signal (#483), though the file sheet does. The link's sheet now
     /// reports a completed share, and only a completed one.
+    /// The Test Desk's offline seed (#6109, `-SMSeedBlockedShareLink`) stays out of every launch without its argument,
+    /// a seeded link's outcome is there at once with nothing loaded, and an address that is no share link gets none.
+    func testTheOfflineSeedIsOffWithoutItsArgumentAndASeededOutcomeIsKept() throws {
+        XCTAssertFalse(ShareLinkUITestSeed.isOn)
+        XCTAssertNil(ShareLinkUITestSeed.madeLink())
+        XCTAssertNil(ShareLinkUITestSeed.repairLookup())
+
+        let checker = ShareLinkPlayChecker.shared
+        let link = try XCTUnwrap(URL(string: "https://seeded-link.invalid/l/\(UUID().uuidString.lowercased())"))
+        let id = try XCTUnwrap(checker.seed(link: link, outcome: .problem(.noEpisodeAudio)))
+        XCTAssertEqual(checker.outcomes[id], .problem(.noEpisodeAudio))
+        XCTAssertNil(checker.seed(link: try XCTUnwrap(URL(string: "https://seeded-link.invalid/x")), outcome: .plays))
+    }
+
     func testTheLinkSheetReportsACompletedShareOnly() {
         var shared = 0
         let box = ShareLinkMessageBox(text: "https://example.test/l/abc#k")
