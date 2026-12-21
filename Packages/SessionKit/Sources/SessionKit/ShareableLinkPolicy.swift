@@ -8,8 +8,12 @@ import Foundation
 /// trimmed private link rarely still identifies the item and a missed secret is worse than a
 /// missed match. The recipient then finds the item by title, show, GUID and duration.
 ///
-/// The checks are heuristics. They favor privacy: a false alarm costs the recipient an automatic
-/// match; a miss hands out access to someone's paid feed.
+/// The checks are heuristics, and a false alarm has a price too: the owner's own homemade podcast was held back from
+/// friends over the shape of its address (#6555). So a private provider is named by host, and a public address is not
+/// called private for a word inside a longer word, an episode label in a file name, or a file service's share link.
+///
+/// The web (`Web/src/packet/links.ts`) and the packet reader (`Contracts/tools/spoken_margins_format.py`) port these
+/// rules. All of them are tested on one table, `Contracts/fixtures/link-policy/shareable-links.json`; change it first.
 public enum ShareableLinkPolicy {
     /// Returns `value` unchanged when it is a web link that holds no access secret, otherwise nil.
     /// Packets additionally require https; their validator enforces that separately.
@@ -49,6 +53,39 @@ public enum ShareableLinkPolicy {
         "session", "credential", "jwt", "expire", "policy", "hmac", "access"
     ]
 
+    /// Ordinary words that happen to hold one of the fragments above (`monkey` holds `key`). Only a whole part of a
+    /// name is excused (`author`, `episode_author`, `searchKeywords`): `authorization` and `authorkey` stay refused.
+    private static let ordinaryNameWords: Set<String> = [
+        "keyword", "keywords", "keyboard", "keyboards", "keynote", "keynotes", "keyframe", "keyframes",
+        "monkey", "monkeys", "turkey", "donkey", "hockey", "jockey", "whiskey",
+        "author", "authors", "passage", "passages", "passenger", "passengers", "compass", "passion",
+        "hashtag", "hashtags", "design", "designs", "designer", "designers", "insight", "insights", "signal", "signals",
+        "accessibility", "accessory", "accessories"
+    ]
+
+    /// File services whose share link carries an id or a key by design: the person who made the link chose to let
+    /// anyone holding it open the file. Named by host, first path segment and parameter; the same parameter anywhere
+    /// else, and any other parameter here, is judged as usual.
+    private static let publicShareParameters: [(hosts: Set<String>, firstSegments: Set<String>, names: Set<String>)] = [
+        // https://help.dropbox.com/share/force-download shows `/scl/fi/…?rlkey=…&dl=1`.
+        (["dropbox.com", "www.dropbox.com", "dl.dropboxusercontent.com"], ["scl"], ["rlkey"]),
+        // https://developers.google.com/workspace/drive/api/guides/resource-keys: a link-shared file's extra parameter.
+        (["drive.google.com", "docs.google.com", "drive.usercontent.google.com"], ["uc", "open", "download", "file"], ["id", "resourcekey"]),
+        // https://www.backblaze.com/apidocs/b2-download-file-by-id: a file in a private bucket needs an authorization too.
+        (["f000.backblazeb2.com", "f001.backblazeb2.com", "f002.backblazeb2.com", "f003.backblazeb2.com", "f004.backblazeb2.com", "f005.backblazeb2.com"], ["b2api"], ["fileid"]),
+        // Spotify's share button adds `si`, which says who shared the link and opens nothing.
+        (["open.spotify.com"], ["episode", "show"], ["si"])
+    ]
+
+    /// Labels an episode's file name puts beside a number (`ep01`, `part2`, `v2`), and units after one (`21st`, `128kbps`).
+    private static let numberedLabels: Set<String> = [
+        "e", "ep", "eps", "episode", "s", "season", "series", "pt", "part", "v", "ver", "version", "vol", "volume",
+        "ch", "chapter", "no", "num", "number", "day", "week", "take", "track", "mix", "edit", "draft", "final", "mp"
+    ]
+    private static let numberUnits: Set<String> = [
+        "st", "nd", "rd", "th", "am", "pm", "s", "m", "h", "min", "mins", "k", "kb", "kbps", "hz", "khz"
+    ]
+
     private static func isShareableLink(_ value: String) -> Bool {
         guard let components = URLComponents(string: value), looksLikeLink(value),
               let host = components.host?.lowercased(), !host.isEmpty,
@@ -57,15 +94,20 @@ public enum ShareableLinkPolicy {
             return false
         }
         let allowsHexIdentifiers = publicHexIdentifierFeedHosts.contains(host)
-        for segment in components.percentEncodedPath.split(separator: "/") {
-            if pathSegmentHoldsCredential(String(segment), allowsHexIdentifiers: allowsHexIdentifiers) { return false }
+        let segments = components.percentEncodedPath.split(separator: "/").map(String.init)
+        for (index, segment) in segments.enumerated() {
+            if isPublicIdentifier(segments, at: index, host: host) { continue }
+            if pathSegmentHoldsCredential(segment, allowsHexIdentifiers: allowsHexIdentifiers) { return false }
         }
+        let shareNames = publicShareParameters
+            .first { $0.hosts.contains(host) && $0.firstSegments.contains(segments.first ?? "") }?.names ?? []
         // Each name and value is decoded here, not by `queryItems`, which leaves a whole item
         // undecoded when one escape in it is malformed (`?%74oken=abc%zz`, #945).
         for item in (components.percentEncodedQuery ?? "").split(separator: "&") {
             let pair = item.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-            let name = fullyDecoded(String(pair[0])).lowercased()
-            if credentialQueryNameFragments.contains(where: name.contains) { return false }
+            let name = fullyDecoded(String(pair[0]))
+            if shareNames.contains(name.lowercased()) { continue }
+            if nameHoldsCredential(name) { return false }
             if pair.count > 1, looksLikeSecret(fullyDecoded(String(pair[1]))) { return false }
         }
         if let fragment = components.percentEncodedFragment, fragmentHoldsCredential(fragment) { return false }
@@ -127,9 +169,72 @@ public enum ShareableLinkPolicy {
     /// One `name=value` item, with the query's rules: a credential-like name, or a value that is a long opaque token.
     private static func queryItemHoldsCredential(_ item: Substring) -> Bool {
         let pair = item.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-        let name = pair[0].lowercased()
-        if credentialQueryNameFragments.contains(where: name.contains) { return true }
+        if nameHoldsCredential(String(pair[0])) { return true }
         return pair.count > 1 && looksLikeSecret(String(pair[1]))
+    }
+
+    /// A parameter name that holds a credential fragment anywhere but inside an ordinary word. The words are taken out
+    /// of the name and the rest is searched as one string, so nothing but those words is excused.
+    private static func nameHoldsCredential(_ name: String) -> Bool {
+        guard credentialQueryNameFragments.contains(where: name.lowercased().contains) else { return false }
+        var rest = ""
+        var word = ""
+        func isOrdinary(_ part: String) -> Bool { ordinaryNameWords.contains(part.lowercased()) }
+        func endWord() {
+            guard !isOrdinary(word) else { rest += " "; word = ""; return }
+            // `searchKeywords` is two parts: a capital after a small letter or a digit starts the next one.
+            var part = ""
+            for character in word {
+                if let last = part.last, character.isUppercase, !last.isUppercase {
+                    rest += isOrdinary(part) ? " " : part
+                    part = ""
+                }
+                part.append(character)
+            }
+            rest += isOrdinary(part) ? " " : part
+            word = ""
+        }
+        for character in name {
+            if character.isASCII, character.isLetter || character.isNumber { word.append(character) } else { endWord(); rest.append(character) }
+        }
+        endWord()
+        let searched = rest.lowercased()
+        return credentialQueryNameFragments.contains(where: searched.contains)
+    }
+
+    /// A long path segment that a public service puts in every link of its kind, so its shape says nothing:
+    /// - a Google Drive file id (`/file/d/<id>/view`), as in `publicShareParameters`;
+    /// - a Git commit in a GitHub file link. A private repository's raw link needs a `token` as well;
+    /// - a Spotify for Creators episode page, which ends the title's words with a short id (`…-We-Begin-e2r4t5y`).
+    private static func isPublicIdentifier(_ segments: [String], at index: Int, host: String) -> Bool {
+        let segment = segments[index]
+        switch host {
+        case "drive.google.com":
+            return index == 2 && segments[0] == "file" && segments[1] == "d"
+                && segment.utf8.allSatisfy { isASCIILetterOrDigit($0) || $0 == UInt8(ascii: "-") || $0 == UInt8(ascii: "_") }
+        case "raw.githubusercontent.com":
+            return index == 2 && isCommit(segment)
+        case "github.com":
+            return index == 3 && ["raw", "blob"].contains(segments[2]) && isCommit(segment)
+        case "podcasters.spotify.com", "creators.spotify.com", "anchor.fm":
+            guard index > 0, segments[index - 1] == "episodes", let dash = segment.lastIndex(of: "-") else { return false }
+            let identifier = segment[segment.index(after: dash)...]
+            return identifier.first == "e" && (5...10).contains(identifier.utf8.count) && identifier.utf8.allSatisfy(isASCIILetterOrDigit)
+                && !pathSegmentHoldsCredential(String(segment[..<dash]), allowsHexIdentifiers: false)
+        default:
+            return false
+        }
+    }
+
+    private static func isCommit(_ value: String) -> Bool {
+        value.utf8.count == 40 && value.utf8.allSatisfy { hexValue($0) != nil }
+    }
+
+    private static func isASCIILetterOrDigit(_ byte: UInt8) -> Bool {
+        switch byte {
+        case UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "a")...UInt8(ascii: "z"), UInt8(ascii: "A")...UInt8(ascii: "Z"): true
+        default: false
+        }
     }
 
     /// The segment up to its first dot: `premium.rss` is the marker `premium`.
@@ -204,12 +309,32 @@ public enum ShareableLinkPolicy {
     /// parts mix letters and digits (`aB3x-9Qz…`). Only path segments get this: a query value or an anchor stays under
     /// the plain shape rule, since a neutral name (`?s=`, `#…`) can carry anything. A word-style token of 32+ characters
     /// in a path (`correct-horse-battery-staple-8472-x`) is the accepted miss.
+    ///
+    /// An episode's file name also puts a label beside a number (`my-show-s01e01-the-first-one`, `…-ep12-final`,
+    /// `…-55k-…`), so a part may be one of those (#6555). Two parts are enough when neither is a long number
+    /// (`ConversationsWithGrandma_20261201`): a word and a long number can be a member and their id.
     private static func isWordSlug(_ value: String) -> Bool {
         let parts = value.split(whereSeparator: { $0 == "-" || $0 == "_" }).map(String.init)
-        guard parts.count >= 3 else { return false }
+        guard parts.count >= 3 || (parts.count == 2 && parts.allSatisfy { $0.count <= 14 || !$0.allSatisfy(\.isNumber) }) else { return false }
         return parts.allSatisfy { part in
             part.unicodeScalars.allSatisfy { CharacterSet.letters.contains($0) }
                 || part.unicodeScalars.allSatisfy { CharacterSet.decimalDigits.contains($0) }
+                || isNumberedLabel(part)
+        }
+    }
+
+    /// `ep01`, `21st`, `s01e01`, or the middle of a time stamp (`2026-12-21T17-04`).
+    private static func isNumberedLabel(_ part: String) -> Bool {
+        var runs: [String] = []
+        for character in part.lowercased() {
+            if let last = runs.last?.last, last.isNumber == character.isNumber { runs[runs.count - 1].append(character) } else { runs.append(String(character)) }
+        }
+        switch runs.count {
+        case 2 where runs[0].first?.isLetter == true: return numberedLabels.contains(runs[0]) && runs[1].count <= 4
+        case 2: return runs[0].count <= 5 && numberUnits.contains(runs[1])
+        case 3: return runs[1] == "t" && runs[0].count == 2 && runs[2].count == 2
+        case 4: return runs[0] == "s" && runs[1].count <= 3 && runs[2] == "e" && runs[3].count <= 3
+        default: return false
         }
     }
 

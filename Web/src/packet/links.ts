@@ -1,6 +1,7 @@
 // Which links may travel in a packet: a port of the app's ShareableLinkPolicy
 // (Packages/SessionKit/Sources/SessionKit/ShareableLinkPolicy.swift). A link that could hold an access secret
 // (a private feed host, a "premium" path, a token-like query or fragment) is left out of the packet.
+// The reasons for each rule are in the Swift file. Both are tested on Contracts/fixtures/link-policy/shareable-links.json.
 
 const PRIVATE_HOST_SUFFIXES = [
   'patreon.com', 'patreonusercontent.com', 'supercast.com', 'supercast.tech', 'supportingcast.fm', 'memberful.com',
@@ -14,6 +15,24 @@ const PRIVATE_PATH_MARKERS = new Set([
 const CREDENTIAL_QUERY_FRAGMENTS = [
   'token', 'auth', 'key', 'secret', 'sig', 'hash', 'pass', 'pwd', 'session', 'credential', 'jwt', 'expire', 'policy',
   'hmac', 'access',
+];
+// Ordinary words that hold a fragment above (`monkey` holds `key`), excused only as a whole part of a name.
+const ORDINARY_NAME_WORDS = new Set([
+  'keyword', 'keywords', 'keyboard', 'keyboards', 'keynote', 'keynotes', 'keyframe', 'keyframes',
+  'monkey', 'monkeys', 'turkey', 'donkey', 'hockey', 'jockey', 'whiskey',
+  'author', 'authors', 'passage', 'passages', 'passenger', 'passengers', 'compass', 'passion',
+  'hashtag', 'hashtags', 'design', 'designs', 'designer', 'designers', 'insight', 'insights', 'signal', 'signals',
+  'accessibility', 'accessory', 'accessories',
+]);
+// File services whose share link carries an id or a key by design, by host, first path segment and parameter.
+const PUBLIC_SHARE_PARAMETERS: ReadonlyArray<{ hosts: string[]; firstSegments: string[]; names: string[] }> = [
+  { hosts: ['dropbox.com', 'www.dropbox.com', 'dl.dropboxusercontent.com'], firstSegments: ['scl'], names: ['rlkey'] },
+  {
+    hosts: ['drive.google.com', 'docs.google.com', 'drive.usercontent.google.com'],
+    firstSegments: ['uc', 'open', 'download', 'file'], names: ['id', 'resourcekey'],
+  },
+  { hosts: ['f000', 'f001', 'f002', 'f003', 'f004', 'f005'].map((n) => `${n}.backblazeb2.com`), firstSegments: ['b2api'], names: ['fileid'] },
+  { hosts: ['open.spotify.com'], firstSegments: ['episode', 'show'], names: ['si'] },
 ];
 
 function decodedOnce(value: string): string {
@@ -60,12 +79,19 @@ function looksLikeSecret(value: string, allowsWordSlug = false): boolean {
 }
 
 // An article's address words in a path segment, such as `analyzing-sb-27-keeping-human-control` (#6277): three or
-// more parts split by `-` or `_`, each all letters or all digits. The same rule as
-// ShareableLinkPolicy.swift's isWordSlug; query values and anchors don't get it.
+// more parts split by `-` or `_`, each all letters, all digits or an episode label (`ep01`, #6555), or two such parts
+// with no long number. The same rule as ShareableLinkPolicy.swift's isWordSlug; query values and anchors don't get it.
 function isWordSlug(value: string): boolean {
   const parts = value.split(/[-_]/).filter((part) => part.length > 0);
-  return parts.length >= 3 && parts.every((part) => /^[A-Za-z]+$/.test(part) || /^[0-9]+$/.test(part));
+  if (parts.length < 2 || (parts.length === 2 && parts.some((part) => /^[0-9]{15,}$/.test(part)))) return false;
+  return parts.every((part) => /^[A-Za-z]+$/.test(part) || /^[0-9]+$/.test(part) || NUMBERED_LABEL.test(part));
 }
+const NUMBERED_LABEL = new RegExp(`^(?:${[
+  '(?:e|ep|eps|episode|s|season|series|pt|part|v|ver|version|vol|volume|ch|chapter|no|num|number|day|week|take|track|mix|edit|draft|final|mp)[0-9]{1,4}',
+  '[0-9]{1,5}(?:st|nd|rd|th|am|pm|s|m|h|min|mins|k|kb|kbps|hz|khz)',
+  's[0-9]{1,3}e[0-9]{1,3}',
+  '[0-9]{2}t[0-9]{2}',
+].join('|')})$`, 'i');
 
 const stem = (segment: string): string => segment.split('.')[0] ?? segment;
 const isHyphenlessUUID = (value: string): boolean => /^[0-9a-fA-F]{32}$/.test(value);
@@ -86,10 +112,30 @@ function pathSegmentHoldsCredential(segment: string, allowsHex: boolean): boolea
   return looksLikeSecret(whole);
 }
 
+/** A name that holds a credential fragment once its ordinary words are taken out (`authorToken` still does). */
+function nameHoldsCredential(name: string): boolean {
+  const excused = (part: string): string => (ORDINARY_NAME_WORDS.has(part.toLowerCase()) ? ' ' : part);
+  const rest = name.replace(/[A-Za-z0-9]+/g, (word) => (excused(word) === ' ' ? ' ' : word.replace(/[A-Z]*[a-z0-9]+|[A-Z]+/g, excused)));
+  return CREDENTIAL_QUERY_FRAGMENTS.some((fragment) => rest.toLowerCase().includes(fragment));
+}
+
+/** A long path segment that a public service puts in every link of its kind: a Drive file id, a commit, a Spotify episode page. */
+function isPublicIdentifier(segments: readonly string[], index: number, host: string): boolean {
+  const segment = segments[index]!;
+  const commit = /^[0-9a-f]{40}$/i;
+  if (host === 'drive.google.com') return index === 2 && segments[0] === 'file' && segments[1] === 'd' && /^[A-Za-z0-9_-]+$/.test(segment);
+  if (host === 'raw.githubusercontent.com') return index === 2 && commit.test(segment);
+  if (host === 'github.com') return index === 3 && (segments[2] === 'raw' || segments[2] === 'blob') && commit.test(segment);
+  if (host === 'podcasters.spotify.com' || host === 'creators.spotify.com' || host === 'anchor.fm') {
+    const title = index > 0 && segments[index - 1] === 'episodes' ? /^(.*)-e[A-Za-z0-9]{4,9}$/.exec(segment)?.[1] : undefined;
+    return title !== undefined && !pathSegmentHoldsCredential(title, false);
+  }
+  return false;
+}
+
 function queryItemHoldsCredential(item: string): boolean {
   const eq = item.indexOf('=');
-  const name = (eq < 0 ? item : item.slice(0, eq)).toLowerCase();
-  if (CREDENTIAL_QUERY_FRAGMENTS.some((fragment) => name.includes(fragment))) return true;
+  if (nameHoldsCredential(eq < 0 ? item : item.slice(0, eq))) return true;
   return eq >= 0 && looksLikeSecret(item.slice(eq + 1));
 }
 
@@ -123,13 +169,16 @@ export function shareableLink(value: string | undefined): string | undefined {
   if (!host || url.username || url.password) return undefined;
   if (PRIVATE_HOST_SUFFIXES.some((suffix) => host === suffix || host.endsWith(`.${suffix}`))) return undefined;
   const allowsHex = PUBLIC_HEX_IDENTIFIER_FEED_HOSTS.includes(host);
-  for (const segment of url.pathname.split('/').filter(Boolean)) {
-    if (pathSegmentHoldsCredential(segment, allowsHex)) return undefined;
+  const segments = url.pathname.split('/').filter(Boolean);
+  for (const [index, segment] of segments.entries()) {
+    if (!isPublicIdentifier(segments, index, host) && pathSegmentHoldsCredential(segment, allowsHex)) return undefined;
   }
+  const shareNames = PUBLIC_SHARE_PARAMETERS.find((s) => s.hosts.includes(host) && s.firstSegments.includes(segments[0] ?? ''))?.names ?? [];
   for (const item of url.search.replace(/^\?/, '').split('&').filter(Boolean)) {
     const eq = item.indexOf('=');
-    const name = fullyDecoded(eq < 0 ? item : item.slice(0, eq)).toLowerCase();
-    if (CREDENTIAL_QUERY_FRAGMENTS.some((fragment) => name.includes(fragment))) return undefined;
+    const name = fullyDecoded(eq < 0 ? item : item.slice(0, eq));
+    if (shareNames.includes(name.toLowerCase())) continue;
+    if (nameHoldsCredential(name)) return undefined;
     if (eq >= 0 && looksLikeSecret(fullyDecoded(item.slice(eq + 1)))) return undefined;
   }
   if (url.hash.length > 1 && fragmentHoldsCredential(url.hash.slice(1))) return undefined;

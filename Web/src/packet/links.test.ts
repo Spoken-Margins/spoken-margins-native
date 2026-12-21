@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { shareableLink } from './links.ts';
+
+// #6555: the table the app's ShareableLinkPolicySharedTableTests and the packet reader's test read too.
+test('every row of the shared link table', () => {
+  const table = JSON.parse(readFileSync(new URL('../../../Contracts/fixtures/link-policy/shareable-links.json', import.meta.url), 'utf8')) as {
+    shareable: string[]; private: string[];
+  };
+  assert.ok(table.shareable.length > 100 && table.private.length > 200);
+  assert.deepEqual(table.shareable.filter((link) => shareableLink(link) !== link), [], 'public links withheld');
+  assert.deepEqual(table.private.filter((link) => shareableLink(link) !== undefined), [], 'private links let through');
+});
 
 // #6277: the same rule as ShareableLinkPolicyTests.testWordSlugsWithNumbersAreShareableButHyphenatedTokensAreNot.
 test('a word slug with a number in it is shareable, a hyphenated token is not', () => {

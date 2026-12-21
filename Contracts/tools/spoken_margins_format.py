@@ -32,7 +32,6 @@ import re
 import sys
 import unicodedata
 import urllib.parse
-import uuid
 import zipfile
 import zlib
 
@@ -325,17 +324,32 @@ PRIVATE_PATH_MARKERS = frozenset({'private', 'premium', 'paid', 'subscriber', 's
 CREDENTIAL_QUERY_FRAGMENTS = ('token', 'auth', 'key', 'secret', 'sig', 'hash', 'pass', 'pwd', 'session',
                               'credential', 'jwt', 'expire', 'policy', 'hmac', 'access')
 PUBLIC_HEX_IDENTIFIER_FEED_HOSTS = ('rss.amperwave.net',)
+# The false-alarm rules of #6555, as ShareableLinkPolicy.swift explains them. All ports are tested on
+# Contracts/fixtures/link-policy/shareable-links.json. This one reads a link as written: no percent-decoding, no fragment.
+ORDINARY_NAME_WORDS = frozenset({
+    'keyword', 'keywords', 'keyboard', 'keyboards', 'keynote', 'keynotes', 'keyframe', 'keyframes',
+    'monkey', 'monkeys', 'turkey', 'donkey', 'hockey', 'jockey', 'whiskey',
+    'author', 'authors', 'passage', 'passages', 'passenger', 'passengers', 'compass', 'passion',
+    'hashtag', 'hashtags', 'design', 'designs', 'designer', 'designers', 'insight', 'insights', 'signal', 'signals',
+    'accessibility', 'accessory', 'accessories'})
+PUBLIC_SHARE_PARAMETERS = (
+    (('dropbox.com', 'www.dropbox.com', 'dl.dropboxusercontent.com'), ('scl',), ('rlkey',)),
+    (('drive.google.com', 'docs.google.com', 'drive.usercontent.google.com'), ('uc', 'open', 'download', 'file'),
+     ('id', 'resourcekey')),
+    (tuple(f'f00{n}.backblazeb2.com' for n in range(6)), ('b2api',), ('fileid',)),
+    (('open.spotify.com',), ('episode', 'show'), ('si',)),
+)
+_NUMBERED_LABEL = re.compile(
+    r'(?:(?:e|ep|eps|episode|s|season|series|pt|part|v|ver|version|vol|volume|ch|chapter|no|num|number|day|week|take|track'
+    r'|mix|edit|draft|final|mp)[0-9]{1,4}|[0-9]{1,5}(?:st|nd|rd|th|am|pm|s|m|h|min|mins|k|kb|kbps|hz|khz)'
+    r'|s[0-9]{1,3}e[0-9]{1,3}|[0-9]{2}t[0-9]{2})', re.IGNORECASE)
 
 
 def _looks_like_secret(value, allows_word_slug=False):
     trimmed = value.strip('=')
-    if len(trimmed) < 32:
+    # Only a hyphenated UUID is excused, as in Swift; uuid.UUID() also takes 32 bare hex digits, a common token shape.
+    if len(trimmed) < 32 or re.fullmatch(r'[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}', trimmed):
         return False
-    try:
-        uuid.UUID(trimmed)
-        return False
-    except ValueError:
-        pass
     if not re.fullmatch(r'[A-Za-z0-9_-]+', trimmed):
         return False
     if allows_word_slug and _is_word_slug(trimmed):
@@ -345,10 +359,41 @@ def _looks_like_secret(value, allows_word_slug=False):
 
 def _is_word_slug(value):
     """An article's address words, such as `analyzing-sb-27-keeping-human-control` (#6277): three or more parts split
-    by `-` or `_`, each all letters or all digits. The same rule as
-    ShareableLinkPolicy.swift's isWordSlug; path segments only."""
+    by `-` or `_`, each all letters, all digits or an episode label (`ep01`), or two with no long number. The same rule
+    as ShareableLinkPolicy.swift's isWordSlug; path segments only."""
     parts = [part for part in re.split(r'[-_]', value) if part]
-    return len(parts) >= 3 and all(re.fullmatch(r'[A-Za-z]+', p) or re.fullmatch(r'[0-9]+', p) for p in parts)
+    if len(parts) < 2 or (len(parts) == 2 and any(re.fullmatch(r'[0-9]{15,}', p) for p in parts)):
+        return False
+    return all(re.fullmatch(r'[A-Za-z]+|[0-9]+', p) or _NUMBERED_LABEL.fullmatch(p) for p in parts)
+
+
+def _name_holds_credential(name):
+    """True when a parameter name holds a credential fragment once its ordinary words are taken out."""
+    def excused(match):
+        return ' ' if match.group().lower() in ORDINARY_NAME_WORDS else match.group()
+
+    def without_words(match):
+        whole = excused(match)
+        return whole if whole == ' ' else re.sub(r'[A-Z]*[a-z0-9]+|[A-Z]+', excused, whole)
+
+    rest = re.sub(r'[A-Za-z0-9]+', without_words, name).lower()
+    return any(fragment in rest for fragment in CREDENTIAL_QUERY_FRAGMENTS)
+
+
+def _is_public_identifier(segments, index, host):
+    """A long path segment a public service puts in every link of its kind: a Drive file id, a commit, a Spotify page."""
+    segment = segments[index]
+    if host == 'drive.google.com':
+        return index == 2 and segments[:2] == ['file', 'd'] and re.fullmatch(r'[A-Za-z0-9_-]+', segment) is not None
+    if host == 'raw.githubusercontent.com':
+        return index == 2 and re.fullmatch(r'[0-9a-fA-F]{40}', segment) is not None
+    if host == 'github.com':
+        return index == 3 and segments[2] in ('raw', 'blob') and re.fullmatch(r'[0-9a-fA-F]{40}', segment) is not None
+    if host in ('podcasters.spotify.com', 'creators.spotify.com', 'anchor.fm') and index > 0 and segments[index - 1] == 'episodes':
+        match = re.fullmatch(r'(.*)-e[A-Za-z0-9]{4,9}', segment)
+        return (match is not None and match.group(1).lower() not in PRIVATE_PATH_MARKERS
+                and not _looks_like_secret(match.group(1), allows_word_slug=True))
+    return False
 
 
 def is_shareable_link(value):
@@ -360,7 +405,10 @@ def is_shareable_link(value):
     if any(host == s or host.endswith('.' + s) for s in PRIVATE_HOST_SUFFIXES):
         return False
     allows_hex = host in PUBLIC_HEX_IDENTIFIER_FEED_HOSTS
-    for segment in (s for s in parts.path.split('/') if s):
+    segments = [s for s in parts.path.split('/') if s]
+    for index, segment in enumerate(segments):
+        if _is_public_identifier(segments, index, host):
+            continue
         stem = segment.split('.', 1)[0]
         if stem.lower() in PRIVATE_PATH_MARKERS:
             return False
@@ -368,8 +416,12 @@ def is_shareable_link(value):
             continue
         if _looks_like_secret(stem, allows_word_slug=True):
             return False
+    share_names = next((names for hosts, firsts, names in PUBLIC_SHARE_PARAMETERS
+                        if host in hosts and segments and segments[0] in firsts), ())
     for name, item_value in urllib.parse.parse_qsl(parts.query, keep_blank_values=True):
-        if any(fragment in name.lower() for fragment in CREDENTIAL_QUERY_FRAGMENTS):
+        if name.lower() in share_names:
+            continue
+        if _name_holds_credential(name):
             return False
         if _looks_like_secret(item_value):
             return False

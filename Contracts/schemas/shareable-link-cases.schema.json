@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "shareable-link-cases.schema.json",
+  "title": "Link-policy shared cases (#6458, #6555)",
+  "description": "Links that ShareableLinkPolicy keeps (shareable) and leaves out because they may hold an access secret (private). The Swift, web and packet-reader tests all read it, so the ports can't drift.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["note", "shareable", "private"],
+  "properties": {
+    "note": {"type": "string", "minLength": 1},
+    "shareable": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+    "private": {"type": "array", "minItems": 1, "items": {"type": "string"}, "uniqueItems": true}
+  }
+}
