@@ -86,6 +86,9 @@ public enum ShareableLinkPolicy {
         "e", "ep", "eps", "episode", "s", "season", "series", "pt", "part", "v", "ver", "version", "vol", "volume",
         "ch", "chapter", "no", "num", "number", "day", "week", "take", "track", "mix", "edit", "draft", "final", "mp"
     ]
+    /// Query names whose value is a title in words, so a word slug there is a title, not a token (`?title=our-family-stories-ep-12`).
+    /// Any other name, `?s=` included, can carry anything, so its value stays under the plain shape rule.
+    private static let titleQueryNames: Set<String> = ["title"]
     private static let numberUnits: Set<String> = [
         "st", "nd", "rd", "th", "am", "pm", "s", "m", "h", "min", "mins", "k", "kb", "kbps", "hz", "khz"
     ]
@@ -140,7 +143,9 @@ public enum ShareableLinkPolicy {
             let name = fullyDecoded(String(pair[0]))
             if shareNames.contains(name.lowercased()) { continue }
             if nameHoldsCredential(name) { return false }
-            if pair.count > 1, looksLikeSecret(fullyDecoded(String(pair[1]))) { return false }
+            if pair.count > 1, looksLikeSecret(fullyDecoded(String(pair[1])), allowsWordSlug: titleQueryNames.contains(name.lowercased())) {
+                return false
+            }
         }
         if let fragment = components.percentEncodedFragment, fragmentHoldsCredential(fragment) { return false }
         return true
@@ -237,10 +242,29 @@ public enum ShareableLinkPolicy {
     /// A long path segment that a public service puts in every link of its kind, so its shape says nothing:
     /// - a Google Drive file id (`/file/d/<id>/view`), as in `publicShareParameters`;
     /// - a Git commit in a GitHub file link. A private repository's raw link needs a `token` as well;
-    /// - a Spotify for Creators episode page, which ends the title's words with a short id (`…-We-Begin-e2r4t5y`).
+    /// - a Spotify for Creators episode page, which ends the title's words with a short id (`…-We-Begin-e2r4t5y`);
+    /// - a Wix site's audio file, `static.wixstatic.com/mp3/<6 hex>_<32 hex>.mp3`: the site's id and the file's;
+    /// - a GitHub gist's id, `gist.githubusercontent.com/<user>/<32 hex>/raw/[<commit>/]<file>`. A secret gist is one
+    ///   whose owner chose to let anyone holding the link read it, as with the file services above;
+    /// - a Medium story, which ends the title's words with a 12-hex id (`…/@sam/how-we-made-it-1a2b3c4d5e6f`). Its friend
+    ///   link's key is a query value (`?sk=`), judged as usual.
     private static func isPublicIdentifier(_ segments: [String], at index: Int, host: String) -> Bool {
         let segment = segments[index]
+        if host == "medium.com" || host.hasSuffix(".medium.com") {
+            guard index == segments.count - 1, let dash = segment.lastIndex(of: "-") else { return false }
+            let identifier = segment[segment.index(after: dash)...]
+            return (8...12).contains(identifier.utf8.count) && identifier.utf8.allSatisfy(isLowercaseHex)
+                && dash > segment.startIndex && !pathSegmentHoldsCredential(String(segment[..<dash]), allowsHexIdentifiers: false)
+        }
         switch host {
+        case "static.wixstatic.com":
+            guard index == 1, segments.count == 2, segments[0] == "mp3", segment.hasSuffix(".mp3") else { return false }
+            let name = Array(segment.utf8.dropLast(4))
+            return name.count == 39 && name[6] == UInt8(ascii: "_")
+                && name[..<6].allSatisfy(isLowercaseHex) && name[7...].allSatisfy(isLowercaseHex)
+        case "gist.githubusercontent.com", "gist.github.com":
+            if index == 1 { return isGistID(segment) && (segments.count == 2 || segments[2] == "raw") }
+            return index == 3 && segments[2] == "raw" && isGistID(segments[1]) && isCommit(segment)
         case "drive.google.com":
             return index == 2 && segments[0] == "file" && segments[1] == "d"
                 && segment.utf8.allSatisfy { isASCIILetterOrDigit($0) || $0 == UInt8(ascii: "-") || $0 == UInt8(ascii: "_") }
@@ -256,6 +280,14 @@ public enum ShareableLinkPolicy {
         default:
             return false
         }
+    }
+
+    private static func isGistID(_ value: String) -> Bool {
+        value.utf8.count == 32 && value.utf8.allSatisfy(isLowercaseHex)
+    }
+
+    private static func isLowercaseHex(_ byte: UInt8) -> Bool {
+        (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte) || (UInt8(ascii: "a")...UInt8(ascii: "f")).contains(byte)
     }
 
     private static func isCommit(_ value: String) -> Bool {
@@ -343,16 +375,50 @@ public enum ShareableLinkPolicy {
     /// in a path (`correct-horse-battery-staple-8472-x`) is the accepted miss.
     ///
     /// An episode's file name also puts a label beside a number (`my-show-s01e01-the-first-one`, `…-ep12-final`,
-    /// `…-55k-…`), so a part may be one of those (#6555). Two parts are enough when neither is a long number
-    /// (`ConversationsWithGrandma_20261201`): a word and a long number can be a member and their id.
+    /// `…-55k-…`), so a part may be one of those (#6555). Two parts are enough when neither is a long number and the
+    /// letters read as words (`ConversationsWithGrandma_20261201`): a word and a long number can be a member and their
+    /// id, and random letters (`QzKxPmWn…_20261201`) are not words. One part is enough when it is words in camel case
+    /// ending in a numbered label (`ConversationsWithGrandmaEpisode12`).
     private static func isWordSlug(_ value: String) -> Bool {
         let parts = value.split(whereSeparator: { $0 == "-" || $0 == "_" }).map(String.init)
-        guard parts.count >= 3 || (parts.count == 2 && parts.allSatisfy { $0.count <= 14 || !$0.allSatisfy(\.isNumber) }) else { return false }
+        if parts.count == 1 { return isCamelCaseLabel(parts[0]) }
+        guard parts.count >= 3 || (parts.count == 2 && parts.allSatisfy { part in
+            (part.count <= 14 || !part.allSatisfy(\.isNumber)) && (!part.allSatisfy(\.isLetter) || camelCaseWords(part) != nil)
+        }) else { return false }
         return parts.allSatisfy { part in
             part.unicodeScalars.allSatisfy { CharacterSet.letters.contains($0) }
                 || part.unicodeScalars.allSatisfy { CharacterSet.decimalDigits.contains($0) }
-                || isNumberedLabel(part)
+                || isNumberedLabel(part) || isCamelCaseLabel(part)
         }
+    }
+
+    /// The words of `ConversationsWithGrandma` or `ourFamily`, or nil when the letters don't read as words: each word is
+    /// two or more ASCII letters, a capital only at its start, with a vowel (`y` counts). A random run of letters
+    /// (`QzKxPm`) fails on a word with no vowel or on two capitals together.
+    private static func camelCaseWords(_ value: some StringProtocol) -> [Substring]? {
+        let letters = Substring(value)
+        guard !letters.isEmpty, letters.allSatisfy({ $0.isASCII && $0.isLetter }) else { return nil }
+        var words: [Substring] = []
+        var start = letters.startIndex
+        for index in letters.indices where index != letters.startIndex && letters[index].isUppercase {
+            words.append(letters[start..<index])
+            start = index
+        }
+        words.append(letters[start...])
+        for word in words {
+            guard word.count >= 2, word.dropFirst().allSatisfy(\.isLowercase),
+                  word.lowercased().contains(where: { "aeiouy".contains($0) }) else { return nil }
+        }
+        return words
+    }
+
+    /// Camel-case words that end in a numbered label and up to four digits: `ConversationsWithGrandmaEpisode12`.
+    private static func isCamelCaseLabel(_ part: String) -> Bool {
+        let digits = part.reversed().prefix(while: \.isNumber).count
+        guard (1...4).contains(digits), part.utf8.allSatisfy({ $0 < 0x80 }),
+              let words = camelCaseWords(part.dropLast(digits)), words.count >= 2,
+              let label = words.last else { return false }
+        return numberedLabels.contains(label.lowercased())
     }
 
     /// `ep01`, `21st`, `s01e01`, or the middle of a time stamp (`2026-12-21T17-04`).

@@ -340,10 +340,13 @@ PUBLIC_SHARE_PARAMETERS = (
     (tuple(f'f00{n}.backblazeb2.com' for n in range(6)), ('b2api',), ('fileid',)),
     (('open.spotify.com',), ('episode', 'show'), ('si',)),
 )
+LABEL_WORDS = ('e', 'ep', 'eps', 'episode', 's', 'season', 'series', 'pt', 'part', 'v', 'ver', 'version', 'vol', 'volume',
+               'ch', 'chapter', 'no', 'num', 'number', 'day', 'week', 'take', 'track', 'mix', 'edit', 'draft', 'final', 'mp')
 _NUMBERED_LABEL = re.compile(
-    r'(?:(?:e|ep|eps|episode|s|season|series|pt|part|v|ver|version|vol|volume|ch|chapter|no|num|number|day|week|take|track'
-    r'|mix|edit|draft|final|mp)[0-9]{1,4}|[0-9]{1,5}(?:st|nd|rd|th|am|pm|s|m|h|min|mins|k|kb|kbps|hz|khz)'
+    r'(?:(?:' + '|'.join(LABEL_WORDS) + r')[0-9]{1,4}|[0-9]{1,5}(?:st|nd|rd|th|am|pm|s|m|h|min|mins|k|kb|kbps|hz|khz)'
     r'|s[0-9]{1,3}e[0-9]{1,3}|[0-9]{2}t[0-9]{2})', re.IGNORECASE)
+# A query name whose value is a title in words; any other name's value stays under the plain shape rule.
+TITLE_QUERY_NAMES = ('title',)
 
 
 def _looks_like_secret(value, allows_word_slug=False):
@@ -363,9 +366,27 @@ def _is_word_slug(value):
     by `-` or `_`, each all letters, all digits or an episode label (`ep01`), or two with no long number. The same rule
     as ShareableLinkPolicy.swift's isWordSlug; path segments only."""
     parts = [part for part in re.split(r'[-_]', value) if part]
-    if len(parts) < 2 or (len(parts) == 2 and any(re.fullmatch(r'[0-9]{15,}', p) for p in parts)):
+    if len(parts) == 1:
+        return _is_camel_case_label(parts[0])
+    if len(parts) < 2 or (len(parts) == 2 and any(
+            re.fullmatch(r'[0-9]{15,}', p) or (re.fullmatch(r'[A-Za-z]+', p) and _camel_case_words(p) is None) for p in parts)):
         return False
-    return all(re.fullmatch(r'[A-Za-z]+|[0-9]+', p) or _NUMBERED_LABEL.fullmatch(p) for p in parts)
+    return all(re.fullmatch(r'[A-Za-z]+|[0-9]+', p) or _NUMBERED_LABEL.fullmatch(p) or _is_camel_case_label(p) for p in parts)
+
+
+def _camel_case_words(letters):
+    """Words of two or more letters, a capital only at a word's start, each with a vowel (`y` counts); else None."""
+    if not re.fullmatch(r'[A-Za-z][a-z]+(?:[A-Z][a-z]+)*', letters):
+        return None
+    words = re.findall(r'[A-Za-z][a-z]+', letters)
+    return words if all(re.search(r'[aeiouy]', w, re.IGNORECASE) for w in words) else None
+
+
+def _is_camel_case_label(part):
+    """`ConversationsWithGrandmaEpisode12`: camel-case words ending in a numbered label and up to four digits."""
+    match = re.fullmatch(r'([A-Za-z]+)([0-9]{1,4})', part)
+    words = _camel_case_words(match.group(1)) if match else None
+    return words is not None and len(words) >= 2 and words[-1].lower() in LABEL_WORDS
 
 
 def _name_holds_credential(name):
@@ -390,6 +411,18 @@ def _is_public_identifier(segments, index, host):
         return index == 2 and re.fullmatch(r'[0-9a-fA-F]{40}', segment) is not None
     if host == 'github.com':
         return index == 3 and segments[2] in ('raw', 'blob') and re.fullmatch(r'[0-9a-fA-F]{40}', segment) is not None
+    if host == 'medium.com' or host.endswith('.medium.com'):
+        match = re.fullmatch(r'(.+)-[0-9a-f]{8,12}', segment) if index == len(segments) - 1 else None
+        return (match is not None and match.group(1).lower() not in PRIVATE_PATH_MARKERS
+                and not _looks_like_secret(match.group(1), allows_word_slug=True))
+    if host == 'static.wixstatic.com':
+        return (index == 1 and len(segments) == 2 and segments[0] == 'mp3'
+                and re.fullmatch(r'[0-9a-f]{6}_[0-9a-f]{32}\.mp3', segment) is not None)
+    if host in ('gist.githubusercontent.com', 'gist.github.com'):
+        if index == 1:
+            return re.fullmatch(r'[0-9a-f]{32}', segment) is not None and (len(segments) == 2 or segments[2] == 'raw')
+        return (index == 3 and segments[2] == 'raw' and re.fullmatch(r'[0-9a-f]{32}', segments[1]) is not None
+                and re.fullmatch(r'[0-9a-f]{40}', segment) is not None)
     if host in ('podcasters.spotify.com', 'creators.spotify.com', 'anchor.fm') and index > 0 and segments[index - 1] == 'episodes':
         match = re.fullmatch(r'(.*)-e[A-Za-z0-9]{4,9}', segment)
         return (match is not None and match.group(1).lower() not in PRIVATE_PATH_MARKERS
@@ -430,7 +463,7 @@ def is_shareable_link(value):
             continue
         if _name_holds_credential(name):
             return False
-        if _looks_like_secret(item_value):
+        if _looks_like_secret(item_value, allows_word_slug=name.lower() in TITLE_QUERY_NAMES):
             return False
     return True
 

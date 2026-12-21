@@ -81,13 +81,34 @@ function looksLikeSecret(value: string, allowsWordSlug = false): boolean {
 // An article's address words in a path segment, such as `analyzing-sb-27-keeping-human-control` (#6277): three or
 // more parts split by `-` or `_`, each all letters, all digits or an episode label (`ep01`, #6555), or two such parts
 // with no long number. The same rule as ShareableLinkPolicy.swift's isWordSlug; query values and anchors don't get it.
+// Two parts need letters that read as words (not `QzKxPmWn…_20261201`); one part must be camel-case words ending in a
+// numbered label (`ConversationsWithGrandmaEpisode12`).
 function isWordSlug(value: string): boolean {
   const parts = value.split(/[-_]/).filter((part) => part.length > 0);
-  if (parts.length < 2 || (parts.length === 2 && parts.some((part) => /^[0-9]{15,}$/.test(part)))) return false;
-  return parts.every((part) => /^[A-Za-z]+$/.test(part) || /^[0-9]+$/.test(part) || NUMBERED_LABEL.test(part));
+  if (parts.length === 1) return isCamelCaseLabel(parts[0]!);
+  if (parts.length < 2) return false;
+  if (parts.length === 2 && parts.some((part) => /^[0-9]{15,}$/.test(part) || (/^[A-Za-z]+$/.test(part) && !camelCaseWords(part)))) return false;
+  return parts.every((part) => /^[A-Za-z]+$/.test(part) || /^[0-9]+$/.test(part) || NUMBERED_LABEL.test(part) || isCamelCaseLabel(part));
 }
+/** Words of two or more letters, a capital only at a word's start, each with a vowel (`y` counts); else undefined. */
+function camelCaseWords(letters: string): string[] | undefined {
+  if (!/^[A-Za-z][a-z]+(?:[A-Z][a-z]+)*$/.test(letters)) return undefined;
+  const words = letters.split(/(?=[A-Z])/);
+  return words.every((word) => /[aeiouy]/i.test(word)) ? words : undefined;
+}
+function isCamelCaseLabel(part: string): boolean {
+  const match = /^([A-Za-z]+)([0-9]{1,4})$/.exec(part);
+  const words = match ? camelCaseWords(match[1]!) : undefined;
+  return words !== undefined && words.length >= 2 && LABEL_WORDS.includes(words[words.length - 1]!.toLowerCase());
+}
+const LABEL_WORDS = [
+  'e', 'ep', 'eps', 'episode', 's', 'season', 'series', 'pt', 'part', 'v', 'ver', 'version', 'vol', 'volume', 'ch', 'chapter',
+  'no', 'num', 'number', 'day', 'week', 'take', 'track', 'mix', 'edit', 'draft', 'final', 'mp',
+];
+// A query name whose value is a title in words; any other name's value stays under the plain shape rule.
+const TITLE_QUERY_NAMES = ['title'];
 const NUMBERED_LABEL = new RegExp(`^(?:${[
-  '(?:e|ep|eps|episode|s|season|series|pt|part|v|ver|version|vol|volume|ch|chapter|no|num|number|day|week|take|track|mix|edit|draft|final|mp)[0-9]{1,4}',
+  `(?:${LABEL_WORDS.join('|')})[0-9]{1,4}`,
   '[0-9]{1,5}(?:st|nd|rd|th|am|pm|s|m|h|min|mins|k|kb|kbps|hz|khz)',
   's[0-9]{1,3}e[0-9]{1,3}',
   '[0-9]{2}t[0-9]{2}',
@@ -119,10 +140,23 @@ function nameHoldsCredential(name: string): boolean {
   return CREDENTIAL_QUERY_FRAGMENTS.some((fragment) => rest.toLowerCase().includes(fragment));
 }
 
-/** A long path segment that a public service puts in every link of its kind: a Drive file id, a commit, a Spotify episode page. */
+/**
+ * A long path segment that a public service puts in every link of its kind: a Drive file id, a commit, a Spotify episode
+ * page, a Wix audio file, a gist's id, a Medium story's id.
+ */
 function isPublicIdentifier(segments: readonly string[], index: number, host: string): boolean {
   const segment = segments[index]!;
   const commit = /^[0-9a-f]{40}$/i;
+  const gist = /^[0-9a-f]{32}$/;
+  if (host === 'medium.com' || host.endsWith('.medium.com')) {
+    const title = index === segments.length - 1 ? /^(.+)-[0-9a-f]{8,12}$/.exec(segment)?.[1] : undefined;
+    return title !== undefined && !pathSegmentHoldsCredential(title, false);
+  }
+  if (host === 'static.wixstatic.com') return index === 1 && segments.length === 2 && segments[0] === 'mp3' && /^[0-9a-f]{6}_[0-9a-f]{32}\.mp3$/.test(segment);
+  if (host === 'gist.githubusercontent.com' || host === 'gist.github.com') {
+    if (index === 1) return gist.test(segment) && (segments.length === 2 || segments[2] === 'raw');
+    return index === 3 && segments[2] === 'raw' && gist.test(segments[1]!) && commit.test(segment);
+  }
   if (host === 'drive.google.com') return index === 2 && segments[0] === 'file' && segments[1] === 'd' && /^[A-Za-z0-9_-]+$/.test(segment);
   if (host === 'raw.githubusercontent.com') return index === 2 && commit.test(segment);
   if (host === 'github.com') return index === 3 && (segments[2] === 'raw' || segments[2] === 'blob') && commit.test(segment);
@@ -197,7 +231,7 @@ export function shareableLink(value: string | undefined): string | undefined {
     const name = fullyDecoded(eq < 0 ? item : item.slice(0, eq));
     if (shareNames.includes(name.toLowerCase())) continue;
     if (nameHoldsCredential(name)) return undefined;
-    if (eq >= 0 && looksLikeSecret(fullyDecoded(item.slice(eq + 1)))) return undefined;
+    if (eq >= 0 && looksLikeSecret(fullyDecoded(item.slice(eq + 1)), TITLE_QUERY_NAMES.includes(name.toLowerCase()))) return undefined;
   }
   if (url.hash.length > 1 && fragmentHoldsCredential(url.hash.slice(1))) return undefined;
   return value;
