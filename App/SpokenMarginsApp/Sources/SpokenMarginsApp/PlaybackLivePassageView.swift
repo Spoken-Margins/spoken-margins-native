@@ -203,6 +203,8 @@ struct PlaybackLivePassageView: View {
     /// Each Margin row's preview text, by Margin id, so a row draws without searching the model's Margins.
     @State private var noteMarginPreviewByID: [String: String] = [:]
     @State private var marginRevision = 0
+    /// Bumped by each jump that moved playback (#5936): the selection haptic's trigger.
+    @State private var jumps = 0
 
     /// The row offset last fed to the scene, the clock's last media time, and whether the next change is the listener's
     /// own (a tap on a sentence).
@@ -275,6 +277,20 @@ struct PlaybackLivePassageView: View {
     }
     private static let litAnchor = UnitPoint(x: 0.5, y: 0.33)
 
+    /// Where playback is, for the rewind and fast-forward marks beside each sentence (#5936): the playing sentence's start
+    /// (`NowSceneJump.pivot`). Nil hides every mark: while a Margin is recorded or written, while a Margin's voice, a Margin
+    /// moment or a summary plays, and on a spoken note, whose rows already play on a tap.
+    private var jumpPivot: Int? {
+        let voiceOrSummary = model.playingImportedCommentary != nil || model.playingInterjectionAudioId != nil
+            || model.marginMoment != nil || model.snapshot.skimBridgeState != nil
+        guard NowSceneJump.marksShown(sourcePlaying: sourceOffset != nil, voiceOrSummaryPlaying: voiceOrSummary,
+                                      capturing: model.recordingNavigationIsLocked, isNote: noteWords != nil),
+              let state = scene.state else { return nil }
+        return NowSceneJump.pivot(playingSentenceStart: state.playingSentenceID,
+                                  shownSceneStart: state.shownScene.sentences.first?.start,
+                                  shownIsPlaying: !state.isReadingAnotherScene)
+    }
+
     /// What a note's scene adds to the list; nil for an article or PDF.
     private var noteList: NowSceneList.Note? {
         noteWords.map { words in
@@ -296,6 +312,7 @@ struct PlaybackLivePassageView: View {
                         cards: scene.cards, clipsVersion: scene.clipsVersion, visibleHeight: scene.visibleHeight,
                         focus: $focusedSentence, openReader: openCurrentSentence,
                         openClip: { selectedClip = $0 },
+                        jumpPivot: jumpPivot, jump: jump(toSentence:),
                         note: note, noteDrawKey: note?.drawKey
                     )
                     .equatable()
@@ -353,6 +370,7 @@ struct PlaybackLivePassageView: View {
                 TimelineClipViewer(selection: clip)
             }
             .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
+            .sensoryFeedback(.selection, trigger: jumps)
     }
 
     private func rebuild() {
@@ -435,6 +453,20 @@ struct PlaybackLivePassageView: View {
             noteFollow.pendingListenerMove = true
         }
         if voiceOverEnabled { focusedSentence = id }
+    }
+
+    /// A tap on the strip beside a sentence, or its VoiceOver action (#5936): play from the sentence's start, keeping the
+    /// play state as every other seek does. The scene is moved as the listener's own control before playback's next
+    /// offset arrives, so even a jump one sentence ahead while playing turns following on and Back to playing goes.
+    private func jump(toSentence start: Int) {
+        guard jumpPivot != nil, start != jumpPivot,
+              !model.rejectNavigationOrSessionMutationWhileRecording("play_from_sentence") else { return }
+        let moved = MainThreadOperationLabels.shared.scoped("now.sentenceJump") { model.seekText(toCharOffset: start) }
+        // A refused seek changes nothing: no haptic, no focus move, following as it was.
+        guard moved else { return }
+        scene.move(offset: start, margins: margins, byListenerControl: true)
+        jumps &+= 1
+        if voiceOverEnabled { focusedSentence = start }
     }
 
     private func updateMargins() {
@@ -541,6 +573,9 @@ private struct NowSceneList: View, Equatable {
     let focus: AccessibilityFocusState<Int?>.Binding
     let openReader: () -> Void
     let openClip: (TimelineClipSelection) -> Void
+    /// The playing sentence's start, for each row's mark (#5936); nil shows no marks.
+    let jumpPivot: Int?
+    let jump: (Int) -> Void
     /// A spoken note's scene (#4780); nil for an article or PDF.
     let note: Note?
     /// `note`'s drawing key, kept apart so `==` reads only Sendable values.
@@ -575,7 +610,7 @@ private struct NowSceneList: View, Equatable {
     nonisolated static func == (lhs: NowSceneList, rhs: NowSceneList) -> Bool {
         lhs.revision == rhs.revision && lhs.lit == rhs.lit && lhs.sourceVersion == rhs.sourceVersion
             && lhs.clipsVersion == rhs.clipsVersion && lhs.visibleHeight == rhs.visibleHeight
-            && lhs.noteDrawKey == rhs.noteDrawKey
+            && lhs.noteDrawKey == rhs.noteDrawKey && lhs.jumpPivot == rhs.jumpPivot
     }
 
     private var hint: String {
@@ -604,7 +639,10 @@ private struct NowSceneList: View, Equatable {
                         } else {
                             NowSceneRow(
                                 sentence: sentence, fragments: sourceIndex.fragments(for: sentence), isLit: sentence.id == litID,
-                                focus: focus, isTappable: true, hint: hint, onTap: { _ in openReader() }
+                                focus: focus, isTappable: true, hint: hint, onTap: { _ in openReader() },
+                                jump: sentence.id == litID ? nil
+                                    : NowSceneJump.direction(rowStart: sentence.start, playingSentenceStart: jumpPivot),
+                                onJump: jump
                             )
                         }
                     case .clip(_, let id):
@@ -661,6 +699,20 @@ private struct NowSceneRow: View {
     let hint: String
     /// Called with the sentence's id: an article opens the reader, a note plays from the sentence.
     let onTap: (Int) -> Void
+    /// Which way a jump to this sentence moves playback (#5936); nil draws no mark and the strip does nothing.
+    var jump: NowSceneJump.Direction? = nil
+    var onJump: (Int) -> Void = { _ in }
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.colorSchemeContrast) private var contrast
+    /// The mark's size, at most 16 pt so it always fits the 18 pt gutter.
+    @ScaledMetric(relativeTo: .caption) private var markSize: CGFloat = 11
+    /// The body text's line height, scaled with Dynamic Type: the diamonds and the mark are centred in it, below the
+    /// text's own padding, so they sit on the sentence's first line at every size (#5936).
+    @ScaledMetric(relativeTo: .body) private var firstLineHeight: CGFloat = 22
+    /// A caption glyph's height (the diamonds'), scaled with Dynamic Type; the mark is laid in the same height.
+    @ScaledMetric(relativeTo: .caption) private var glyphHeight: CGFloat = 13
+    /// The strip is held down: the mark shows at full strength.
+    @State private var stripPressed = false
 
     var body: some View {
         #if DEBUG
@@ -668,6 +720,14 @@ private struct NowSceneRow: View {
         #endif
         HStack(alignment: .top, spacing: 10) {
             VStack(spacing: 5) {
+                if sentence.diamonds.isEmpty, let jump {
+                    // A row with Margins shows only its diamonds; its strip still plays from it (#5936).
+                    Image(systemName: NowSceneJump.symbol(jump))
+                        .font(.system(size: min(markSize, 16), weight: .semibold))
+                        .foregroundStyle(AppColors.watchSecondary.opacity(contrast == .increased || stripPressed ? 1 : 0.6))
+                        .frame(height: glyphHeight)
+                        .accessibilityHidden(true)
+                }
                 ForEach(sentence.diamonds) { diamond in
                     Image(systemName: diamond.origin == .own ? "diamond.fill" : "diamond")
                         .font(.caption.weight(.semibold))
@@ -676,8 +736,9 @@ private struct NowSceneRow: View {
                         .accessibilityIdentifier("playback.now.passage.margin.\(diamond.id)")
                 }
             }
+            .allowsHitTesting(false)
             .frame(width: 18)
-            .padding(.top, 12)
+            .padding(.top, 10 + max(0, (firstLineHeight - glyphHeight) / 2))
             Button { onTap(sentence.id) } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(fragments) { fragment in
@@ -710,7 +771,50 @@ private struct NowSceneRow: View {
             .accessibilityRemoveTraits(isTappable ? [] : .isButton)
             .accessibilityFocused(focus, equals: sentence.id)
             .accessibilityIdentifier("playback.now.passage.sentence.\(sentence.id)")
+            .accessibilityActions {
+                if let jump {
+                    Button(NowSceneJump.actionName(jump)) { onJump(sentence.id) }
+                }
+            }
         }
+        // Behind the row, so the strip is the row's full height; the gutter above it lets taps through.
+        .background(alignment: .leading) {
+            if let jump { jumpStrip(jump) }
+        }
+    }
+
+    /// The strip that plays from this sentence (#5936): the gutter, the spacing after it and the page margin to its left,
+    /// the row's full height (rows are at least 44 pt), ending where the sentence's own button begins, so the two never
+    /// overlap. Hidden from VoiceOver, which has the row's action instead.
+    private func jumpStrip(_ jump: NowSceneJump.Direction) -> some View {
+        // The page margin (22 compact, 36 regular) less 6 pt kept clear of the screen edge.
+        let reach: CGFloat = horizontalSizeClass == .regular ? 30 : 16
+        return Button { onJump(sentence.id) } label: {
+            Color.clear
+                .frame(width: 18 + 10 + reach)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(NowSceneJumpStripStyle(pressed: $stripPressed))
+        .padding(.leading, -reach)
+        .accessibilityHidden(true)
+        .accessibilityShowsLargeContentViewer {
+            Label("Play from here", systemImage: NowSceneJump.symbol(jump))
+        }
+        .accessibilityIdentifier("playback.now.passage.jump.\(sentence.id)")
+    }
+}
+
+/// The strip draws nothing of its own; while pressed it lights the gutter faintly and the row's mark goes to full
+/// strength, so the finger sees the target.
+private struct NowSceneJumpStripStyle: ButtonStyle {
+    @Binding var pressed: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(AppColors.watchSecondary.opacity(configuration.isPressed ? 0.15 : 0),
+                        in: RoundedRectangle(cornerRadius: 8))
+            .onChange(of: configuration.isPressed) { _, isPressed in pressed = isPressed }
     }
 }
 
