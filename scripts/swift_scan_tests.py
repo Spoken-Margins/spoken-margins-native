@@ -70,6 +70,8 @@ NOT_SCANS = {
                                  'xcodebuild error lines and in a throwaway git repository it builds'),
     'test_dep_vuln_watch': ('tests the weekly dependency vulnerability watch (#6273); it reads only the bundled '
                             'JavaScript notices under App/, never Swift source'),
+    'test_owner_build_watch': ('tests the stale owner build alarm (#6703); App/ paths appear only as made-up changed '
+                               'file names in a fake GitHub compare'),
     'test_testflight_owner': ('tests the owner TestFlight upload (#6036); App/ and Packages/ appear in it and in '
                               'testflight_owner.py only as the paths that count as an app change'),
     'test_conflict_resolver': PIPELINE,
