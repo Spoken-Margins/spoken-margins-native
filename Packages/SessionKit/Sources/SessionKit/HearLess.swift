@@ -93,13 +93,7 @@ public enum HearLessWords {
 
     public static func newestLine(_ title: String) -> String { "Newest: \(title)" }
 
-    public static func hiddenOn(_ date: Date, locale: Locale = .current) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .none
-        return "Hidden \(formatter.string(from: date))"
-    }
+    public static func hiddenOn(_ date: Date) -> String { CatalogPackWords.hiddenOn(date) }
 }
 
 /// One word the sheet offers as a chip.

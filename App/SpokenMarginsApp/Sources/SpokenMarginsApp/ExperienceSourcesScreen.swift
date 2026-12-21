@@ -1202,8 +1202,8 @@ struct SourceInboxRow: View {
     var skippedWord: String? = nil
     /// A pick rule matched it: the star and the word "Pick" sit after the date.
     var isPick = false
-    /// The Show screen's rows offer **Show less like this** (#4046 PR 12); a marked episode stays listed with a "Show less"
-    /// label and its menu offers **Undo Show less**.
+    /// The Show screen's rows: an episode an older build marked Show less (#4046 PR 12) stays listed with a "Passed on"
+    /// tag (#5875). Hear less itself is offered on every followed episode, here and in New.
     var offersShowLess = false
     /// The Unfollow question opens from the screen, outside its List (#5615): on the row it closed whenever the List
     /// re-hosted the row, the #5610 class.
@@ -1243,15 +1243,31 @@ struct SourceInboxRow: View {
                 Label(dismissTitle, systemImage: dismissSystemImage)
             }
             .tint(AppColors.swipePlum)
-            // Second and not a full swipe: the first button above is the one a long swipe takes.
+            // Second and not a full swipe: the first button above is the one a long swipe takes. Hear less… took
+            // Unfollow's place here (#5875); Unfollow stays in the menus, VoiceOver and the show screen.
             if subscription != nil {
-                Button { askUnfollow() } label: {
-                    Label("Unfollow", systemImage: "minus.circle")
+                Button(action: openHearLess) {
+                    Label(HearLessWords.menuTitle, systemImage: HearLessWords.menuSymbol)
                 }
                 .tint(AppColors.swipeSlate)
+                .accessibilityIdentifier("\(identifier).hearLess")
             }
         }
         .contextMenu { rowActions }
+    }
+
+    /// The Hear less sheet (#5875), presented by the screen outside its List (#5615). A rule-guard refusal comes back
+    /// after the sheet has closed and shows as today's alert.
+    private func openHearLess() {
+        guard case .followedSource(let entry) = candidate, let subscription else { return }
+        let model = model, presenter = presenter
+        let url = artwork.artworkURL(for: subscription.id)
+        presenter?.present(id: "hearLess.\(entry.id)") {
+            HearLessSheet(model: model, subject: .entry(entry, subscription), artworkURL: url) { refusal in
+                presenter?.alert(refusal.title, message: refusal.message)
+            }
+            .environmentObject(model)
+        }
     }
 
     private func askUnfollow() {
@@ -1296,12 +1312,13 @@ struct SourceInboxRow: View {
         .accessibilityAction(named: "Add to Library", addAndOpen)
         .accessibilityAction(named: Text(dismissTitle), dismiss)
         .accessibilityActions {
+            // A Quick Folder file has no show to play from, hear less of or unfollow. Hear less… comes right after Not this
+            // episode in VoiceOver's list (#5875).
+            if subscription != nil { Button(HearLessWords.menuTitle, action: openHearLess) }
             if canQueue { Button(QueueRowAction.add.title, action: addToQueue) }
-            // A Quick Folder file has no show to play from, mute or unfollow.
             if let subscription {
                 Button("Play now", action: playNow)
-                Button("Mute this show") { model.toggleMuteSource(id: subscription.id) }
-                Button("Unfollow this show") { askUnfollow() }
+                Button(FollowingRowActions.unfollowTitle(showTitle: subscription.source.title ?? subscription.source.host)) { askUnfollow() }
             }
         }
     }
@@ -1320,27 +1337,19 @@ struct SourceInboxRow: View {
         if isFeedEntry {
             Button(action: playNow) { Label("Play now", systemImage: "play.fill") }
         }
-        Button(action: dismiss) { Label(dismissTitle, systemImage: dismissSystemImage) }
-        if offersShowLess, case .followedSource(let entry) = candidate, let subscription {
-            let marked = isShowLess
-            Button {
-                Task {
-                    if marked {
-                        await model.unmarkShowLess(entryId: entry.id, itemId: nil)
-                    } else {
-                        await model.markShowLess(ShowLessMarking.mark(entry: entry, subscription: subscription))
-                    }
+        // Not for me, Show less like this and Mute became one Hear less… (#5875), in its own section; a Quick Folder
+        // file keeps Dismiss and gets no Hear less.
+        if subscription == nil {
+            Button(action: dismiss) { Label(dismissTitle, systemImage: dismissSystemImage) }
+        } else {
+            Section {
+                Button(action: openHearLess) { Label(HearLessWords.menuTitle, systemImage: HearLessWords.menuSymbol) }
+                    .accessibilityHint(HearLessWords.menuHint)
+            }
+            Section {
+                Button(role: .destructive) { askUnfollow() } label: {
+                    Label(FollowingRowActions.unfollowTitle(showTitle: subscriptionTitle), systemImage: "minus.circle")
                 }
-            } label: {
-                Label(ShowLessWords.menuTitle(isMarked: marked), systemImage: ShowLessWords.symbol)
-            }
-        }
-        if let subscription {
-            Button { model.toggleMuteSource(id: subscription.id) } label: {
-                Label(FollowingRowActions.muteTitle(showTitle: subscriptionTitle), systemImage: "speaker.slash")
-            }
-            Button(role: .destructive) { askUnfollow() } label: {
-                Label(FollowingRowActions.unfollowTitle(showTitle: subscriptionTitle), systemImage: "minus.circle")
             }
         }
     }
@@ -1360,7 +1369,7 @@ struct SourceInboxRow: View {
         .accessibilityIdentifier("\(identifier).more")
     }
 
-    /// Marked Show less, from this screen or the episode's Item screen.
+    /// Marked Show less by an older build, from this screen or the episode's Item screen: tagged "Passed on" (#5875).
     private var isShowLess: Bool {
         guard offersShowLess, case .followedSource(let entry) = candidate else { return false }
         return model.showLessMark(entryId: entry.id, itemId: nil) != nil
@@ -1420,7 +1429,7 @@ struct SourceInboxRow: View {
     private var accessibilityLabel: String {
         let base = row?.accessibilityLabel ?? "\(title). \(provenance)"
         let extras = [
-            isPick ? "Pick." : nil, isShowLess ? ShowLessWords.label + "." : nil,
+            isPick ? "Pick." : nil, isShowLess ? HearLessWords.passedOnTag + "." : nil,
             skippedWord.map { ListeningRuleScreens.skippedLine(word: $0) + "." },
         ].compactMap { $0 }
         return ([base] + extras).joined(separator: " ")
@@ -1461,7 +1470,7 @@ struct SourceInboxRow: View {
                         .accessibilityIdentifier("\(identifier).pick")
                 }
                 if isShowLess {
-                    Label(ShowLessWords.label, systemImage: ShowLessWords.symbol)
+                    Label(HearLessWords.passedOnTag, systemImage: HearLessWords.notThisEpisodeSymbol)
                         .labelStyle(.titleAndIcon)
                         .lineLimit(1)
                         .layoutPriority(1)
@@ -1578,7 +1587,7 @@ struct SourceInboxRow: View {
         }
     }
 
-    /// "Not for me" on a followed show's episode, "Dismiss" on a Quick Folder file (#4285).
+    /// "Not this episode" (was "Not for me", #5875) on a followed show's episode, "Dismiss" on a Quick Folder file (#4285).
     private var dismissTitle: String { FollowingDismissMessages.actionTitle(isFollowedEntry: isFeedEntry) }
     private var dismissSystemImage: String { FollowingDismissMessages.actionSystemImage(isFollowedEntry: isFeedEntry) }
 

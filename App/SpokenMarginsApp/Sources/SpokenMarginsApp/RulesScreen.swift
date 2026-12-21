@@ -53,6 +53,9 @@ struct RulesScreen: View {
                     }
                 }
             }
+            // Hear less (#5875): what the listener passed on, Quiet and hid, each with its undo. Third, under Talk it over
+            // and Suggested, so J18's order holds; not on a collection's own Rules.
+            if onlyListID == nil { HearLessRulesSection(model: model, artwork: artwork) }
             if !rulesState.loaded {
                 EmptyView()
             } else if sections.isEmpty {
@@ -88,6 +91,7 @@ struct RulesScreen: View {
             await model.reloadListeningRules()
             await model.reloadFollowLists()
             if onlyListID == nil {
+                await model.reloadHearLessLedger()
                 await model.reloadRuleSuggestions()
                 await model.reloadAIRuleProposals()
                 // A summary from an earlier visit is brought up to date; a missing one is built by the task below.

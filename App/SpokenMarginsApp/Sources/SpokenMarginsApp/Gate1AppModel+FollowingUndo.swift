@@ -3,7 +3,7 @@ import SessionKit
 
 /// #477: Dismiss in Following is confirmed on the app's shared top banner, with an Undo button, as
 /// Mark Complete is (#1149). A full left swipe dismisses at once, so a stray one can be taken back.
-/// #4285: on a followed show's episode the action is "Not for me". It also writes a mark the phone keeps, so the
+/// #4285: on a followed show's episode the action is "Not for me", named "Not this episode" since Hear less (#5875). It also writes a mark the phone keeps, so the
 /// episode stays out of New after the show is unfollowed and followed again; Undo takes the mark off first.
 extension Gate1AppModel {
     /// Takes the row's own entry, not a lookup in `followedSourceEntries`: a show's Up next card can draw an episode that

@@ -51,6 +51,10 @@ extension Gate1AppModel {
             return true
         } catch {
             diagnostics["notForMeMark"] = Self.notForMeFailure(error)
+            // Today a failed mark was silent; with Hear less it says so (#5875). An episode with nothing to recognise it
+            // by is still dismissed without a mark, as before, and says nothing.
+            let unrecognisable = (error as? NotForMeStore.StoreError).map { $0 != .fileNotReadable } ?? false
+            if !unrecognisable { reportFailure(HearLessWords.failed) }
             return false
         }
     }
@@ -128,7 +132,7 @@ extension Gate1AppModel {
         return await store.hiddenSources()
     }
 
-    /// Not for me on the Show screen: first it unfollows, as Unfollow does, then it writes the hide, so the hide is
+    /// Hear less › No more <show> (was Not for me on the Show screen, #5875): first it unfollows, as Unfollow does, then it writes the hide, so the hide is
     /// never dropped by the reconcile of a list that still holds the show. Undo takes the hide off, then follows the
     /// feed again, as Unfollow's Undo does.
     func notForMeShow(_ subscription: FeedSubscription) {
@@ -143,6 +147,7 @@ extension Gate1AppModel {
             onUndo: { [weak self] in await self?.showNotForMeSourceAgain(feedURL: feedURL) },
             afterUnfollow: { [weak self] in
                 await self?.hideNotForMeSource(feedURL: feedURL, title: title, artworkURL: artwork, sourceId: sourceId)
+                await self?.reloadHearLessLedger()
             }
         )
     }

@@ -1,8 +1,8 @@
 import SessionKit
 import SwiftUI
 
-/// A followed show's own screen (#1865): its episodes newest first, with Quiet, how new items arrive
-/// and Unfollow. Opening it marks the show as looked at, which is what "N new" on Following counts from.
+/// A followed show's own screen (#1865): its episodes newest first, with how new items arrive, Hear less (Quiet, skipped
+/// words and No more, #5875) and Unfollow. Opening it marks the show as looked at, which is what "N new" on Following counts from.
 struct ExperienceShowScreen: View {
     @EnvironmentObject private var model: Gate1AppModel
     @Environment(\.dismiss) private var dismiss
@@ -23,6 +23,10 @@ struct ExperienceShowScreen: View {
     @State private var isShowingLists = false
     /// "Skipped by your rules" starts collapsed each time the screen opens (#4046 PR 10b).
     @State private var isShowingSkipped = false
+    /// The Hear less sheet (#5875), and a rule-guard refusal it hands back once it has closed.
+    @State private var isShowingHearLess = false
+    @State private var hearLessRefusal: ListeningRuleScreens.Refusal?
+    @ObservedObject private var rulesState = ListeningRulesState.shared
 
     init(subscriptionID: String, lookedAtOnOpen: Date?, artwork: FollowingArtworkCache) {
         self.subscriptionID = subscriptionID
@@ -146,6 +150,20 @@ struct ExperienceShowScreen: View {
             FollowListPickerSheet(subscription: subscription)
                 .environmentObject(model)
         }
+        .trackedSheet(isPresented: $isShowingHearLess) {
+            HearLessSheet(
+                model: model, subject: .show(subscription), artworkURL: artwork.artworkURL(for: subscription.id)
+            ) { refusal in hearLessRefusal = refusal }
+                .environmentObject(model)
+        }
+        .alert(
+            hearLessRefusal?.title ?? "",
+            isPresented: Binding(get: { hearLessRefusal != nil }, set: { if !$0 { hearLessRefusal = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(hearLessRefusal?.message ?? "")
+        }
     }
 
     /// "Skipped by your rules (<n>)", collapsed, with **Show** (#4046 PR 10b). Each row says which word skipped it, and its
@@ -232,23 +250,6 @@ struct ExperienceShowScreen: View {
     /// Each control is its own list row, so a tap on one can never reach another (Unfollow in particular).
     @ViewBuilder
     private func settingsRows(for subscription: FeedSubscription) -> some View {
-        // Quiet: the show sinks to Following's collapsed group, stops counting new episodes and stops
-        // appearing in the New list. It is still followed and its episodes are still listed here.
-        Toggle(isOn: Binding(
-            get: { subscription.state == .muted },
-            set: { _ in model.toggleMuteSource(id: subscription.id) }
-        )) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Quiet").font(.body.weight(.semibold))
-                Text("Moves this show to the bottom of Following with no count.")
-                    .font(.footnote)
-                    .foregroundStyle(AppColors.secondaryText)
-            }
-        }
-        .frame(minHeight: 44)
-        .tint(AppColors.evergreen)
-        .accessibilityIdentifier("show.quiet")
-        .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
         Picker("New episodes", selection: Binding(
             get: { subscription.newItemPolicy ?? .letMePick },
             set: { model.setFeedNewItemPolicy(id: subscription.id, policy: $0) }
@@ -259,6 +260,7 @@ struct ExperienceShowScreen: View {
         .frame(minHeight: 44)
         .accessibilityIdentifier("show.newItemPolicy")
         .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
+        hearLessRow(for: subscription)
         Button(role: .destructive) {
             model.unfollowShowWithUndo(subscription)
         } label: {
@@ -269,17 +271,38 @@ struct ExperienceShowScreen: View {
         .accessibilityHint("Stops following this show. Everything already in your Library is kept. You can undo right after.")
         .accessibilityIdentifier("show.unfollow")
         .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
-        // Not for me (#4285): unfollows, then stops the show being suggested on this iPhone. Its own row, in the
-        // same style, so a tap can never reach Unfollow.
-        Button(role: .destructive) {
-            model.notForMeShow(subscription)
-        } label: {
-            Label(FollowingDismissMessages.notForMeTitle, systemImage: FollowingDismissMessages.notForMeSystemImage)
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+    }
+
+    /// **Hear less** › with what is on (#5875): Quiet, the words this show skips. It opens the Hear less sheet without Not
+    /// this episode; Quiet and No more (was the Quiet switch and the Not for me row) live there now.
+    private func hearLessRow(for subscription: FeedSubscription) -> some View {
+        let member = FollowListEditing.member(for: subscription)
+        let words = HearLessRules.skippedWords(for: member, rules: rulesState.rules).keys.sorted()
+        let footnote = HearLessWords.showRowFootnote(isQuiet: subscription.state == .muted, skippedWords: words)
+        return Button { isShowingHearLess = true } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(HearLessWords.showRowTitle)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(AppColors.text)
+                    Text(footnote)
+                        .font(.footnote)
+                        .foregroundStyle(AppColors.secondaryText)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(AppColors.secondaryText)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.borderless)
-        .accessibilityHint(CatalogPackWords.showNotForMeHint)
-        .accessibilityIdentifier(CatalogPackWords.showNotForMeIdentifier)
+        .buttonStyle(.plain)
+        .accessibilityLabel(HearLessWords.showRowTitle)
+        .accessibilityValue(footnote)
+        .accessibilityHint(HearLessWords.menuHint)
+        .accessibilityIdentifier("show.hearLess")
         .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
     }
 
