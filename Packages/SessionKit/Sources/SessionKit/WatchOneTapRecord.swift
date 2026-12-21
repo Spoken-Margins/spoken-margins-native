@@ -47,9 +47,9 @@ public enum WatchOneTapStart: Equatable, Sendable {
     }
 
     /// Home with nothing loaded: its one button is Record.
-    public static let idleNote = "Nothing is playing. Tap Record to start a Margin."
+    public static let idleNote = "Nothing playing. Tap Record to start."
     /// Home with a paused item: its big button is "On this episode".
-    public static let pausedNote = "Paused. Tap On this episode to record."
+    public static let pausedNote = "Paused. Tap On this episode."
 }
 
 /// Stops a recording that has heard no voice at all (#6707): a start by accident, in a sleeve or a pocket, would
@@ -103,5 +103,5 @@ public struct WatchSilentStart: Equatable, Sendable {
     }
 
     /// What Home says after a recording was thrown away for silence.
-    public static let discardedNote = "Nothing was heard, so that recording was thrown away."
+    public static let discardedNote = "Nothing heard, so it was thrown away."
 }

@@ -193,11 +193,12 @@ struct WatchHomeView: View {
                 .font(.footnote)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else if case .notice(let message) = recorder.state {
-            // Where the title stood, in one line like it, so the buttons below stay where they were (#6707, #6478).
+            // Where the title stood. It arrives with the screen (a tap, or the end of a recording) and leaves only on a
+            // tap or when the app leaves the front, never on a timer, so two lines may move the buttons (#6707, #6478).
             Label(message, systemImage: "info.circle")
                 .font(.footnote)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else if lastMarginIsNews(now: now), let id = link.lastMarginId, let display = link.ledger.display(id, now: now) {
             Label(display.words, systemImage: display.symbol)
