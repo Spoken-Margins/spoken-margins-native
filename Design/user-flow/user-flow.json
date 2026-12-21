@@ -233,6 +233,7 @@
    ],
    "fed_by": [],
    "siblings": [
+    "margins-away-help",
     "record-margin-intent",
     "siri-add-margin",
     "watch-margin"
@@ -244,8 +245,9 @@
     "design_ref": null
    },
    "status": "merged-unproven",
-   "notes": "#4924 open, needs-owner, no Design comment. Shortcuts-only; no in-app entry or mention found. \"Check the Picture Later\" (on Add Voice Margin and Add Margin, off by default) lists a kept picture for one \"Keep these screenshots?\" sheet the next time the app comes forward; Help \u203a Margins \u203a Margins from screenshots draws the screenshot shortcut (#5838, ScreenshotPictureChecks.swift).",
-   "role": "step"
+   "notes": "#4924 open, needs-owner, no Design comment. Shortcuts-only; no in-app entry or mention found. \"Check the Picture Later\" (on Add Voice Margin and Add Margin, off by default) lists a kept picture for one \"Keep these screenshots?\" sheet the next time the app comes forward; Help › Margins › Margins from screenshots draws the screenshot shortcut (#5838, ScreenshotPictureChecks.swift).",
+   "role": "step",
+   "distinct_because": "takes a recording made by another app; a file can't be spoken, so it has no Siri phrase and can't share Add Margin's required text"
   },
   {
    "id": "apple-podcasts-import-guide",
@@ -1633,6 +1635,55 @@
    "notes": "Settings › Help & Diagnostics; also a root sheet (Gate1RootView.swift:87). Its 'Learn the core loop' checklist counts exporting as onboarding (HelpScreen.swift:36). Support link opens Safari (flow-map e024). #5873: for a new install Help opens on How it works and the Getting started rows; the export row is gone for every install.",
    "role": "control",
    "distinct_because": "reference for a stuck listener, reached from Settings; never on the first session's path"
+  },
+  {
+   "id": "margins-away-help",
+   "name": "Help: Without the screen (every way to make a Margin away from the screen)",
+   "job": "learn how the app works",
+   "use_cases": [
+    "podcasts",
+    "all"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "pod.listening"
+   ],
+   "before": "pod.listening",
+   "after": "pod.listening",
+   "entry": {
+    "screen": "HelpScreen",
+    "taps_from_launch": 4,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/MarginsAwayHelp.swift:1"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "one page naming each way to make a Margin away from the screen",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "siri-add-margin",
+    "record-margin-intent",
+    "add-voice-margin-intent",
+    "headphone-double-press-margin"
+   ],
+   "fed_by": [
+    "help-screen"
+   ],
+   "siblings": [
+    "help-screen"
+   ],
+   "origin": {
+    "issue": "#5877",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#5877 Design 2026-12-21"
+   },
+   "status": "built",
+   "notes": "Help › Margins and Settings › Listening (under Headphone double-press). Landing picture: live session, else what's playing, else a quick session. Rows: Siri, Action Button or Back Tap, Headphones (same stored setting as Settings), Lock Screen, Apple Watch (paired only), Margins from screenshots, Your own shortcut.",
+   "role": "control",
+   "distinct_because": "the ways to make Margins away from the screen; the tour and welcome teach the first Margin on screen"
   },
   {
    "id": "hidden-senders",
@@ -4051,7 +4102,7 @@
    },
    "output": {
     "kind": "in_app",
-    "what": "spoken Margin on the player's item or the live session",
+    "what": "spoken Margin on the player's item or the live session, or a quick session",
     "returns_via": null,
     "terminal": null
    },
@@ -4062,6 +4113,7 @@
    "siblings": [
     "add-voice-margin-intent",
     "headphone-double-press-margin",
+    "margins-away-help",
     "siri-add-margin"
    ],
    "origin": {
@@ -4072,7 +4124,8 @@
    },
    "status": "merged-unproven",
    "notes": "Flow-map job j18 (1 tap). Help teaches only the Shortcut, not the Siri phrase, until #4814's phone check (SpokenMarginsAppShortcuts.swift:34-36), so only a listener who builds a Shortcut/Back Tap finds it. Still status: needs-human-validation.",
-   "role": "step"
+   "role": "step",
+   "distinct_because": "the only route that opens the app and records live; owner 2026-11-09 and 2026-11-22"
   },
   {
    "id": "reply-mailbox",
@@ -4769,6 +4822,7 @@
    "siblings": [
     "add-voice-margin-intent",
     "headphone-double-press-margin",
+    "margins-away-help",
     "record-margin-intent",
     "watch-margin",
     "written-margin"
