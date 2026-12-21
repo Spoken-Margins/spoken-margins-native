@@ -318,7 +318,10 @@ public enum ShareableLinkPolicy {
     /// episode's file can look the same; that is the Design's accepted cost, and the audio of a show whose feed is private
     /// stays out through `AutomaticSourceAccess` (#5340). Substack's own files are left to ``needsFeedVerdict(_:)``.
     private static func isHexNamedMediaFile(_ segments: [String], at index: Int, host: String) -> Bool {
-        guard index == segments.count - 1, host != "substack.com", !host.hasSuffix(".substack.com") else { return false }
+        // `api.substack.com.` (a trailing dot) is the same host, so the dot can't move a Substack file out of its feed check.
+        var bareHost = Substring(host)
+        while bareHost.hasSuffix(".") { bareHost = bareHost.dropLast() }
+        guard index == segments.count - 1, bareHost != "substack.com", !bareHost.hasSuffix(".substack.com") else { return false }
         let parts = segments[index].split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count == 2, mediaFileExtensions.contains(parts[1].lowercased()) else { return false }
         return isHexName(String(parts[0]))

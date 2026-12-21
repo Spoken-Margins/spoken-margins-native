@@ -450,6 +450,9 @@
   "https://cdn.example.com/Zk9xQ2hTb2tlbjEyMzQ1Njc4OTBhYmNkZWZnaGlq.mp3",
   "https://example.com/episode.mp3?v=Zk9xQ2hTb2tlbjEyMzQ1Njc4OTBhYmNkZWZnaGlq",
   "https://example.com/episode.mp3?id=0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+  "https://api.substack.com./feed/podcast/135814349/b2eb329d905cd62c66e0a8a3367a745a.mp3",
+  "https://x.substack.com./0a1b2c3d4e5f60718293a4b5c6d7e8f9.mp3",
+  "https://example.com/0a1b2c3d4e5f60718293a4b5c6d7e8f9.ſrt",
   "https://onedrive.live.com/download?resid=ABC123&authkey=abc",
   "https://example.com/feed.rss?session=2",
   "https://example.com/download.php?key=episode-1.mp3"

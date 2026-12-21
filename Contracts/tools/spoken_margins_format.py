@@ -349,8 +349,8 @@ _NUMBERED_LABEL = re.compile(
 TITLE_QUERY_NAMES = ('title',)
 # Query names whose hex value is a file's version, put there to refresh a cache (`episode.mp3?v=<hash>`, #6555).
 VERSION_QUERY_NAMES = ('v', 'ver', 'version')
-_HEX_NAME = re.compile(r'[0-9a-f]{32,64}')
-_HEX_NAMED_MEDIA_FILE = re.compile(r'[0-9a-f]{32,64}\.(?:mp3|m4a|aac|ogg|oga|opus|wav|flac|mp4|m4v|webm|vtt|srt)', re.IGNORECASE)
+_HEX_NAME = re.compile(r'[0-9a-f]{32,64}', re.ASCII)
+_HEX_NAMED_MEDIA_FILE = re.compile(r'[0-9a-f]{32,64}\.(?:mp3|m4a|aac|ogg|oga|opus|wav|flac|mp4|m4v|webm|vtt|srt)', re.IGNORECASE | re.ASCII)
 
 
 def _looks_like_secret(value, allows_word_slug=False):
@@ -410,7 +410,8 @@ def _is_public_identifier(segments, index, host):
     """A long path segment a public service puts in every link of its kind: a Drive file id, a commit, a Spotify page."""
     segment = segments[index]
     # A homemade show's file named by its hash (#6555 Design item 3); Substack's own are left to the feed's verdict.
-    if (index == len(segments) - 1 and host != 'substack.com' and not host.endswith('.substack.com')
+    bare_host = host.rstrip('.')  # `api.substack.com.` is the same host: the dot can't skip a Substack file's feed check.
+    if (index == len(segments) - 1 and bare_host != 'substack.com' and not bare_host.endswith('.substack.com')
             and _HEX_NAMED_MEDIA_FILE.fullmatch(segment) and _HEX_NAME.fullmatch(segment.split('.', 1)[0])):
         return True
     if host == 'drive.google.com':

@@ -154,7 +154,9 @@ function isPublicIdentifier(segments: readonly string[], index: number, host: st
   const commit = /^[0-9a-f]{40}$/i;
   const gist = /^[0-9a-f]{32}$/;
   // A homemade show's file named by its hash (#6555 Design item 3); Substack's own are left to needsFeedVerdict.
-  if (index === segments.length - 1 && host !== 'substack.com' && !host.endsWith('.substack.com') && HEX_NAMED_MEDIA_FILE.test(segment)
+  // `api.substack.com.` (a trailing dot) is the same host, so the dot can't move a Substack file out of its feed check.
+  const bareHost = host.replace(/\.+$/, '');
+  if (index === segments.length - 1 && bareHost !== 'substack.com' && !bareHost.endsWith('.substack.com') && HEX_NAMED_MEDIA_FILE.test(segment)
     && HEX_NAME.test(segment.split('.')[0]!)) return true;
   if (host === 'medium.com' || host.endsWith('.medium.com')) {
     const title = index === segments.length - 1 ? /^(.+)-[0-9a-f]{8,12}$/.exec(segment)?.[1] : undefined;
