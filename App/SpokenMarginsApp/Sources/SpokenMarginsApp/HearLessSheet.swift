@@ -13,6 +13,8 @@ struct HearLessSheet: View {
     let model: Gate1AppModel
     let subject: HearLessSubject
     var artworkURL: URL?
+    /// Following's show artwork, for Rules pushed from **See all in Rules**.
+    var artwork = FollowingArtworkCache()
     var onRefusal: @MainActor (ListeningRuleScreens.Refusal) -> Void = { _ in }
 
     @Environment(\.dismiss) private var dismiss
@@ -54,7 +56,7 @@ struct HearLessSheet: View {
                 Text(HearLessWords.noMoreConfirmMessage(collections: choices.collections))
             }
             .navigationDestination(for: HearLessRulesLink.self) { _ in
-                RulesScreen(model: model, subscriptions: model.feedSubscriptions)
+                RulesScreen(model: model, subscriptions: model.feedSubscriptions, artwork: artwork)
             }
         }
         .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])

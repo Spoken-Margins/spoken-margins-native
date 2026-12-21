@@ -1261,9 +1261,9 @@ struct SourceInboxRow: View {
     private func openHearLess() {
         guard case .followedSource(let entry) = candidate, let subscription else { return }
         let model = model, presenter = presenter
-        let url = artwork.artworkURL(for: subscription.id)
+        let artwork = artwork, url = artwork.artworkURL(for: subscription.id)
         presenter?.present(id: "hearLess.\(entry.id)") {
-            HearLessSheet(model: model, subject: .entry(entry, subscription), artworkURL: url) { refusal in
+            HearLessSheet(model: model, subject: .entry(entry, subscription), artworkURL: url, artwork: artwork) { refusal in
                 presenter?.alert(refusal.title, message: refusal.message)
             }
             .environmentObject(model)

@@ -53,8 +53,8 @@ extension Gate1AppModel {
             diagnostics["notForMeMark"] = Self.notForMeFailure(error)
             // Today a failed mark was silent; with Hear less it says so (#5875). An episode with nothing to recognise it
             // by is still dismissed without a mark, as before, and says nothing.
-            let unrecognisable = (error as? NotForMeStore.StoreError).map { $0 != .fileNotReadable } ?? false
-            if !unrecognisable { reportFailure(HearLessWords.failed) }
+            let nothingToMarkBy = (error as? NotForMeStore.StoreError).map { $0 != .fileNotReadable } ?? false
+            if !nothingToMarkBy { reportFailure(HearLessWords.failed) }
             return false
         }
     }

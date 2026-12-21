@@ -21,6 +21,10 @@ extension Gate1AppModel {
             }
             // The mark is written before the refresh, which is the first thing that could save the episode again.
             _ = await self?.markNotForMe(entry)
+            // The learner and Rules' Hear less group read the mark at once, so the third pass on a word can already
+            // offer its rule in the next Hear less sheet (#5875); the refresh below may wait on the network.
+            await self?.reloadRuleSuggestions()
+            await self?.reloadHearLessLedger()
             await self?.reloadFollowedSourceEntries()
             await self?.performFollowedSourceRefresh(force: false, trigger: .localChange)
         }

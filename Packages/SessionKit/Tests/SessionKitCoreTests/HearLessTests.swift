@@ -214,7 +214,8 @@ final class HearLessTests: XCTestCase {
     func testSendMyListeningCarriesPassedOnEpisodesAndHiddenShows() {
         let input = ListeningReviewInput(
             now: now, subscriptions: [subscription()],
-            marks: [ShowLessMark(feedKey: feedKey, entryId: "e4", title: "Harbour notes 4", markedAt: ago(days: 3))]
+            marks: [ShowLessMark(feedKey: feedKey, entryId: "e4", title: "Harbour notes 4", markedAt: ago(days: 3)),
+                    ShowLessMark(feedKey: feedKey, entryId: "e1", title: "Crypto crash", markedAt: ago(days: 2))]
         ).addingHearLess(
             notForMe: [notForMe(1), notForMe(2, daysAgo: 60)],
             hiddenShows: [NotForMeStore.HiddenSource(catalogEntryId: nil, feedKey: "c.example/feed", title: "Hidden Show", artworkURL: nil, hiddenAt: ago(days: 2))])
@@ -222,6 +223,7 @@ final class HearLessTests: XCTestCase {
         XCTAssertTrue(markdown.contains("\"passedOn\""))
         XCTAssertTrue(markdown.contains("Crypto crash"))
         XCTAssertTrue(markdown.contains("Harbour notes 4"), "older Show less marks go too")
+        XCTAssertEqual(markdown.components(separatedBy: "\"Crypto crash\"").count - 1, 1)
         XCTAssertFalse(markdown.contains("Why crypto wins"), "outside the 30-day period")
         XCTAssertTrue(markdown.contains("\"hiddenShows\""))
         XCTAssertTrue(markdown.contains("Hidden Show"))

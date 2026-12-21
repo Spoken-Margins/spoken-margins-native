@@ -238,10 +238,10 @@ public enum HearLessEvidence {
             let mark = ShowLessMark(
                 feedKey: item.feedKey, entryId: entry?.id ?? "\(notForMePrefix)\(item.entryKey)", itemId: nil,
                 title: entry?.title ?? item.title, markedAt: item.hiddenAt)
-            let titleKey = titleKey(feedKey: item.feedKey, title: mark.title)
-            guard !ids.contains(mark.id), !titles.contains(titleKey) else { continue }
+            let key = titleKey(feedKey: item.feedKey, title: mark.title)
+            guard !ids.contains(mark.id), !titles.contains(key) else { continue }
             ids.insert(mark.id)
-            titles.insert(titleKey)
+            titles.insert(key)
             result.append(mark)
         }
         return result
@@ -249,7 +249,7 @@ public enum HearLessEvidence {
 
     static let notForMePrefix = "notforme|"
 
-    private static func titleKey(feedKey: String, title: String) -> String {
+    static func titleKey(feedKey: String, title: String) -> String {
         feedKey + "\u{1F}" + ListeningRuleMatcher.Pattern.tokens(of: title).joined(separator: " ")
     }
 }
@@ -324,10 +324,13 @@ public struct HearLessLedger: Equatable, Sendable {
             let twin = showLess.first { mark in
                 guard !claimedShowLess.contains(mark.id), mark.feedKey == item.feedKey else { return false }
                 if let entry, mark.entryId == entry.id { return true }
-                return mark.entryId.flatMap { entryById[$0] }.map { stored in
-                    NotForMeStore.entryKeys(guid: stored.episodeGUID, canonicalURL: stored.canonicalURL, audioURL: stored.audioURL)
+                if let stored = mark.entryId.flatMap({ entryById[$0] }) {
+                    return NotForMeStore.entryKeys(guid: stored.episodeGUID, canonicalURL: stored.canonicalURL, audioURL: stored.audioURL)
                         .contains(item.entryKey)
-                } ?? false
+                }
+                // No stored entry to compare keys with (Send my listening reads none): the same title in the same feed.
+                return HearLessEvidence.titleKey(feedKey: mark.feedKey, title: mark.title)
+                    == HearLessEvidence.titleKey(feedKey: item.feedKey, title: item.title)
             }
             if let twin { claimedShowLess.insert(twin.id) }
             rows.append(PassedOn(

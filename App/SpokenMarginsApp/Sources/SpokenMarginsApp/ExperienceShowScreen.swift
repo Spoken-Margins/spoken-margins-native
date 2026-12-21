@@ -152,7 +152,8 @@ struct ExperienceShowScreen: View {
         }
         .trackedSheet(isPresented: $isShowingHearLess) {
             HearLessSheet(
-                model: model, subject: .show(subscription), artworkURL: artwork.artworkURL(for: subscription.id)
+                model: model, subject: .show(subscription), artworkURL: artwork.artworkURL(for: subscription.id),
+                artwork: artwork
             ) { refusal in hearLessRefusal = refusal }
                 .environmentObject(model)
         }
