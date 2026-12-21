@@ -13,20 +13,26 @@ extension Gate1AppModel {
         let id = entry.id
         let title = entry.title
         Task { [weak self] in
-            guard let previous = try? await coordinator.dismissEntry(id: id) else { return }
-            self?.listeningSignals.dismiss(entryId: id)
-            // The banner comes first: the refresh below can wait on the network, past the Undo window.
-            self?.presentNotForMeUndo(title: title) { [weak self] in
+            guard let self, let previous = try? await coordinator.dismissEntry(id: id) else { return }
+            // The mark is written before the banner and the refresh, which is the first thing that could save the episode
+            // again. A failed write takes the dismiss back, so "Nothing changed" is true (#5875).
+            if await self.markNotForMe(entry) == .failed {
+                try? await coordinator.undoDismissEntry(id: id, restoring: previous)
+                self.reportFailure(HearLessWords.failed)
+                await self.reloadFollowedSourceEntries()
+                return
+            }
+            self.listeningSignals.dismiss(entryId: id)
+            // The banner comes before the refresh below, which can wait on the network, past the Undo window.
+            self.presentNotForMeUndo(title: title) { [weak self] in
                 self?.undoDismissedFollowedSourceEntry(id: id, restoring: previous, unmarking: entry)
             }
-            // The mark is written before the refresh, which is the first thing that could save the episode again.
-            _ = await self?.markNotForMe(entry)
             // The learner and Rules' Hear less group read the mark at once, so the third pass on a word can already
             // offer its rule in the next Hear less sheet (#5875); the refresh below may wait on the network.
-            await self?.reloadRuleSuggestions()
-            await self?.reloadHearLessLedger()
-            await self?.reloadFollowedSourceEntries()
-            await self?.performFollowedSourceRefresh(force: false, trigger: .localChange)
+            await self.reloadRuleSuggestions()
+            await self.reloadHearLessLedger()
+            await self.reloadFollowedSourceEntries()
+            await self.performFollowedSourceRefresh(force: false, trigger: .localChange)
         }
     }
 

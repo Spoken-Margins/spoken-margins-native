@@ -77,8 +77,8 @@ final class HearLessTests: XCTestCase {
         let choices = HearLessChoices.forEpisode(
             title: "Crypto markets explained at the harbour", subscription: subscription(), rules: [rule, listRule],
             suggestions: [], lists: [])
-        XCTAssertEqual(choices.words.first?.word, "harbour", "a skipped word stays reachable so it can be turned off")
-        XCTAssertEqual(choices.words.first?.skippingRuleId, "r1")
+        XCTAssertEqual(choices.words.map(\.word), ["explained", "harbour", "markets"], "longest first, ties alphabetical")
+        XCTAssertEqual(choices.words.first { $0.word == "harbour" }?.skippingRuleId, "r1", "a skipped word is ticked")
         XCTAssertFalse(choices.words.contains { $0.word == "crypto" && $0.isSkipped }, "a list rule is not this chip's")
     }
 
@@ -94,8 +94,9 @@ final class HearLessTests: XCTestCase {
     func testTheShowScreensSheetReadsTheNewestTenTitlesAndOffersNoEpisodeRow() {
         let choices = HearLessChoices.forShow(subscription: subscription(), entries: entries, rules: [], suggestions: [], lists: [])
         XCTAssertFalse(choices.offersEpisode)
-        XCTAssertEqual(choices.words.first?.word, "harbour", "found in the most titles")
-        XCTAssertTrue(choices.words.contains { $0.word == "crypto" })
+        let lengths = choices.words.map(\.word.count)
+        XCTAssertEqual(lengths, lengths.sorted(by: >), "longest first, as on the episode sheet")
+        XCTAssertEqual(choices.words.count, HearLessChoices.maximumWords)
     }
 
     func testAnOffRuleIsFoundSoATapTurnsItBackOn() {
@@ -141,6 +142,23 @@ final class HearLessTests: XCTestCase {
             subscriptions: [subscription()], entries: entries)
         XCTAssertEqual(marks.map(\.title), ["Old crypto"])
         XCTAssertEqual(marks.first?.id, "notforme|gone")
+    }
+
+    func testTwoEpisodesThatShareATitleBothCount() {
+        let sameTitle = [entry(1, "Weekly roundup"), entry(2, "Weekly roundup")]
+        let showLess = ShowLessMark(feedKey: feedKey, entryId: "e1", title: "Weekly roundup", markedAt: ago(days: 2))
+        let marks = HearLessEvidence.marks(
+            showLess: [showLess], notForMe: [notForMe(2, title: "Weekly roundup")], subscriptions: [subscription()],
+            entries: sameTitle)
+        XCTAssertEqual(marks.map(\.id), ["e1", "e2"], "the title only stands in when no entry matches")
+    }
+
+    func testAGoneEpisodeMarkedBothWaysCountsOnceByTitle() {
+        let showLess = ShowLessMark(feedKey: feedKey, entryId: "gone-id", title: "Old crypto", markedAt: ago(days: 2))
+        let marks = HearLessEvidence.marks(
+            showLess: [showLess], notForMe: [NotForMeStore.MarkedItem(feedKey: feedKey, entryKey: "gone", title: "Old crypto", hiddenAt: now)],
+            subscriptions: [subscription()], entries: entries)
+        XCTAssertEqual(marks.map(\.id), ["gone-id"])
     }
 
     // MARK: The one reader

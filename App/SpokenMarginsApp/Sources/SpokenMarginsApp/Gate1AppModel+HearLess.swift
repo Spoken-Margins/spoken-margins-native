@@ -139,15 +139,17 @@ extension Gate1AppModel {
         let change: ListeningRulesStore.Change?
         let undo: @MainActor () async -> Void
         if let suggestion = word.suggestion {
-            change = await changeListeningRules(context: HearLessWords.failed) { try await $0.turnOn(suggestion) }
+            change = await hearLessRuleChange("Turning on the suggested rule failed") { try await $0.turnOn(suggestion) }
             let id = change?.changedRuleID
             undo = { [weak self] in if let id { await self?.deleteListeningRule(id: id) } }
         } else if let off = HearLessRules.offRule(word: word.word, member: choices.member, rules: ListeningRulesState.shared.rules) {
-            change = await setListeningRuleOn(id: off.id, isOn: true)
+            change = await hearLessRuleChange("Changing the rule failed") { try await $0.setOn(id: off.id, isOn: true) }
             undo = { [weak self] in _ = await self?.setListeningRuleOn(id: off.id, isOn: false) }
         } else {
             let id = UUID().uuidString
-            change = await createListeningRule(id: id, action: .skip, wordsField: word.word, scope: .show(choices.member))
+            change = await hearLessRuleChange("Saving the rule failed") {
+                try await $0.create(action: .skip, wordsField: word.word, scope: .show(choices.member), id: id)
+            }
             undo = { [weak self] in await self?.deleteListeningRule(id: id) }
         }
         guard let change else { return nil }
@@ -158,9 +160,16 @@ extension Gate1AppModel {
         return nil
     }
 
+    /// A chip's rule change: a failure says Hear less's own words, not the Rules screen's "context: error".
+    private func hearLessRuleChange(
+        _ context: String, _ change: (ListeningRulesStore) async throws -> ListeningRulesStore.Change
+    ) async -> ListeningRulesStore.Change? {
+        await changeListeningRules(context: context, listenerMessage: HearLessWords.failed, change)
+    }
+
     /// A ticked chip: the rule is switched off, not deleted. Undo switches it on again.
     func hearLessStopSkipping(word: String, ruleId: String) async {
-        guard await setListeningRuleOn(id: ruleId, isOn: false) != nil else { return }
+        guard await hearLessRuleChange("Changing the rule failed", { try await $0.setOn(id: ruleId, isOn: false) }) != nil else { return }
         presentHearLessBanner(HearLessWords.stoppedSkippingBanner(word: word), identifier: "hearLess.skip.undo") { [weak self] in
             _ = await self?.setListeningRuleOn(id: ruleId, isOn: true)
         }

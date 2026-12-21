@@ -152,8 +152,8 @@ public struct HearLessChoices: Equatable, Sendable {
         return make(titles: Array(titles), offersEpisode: false, subscription: subscription, rules: rules, suggestions: suggestions, lists: lists)
     }
 
-    /// The chip order: a word with a live suggestion for this show first; then a word the show already skips (so it can
-    /// always be turned off from here); then the words found in most titles; then the longest; ties alphabetical.
+    /// The chip order, as the Design sets it: a word with a live suggestion for this show first, then the longest, ties
+    /// alphabetical. A skipped word that falls past three is still listed, and turned off, in Rules.
     static func make(
         titles: [String], offersEpisode: Bool, subscription: FeedSubscription, rules: [ListeningRule],
         suggestions: [RuleSuggestion], lists: [FollowList]
@@ -161,16 +161,16 @@ public struct HearLessChoices: Equatable, Sendable {
         let member = FollowListEditing.member(for: subscription)
         let showTitle = FollowingShowRows.displayTitle(of: subscription)
         let showWords = Set(ListeningRuleMatcher.Pattern.tokens(of: showTitle))
-        var counts: [String: Int] = [:]
+        var found = Set<String>()
         for title in titles {
-            for word in RuleSuggester.candidateWords(in: title) where !showWords.contains(word) { counts[word, default: 0] += 1 }
+            for word in RuleSuggester.candidateWords(in: title) where !showWords.contains(word) { found.insert(word) }
         }
         let ofShow = suggestions.filter { $0.member.matches(feedKey: member.feedKey, podcastGUID: member.podcastGUID) }
         let skipping = HearLessRules.skippedWords(for: member, rules: rules)
-        func rank(_ word: String) -> (Int, Int, Int, Int) {
-            (ofShow.contains { $0.word == word } ? 0 : 1, skipping[word] != nil ? 0 : 1, -(counts[word] ?? 0), -word.count)
+        func rank(_ word: String) -> (Int, Int) {
+            (ofShow.contains { $0.word == word } ? 0 : 1, -word.count)
         }
-        let ordered = counts.keys.sorted { lhs, rhs in
+        let ordered = found.sorted { lhs, rhs in
             let l = rank(lhs), r = rank(rhs)
             return l == r ? lhs < rhs : l < r
         }
@@ -226,7 +226,9 @@ public enum HearLessEvidence {
             uniquingKeysWith: { first, _ in first })
         let entriesBySubscription = Dictionary(grouping: entries, by: \.subscriptionId)
         var ids = Set(showLess.map(\.id))
-        var titles = Set(showLess.map { titleKey(feedKey: $0.feedKey, title: $0.title) })
+        // Titles only stand in for an episode the feed no longer lists (no entry to match by id), and only against
+        // Show less marks: two different episodes that share a title, both still in the feed, both count.
+        let showLessTitles = Set(showLess.map { titleKey(feedKey: $0.feedKey, title: $0.title) })
         var result = showLess
         for item in notForMe {
             let entry = subscriptionByKey[item.feedKey].flatMap { subscription in
@@ -238,10 +240,9 @@ public enum HearLessEvidence {
             let mark = ShowLessMark(
                 feedKey: item.feedKey, entryId: entry?.id ?? "\(notForMePrefix)\(item.entryKey)", itemId: nil,
                 title: entry?.title ?? item.title, markedAt: item.hiddenAt)
-            let key = titleKey(feedKey: item.feedKey, title: mark.title)
-            guard !ids.contains(mark.id), !titles.contains(key) else { continue }
+            guard !ids.contains(mark.id) else { continue }
+            if entry == nil, showLessTitles.contains(titleKey(feedKey: item.feedKey, title: mark.title)) { continue }
             ids.insert(mark.id)
-            titles.insert(key)
             result.append(mark)
         }
         return result

@@ -43,19 +43,20 @@ extension Gate1AppModel {
 
     /// Writes the mark for a followed show's episode. Returns whether it was written, so Undo knows whether to take
     /// one off. An episode with nothing to recognise it by, or a feed with no host, is dismissed without a mark.
-    func markNotForMe(_ entry: FeedEntry) async -> Bool {
+    enum NotForMeMarkResult { case marked, nothingToMarkBy, failed }
+
+    /// `.failed` means the write itself failed: the caller takes the dismiss back, so the "Nothing changed" banner is true.
+    func markNotForMe(_ entry: FeedEntry) async -> NotForMeMarkResult {
         guard let subscription = feedSubscriptions.first(where: { $0.id == entry.subscriptionId }),
-              let store = try? requireNotForMeStore() else { return false }
+              let store = try? requireNotForMeStore() else { return .nothingToMarkBy }
         do {
             try await store.markItem(entry, of: subscription)
-            return true
+            return .marked
         } catch {
             diagnostics["notForMeMark"] = Self.notForMeFailure(error)
-            // Today a failed mark was silent; with Hear less it says so (#5875). An episode with nothing to recognise it
-            // by is still dismissed without a mark, as before, and says nothing.
-            let nothingToMarkBy = (error as? NotForMeStore.StoreError).map { $0 != .fileNotReadable } ?? false
-            if !nothingToMarkBy { reportFailure(HearLessWords.failed) }
-            return false
+            // An episode with nothing to recognise it by is still dismissed without a mark, as before, and says nothing.
+            if let storeError = error as? NotForMeStore.StoreError, storeError != .fileNotReadable { return .nothingToMarkBy }
+            return .failed
         }
     }
 

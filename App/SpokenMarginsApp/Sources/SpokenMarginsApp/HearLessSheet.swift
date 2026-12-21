@@ -23,12 +23,13 @@ struct HearLessSheet: View {
     @ObservedObject private var suggestionsState = RuleSuggestionsState.shared
     @ObservedObject private var listsState = FollowListsState.shared
     @State private var isConfirmingNoMore = false
-    @State private var isWritingRule = false
+    /// What the sheet's own navigation has pushed: today's New rule form or Rules.
+    @State private var path: [HearLessRoute] = []
     @State private var isBusy = false
 
     var body: some View {
         let choices = model.hearLessChoices(for: subject)
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     header(choices)
@@ -55,15 +56,20 @@ struct HearLessSheet: View {
             } message: {
                 Text(HearLessWords.noMoreConfirmMessage(collections: choices.collections))
             }
-            .navigationDestination(for: HearLessRulesLink.self) { _ in
-                RulesScreen(model: model, subscriptions: model.feedSubscriptions, artwork: artwork)
+            .navigationDestination(for: HearLessRoute.self) { route in
+                switch route {
+                case .rules:
+                    RulesScreen(model: model, subscriptions: model.feedSubscriptions, artwork: artwork)
+                case .newRule:
+                    // Today's New rule form, show preset, pushed inside the sheet; saving it closes Hear less.
+                    NewRuleSheet(
+                        model: model, subscriptions: model.feedSubscriptions, initialScope: .show(choices.member),
+                        embedded: true, onSaved: { dismiss() })
+                }
             }
         }
         .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)
-        .trackedSheet(isPresented: $isWritingRule) {
-            NewRuleSheet(model: model, subscriptions: model.feedSubscriptions, initialScope: .show(choices.member))
-        }
         .accessibilityIdentifier("hearLess.sheet")
     }
 
@@ -122,7 +128,7 @@ struct HearLessSheet: View {
                 title: HearLessWords.skipAboutWord, line: nil, symbol: HearLessWords.skipAboutSymbol,
                 style: .plain, isOn: false, identifier: "hearLess.skipWord", showsChevron: true
             ) {
-                isWritingRule = true
+                path.append(.newRule)
             }
         } else {
             VStack(alignment: .leading, spacing: 10) {
@@ -190,7 +196,7 @@ struct HearLessSheet: View {
     }
 
     private var seeAllRow: some View {
-        NavigationLink(value: HearLessRulesLink()) {
+        NavigationLink(value: HearLessRoute.rules) {
             HStack {
                 Text(HearLessWords.seeAllInRules)
                     .font(.body.weight(.semibold))
@@ -233,8 +239,11 @@ struct HearLessSheet: View {
     }
 }
 
-/// The value the show sheet's **See all in Rules** pushes.
-struct HearLessRulesLink: Hashable {}
+/// What the sheet pushes: **See all in Rules**, or the New rule form from **Skip episodes about a word…**.
+enum HearLessRoute: Hashable {
+    case rules
+    case newRule
+}
 
 /// One result row: a glyph in a soft circle, the title, an optional line, ✓ when on. One button, at least 44 pt; VoiceOver
 /// reads the title and its line.
