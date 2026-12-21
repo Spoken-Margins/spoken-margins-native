@@ -12,7 +12,7 @@ Owner decision 2026-11-18: no per-PR simulator runs; main is tested on a schedul
 reads: a commit status with context `main-t3` whose state is `success` only when every app test passed.
 
 Who reads it:
-- scripts/phone-build. A build of the trunk takes the newest commit in the tip's history that main-t3 passed, not the
+- scripts/phone-build. A build of the trunk takes the nearest commit on the tip's first-parent line that main-t3 passed, not the
   tip itself, and says so when they differ; with none in reach it builds nothing. A build of a named commit (--commit)
   or a hosted build of a commit without a green main-t3 is refused with a line naming the SHA, and phone-build starts
   a main-t3 run on that commit itself (`request`) when it is on main and has no result or a runner fault, so a build
@@ -61,7 +61,8 @@ Gh = Callable[..., Optional[str]]
 HISTORY_QUERY = '''query($owner: String!, $name: String!, $expr: String!, $cursor: String) {
   repository(owner: $owner, name: $name) { object(expression: $expr) { ... on Commit {
     history(first: %d, after: $cursor) { pageInfo { hasNextPage endCursor }
-      nodes { oid status { t3: context(name: "%s") { state } launch: context(name: "%s") { state } } }
+      nodes { oid parents(first: 1) { nodes { oid } }
+        status { t3: context(name: "%s") { state } launch: context(name: "%s") { state } } }
     } } } } }''' % (HISTORY_PAGE, CONTEXT, LAUNCH_CONTEXT)
 # The GraphQL alias each context is read under in HISTORY_QUERY.
 ALIASES = {CONTEXT: 't3', LAUNCH_CONTEXT: 'launch'}
@@ -100,14 +101,47 @@ def newest_state(statuses, context: str = CONTEXT) -> tuple[Optional[str], Optio
     return (ours[0].get('state') or None), (ours[0].get('target_url') or None)
 
 
+def first_parent(node) -> Optional[str]:
+    """The oid of a history node's first parent (`parents` in HISTORY_QUERY), or None for a root or a node read without parents."""
+    parents = (((node or {}).get('parents') or {}).get('nodes')) or []
+    return ((parents[0] or {}).get('oid') or None) if parents else None
+
+
+def first_parent_line(nodes) -> tuple[list, bool]:
+    """(the nodes on the first node's first-parent line, in ancestry order; whether that line ended in `nodes`).
+
+    GitHub's `history` lists every ancestor ordered by commit date, not by ancestry (#6721): a commit whose clock ran
+    ahead sorts above its own descendants, and commits from merged branches sit between main's own. So the line is
+    walked by parent links instead: the first node is the commit itself, each next one its first parent. The line
+    ended when it reached a root; it did not when the next parent is not among `nodes` yet (a later page has it)."""
+    nodes = [n for n in nodes or [] if isinstance(n, dict) and n.get('oid')]
+    if not nodes:
+        return [], True
+    by_oid = {n['oid']: n for n in nodes}
+    line, node, seen = [], nodes[0], set()
+    while node is not None and node['oid'] not in seen:
+        seen.add(node['oid'])
+        line.append(node)
+        if 'parents' not in node:
+            return line, False  # read without parent links: where the line goes is unknown
+        parent = first_parent(node)
+        if parent is None:
+            return line, True
+        node = by_oid.get(parent)
+    return line, node is not None
+
+
+def is_green(node) -> bool:
+    """Both checks passed on a history node."""
+    status = (node or {}).get('status') or {}
+    return all(((status.get(ALIASES[c]) or {}).get('state') or '').lower() == 'success' for c in CONTEXTS)
+
+
 def newest_green(nodes) -> Optional[str]:
-    """The oid of the first commit in a history (the commit itself first) that both checks passed, or None."""
-    for node in nodes or []:
-        status = (node or {}).get('status') or {}
-        states = [((status.get(ALIASES[c]) or {}).get('state') or '').lower() for c in CONTEXTS]
-        if all(state == 'success' for state in states) and node.get('oid'):
-            return node['oid']
-    return None
+    """The oid of the nearest commit on the first node's first-parent line (the commit itself first) that both checks
+    passed, or None. Nearest by ancestry, never by commit date (#6721)."""
+    line, _ = first_parent_line(nodes)
+    return next((n['oid'] for n in line if is_green(n)), None)
 
 
 def pair_state(statuses) -> tuple[Optional[str], Optional[str], str]:
@@ -140,9 +174,10 @@ def state_and_check(gh: Gh, repo: str, sha: str) -> tuple[Optional[str], Optiona
 
 
 def green_in_history(gh: Gh, repo: str, sha: str) -> tuple[Optional[str], bool]:
-    """(the newest commit both checks passed in `sha`'s history, read). `read` is False when GitHub could not be read."""
+    """(the nearest commit on `sha`'s first-parent line that both checks passed, read). `read` is False when GitHub could not be read."""
     owner, name = repo.split('/', 1)
     cursor = None
+    nodes = []
     for _ in range(HISTORY_MAX_PAGES):
         args = ['api', 'graphql', '-f', f'query={HISTORY_QUERY}', '-f', f'owner={owner}', '-f', f'name={name}',
                 '-f', f'expr={sha}']
@@ -153,15 +188,17 @@ def green_in_history(gh: Gh, repo: str, sha: str) -> tuple[Optional[str], bool]:
             return None, False
         try:
             history = json.loads(raw)['data']['repository']['object']['history']
-            nodes = history['nodes']
+            nodes += history['nodes']
         except (ValueError, KeyError, TypeError):
             return None, False
-        green = newest_green(nodes)
+        # The pages come in commit-date order, so the line is walked again over everything read so far (#6721).
+        line, ended = first_parent_line(nodes)
+        green = next((n['oid'] for n in line if is_green(n)), None)
         if green:
             return green, True
         page = history.get('pageInfo') or {}
         cursor = page.get('endCursor') if page.get('hasNextPage') else None
-        if not cursor:
+        if ended or not cursor:
             return None, True
     print(f'main_t3_gate: read {HISTORY_DEPTH} commits of {sha[:7]}\'s history (the cap) and found no commit with '
           f'{CONTEXT} and {LAUNCH_CONTEXT} green; older commits were not read (#6704)', file=sys.stderr)

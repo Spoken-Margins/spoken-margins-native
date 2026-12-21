@@ -428,13 +428,16 @@ def slow_tier_green(sha: str) -> bool:
 # status of its own. The nearest result in its history says whether a break it would carry is already known (#5145).
 SLOW_HISTORY_QUERY = '''query($owner: String!, $name: String!, $expr: String!) {
   repository(owner: $owner, name: $name) { object(expression: $expr) { ... on Commit {
-    history(first: 100) { nodes { oid status { context(name: "main-slow") { state } } } } } } } }'''
+    history(first: 100) { nodes { oid parents(first: 1) { nodes { oid } } status { context(name: "main-slow") { state } } } }
+  } } } }'''
 
 
 def nearest_slow_result(nodes: list) -> tuple[str | None, str | None]:
     """(success|failure, oid) of the newest commit in a history, the commit itself first, that main-slow passed or
-    failed on; (None, None) when none did. `pending` and `error` (a runner fault) say nothing about the tests."""
-    for node in nodes or []:
+    failed on; (None, None) when none did. `pending` and `error` (a runner fault) say nothing about the tests. Nearest
+    by ancestry along the first-parent line, never by commit date, which is how GitHub lists a history (#6721)."""
+    line, _ = main_t3_gate.first_parent_line(nodes)
+    for node in line:
         state = (((node or {}).get('status') or {}).get('context') or {}).get('state') or ''
         if state.lower() in ('success', 'failure'):
             return state.lower(), node.get('oid')
