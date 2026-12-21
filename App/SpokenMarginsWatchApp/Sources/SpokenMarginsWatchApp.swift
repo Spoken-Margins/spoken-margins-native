@@ -44,6 +44,7 @@ struct SpokenMarginsWatchApp: App {
             case .background:
                 WatchDiagnostics.wentToBackground()
                 WatchLink.shared.appWentToBackground()
+                recorder.clearNotice() // read or missed: Home opens clean next time (#6707)
             default: break
             }
         }
@@ -190,6 +191,13 @@ struct WatchHomeView: View {
         if case .failed(let message) = recorder.state {
             Label(message, systemImage: "exclamationmark.triangle")
                 .font(.footnote)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else if case .notice(let message) = recorder.state {
+            // Where the title stood, in one line like it, so the buttons below stay where they were (#6707, #6478).
+            Label(message, systemImage: "info.circle")
+                .font(.footnote)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else if lastMarginIsNews(now: now), let id = link.lastMarginId, let display = link.ledger.display(id, now: now) {
             Label(display.words, systemImage: display.symbol)
@@ -364,6 +372,11 @@ struct WatchHomeView: View {
         case .failed(let message):
             Label(message, systemImage: "exclamationmark.triangle")
                 .font(.footnote)
+        case .notice(let message):
+            // Below Record, where "Filed in…" stands, so Record itself never moves for it (#6707, #6478).
+            Label(message, systemImage: "info.circle")
+                .font(.footnote)
+                .frame(maxWidth: .infinity, alignment: .leading)
         case .idle:
             if let id = link.lastMarginId, let display = link.ledger.display(id, now: now) {
                 Label(display.words, systemImage: display.symbol)
