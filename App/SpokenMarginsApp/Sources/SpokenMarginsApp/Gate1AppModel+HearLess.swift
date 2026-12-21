@@ -1,5 +1,6 @@
 import Foundation
 import SessionKit
+import SessionKitPersistence
 import SwiftUI
 
 /// What Rules' Hear less group lists (#5875), as the Rules screen and its lists watch it. Built by `HearLessLedger` from
