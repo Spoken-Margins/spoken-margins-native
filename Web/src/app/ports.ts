@@ -106,9 +106,10 @@ export interface PacketPort {
   readPacket(bytes: Uint8Array, fileName?: string): Promise<PacketRead>;
   /**
    * Writes one episode's Margins as a `.spokenmargins` file the iPhone app imports. `sender` is the name the friend
-   * sees on it; none leaves the file unsigned.
+   * sees on it; none leaves the file unsigned. `purpose` is `'backup'` only for the listener's own backup, which keeps
+   * the episode's audio link when its show's feed is private; anything sent is `'send'`, the default (#6555).
    */
-  writePacket(episode: Episode, margins: readonly Margin[], show?: Show, sender?: string): Promise<PacketWritten>;
+  writePacket(episode: Episode, margins: readonly Margin[], show?: Show, sender?: string, purpose?: 'send' | 'backup'): Promise<PacketWritten>;
 }
 
 /**

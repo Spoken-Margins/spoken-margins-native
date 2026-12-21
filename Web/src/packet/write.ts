@@ -26,7 +26,7 @@ import { landmarkArtifact, type LandmarkEntry } from './landmarks.ts';
 import type {
   ArtifactDescriptor, AssetDescriptor, ConversationReply, ItemIdentity, Manifest, MarginRecord,
 } from './format.ts';
-import { sendableEpisodeLinks } from './links.ts';
+import { sendableEpisodeLinks, shareableEpisodeGUID, shareableLink } from './links.ts';
 import { NotAacError, normalizeM4a } from './m4a.ts';
 import { characterCount, swiftFractionalDate, swiftJSON, swiftTrim, swiftWholeSecondDate } from './swift.ts';
 import { packetTitle } from './title.ts';
@@ -44,6 +44,12 @@ export interface WritePacketOptions {
   createdAt?: Date;
   /** Conversation ids of imported Margins (readPacket's `conversationIds`), so a reply to a reply stays in its thread. */
   conversationIds?: Readonly<Record<string, string>>;
+  /**
+   * `'backup'` for the listener's own backup ("Back up all Margins"), which goes back to the listener, not to a friend:
+   * the episode's links are kept as the link check allows, the audio link of a private feed's episode too, as before
+   * #6555, so a restored episode still plays. Anything sent or shared is `'send'`, the default, and withholds them.
+   */
+  purpose?: 'send' | 'backup';
 }
 
 export interface WrittenPacket {
@@ -136,7 +142,9 @@ export async function writePacket(episode: Episode, margins: readonly Margin[], 
   const show = options.show;
   // The show's feed link never goes in (`item.source`): no reader uses it to find the episode, and a paid feed the link
   // check doesn't recognise would travel whole (#6555). The app's own packets never carried it.
-  const links = sendableEpisodeLinks(episode, show?.feedUrl);
+  const links = options.purpose === 'backup'
+    ? { pageUrl: shareableLink(episode.pageUrl), audioUrl: shareableLink(episode.audioUrl), guid: shareableEpisodeGUID(episode.guid) }
+    : sendableEpisodeLinks(episode, show?.feedUrl);
   const enclosureURL = httpsOnly(links.audioUrl);
   const canonicalURL = httpsOnly(links.pageUrl) ?? enclosureURL;
   const guid = links.guid;
