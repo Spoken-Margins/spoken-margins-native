@@ -69,7 +69,9 @@ It looks for twenty things:
   18. a blocked-by link whose blockers are all done: closed, or open with a validation label and a merged
      Closes/Part-of PR (code landed, only a check is owed). Issues whose blockers finished over 30 days ago are
      listed, never labelled. --apply adds `ready`, or `needs-design` when the issue's newest Design comment is
-     older than its blocker finished (the design may predate what that work changed), and drops `blocked`
+     older than its blocker finished (the design may predate what that work changed), and drops `blocked`. An
+     issue with `in-progress`, or named by Closes/Part of in an open non-draft PR, is only listed (`unblocked-held`):
+     on 2026-12-19 #6519 got `ready` on top of its claim while PR #6592 built it (#6616)
   19. a `tracker` issue that got a Design comment in the last 24 hours (#5696): an approved design gets its own build
      issue the same day, in a listener area so it closes only with real-use proof; work hanging off a tracker has
      nothing for a thread to claim
@@ -78,6 +80,16 @@ It looks for twenty things:
      merges. Listed every run until it merges or closes, for the coordinator to ask him in the chat. Seven ops-private
      PRs (#6 to #18, from 2026-11-13) and #4441 waited up to 19 days: their only announcement was on GitHub, and
      scripts/owner_tap_alert.py's @mention reaches a GitHub app he doesn't read
+  21. an `owner-asked` issue that still carries `needs-design` (2026-12-18). The owner's own asks never wait for a
+     separate design pass: the thread that takes the issue runs the design pass itself (ops/claude/design-pass-brief.md),
+     posts the **Design** comment, then builds it in the same PR. Twice a fix was meant to keep design passes from
+     stalling work (#5476 on 2026-11-29, cloud design threads; #5616 and #5935 on 2026-12-01 and 12-07, a better
+     brief and a flow review), and both still let #6026 and #5838 wait in `needs-design` for 9 and 12 days: the cloud
+     design thread is started only by a dispatch step nobody ran after 2026-12-07, rule 14 (which should have said
+     so) reads GraphQL that cloud sessions are refused, the flow review never ran, and no design pass of any kind ran
+     after 2026-12-11. So this rule reads REST, is red, and --apply moves the issue itself: it removes `needs-design`,
+     adds `ready` unless another state holds the issue, and comments once. Rule 18 sends an unblocked owner ask to
+     `ready`, never back to `needs-design`
   Silent `in-progress` claims (#3247, #1507) are rule 3.
 
 --apply also closes those (rule 8), commenting once and removing only `ready` and `in-progress`. Every other label,
@@ -187,7 +199,10 @@ QUEUELESS_MARK = '<!-- sm-sweep:queueless -->'
 UNBLOCKED_MARK = '<!-- sm-sweep:unblocked -->'
 QUEUELESS_COMMENT_CAP = 10                     # rule 17: comments written per --apply run
 UNBLOCK_HOLD = HOLD_LABELS - {'blocked'}       # rule 18: `blocked` is the old hand label; the link replaces it
+CLAIMED = 'in-progress'                        # rule 18 (#6616): a claimed issue is listed, never made `ready` again
 PRIORITY_LABELS = ('priority', 'owner-asked', 'found-on-phone')
+OWNER_ASKED = 'owner-asked'                    # rule 21: the owner asked for it himself (file-issue skill)
+OWNER_DESIGN_MARK = '<!-- sm-sweep:owner-ask-design -->'
 CHECK_OWED_LABELS = {PROOF_LABEL, 'validate-by-use', 'needs-human-validation',
                      'status: needs-human-validation'}   # rule 8 (#5657): the code merged but a check is still owed
 CODE_DONE_LABELS = {PROOF_LABEL, 'validate-by-use', 'needs-human-validation', 'status: needs-human-validation',
@@ -259,9 +274,12 @@ def issue_row(issue):
 
 
 def queue_key(issue):
-    """The coordinator's order (project instructions): `priority` first, then regressions, `found-on-phone`, then oldest."""
+    """The coordinator's order (project instructions): `priority` first, then regressions, the owner's own asks
+    (`owner-asked`, 2026-12-18: they had been left out, so a free slot took an older issue first), `found-on-phone`,
+    then oldest."""
     labels = set(issue['labels'])
-    return ('priority' not in labels, 'regression' not in labels, 'found-on-phone' not in labels, issue['created_at'])
+    return ('priority' not in labels, 'regression' not in labels, OWNER_ASKED not in labels,
+            'found-on-phone' not in labels, issue['created_at'])
 
 
 def startable(ready, in_progress):
@@ -437,9 +455,10 @@ def merged_fixes(pulls, ready, ctx):
     return found
 
 
-def merged_work(pulls):
-    """{issue: {pr, merged_at}}: the newest merged trunk PR that closes an issue or says `Part of #N` (#5443). None
-    when the closed-PR read failed, so a release then falls back to plain `ready`, as before."""
+def merged_work(pulls, api):
+    """{issue: {pr, merged_at}}, read with .get or []: the newest merged trunk PR that closes an issue or says
+    `Part of #N` (#5443) and changed more than documentation (#6619). None when the closed-PR read failed, so a release
+    then falls back to plain `ready`, as before."""
     if pulls is None:
         return None
     found = {}
@@ -448,9 +467,45 @@ def merged_work(pulls):
             continue
         text = f'{pull.get("title") or ""}\n{pull.get("body") or ""}'
         for number in {int(n) for n in sm_status.CLOSING.findall(text) + PART_OF.findall(text)}:
-            if number not in found or pull['merged_at'] > found[number]['merged_at']:
-                found[number] = {'pr': pull['number'], 'merged_at': pull['merged_at']}
-    return found
+            found.setdefault(number, []).append({'pr': pull['number'], 'merged_at': pull['merged_at']})
+    return LandedWork(api, found)
+
+
+def docs_only(files):
+    """Whether a PR's changed files are all documentation: under docs/ or ending in .md."""
+    names = [f.get('filename') or '' for f in files]
+    return bool(names) and all(name.startswith('docs/') or name.endswith('.md') for name in names)
+
+
+class LandedWork:
+    """merged_work's answer. A decisions PR says `Part of #N` and changes only docs/decisions.md (#6381 for #6376 on
+    2026-12-18), so the newest PR naming an issue is not its code: rule 18 set `ready` on #6608 because #6381 "merged
+    #6376's code". Each issue's PRs are read newest first, and the first that changed more than documentation is its
+    work. Files are read only for the issues asked about (claims and open blockers), one call per PR, cached; a PR
+    whose files can't be read doesn't count."""
+
+    def __init__(self, api, candidates):
+        self._api, self._candidates, self._answers, self._docs = api, candidates, {}, {}
+
+    def _is_docs(self, number):
+        if number not in self._docs:
+            try:
+                self._docs[number] = docs_only(self._api.get(f'pulls/{number}/files?per_page=100') or [])
+            except (sm_status.GitHubError, AttributeError, TypeError):
+                self._docs[number] = True
+        return self._docs[number]
+
+    def get(self, number, default=None):
+        if number not in self._answers:
+            newest_first = sorted(self._candidates.get(number, []), key=lambda c: c['merged_at'], reverse=True)
+            self._answers[number] = next((c for c in newest_first if not self._is_docs(c['pr'])), None)
+        return self._answers[number] if self._answers[number] is not None else default
+
+    def __getitem__(self, number):
+        found = self.get(number)
+        if found is None:
+            raise KeyError(number)
+        return found
 
 
 # ---- Drift between GitHub and the code (rules 9 to 11 and 13, report only) --------------------------------------------
@@ -631,12 +686,25 @@ def queueless(issues):
     return rows
 
 
-def unblocked(api, issues, landed, now):
+def owner_asks_in_design(issues):
+    """Rule 21 (2026-12-18): open `owner-asked` issues that still carry `needs-design`, oldest first. Read from the
+    REST listing, so it works in a cloud session, where rule 14's GraphQL scan is refused."""
+    rows = [row for row in issues if OWNER_ASKED in row['labels'] and NEEDS_DESIGN in row['labels']
+            and OUTSIDE_LABEL not in row['labels']]
+    return sorted(rows, key=lambda row: (row['created_at'], row['number']))
+
+
+def unblocked(api, issues, landed, now, built_by=None):
     """Rule 18: issues with blocked-by links whose blockers are all done, and nothing else holds them. A blocker is
     done when it is closed, or open with `agent-verify` (its code merged; only the real-use run is owed, which would
     otherwise hold the next issue for days). Open blockers count only with a merged Closes/Part-of PR and one of
     CODE_DONE_LABELS (#5474 waited on #5472, whose code merged on 2026-12-01 and which stays open for an owner check). Returns rows with `recheck` set when the newest Design comment is
-    older than the moment the last blocker finished."""
+    older than the moment the last blocker finished.
+
+    An issue a thread has claimed (`in-progress`) or an open non-draft PR builds (`built_by`: issue -> PR, from the
+    snapshot's Closes/Part-of reading) is returned with `held` set and is never labelled (#6616: #6519 got `ready` on
+    top of `in-progress` while PR #6592 was armed for it, and a second thread was started on it)."""
+    built_by = built_by or {}
     found = []
     for row in issues:
         labels = set(row['labels'])
@@ -662,8 +730,10 @@ def unblocked(api, issues, landed, now):
             designs = [c['created_at'] for c in comments if DESIGN_COMMENT.search(c.get('body') or '')]
             design_at = max(designs) if designs else None
             finished = max(b['at'] for b in done)
+            held = ('claimed (`in-progress`)' if CLAIMED in labels
+                    else f'built by PR #{built_by[row["number"]]}' if row['number'] in built_by else None)
             found.append({'number': row['number'], 'title': row['title'], 'labels': sorted(labels),
-                          'blockers': done, 'design_at': design_at, 'finished_at': finished,
+                          'blockers': done, 'design_at': design_at, 'finished_at': finished, 'held': held,
                           'recheck': bool(design_at and finished and design_at < finished),
                           'old': bool(finished and (now - when(finished)) > FRESH)})
     return found
@@ -901,22 +971,58 @@ def unblock(api, row):
     try:
         current = api.get(f'issues/{number}')
         names = {label['name'] for label in current.get('labels', [])}
-        if current.get('state') != 'open' or names & ({'ready'} | UNBLOCK_HOLD):
+        if row.get('held'):
+            return f'skipped: {row["held"]}'
+        if current.get('state') != 'open' or names & ({'ready', CLAIMED} | UNBLOCK_HOLD):
             return 'skipped: the issue changed while the sweep ran'
         if row.get('old'):
             return 'skipped: its blockers finished over 30 days ago, so triage decides, not the sweep'
-        label = NEEDS_DESIGN if row['recheck'] else 'ready'
+        owner_ask = OWNER_ASKED in names
+        label = NEEDS_DESIGN if row['recheck'] and not owner_ask else 'ready'
         api.post(f'issues/{number}/labels', {'labels': [label]})
         if 'blocked' in names:
             api.delete(f'issues/{number}/labels/blocked')
         done = '; '.join(f'#{b["number"]}: {b["how"]}' for b in row['blockers'])
         why = (f'Its newest Design comment ({row["design_at"][:10]}) is older than the work it waited on '
                f'(finished {row["finished_at"][:10]}), so a design pass re-checks it before anyone builds. '
-               'Check what changed since, and the issues filed meanwhile in the same area.' if row['recheck']
+               'Check what changed since, and the issues filed meanwhile in the same area.' if label == NEEDS_DESIGN
+               else 'It is the owner\'s own ask, so the thread that takes it re-checks its Design against what changed '
+               'and posts a new **Design** comment before building (rule 21).' if row['recheck']
                else 'Nothing else holds it.')
         api.post(f'issues/{number}/comments', {'body': f'{UNBLOCKED_MARK}\n**Unblocked by scripts/sm_sweep.py.** Every '
                  f'"blocked by" issue is done ({done}). Set `{label}`. {why}'})
         return f'set {label}'
+    except sm_status.GitHubError as error:
+        return f'error: {error}'
+
+
+def free_owner_ask(api, row):
+    """Rule 21's write: take `needs-design` off an owner ask and add `ready` unless another state holds it. Re-reads the
+    issue first; labels go on before the comment, and the comment is posted once (marker), so a rerun repeats nothing."""
+    number = row['number']
+    try:
+        current = api.get(f'issues/{number}')
+        names = {label['name'] for label in current.get('labels', [])}
+        if current.get('state') != 'open' or OWNER_ASKED not in names or NEEDS_DESIGN not in names:
+            return 'skipped: the issue changed while the sweep ran'
+        others = (names - {NEEDS_DESIGN}) & (STATE_LABELS | HOLD_LABELS)
+        blocked = (current.get('issue_dependencies_summary') or {}).get('blocked_by', 0)
+        parked = (current.get('milestone') or {}).get('title') == PARKED_MILESTONE
+        added = not others and not blocked and not parked
+        if added:      # `ready` goes on first, so a failed step never leaves the issue with no state
+            api.post(f'issues/{number}/labels', {'labels': ['ready']})
+        api.delete(f'issues/{number}/labels/{NEEDS_DESIGN}')
+        if not any(OWNER_DESIGN_MARK in (c.get('body') or '') for c in api.pages(f'issues/{number}/comments')):
+            held = ('Set `ready`.' if added else 'Left its other state as it is (' +
+                    (', '.join(f'`{n}`' for n in sorted(others)) or
+                     ('the Later milestone' if parked else 'an open "blocked by" link')) + ').')
+            api.post(f'issues/{number}/comments', {'body': f'{OWNER_DESIGN_MARK}\n**Owner ask: design happens in the build '
+                     f'thread (scripts/sm_sweep.py rule 21).** Removed `{NEEDS_DESIGN}`. {held} The owner\'s own asks '
+                     'never wait for a separate design pass, because twice that pass stopped running and his asks sat '
+                     'for days (#6026, #5838). The thread that takes this issue runs `ops/claude/design-pass-brief.md` '
+                     'itself first: it posts the **Design** comment here, with its mockups, then builds that Design in '
+                     'the same PR. A choice only the owner can make still goes to him as a **Decision for Cole**.'})
+        return 'set ready' if added else 'removed needs-design'
     except sm_status.GitHubError as error:
         return f'error: {error}'
 
@@ -1135,6 +1241,14 @@ def collect(api, now, snapshot=None, ops_api=None):
     merged = merged_fixes(trunk_pulls, ready, ctx)
     drifted = drift(api, now, pulls, skip={row['number'] for row in merged or []} | ctx.get('check_owed', set()),
                     recent=comments if comments_complete else None)
+    if drifted.get('design') is None and open_rows is not None:
+        # Rule 14 from the REST listing when the GraphQL scan is refused (every cloud session): without it the
+        # design-idle alarm was silent in every cloud dispatch, and no design pass ran after 2026-12-11 (rule 21).
+        # The listing has no comments or label times, so an issue counts from its filing date and a Design comment
+        # left under a `needs-design` label reads as still waiting.
+        drifted['design'] = dict(design_backlog([dict(row, comments=[]) for row in open_rows
+                                                 if OWNER_ASKED not in row['labels']],   # rule 21 moves those
+                                                comments if comments_complete else None, now), rest=True)
     try:
         gaps = schedule_gaps(api, now)
     except (sm_status.GitHubError, KeyError, TypeError, ValueError):
@@ -1143,24 +1257,27 @@ def collect(api, now, snapshot=None, ops_api=None):
         drafts = stalled_prs(api, now)
     except (sm_status.GitHubError, KeyError, TypeError, ValueError):
         drafts = None
-    landed = merged_work(trunk_pulls) or {}
+    landed = merged_work(trunk_pulls, api) or {}
     claims = []
     for issue in in_progress:
         evidence = gather_claim(api, issue['number'], now, ctx)
         state, why, last = claim_state(evidence, now)
         # Only a PR merged since this claim began says its work landed: an older slice may be why it was claimed.
-        since_claim = landed.get(issue['number'])
+        since_claim = landed.get(issue['number']) if state == 'stale' else None   # only a release reads it
         if since_claim and not (evidence.get('label_since') and since_claim['merged_at'] >= evidence['label_since']):
             since_claim = None
         claims.append(dict(issue, state=state, why=why, last_seen=last, merged_pr=since_claim))
     designs = None                # rule 19; None means the issue listing or the comment read was incomplete
     if open_rows is not None and comments_complete:
         designs = designs_on_trackers(open_rows, comments)
+    owner_design = owner_asks_in_design(open_rows) if open_rows is not None else None   # rule 21
     queue_less = free = None      # rules 17 and 18; None means the issue listing (or the dependencies read) failed
     if open_rows is not None:
         queue_less = queueless(open_rows)
         try:
-            free = unblocked(api, open_rows, landed, now)
+            built_by = {n: row['number'] for row in snapshot['prs'] if not row.get('draft')
+                        for n in (row['builds'] if 'builds' in row else row.get('closes') or [])}
+            free = unblocked(api, open_rows, landed, now, built_by)
         except (sm_status.GitHubError, KeyError, TypeError) as error:
             free = None
 
@@ -1168,7 +1285,8 @@ def collect(api, now, snapshot=None, ops_api=None):
             'tick': latest_tick(tick_comments), 'ready': ready, 'in_progress': claims, 'untriaged': untriaged, 'outside': outside, 'merged_fixes': merged, 'drift': drifted,
             'claude_active': [t['title'] for t in active], 'codex_active': [t['title'] for t in codex_active],
             'desk_seen': desk_seen, 'comments_complete': comments_complete, 'schedule_gaps': gaps,
-            'stalled_prs': drafts, 'tracker_designs': designs, 'queueless': queue_less, 'unblocked': free}
+            'stalled_prs': drafts, 'tracker_designs': designs, 'queueless': queue_less, 'unblocked': free,
+            'owner_design': owner_design}
 
 
 # ---- Deciding what to do ----------------------------------------------------------------------------------------
@@ -1248,10 +1366,27 @@ def decide(facts, window=STALE_AFTER):
             'skill), or its real state: a GitHub blocked-by link for a hold, `needs-owner`, `needs-design`, `deferred`, '
             'or `later`. A comment that says why is not a state (#4709, #5474, 2026-12-01).',
             issues=[row['number'] for row in nowhere], rows=nowhere)
+    asks = facts.get('owner_design')
+    if asks:
+        act('owner-ask-design', RED, f'{len(asks)} of the owner\'s own asks wait behind `needs-design`: ' +
+            ', '.join(f'#{row["number"]} (since {row["created_at"][:10]})' for row in asks) + '. His asks never wait '
+            'for a separate design pass (2026-12-18, #6026, #5838): --apply removes `needs-design` and adds `ready`, and '
+            'the thread that takes each one designs it first (ops/claude/design-pass-brief.md), then builds it.',
+            issues=[row['number'] for row in asks], rows=asks)
+    elif 'owner_design' in facts and asks is None:
+        act('owner-ask-unreadable', LOOK, 'rule 21 could not read the open issues, so an owner ask held in '
+            '`needs-design` would not show.')
     if facts.get('queueless') is not None and facts.get('unblocked') is None:
         act('unblock-unreadable', LOOK, 'rule 18 could not read the blocked-by links, so a finished blocker would not '
             'show: an issue may be waiting on work that is done.')
+    held = [row for row in facts.get('unblocked') or [] if row.get('held')]
+    if held:
+        act('unblocked-held', LOOK, 'every blocker is done, but already taken, so no label changes: ' +
+            '; '.join(f'#{row["number"]} {row["held"]}' for row in held) + '.',
+            issues=[row['number'] for row in held])
     for row in facts.get('unblocked') or []:
+        if row.get('held'):
+            continue
         done = ', '.join(f'#{b["number"]} ({b["how"]})' for b in row['blockers'])
         to = ('`needs-design`: its Design (' + row['design_at'][:10] + ') is older than the work it waited on, so '
               'a pass checks it first' if row['recheck'] else '`ready`')
@@ -1296,6 +1431,9 @@ def decide(facts, window=STALE_AFTER):
         first = design['waiting'][0]
         quiet = ('no design pass has stopped in 24 hours' if design.get('quiet')
                  else 'the comment read was incomplete, so whether a pass ran is unknown')
+        if design.get('rest'):
+            quiet += ' (read over REST: ages count from filing, Design comments unread)'
+
         act('design-idle', LOOK, f'{len(design["waiting"])} `needs-design` issue(s) have waited over '
             f'{DESIGN_WAIT.days} days for a Design comment (oldest #{first["number"]}, labelled '
             f'{first["design_since"][:10]}) and {quiet}: no design pass is running. Run '
@@ -1357,8 +1495,9 @@ def decide(facts, window=STALE_AFTER):
                          for g in gaps)
         act('schedule-gap', LOOK, f'{each}. GitHub\'s schedule dropped these and the VPS dispatch backstop did not start '
             'them: ask the Mac finisher\'s thread to read `journalctl -u sm-dispatch-backstop -n 20` on the VPS (a '
-            'FAILED line names the cause; no lines means the timer is off), and dispatch the workflow by hand meanwhile '
-            '(#4866, #4937).', issues=[4866])
+            'FAILED line names the cause; no lines means the timer is off). For the bridge and merge-stall, '
+            'scripts/merge_outside_watch.py --apply dispatches them and tells the owner once (#6509); dispatch any other '
+            'by hand meanwhile (#4866, #4937).', issues=[4866])
 
     taps = facts['snapshot'].get('owner_taps')      # rule 20; absent from a snapshot saved before #5696
     if taps:
@@ -1422,7 +1561,7 @@ def as_json(facts, actions, slot):
 
 def main(argv=None, api=None, now=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    parser.add_argument('--apply', action='store_true', help='release stale claims, close ready issues whose fix merged, file issues for stalled PRs, flag queueless and unblocked issues (the only writes)')
+    parser.add_argument('--apply', action='store_true', help='release stale claims, close ready issues whose fix merged, file issues for stalled PRs, flag queueless and unblocked issues, move owner asks out of needs-design (the only writes)')
     parser.add_argument('--json', action='store_true', help='print the actions as JSON')
     parser.add_argument('--status-json', metavar='FILE', help='a saved `sm_status.py --json` output; - is stdin')
     parser.add_argument('--repo', default=sm_status.REPO)
@@ -1454,6 +1593,9 @@ def main(argv=None, api=None, now=None):
                     action['applied'] = unblock(api, action['unblock'])
                 elif action['rule'] == 'queueless':
                     action['applied'] = flag_queueless(api, action['rows'], now)
+                elif action['rule'] == 'owner-ask-design':
+                    done = [f'#{row["number"]}: {free_owner_ask(api, row)}' for row in action['rows']]
+                    action['applied'] = '; '.join(done)
             filed = 0
             for action in sorted((a for a in actions if a['rule'] == 'pr-stalled' and fileable(a['stalled'])),
                                  key=lambda a: a['stalled']['committed_at'] or ''):

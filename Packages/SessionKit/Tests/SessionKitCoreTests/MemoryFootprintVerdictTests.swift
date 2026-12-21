@@ -71,6 +71,36 @@ final class MemoryFootprintVerdictTests: XCTestCase {
         XCTAssertEqual(verdict.diagnosticsLine, "growing 45MB per switch into podcast and text")
     }
 
+    /// Supertonic's run on main-t3 at 362c8f0 (#6663), switch by switch, starting on the podcast; its rerun was flat.
+    private let stepRun: [(MemoryFootprintLog.Event, String, UInt64)] = [
+        (.launch, "none", 131), (.itemStart, "podcast", 147),
+        (.itemSwitch, "text", 74), (.itemSwitch, "podcast", 296), (.itemSwitch, "text", 297), (.itemSwitch, "podcast", 297),
+        (.itemSwitch, "text", 309), (.itemSwitch, "podcast", 309), (.itemSwitch, "text", 309), (.itemSwitch, "podcast", 309),
+        (.itemSwitch, "text", 321), (.itemSwitch, "podcast", 364), (.itemSwitch, "text", 373),
+    ]
+
+    /// Two more switches into each type, after the measured run ended on the article.
+    private func confirmed(podcastAt podcast: [UInt64], textAt text: [UInt64]) -> [MemoryFootprintLog.Sample] {
+        XCTAssertEqual(podcast.count, MemoryFootprintVerdict.confirmingSwitchesPerType)
+        return samples(stepRun + zip(podcast, text).flatMap { [(.itemSwitch, "podcast", $0), (.itemSwitch, "text", $1)] })
+    }
+
+    func testAStepAtTheEndOfTheMeasuredRunReadsAsGrowthUntilMoreSwitchesAreRead() {
+        XCTAssertEqual(MemoryFootprintVerdict(samples: samples(stepRun)),
+                       .growingPerSwitch(mediaTypes: ["text"], megabytesPerSwitch: 12),
+                       "six switches can't tell the step from memory left behind; the run plays more before it fails")
+    }
+
+    func testAStepThatHoldsOverTheConfirmingSwitchesIsSteady() {
+        let verdict = MemoryFootprintVerdict(samples: confirmed(podcastAt: [374, 373], textAt: [374, 374]))
+        XCTAssertEqual(verdict, .steady(switches: 15, playbackMinutes: 0))
+    }
+
+    func testMemoryStillLeftBehindAtTheConfirmingSwitchesIsGrowth() {
+        let verdict = MemoryFootprintVerdict(samples: confirmed(podcastAt: [385, 397], textAt: [385, 397]))
+        XCTAssertEqual(verdict, .growingPerSwitch(mediaTypes: ["podcast", "text"], megabytesPerSwitch: 12))
+    }
+
     func testGrowthJustUnderTheSwitchThresholdIsSteady() {
         let verdict = MemoryFootprintVerdict(samples: switches(textAt: [100, 300, 309, 318, 327, 336],
                                                               podcastAt: [300, 300, 300, 300, 300]))
@@ -144,6 +174,40 @@ final class MemoryFootprintVerdictTests: XCTestCase {
         guard case .growingPerSwitch = verdict else {
             return XCTFail("30 MB left behind each round must read as growth, warm-up or not: \(verdict)")
         }
+    }
+
+    /// A measured run as main-t3 recorded it: the footprint in MB at the podcast's start and at each switch after it,
+    /// alternating into the article and back.
+    private func recordedRun(_ footprints: [UInt64]) -> [MemoryFootprintLog.Sample] {
+        let steps = footprints.enumerated().map { index, megabytes -> (MemoryFootprintLog.Event, String, UInt64) in
+            (index == 0 ? .itemStart : .itemSwitch, index % 2 == 0 ? "transcript_backed_media" : "text", megabytes)
+        }
+        return samples([(.launch, "none", 129)] + steps)
+    }
+
+    /// #6574: main-t3 at 7d99b9e on Supertonic, both attempts. The voice settled over three switches, not two
+    /// (301 → 311 → 327 → 380 → 378, then 158 → 222 → 265 → 281 → 281), so the median change reached 10 and 16 MB,
+    /// but the footprint held at the last two switches. #6424, the only voice change in that range, ran steady on its
+    /// own merge (branch-t3 at da4a0e4, 2026-12-19). Settling that ends flat is not memory left behind.
+    func testAVoiceThatSettlesOverThreeSwitchesAndThenHoldsIsSteady() {
+        let firstAttempt = recordedRun([159, 75, 301, 312, 311, 327, 327, 327, 380, 378, 378, 378])
+        XCTAssertEqual(MemoryFootprintVerdict(samples: firstAttempt), .steady(switches: 11, playbackMinutes: 0))
+        let rerun = recordedRun([433, 83, 158, 158, 222, 222, 265, 265, 281, 280, 281, 280])
+        XCTAssertEqual(MemoryFootprintVerdict(samples: rerun), .steady(switches: 11, playbackMinutes: 0))
+    }
+
+    /// The other side of the same rule: memory left behind at every switch still reads as growth after a slow settle.
+    func testMemoryLeftBehindAfterASlowSettleIsStillGrowth() {
+        let run = recordedRun([159, 75, 301, 301, 361, 361, 401, 401, 413, 413, 425, 425])
+        XCTAssertEqual(MemoryFootprintVerdict(samples: run),
+                       .growingPerSwitch(mediaTypes: ["transcript_backed_media", "text"], megabytesPerSwitch: 12))
+    }
+
+    /// Growth that stops at the last switch is settling, even when every switch before it grew.
+    func testGrowthThatStopsAtTheLastSwitchIsSteady() {
+        let verdict = MemoryFootprintVerdict(samples: switches(textAt: [100, 300, 320, 340, 360, 360],
+                                                              podcastAt: [300, 300, 300, 300, 300], textPlayback: { _ in [] }))
+        XCTAssertEqual(verdict, .steady(switches: 11, playbackMinutes: 0))
     }
 
     func testMemoryClimbingWhileTheArticlePlaysIsGrowthPerMinute() {

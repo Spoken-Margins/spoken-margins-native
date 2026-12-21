@@ -313,6 +313,40 @@ export function pendingStart(atSeconds: number, time: number): 'wait' | 'play' |
   return time <= atSeconds + PENDING_GRACE_SECONDS ? 'play' : 'drop';
 }
 
+/** The Margin a tapped start waits for, and that Margin's moment as the start was tapped for it. */
+export interface StartAnchor {
+  id: string;
+  atSeconds: number;
+}
+
+/**
+ * A tapped start's anchor: the first Margin of its queue, at the moment the start was tapped for. A start on the
+ * sender's times (a share link's arrival) reads the sender's time, which placement keeps in `senderAtSeconds`; a start
+ * on this copy's times reads the Margin's time now. Undefined while that Margin is not stored: a first open of a link
+ * stores the friend's Margins after the tap (the store is awaited, the tap's sound can't be), so a start on the
+ * sender's times asks again until it is (#6416). Its answer doesn't change with placement, so asking late is the same
+ * as asking at the tap.
+ */
+export function startAnchor(queue: readonly string[], margins: readonly Margin[], episodeId: string, onSenderTimes: boolean): StartAnchor | undefined {
+  const id = queue[0];
+  const margin = id === undefined ? undefined : margins.find((m) => m.id === id && m.episodeId === episodeId);
+  if (!margin) return undefined;
+  return { id: margin.id, atSeconds: onSenderTimes ? (margin.senderAtSeconds ?? margin.atSeconds) : margin.atSeconds };
+}
+
+/**
+ * A waiting start's step (`pendingStart`), with its Margin where this listener's copy has it. Placement (#6017) may
+ * find a friend's Margin seconds after the tap, at another moment than the one the start was tapped for (the sender's,
+ * on a share link's arrival): the start moves by as much as its Margin moved, `anchorNow` being that Margin's moment
+ * now. It never moves the playhead. When placement puts the Margin behind the playhead already, what should happen is
+ * an open question (#6417): until it is answered the start keeps the moment it was tapped for, as before (#6416).
+ */
+export function startStep(atSeconds: number, anchor: StartAnchor | undefined, anchorNow: number | undefined, time: number): 'wait' | 'play' | 'drop' {
+  if (!anchor || anchorNow === undefined || !Number.isFinite(anchorNow) || anchorNow === anchor.atSeconds) return pendingStart(atSeconds, time);
+  const step = pendingStart(atSeconds + (anchorNow - anchor.atSeconds), time);
+  return step === 'drop' ? pendingStart(atSeconds, time) : step;
+}
+
 /** How far from a start's own landing a seek may report and still be that landing (a browser rounds currentTime). */
 export const START_LANDING_SLACK_SECONDS = 0.5;
 
@@ -322,6 +356,18 @@ export const START_LANDING_SLACK_SECONDS = 0.5;
  */
 export function startSurvivesSeek(seekTo: number, landedAt: number): boolean {
   return Math.abs(landedAt - seekTo) <= START_LANDING_SLACK_SECONDS;
+}
+
+/**
+ * What a seek leaves behind: the Margins waiting their turn and a reading under way (`margins`), and a tapped start
+ * (`start`). A seek the listener made (a scrub, a skip, a timeline tick) leaves the Margins, and a start it didn't land
+ * on. The page's own seek that puts a newly loaded source back where the episode was (the publisher's final copy, the
+ * fallback to the original, a reload; #6017) moves nothing the listener hears, so it leaves nothing behind: a reading
+ * goes on and a tapped start still plays (#6405).
+ */
+export function seekLeaves(seek: { restoring: boolean; landedAt: number }, start?: { seekTo: number }): { margins: boolean; start: boolean } {
+  if (seek.restoring) return { margins: false, start: false };
+  return { margins: true, start: start !== undefined && !startSurvivesSeek(start.seekTo, seek.landedAt) };
 }
 
 /**

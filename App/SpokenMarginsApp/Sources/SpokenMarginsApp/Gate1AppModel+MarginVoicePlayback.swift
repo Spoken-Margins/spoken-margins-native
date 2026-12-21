@@ -27,6 +27,7 @@ extension Gate1AppModel {
     func toggleInterjectionAudioPlayback(_ interjection: Interjection) {
         #if canImport(AVFoundation)
         guard interjection.captureKind != .written else { return }
+        sleepTimerFade.sourceHold.note(.listener(.startedMargin)) // only the listener's tap lands here (#6391)
         if isPlayingInterjectionAudio(interjection) {
             stopInterjectionAudioPlayback()
             reportConfirmation("Stopped playing your Margin.")
@@ -88,8 +89,11 @@ extension Gate1AppModel {
         marginVoicePlayer.releasePlayer()
     }
 
-    func listenToPendingImportedCommentary() {
+    /// `byListener` is false only for the card's own auto-play, which carries on playback already under way, so a sleep
+    /// timer that ended keeps its hold; the listener's Listen ends it (#6391).
+    func listenToPendingImportedCommentary(byListener: Bool = true) {
         guard let prompt = pendingImportedCommentary else { return }
+        sleepTimerFade.sourceHold.note(byListener ? .listener(.startedMargin) : .automaticVoiceStarted)
         listenToImportedCommentary(prompt)
     }
 
@@ -145,6 +149,7 @@ extension Gate1AppModel {
     }
 
     func returnToSourceFromImportedCommentary() {
+        sleepTimerFade.sourceHold.note(.listener(.leftVoice)) // the listener asked for the source: a sleep timer's hold doesn't keep it (#6391)
         stopImportedCommentaryPlayback(resumeSource: true)
         offerNextMarginWaitingForTheEnd()
     }
@@ -286,10 +291,20 @@ extension Gate1AppModel {
             &sharedMarginOffers, now: Date(), previous: previous, current: current, selectedItemID: selectedItem.id,
             canOffer: canOffer,
             canReplaceCard: canReplaceCard,
-            prompts: importedCommentaryPrompts(includeAnnounced: true)
+            prompts: importedCommentaryPrompts(includeAnnounced: true) + stopCrossingPrompts(previous: previous, current: current)
         ) else { return }
         if cardWithNoTimerIsUp { dismissPendingImportedCommentary() } // the same clean-up as a timed card going away
         presentImportedCommentaryPrompt(prompt, sourceWasPlaying: current.status.isPlaybackActive)
+    }
+
+    /// The open item's stops the source can reach in this tick (owner, 2026-12-18): read aloud there with Autoplay on, a
+    /// tone and the card with it off. Only in play: a seek or a Skim jump past stops offers none of them, and the stop
+    /// the listener just went to keeps its own card. `StopCues` holds the rules.
+    private func stopCrossingPrompts(previous: SessionSnapshot, current: SessionSnapshot) -> [ImportedCommentaryPrompt] {
+        guard !SharedMarginOfferQueue.isPlayheadJump(previous: previous, current: current) else { return [] }
+        return StopCues.crossingPrompts(
+            layers: selectedItem.importedCommentaryLayers, recordsByLayerID: selectedItem.importedCommentaryInterjections,
+            durationMs: selectedItem.mediaDurationMs, excluding: silentMarginLanding?.marginId)
     }
 
     /// Puts a shared Margin to the listener. With auto-play on (`guided`) the episode pauses, a tone sounds and the
@@ -310,6 +325,7 @@ extension Gate1AppModel {
         if pausesSource, snapshot.status.isPlaybackActive { pause() }
         if !prompt.layer.isMuted { playImportedCommentaryCue() }
         silentMarginLanding = nil // a Margin that sounds, or waits to, takes the silent one's card (#4934)
+        noteStopTrailCrossing(prompt.interjection.id) // a trail stop's card counts the trail (#5872)
         pendingImportedCommentary = prompt
         importedCommentaryAutoPlayTask?.cancel()
         importedCommentaryAutoPlayTask = nil
@@ -321,7 +337,7 @@ extension Gate1AppModel {
                 guard !Task.isCancelled, let self,
                       self.pendingImportedCommentary?.id == prompt.id else { return }
                 if autoPlays {
-                    self.hangTelemetry.labels.scoped("importedCommentaryAutoPlay") { self.listenToPendingImportedCommentary() }
+                    self.hangTelemetry.labels.scoped("importedCommentaryAutoPlay") { self.listenToPendingImportedCommentary(byListener: false) }
                 } else {
                     // A listener still touching the card, or with focus on it, keeps it (#3720).
                     try? await FeedbackBannerHold.marginCard.waitWhileHeld()
@@ -339,18 +355,26 @@ extension Gate1AppModel {
             return false
         }
         let sourceWasPlaying = snapshot.status.isPlaybackActive
+        let offersBefore = sharedMarginOffers // a refused seek gives the Margin back to the crossing (audit on b533097)
         sharedMarginOffers.markAnnounced(prompt.id)
         if sourceWasPlaying { pause() }
         // A Margin still waiting for its placement pass is at the sender's time (#3059), as it is when the episode reaches it.
+        // A seek that failed (a prepared narration refuses a passage past its render, audit on 476eeb7) has reported why;
+        // the friend's voice must not then play at wherever the source was, so the jump stops and the source goes on.
+        // It was never heard, so it stays unannounced: the source offers it when it does reach that place.
+        func failed() -> Bool {
+            sharedMarginOffers.undoAnnouncement(prompt.id, restoringFrom: offersBefore)
+            return jumpFailed(sourceWasPlaying: sourceWasPlaying)
+        }
         if let mediaTimeMs = prompt.mediaTimeMs {
-            seekMedia(toMediaTimeMs: mediaTimeMs)
+            guard seekMedia(toMediaTimeMs: mediaTimeMs) else { return failed() }
         } else if let charOffset = prompt.interjection.resolution.localStartChar {
-            seekText(toCharOffset: charOffset)
+            guard seekText(toCharOffset: charOffset) else { return failed() }
         } else if prompt.plan == .afterOthers {
             // No usable time in this copy (#3789): a tap plays the Margin where the listener is, never at a made-up place.
         } else {
             reportFailure("The selected Shared Margin does not have a verified local position.")
-            return false
+            return failed() // the same: never heard, and the source it paused goes on
         }
         // Only a listener's go-to lands here (#5689), and only one that found its Margin turns Margins on.
         endQuietListenOnExplicitStart(itemId: selectedItem.id)
@@ -358,6 +382,12 @@ extension Gate1AppModel {
         screen = .playback
         diagnostics["lastSharedMarginNavigation"] = "opened:\(interjectionID)"
         return true
+    }
+
+    /// The jump's seek failed and reported why: the source the jump paused plays on from where it was, and no card shows.
+    private func jumpFailed(sourceWasPlaying: Bool) -> Bool {
+        if sourceWasPlaying, !snapshot.status.isPlaybackActive { resumePlayback(returningFromMargin: true) } // the item keeps its mode (#4677)
+        return false
     }
 
     /// Only one Margin voice sounds at a time (#1671). A moment's voice is the conductor's own player, apart from
@@ -562,12 +592,22 @@ extension Gate1AppModel {
 
     /// "Play it now" on the coming-up cue, and Next Margin inside your own Margin's lead-in (moved here, hot-file ratchet).
     func playMarginMomentNow() {
+        sleepTimerFade.sourceHold.note(.listener(.startedMargin)) // (#6391)
         marginMomentConductor?.playTargetNow()
     }
 
     /// Stops the Margin that's playing and continues the item.
     func skipMarginMomentVoice() {
+        sleepTimerFade.sourceHold.note(.listener(.leftVoice)) // (#6391)
         marginMomentConductor?.skipVoice()
+    }
+
+    /// Pause or play on a Margin moment's or review's voice. Every resume of a paused voice is the listener's (Play in
+    /// the app, the Lock Screen, headphones), so it ends a sleep timer's hold, as the shared and own voices' setters
+    /// and the Skim summary's do (#6391). Call this rather than the conductor's `setVoicePaused(false)`.
+    func setMarginMomentVoicePaused(_ paused: Bool) {
+        if !paused { sleepTimerFade.sourceHold.note(.listener(.resumedVoice)) }
+        marginMomentConductor?.setVoicePaused(paused)
     }
 
     /// The text a narrated Margin moment plans its lead-in on. The item's detail on screen already holds it, and both
@@ -641,10 +681,34 @@ extension Gate1AppModel {
 
     /// Tapping a shared Margin in the Timeline plays its moment (#158): a lead-in, their voice, then the item.
     /// Position is the best the app has: a verified or interpolated match, else the sender's own time.
+    /// Returns nothing, as on `main`: callers use it in `? :` beside `Void` calls (`PlaybackNowView`), where a `Bool` won't compile.
     func playSharedMarginMoment(_ row: SharedMarginRow) {
+        _ = playSharedMarginMomentReachedSource(row)
+    }
+
+    /// `playSharedMarginMoment`, for Skim: true when the source is at the Margin, its moment started or the passage route
+    /// got there (Skim seeks to the stop otherwise).
+    func playSharedMarginMomentReachedSource(_ row: SharedMarginRow) -> Bool {
         endQuietListenOnExplicitStart(itemId: row.layer.itemId) // a Margin the listener started turns Margins on (#5689)
         noteCatchUp(.play) // playing a Margin puts the caught-up card away (#4785)
-        recordMarginTap(.shared, startSharedMarginMoment(row))
+        // A Margin matched at a passage of the listener's text goes there, not to the sender's time (#6425).
+        let route = SharedMarginListPlay.route(
+            row.interjection, in: row.layer, sessionItemId: hasActiveSession ? snapshot.itemId : nil, selectedItemId: selectedItem.id)
+        // On a partly rendered narration a Margin matched past the render has no time there yet: it goes to its passage,
+        // read on with on-device speech, rather than failing an enabled button (audit on 0253d69, finding 1).
+        let passageOnNarration = row.layer.itemId.map { itemId in
+            selectedItem.id == itemId && SharedMarginMomentPlace.goesToPassage(
+                row.interjection, in: row.layer, sessionClock: engine?.sharedMarginClock(itemId: itemId))
+        } ?? false
+        guard route == .textPassage || passageOnNarration else {
+            let outcome = startSharedMarginMoment(row)
+            recordMarginTap(.shared, outcome)
+            return marginMoment != nil // what Skim asked before #6425
+        }
+        let outcome = startSharedMarginAtPassage(row)
+        recordMarginTap(.shared, outcome)
+        if case .refused = outcome { return false }
+        return true // the source is at the passage, whether the voice started or waits for its reading
     }
 
     private func startSharedMarginMoment(_ row: SharedMarginRow) -> MarginTapOutcome {
@@ -653,7 +717,9 @@ extension Gate1AppModel {
             reportFailure("The source for this shared Margin isn't in your Library.")
             return .refused(.sourceNotInLibrary)
         }
-        guard let position = SharedMarginPlaybackPosition(row.interjection) else {
+        // On the listener's narration a text-matched Margin plays where its Skim stop and its row put it (#6459).
+        guard let position = SharedMarginMomentPlace.position(
+            row.interjection, sessionClock: engine?.sharedMarginClock(itemId: itemID)) else {
             reportFailure("This shared Margin has no position in the episode.")
             return .refused(.noPosition)
         }

@@ -24,8 +24,8 @@ extension SQLiteSessionStore {
                 sqlite3_clear_bindings(statement)
                 bind(statement, index: 1, value: identity.packageDigest)
                 bind(statement, index: 2, value: identity.packageScopedId)
-                while sqlite3_step(statement) == SQLITE_ROW {
-                    guard let raw = sqlite3_column_text(statement, 0) else { continue }
+                try forEachSQLiteRow(statement, name: "items_holding_own_margins") {
+                    guard let raw = sqlite3_column_text(statement, 0) else { return }
                     itemIds.insert(String(cString: raw))
                 }
             }

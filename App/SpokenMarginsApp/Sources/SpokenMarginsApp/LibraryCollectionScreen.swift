@@ -9,7 +9,9 @@ struct LibraryCollectionRoute: Hashable, Identifiable {
 /// A collection's own screen (#3769, owner's decision 2026-11-19): its items in order, each drawn with the Library's own
 /// row and its place number (#5473); Play All from the first unfinished item with the rest queued; a row's ▶ plays from
 /// that item with the rest queued, and its title opens it; Add to Queue; Export Margins; Rename; Delete Collection,
-/// which keeps every item; and Select with Remove from Collection.
+/// which keeps every item; and Select with Remove from Collection. It opens on the unfinished items, and a chip shows the
+/// finished ones or all (#6026). A collection whose sources carry AI stops (#5872) leads with Play the Stops, shows each
+/// source's stops under its row, and ends with What next?.
 struct LibraryCollectionScreen: View {
     @EnvironmentObject private var model: Gate1AppModel
     @Environment(\.dismiss) private var dismiss
@@ -29,10 +31,21 @@ struct LibraryCollectionScreen: View {
     @State private var confirmsDelete = false
     @State private var isSelecting = false
     @State private var selection = LibrarySelection()
+    /// Which items the list shows (#6026): the listener's last pick for this collection, Unfinished until one is made.
+    @State private var showing: LibraryCollectionShowing
     /// The rows' builder and what their actions open, the same as the Library's (#5473).
     @StateObject private var rowFlows = LibraryItemRowFlows()
     @ObservedObject private var playQueue = PlayQueueState.shared
     @ObservedObject private var itemArtwork = ItemArtworkModel.shared
+    /// The research trail under way, for Continue the Stops (#5872).
+    @ObservedObject private var stopTrailState = StopTrailState.shared
+    @State private var isShowingWhatNext = false
+
+    init(collectionID: String, openNote: @escaping (SpokenNoteOpening) -> Void) {
+        self.collectionID = collectionID
+        self.openNote = openNote
+        _showing = State(initialValue: LibraryCollectionShowingStore().showing(for: collectionID))
+    }
 
     /// The collection as the Library has it now; nil once it is deleted.
     private var row: LibraryCollectionRow? {
@@ -57,7 +70,20 @@ struct LibraryCollectionScreen: View {
         return collection
     }
 
-    private var entryIDs: [String] { row?.progress.itemIDs ?? [] }
+    /// The rows the list draws now, in the collection's order (#6026).
+    private var shownList: LibraryCollectionShownList? {
+        row.map { LibraryCollectionShownList($0.progress, showing: showing) }
+    }
+
+    /// The listed rows' ids: Select and Select All act on what is on screen.
+    private var entryIDs: [String] { shownList?.entries.map(\.itemID) ?? [] }
+
+    /// The collection's AI stops across its sources (#5872); nil when it has none, and the screen is as before.
+    private var trail: CollectionStopTrail? {
+        guard let row else { return nil }
+        let trail = model.stopTrail(for: row)
+        return trail.sources.contains { !$0.stops.isEmpty || $0.isWaiting || $0.unplacedCount > 0 } ? trail : nil
+    }
 
     private var followingPart: FollowList? {
         CollectionNames.list(pairedWith: collectionID, collections: model.libraryCollections.collections, lists: listsState.lists)
@@ -79,9 +105,27 @@ struct LibraryCollectionScreen: View {
                         .foregroundStyle(AppColors.secondaryText)
                         .experienceListBlock(horizontalSizeClass: horizontalSizeClass)
                 }
-                ForEach(row.progress.entries) { entry in
+                let trail = trail
+                let shown = LibraryCollectionShownList(row.progress, showing: showing)
+                if let card = shown.emptyCard {
+                    SMExperienceEmptyState(
+                        systemImage: card.symbol, title: card.title, detail: card.detail,
+                        actionTitle: LibraryCollectionShownList.showAllWords
+                    ) { pick(.all) }
+                    .accessibilityIdentifier("library.collection.emptyShowing")
+                    .experienceListBlock(horizontalSizeClass: horizontalSizeClass)
+                }
+                ForEach(shown.entries) { entry in
                     entryRow(entry, progress: row.progress)
                         .libraryRowLayout(horizontalSizeClass: horizontalSizeClass)
+                    stopDots(for: entry.itemID, in: trail)
+                }
+                if let hidden = shown.hiddenLine, !isSelecting {
+                    hiddenFooter(hidden)
+                }
+                // What next? closes the loop after the last source (#5872).
+                if let trail, trail.hasStops, !isSelecting {
+                    whatNextRow
                 }
             }
         }
@@ -113,9 +157,48 @@ struct LibraryCollectionScreen: View {
         // A cold launch lands on the Library, and Following may never have been built: read its parts here (#4343).
         .task(id: isEdgeSwipePreview) { if !isEdgeSwipePreview { await model.reloadFollowLists() } }
         .newMarginsOffer($pendingNewMarginsOffer)
+        .trackedSheet(isPresented: $isShowingWhatNext) {
+            if let row, let trail { ResearchWhatNextSheet(model: model, row: row, trail: trail) }
+        }
         .libraryItemRowFlows(rowFlows, model: model)
         .onChange(of: entryIDs) { _, ids in selection.keepOnly(ids) }
         .accessibilityIdentifier("library.collection.screen")
+    }
+
+    /// The source's stops under its row: dots and "4 stops · 1 heard before" (#5872). Its own function so the list's
+    /// body type-checks in time.
+    @ViewBuilder private func stopDots(for itemID: String, in trail: CollectionStopTrail?) -> some View {
+        let source = trail?.sources.first { $0.itemID == itemID }
+        if let source, let line = CollectionStopTrail.rowLine(source) {
+            CollectionStopDotsRow(source: source, line: line)
+                .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 2)
+        }
+    }
+
+    /// What next? at the foot of a collection with stops (#5872).
+    private var whatNextRow: some View {
+        Button { isShowingWhatNext = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "arrow.triangle.turn.up.right.circle")
+                    .font(.title3)
+                    .foregroundStyle(AppColors.plum)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(ResearchNextRound.rowTitle)
+                        .font(.headline)
+                        .foregroundStyle(AppColors.text)
+                    Text(ResearchNextRound.rowDetail)
+                        .font(.subheadline)
+                        .foregroundStyle(AppColors.secondaryText)
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("library.collection.whatNext")
+        .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 10)
     }
 
     private var selectedRows: [LibraryItemRow] {
@@ -145,6 +228,13 @@ struct LibraryCollectionScreen: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    // On a collection with stops Add to Queue moves here, so Play the Stops is the one focal button (#5872).
+                    if let row, trail?.hasStops == true {
+                        Button(LibraryBulkAction.addToQueue.title, systemImage: LibraryBulkAction.addToQueue.symbol) {
+                            model.queueCollection(row.progress)
+                        }
+                        .disabled(!row.progress.canPlay)
+                    }
                     Button("Export Margins…", systemImage: "doc.text") {
                         model.exportCollectionMargins(collectionID: collectionID)
                     }
@@ -170,7 +260,7 @@ struct LibraryCollectionScreen: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 if row.progress.isImporting { ProgressView().controlSize(.mini) }
-                Text(row.progress.detailLine)
+                Text(detailLine(row))
                     .font(.subheadline)
                     .foregroundStyle(AppColors.secondaryText)
             }
@@ -183,16 +273,107 @@ struct LibraryCollectionScreen: View {
             // A column at accessibility sizes, or whenever the labels don't fit on one line each (#1939): never "Con / tinue".
             AdaptiveStack(spacing: 12) { headerButtons(row) }
                 .disabled(isSelecting)
+            // Off during Select, so a change of filter never drops ticks.
+            if !row.progress.entries.isEmpty { showingMenu(row.progress).disabled(isSelecting) }
         }
     }
 
+    /// "9 items · 23 stops from Claude" on a collection with stops (#5872).
+    private func detailLine(_ row: LibraryCollectionRow) -> String {
+        guard let trail, trail.hasStops else { return row.progress.detailLine }
+        return row.progress.detailLine(
+            stopsLine: CollectionStopTrail.stopsLine(count: trail.count, by: model.stopTrailContributor(for: row)))
+    }
+
+    /// Unfinished, Finished or All (#6026), the Library Filter chip's look: words at every size, filled while it hides.
+    private func showingMenu(_ progress: LibraryCollectionProgress) -> some View {
+        Menu {
+            Picker("Show", selection: Binding(get: { showing }, set: { pick($0) })) {
+                ForEach(LibraryCollectionShowing.allCases, id: \.self) { option in
+                    Text(option.title).tag(option)
+                }
+            }
+        } label: {
+            ExperienceFilterChip(isActive: showing != .all, allowsWrapping: true) {
+                Label(showing.title, systemImage: showing.symbol)
+            }
+        }
+        .accessibilityLabel("Show in collection")
+        .accessibilityValue(showing.accessibilityValue(progress))
+        .accessibilityAddTraits(showing != .all ? .isSelected : [])
+        .accessibilityInputLabels(["Filter", "Show", showing.title])
+        .accessibilityIdentifier("library.collection.showing")
+    }
+
+    /// "133 finished hidden · Show all" after the last row, the Library's line (#4698). The tap's hit area grows to 44 pt
+    /// without moving the line (#2899).
+    private func hiddenFooter(_ hidden: String) -> some View {
+        HStack(spacing: 6) {
+            Text(hidden)
+                .foregroundStyle(AppColors.secondaryText)
+            Text("·").foregroundStyle(AppColors.secondaryText).accessibilityHidden(true)
+            Button { pick(.all) } label: {
+                Text(LibraryCollectionShownList.showAllWords)
+                    .expandedHitArea(horizontal: 8, vertical: 12)
+            }
+            .foregroundStyle(AppColors.evergreen)
+            Spacer(minLength: 0)
+        }
+        .font(.subheadline)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("library.collection.hidden")
+        .libraryRowLayout(horizontalSizeClass: horizontalSizeClass)
+    }
+
+    /// The listener's pick, kept for this collection.
+    private func pick(_ choice: LibraryCollectionShowing) {
+        showing = choice
+        LibraryCollectionShowingStore().save(choice, for: collectionID)
+    }
+
     @ViewBuilder private func headerButtons(_ row: LibraryCollectionRow) -> some View {
+        if let trail, trail.hasStops {
+            stopsButtons(row, trail: trail)
+        } else {
+            playAllButtons(row)
+        }
+    }
+
+    /// Play the Stops (Continue the Stops once a trail is under way), then Play All; Add to Queue is in ⋯ (#5872).
+    @ViewBuilder private func stopsButtons(_ row: LibraryCollectionRow, trail: CollectionStopTrail) -> some View {
+        let _ = stopTrailState.place
+        let continuing = model.isContinuingStops(row, trail: trail)
+        Button {
+            model.playCollectionStops(row)
+        } label: {
+            WholeTitleLabel(continuing ? CollectionStopTrail.continueTitle : CollectionStopTrail.playTitle, systemImage: "play.fill")
+        }
+        .buttonStyle(PrimaryButtonStyle())
+        .disabled(trail.start() == nil && !continuing)
+        .accessibilityLabel("\(continuing ? CollectionStopTrail.continueTitle : CollectionStopTrail.playTitle) of \(row.name)")
+        .accessibilityIdentifier("library.collection.playStops")
         Button {
             if let plan = row.playPlan { model.playCollection(plan, name: row.name) { pendingNewMarginsOffer = $0 } }
         } label: {
-            Label(row.playPlan?.label.rawValue ?? LibraryCollectionPlayPlan.Label.start.rawValue,
-                  systemImage: row.playPlan?.label == .playAgain ? "arrow.counterclockwise" : "play.fill")
-                .fixedSize(horizontal: false, vertical: true)
+            WholeTitleLabel(row.playPlan?.label.rawValue ?? LibraryCollectionPlayPlan.Label.start.rawValue,
+                            systemImage: row.playPlan?.label == .playAgain ? "arrow.counterclockwise" : "play")
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(.bordered)
+        .disabled(row.playPlan == nil)
+        .accessibilityLabel(row.playPlan?.label.accessibilityLabel(name: row.name) ?? "Play all of \(row.name)")
+        .accessibilityIdentifier("library.collection.playAll")
+    }
+
+    @ViewBuilder private func playAllButtons(_ row: LibraryCollectionRow) -> some View {
+        Button {
+            if let plan = row.playPlan { model.playCollection(plan, name: row.name) { pendingNewMarginsOffer = $0 } }
+        } label: {
+            // The whole title at every size (#6404): a system Label ended "Add to Que…" at AX5.
+            WholeTitleLabel(row.playPlan?.label.rawValue ?? LibraryCollectionPlayPlan.Label.start.rawValue,
+                            systemImage: row.playPlan?.label == .playAgain ? "arrow.counterclockwise" : "play.fill")
         }
         .buttonStyle(PrimaryButtonStyle())
         .disabled(row.playPlan == nil)
@@ -201,8 +382,7 @@ struct LibraryCollectionScreen: View {
         Button {
             model.queueCollection(row.progress)
         } label: {
-            Label(LibraryBulkAction.addToQueue.title, systemImage: LibraryBulkAction.addToQueue.symbol)
-                .fixedSize(horizontal: false, vertical: true)
+            WholeTitleLabel(LibraryBulkAction.addToQueue.title, systemImage: LibraryBulkAction.addToQueue.symbol)
                 .frame(minHeight: 44)
         }
         .buttonStyle(.bordered)

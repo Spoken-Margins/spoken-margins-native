@@ -2496,6 +2496,42 @@ body:not(:has(.mini-player)) .toasts {
   animation: mc-pill-rise 0.25s ease-out;
 }
 
+/* "That was X's last Margin" (#5857): the pill's own dark style, rising as the again pill does. A long name truncates,
+   never "last Margin". */
+.mc-pill-done {
+  max-width: calc(100% - 2 * var(--gutter));
+  animation: mc-pill-rise 0.25s ease-out;
+}
+
+.mc-pill-done .mc-pill-main {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mc-done-words {
+  display: flex;
+  min-width: 0;
+}
+
+.mc-done-fixed {
+  flex: none;
+  white-space: nowrap;
+}
+
+.mc-done-who {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 12ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-pill-done .mc-pill-main .icon:last-child {
+  width: 18px;
+  height: 18px;
+}
+
 @keyframes mc-pill-rise {
   from {
     opacity: 0;
@@ -2517,7 +2553,8 @@ body:not(:has(.mini-player)) .toasts {
     transition: none;
   }
 
-  .mc-pill-again {
+  .mc-pill-again,
+  .mc-pill-done {
     animation: none;
   }
 }
@@ -3347,6 +3384,19 @@ body:not(:has(.mini-player)) .toasts {
   color: var(--ink);
 }
 
+/* On a link sent to many listeners (#6012): who hears an answer, said beside the composer before Send. */
+.who-hears {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.who-hears svg {
+  flex: none;
+  margin-top: 2px;
+}
+
 /* Every composer opens in the dock's place (#5802), so Send is never out of view. Not modal; the page above scrolls. */
 .np-dock-composing {
   max-height: 72vh;
@@ -3482,4 +3532,242 @@ body:not(:has(.mini-player)) .toasts {
 
 .pitch-foot p {
   margin: 0;
+}
+
+/* ---------- A quote link's card, diamonds and notes (#6376, Design screens 7 and 8) ---------- */
+
+.quote-card {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0 4px;
+  padding: 16px;
+  border: 1px solid var(--rule);
+  border-radius: var(--panel-radius);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.quote-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.quote-eyebrow {
+  flex: 1;
+  margin: 0;
+  color: var(--tint);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* Keep and ✕ draw smaller than they answer: each takes a 44 px tap. */
+.quote-keep,
+.quote-close {
+  position: relative;
+  border: 0;
+  background: var(--tint-soft);
+  color: var(--tint);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.quote-keep {
+  min-height: 36px;
+  padding: 0 16px;
+  border-radius: 18px;
+  font-size: 0.9375rem;
+}
+
+.quote-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 16px;
+  color: var(--ink);
+}
+
+.quote-keep::after,
+.quote-close::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  min-width: 44px;
+  min-height: 44px;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.quote-text {
+  margin: 0;
+  padding-left: 14px;
+  border-left: 3px solid var(--tint);
+  font-family: var(--note);
+  font-size: 1.1875rem;
+  font-style: italic;
+  line-height: 1.35;
+}
+
+.quote-kept {
+  display: inline-flex;
+  align-items: center;
+  cursor: default;
+}
+
+.quote-kept::after {
+  content: none;
+}
+
+.quote-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.quote-note-alone {
+  color: var(--ink);
+  font-size: 1rem;
+}
+
+.quote-state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.quote-more {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--tint);
+  font-size: 0.9375rem;
+}
+
+.quote-state-about-here {
+  font-weight: 400;
+}
+
+.quote-state-found .quote-glyph {
+  color: var(--tint);
+}
+
+.quote-glyph-about {
+  color: var(--muted);
+}
+
+.quote-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  width: 24px;
+  height: 24px;
+  color: var(--tint);
+}
+
+.quote-wave i {
+  display: block;
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: currentColor;
+  animation: quote-wave 1s ease-in-out infinite;
+}
+
+.quote-wave i:nth-child(2) { animation-delay: 0.15s; }
+.quote-wave i:nth-child(3) { animation-delay: 0.3s; }
+.quote-wave i:nth-child(4) { animation-delay: 0.45s; }
+
+@keyframes quote-wave {
+  0%, 100% { transform: scaleY(0.45); }
+  50% { transform: scaleY(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quote-wave i {
+    animation: none;
+  }
+}
+
+.quote-find {
+  min-height: 48px;
+  width: 100%;
+  border-color: transparent;
+  background: var(--tint-soft);
+  color: var(--tint);
+}
+
+.quote-open-app {
+  margin: 4px 0 0;
+}
+
+.quote-open-app a {
+  color: var(--tint);
+  font-weight: 600;
+}
+
+.quote-refused-link {
+  overflow-wrap: anywhere;
+  font-size: 0.8125rem;
+}
+
+/* Link notes are hollow diamonds, a shape no Margin uses. */
+.quote-diamonds {
+  position: relative;
+  height: 18px;
+  margin: 0 11px;
+  pointer-events: none;
+}
+
+.quote-diamond {
+  position: absolute;
+  bottom: 0;
+  transform: translateX(-50%);
+  color: var(--tint);
+  line-height: 0;
+}
+
+.link-notes {
+  display: grid;
+  gap: 4px;
+  padding-top: 10px;
+}
+
+.link-notes h3 {
+  font-family: var(--display);
+  font-size: 1.25rem;
+}
+
+.link-notes-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.link-note {
+  display: grid;
+  grid-template-columns: 20px 64px 1fr;
+  gap: 10px;
+  align-items: start;
+  padding: 12px 0;
+  border-top: 1px solid var(--rule);
+}
+
+.link-note .quote-diamond-icon {
+  margin-top: 3px;
+  color: var(--tint);
+}
+
+.link-note-when {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }

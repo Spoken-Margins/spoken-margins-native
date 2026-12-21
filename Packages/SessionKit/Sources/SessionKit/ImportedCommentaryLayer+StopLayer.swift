@@ -59,6 +59,23 @@ extension ImportedCommentaryLayer {
     }()
 }
 
+extension ImportedCommentaryInterjection {
+    /// The scoped-id prefix of a stop the AI marked as heard before (#5872): `heard-stop-3`. Stop sets never travel, so
+    /// the mark needs no column.
+    public static let heardStopPrefix = "heard-"
+
+    /// A stop the AI says repeats something the listener has already heard: an offer to skip, never a skip.
+    public var isHeardStop: Bool { packageScopedId.hasPrefix(Self.heardStopPrefix) }
+
+    /// The scoped-id prefix of a stop that marks where its source's useful part ends (#6468): `end-stop-4`. Like
+    /// `heardStopPrefix`, it needs no column because stop sets never travel; an older build reads it as an ordinary stop.
+    public static let endStopPrefix = "end-"
+
+    /// Where the AI says the source's useful part ends: the rest repeats or drifts. The card offers to move on; it is
+    /// never a place Next Stop or Skim goes to, and nothing skips by itself.
+    public var isEndStop: Bool { packageScopedId.hasPrefix(Self.endStopPrefix) }
+}
+
 extension MarginReplyLink {
     /// A link whose parent is a stop (#5475). No reply is offered to a stop, and a packet never carries such a link: its
     /// digest is no packet's, and a recipient's reader refuses the whole packet for it.

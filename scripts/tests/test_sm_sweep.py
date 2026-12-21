@@ -133,6 +133,7 @@ def world(comments=(), ready=(), in_progress=(), events=None, refs=None, tick=TI
     router.on(r'^events', [])
     router.on(r'^pulls\?state=open', [])
     router.on(r'^pulls\?state=closed', [])
+    router.on(r'^pulls/\d+/files', [{'filename': 'Packages/SessionKit/Sources/SessionKit/Work.swift'}])
     router.gql['issues'] = {'repository': {'issues': {'pageInfo': {'hasNextPage': False, 'endCursor': None},
                                                       'nodes': list(open_issues)}}}
     router.gql['lookup'] = lambda query, variables: {'repository': {
@@ -1346,6 +1347,46 @@ class QueueState(unittest.TestCase):
         self.assertEqual(found[0]['unblock']['blockers'][0]['at'], '2026-10-13T00:00:00Z')
         self.assertIn('only a check is still owed', found[0]['detail'])
 
+    def test_a_docs_only_part_of_pr_is_not_the_blockers_code(self):
+        # #6619: #6381 said `Part of #6376` and changed only docs/decisions.md; rule 18 then readied #6608.
+        def files(*names):
+            return lambda path: [{'filename': n} for n in names]
+        held = {7: [blocker(5, state='open', labels=['agent-verify'])]}
+        docs = merged_pull(901, 'Part of #5', '2026-10-14T00:00:00Z')
+        code = merged_pull(900, 'Part of #5', '2026-10-13T00:00:00Z')
+
+        def decide(pulls, routes):
+            router = world(open_rest=[rest_issue(7, labels=['area: x'], blocked_by=1)])
+            router.on(r'^pulls\?state=closed', pulls)
+            router.on(r'^issues/(\d+)/dependencies/blocked_by', lambda path: held.get(
+                int(re.search(r'issues/(\d+)', path).group(1)), []))
+            router.on(r'^issues/(\d+)/comments$', [])
+            for number, value in routes.items():
+                router.on(rf'^pulls/{number}/files', value)
+            return router, sweep.decide(facts_of(router))[0]
+
+        _, actions = decide([docs], {901: files('docs/decisions.md')})
+        self.assertNotIn('unblocked', rules(actions))
+        _, actions = decide([docs], {901: files('docs/decisions.md', 'Packages/SessionKit/Sources/SessionKit/A.swift')})
+        self.assertIn('unblocked', rules(actions))
+        router, actions = decide([docs, code], {901: files('docs/decisions.md', 'README.md'),
+                                                900: files('scripts/sm_sweep.py')})
+        found = [a for a in actions if a['rule'] == 'unblocked'][0]
+        self.assertIn('code merged in #900', found['detail'])
+        self.assertEqual(sum(1 for path in router.reads if path.startswith('pulls/90')), 2)
+        _, actions = decide([docs], {901: sm_status.GitHubError('files unreadable')})
+        self.assertNotIn('unblocked', rules(actions))   # unread files never count as landed code
+        self.assertIsNone(sweep.merged_work(None, router))
+
+    def test_a_claim_released_after_a_docs_only_pr_goes_back_as_plain_ready(self):
+        router = world()
+        work = sweep.merged_work([merged_pull(800, 'Part of #50', at(days=1))],
+                                 router.on(r'^pulls/800/files', [{'filename': 'docs/decisions.md'}]))
+        self.assertIsNone(work.get(50))
+        self.assertEqual(work.get(50, {}), {})
+        with self.assertRaises(KeyError):
+            work[50]
+
     def test_one_open_blocker_holds_all_of_it(self):
         _, actions = self.decide([rest_issue(7, labels=['area: x'], blocked_by=1, total=2)],
                                  blockers={7: [blocker(5), blocker(6, state='open')]})
@@ -1357,6 +1398,48 @@ class QueueState(unittest.TestCase):
                 _, actions = self.decide([rest_issue(7, labels=['area: x', label], total=1)], blockers={7: [blocker(5)]})
                 self.assertNotIn('unblocked', rules(actions))
 
+    def test_a_claimed_issue_is_listed_not_made_ready(self):
+        # #6616: #6519 got `ready` on top of `in-progress` while PR #6592 built it
+        router, actions = self.decide([rest_issue(7, labels=['area: x', 'in-progress'], total=1)],
+                                      blockers={7: [blocker(5)]})
+        self.assertNotIn('unblocked', rules(actions))
+        held = [a for a in actions if a['rule'] == 'unblocked-held']
+        self.assertEqual(held[0]['issues'], [7])
+        self.assertIn('claimed', held[0]['detail'])
+        self.assertFalse([w for w in router.writes if 'labels' in w[1]])
+
+    def test_an_issue_an_open_pr_builds_is_listed_not_made_ready(self):
+        for body in ('Part of #7', 'Closes #7'):
+            with self.subTest(body=body):
+                router = world(open_rest=[rest_issue(7, labels=['area: x'], total=1)])
+                router.on(r'^issues/7/dependencies/blocked_by', [blocker(5)])
+                router.on(r'^issues/7/comments$', [])
+                row = dict(pr(6592), draft=False, builds=sm_status.built_issues({'body': body}))
+                actions, _ = sweep.decide(facts_of(router, rows=[row]))
+                self.assertNotIn('unblocked', rules(actions))
+                held = [a for a in actions if a['rule'] == 'unblocked-held']
+                self.assertIn('built by PR #6592', held[0]['detail'])
+
+    def test_a_draft_or_a_mention_does_not_hold_it(self):
+        for row in (dict(pr(6592), draft=True, builds=[7]),
+                    dict(pr(6592), draft=False, builds=sm_status.built_issues({'body': 'Refs #7, see #7'}))):
+            with self.subTest(row=row):
+                router = world(open_rest=[rest_issue(7, labels=['area: x'], total=1)])
+                router.on(r'^issues/7/dependencies/blocked_by', [blocker(5)])
+                router.on(r'^issues/7/comments$', [])
+                actions, _ = sweep.decide(facts_of(router, rows=[row]))
+                self.assertIn('unblocked', rules(actions))
+                self.assertNotIn('unblocked-held', rules(actions))
+
+    def test_apply_rechecks_the_claim_on_the_live_labels(self):
+        api = world().on(r'^issues/7$', {'state': 'open', 'labels': [{'name': 'in-progress'}]})
+        self.assertIn('skipped', sweep.unblock(api, {'number': 7, 'recheck': False, 'blockers': []}))
+        self.assertEqual(api.writes, [])
+        api = world().on(r'^issues/7$', {'state': 'open', 'labels': []})
+        self.assertIn('skipped', sweep.unblock(api, {'number': 7, 'recheck': False, 'blockers': [],
+                                                     'held': 'built by PR #6592'}))
+        self.assertEqual(api.writes, [])
+
     def test_an_unreadable_dependency_list_is_said_not_assumed_clean(self):
         router = world(open_rest=[rest_issue(7, labels=['area: x'], total=1)])
         router.on(r'^issues/7/dependencies', sm_status.GitHubError('boom'))
@@ -1367,6 +1450,100 @@ class QueueState(unittest.TestCase):
         api = world().on(r'^issues/7$', {'state': 'open', 'labels': [{'name': 'ready'}]})
         self.assertIn('skipped', sweep.unblock(api, {'number': 7, 'recheck': False, 'blockers': []}))
         self.assertEqual(api.writes, [])
+
+
+
+class OwnerAskNeverWaitsOnDesign(unittest.TestCase):
+    """Rule 21 (2026-12-18): #6026 and #5838, the owner's own asks, sat 9 and 12 days in `needs-design` while no
+    design pass ran; two earlier fixes (#5476 cloud design threads, #5616/#5935) did not stop it."""
+
+    def decide(self, rows, gql_error=None):
+        router = world(open_rest=rows)
+        if gql_error:
+            router.gql['issues'] = gql_error
+        actions, _ = sweep.decide(facts_of(router))
+        return actions
+
+    def test_an_owner_ask_in_needs_design_is_red(self):
+        rows = [rest_issue(5838, labels=['area: answer it', 'needs-design', 'owner-asked'], created=at(days=12)),
+                rest_issue(9, labels=['area: x', 'needs-design'])]
+        found = [a for a in self.decide(rows) if a['rule'] == 'owner-ask-design']
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]['severity'], sm_status.RED)
+        self.assertEqual(found[0]['issues'], [5838])     # a design that is not his ask still waits for the pass
+
+    def test_it_reads_rest_so_a_cloud_session_sees_it(self):
+        # the GraphQL scan is refused in a cloud session; rule 14 went silent that way
+        refused = sm_status.GitHubError('GraphQL is not available from Claude Code sessions')
+        rows = [rest_issue(6026, labels=['area: get it in', 'needs-design', 'owner-asked'], created=at(days=9)),
+                rest_issue(9, labels=['area: x', 'needs-design'], created=at(days=5))]
+        actions = self.decide(rows, gql_error=refused)
+        self.assertIn('DRIFT-UNREADABLE'.lower(), rules(actions))       # the GraphQL scan really was refused
+        self.assertIn('owner-ask-design', rules(actions))
+        idle = [a for a in actions if a['rule'] == 'design-idle']
+        self.assertEqual(idle[0]['issues'], [9])        # rule 14 falls back to REST; rule 21 owns the owner ask
+
+    def test_no_owner_ask_in_design_means_no_finding(self):
+        rows = [rest_issue(7, labels=['area: x', 'ready', 'owner-asked'])]
+        self.assertNotIn('owner-ask-design', rules(self.decide(rows)))
+
+    def test_apply_moves_it_to_ready_and_comments_once(self):
+        api = world()
+        api.on(r'^issues/5838$', {'state': 'open', 'labels': [{'name': 'needs-design'}, {'name': 'owner-asked'},
+                                                                {'name': 'area: answer it'}]})
+        api.on(r'^issues/5838/comments$', [])
+        self.assertEqual(sweep.free_owner_ask(api, {'number': 5838}), 'set ready')
+        self.assertIn(('DELETE', 'issues/5838/labels/needs-design', None), api.writes)
+        self.assertIn(('POST', 'issues/5838/labels', {'labels': ['ready']}), api.writes)
+        comments = [w for w in api.writes if w[1] == 'issues/5838/comments']
+        self.assertEqual(len(comments), 1)
+        self.assertIn('design-pass-brief.md', comments[0][2]['body'])
+        api.on(r'^issues/5838/comments$', [{'body': sweep.OWNER_DESIGN_MARK + ' earlier'}])
+        api.writes.clear()
+        sweep.free_owner_ask(api, {'number': 5838})
+        self.assertFalse([w for w in api.writes if w[1] == 'issues/5838/comments'])
+
+    def test_apply_keeps_another_state(self):
+        api = world()
+        api.on(r'^issues/7$', {'state': 'open', 'labels': [{'name': 'needs-design'}, {'name': 'owner-asked'},
+                                                             {'name': 'needs-owner'}]})
+        api.on(r'^issues/7/comments$', [])
+        self.assertEqual(sweep.free_owner_ask(api, {'number': 7}), 'removed needs-design')
+        self.assertNotIn(('POST', 'issues/7/labels', {'labels': ['ready']}), api.writes)
+
+    def test_apply_keeps_a_blocked_by_link_or_the_later_milestone(self):
+        for extra in ({'issue_dependencies_summary': {'blocked_by': 1}}, {'milestone': {'title': 'Later'}}):
+            with self.subTest(extra=extra):
+                api = world()
+                api.on(r'^issues/7$', dict({'state': 'open', 'labels': [{'name': 'needs-design'},
+                                                                         {'name': 'owner-asked'}]}, **extra))
+                api.on(r'^issues/7/comments$', [])
+                self.assertEqual(sweep.free_owner_ask(api, {'number': 7}), 'removed needs-design')
+                self.assertNotIn(('POST', 'issues/7/labels', {'labels': ['ready']}), api.writes)
+
+    def test_apply_adds_ready_before_removing_needs_design(self):
+        api = world()
+        api.on(r'^issues/7$', {'state': 'open', 'labels': [{'name': 'needs-design'}, {'name': 'owner-asked'}]})
+        api.on(r'^issues/7/comments$', [])
+        sweep.free_owner_ask(api, {'number': 7})
+        self.assertEqual([w[0] for w in api.writes[:2]], ['POST', 'DELETE'])
+
+    def test_apply_skips_an_issue_that_changed(self):
+        api = world().on(r'^issues/7$', {'state': 'open', 'labels': [{'name': 'ready'}, {'name': 'owner-asked'}]})
+        self.assertIn('skipped', sweep.free_owner_ask(api, {'number': 7}))
+        self.assertEqual(api.writes, [])
+
+    def test_an_unblocked_owner_ask_goes_to_ready_not_back_to_design(self):
+        api = world().on(r'^issues/7$', {'state': 'open', 'labels': [{'name': 'owner-asked'}]})
+        row = {'number': 7, 'recheck': True, 'design_at': '2026-10-01T00:00:00Z',
+               'finished_at': '2026-10-13T00:00:00Z', 'blockers': [{'number': 5, 'how': 'closed'}]}
+        self.assertEqual(sweep.unblock(api, row), 'set ready')
+
+    def test_owner_asks_come_right_after_regressions_in_the_queue(self):
+        older = {'number': 1, 'labels': ['found-on-phone'], 'created_at': '2026-10-01T00:00:00Z'}
+        ask = {'number': 2, 'labels': ['owner-asked'], 'created_at': '2026-12-01T00:00:00Z'}
+        regression = {'number': 3, 'labels': ['regression'], 'created_at': '2026-12-02T00:00:00Z'}
+        self.assertEqual([i['number'] for i in sorted([older, ask, regression], key=sweep.queue_key)], [3, 2, 1])
 
 
 if __name__ == '__main__':
