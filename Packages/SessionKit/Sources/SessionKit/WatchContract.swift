@@ -328,6 +328,8 @@ public struct WatchMarginTransfer: Codable, Equatable, Sendable {
         public static let targetItemId = "targetItemId"
         public static let targetPositionMs = "targetPositionMs"
         public static let targetMediaFile = "targetMediaFile"
+        // #6695. Absent unless the Watch paused the phone's item for this Margin and the listener tapped Done.
+        public static let resumesItemId = "resumesItemId"
     }
 
     public var id: String
@@ -344,10 +346,14 @@ public struct WatchMarginTransfer: Codable, Equatable, Sendable {
     public var attempt: Int
     /// Set when the listener chose "On this episode": the Margin belongs on that item, not in the running session (#3494).
     public var itemTarget: WatchItemTarget?
+    /// The item the Watch paused when this Margin began, set when the listener tapped Done: the phone plays it again
+    /// when it hears the Margin ended, if nothing moved since (#6695, `WatchMarginResumeHold`). Nil after Discard, when
+    /// the Watch paused nothing, and from every Watch build before it.
+    public var resumesItemId: String?
 
     public init(
         id: String, wallStart: Date, durationMs: Int, sessionId: String? = nil, clock: WatchClockStamp? = nil, sha256: String = "",
-        attempt: Int = 1, itemTarget: WatchItemTarget? = nil
+        attempt: Int = 1, itemTarget: WatchItemTarget? = nil, resumesItemId: String? = nil
     ) {
         self.id = id
         self.wallStart = wallStart
@@ -357,10 +363,11 @@ public struct WatchMarginTransfer: Codable, Equatable, Sendable {
         self.sha256 = sha256
         self.attempt = attempt
         self.itemTarget = itemTarget
+        self.resumesItemId = resumesItemId
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, wallStart, durationMs, sessionId, clock, sha256, attempt, itemTarget
+        case id, wallStart, durationMs, sessionId, clock, sha256, attempt, itemTarget, resumesItemId
     }
 
     /// Reads what slice 1a wrote beside a landed file too, which had only the first three fields.
@@ -374,7 +381,8 @@ public struct WatchMarginTransfer: Codable, Equatable, Sendable {
             clock: try container.decodeIfPresent(WatchClockStamp.self, forKey: .clock),
             sha256: try container.decodeIfPresent(String.self, forKey: .sha256) ?? "",
             attempt: try container.decodeIfPresent(Int.self, forKey: .attempt) ?? 1,
-            itemTarget: try container.decodeIfPresent(WatchItemTarget.self, forKey: .itemTarget)
+            itemTarget: try container.decodeIfPresent(WatchItemTarget.self, forKey: .itemTarget),
+            resumesItemId: try container.decodeIfPresent(String.self, forKey: .resumesItemId)
         )
     }
 
@@ -405,7 +413,9 @@ public struct WatchMarginTransfer: Codable, Equatable, Sendable {
             clock: clock,
             sha256: (metadata[Key.sha256] as? String) ?? "",
             attempt: max(1, (metadata[Key.attempt] as? NSNumber)?.intValue ?? 1),
-            itemTarget: itemTarget
+            itemTarget: itemTarget,
+            resumesItemId: (metadata[Key.resumesItemId] as? String)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
         )
     }
 
@@ -429,6 +439,7 @@ public struct WatchMarginTransfer: Codable, Equatable, Sendable {
             if let position = itemTarget.positionMs { metadata[Key.targetPositionMs] = position }
             if let file = itemTarget.mediaFile { metadata[Key.targetMediaFile] = file }
         }
+        if let resumesItemId { metadata[Key.resumesItemId] = resumesItemId }
         return metadata
     }
 
