@@ -362,7 +362,7 @@ extension Gate1AppModel {
     private func recordFollowedSource(_ source: SourceIdentity, onItem itemId: String, store: SQLiteSessionStore) async throws -> Bool {
         try await StoreReader(store).read { store in
             guard let item = try? store.loadItem(id: itemId) else { return false }
-            var updated = item
+            var updated = AutomaticSourceAccess.keepingPrivateFeedMark(item)
             updated.sourceURL = source.canonicalURL
             updated.sourceTitle = updated.sourceTitle ?? source.title
             guard updated != item else { return false }

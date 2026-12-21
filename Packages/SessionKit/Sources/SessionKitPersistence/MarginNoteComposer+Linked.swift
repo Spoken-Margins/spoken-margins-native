@@ -164,7 +164,8 @@ extension MarginNoteComposer {
                 hubNotes.append(Note(
                     id: hub.noteID,
                     markdown: LinkedMarginNote.source(
-                        itemID: item.id, title: item.title, externalReference: item.externalReference, author: author,
+                        itemID: item.id, title: item.title,
+                        externalReference: AutomaticSourceAccess.sendableLink(item.externalReference, of: item), author: author,
                         noteID: hub.noteID, stem: hub.stem, publisherStem: publisherHub?.stem
                     ),
                     fileName: hub.stem + ".md", nameStyle: AutomaticMarginWriter.linkedStyle, clash: .skip, counts: false

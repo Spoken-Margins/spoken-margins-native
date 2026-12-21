@@ -80,10 +80,12 @@ public enum SharedItemIdentityBuilder {
         // An episode whose feed blocks it from directories or holds an access secret sends neither its audio link nor
         // anything that is its audio or feed link (#5340). The friend matches by GUID, show, title, date and length.
         let restricted = AutomaticSourceAccess.restriction(of: item) != nil
-        let external = item.externalReference.flatMap {
-            restricted && AutomaticSourceAccess.sendableLink($0, of: item) == nil ? nil : normalizedSharingURL($0)
+        // A Substack audio link looks the same from a paid feed, so it also stays when no feed is known (#6555).
+        func isWithheld(_ link: String) -> Bool {
+            (restricted || ShareableLinkPolicy.needsFeedVerdict(link)) && AutomaticSourceAccess.sendableLink(link, of: item) == nil
         }
-        let enclosure = restricted ? nil : item.media?.url.flatMap { URL(string: $0)?.scheme?.lowercased() == "https" ? $0 : nil }
+        let external = item.externalReference.flatMap { isWithheld($0) ? nil : normalizedSharingURL($0) }
+        let enclosure = restricted || item.media?.url.map(isWithheld) == true ? nil : item.media?.url.flatMap { URL(string: $0)?.scheme?.lowercased() == "https" ? $0 : nil }
         let digests = draftEditionDigests.compactMap { $0 }
         let sharedDigest = digests.count == draftEditionDigests.count && Set(digests).count == 1 ? digests.first : nil
         let articleExact = isPodcast ? nil : PortableArticleAnchorResolver.exactEditionSHA256(item.text ?? "")

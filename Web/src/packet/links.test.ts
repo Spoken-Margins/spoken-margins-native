@@ -29,6 +29,17 @@ test('an episode of a private feed keeps its page and guid, never its audio or f
   }
 });
 
+test('Substack audio goes only when the show\'s feed is known and public (#6555)', () => {
+  const audio = 'https://api.substack.com/feed/podcast/171717/5b2d8e0c9a7f4e1d8c3b6a5f2e9d0c7b.mp3';
+  const paid = 'https://api.substack.com/feed/podcast/424242/private/0f9e8d7c6b5a49382716051423324150.rss';
+  const all = { pageUrl: audio, audioUrl: audio, guid: audio };
+  assert.equal(shareableLink(audio), audio);
+  for (const feed of ['https://api.substack.com/feed/podcast/424242.rss', 'https://name.substack.com/feed']) assert.deepEqual(sendableEpisodeLinks(all, feed), all, feed);
+  for (const feed of [paid, '', undefined, 'not a feed']) assert.deepEqual(sendableEpisodeLinks(all, feed), {}, `${feed}`);
+  const page = 'https://name.substack.com/p/episode-12';
+  assert.deepEqual(sendableEpisodeLinks({ pageUrl: page, audioUrl: audio, guid: 'substack:post:171717' }, undefined), { pageUrl: page, guid: 'substack:post:171717' });
+});
+
 // #6277: the same rule as ShareableLinkPolicyTests.testWordSlugsWithNumbersAreShareableButHyphenatedTokensAreNot.
 test('a word slug with a number in it is shareable, a hyphenated token is not', () => {
   for (const link of [

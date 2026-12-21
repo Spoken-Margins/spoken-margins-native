@@ -220,6 +220,19 @@ final class PublicSourceVerifierTests: XCTestCase, @unchecked Sendable {
         assertMarked(await verify(audioItem()) { _, _ in .init(status: 200, contentType: "application/octet-stream") }, "an untyped download")
     }
 
+    /// #6555: a Substack audio address is checked only when the episode's feed is known and public.
+    func testSubstackAudioWithNoPublicFeedIsNeverRequested() async {
+        let audio = "https://api.substack.com/feed/podcast/171717/5b2d8e0c9a7f4e1d8c3b6a5f2e9d0c7b.mp3"
+        let paid = "https://api.substack.com/feed/podcast/424242/private/0f9e8d7c6b5a49382716051423324150.rss"
+        for (feed, isPublic) in [("https://api.substack.com/feed/podcast/424242.rss", true), (paid, false), (nil, false)] as [(String?, Bool)] {
+            var item = audioItem(enclosure: audio)
+            item.sourceURL = feed
+            let result = await verify(item) { _, _ in .init(status: 200, contentType: "audio/mpeg", body: Data([1])) }
+            if isPublic { assertMarked(result, "public feed") } else { assertNot(result, .notPublic, feed ?? "no feed") }
+            XCTAssertEqual(result.1.map(\.absoluteString), isPublic ? [audio] : [], feed ?? "no feed")
+        }
+    }
+
     func testAnEnclosureThroughAMeasurementRedirectEarnsTheMark() async {
         let cdn = URL(string: "https://media.cdn.example.net/ep.mp3?expires=1800000000&sig=abc")!
         let result = await verify(audioItem()) { url, _ in

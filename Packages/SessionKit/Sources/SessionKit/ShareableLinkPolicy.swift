@@ -90,6 +90,33 @@ public enum ShareableLinkPolicy {
         "st", "nd", "rd", "th", "am", "pm", "s", "m", "h", "min", "mins", "k", "kb", "kbps", "hz", "khz"
     ]
 
+    /// True for a Substack audio or transcript file, `api.substack.com/feed/podcast/<post>/<32 hex>.mp3` (#6555). Substack
+    /// writes this one shape for every show: the hex in a public episode's address is the file's name, and a paid feed's
+    /// episodes look the same. So the link itself passes ``shareableLink(_:)``, and only the show's feed says whether it
+    /// may go: anything holding an item asks `AutomaticSourceAccess`, and a caller with a bare link and no item must not
+    /// send one of these. Only the exact lowercase spelling Substack writes counts. A `/private/` path never does.
+    public static func needsFeedVerdict(_ value: String?) -> Bool {
+        guard let value, let components = URLComponents(string: value) else { return false }
+        return isSubstackFile(host: components.host?.lowercased(), path: components.percentEncodedPath)
+    }
+
+    private static func isSubstackFile(host: String?, path: String) -> Bool {
+        guard host == "api.substack.com" else { return false }
+        var parts = path.split(separator: "/", omittingEmptySubsequences: false)[...]
+        guard parts.starts(with: ["", "feed", "podcast"]) else { return false }
+        parts = parts.dropFirst(3)
+        var ending = ".mp3"
+        if parts.first == "transcript" {
+            parts = parts.dropFirst()
+            ending = ".vtt"
+        }
+        guard parts.count == 2, let post = parts.first, let file = parts.last, file.hasSuffix(ending) else { return false }
+        let name = file.dropLast(ending.count)
+        return !post.isEmpty && post.utf8.allSatisfy { (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }
+            && name.utf8.count == 32
+            && name.utf8.allSatisfy { (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) || (UInt8(ascii: "a")...UInt8(ascii: "f")).contains($0) }
+    }
+
     private static func isShareableLink(_ value: String) -> Bool {
         guard let components = URLComponents(string: value), looksLikeLink(value),
               let host = components.host?.lowercased(), !host.isEmpty,
@@ -99,7 +126,8 @@ public enum ShareableLinkPolicy {
         }
         let allowsHexIdentifiers = publicHexIdentifierFeedHosts.contains(host)
         let segments = components.percentEncodedPath.split(separator: "/").map(String.init)
-        for (index, segment) in segments.enumerated() {
+        let isSubstackFile = isSubstackFile(host: host, path: components.percentEncodedPath)
+        for (index, segment) in segments.enumerated() where !isSubstackFile {
             if isPublicIdentifier(segments, at: index, host: host) { continue }
             if pathSegmentHoldsCredential(segment, allowsHexIdentifiers: allowsHexIdentifiers) { return false }
         }

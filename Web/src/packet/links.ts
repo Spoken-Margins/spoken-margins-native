@@ -155,6 +155,22 @@ function fragmentHoldsCredential(encoded: string): boolean {
   return false;
 }
 
+/**
+ * True for a Substack audio or transcript file (`ShareableLinkPolicy.needsFeedVerdict`, #6555): a public and a paid
+ * episode's address look the same, so the link passes `shareableLink` and only the show's feed says whether it may go.
+ */
+export function needsFeedVerdict(value: string | undefined): boolean {
+  if (!value) return false;
+  try {
+    const url = new URL(value);
+    return isSubstackFile(url.hostname.toLowerCase(), url.pathname);
+  } catch {
+    return false;
+  }
+}
+const SUBSTACK_FILE = /^\/feed\/podcast\/(?:[0-9]+\/[0-9a-f]{32}\.mp3|transcript\/[0-9]+\/[0-9a-f]{32}\.vtt)$/;
+const isSubstackFile = (host: string, path: string): boolean => host === 'api.substack.com' && SUBSTACK_FILE.test(path);
+
 /** The link unchanged when it is an http(s) link holding no access secret, else undefined. */
 export function shareableLink(value: string | undefined): string | undefined {
   if (!value) return undefined;
@@ -170,7 +186,9 @@ export function shareableLink(value: string | undefined): string | undefined {
   if (PRIVATE_HOST_SUFFIXES.some((suffix) => host === suffix || host.endsWith(`.${suffix}`))) return undefined;
   const allowsHex = PUBLIC_HEX_IDENTIFIER_FEED_HOSTS.includes(host);
   const segments = url.pathname.split('/').filter(Boolean);
+  const substackFile = isSubstackFile(host, url.pathname);
   for (const [index, segment] of segments.entries()) {
+    if (substackFile) break;
     if (!isPublicIdentifier(segments, index, host) && pathSegmentHoldsCredential(segment, allowsHex)) return undefined;
   }
   const shareNames = PUBLIC_SHARE_PARAMETERS.find((s) => s.hosts.includes(host) && s.firstSegments.includes(segments[0] ?? ''))?.names ?? [];
@@ -206,20 +224,23 @@ function comparisonKey(value: string): string {
  * An episode's links as they may leave the browser, the app's rule for a private feed (AutomaticSourceAccess.swift, #5340):
  * an audio file from a paid feed is often an ordinary address with no secret in it, so only the feed says it is private.
  * When the show's feed fails the link check, the audio link stays here, and so does any page link or guid that is the
- * audio or feed link. The episode's own web page still goes. No feed address is no evidence of anything.
+ * audio or feed link. The episode's own web page still goes. No feed address is no evidence of anything, except for a
+ * Substack file (`needsFeedVerdict`), which goes only when the feed is known and public.
  */
 export function sendableEpisodeLinks(
   episode: { pageUrl?: string; audioUrl?: string; guid?: string }, feedUrl: string | undefined,
 ): { pageUrl?: string; audioUrl?: string; guid?: string } {
   const feed = feedUrl?.trim() ?? '';
-  const restricted = /^https?:/i.test(feed) && shareableLink(feed) === undefined;
+  const feedIsPublic = /^https?:/i.test(feed) && shareableLink(feed) !== undefined;
+  const restricted = /^https?:/i.test(feed) && !feedIsPublic;
+  const isUnvouched = (link: string): boolean => !feedIsPublic && needsFeedVerdict(link);
   const accessLinks = new Set(restricted ? [episode.audioUrl, feed].flatMap((link) => (link ? [comparisonKey(link)] : [])) : []);
   const pageUrl = shareableLink(episode.pageUrl);
   const audioUrl = shareableLink(episode.audioUrl);
   const guid = shareableEpisodeGUID(episode.guid);
   return {
-    ...(pageUrl && !accessLinks.has(comparisonKey(pageUrl)) && { pageUrl }),
-    ...(audioUrl && !restricted && { audioUrl }),
-    ...(guid !== undefined && !(/^https?:/i.test(guid) && accessLinks.has(comparisonKey(guid))) && { guid }),
+    ...(pageUrl && !isUnvouched(pageUrl) && !accessLinks.has(comparisonKey(pageUrl)) && { pageUrl }),
+    ...(audioUrl && !restricted && !isUnvouched(audioUrl) && { audioUrl }),
+    ...(guid !== undefined && !(/^https?:/i.test(guid) && (isUnvouched(guid) || accessLinks.has(comparisonKey(guid)))) && { guid }),
   };
 }

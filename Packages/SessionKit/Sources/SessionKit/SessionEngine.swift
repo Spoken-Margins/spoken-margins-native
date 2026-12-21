@@ -4926,7 +4926,8 @@ public final class SessionEngine {
     }
 
     private func reimportedItem(_ found: Item, from candidate: LinkResolutionCandidate, listenerAdded: Bool) -> Item {
-        var existing = found
+        // A followed public show can name itself as the source next; the audio kept here still came from the paid feed.
+        var existing = AutomaticSourceAccess.keepingPrivateFeedMark(found)
         // Explicit import also restores a trashed item, without rebuilding
         // it and discarding its existing media/transcript association.
         existing.deletedAt = nil

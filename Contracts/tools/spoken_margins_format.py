@@ -397,6 +397,11 @@ def _is_public_identifier(segments, index, host):
     return False
 
 
+# A Substack audio or transcript file (ShareableLinkPolicy.needsFeedVerdict): the hex is the file's name on a public feed,
+# and a paid feed's look the same. The exporter sends one only when the show's feed is known and public.
+_SUBSTACK_FILE = re.compile(r'/feed/podcast/(?:[0-9]+/[0-9a-f]{32}\.mp3|transcript/[0-9]+/[0-9a-f]{32}\.vtt)')
+
+
 def is_shareable_link(value):
     """True when the exporter would keep this link in a packet (no access secret in it)."""
     parts = urllib.parse.urlsplit(value)
@@ -407,7 +412,8 @@ def is_shareable_link(value):
         return False
     allows_hex = host in PUBLIC_HEX_IDENTIFIER_FEED_HOSTS
     segments = [s for s in parts.path.split('/') if s]
-    for index, segment in enumerate(segments):
+    substack_file = host == 'api.substack.com' and _SUBSTACK_FILE.fullmatch(parts.path) is not None
+    for index, segment in enumerate(() if substack_file else segments):
         if _is_public_identifier(segments, index, host):
             continue
         stem = segment.split('.', 1)[0]

@@ -15,6 +15,9 @@ import Foundation
 /// not an access detail. A friend still finds the episode in their own copy by GUID, show, title, date and length
 /// (#177, #454). No tag, a manual add, no catalog match or a self-hosted feed is no evidence of anything, so such an
 /// episode shares as before. Nothing here makes a request.
+///
+/// One audio address needs the opposite proof (#6555): Substack names a public and a paid episode's file the same way
+/// (`ShareableLinkPolicy.needsFeedVerdict`), so that link goes only when the episode's feed is known and public.
 public enum AutomaticSourceAccess {
     public enum Restriction: String, Equatable, Sendable {
         case publisherBlocked = "publisher_blocked"
@@ -37,10 +40,29 @@ public enum AutomaticSourceAccess {
     /// restricted and the link is the item's audio or feed link. Otherwise the link unchanged.
     public static func sendableLink<Fields: LibraryItemFields>(_ link: String?, of item: Fields) -> String? {
         guard let shareable = ShareableLinkPolicy.shareableLink(link) else { return nil }
+        if ShareableLinkPolicy.needsFeedVerdict(shareable), !feedIsKnownPublic(item) { return nil }
         guard restriction(of: item) != nil else { return shareable }
-        let key = comparisonKey(shareable)
-        let accessLinks = [item.media?.url, item.sourceURL].compactMap { $0 }.map(comparisonKey)
-        return accessLinks.contains(key) ? nil : shareable
+        return isAccessLink(shareable, audio: item.media?.url, feed: item.sourceURL) ? nil : shareable
+    }
+
+    /// Whether `link` is the episode's audio link or its feed link, in any spelling.
+    public static func isAccessLink(_ link: String, audio: String?, feed: String?) -> Bool {
+        [audio, feed].compactMap { $0 }.map(comparisonKey).contains(comparisonKey(link))
+    }
+
+    /// The item with what is known about a private feed written on it, for a caller about to name another feed as its
+    /// source: the audio it plays still came from the private one (#6555).
+    public static func keepingPrivateFeedMark(_ item: Item) -> Item {
+        guard restriction(of: item) == .privateFeed else { return item }
+        var marked = item
+        marked.fromPrivateFeed = true
+        return marked
+    }
+
+    private static func feedIsKnownPublic<Fields: LibraryItemFields>(_ item: Fields) -> Bool {
+        guard item.publisherBlocked != true, item.fromPrivateFeed != true,
+              let feed = item.sourceURL?.trimmingCharacters(in: .whitespacesAndNewlines), isWebLink(feed) else { return false }
+        return ShareableLinkPolicy.shareableLink(feed) != nil
     }
 
     /// The episode's GUID as it may leave the device: as `ShareableLinkPolicy` says, and for a restricted item not when
@@ -53,7 +75,7 @@ public enum AutomaticSourceAccess {
 
     /// The item's audio link as it may leave the device: nil for a restricted item, else as `ShareableLinkPolicy` says.
     public static func sendableAudioLink<Fields: LibraryItemFields>(of item: Fields) -> String? {
-        restriction(of: item) == nil ? ShareableLinkPolicy.shareableLink(item.media?.url) : nil
+        restriction(of: item) == nil ? sendableLink(item.media?.url, of: item) : nil
     }
 
     private static func isWebLink(_ value: String?) -> Bool {

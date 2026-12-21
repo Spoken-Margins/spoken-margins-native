@@ -5,7 +5,7 @@
 // private-looking link never goes through the server silently, even when the relay is already on: the browser tries it
 // directly, and only if that is blocked does the pop-up ask, with the private line. Plain TypeScript, so
 // `npm run test:web` covers every row (relay-consent.test.ts).
-import { shareableLink } from '../../packet/links.ts';
+import { needsFeedVerdict, shareableLink } from '../../packet/links.ts';
 
 export interface RelaySettings {
   relayAllowed: boolean;
@@ -21,7 +21,8 @@ export const RELAY_PRIVATE_LINE = 'This link looks private. Reading it through o
  */
 export function looksPrivateFeedLink(url: string): boolean {
   if (!/^https?:\/\//i.test(url.trim())) return false;
-  return shareableLink(url.trim()) === undefined;
+  // A pasted Substack audio link may be a paid one, and there is no feed here to say (#6555): ask, as before.
+  return shareableLink(url.trim()) === undefined || needsFeedVerdict(url.trim());
 }
 
 /** Whether the first read may use the server without asking. Never for a private-looking link. */

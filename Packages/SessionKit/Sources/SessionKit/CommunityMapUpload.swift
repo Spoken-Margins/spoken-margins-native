@@ -174,7 +174,11 @@ public enum CommunityMapUploadPolicy {
     /// private feed never uploads even though the request body carries none of them.
     public static func linksArePublic(_ item: Item) -> Bool {
         let links = [item.media?.url, item.sourceURL, item.externalReference].compactMap { $0 }
-        return links.allSatisfy { ShareableLinkPolicy.shareableLink($0) != nil }
+        return links.allSatisfy {
+            ShareableLinkPolicy.shareableLink($0) != nil
+                // Substack's audio address is the same for a paid episode; the feed or its mark says which (#6555).
+                && (!ShareableLinkPolicy.needsFeedVerdict($0) || AutomaticSourceAccess.sendableLink($0, of: item) != nil)
+        }
     }
 
     /// The episode's feed must be known, not just its audio link: a private feed can serve its

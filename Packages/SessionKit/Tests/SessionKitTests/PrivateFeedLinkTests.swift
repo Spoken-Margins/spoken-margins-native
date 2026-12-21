@@ -200,7 +200,13 @@ final class PrivateFeedLinkTests: XCTestCase {
     /// an audio address with no secret in it; a homemade public podcast on a file service keeps every link it needs.
     func testANamedHostsPrivateFeedAndAHomemadePublicFeedEachSendTheRightLinks() async throws {
         let homemade = "https://www.dropbox.com/scl/fi/a1b2c3d4e5f6g7h8i9j0k/episode-1.mp3?rlkey=q7w8e9r0t1y2u3i4o5p6a7s8d&dl=1"
-        let rows: [(name: String, feed: String, audio: String, sent: String?)] = [
+        let substackAudio = "https://api.substack.com/feed/podcast/171717/5b2d8e0c9a7f4e1d8c3b6a5f2e9d0c7b.mp3"
+        let rows: [(name: String, feed: String?, audio: String, sent: String?)] = [
+            // The owner's decision, 2026-12-21: this audio address alone no longer counts as private, since every public
+            // Substack episode has one like it. The feed decides, so the paid rows here and in `privateFeeds` stay withheld.
+            ("public Substack", "https://api.substack.com/feed/podcast/424242.rss", substackAudio, substackAudio),
+            ("paid Substack", "https://api.substack.com/feed/podcast/424242/private/0f9e8d7c6b5a49382716051423324150.rss", substackAudio, nil),
+            ("Substack audio with no feed known", nil, substackAudio, nil),
             ("private", "https://subscribers.transistor.fm/db5ca9723b4f91", "https://media.transistor.fm/a1b2c3d4/e5f60718.mp3", nil),
             ("public", "https://www.dropbox.com/scl/fi/z9y8x7w6v5u4t3s2r1q0p/feed.xml?rlkey=q7w8e9r0t1y2u3i4o5p6a7s8d&dl=1", homemade, homemade)
         ]
