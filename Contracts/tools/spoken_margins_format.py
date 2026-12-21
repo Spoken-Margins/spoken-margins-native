@@ -318,7 +318,8 @@ def is_https_url(value):
 # ShareableLinkPolicy (SessionKit): the exporter drops a link that carries an access secret or names a paid feed.
 # The importer does not re-check, so a packet holding one still opens; this reader warns.
 PRIVATE_HOST_SUFFIXES = ('patreon.com', 'patreonusercontent.com', 'supercast.com', 'supercast.tech',
-                         'supportingcast.fm', 'memberful.com', 'memberfulcontent.com')
+                         'supportingcast.fm', 'memberful.com', 'memberfulcontent.com',
+                         'subscribers.transistor.fm', 'subscribe.transistor.fm')
 PRIVATE_PATH_MARKERS = frozenset({'private', 'premium', 'paid', 'subscriber', 'subscribers', 'member', 'members',
                                   'patron', 'patrons', 'supporter', 'supporters'})
 CREDENTIAL_QUERY_FRAGMENTS = ('token', 'auth', 'key', 'secret', 'sig', 'hash', 'pass', 'pwd', 'session',

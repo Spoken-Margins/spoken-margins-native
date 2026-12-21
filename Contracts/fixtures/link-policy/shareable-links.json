@@ -183,6 +183,8 @@
   "https://example.com/feed/ep01-aB3xQ9zK2mP7-vL4nR8tY6wE1-uI5oA0.rss",
   "https://example.com/feed/ABCD1-EFGH2-JKLM3-NPQR4-STUV5-WXYZ6.rss",
   "https://example.com/feed/member-12345678901234567890123456789.rss",
+  "https://subscribers.transistor.fm/db5ca9723b4f91",
+  "https://subscribe.transistor.fm/db5ca9723b4f91",
   "https://www.patreon.com/rss/someshow?auth=abc",
   "https://feeds.supercast.com/episodes/abc",
   "https://api.substack.com/feed/podcast/424242/private/abc.rss",

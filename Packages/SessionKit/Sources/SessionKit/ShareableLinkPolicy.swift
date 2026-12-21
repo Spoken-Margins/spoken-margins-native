@@ -31,11 +31,15 @@ public enum ShareableLinkPolicy {
         return shareableLink(value)
     }
 
+    /// Hosts whose links are all one subscriber's own. A host that also serves public feeds never goes here whole.
+    /// Transistor's two are the subscriber's feed and subscribe page; its public feeds are on feeds.transistor.fm
+    /// (https://developers.transistor.fm, `feed_url` and `subscribe_url` of a private podcast subscriber).
     private static let privateHostSuffixes = [
         "patreon.com", "patreonusercontent.com",
         "supercast.com", "supercast.tech",
         "supportingcast.fm",
-        "memberful.com", "memberfulcontent.com"
+        "memberful.com", "memberfulcontent.com",
+        "subscribers.transistor.fm", "subscribe.transistor.fm"
     ]
 
     /// Public podcast feed hosts whose feed paths end in a hyphenless 32-hex identifier (#209).

@@ -138,6 +138,9 @@ final class AutomaticSourceAccessTests: XCTestCase {
             ("feed blocks itself", blocked, .publisherBlocked),
             ("private feed, ordinary enclosure", Self.episode(feed: Self.privateFeed), .privateFeed),
             ("private feed by host", Self.episode(feed: "https://www.patreon.com/rss/show"), .privateFeed),
+            ("private feed by a host with a short id (#6555)", Self.episode(feed: "https://subscribers.transistor.fm/db5ca9723b4f91"), .privateFeed),
+            ("the same provider's public feed", Self.episode(feed: "https://feeds.transistor.fm/the-caffeine-show"), nil),
+            ("homemade feed on Dropbox", Self.episode(feed: "https://www.dropbox.com/scl/fi/a1b2c3/feed.xml?rlkey=q7w8e9r0t1&dl=1"), nil),
             ("private feed recorded without its address", recovered, .privateFeed),
             ("a sourceURL that is not a web link", Self.episode(feed: "Imported from Files"), nil),
             ("no web audio to protect", spokenNoteLike, nil),
@@ -173,7 +176,8 @@ final class AutomaticSourceAccessTests: XCTestCase {
         let noPage = Self.episode(page: Self.enclosure, feed: Self.privateFeed) // a feed item with no <link> stands in its audio
         var blocked = Self.episode()
         blocked.publisherBlocked = true
-        for (name, item, keptPage) in [("private feed, no page", noPage, nil as String?), ("blocked, with page", blocked, Self.page)] {
+        let namedHost = Self.episode(feed: "https://subscribers.transistor.fm/db5ca9723b4f91")
+        for (name, item, keptPage) in [("private feed, no page", noPage, nil as String?), ("blocked, with page", blocked, Self.page), ("private feed by host", namedHost, Self.page)] {
             let identity = SharedItemIdentityBuilder.exportIdentity(for: item, draftEditionDigests: [nil])
             XCTAssertNil(identity.enclosureURL, name)
             XCTAssertEqual(identity.canonicalURL, keptPage, name)
@@ -185,6 +189,7 @@ final class AutomaticSourceAccessTests: XCTestCase {
             XCTAssertFalse(manifest.contains("media.example.com"), "\(name): \(manifest)")
             XCTAssertFalse(manifest.contains("feeds.example.com"), name)
             XCTAssertFalse(manifest.contains("8f2c1a9b"), name)
+            XCTAssertFalse(manifest.contains("transistor.fm"), name)
             XCTAssertTrue(manifest.contains("show-ep-12"), name)
 
             // The recipient's own copy, with its own subscriber link, still matches.

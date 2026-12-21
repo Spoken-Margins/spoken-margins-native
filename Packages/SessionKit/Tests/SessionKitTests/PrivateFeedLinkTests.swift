@@ -196,6 +196,57 @@ final class PrivateFeedLinkTests: XCTestCase {
         }
     }
 
+    /// #6555: from the Library item to what a friend receives, as a file and as a link. A paid feed on a named host has
+    /// an audio address with no secret in it; a homemade public podcast on a file service keeps every link it needs.
+    func testANamedHostsPrivateFeedAndAHomemadePublicFeedEachSendTheRightLinks() async throws {
+        let homemade = "https://www.dropbox.com/scl/fi/a1b2c3d4e5f6g7h8i9j0k/episode-1.mp3?rlkey=q7w8e9r0t1y2u3i4o5p6a7s8d&dl=1"
+        let rows: [(name: String, feed: String, audio: String, sent: String?)] = [
+            ("private", "https://subscribers.transistor.fm/db5ca9723b4f91", "https://media.transistor.fm/a1b2c3d4/e5f60718.mp3", nil),
+            ("public", "https://www.dropbox.com/scl/fi/z9y8x7w6v5u4t3s2r1q0p/feed.xml?rlkey=q7w8e9r0t1y2u3i4o5p6a7s8d&dl=1", homemade, homemade)
+        ]
+        for row in rows {
+            let root = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: root) }
+            var episode = Item(
+                id: "episode", title: "Episode 1", mediaType: "transcript_backed_media", text: nil,
+                externalReference: row.audio, status: "ready", externalReferenceType: "url",
+                media: ItemMedia(sourceType: .remoteStream, url: row.audio, durationMs: 3_600_000),
+                sourceTitle: "Show", sourceURL: row.feed
+            )
+            episode.episodeGUID = "show-ep-1"
+            episode.showTitle = "Show"
+            let prepared = try SpokenMarginsPackageBuilder.prepare(
+                packageId: "named-host-package", createdAt: fixedDate,
+                item: SharedItemIdentityBuilder.exportIdentity(for: episode, draftEditionDigests: [nil]),
+                itemTransportSelection: .reference, selections: [selection()]
+            )
+            let packageURL = root.appendingPathComponent("named-host.spokenmargins")
+            _ = try exportPacket(prepared, to: packageURL)
+            let fileShare = try Data(contentsOf: packageURL)
+            let preview = try ShareLinkPacketPreview.preview(ofPackageAt: packageURL, scratch: root.appendingPathComponent("preview"))
+            let server = UploadServer()
+            let client = ShareLinkClient(
+                server: { URL(string: "https://\(ProductServer.productionHost)\($0)")! }, consent: { true },
+                post: { _, contentType, body in try server.receive(contentType: contentType, body: body) }
+            )
+            guard case .link(let url, _) = await client.makeLink(packet: fileShare, preview: preview, linksState: .on) else { return XCTFail(row.name) }
+            let link = try XCTUnwrap(ShareLinkURL(url: url), row.name)
+            let stored = try XCTUnwrap(server.stored, row.name)
+            let opened = try ShareLinkSealing.open(.init(preview: stored.preview, packet: stored.packet), key: link.key)
+            XCTAssertEqual(opened.packet, fileShare, "\(row.name): the link carries the file")
+            XCTAssertFalse(String(decoding: opened.preview, as: UTF8.self).contains("rlkey"), row.name)
+            XCTAssertFalse(String(decoding: opened.preview, as: UTF8.self).contains("transistor.fm"), row.name)
+
+            let received = try SpokenMarginsPackageArchive.read(from: packageURL, extractingAssetsTo: root.appendingPathComponent("assets")).manifest
+            XCTAssertEqual(received.item.enclosureURL, row.sent, row.name)
+            XCTAssertEqual(received.item.canonicalURL, row.sent, row.name)
+            XCTAssertNil(received.item.source, row.name)
+            XCTAssertEqual(received.item.episodeGUID, "show-ep-1", row.name)
+            XCTAssertEqual(received.itemTransport.kind, row.sent == nil ? .recipientSupplied : .reference, row.name)
+            XCTAssertEqual(try ShippedPacketReader.importPacket(at: packageURL), ["margin-001"], row.name)
+        }
+    }
+
     func testPacketFromAPrivateFeedStillImportsAndIdentifiesTheEpisode() throws {
         for feed in privateFeeds {
             let root = try temporaryDirectory()

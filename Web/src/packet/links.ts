@@ -5,7 +5,7 @@
 
 const PRIVATE_HOST_SUFFIXES = [
   'patreon.com', 'patreonusercontent.com', 'supercast.com', 'supercast.tech', 'supportingcast.fm', 'memberful.com',
-  'memberfulcontent.com',
+  'memberfulcontent.com', 'subscribers.transistor.fm', 'subscribe.transistor.fm',
 ];
 const PUBLIC_HEX_IDENTIFIER_FEED_HOSTS = ['rss.amperwave.net'];
 const PRIVATE_PATH_MARKERS = new Set([
