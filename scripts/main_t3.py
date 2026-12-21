@@ -274,7 +274,7 @@ def last_green(nodes: list, exclude: str = '') -> str | None:
     if str(ROOT / 'scripts') not in sys.path:
         sys.path.insert(0, str(ROOT / 'scripts'))
     import main_t3_gate
-    line, _ = main_t3_gate.first_parent_line(nodes)
+    line, _ = main_t3_gate.first_parent_line(nodes, exclude)
     for node in line:
         context = ((node.get('status') or {}).get('context') or {})
         if node.get('oid') != exclude and context.get('state') == 'SUCCESS':

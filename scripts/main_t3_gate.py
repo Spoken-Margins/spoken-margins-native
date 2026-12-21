@@ -107,8 +107,8 @@ def first_parent(node) -> Optional[str]:
     return ((parents[0] or {}).get('oid') or None) if parents else None
 
 
-def first_parent_line(nodes) -> tuple[list, bool]:
-    """(the nodes on the first node's first-parent line, in ancestry order; whether that line ended in `nodes`).
+def first_parent_line(nodes, tip: str = '') -> tuple[list, bool]:
+    """(the nodes on `tip`'s first-parent line (the first node's when `tip` is empty or a prefix of none), in ancestry order; whether that line ended in `nodes`).
 
     GitHub's `history` lists every ancestor ordered by commit date, not by ancestry (#6721): a commit whose clock ran
     ahead sorts above its own descendants, and commits from merged branches sit between main's own. So the line is
@@ -118,7 +118,9 @@ def first_parent_line(nodes) -> tuple[list, bool]:
     if not nodes:
         return [], True
     by_oid = {n['oid']: n for n in nodes}
-    line, node, seen = [], nodes[0], set()
+    # GitHub lists the commit asked for first, but the walk starts from it by name rather than trust that order.
+    start = next((n for n in nodes if tip and n['oid'].startswith(tip)), nodes[0])
+    line, node, seen = [], start, set()
     while node is not None and node['oid'] not in seen:
         seen.add(node['oid'])
         line.append(node)
@@ -192,7 +194,7 @@ def green_in_history(gh: Gh, repo: str, sha: str) -> tuple[Optional[str], bool]:
         except (ValueError, KeyError, TypeError):
             return None, False
         # The pages come in commit-date order, so the line is walked again over everything read so far (#6721).
-        line, ended = first_parent_line(nodes)
+        line, ended = first_parent_line(nodes, sha)
         green = next((n['oid'] for n in line if is_green(n)), None)
         if green:
             return green, True

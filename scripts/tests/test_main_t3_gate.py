@@ -150,6 +150,13 @@ class AncestryOrderTests(unittest.TestCase):
         self.assertIsNone(G.newest_green(nodes))
         self.assertEqual(G.newest_green([node(self.TIP, 'SUCCESS', 'SUCCESS')]), self.TIP)
 
+    def test_the_walk_starts_at_the_commit_asked_for_wherever_it_is_listed(self):
+        nodes = self.skewed()
+        nodes.append(nodes.pop(0))  # TIP listed last
+        self.assertEqual(G.green_in_history(PagedGh(nodes), 'o/r', self.TIP), (self.CHILD, True))
+        self.assertEqual([n['oid'] for n in G.first_parent_line(nodes, self.TIP[:7])[0]],
+                         [self.TIP, self.CHILD, self.PARENT])
+
     def test_the_query_asks_for_first_parents(self):
         self.assertIn('parents(first: 1) { nodes { oid } }', G.HISTORY_QUERY)
 

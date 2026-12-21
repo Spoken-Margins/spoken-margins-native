@@ -432,11 +432,11 @@ SLOW_HISTORY_QUERY = '''query($owner: String!, $name: String!, $expr: String!) {
   } } } }'''
 
 
-def nearest_slow_result(nodes: list) -> tuple[str | None, str | None]:
+def nearest_slow_result(nodes: list, sha: str = '') -> tuple[str | None, str | None]:
     """(success|failure, oid) of the newest commit in a history, the commit itself first, that main-slow passed or
     failed on; (None, None) when none did. `pending` and `error` (a runner fault) say nothing about the tests. Nearest
     by ancestry along the first-parent line, never by commit date, which is how GitHub lists a history (#6721)."""
-    line, _ = main_t3_gate.first_parent_line(nodes)
+    line, _ = main_t3_gate.first_parent_line(nodes, sha)
     for node in line:
         state = (((node or {}).get('status') or {}).get('context') or {}).get('state') or ''
         if state.lower() in ('success', 'failure'):
@@ -452,7 +452,7 @@ def slow_tier_nearest(sha: str) -> tuple[str | None, str | None]:
         nodes = json.loads(raw)['data']['repository']['object']['history']['nodes'] if raw else []
     except (ValueError, KeyError, TypeError):
         nodes = []
-    return nearest_slow_result(nodes)
+    return nearest_slow_result(nodes, sha)
 
 
 def runner_tested(sha: str) -> str | None:
