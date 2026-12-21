@@ -1586,7 +1586,8 @@ final class Gate2CompactControlTests: XCTestCase {
             staleDate: nil,
             sharedMarginPrompt: nil,
             upcomingSharedMargins: [],
-            microphone: .capturing
+            microphone: .capturing,
+            marginStartOpensApp: false
         )
     }
 
