@@ -133,9 +133,9 @@ enum PlayerRunController {
         ]
         guard outcome == .resume, let model, var hold = watchMarginHold else {
             model?.recordDeveloperDiagnostic("watch.margin_resume", details)
-            // Any answer but "nothing asked" spends the hold, so a second copy of the news from the other lane can never
-            // start playback the listener has since started and stopped by hand.
-            if outcome != .notAsked { watchMarginHold = nil }
+            // An answer about this hold's Margin spends it, so the other lane's copy can never start playback the listener
+            // has since started and stopped by hand. A late copy of an earlier Margin leaves it for the current one.
+            if outcome.spendsHold { watchMarginHold = nil }
             return
         }
         hold.attempts += 1

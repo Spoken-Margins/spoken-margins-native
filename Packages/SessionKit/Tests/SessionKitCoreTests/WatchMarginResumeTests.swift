@@ -79,6 +79,32 @@ final class WatchMarginResumeTests: XCTestCase {
                        .late, "a start minutes later would surprise someone who has moved on")
     }
 
+    func testALateCopyOfAnEarlierMarginLeavesTheCurrentHold() {
+        // Audit on abea1b5: Margin A's file reached the phone after Margin B had paused the item again. A's answer must not
+        // end B's hold, or Done on B resumes nothing.
+        let earlier = margin(start: t0.addingTimeInterval(-120))
+        let holdForNext = held()
+        let outcome = Hold.decide(hold: holdForNext, margin: earlier, player: player(), now: t0.addingTimeInterval(5))
+        XCTAssertEqual(outcome, .notThisMargin)
+        XCTAssertFalse(outcome.spendsHold)
+        XCTAssertEqual(Hold.decide(hold: holdForNext, margin: margin(), player: player(), now: t0.addingTimeInterval(25)), .resume)
+        XCTAssertFalse(Hold.decide(hold: holdForNext, margin: margin(resumes: "other"), player: player(), now: t0).spendsHold,
+                       "a Margin that paused another item")
+        XCTAssertFalse(Hold.decide(hold: holdForNext, margin: margin(resumes: nil), player: player(), now: t0).spendsHold)
+        XCTAssertFalse(Hold.decide(hold: nil, margin: margin(), player: player(), now: t0).spendsHold)
+    }
+
+    func testAnAnswerAboutThisMarginSpendsTheHold() {
+        // The other lane's copy must find nothing once this Margin's news was answered.
+        for (p, now) in [(player(playing: true, paused: false), t0.addingTimeInterval(25)), (player(at: 90_000), t0.addingTimeInterval(25)),
+                         (player(recording: true), t0.addingTimeInterval(25)), (player("other"), t0.addingTimeInterval(25)),
+                         (player(), t0.addingTimeInterval(120))] {
+            XCTAssertTrue(Hold.decide(hold: held(), margin: margin(), player: p, now: now).spendsHold)
+        }
+        XCTAssertTrue(Hold.decide(hold: held(attempts: Hold.maxAttempts), margin: margin(), player: player(), now: t0.addingTimeInterval(25))
+            .spendsHold)
+    }
+
     func testPlaceSlackAllowsTheEngineSettlingButNotASkip() {
         let now = t0.addingTimeInterval(21)
         XCTAssertEqual(Hold.decide(hold: held(), margin: margin(), player: player(at: 61_500), now: now), .resume)

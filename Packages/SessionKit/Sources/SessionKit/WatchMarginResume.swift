@@ -74,6 +74,17 @@ public struct WatchMarginResumeHold: Equatable, Sendable {
         case recording
         case late
         case attemptsUsed = "attempts_used"
+
+        /// Whether this answer ends the hold. Only an answer about the hold's own Margin does: a late or repeated copy of
+        /// an earlier Margin (or one that asks for nothing) leaves the hold for the Margin being recorded now, so its
+        /// Done still resumes. An answer about this Margin ends it, so the other lane's copy can never start playback the
+        /// listener has since started and stopped by hand. `.resume` is handled by the caller (kept if the player refused).
+        public var spendsHold: Bool {
+            switch self {
+            case .notAsked, .noHold, .notThisMargin: false
+            case .resume, .otherItem, .notPaused, .moved, .recording, .late, .attemptsUsed: true
+            }
+        }
     }
 
     /// Whether to play again now, for `margin` arriving at `now` (the phone's clock).
@@ -112,13 +123,4 @@ extension WatchMarginTransfer {
     public var phoneStart: Date { wallStart.addingTimeInterval(-(clock?.offset ?? 0)) }
     /// When recording ended, on the phone's clock.
     public var phoneEnd: Date { phoneStart.addingTimeInterval(Double(durationMs) / 1_000) }
-}
-
-extension WatchRecordingPlan {
-    /// The item to mark on a Margin saved with Done, so the phone plays it again (#6695): the item the Watch paused, unless
-    /// the board now names another (the listener moved on). Nil when the Watch paused nothing.
-    public func resumeItemOnDone(nowPlaying current: WatchNowPlaying?) -> String? {
-        guard resumeOnEnd(nowPlaying: current) != nil, let pausedItemId, !pausedItemId.isEmpty else { return nil }
-        return pausedItemId
-    }
 }

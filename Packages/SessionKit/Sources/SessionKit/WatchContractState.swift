@@ -639,6 +639,14 @@ public struct WatchRecordingPlan: Equatable, Sendable {
         return .play
     }
 
+    /// The item to mark on a Margin saved with Done, so the phone plays it again (#6695): the item the Watch paused, unless
+    /// the board now names another (the listener moved on). Nil when the Watch paused nothing. Lives here, not beside
+    /// `WatchMarginResumeHold`, because the Watch target compiles this file and not that one.
+    public func resumeItemOnDone(nowPlaying current: WatchNowPlaying?) -> String? {
+        guard resumeOnEnd(nowPlaying: current) != nil, let pausedItemId, !pausedItemId.isEmpty else { return nil }
+        return pausedItemId
+    }
+
     public init(target: WatchRecordingTarget, itemTarget: WatchItemTarget? = nil, pausedPhone: Bool = false, pausedItemId: String? = nil) {
         self.target = target
         self.itemTarget = itemTarget
