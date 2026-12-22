@@ -19,8 +19,12 @@ struct MarginsThreadListView: View {
     @State private var selectedSharedMargin: SharedMarginRow?
     /// Saved live-session photos on own rows (#4180), observed so they appear once the launch load finishes.
     @ObservedObject private var photoIndex = SavedMarginPhotoIndex.shared
+    /// The jump arrows read the playhead themselves during playback (#6775), so the rows follow the clock here too: on
+    /// text read aloud the parent's `playheadMs` doesn't change as the voice reads.
+    @State private var playbackTick = 0
 
     var body: some View {
+        let _ = playbackTick
         ForEach(threads) { thread in
             VStack(alignment: .leading, spacing: 0) {
                 row(thread.root)
@@ -44,6 +48,7 @@ struct MarginsThreadListView: View {
         .trackedSheet(item: $selectedSharedMargin) { row in
             SharedMarginDetailView(row: row).environmentObject(model)
         }
+        .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
     }
 
     private func row(_ entry: MarginsTabList.Entry) -> some View {
