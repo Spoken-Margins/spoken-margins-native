@@ -1,0 +1,799 @@
+import Foundation
+import UniformTypeIdentifiers
+#if !SM_SHARE_EXTENSION
+// The app's test target compiles this file too (#6531), so a test drives the share extension's own routing with real
+// item providers and real files. There the shared types come from the app and SessionKit; the extension compiles them in.
+import SessionKit
+@testable import SpokenMarginsApp
+#endif
+
+/// Where a share's files and packets are written. The App Group in the share extension; a test's own folder in a test,
+/// such as a read-only one standing in for a full phone (#6531).
+struct ShareHandoffDestination: Sendable {
+    var handoffs: @Sendable () throws -> SourceLinkHandoffStore
+    var packages: @Sendable () throws -> SpokenMarginsPackageHandoffStore
+
+    static let appGroup = ShareHandoffDestination(
+        handoffs: { try SourceLinkHandoffStore.appGroup() },
+        packages: { try SpokenMarginsPackageHandoffStore.appGroup() }
+    )
+
+    /// Every hand-off folder under one root, as the App Group lays them out.
+    static func folder(_ root: URL) -> ShareHandoffDestination {
+        ShareHandoffDestination(
+            handoffs: { SourceLinkHandoffStore(baseDirectory: root) },
+            packages: { SpokenMarginsPackageHandoffStore(baseDirectory: root) }
+        )
+    }
+}
+
+/// The share extension's routing (#6531): which representation of a share becomes which hand-off, the file reads and
+/// copies, and which failure the listener reads. `SourceLinkShareViewController` only shows the result and writes it.
+/// Foundation-only, so the app's tests compile this same file and run it with real `NSItemProvider`s and real files.
+struct ShareSheetRouting: Sendable {
+    var destination: ShareHandoffDestination = .appGroup
+
+    struct ProviderCandidate: @unchecked Sendable {
+        let provider: NSItemProvider
+        let identifier: String
+    }
+
+    struct BrowserTextSharePayload: Codable, Sendable {
+        struct Source: Codable, Sendable {
+            var url: String
+            var title: String
+            var author: String?
+            var publishedAt: String?
+        }
+
+        struct Continuation: Codable, Sendable {
+            var startSession = false
+            var preferredPlaybackOwner = "app"
+        }
+
+        var id: String
+        /// Set for shared text, so each share is its own Library item (#662).
+        var itemId: String?
+        var schemaVersion = "browser-text-handoff.v1"
+        var captureMode: String
+        var contentFormat: String
+        var source: Source
+        var text: String
+        var requestedContinuation = Continuation()
+        var createdAt = ISO8601DateFormatter().string(from: Date())
+    }
+
+    enum SharedImport: Sendable {
+        case sourceLink(String)
+        case remotePDF(String)
+        /// A PDF copied into the App Group. `sourceAddress` is the https address of the page the share sheet read it in
+        /// (#6559), kept as the item's source like the toolbar's (#6520); nil for a file from Files or another app.
+        case localPDF(String, sourceAddress: String?)
+        case browserText(BrowserTextSharePayload)
+        /// Plain text another app shared, such as a ChatGPT response (#662). Used only when
+        /// nothing else in the share yields a file, PDF, page or link.
+        case sharedText(BrowserTextSharePayload)
+        case spokenMarginsPackage
+        /// A meeting transcript file (`.vtt`, `.srt`, `.docx`), copied into the App Group unread with the name it was
+        /// shared under; the app imports it (#2997).
+        case transcriptFile(name: String)
+        /// An MP3, M4A or M4B file, copied into the App Group unread under the name it was shared with; the app imports it
+        /// through the same import as a pick from Files (#5683).
+        case audioFile(name: String)
+        /// A Google Docs document link (#2998): tried once as a Word export on this share, ahead of the page's text
+        /// (Docs draws its pages on a canvas, so the text is worthless). The original link string is kept for the handoff.
+        case googleDoc(GoogleDocLink, link: String)
+
+        /// A link the app would download again, rather than content the share carried.
+        var isLink: Bool {
+            switch self {
+            case .sourceLink, .remotePDF: true
+            case .localPDF, .browserText, .sharedText, .spokenMarginsPackage, .transcriptFile, .audioFile, .googleDoc: false
+            }
+        }
+    }
+
+    /// Walks a share's attachments and reports the first hand-off one yields, or why none did. `trace` records what
+    /// each tried representation yielded, for the share diagnostics (#5338). Completes once, on the main queue.
+    func route(
+        _ providers: [NSItemProvider],
+        trace: CandidateTrace = CandidateTrace(),
+        completion: @escaping @Sendable (Result<SharedImport, Error>) -> Void
+    ) {
+        guard !providers.isEmpty else {
+            completion(.failure(SourceLinkShareError.noInput))
+            return
+        }
+        // Safari's PDF viewer offers the PDF it is showing as well as its URL.
+        // The PDF comes first: a re-download of the link can return an HTML
+        // page instead (#271). The file is only copied here, never parsed.
+        // Ordinary webpages still prefer the readable-page property list, and
+        // links wait until every other representation has been tried.
+        let candidates = ShareSheetRepresentationOrder.candidates(
+            from: providers,
+            conforms: { $0.hasItemConformingToTypeIdentifier($1) },
+            additionalIdentifiers: { provider, preferredIdentifiers in
+                provider.registeredTypeIdentifiers.filter {
+                    !preferredIdentifiers.contains($0)
+                        && self.acceptsRegisteredIdentifier($0, suggestedName: provider.suggestedName)
+                }
+            }
+        ).map { ProviderCandidate(provider: $0.provider, identifier: $0.identifier) }
+        // Plain text another app shared goes after everything, links included (#662), so a link
+        // written in a share's text never replaces the share's own public.url.
+        let isSharedText = { (candidate: ProviderCandidate) in
+            SharedTextIntake.isPlainText(candidate.identifier)
+                && !SharedTextIntake.namesTextFile(candidate.provider.suggestedName)
+        }
+        let ordered = candidates.filter { !isSharedText($0) } + candidates.filter(isSharedText)
+        // The walk is shared with the app's tests (#1049): it hands off the first content any candidate
+        // yields, a link only once no file, PDF or page result is left to try (#271), and shared text
+        // only once nothing else is left (#662).
+        // A file refused with its own sentence doesn't end the walk (#6446, #6477): a PDF over the size limit, or a text
+        // file too large or unreadable. A web PDF's link or a readable attachment in another candidate still wins, and the
+        // refusal is said only when nothing else was found.
+        let refusals = SharedFileRefusals()
+        ShareSheetCandidateWalk.run(
+            ordered,
+            identifier: \.identifier,
+            load: { (candidate: ProviderCandidate, report: @escaping CandidateReport) in
+                self.loadCandidate(candidate, detail: { trace.note(detail: $0, for: candidate.identifier) }) { outcome in
+                    trace.record(outcome, for: candidate.identifier)
+                    report(self.keepingRefusal(outcome, in: refusals))
+                }
+            },
+            resume: { next in DispatchQueue.main.async(execute: next) },
+            completion: { (result: Result<SharedImport, Error>?) in
+                guard let result else {
+                    if let refusal = refusals.first {
+                        completion(.failure(refusal))
+                        return
+                    }
+                    let identifiers = Array(Set(ordered.map(\.identifier))).sorted().joined(separator: ", ")
+                    completion(.failure(SourceLinkShareError.unsupportedInput(identifiers)))
+                    return
+                }
+                completion(result)
+            }
+        )
+    }
+
+    /// A file's own refusal is kept for the end of the walk and reported as nothing, so the walk goes on (#6446, #6477).
+    private func keepingRefusal(
+        _ outcome: ShareSheetCandidateOutcome<SharedImport>, in refusals: SharedFileRefusals
+    ) -> ShareSheetCandidateOutcome<SharedImport> {
+        guard case .failed(let error) = outcome, refusals.keep(error) else { return outcome }
+        return .nothing
+    }
+
+    typealias CandidateReport = @Sendable (ShareSheetCandidateOutcome<SharedImport>) -> Void
+    typealias CandidateDetail = @Sendable (String) -> Void
+
+    /// The candidates the walk tried and what each yielded, in order (#5338). Loads report on any queue, one at a time.
+    final class CandidateTrace: @unchecked Sendable {
+        private let lock = NSLock()
+        private var details: [String: String] = [:]
+        private var tried: [ShareExtensionShareRecord.Candidate] = []
+
+        func note(detail: String, for identifier: String) {
+            lock.lock(); defer { lock.unlock() }
+            details[identifier] = detail
+        }
+
+        func record(_ outcome: ShareSheetCandidateOutcome<SharedImport>, for identifier: String) {
+            let name: String
+            switch outcome {
+            case .content: name = "content"
+            case .link: name = "link"
+            case .sharedText: name = "shared_text"
+            case .nothing: name = "nothing"
+            case .failed: name = "failed"
+            }
+            lock.lock(); defer { lock.unlock() }
+            tried.append(.init(type: identifier, outcome: name, detail: details.removeValue(forKey: identifier)))
+        }
+
+        var candidates: [ShareExtensionShareRecord.Candidate] {
+            lock.lock(); defer { lock.unlock() }
+            return tried
+        }
+    }
+
+    /// Loads one candidate and reports what it yielded, once.
+    private func loadCandidate(
+        _ candidate: ProviderCandidate,
+        detail: @escaping CandidateDetail,
+        report: @escaping CandidateReport
+    ) {
+        let candidateType = UTType(candidate.identifier)
+        if isSpokenMarginsPackage(candidate) {
+            candidate.provider.loadFileRepresentation(forTypeIdentifier: candidate.identifier) { url, error in
+                guard let url else {
+                    report(.failed(error ?? SourceLinkShareError.unsupportedInput()))
+                    return
+                }
+                do {
+                    _ = try destination.packages().savePackage(
+                        from: url,
+                        suggestedFilename: candidate.provider.suggestedName
+                    )
+                    report(.content(.spokenMarginsPackage))
+                } catch {
+                    report(.failed(error))
+                }
+            }
+            return
+        }
+        if candidateType?.conforms(to: .pdf) == true {
+            candidate.provider.loadFileRepresentation(forTypeIdentifier: candidate.identifier) { url, _ in
+                if let url {
+                    // Over the share's limit (#6446): kept by the walk, which still tries a link; never "could not read this share".
+                    if let tooLarge = pdfTooLarge(fileURL: url, suggestedName: candidate.provider.suggestedName) {
+                        report(.failed(tooLarge))
+                    } else if let sharedImport = persistedPDFImport(
+                        from: url,
+                        suggestedName: candidate.provider.suggestedName
+                    ) {
+                        report(.content(sharedImport))
+                    } else {
+                        // The file exists but couldn't be copied. Loading the
+                        // same bytes into the extension's memory won't help, so
+                        // fall back to the next representation, such as the URL.
+                        report(.nothing)
+                    }
+                } else {
+                    loadCandidateItem(candidate, detail: detail, report: report)
+                }
+            }
+            return
+        }
+        // An audio file is copied as it is, never decoded here: the app imports it (#5683). Matched by its type or by the
+        // name the share gave it, so an MP3 a share registers only as generic data still goes.
+        if isAudioCandidate(candidate) {
+            candidate.provider.loadFileRepresentation(forTypeIdentifier: candidate.identifier) { url, _ in
+                if let url {
+                    report(audioOutcome(copying: url, candidate: candidate))
+                } else {
+                    loadCandidateItem(candidate, detail: detail, report: report)
+                }
+            }
+            return
+        }
+        // A meeting transcript file is copied as it is, never read here: the app parses it. A `.vtt`, `.srt` or `.docx`
+        // is named by the share, whatever type it is registered as (#2997).
+        if let name = transcriptFileName(of: candidate) {
+            candidate.provider.loadFileRepresentation(forTypeIdentifier: candidate.identifier) { url, _ in
+                if let url {
+                    report(transcriptOutcome(copying: url, name: name))
+                } else {
+                    loadCandidateItem(candidate, detail: detail, report: report)
+                }
+            }
+            return
+        }
+        // A named Markdown or text file is read as a file. Plain text with no file name is loaded
+        // as a string below, so its title comes from its first words, not a temporary file name.
+        if candidateType?.conforms(to: .text) == true, SharedTextIntake.namesTextFile(candidate.provider.suggestedName) {
+            candidate.provider.loadFileRepresentation(forTypeIdentifier: candidate.identifier) { url, _ in
+                do {
+                    if let url,
+                       let payload = try browserPayloadFromFile(
+                           url,
+                           identifier: candidate.identifier,
+                           suggestedName: candidate.provider.suggestedName
+                       ) {
+                        report(.content(.browserText(payload)))
+                    } else {
+                        loadCandidateItem(candidate, detail: detail, report: report)
+                    }
+                } catch {
+                    // A text file too large or in an encoding the decoder won't read (#6457): kept by the walk, which says
+                    // so only if nothing else in the share is usable (#6477).
+                    report(.failed(error))
+                }
+            }
+            return
+        }
+        loadCandidateItem(candidate, detail: detail, report: report)
+    }
+
+    private func loadCandidateItem(
+        _ candidate: ProviderCandidate,
+        detail: @escaping CandidateDetail,
+        report: @escaping CandidateReport
+    ) {
+        candidate.provider.loadItem(forTypeIdentifier: candidate.identifier, options: nil) { item, loadError in
+            // Whether Safari's preprocessor results arrived at all, and with page text (#5338).
+            if candidate.identifier == UTType.propertyList.identifier {
+                detail(pagePropertyListDetail(item, loadError: loadError as NSError?))
+            }
+            // A file the provider hands over by address (`public.file-url`): a transcript is copied, not read (#2997).
+            if let url = SourceLinkShareRepresentation.url(from: item), url.isFileURL,
+               let name = transcriptFileName(suggestedName: candidate.provider.suggestedName, fileURL: url) {
+                report(transcriptOutcome(copying: url, name: name))
+                return
+            }
+            // An audio file the provider hands over by address (`public.file-url`, or an audio type that loads as a URL).
+            if let url = SourceLinkShareRepresentation.url(from: item), url.isFileURL,
+               SharedAudioHandoffFolder.fileName(
+                   suggestedName: candidate.provider.suggestedName, providerFileURL: url,
+                   fallbackExtension: audioExtension(of: candidate.identifier)) != nil {
+                report(audioOutcome(copying: url, candidate: candidate))
+                return
+            }
+            let presentsPDF = candidate.provider.hasItemConformingToTypeIdentifier(UTType.pdf.identifier)
+            // A PDF file or PDF bytes over the share's limit are refused here (#6446), before any path below would load the
+            // whole file into the extension's memory. The walk keeps the refusal and still tries a link.
+            if let tooLarge = pdfTooLarge(
+                item: item,
+                isPDFCandidate: UTType(candidate.identifier)?.conforms(to: .pdf) == true,
+                suggestedName: candidate.provider.suggestedName
+            ) {
+                report(.failed(tooLarge))
+                return
+            }
+            // A PDF representation that loads as a web URL would send the link again (#271),
+            // so for those only a file or bytes count; otherwise try the data representation.
+            // The link is kept as the last fallback, after the data and every other attachment.
+            let isPDFCandidate = UTType(candidate.identifier)?.conforms(to: .pdf) == true
+            let pdfFallbackLink = isPDFCandidate
+                ? SourceLinkShareRepresentation.pdfFallbackLink(from: item).map { SharedImport.remotePDF($0.absoluteString) }
+                : nil
+            let sharedImport: SharedImport?
+            do {
+                sharedImport = try isPDFCandidate
+                    ? sharedPDFImport(from: item, suggestedName: candidate.provider.suggestedName)
+                    : self.sharedImport(
+                        from: item,
+                        identifier: candidate.identifier,
+                        presentsPDF: presentsPDF,
+                        suggestedName: candidate.provider.suggestedName
+                    )
+            } catch {
+                // A text file by address that is too large or in an encoding the decoder won't read (#6477): kept by the
+                // walk, which still tries the share's other attachments and says this sentence only if none is usable.
+                report(.failed(error))
+                return
+            }
+            if let sharedImport, case .sharedText = sharedImport {
+                // A file, PDF, page or link elsewhere in the share wins over its text (#662).
+                report(.sharedText(sharedImport))
+            } else if let sharedImport {
+                report(sharedImport.isLink ? .link(sharedImport) : .content(sharedImport))
+            } else if presentsPDF {
+                candidate.provider.loadDataRepresentation(forTypeIdentifier: candidate.identifier) { data, _ in
+                    if let data, pdfFallbackLink == nil,
+                       let tooLarge = pdfTooLarge(item: data, isPDFCandidate: isPDFCandidate, suggestedName: candidate.provider.suggestedName) {
+                        // No web link to fall back to: refused, kept by the walk, which says the size sentence only if
+                        // nothing else in the share is found (#6446).
+                        report(.failed(tooLarge))
+                    } else if let data,
+                       let sharedImport = persistedPDFImport(
+                           from: data,
+                           suggestedName: candidate.provider.suggestedName
+                       ) {
+                        report(.content(sharedImport))
+                    } else if let pdfFallbackLink {
+                        report(.link(pdfFallbackLink))
+                    } else {
+                        report(.nothing)
+                    }
+                }
+            } else {
+                report(.nothing)
+            }
+        }
+    }
+
+    private func sharedImport(
+        from item: Any?,
+        identifier: String,
+        presentsPDF: Bool,
+        suggestedName: String? = nil
+    ) throws -> SharedImport? {
+        if identifier == UTType.propertyList.identifier,
+           var results = browserResultsFromPropertyList(item) {
+            // The preprocessor sends the open PDF's bytes when it can (#271). Take them out
+            // first, so the link search below never scans megabytes of base64.
+            let pagePDF = SourceLinkShareRepresentation.pagePDF(fromPageResults: results)
+            results.removeValue(forKey: SourceLinkShareRepresentation.pagePDFKey)
+            // A Google Doc open in Safari takes the Doc path before its page text (#2998).
+            if let url = firstWebURL(in: results), let doc = GoogleDocLink.parse(url.absoluteString) {
+                return .googleDoc(doc, link: url.absoluteString)
+            }
+            if browserResultsDescribePDF(results) {
+                // The page's own address goes with its bytes, so the item keeps its link and is found again (#6559).
+                if let pagePDF,
+                   let persisted = persistedPDFImport(
+                       from: pagePDF.data,
+                       suggestedName: pagePDF.suggestedFilename,
+                       sourceAddress: ToolbarPDFHandoff.pageSourceAddress(fromPageResults: results)
+                   ) {
+                    return persisted
+                }
+                if let url = firstWebURL(in: results) {
+                    return .remotePDF(url.absoluteString)
+                }
+            }
+            if let payload = browserPayload(fromResults: results) {
+                return .browserText(payload)
+            }
+            if let url = firstWebURL(in: results) {
+                return sharedURLImport(
+                    url,
+                    forcePDF: presentsPDF || browserResultsDescribePDF(results)
+                )
+            }
+        }
+        if let url = SourceLinkShareRepresentation.url(from: item) {
+            if url.isFileURL {
+                if url.pathExtension.lowercased() == "pdf" {
+                    return persistedPDFImport(from: url)
+                }
+                // A text file the decoder refuses throws its `PlainTextFileRefusal`, as on the named-file route (#6477).
+                return try browserPayloadFromFile(url, identifier: identifier).map(SharedImport.browserText)
+            }
+            return validatedWebURL(url).map { sharedURLImport($0, forcePDF: presentsPDF) }
+        }
+        if let data = item as? Data, presentsPDF,
+           let persisted = persistedPDFImport(from: data, suggestedName: suggestedName) {
+            return persisted
+        }
+        if let data = item as? Data,
+           let text = String(data: data, encoding: .utf8),
+           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return sharedTextImport(text.trimmingCharacters(in: .whitespacesAndNewlines), identifier: identifier, presentsPDF: presentsPDF)
+        }
+        if let dictionary = item as? [String: Any] ?? item as? NSDictionary as? [String: Any],
+           let url = firstWebURL(in: dictionary) {
+            return sharedURLImport(url, forcePDF: presentsPDF)
+        }
+        if let text = item as? String {
+            return sharedTextImport(text.trimmingCharacters(in: .whitespacesAndNewlines), identifier: identifier, presentsPDF: presentsPDF)
+        }
+        return nil
+    }
+
+    /// A string shared as text (#662): a link, alone or with a short note around it ("Title" then the link), goes as that
+    /// link, as Paste & go decides (#4809), whatever type the share calls the string. Anything else becomes a text item
+    /// holding the whole text, but only for the plain-text types.
+    private func sharedTextImport(_ text: String, identifier: String, presentsPDF: Bool) -> SharedImport? {
+        let route = SharedTextIntake.route(text)
+        if case .link(let url) = route {
+            return sharedURLImport(url, forcePDF: presentsPDF)
+        }
+        // A link with no space before it ("Listen:https://…") isn't a word of its own to the classifier; the detector finds it.
+        if let url = firstURL(in: text), text.count < url.absoluteString.count + 20 {
+            return sharedURLImport(url, forcePDF: presentsPDF)
+        }
+        switch route {
+        case .link:
+            return nil // handled above
+        case .text(let title, let body):
+            guard SharedTextIntake.isPlainText(identifier) else { return nil }
+            return .sharedText(BrowserTextSharePayload(
+                id: "browser-text-\(UUID().uuidString)",
+                itemId: SharedTextIntake.newItemID(),
+                captureMode: "plain_text_file",
+                contentFormat: "markdown",
+                source: .init(url: SharedTextIntake.sourceURL, title: title),
+                text: body
+            ))
+        case nil:
+            return nil
+        }
+    }
+
+    /// The name a share gave a meeting transcript file, when the candidate is one to copy: a typed representation of a
+    /// file the share names `.vtt`, `.srt` or `.docx`. The address representations are read as items instead (below).
+    private func transcriptFileName(of candidate: ProviderCandidate) -> String? {
+        let addressIdentifiers = [
+            ShareSheetRepresentationOrder.fileURLIdentifier,
+            ShareSheetRepresentationOrder.urlIdentifier,
+            ShareSheetRepresentationOrder.propertyListIdentifier
+        ]
+        guard !addressIdentifiers.contains(candidate.identifier) else { return nil }
+        return TranscriptHandoffFolder.isTranscriptFile(named: candidate.provider.suggestedName) ? candidate.provider.suggestedName : nil
+    }
+
+    /// The same, for a file address: the share's own name for it, else the file's.
+    private func transcriptFileName(suggestedName: String?, fileURL: URL) -> String? {
+        if TranscriptHandoffFolder.isTranscriptFile(named: suggestedName) { return suggestedName }
+        return TranscriptHandoffFolder.isTranscriptFile(named: fileURL.lastPathComponent) ? fileURL.lastPathComponent : nil
+    }
+
+    /// Copies a transcript file into the App Group. Over 10 MB stops the share with its sentence; any other failure lets the next representation try.
+    private func transcriptOutcome(copying url: URL, name: String) -> ShareSheetCandidateOutcome<SharedImport> {
+        do {
+            let folder = TranscriptHandoffFolder(baseDirectory: try destination.handoffs().rootDirectory)
+            try folder.save(from: url, originalName: name)
+            return .content(.transcriptFile(name: name))
+        } catch let message as TranscriptImportMessage where message.kind == .tooLarge {
+            return .failed(message)
+        } catch {
+            // Another representation of the same file may still copy (a typed one after an address), so the walk goes on.
+            return .nothing
+        }
+    }
+
+    /// Whether a candidate is an audio file to copy: an audio type, or any typed representation of a file the share names
+    /// `.mp3`, `.m4a`, `.m4b` or `.mp4`. The address representations are read as items instead (`loadCandidateItem`).
+    private func isAudioCandidate(_ candidate: ProviderCandidate) -> Bool {
+        let addressIdentifiers = [
+            ShareSheetRepresentationOrder.fileURLIdentifier,
+            ShareSheetRepresentationOrder.urlIdentifier,
+            ShareSheetRepresentationOrder.propertyListIdentifier
+        ]
+        guard !addressIdentifiers.contains(candidate.identifier) else { return false }
+        if UTType(candidate.identifier)?.conforms(to: .audio) == true { return true }
+        return SharedAudioHandoffFolder.isAudioFile(named: candidate.provider.suggestedName)
+    }
+
+    /// The file extension a type identifier names (`public.mp3` is `mp3`), for a share whose name has none.
+    private func audioExtension(of identifier: String) -> String? {
+        UTType(identifier)?.preferredFilenameExtension
+    }
+
+    /// Copies an audio file into the App Group under the name the share gave it. Anything that isn't one of the app's audio
+    /// files (a `.wav`, say) or that can't be copied lets the next representation try.
+    /// Also the several-file share's audio copy (#6406), in the controller.
+    func audioOutcome(copying url: URL, candidate: ProviderCandidate) -> ShareSheetCandidateOutcome<SharedImport> {
+        guard let name = SharedAudioHandoffFolder.fileName(
+            suggestedName: candidate.provider.suggestedName, providerFileURL: url,
+            fallbackExtension: audioExtension(of: candidate.identifier)
+        ) else { return .nothing }
+        do {
+            let folder = SharedAudioHandoffFolder(baseDirectory: try destination.handoffs().rootDirectory)
+            try folder.save(from: url, fileName: name)
+            return .content(.audioFile(name: name))
+        } catch {
+            return .nothing
+        }
+    }
+
+    /// A PDF representation's item: a copied file or bytes, never a link.
+    private func sharedPDFImport(from item: Any?, suggestedName: String?) -> SharedImport? {
+        if let url = SourceLinkShareRepresentation.url(from: item), url.isFileURL {
+            return persistedPDFImport(from: url, suggestedName: suggestedName)
+        }
+        if let data = item as? Data {
+            return persistedPDFImport(from: data, suggestedName: suggestedName)
+        }
+        return nil
+    }
+
+    private func sharedURLImport(_ url: URL, forcePDF: Bool = false) -> SharedImport {
+        if !forcePDF, let doc = GoogleDocLink.parse(url.absoluteString) { return .googleDoc(doc, link: url.absoluteString) }
+        return forcePDF || url.pathExtension.lowercased() == "pdf"
+            ? .remotePDF(url.absoluteString)
+            : .sourceLink(url.absoluteString)
+    }
+
+    /// A shared PDF over `SharedPDFTooLarge.maximumBytes`, as a file address or as bytes (#6446). Nil for anything else.
+    private func pdfTooLarge(item: Any?, isPDFCandidate: Bool, suggestedName: String?) -> SharedPDFTooLarge? {
+        if let url = SourceLinkShareRepresentation.url(from: item), url.isFileURL {
+            guard isPDFCandidate || url.pathExtension.lowercased() == "pdf" else { return nil }
+            return pdfTooLarge(fileURL: url, suggestedName: suggestedName)
+        }
+        guard let data = item as? Data, isPDFCandidate || SourceLinkShareRepresentation.isPDFData(data) else { return nil }
+        return SharedPDFTooLarge.refusal(byteCount: data.count, fileName: suggestedName)
+    }
+
+    /// The size check alone, read from the file's attributes, so the file is never loaded to measure it.
+    private func pdfTooLarge(fileURL url: URL, suggestedName: String?) -> SharedPDFTooLarge? {
+        let didAccess = url.startAccessingSecurityScopedResource()
+        defer {
+            if didAccess { url.stopAccessingSecurityScopedResource() }
+        }
+        let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize
+        return SharedPDFTooLarge.refusal(byteCount: size, fileName: suggestedName ?? url.lastPathComponent)
+    }
+
+    private func persistedPDFImport(
+        from url: URL,
+        suggestedName: String? = nil
+    ) -> SharedImport? {
+        let didAccess = url.startAccessingSecurityScopedResource()
+        defer {
+            if didAccess { url.stopAccessingSecurityScopedResource() }
+        }
+        guard let copiedURL = try? destination.handoffs().savePDF(
+            from: url,
+            suggestedFilename: suggestedName
+        ) else {
+            return nil
+        }
+        return .localPDF(copiedURL.absoluteString, sourceAddress: nil)
+    }
+
+    private func persistedPDFImport(
+        from data: Data,
+        suggestedName: String? = nil,
+        sourceAddress: String? = nil
+    ) -> SharedImport? {
+        guard let copiedURL = try? destination.handoffs().savePDF(
+            data: data,
+            suggestedFilename: suggestedName
+        ) else {
+            return nil
+        }
+        return .localPDF(copiedURL.absoluteString, sourceAddress: sourceAddress)
+    }
+
+    private func browserPayloadFromFile(
+        _ url: URL,
+        identifier: String,
+        suggestedName: String? = nil
+    ) throws -> BrowserTextSharePayload? {
+        let fileExtension = url.pathExtension.lowercased()
+        let declaredType = UTType(identifier)
+        let isPDF = fileExtension == "pdf" || declaredType?.conforms(to: .pdf) == true
+        guard isPDF || ["md", "markdown", "txt"].contains(fileExtension) || declaredType?.conforms(to: .text) == true else { return nil }
+        let didAccess = url.startAccessingSecurityScopedResource()
+        defer {
+            if didAccess { url.stopAccessingSecurityScopedResource() }
+        }
+        guard !isPDF else { return nil }
+        // The one plain-text decoder (#6457). The extension's 10 MB cap is checked before the file is read into its
+        // memory; a file over it, or one the decoder won't read, ends the share with its own sentence.
+        let shownName = suggestedName ?? url.lastPathComponent
+        if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > PlainTextFileDecoding.shareExtensionMaximumBytes {
+            throw PlainTextFileRefusal(.tooLargeToShare(megabytes: PlainTextFileDecoding.shareExtensionMaximumBytes / 1_000_000), fileName: shownName)
+        }
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        guard let text = PlainTextFileDecoding.decode(data) else { throw PlainTextFileRefusal(.unreadable, fileName: shownName) }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let isMarkdown = fileExtension == "md" || fileExtension == "markdown"
+        let sourceFileName = suggestedName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            ? suggestedName!
+            : url.lastPathComponent
+        let sourceTitle = (sourceFileName as NSString).deletingPathExtension
+        let encodedFileName = sourceFileName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "shared-file"
+        return BrowserTextSharePayload(
+            id: "browser-text-\(UUID().uuidString)",
+            captureMode: isMarkdown ? "markdown_file" : "plain_text_file",
+            contentFormat: isMarkdown ? "markdown" : "plain_text",
+            source: .init(
+                url: "shared-file://share-sheet/\(encodedFileName)",
+                title: sourceTitle.isEmpty ? "Shared File" : sourceTitle
+            ),
+            text: text
+        )
+    }
+
+    private func browserPayload(fromResults results: [String: Any]) -> BrowserTextSharePayload? {
+        let markdown = (results["markdown"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let fallbackText = (results["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let content = markdown.isEmpty ? fallbackText : markdown
+        guard !content.isEmpty else { return nil }
+        let contentFormat = markdown.isEmpty ? "plain_text" : "markdown"
+        let sourceURL = ["canonicalURL", "url", "documentURL"]
+            .compactMap { results[$0] as? String }
+            .first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? "about:blank"
+        let title = (results["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return BrowserTextSharePayload(
+            id: "browser-text-\(UUID().uuidString)",
+            captureMode: "readable_page",
+            contentFormat: contentFormat,
+            source: .init(
+                url: sourceURL,
+                title: title?.isEmpty == false ? title! : "Shared Web Page",
+                author: results["author"] as? String,
+                publishedAt: results["publishedAt"] as? String
+            ),
+            text: content
+        )
+    }
+
+    /// Safari's page property list as a diagnostic word (#5338): whether the preprocessor's results arrived, and
+    /// whether they carried page text.
+    /// `no_item` means the representation didn't load at all.
+    /// When nothing arrived, the load's error domain and code (never its text) say why: Safari couldn't turn the
+    /// preprocessor's result into a property list, say (#5338).
+    private func pagePropertyListDetail(_ item: Any?, loadError: NSError?) -> String {
+        guard let item else {
+            return loadError.map { "no_item(\($0.domain):\($0.code))" } ?? "no_item"
+        }
+        guard let dictionary = item as? [String: Any] ?? item as? NSDictionary as? [String: Any] else { return "not_a_dictionary" }
+        let rawResults = dictionary[NSExtensionJavaScriptPreprocessingResultsKey]
+            ?? dictionary["NSExtensionJavaScriptPreprocessingResultsKey"]
+        guard let results = rawResults as? [String: Any] ?? rawResults as? NSDictionary as? [String: Any] else {
+            return "results_missing"
+        }
+        return browserPayload(fromResults: results) == nil ? "no_text" : "text"
+    }
+
+    private func browserResultsFromPropertyList(_ item: Any?) -> [String: Any]? {
+        guard let dictionary = item as? [String: Any] ?? item as? NSDictionary as? [String: Any] else { return nil }
+        let rawResults = dictionary[NSExtensionJavaScriptPreprocessingResultsKey]
+            ?? dictionary["NSExtensionJavaScriptPreprocessingResultsKey"]
+            ?? dictionary
+        return rawResults as? [String: Any] ?? rawResults as? NSDictionary as? [String: Any]
+    }
+
+    private func browserResultsDescribePDF(_ results: [String: Any]) -> Bool {
+        if (results["isPDFDocument"] as? Bool) == true { return true }
+        if let contentType = results["contentType"] as? String,
+           contentType.lowercased().split(separator: ";", maxSplits: 1).first == "application/pdf" {
+            return true
+        }
+        return ["canonicalURL", "url", "documentURL"]
+            .compactMap { results[$0] as? String }
+            .compactMap(URL.init(string:))
+            .contains { $0.pathExtension.lowercased() == "pdf" }
+    }
+
+    private func acceptsRegisteredIdentifier(_ identifier: String, suggestedName: String?) -> Bool {
+        if identifier == SpokenMarginsPackageHandoffStore.uniformTypeIdentifier
+            || ((suggestedName ?? "") as NSString).pathExtension.lowercased() == SpokenMarginsPackageHandoffStore.fileExtension {
+            return true
+        }
+        // A transcript file is accepted by its name: `.vtt` and `.srt` are text types, which the check below would pass
+        // over unless the share names a text file (#2997).
+        if TranscriptHandoffFolder.isTranscriptFile(named: suggestedName) { return true }
+        guard let type = UTType(identifier), type.conforms(to: .text) else { return true }
+        return SharedTextIntake.acceptsTextRepresentation(identifier: identifier, suggestedName: suggestedName)
+    }
+
+    private func isSpokenMarginsPackage(_ candidate: ProviderCandidate) -> Bool {
+        candidate.identifier == SpokenMarginsPackageHandoffStore.uniformTypeIdentifier
+            || ((candidate.provider.suggestedName ?? "") as NSString).pathExtension.lowercased()
+                == SpokenMarginsPackageHandoffStore.fileExtension
+    }
+
+    private func firstURL(in text: String) -> URL? {
+        let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        return detector?.matches(in: text, options: [], range: range).compactMap(\.url).first.flatMap(validatedWebURL)
+    }
+
+    private func firstWebURL(in value: Any) -> URL? {
+        if let url = value as? URL {
+            return validatedWebURL(url)
+        }
+        if let text = value as? String {
+            return firstURL(in: text)
+        }
+        if let dictionary = value as? [String: Any] {
+            let preferredKeys = ["url", "URL", "shareURL", "episodeURL", "canonicalURL", "link"]
+            for key in preferredKeys {
+                if let nested = dictionary[key], let url = firstWebURL(in: nested) {
+                    return url
+                }
+            }
+            for nested in dictionary.values {
+                if let url = firstWebURL(in: nested) {
+                    return url
+                }
+            }
+        }
+        if let array = value as? [Any] {
+            for nested in array {
+                if let url = firstWebURL(in: nested) {
+                    return url
+                }
+            }
+        }
+        return nil
+    }
+
+    private func validatedWebURL(_ url: URL) -> URL? {
+        guard url.scheme?.lowercased() == "https" else { return nil }
+        return url
+    }
+}
+
+enum SourceLinkShareError: Error, LocalizedError {
+    case noInput
+    case unsupportedInput(String = "")
+
+    var errorDescription: String? {
+        switch self {
+        case .noInput:
+            return "No shared input was provided."
+        case .unsupportedInput(let identifiers):
+            let representationNote = identifiers.isEmpty ? "" : " The share offered: \(identifiers)."
+            return "Spoken Margins could not read this share, so nothing was added. Share a .spokenmargins session, web page, podcast link, PDF, text, a Markdown or text file, a meeting transcript (.vtt, .srt or .docx), or an audio file (.mp3, .m4a or .m4b). Or copy the text and use Paste & go.\(representationNote)"
+        }
+    }
+}

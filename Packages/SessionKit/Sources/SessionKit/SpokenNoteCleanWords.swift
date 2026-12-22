@@ -34,6 +34,13 @@ public enum SpokenNoteCleanState: Equatable, Sendable {
         if case .failed = self { return true }
         return false
     }
+
+    /// One of each state the caption can show, at its longest (100%, the longest lengths), for the room the caption keeps
+    /// whatever state it is in (#6479). A state added to the enum must be added here: `SpokenNoteCleanWordsTests` checks.
+    public static let everyCaptionShape: [SpokenNoteCleanState] = [
+        .asRecorded, .untilPlayed, .making(fraction: 1), .needsPause(fraction: 1),
+        .ready(recordedMs: 35_999_000, versionMs: 35_999_000), .nothingToRemove, .hot, .failed(.noSpace), .failed(.other),
+    ]
 }
 
 /// Every word the note's audio control and the line on Now say, in one table, so the note screen, Listening options

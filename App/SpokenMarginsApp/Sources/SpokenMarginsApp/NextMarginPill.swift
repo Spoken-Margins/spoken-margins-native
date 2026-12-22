@@ -156,14 +156,19 @@ struct NextMarginPill: View {
 
     /// The same sheet as the player's Share (#5601: no second Share door, only a callout for it): with replies to a
     /// friend it opens on "Share replies with <friend>", otherwise on the review of this item's Margins.
+    /// "Send the paper back" (#5603) opens the comment export sheet in its paper-back mode instead.
     private func sharePill(_ share: NextMarginPillState.EndShare) -> some View {
-        Button { model.openPlaybackShare() } label: {
+        Button {
+            if share == .paperBack { model.openPaperBack() } else { model.openPlaybackShare() }
+        } label: {
             SecondListenPillLabel(title: share.title, systemImage: "square.and.arrow.up")
         }
         .buttonStyle(.plain)
         .accessibilityShowsLargeContentViewer { Label(share.title, systemImage: "square.and.arrow.up") }
         .accessibilityLabel(share.title)
-        .accessibilityHint("Opens the review of your Margins here, with Share ready")
+        .accessibilityHint(share == .paperBack
+            ? "Opens your comments to check, then sends a copy of the paper with them"
+            : "Opens the review of your Margins here, with Share ready")
         .accessibilityIdentifier("playback.endShare.pill")
         .motionTransition(.move(edge: .bottom).combined(with: .opacity)) // rises in
     }

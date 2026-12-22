@@ -14,7 +14,7 @@ import { REPLY_SEND_WORDS } from '../logic/reply-send.ts';
 import type { VoiceRecording } from '../ports.ts';
 import { services } from '../services.ts';
 import { LevelWave } from './AnswerOffer.tsx';
-import { AnswerFailure, AnswerNameField, useSendAnswer, type SendTo } from './AnswerSend.tsx';
+import { AnswerFailure, AnswerNameField, WhoHears, useSendAnswer, type SendTo } from './AnswerSend.tsx';
 
 function newId(): string {
   return crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -112,7 +112,8 @@ function CardWrite({ parent, sendTo, onClose, onSendTap }: CardAnswerProps) {
         }}
       />
       {!data.settings.senderName && built.current === undefined && <AnswerNameField who={who} value={typedName ?? ''} onChange={setTypedName} />}
-      <AnswerFailure failure={built.current ? sender.failure : undefined} who={who} />
+      <WhoHears sendTo={sendTo} />
+      <AnswerFailure failure={built.current ? sender.failure : undefined} who={who} audience={sendTo.audience} />
       {failed ? (
         <FailedActions
           who={who}
@@ -245,7 +246,7 @@ function CardRecord({ parent, sendTo, onClose, onWriteInstead, onSendTap }: Card
         <p className="recording-line" role="status">
           {phase === 'sending' ? REPLY_SEND_WORDS.sending : words.panelTitle}
         </p>
-        <AnswerFailure failure={phase === 'failed' ? sender.failure : undefined} who={who} />
+        <AnswerFailure failure={phase === 'failed' ? sender.failure : undefined} who={who} audience={sendTo.audience} />
         {phase === 'failed' && (
           <FailedActions
             who={who}
@@ -274,6 +275,7 @@ function CardRecord({ parent, sendTo, onClose, onWriteInstead, onSendTap }: Card
       </p>
       {recording && <LevelWave level={recording.level} />}
       {!data.settings.senderName && <AnswerNameField who={who} value={typedName ?? ''} onChange={setTypedName} />}
+      <WhoHears sendTo={sendTo} />
       <div className="composer-actions">
         <button type="button" className="button" onClick={cancel}>
           Cancel

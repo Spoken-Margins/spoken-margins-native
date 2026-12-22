@@ -1,5 +1,6 @@
 import SwiftUI
 import SessionKit
+import SessionKitFeeds
 
 /// What the drawer's packs need from the app (#4285): quiet follows and one refresh after a Follow all batch, the Not
 /// for me snapshot and its hidden sources, and hiding, showing again and unfollowing a catalog source. Nil in tests
@@ -67,13 +68,48 @@ enum CatalogEpisodeAddOutcome: Equatable {
     case failed(String)
 }
 
-/// A guided Listen tap (#5602), while it runs or after it found nothing to play.
+/// A Listen or taster tap (#5602, #6005), while it runs or after it found nothing to play.
 enum CatalogGuidedListenState: Equatable {
     case starting
     case noEpisodes
     case failed(String)
 
     static let noEpisodesLine = "No episodes to play yet"
+    static let offlineLine = "You're offline"
+}
+
+/// What the drawer needs to let a listener hear something before following anything (#6005). Nil in tests and
+/// previews that have none: Listen on a show nobody follows then does nothing, no taster shows, and the import rows
+/// always show.
+struct CatalogDrawerTasteActions {
+    /// Adds the newest episode of a show nobody follows, without following it or starting it; nil when it has none.
+    var addNewestEpisode: @MainActor (_ feedURL: String, _ showTitle: String) async throws -> String?
+    /// Adds a taster's article with its one stop, without starting it.
+    var addTaster: @MainActor (CatalogTasterListing) async throws -> String
+    /// Starts a taster's item and lands on its stop once it plays.
+    var playTaster: @MainActor (_ itemId: String, CatalogTasterListing) -> Void
+    var isOffline: @MainActor () -> Bool
+    /// The Library holds something besides the Welcome: the import rows wait until it does.
+    var libraryHasOwnItems: @MainActor () -> Bool
+}
+
+extension CatalogDrawerTasteActions {
+    @MainActor
+    static func live(_ model: Gate1AppModel) -> CatalogDrawerTasteActions {
+        CatalogDrawerTasteActions(
+            addNewestEpisode: { [weak model] feedURL, title in
+                guard let model else { throw CancellationError() }
+                return try await model.addNewestUnfollowedEpisode(feedURL: feedURL, showTitle: title)
+            },
+            addTaster: { [weak model] listing in
+                guard let model else { throw CancellationError() }
+                return try await model.addTaster(listing)
+            },
+            playTaster: { [weak model] itemId, listing in model?.startTaster(itemId: itemId, listing: listing) },
+            isOffline: { [weak model] in model?.connectivity.isOffline ?? false },
+            libraryHasOwnItems: { [weak model] in model?.libraryHasOwnItems ?? true }
+        )
+    }
 }
 
 /// An episode row's add, while it runs or after it failed (#5449).
@@ -159,8 +195,10 @@ final class CatalogDrawerModel: ObservableObject {
     /// The pick screen's podcast tile opened this drawer (#5602): "Pick a show", a Listen button per show, a close that
     /// returns to the pick, and no Done, import or friend's-link card.
     @Published private(set) var isGuided = false
-    /// Guided Listen taps by catalog entry id, while they run or after they found nothing to play.
+    /// Listen taps by catalog entry or search show id, while they run or after they found nothing to play.
     @Published private(set) var guidedListens: [String: CatalogGuidedListenState] = [:]
+    /// Taster taps by pack id (#6005), while they run or after they failed.
+    @Published private(set) var tasterStarts: [String: CatalogGuidedListenState] = [:]
 
     private let store: SourceCatalogStore?
     private let searcher: PodcastNameSearch?
@@ -213,6 +251,10 @@ final class CatalogDrawerModel: ObservableObject {
     private weak var guide: FirstRunGuideModel?
     /// Plays the newest episode of one followed show; false when it has none to play. Nil in tests and previews.
     private let guidedListen: (@MainActor (String) async -> Bool)?
+    /// Listen without following and the tasters (#6005). Nil in tests and previews that have none.
+    private let taste: CatalogDrawerTasteActions?
+    /// A taster a tap added, started once the sheet has closed, as a search episode is.
+    private var pendingTasterPlay: (itemId: String, listing: CatalogTasterListing)?
 
     init(
         store: SourceCatalogStore?,
@@ -228,10 +270,12 @@ final class CatalogDrawerModel: ObservableObject {
         packs: CatalogDrawerPackActions? = nil,
         episodes: CatalogDrawerEpisodeActions? = nil,
         guide: FirstRunGuideModel? = nil,
-        guidedListen: (@MainActor (String) async -> Bool)? = nil
+        guidedListen: (@MainActor (String) async -> Bool)? = nil,
+        taste: CatalogDrawerTasteActions? = nil
     ) {
         self.guide = guide
         self.guidedListen = guidedListen
+        self.taste = taste
         self.packActions = packs
         self.episodeActions = episodes
         self.libraryHoldsFriendPacket = libraryHoldsFriendPacket
@@ -423,7 +467,7 @@ final class CatalogDrawerModel: ObservableObject {
         case .withdrawDrawer where welcomeOrder.opening == .pick:
             guide?.withdrawPick()
             // The guided drawer belongs to the pick: it makes way for the friend's file too.
-            if isPresented, isGuided { pendingEpisodePlay = nil; isPresented = false }
+            if isPresented, isGuided { pendingEpisodePlay = nil; pendingTasterPlay = nil; isPresented = false }
         case .presentDrawer:
             // Opened from Following meanwhile, or already seen: the first-run opening has nothing left to do.
             guard !isPresented, !defaults.bool(forKey: Self.seenKey) else { return }
@@ -449,6 +493,7 @@ final class CatalogDrawerModel: ObservableObject {
         isFirstRunOpening = false
         isGuided = false
         guidedListens = [:]
+        tasterStarts = [:]
         playsOnDismiss = false
         isWithdrawing = false
         friendFileOpenedUnderneath = false
@@ -458,6 +503,7 @@ final class CatalogDrawerModel: ObservableObject {
         expandedSections = []
         episodeAdds = [:]
         pendingEpisodePlay = nil
+        pendingTasterPlay = nil
         openingGeneration += 1
         path = []
         dismissToast()
@@ -564,51 +610,156 @@ final class CatalogDrawerModel: ObservableObject {
         selectedChip = .top
     }
 
-    /// Listen on a guided row (#5602): follow the show, then play its newest episode and close, the pick going with it
-    /// once sound starts. A show with nothing to play is unfollowed again and says so on its row; the drawer stays.
+    /// Listen on a show row (#5602, #6005), in the guided drawer and in Browse alike: its newest episode plays and
+    /// nothing is followed. The drawer closes the way it does for a search episode, so neither the pick's episode nor
+    /// the Welcome starts; the pick goes once sound starts. A show the listener already follows plays through the
+    /// followed path (`guidedListen`). A show with nothing to play says so on its row, and the drawer stays.
     func listen(to entry: SourceCatalogEntry) {
-        listen(key: entry.id, feedURL: entry.feedURL, entry: entry)
+        listen(key: entry.id, feedURL: entry.feedURL, title: entry.title, entry: entry)
     }
 
     /// Listen on a show search found, as on a catalog row.
     func listen(toSearchResult show: SourceCandidate) {
         guard let feedURL = show.feed?.url else { return }
-        listen(key: show.id, feedURL: feedURL, entry: nil)
+        listen(key: show.id, feedURL: feedURL, title: show.title, entry: nil)
     }
 
-    private func listen(key: String, feedURL: String, entry: SourceCatalogEntry?) {
-        // One at a time: a second show's episode must not replace the first's as it starts.
-        guard isGuided, let guidedListen, !guidedListens.values.contains(.starting) else { return }
+    /// Whether a Listen or a taster is starting: every other one waits for it, so a second sound never replaces the
+    /// first as it starts.
+    var isStartingSomething: Bool {
+        guidedListens.values.contains(.starting) || tasterStarts.values.contains(.starting)
+    }
+
+    private func listen(key: String, feedURL: String, title: String, entry: SourceCatalogEntry?) {
+        guard !isStartingSomething else { return }
+        let followedSourceId = followedSourceId(feedURL: feedURL, entry: entry)
+        let viaFollow = followedSourceId != nil && guidedListen != nil
+        guard viaFollow || taste != nil else { return }
+        if taste?.isOffline() == true {
+            guidedListens[key] = .failed(CatalogGuidedListenState.offlineLine)
+            return
+        }
         guidedListens[key] = .starting
         let opening = openingGeneration
-        let alreadyFollowed = followStates[key] == .followed
         Task { [weak self] in
             guard let self else { return }
             do {
-                let sourceId = try await self.follow(feedURL)
-                if let entry { self.recordFollowedSource(sourceId, for: entry) }
-                self.followStates[key] = .followed
-                let plays = await guidedListen(sourceId)
-                // Nothing to play: the follow is undone even when the drawer closed meanwhile, so the show isn't left
-                // followed with nothing in it (the audit on PR #5678).
-                var unfollowed = false
-                if !plays, !alreadyFollowed, let packActions = self.packActions {
-                    unfollowed = await packActions.unfollow(feedURL, sourceId)
+                if let followedSourceId, let guidedListen = self.guidedListen {
+                    let plays = await guidedListen(followedSourceId)
+                    guard opening == self.openingGeneration else { return }
+                    if plays {
+                        self.guidedListens[key] = nil
+                        self.closeForSound()
+                    } else {
+                        self.guidedListens[key] = .noEpisodes
+                    }
+                    return
                 }
-                guard opening == self.openingGeneration else { return }
-                if plays {
-                    self.guidedListens[key] = nil
-                    self.isPresented = false
-                } else {
-                    if unfollowed { self.followStates[key] = nil }
+                guard let taste = self.taste else { return }
+                let itemId = try await taste.addNewestEpisode(feedURL, title)
+                guard opening == self.openingGeneration, self.isPresented else {
+                    // Closed meanwhile: the play wish went with the drawer, as for a search episode.
+                    if let itemId { self.episodeActions?.reportAdded(title, itemId) }
+                    return
+                }
+                guard let itemId else {
                     self.guidedListens[key] = .noEpisodes
+                    return
                 }
+                self.guidedListens[key] = nil
+                self.finishForSearchEpisode(itemId: itemId)
             } catch {
                 guard opening == self.openingGeneration else { return }
                 self.guidedListens[key] = .failed(ListenerErrorText.message(for: error))
             }
         }
     }
+
+    /// The followed source a show row's Listen plays through, when the listener follows that show: the id the drawer
+    /// recorded when it followed it, while that subscription lives, else the subscription whose feed matches.
+    private func followedSourceId(feedURL: String, entry: SourceCatalogEntry?) -> String? {
+        let subscriptions = subscriptions()
+        if let entry {
+            let recorded = defaults.dictionary(forKey: Self.followedSourcesKey) as? [String: String] ?? [:]
+            if let id = recorded[entry.id], subscriptions.contains(where: { $0.source.id == id }) { return id }
+        }
+        guard let key = SourceCatalog.feedKey(feedURL) else { return nil }
+        return subscriptions.first { SourceCatalog.feedKey($0.source.canonicalURL) == key }?.source.id
+    }
+
+    /// Something started from inside the drawer through the followed path: the drawer closes and nothing else plays.
+    private func closeForSound() {
+        playsOnDismiss = false
+        isPresented = false
+    }
+
+    // MARK: Tasters (#6005)
+
+    /// Every visible pack's taster, in pack order: first run's article sheet lists these.
+    var tasterListings: [CatalogTasterListing] {
+        guard let catalog else { return [] }
+        return CatalogTasters.listings(in: catalog, notForMe: notForMeSnapshot)
+    }
+
+    /// One pack's taster, unless it has none or Not for me hid its source.
+    func tasterListing(for pack: SourceCatalogPack) -> CatalogTasterListing? {
+        guard taste != nil, let catalog else { return nil }
+        return CatalogTasters.listing(for: pack, in: catalog, notForMe: notForMeSnapshot)
+    }
+
+    var isOffline: Bool { taste?.isOffline() ?? false }
+
+    /// ▶ on a taster: its article is added with its one stop, the drawer closes, and once it has closed the article
+    /// opens at its passage. A failure stays on the row, where a second tap tries again.
+    func playTaster(_ listing: CatalogTasterListing) {
+        guard let taste, !isStartingSomething else { return }
+        guard !taste.isOffline() else {
+            tasterStarts[listing.id] = .failed(CatalogGuidedListenState.offlineLine)
+            return
+        }
+        tasterStarts[listing.id] = .starting
+        let opening = openingGeneration
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let itemId = try await taste.addTaster(listing)
+                guard opening == self.openingGeneration, self.isPresented else {
+                    self.episodeActions?.reportAdded(listing.taster.title, itemId)
+                    return
+                }
+                self.tasterStarts[listing.id] = nil
+                self.finishForTaster(itemId: itemId, listing: listing)
+            } catch {
+                guard opening == self.openingGeneration else { return }
+                self.tasterStarts[listing.id] = .failed(ListenerErrorText.message(for: error))
+            }
+        }
+    }
+
+    /// A taster has landed in the Library: the drawer closes and, once it has, the taster starts (as a search episode
+    /// does, so neither the pick's episode nor the Welcome starts).
+    func finishForTaster(itemId: String, listing: CatalogTasterListing) {
+        playsOnDismiss = false
+        pendingTasterPlay = (itemId, listing)
+        isPresented = false
+    }
+
+    /// The drawer's import rows show once the Library holds something besides the Welcome, or when the show list
+    /// failed to load, where importing is the way out (#463). Search comes before import (#6005).
+    var showsImportRows: Bool { loadError != nil || (taste?.libraryHasOwnItems() ?? true) }
+
+    /// The ending of an import opened from the drawer's own import row (#6005): the newest episode of the first show it
+    /// followed, as the result lists them (the show the button names, never another), through the followed path. True when it started; the drawer closes.
+    func playNewestAfterImport(followed: [SourceCandidate]) async -> Bool {
+        guard let guidedListen,
+              let sourceId = ImportEnding.firstSourceIds(followed: ImportEnding.firstShow(followed: followed).map { [$0] } ?? [], subscriptions: subscriptions()).first else { return false }
+        let plays = await guidedListen(sourceId)
+        if plays, isPresented { closeForSound() }
+        return plays
+    }
+
+    /// Whether an import from the drawer's own row can end on something to play.
+    var canPlayAfterImport: Bool { guidedListen != nil }
 
     /// The sheet closed, however it closed.
     func didDismiss() {
@@ -618,25 +769,36 @@ final class CatalogDrawerModel: ObservableObject {
         if isGuided {
             isGuided = false
             guidedListens = [:]
-            // An episode tapped in the guided drawer's search still plays (#5449); the pick goes once it starts.
-            if let itemId = pendingEpisodePlay {
-                pendingEpisodePlay = nil
-                episodeActions?.play(itemId)
-            }
+            tasterStarts = [:]
+            // An episode tapped in the guided drawer's search, or a Listen, still plays (#5449); the pick goes once it starts.
+            playPendingItem()
             return
         }
         // Withdrawn for a friend's file: it opens again once the friend's item has been opened (#3291).
-        if isWithdrawing { isWithdrawing = false; pendingEpisodePlay = nil; return }
+        if isWithdrawing { isWithdrawing = false; pendingEpisodePlay = nil; pendingTasterPlay = nil; return }
         welcomeOrder.drawerClosed()
         markSeen()
         // Started after the sheet has closed, where the first listen starts, so a Terms sheet the play needs has
         // nothing to collide with.
+        if playPendingItem() { return }
+        Task { await playFirstListenIfRequested() }
+    }
+
+    /// Starts what a tap in the drawer added (a search episode, a Listen, a taster), now that the sheet has closed.
+    @discardableResult
+    private func playPendingItem() -> Bool {
+        if let pending = pendingTasterPlay {
+            pendingTasterPlay = nil
+            pendingEpisodePlay = nil
+            taste?.playTaster(pending.itemId, pending.listing)
+            return true
+        }
         if let itemId = pendingEpisodePlay {
             pendingEpisodePlay = nil
             episodeActions?.play(itemId)
-            return
+            return true
         }
-        Task { await playFirstListenIfRequested() }
+        return false
     }
 
     /// Run after the sheet has closed, so a Terms sheet the play needs has nothing to collide with. Waits for the
@@ -847,6 +1009,39 @@ final class CatalogDrawerModel: ObservableObject {
         _ = startFollow(entry, quietly: false)
     }
 
+    /// The round + on a show row (#6005): follows outright, nothing plays; on a followed show (✓) it unfollows, with
+    /// Undo in the drawer's toast.
+    func toggleRowFollow(_ entry: SourceCatalogEntry) {
+        switch state(for: entry) {
+        case .following:
+            return
+        case .followed:
+            unfollowFromPack(entry)
+        case .failed, nil:
+            toggleFollow(entry)
+        }
+    }
+
+    /// The same for a show search found.
+    func toggleSearchFollow(_ show: SourceCandidate) {
+        switch state(for: show) {
+        case .following:
+            return
+        case .followed:
+            guard let packActions, let feedURL = show.feed?.url else { return }
+            Task { [weak self] in
+                guard await packActions.unfollow(feedURL, nil), let self else { return }
+                self.followStates[show.id] = nil
+                self.picks.removeAll { $0.key == show.id }
+                self.showToast(CatalogPackWords.unfollowedToast(title: show.title)) { [weak self] in
+                    self?.followSearchResult(show)
+                }
+            }
+        case .failed, nil:
+            followSearchResult(show)
+        }
+    }
+
     /// Follows one catalog entry as a pick. `quietly` skips the at-once episode fetch (Follow all's later sources).
     /// Returns the follow's task, so a batch can wait for it.
     private func startFollow(_ entry: SourceCatalogEntry, quietly: Bool) -> Task<Void, Never> {
@@ -991,13 +1186,15 @@ final class CatalogDrawerModel: ObservableObject {
         }
     }
 
-    /// Shows a toast with Undo for 6 seconds, or until the next one; then the summary comes back.
+    /// Shows a toast with Undo for 6 seconds (12 for a listener who needs more time to read, #6577), or until the
+    /// next one; then the summary comes back.
     func showToast(_ message: String, undo: (@MainActor () async -> Void)?) {
         toastTask?.cancel()
         let toast = CatalogDrawerToast(message: message, undo: undo)
         self.toast = toast
+        let seconds = ReadingTime.seconds(usual: CatalogPackWords.toastSeconds, needsMoreTimeToRead: AssistiveTechnology.needsLongerTimers)
         toastTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(CatalogPackWords.toastSeconds))
+            try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled, self?.toast?.id == toast.id else { return }
             self?.toast = nil
         }
@@ -1050,7 +1247,7 @@ struct CatalogDrawerView: View {
                     searchResults
                 } else {
                     subjectBar
-                    if !drawer.isGuided { importLink }
+                    if !drawer.isGuided, drawer.showsImportRows { importLink }
                     list
                 }
             }
@@ -1124,18 +1321,20 @@ struct CatalogDrawerView: View {
                 List {
                     ForEach(drawer.searchSections) { section in
                         Section {
+                            // One row for a show everywhere (#6005): + follows, Listen plays its newest episode.
                             ForEach(section.shows) { show in
-                                if drawer.isGuided {
-                                    CatalogGuidedRow(
-                                        id: show.id, title: show.title, detail: show.author,
-                                        artworkURL: show.artworkURL.flatMap(URL.init(string:)),
-                                        state: drawer.guidedListens[show.id],
-                                        isWaiting: drawer.guidedListens.values.contains(.starting),
-                                        canListen: show.feed != nil
-                                    ) { drawer.listen(toSearchResult: show) }
-                                } else {
-                                    CatalogSearchResultRow(show: show, state: drawer.state(for: show)) { drawer.followSearchResult(show) }
-                                }
+                                CatalogGuidedRow(
+                                    id: show.id, title: show.title, detail: show.author,
+                                    artworkURL: show.artworkURL.flatMap(URL.init(string:)),
+                                    state: drawer.guidedListens[show.id],
+                                    isWaiting: drawer.isStartingSomething,
+                                    canListen: show.feed != nil,
+                                    followState: drawer.state(for: show),
+                                    canFollow: show.feed != nil,
+                                    note: show.feed == nil ? show.reason : nil,
+                                    isSearchResult: true,
+                                    toggleFollow: { drawer.toggleSearchFollow(show) }
+                                ) { drawer.listen(toSearchResult: show) }
                             }
                             ForEach(section.episodes) { episode in
                                 CatalogSearchEpisodeRow(
@@ -1167,7 +1366,8 @@ struct CatalogDrawerView: View {
         }
     }
 
-    /// Shown whether or not the podcast list loaded: importing matters most when it didn't (#463).
+    /// Shown once the Library holds something, or whenever the podcast list failed to load: importing matters most when
+    /// it didn't (#463). `showsImportRows` decides (#6005).
     @ViewBuilder
     private var importLink: some View {
         if let makeOPMLImport = drawer.makeOPMLImport {
@@ -1178,7 +1378,9 @@ struct CatalogDrawerView: View {
                 .accessibilityIdentifier("catalog.drawer.importApplePodcasts")
             #endif
             NavigationLink {
-                OPMLImportScreen(importer: makeOPMLImport())
+                // The drawer's own import ends on something to play (#6005); a Shortcut's or Your AI's doesn't.
+                OPMLImportScreen(importer: makeOPMLImport(), playNewest: drawer.canPlayAfterImport
+                                 ? { followed in await drawer.playNewestAfterImport(followed: followed) } : nil)
             } label: {
                 Label("Import from another app", systemImage: "square.and.arrow.down")
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -1240,29 +1442,19 @@ struct CatalogDrawerView: View {
                         CatalogPackSection(pack: pack)
                     }
                 } else {
+                    // One row in the guided drawer and Browse alike (#6005): + follows outright, Listen plays the newest
+                    // episode and follows nothing. No footnote: the rows say what they do.
                     let states = drawer.followStates(for: drawer.entries)
-                    if drawer.isGuided {
-                        // No footnote: the guided rows say what they do (#5602).
-                        let isWaiting = drawer.guidedListens.values.contains(.starting)
-                        ForEach(drawer.entries) { entry in
-                            CatalogGuidedRow(
-                                id: entry.id, title: entry.title, detail: entry.author,
-                                artworkURL: entry.artworkURL.flatMap(URL.init(string:)),
-                                state: drawer.guidedListens[entry.id], isWaiting: isWaiting, canListen: true
-                            ) { drawer.listen(to: entry) }
-                            .equatable()
-                        }
-                    } else {
-                        Section {
-                            ForEach(drawer.entries) { entry in
-                                CatalogDrawerRow(entry: entry, state: states[entry.id]) { drawer.toggleFollow(entry) }
-                                    .equatable()
-                            }
-                        } header: {
-                            Text(CatalogPackWords.followingNote)
-                                .font(.footnote)
-                                .textCase(nil)
-                        }
+                    let isWaiting = drawer.isStartingSomething
+                    ForEach(drawer.entries) { entry in
+                        CatalogGuidedRow(
+                            id: entry.id, title: entry.title, detail: entry.author,
+                            artworkURL: entry.artworkURL.flatMap(URL.init(string:)),
+                            state: drawer.guidedListens[entry.id], isWaiting: isWaiting, canListen: true,
+                            followState: states[entry.id], canFollow: true,
+                            toggleFollow: { drawer.toggleRowFollow(entry) }
+                        ) { drawer.listen(to: entry) }
+                        .equatable()
                     }
                 }
                 if drawer.hiddenCount > 0 {
@@ -1371,80 +1563,55 @@ struct CatalogShowRowLayout<Details: View, Control: View>: View {
     }
 }
 
-/// One drawer row. It gets its follow state from the list's single pass instead of observing the
-/// drawer, so a Follow tap re-renders only the row whose state changed (#246).
-struct CatalogDrawerRow: View, Equatable {
-    let entry: SourceCatalogEntry
-    let state: CatalogDrawerModel.FollowState?
-    let toggleFollow: () -> Void
-
-    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.entry == rhs.entry && lhs.state == rhs.state
-    }
-
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        CatalogShowRowLayout(artworkURL: entry.artworkURL.flatMap(URL.init(string:))) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(entry.title).font(.headline).lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
-                if let author = entry.author {
-                    Text(author).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
-                }
-                if case .failed(let message) = state {
-                    Text(message).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(2)
-                }
-            }
-        } control: {
-            followButton
-        }
-        .padding(.vertical, 4)
-        .listRowBackground(Color.clear)
-    }
-
-    @ViewBuilder
-    private var followButton: some View {
-        switch state {
-        case .following:
-            ProgressView().frame(minWidth: 44, minHeight: 44)
-                .accessibilityLabel("Following \(entry.title)")
-        case .followed:
-            Label("Following", systemImage: "checkmark")
-                .font(.subheadline.weight(.semibold))
-                .labelStyle(.titleAndIcon)
-                .fixedSize(horizontal: true, vertical: false)
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("catalog.followed.\(entry.id)")
-        case .failed:
-            Button(action: toggleFollow) { Text("Retry") }
-                .buttonStyle(RowFollowButtonStyle())
-                .accessibilityLabel("Retry following \(entry.title)")
-                .accessibilityIdentifier("catalog.follow.\(entry.id)")
-        case nil:
-            Button(action: toggleFollow) { Text("Follow") }
-                .buttonStyle(RowFollowButtonStyle())
-                .accessibilityLabel("Follow \(entry.title)")
-                .accessibilityIdentifier("catalog.follow.\(entry.id)")
-        }
-    }
-}
-
-/// One row of the guided drawer (#5602): Listen follows the show and plays its newest episode. It is tinted, not
-/// filled, so the drawer has no filled primary. A show with nothing to play says so and its button rests disabled.
+/// One show row (#5602, #6005), in the guided drawer, Browse and search's Shows: artwork, title and author, then a
+/// round Follow (+, or ✓ on an evergreen fill once followed: the shape says it, not the colour) and the Listen capsule.
+/// Listen plays the newest episode and follows nothing; + follows and plays nothing. A show with nothing to play says
+/// so and its Listen rests disabled. It gets its states from the list's single pass instead of observing the drawer,
+/// so a tap re-renders only the row whose state changed (#246). At accessibility sizes both controls go under the text.
 struct CatalogGuidedRow: View, Equatable {
     let id: String
     let title: String
     let detail: String?
     let artworkURL: URL?
     let state: CatalogGuidedListenState?
-    /// Another row's Listen is starting.
+    /// Another row's Listen, or a taster, is starting.
     let isWaiting: Bool
     let canListen: Bool
+    let followState: CatalogDrawerFollowState?
+    /// False for a show with no public feed, which can't be followed.
+    let canFollow: Bool
+    /// A line under the author, such as why a search result can't be followed.
+    let note: String?
+    /// A show search found: its controls keep search's identifiers (`catalog.search.follow.<id>`).
+    let isSearchResult: Bool
+    let toggleFollow: () -> Void
     let listen: () -> Void
+
+    init(
+        id: String, title: String, detail: String?, artworkURL: URL?, state: CatalogGuidedListenState?, isWaiting: Bool,
+        canListen: Bool, followState: CatalogDrawerFollowState? = nil, canFollow: Bool = false, note: String? = nil,
+        isSearchResult: Bool = false, toggleFollow: @escaping () -> Void = {}, listen: @escaping () -> Void
+    ) {
+        self.id = id
+        self.title = title
+        self.detail = detail
+        self.artworkURL = artworkURL
+        self.state = state
+        self.isWaiting = isWaiting
+        self.canListen = canListen
+        self.followState = followState
+        self.canFollow = canFollow
+        self.note = note
+        self.isSearchResult = isSearchResult
+        self.toggleFollow = toggleFollow
+        self.listen = listen
+    }
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.id == rhs.id && lhs.title == rhs.title && lhs.detail == rhs.detail && lhs.artworkURL == rhs.artworkURL
             && lhs.state == rhs.state && lhs.isWaiting == rhs.isWaiting && lhs.canListen == rhs.canListen
+            && lhs.followState == rhs.followState && lhs.canFollow == rhs.canFollow && lhs.note == rhs.note
+            && lhs.isSearchResult == rhs.isSearchResult
     }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -1457,6 +1624,13 @@ struct CatalogGuidedRow: View, Equatable {
                 Text(title).font(.headline).lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
                 if let detail {
                     Text(detail).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
+                }
+                if let note {
+                    Text(note).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(3)
+                        .accessibilityIdentifier("catalog.search.unfollowable.\(id)")
+                }
+                if case .failed(let message) = followState {
+                    Text(message).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(2)
                 }
                 switch state {
                 case .noEpisodes:
@@ -1471,23 +1645,74 @@ struct CatalogGuidedRow: View, Equatable {
                 }
             }
         } control: {
-            if state == .starting {
-                ProgressView().frame(minWidth: 44, minHeight: 44)
-                    .accessibilityLabel("Starting \(title)")
-            } else if canListen {
-                Button(action: listen) {
-                    Label("Listen", systemImage: "play.fill")
-                        .labelStyle(.titleAndIcon)
-                }
-                .buttonStyle(GuidedListenButtonStyle())
-                .disabled(isDisabled)
-                .opacity(isDisabled ? 0.45 : 1)
-                .accessibilityLabel("Listen to \(title)")
-                .accessibilityIdentifier("catalog.listen.\(id)")
+            HStack(spacing: 8) {
+                if canFollow { followControl }
+                listenControl
             }
         }
         .padding(.vertical, 4)
         .listRowBackground(Color.clear)
+    }
+
+    @ViewBuilder
+    private var followControl: some View {
+        switch followState {
+        case .following:
+            ProgressView().frame(width: TapTarget.minimum, height: TapTarget.minimum)
+                .accessibilityLabel("Following \(title)")
+        case .followed:
+            Button(action: toggleFollow) { CatalogFollowCircle(isFollowed: true) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Unfollow \(title)")
+                .accessibilityIdentifier(isSearchResult ? "catalog.search.followed.\(id)" : "catalog.followed.\(id)")
+        case .failed:
+            Button(action: toggleFollow) { CatalogFollowCircle(isFollowed: false) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Retry following \(title)")
+                .accessibilityIdentifier(followIdentifier)
+        case nil:
+            Button(action: toggleFollow) { CatalogFollowCircle(isFollowed: false) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Follow \(title)")
+                .accessibilityIdentifier(followIdentifier)
+        }
+    }
+
+    private var followIdentifier: String { isSearchResult ? "catalog.search.follow.\(id)" : "catalog.follow.\(id)" }
+
+    @ViewBuilder
+    private var listenControl: some View {
+        if state == .starting {
+            ProgressView().frame(minWidth: TapTarget.minimum, minHeight: TapTarget.minimum)
+                .accessibilityLabel("Starting \(title)")
+        } else if canListen {
+            Button(action: listen) {
+                Label("Listen", systemImage: "play.fill")
+                    .labelStyle(.titleAndIcon)
+            }
+            .buttonStyle(GuidedListenButtonStyle())
+            .disabled(isDisabled)
+            .opacity(isDisabled ? 0.45 : 1)
+            .accessibilityLabel("Listen to \(title)")
+            .accessibilityIdentifier("catalog.listen.\(id)")
+        }
+    }
+}
+
+/// The round Follow on a show row (#6005): 34 pt drawn in a 44 pt hit area. A `plus` on `softGreen`, or a `checkmark`
+/// on an `evergreen` fill once followed, so the shape carries the state for a listener who can't tell the colours.
+struct CatalogFollowCircle: View {
+    let isFollowed: Bool
+
+    var body: some View {
+        Image(systemName: isFollowed ? "checkmark" : "plus")
+            .font(.subheadline.weight(.bold))
+            .foregroundStyle(isFollowed ? AppColors.onEvergreen : AppColors.evergreen)
+            .frame(width: 34, height: 34)
+            .background(Circle().fill(isFollowed ? AppColors.evergreen : AppColors.softGreen))
+            .overlay { Circle().stroke(isFollowed ? Color.clear : AppColors.evergreen.opacity(0.35), lineWidth: 1) }
+            .frame(width: TapTarget.minimum, height: TapTarget.minimum)
+            .contentShape(Rectangle())
     }
 }
 
@@ -1519,62 +1744,6 @@ private struct DrawerSearchField: ViewModifier {
             content.searchable(text: $drawer.searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search shows and episodes")
         } else {
             content
-        }
-    }
-}
-
-/// One search result. A show with no public feed has no Follow button; the row says why instead.
-private struct CatalogSearchResultRow: View {
-    let show: SourceCandidate
-    let state: CatalogDrawerModel.FollowState?
-    let toggleFollow: () -> Void
-
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        CatalogShowRowLayout(artworkURL: show.artworkURL.flatMap(URL.init(string:))) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(show.title).font(.headline).lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
-                if let author = show.author {
-                    Text(author).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
-                }
-                if show.feed == nil {
-                    Text(show.reason).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(3)
-                        .accessibilityIdentifier("catalog.search.unfollowable.\(show.id)")
-                } else if case .failed(let message) = state {
-                    Text(message).font(.caption).foregroundStyle(AppColors.secondaryText).lineLimit(2)
-                }
-            }
-        } control: {
-            if show.feed != nil { followButton }
-        }
-        .padding(.vertical, 4)
-        .listRowBackground(Color.clear)
-    }
-
-    @ViewBuilder
-    private var followButton: some View {
-        switch state {
-        case .following:
-            ProgressView().frame(minWidth: 44, minHeight: 44)
-                .accessibilityLabel("Following \(show.title)")
-        case .followed:
-            Label("Following", systemImage: "checkmark")
-                .font(.subheadline.weight(.semibold))
-                .labelStyle(.titleAndIcon)
-                .fixedSize(horizontal: true, vertical: false)
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("catalog.search.followed.\(show.id)")
-        case .failed:
-            Button(action: toggleFollow) { Text("Retry") }
-                .buttonStyle(RowFollowButtonStyle())
-                .accessibilityLabel("Retry following \(show.title)")
-                .accessibilityIdentifier("catalog.search.follow.\(show.id)")
-        case nil:
-            Button(action: toggleFollow) { Text("Follow") }
-                .buttonStyle(RowFollowButtonStyle())
-                .accessibilityLabel("Follow \(show.title)")
-                .accessibilityIdentifier("catalog.search.follow.\(show.id)")
         }
     }
 }

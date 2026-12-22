@@ -428,13 +428,16 @@ def slow_tier_green(sha: str) -> bool:
 # status of its own. The nearest result in its history says whether a break it would carry is already known (#5145).
 SLOW_HISTORY_QUERY = '''query($owner: String!, $name: String!, $expr: String!) {
   repository(owner: $owner, name: $name) { object(expression: $expr) { ... on Commit {
-    history(first: 100) { nodes { oid status { context(name: "main-slow") { state } } } } } } } }'''
+    history(first: 100) { nodes { oid parents(first: 1) { nodes { oid } } status { context(name: "main-slow") { state } } } }
+  } } } }'''
 
 
-def nearest_slow_result(nodes: list) -> tuple[str | None, str | None]:
+def nearest_slow_result(nodes: list, sha: str = '') -> tuple[str | None, str | None]:
     """(success|failure, oid) of the newest commit in a history, the commit itself first, that main-slow passed or
-    failed on; (None, None) when none did. `pending` and `error` (a runner fault) say nothing about the tests."""
-    for node in nodes or []:
+    failed on; (None, None) when none did. `pending` and `error` (a runner fault) say nothing about the tests. Nearest
+    by ancestry along the first-parent line, never by commit date, which is how GitHub lists a history (#6721)."""
+    line, _ = main_t3_gate.first_parent_line(nodes, sha)
+    for node in line:
         state = (((node or {}).get('status') or {}).get('context') or {}).get('state') or ''
         if state.lower() in ('success', 'failure'):
             return state.lower(), node.get('oid')
@@ -449,7 +452,7 @@ def slow_tier_nearest(sha: str) -> tuple[str | None, str | None]:
         nodes = json.loads(raw)['data']['repository']['object']['history']['nodes'] if raw else []
     except (ValueError, KeyError, TypeError):
         nodes = []
-    return nearest_slow_result(nodes)
+    return nearest_slow_result(nodes, sha)
 
 
 def runner_tested(sha: str) -> str | None:
@@ -1939,9 +1942,10 @@ def deliver(app: Path, info: dict, sha: str, stamp: str, log: Path, seconds: int
 
 
 def request_journeys(sha: str) -> None:
-    """Ask the Mac's integration tick to run the scripted journeys on the commit just built (#3669).
+    """Ask a GitHub-hosted Mac to run the scripted journeys on the commit just built (#3669, #4840).
 
-    A tip no longer gets them: the journeys run here, once per cut build, as `Lane report scripted-journeys-<sha7>`
+    Never on this Mac (owner, 2026-12-17): `--journeys-request` dispatches hosted-journeys.yml. A tip no longer gets
+    them: the journeys run once per cut build, as `Lane report scripted-journeys-<sha7>`
     on #184, which the plan reads on its next rewrite (`--plan-only`). Only the request is made, so the build
     never waits for them and a failed request never fails the build."""
     script = ROOT / 'ops' / 'testdesk' / 'sm_integration_run.py'

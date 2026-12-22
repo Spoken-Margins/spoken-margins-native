@@ -70,7 +70,22 @@
           "id": {"$ref": "#/$defs/subjectId"},
           "title": {"type": "string", "minLength": 1, "maxLength": 40},
           "summary": {"type": "string", "minLength": 1, "maxLength": 90, "description": "One line on who the pack is for."},
-          "entryIds": {"type": "array", "minItems": 4, "maxItems": 12, "uniqueItems": true, "items": {"$ref": "#/$defs/entryId"}}
+          "entryIds": {"type": "array", "minItems": 4, "maxItems": 12, "uniqueItems": true, "items": {"$ref": "#/$defs/entryId"}},
+          "taster": {
+            "type": "object",
+            "description": "One real free article from a pack source that opens at its best passage (#6005): a link-list entry with one AI stop, made by the app. The app drops an invalid taster and keeps its pack; older readers ignore this field.",
+            "required": ["url", "title", "source", "quote", "note", "minutes", "startPercent"],
+            "properties": {
+              "url": {"type": "string", "pattern": "^https://[^/?#]+", "maxLength": 2048},
+              "title": {"type": "string", "minLength": 1, "maxLength": 120},
+              "source": {"type": "string", "minLength": 1, "maxLength": 80, "description": "The pack source's display name."},
+              "quote": {"type": "string", "minLength": 24, "maxLength": 1000, "description": "The passage, word for word as the page has it; the stop is placed where it is found."},
+              "note": {"type": "string", "minLength": 1, "maxLength": 120, "description": "The one-line AI note shown at the stop."},
+              "minutes": {"type": "integer", "minimum": 1, "maximum": 600, "description": "The whole article's listening time."},
+              "startPercent": {"type": "integer", "minimum": 0, "maximum": 100, "description": "Where the passage sits in the article."}
+            },
+            "additionalProperties": false
+          }
         },
         "additionalProperties": false
       }

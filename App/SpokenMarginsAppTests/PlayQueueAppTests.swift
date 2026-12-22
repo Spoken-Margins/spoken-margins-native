@@ -13,6 +13,7 @@ final class PlayQueueAppTests: XCTestCase {
         PlayQueueController.update(model) { $0.clear() }
         PlayQueueController.advanceInFlight = nil
         PlayQueueController.carriedSleepTimerItemId = nil
+        PlayQueueController.pendingStart = PlayQueuePendingStart()
         return model
     }
 
@@ -286,12 +287,40 @@ final class PlayQueueAppTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(model.snapshot.itemId, "item-pill", "the offline start was refused")
+        XCTAssertEqual(PlayQueueController.current(model).itemIds, [episode.id], "a refused start keeps its place in the queue")
+        XCTAssertNil(PlayQueueController.pendingStart.itemId)
         XCTAssertNil(PlayQueueController.carriedSleepTimerItemId, "a refused start leaves no carry behind")
         XCTAssertTrue(model.sleepTimerIsActive, "the timer still has time left")
 
         model.connectivity.update(transport: .wifi, isOffline: false)
         model.startNewSession(id: episode.id)
         XCTAssertFalse(model.sleepTimerIsActive, "a manual start of the refused item clears the timer")
+    }
+
+    /// Review of #6390: a streamed-only episode that can't start offline keeps its place at the head of the queue, and
+    /// the advance goes on to the next item that can start, instead of the episode blocking the queue at every finish.
+    func testAnEpisodeThatCantStartOfflineKeepsItsPlaceAndTheNextItemPlays() async throws {
+        let model = makeModel()
+        model.addSampleItem()
+        let store = try model.requireStore()
+        let episode = Item(
+            id: "queue-streamed-only-skip", title: "Streamed Only Episode",
+            mediaType: TargetType.transcriptBackedMedia.rawValue, text: nil,
+            externalReference: "https://example.com/streamed-only-skip", status: "ready", externalReferenceType: "url",
+            media: ItemMedia(sourceType: .remoteStream, url: "https://cdn.example.com/streamed-only-skip.mp3", durationMs: 900_000)
+        )
+        try store.saveItem(episode)
+        try model.refreshLibraryRows(store: store)
+        model.startItem(id: "item-pill")
+        model.queueAppend(itemId: episode.id)
+        model.queueAppend(itemId: Gate1AppModel.welcomeSampleItemId)
+        defer { model.connectivity.update(transport: .wifi, isOffline: false) }
+        model.connectivity.update(transport: .unavailable, isOffline: true)
+
+        finish(model)
+        try await pollUntilAdvanced(model, to: Gate1AppModel.welcomeSampleItemId)
+        XCTAssertEqual(PlayQueueController.current(model).itemIds, [episode.id], "the episode keeps its place; the started item left")
+        XCTAssertNil(PlayQueueController.pendingStart.itemId)
     }
 
     private func pollUntilAdvanced(_ model: Gate1AppModel, to itemId: String, file: StaticString = #filePath, line: UInt = #line) async throws {
@@ -419,8 +448,8 @@ final class PlayQueueAppTests: XCTestCase {
         model.snapshot = playing
         var finished = playing
         finished.phase = .finished
-        model.snapshot = finished // the edge: the advance pops B now and starts it after this change has settled
-        XCTAssertEqual(PlayQueueController.current(model).itemIds, [third], "the advance has popped B")
+        model.snapshot = finished // the edge: the advance chooses B now and starts it after this change has settled
+        XCTAssertEqual(PlayQueueController.current(model).itemIds, [second, third], "B stays queued until its start")
         XCTAssertNil(model.chapterRowQueuedNextId, "the row does not offer C while the advance is pending")
         model.playNextQueuedItem(expectedId: third)
         await Task.yield()

@@ -13,17 +13,25 @@ public struct NowPinnedSlot: Equatable, Sendable {
     public var footnoteCardShowing: Bool
     public var recordingIsLocked: Bool
     public var guidedStartEnding: Bool
+    /// #6006: a "Hear what changed" run's card holds the slot while its run lasts.
+    public var draftChangesCardShowing: Bool
 
     public init(friendsMarginCardShowing: Bool, footnoteCardShowing: Bool, recordingIsLocked: Bool,
-                guidedStartEnding: Bool = false) {
+                guidedStartEnding: Bool = false, draftChangesCardShowing: Bool = false) {
         self.friendsMarginCardShowing = friendsMarginCardShowing
         self.footnoteCardShowing = footnoteCardShowing
         self.recordingIsLocked = recordingIsLocked
         self.guidedStartEnding = guidedStartEnding
+        self.draftChangesCardShowing = draftChangesCardShowing
     }
 
     /// True when the Speech Recognition card may take the slot.
     public var isFreeForSpeechAsk: Bool {
-        !friendsMarginCardShowing && !footnoteCardShowing && !recordingIsLocked && !guidedStartEnding
+        !friendsMarginCardShowing && !footnoteCardShowing && !recordingIsLocked && !guidedStartEnding && !draftChangesCardShowing
+    }
+
+    /// #6006: the "Hear what changed" card shows only while a friend's Margin card and a footnote card leave the slot free.
+    public var isFreeForDraftChanges: Bool {
+        !friendsMarginCardShowing && !footnoteCardShowing
     }
 }

@@ -113,6 +113,38 @@ final class PlayerSplitLayoutTests: XCTestCase {
         }
     }
 
+    /// #5490 Design (2026-12-20): the Test Desk on 2d259c93c saw only the title in Now at accessibility5 on its side. With
+    /// the title as one pane line (about 43 pt) and the chapter button (44 pt), an iPhone 17's pane holds three 66 pt
+    /// passage lines and a 40 pt drag; with the full serif title in four 60 pt lines, it doesn't. Stated sizes: the
+    /// app-hosted test checks the drawn ones.
+    func testOnePaneLineLeavesThreePassageLinesAtAccessibility5() throws {
+        let pro = try split(Self.phones[2])
+        let lineHeight: Double = 66
+        for barBottom in Self.barBottoms {
+            let pane = PlayerSplitLayout.paneContentHeight(pro, height: 402, barBottom: barBottom, safeBottom: 21)
+            let paneLine = PlayerSplitLayout.nowPassageRoom(
+                paneContent: pane, headerHeights: [43, 44], spacing: PlayerSplitLayout.nowHeaderSpacing)
+            XCTAssertTrue(PlayerSplitLayout.nowStripHoldsDrag(passageRoom: paneLine, lineHeight: lineHeight),
+                          "bar to \(barBottom): \(paneLine) pt of passage")
+            let serifTitle = PlayerSplitLayout.nowPassageRoom(
+                paneContent: pane, headerHeights: [4.0 * 60, 44], spacing: 12)
+            XCTAssertFalse(PlayerSplitLayout.nowStripHoldsDrag(passageRoom: serifTitle, lineHeight: lineHeight),
+                           "the full title leaves \(serifTitle) pt: the failing case")
+        }
+    }
+
+    func testThePassageRoomRules() {
+        XCTAssertEqual(PlayerSplitLayout.nowPassageRoom(paneContent: 300, headerHeights: [], spacing: 4), 300)
+        XCTAssertEqual(PlayerSplitLayout.nowPassageRoom(paneContent: 300, headerHeights: [40, 0, 44], spacing: 4), 204)
+        XCTAssertEqual(PlayerSplitLayout.nowPassageRoom(paneContent: 50, headerHeights: [43, 44], spacing: 4), 0)
+        // Small lines still need the floor; big lines need three of them.
+        XCTAssertFalse(PlayerSplitLayout.nowStripHoldsDrag(passageRoom: 100, lineHeight: 20))
+        XCTAssertTrue(PlayerSplitLayout.nowStripHoldsDrag(passageRoom: 120, lineHeight: 20))
+        XCTAssertFalse(PlayerSplitLayout.nowStripHoldsDrag(passageRoom: 197, lineHeight: 66))
+        XCTAssertTrue(PlayerSplitLayout.nowStripHoldsDrag(passageRoom: 198, lineHeight: 66))
+        XCTAssertFalse(PlayerSplitLayout.nowStripHoldsDrag(passageRoom: 500, lineHeight: 0))
+    }
+
     /// What the stacked dock left the pane, measured by the Test Desk on #5458 at 2f00d2e (iPhone 17 Pro landscape,
     /// accessibility-large): about 130 pt from the top edge to the dock line, shared with the Back button. The split
     /// must give the pane's content well over twice that much.
@@ -169,6 +201,19 @@ final class PlayerSplitLayoutTests: XCTestCase {
             XCTAssertEqual(card, room, accuracy: 0.001, "a \(room) pt room")
         }
         XCTAssertEqual(PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: 100), PlayerSplitLayout.pinnedCardFloor)
+    }
+
+    /// #6368: at accessibility5 the pinned first-Margin prompt took about a third of the screen and left a sliver of the
+    /// article. It takes at most 35% of the page the listener sees, so at least 65% of the passage stays readable, and a
+    /// short page still keeps the floor that shows its tap target and X.
+    func testThePinnedFirstMarginPromptLeavesMostOfThePageReadable() {
+        for room in [300.0, 420.0, 600.0, 760.0] {
+            let prompt = PlayerSplitLayout.firstMarginPromptMaxHeight(visiblePane: room)
+            XCTAssertLessThanOrEqual(prompt / room, PlayerSplitLayout.firstMarginPromptShare + 0.001, "a \(room) pt page")
+            XCTAssertGreaterThanOrEqual(room - prompt, room * 0.65 - 0.001, "a \(room) pt page keeps its passage")
+        }
+        XCTAssertEqual(PlayerSplitLayout.firstMarginPromptMaxHeight(visiblePane: 120), PlayerSplitLayout.firstMarginPromptFloor)
+        XCTAssertEqual(PlayerSplitLayout.firstMarginPromptMaxHeight(visiblePane: 0), PlayerSplitLayout.firstMarginPromptFloor)
     }
 
     /// #5968: on an iPhone SE on its side at accessibility5, Mark complete (from 75%) made the column's rows taller, and
