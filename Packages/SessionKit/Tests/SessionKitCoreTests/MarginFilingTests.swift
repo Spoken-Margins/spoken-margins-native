@@ -508,4 +508,14 @@ final class MarginFilingTests: XCTestCase {
         XCTAssertEqual(MarginProjectSuggestion.retryDelay(failuresInARow: 6), .seconds(600))
         XCTAssertEqual(MarginProjectSuggestion.retryDelay(failuresInARow: 50), .seconds(600))
     }
+
+    /// Audit on 19c0792: Margins due while the phone can't ask (Low Power Mode, heat, the model not ready) get a look
+    /// again, so once it can, the Margins the card counts as waiting have a pass coming. Nothing due, or a phone that
+    /// can ask (a pass runs), schedules none.
+    func testMarginsDueWhileThePhoneCantAskAreLookedAtAgain() {
+        XCTAssertEqual(MarginProjectSuggestion.recheckWhileUnable(somethingDue: true, phoneCanAsk: false), .seconds(60))
+        XCTAssertNil(MarginProjectSuggestion.recheckWhileUnable(somethingDue: false, phoneCanAsk: false))
+        XCTAssertNil(MarginProjectSuggestion.recheckWhileUnable(somethingDue: true, phoneCanAsk: true))
+        XCTAssertNil(MarginProjectSuggestion.recheckWhileUnable(somethingDue: false, phoneCanAsk: true))
+    }
 }

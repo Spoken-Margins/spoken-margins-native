@@ -44,6 +44,8 @@ final class MarginFilingCenter: ObservableObject {
     private static let saveQueue = DispatchQueue(label: "MarginFilingCenter.save", qos: .utility)
 
     private(set) var isConfigured = false
+    /// Thermal and Low Power Mode changes, which can let the phone ask again (`configure`).
+    private var systemObservers: [NSObjectProtocol] = []
     /// The file has been read: projects told before then wait, so a removal is never applied to an empty book.
     private var isLoaded = false
 
@@ -60,6 +62,12 @@ final class MarginFilingCenter: ObservableObject {
         self.client = client
         self.output = output
         self.confirm = confirm
+        // Low Power Mode off, or the phone cooled: Margins counted as waiting are asked about now (audit on 19c0792).
+        for name in [ProcessInfo.thermalStateDidChangeNotification, Notification.Name.NSProcessInfoPowerStateDidChange] {
+            systemObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.askSoon() }
+            })
+        }
         guard let store else {
             // No Application Support: nothing can be read or saved. Projects show, but nothing is filed and their
             // delivery keeps waiting (`isBookRead` stays false), so no note is ever rebuilt from an empty book.
@@ -299,7 +307,8 @@ final class MarginFilingCenter: ObservableObject {
     private func askSoon() {
         let ready = client?.availability().isAvailable == true
         if ready != modelReady { modelReady = ready }
-        guard asking == nil, hasProjects, canSave, let client, client.availability().isAvailable else { return }
+        guard asking == nil, hasProjects, canSave, let client else { return }
+        guard client.availability().isAvailable else { return lookAgainWhileUnable() }
         retry?.cancel()
         retry = nil
         asking = Task { [weak self] in
@@ -313,7 +322,9 @@ final class MarginFilingCenter: ObservableObject {
     private func passEnded(_ end: MarginProjectSuggestion.PassEnd) {
         switch end {
         case .nothingDue:
-            break
+            // Nothing left, or the phone can't ask now: then it looks again, so a Margin counted as waiting once it can
+            // always has a pass coming (audit on 19c0792).
+            lookAgainWhileUnable()
         case .capReached:
             // Margins may still be due: the next pass starts after the usual pause.
             askSoon()
@@ -328,6 +339,23 @@ final class MarginFilingCenter: ObservableObject {
                 self?.retry = nil
                 self?.askSoon()
             }
+        }
+    }
+
+    /// Whether the phone can ask the model now: the model ready, not in Low Power Mode, not hot.
+    private var phoneCanAsk: Bool { client?.availability().isAvailable == true && conditions().allowsModel }
+
+    /// Margins are due but the phone can't ask: a look again after a wait (`MarginProjectSuggestion.recheckWhileUnable`),
+    /// since nothing says when the model becomes ready. A thermal or Low Power Mode change asks sooner (`configure`).
+    private func lookAgainWhileUnable() {
+        guard retry == nil, rowsRead, hasProjects, canSave else { return }
+        let due = !nextToAsk(key: MarginProjectSuggestion.projectsKey(candidates)).isEmpty
+        guard let wait = MarginProjectSuggestion.recheckWhileUnable(somethingDue: due, phoneCanAsk: phoneCanAsk) else { return }
+        retry = Task { [weak self] in
+            try? await Task.sleep(for: wait)
+            guard !Task.isCancelled else { return }
+            self?.retry = nil
+            self?.askSoon()
         }
     }
 

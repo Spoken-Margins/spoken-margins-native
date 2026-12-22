@@ -142,6 +142,14 @@ public enum MarginProjectSuggestion {
         return .seconds(min(30 * (1 << doublings), 600))
     }
 
+    /// The wait before looking again while Margins are due but the phone can't ask now (Low Power Mode, heat, Apple
+    /// Intelligence not ready). Nothing tells the app the model became ready, so without a look again a Margin the card
+    /// counts as waiting once the phone can ask would have no pass coming (audit on 19c0792). Nil when nothing is due or
+    /// the phone can ask, so a phone without the model, or with nothing to ask, is never woken.
+    public static func recheckWhileUnable(somethingDue: Bool, phoneCanAsk: Bool) -> Duration? {
+        somethingDue && !phoneCanAsk ? .seconds(60) : nil
+    }
+
     /// One pass of asks (#6061): `next` gives the oldest Margin still due, `ask` asks the model about it, and `record`
     /// keeps its answer. A Margin the model can never answer is kept as none and the pass goes on, so one such Margin
     /// never stops every suggestion after it (audit on d885302). The closures run on the caller's actor.
