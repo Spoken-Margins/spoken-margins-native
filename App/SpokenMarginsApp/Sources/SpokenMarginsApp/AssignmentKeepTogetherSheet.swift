@@ -103,6 +103,13 @@ struct AssignmentKeepTogetherSheet: View {
     @State private var problem: String?
     @State private var isSaving = false
     @State private var shown = false
+    /// Following's collection names, which a new collection may not take either (#4343).
+    @State private var followingNames: [String] = []
+
+    /// Checked as the name is typed, so the line shows and the button waits until the name changes (Design).
+    private var nameTaken: Bool {
+        ItemCollectionEditing.isNameTaken(name, in: model.libraryCollections.collections, otherNames: followingNames)
+    }
 
     private var files: [AssignmentKeepTogetherState.File] {
         // The ticked file leads, as it will in the collection.
@@ -143,7 +150,7 @@ struct AssignmentKeepTogetherSheet: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(PrimaryButtonStyle())
-                .disabled(isSaving || ItemCollectionEditing.normalizedName(name) == nil)
+                .disabled(isSaving || nameTaken || ItemCollectionEditing.normalizedName(name) == nil)
                 .accessibilityIdentifier("keepTogether.keep")
                 Button(action: separately) {
                     Text("Add them separately")
@@ -175,6 +182,8 @@ struct AssignmentKeepTogetherSheet: View {
                 AppTextField("Name", text: $name)
                     .font(.body)
                     .onChange(of: name) { _, _ in problem = nil }
+                    .onChange(of: nameTaken) { _, taken in if taken { announceToVoiceOver("That name is taken") } }
+                    .task { followingNames = await model.followingCollectionNames() }
                     .accessibilityLabel("Name of the collection")
                     .accessibilityIdentifier("keepTogether.name")
                 Image(systemName: "pencil")
@@ -185,7 +194,7 @@ struct AssignmentKeepTogetherSheet: View {
             .frame(minHeight: 48)
             .background(AppColors.inputBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(AppColors.border, lineWidth: 0.75))
-            if let problem {
+            if let problem = nameTaken ? "That name is taken" : problem {
                 Text(problem)
                     .font(.footnote)
                     .foregroundStyle(AppColors.secondaryText)

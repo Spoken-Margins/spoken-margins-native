@@ -119,6 +119,9 @@ public struct EssayPage: Equatable, Sendable {
     }
 
     private static func isTidy(_ shown: String, of margin: Interjection) -> Bool {
+        // "Fix the words" (#5603) stores the listener's own correction as a used tidy version with no source, and as the
+        // cleanup: those are their words, so they win.
+        if let decision = margin.tidyDecision, decision.choice == .usedTidy, decision.source == nil { return false }
         if let cleaned = margin.cleanedTranscript, shown == cleaned, cleaned != margin.transcript { return true }
         if margin.tidyDecision?.choice == .usedTidy, shown != margin.transcript { return true }
         return false

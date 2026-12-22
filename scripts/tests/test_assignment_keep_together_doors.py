@@ -1,9 +1,8 @@
 """Every door that imports several documents at once offers "Keep these together?" (#6007).
 
 Two or more documents picked or shared together may be an assignment and its readings. #6433 offers to keep them
-together from the Library's Files pick and first run's "Your file"; files shared together from another app (#6406,
-`Gate1AppModel+SharedFileBatches.swift`) arrived through the same import a day later and would have skipped the offer.
-So every app call of `importFilesWithTranscriptRule(urls:` whose list is not one literal file must sit in a file that
+together from the Library's Files pick and first run's "Your file". Files shared together from another app (#6406,
+`Gate1AppModel+SharedFileBatches.swift`) use the same import but are left out by the Design until #6406 decides. So every app call of `importFilesWithTranscriptRule(urls:` whose list is not one literal file must sit in a file that
 calls `AssignmentKeepTogetherState.shared.offer(`, or be listed below with why it may not.
 """
 import re
@@ -18,7 +17,11 @@ LINE_COMMENT = re.compile(r"//[^\n]*")
 ONE_FILE = re.compile(r"^\[[^,\]]+\]$")
 
 # Files whose several-file import may skip the offer, with why.
-NO_OFFER = {}
+NO_OFFER = {
+    # A share drains at launch or foreground, not at a moment the listener chose, so the sheet would rise unasked.
+    # #6007's Design leaves this door for later; #6406 decides whether and how it offers.
+    "Gate1AppModel+SharedFileBatches.swift": "#6406: shared files drain unasked; the Design leaves this door for later",
+}
 
 
 def several_file_doors(sources: Path = SOURCES):

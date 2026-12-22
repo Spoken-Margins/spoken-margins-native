@@ -79,6 +79,17 @@ final class EssayPageTests: XCTestCase {
         XCTAssertEqual(page().sections[0].entries[0].words, "I think the answer is no.", "a written Margin's own text")
     }
 
+    func testTheListenersOwnFixWinsButATidyVersionNeverDoes() {
+        let transcript = "um the self stays the same"
+        var fixed = margin("f1", item: "r", at: 0, transcript: transcript, cleaned: "The self stays the same.",
+                           display: "The self stays the same.")
+        fixed.tidyDecision = MarginTidyDecision(choice: .usedTidy, source: nil, decidedAt: Date(timeIntervalSince1970: 2))
+        XCTAssertEqual(EssayPage.words(of: fixed), "The self stays the same.", "Fix the words (#5603) is their own text")
+        var tidied = fixed
+        tidied.tidyDecision = MarginTidyDecision(choice: .usedTidy, source: .onDeviceAI, decidedAt: Date(timeIntervalSince1970: 2))
+        XCTAssertEqual(EssayPage.words(of: tidied), transcript, "a tidy version is not the student's words")
+    }
+
     func testAMarginWithNoWordsIsLeftOffAndCountedNeverAPlaceholder() {
         let page = page()
         XCTAssertEqual(page.unwritten, ["k3"])

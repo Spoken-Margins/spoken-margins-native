@@ -77,25 +77,31 @@ struct EssayPageCard: View {
                         .accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Your page to write from")
-                        .font(.headline)
-                    if failed {
-                        Label {
-                            Text("Couldn't make the page. Your Margins are unchanged.")
-                        } icon: {
-                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(AppColors.coral)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Your page to write from")
+                            .font(.headline)
+                        if failed {
+                            Label {
+                                Text("Couldn't make the page. Your Margins are unchanged.")
+                            } icon: {
+                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(AppColors.coral)
+                            }
+                            .font(.footnote)
+                            .accessibilityIdentifier("essayPage.problem")
+                        } else if let page, !page.isEmpty {
+                            Text(countLine(page))
+                                .font(.footnote)
+                                .foregroundStyle(AppColors.secondaryText)
+                        } else if page != nil {
+                            Text("Fills up as you leave Margins on these.")
+                                .font(.footnote)
+                                .foregroundStyle(AppColors.secondaryText)
                         }
-                        .font(.footnote)
-                        .accessibilityIdentifier("essayPage.problem")
-                    } else if let page, !page.isEmpty {
-                        Text(countLine(page))
-                            .font(.footnote)
-                            .foregroundStyle(AppColors.secondaryText)
-                    } else if page != nil {
-                        Text("Fills up as you leave Margins on these.")
-                            .font(.footnote)
-                            .foregroundStyle(AppColors.secondaryText)
                     }
+                    // One element for VoiceOver (Design): "Your page to write from, 7 Margins from 3 sources". The
+                    // unwritten line and the button stay their own elements.
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(headerLabel)
                     if let page, let unwritten = made?.firstUnwritten, !page.unwritten.isEmpty {
                         Button {
                             model.openItemFromTap(id: unwritten.itemId)
@@ -151,11 +157,18 @@ struct EssayPageCard: View {
 
     private struct TaskKey: Equatable {
         let title: String
-    let members: [EssayPageMaker.Member]
-    /// Each row's Margin count, so the page is read again when a Margin is added or removed, not on every row change.
-    let marginCounts: [Int]
-        /// The items' Library rows, which change when a Margin is added, written out or removed.
-        let rows: [LibraryItemRow]
+        let members: [EssayPageMaker.Member]
+        /// Each row's Margin count, so the page is read again when a Margin is added or removed.
+        let marginCounts: [Int]
+    }
+
+    private var headerLabel: String {
+        if failed { return "Your page to write from. Couldn't make the page. Your Margins are unchanged." }
+        guard let page else { return "Your page to write from" }
+        if page.isEmpty { return "Your page to write from. Fills up as you leave Margins on these." }
+        let margins = page.marginCount == 1 ? "1 Margin" : "\(page.marginCount) Margins"
+        let sources = page.sourceCount == 1 ? "1 source" : "\(page.sourceCount) sources"
+        return "Your page to write from, \(margins) from \(sources)"
     }
 
     private func reload() async {
