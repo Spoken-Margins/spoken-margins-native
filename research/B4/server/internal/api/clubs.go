@@ -266,24 +266,21 @@ func (s *Server) postClub(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusRequestEntityTooLarge, "too_large")
 		return
 	}
-	// One buffered packet at a time, shared with share-link uploads, keeps the service inside its
-	// memory limit.
-	select {
-	case s.linkSlots <- struct{}{}:
-		defer func() { <-s.linkSlots }()
-	default:
-		fail(w, http.StatusServiceUnavailable, "busy")
+	// The body is received to disk at the sender's pace, then read back under the one buffered-packet slot
+	// shared with share-link uploads, which keeps the service inside its memory limit (upload_spool.go).
+	spooled, ok := s.spoolUpload(w, r, maxPost)
+	if !ok {
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxPost)
+	defer spooled()
+	slot, ok := s.takeLinkSlot(w, r)
+	if !ok {
+		return
+	}
+	defer slot()
 	packet, err := io.ReadAll(r.Body)
 	if err != nil {
-		var large *http.MaxBytesError
-		if errors.As(err, &large) {
-			fail(w, http.StatusRequestEntityTooLarge, "too_large")
-		} else {
-			fail(w, http.StatusBadRequest, "bad_request")
-		}
+		fail(w, http.StatusServiceUnavailable, "busy")
 		return
 	}
 	// The hour's bytes count what was sent, so a flood of refused posts cannot be repeated for free.

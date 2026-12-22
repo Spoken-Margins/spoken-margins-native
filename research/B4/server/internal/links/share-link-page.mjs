@@ -3,7 +3,7 @@
 // (never sent to the server), checks it, and fills in the Margins. Every value goes in as text,
 // never as HTML.
 
-import { DamagedLinkError, checkPreview, keyFromFragment, openPreview, safeSourceURL } from './share-link-open.mjs';
+import { DamagedLinkError, PreviewUnreadableError, checkPreview, keyFromFragment, openPreview, safeSourceURL } from './share-link-open.mjs';
 
 // The app's messages for the same outcomes (ShareLinkPacketDownloader in SessionKit).
 export const EXPIRED_MESSAGE = 'This link has expired. Ask your friend to share it again.';
@@ -13,6 +13,11 @@ export const SERVER_MESSAGE = 'The server had a problem. Try again in a minute.'
 // Web/src/app/logic/arrival.ts; share-link-open.test.mjs checks they match), so a friend reads one sentence whichever
 // page they land on. DAMAGED_MESSAGE in share-link-open.mjs stays as it is: the web app's toast and the iPhone app use it.
 export const CUT_OFF_MESSAGE = 'This link is cut off. Copy the whole link from the message and open it again.';
+// The preview opened with the link's key, so the link is whole, but this page can't read what is in it (#6540): not
+// JSON, or a shape or excerpt ceiling checkPreview refuses, such as a newer sender build might send. The meaning of the
+// web app's LINK_PACKET_WORDS.doesNotMatch (#5266), without its reload step, which would not help on this page. The
+// "Get Spoken Margins" link under the status line is the way on.
+export const UNREADABLE_MESSAGE = 'This page can’t read these Margins. Open the link in the Spoken Margins app on iPhone.';
 
 const LINK_ID = /^[0-9a-f]{32}$/;
 // An origin the server was started with (-links-web-url, #2168): scheme, host and an optional port, nothing else.
@@ -111,12 +116,20 @@ export async function showSharedMargins(doc, hash, fetchPreview, search = '') {
   }
   if (response.status === 404 || response.status === 410) return say(EXPIRED_MESSAGE);
   if (response.status !== 200) return say(SERVER_MESSAGE);
+  // Only a download that breaks is "offline". Once the bytes are here, a failure to open them (no key, wrong key, a
+  // flipped byte) is a cut-off link, and anything after they open is a preview this page can't read (#6540).
+  let sealed;
+  try {
+    sealed = new Uint8Array(await response.arrayBuffer());
+  } catch {
+    return say(OFFLINE_MESSAGE);
+  }
   let preview;
   try {
-    preview = checkPreview(await openPreview(new Uint8Array(await response.arrayBuffer()), hash));
+    preview = checkPreview(await openPreview(sealed, hash));
   } catch (error) {
-    if (error instanceof DamagedLinkError) return say(CUT_OFF_MESSAGE);
-    return say(OFFLINE_MESSAGE);
+    if (error instanceof DamagedLinkError && !(error instanceof PreviewUnreadableError)) return say(CUT_OFF_MESSAGE);
+    return say(UNREADABLE_MESSAGE);
   }
   say('');
   renderPreview(doc, section, preview);

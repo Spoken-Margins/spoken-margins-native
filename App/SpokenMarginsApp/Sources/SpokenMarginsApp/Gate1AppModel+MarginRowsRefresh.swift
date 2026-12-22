@@ -71,6 +71,20 @@ extension Gate1AppModel {
         MarginRowsTickets.track { [weak self] in await self?.refreshMarginRowsAsync(forItem: itemId) }
     }
 
+    /// A saved Margin's words changed in place (Fix the words, the Tidy card's taps, a removed end tail or its Undo).
+    /// The Margins list and the open player are two copies of the item's Margins: the player's (`selectedItem.interjections`)
+    /// is what Now's recent Margins and the Timeline read. A word change that refreshed only the list left the open player
+    /// showing the old words until a relaunch (#6749), so every word change comes through here and refreshes both.
+    ///
+    /// The open item is read again only when it is both the playing item and the one on screen: a share or reply sheet
+    /// can hold another item in `selectedItem`, and a reload of the playing one would swap the sheet's item
+    /// (`pauseKeepingShareSheetItem`). A Margin save or delete already reloads the item itself, so this isn't folded
+    /// into `refreshMarginRowsInBackground(forItem:)`, where it would read the whole item twice on every save.
+    func marginWordsChanged(itemId: String) {
+        refreshMarginRowsInBackground(forItem: itemId)
+        if itemId == activeItemId, selectedItem.id == itemId { refreshSelectedItemInBackground() }
+    }
+
     /// Test seam: returns once every background Margins refresh started so far has published.
     func settleMarginRows() async { await MarginRowsTickets.settle() }
 

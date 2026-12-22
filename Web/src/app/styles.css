@@ -1088,7 +1088,7 @@ button:disabled {
   max-width: 560px;
   margin: 0 auto;
   display: grid;
-  gap: 14px;
+  gap: 8px;
   padding-top: 8px;
 }
 
@@ -1100,121 +1100,24 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
-.np-status {
-  text-align: center;
-  font-size: 0.875rem;
-}
-
-/* After a Margin file opens and the browser waits for a tap (#3039). */
-.landing-offer {
-  display: flex;
-  justify-content: center;
-  margin: 0;
-}
-
-/* A friend's Margin coming up during the episode (#3058). */
-.arrived-margin {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  margin: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--orange-mark);
-  border-radius: var(--control-radius);
-  background: var(--orange-soft);
-  color: var(--orange-ink);
-}
-
-.arrived-margin-text {
-  margin: 0;
-  text-align: center;
-}
-
-
-
-.arrived-margin-head,
-.arrived-margin-note {
-  margin: 0;
-  text-align: center;
-}
-
-
-.arrived-margin-note {
-  font-size: 0.875rem;
-}
-
-/* While a Margin plays there is no card (#5801): only this one line when the browser's voice reads it. */
-.arrived-margin-quiet {
-  color: var(--listening-secondary);
-  padding: 0 14px;
-}
-
-/* The countdown to a friend's next Margin, and the Skip toward it (#2168). The orange edge and the sender's name
-   carry it together: colour alone never does. */
-.margin-cue {
-  display: grid;
-  gap: 10px;
-  padding: 14px;
-  border: 2px solid var(--orange-mark);
-  border-radius: var(--panel-radius);
-  background: var(--orange-soft);
-  color: var(--ink);
-}
-
-.margin-cue-line {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  margin: 0;
-  font-weight: 700;
-}
-
-.margin-cue-clock {
-  font-size: 1.375rem;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-}
-
-.margin-cue-note {
-  margin: 0;
-  font-size: 0.9375rem;
-}
-
-.margin-cue-meter {
-  height: 6px;
-  border-radius: 3px;
-  background: var(--rule);
-  overflow: hidden;
-}
-
-.margin-cue-meter i {
-  display: block;
-  height: 100%;
-  background: var(--orange-mark);
-}
-
-.margin-cue-skip {
-  min-height: 48px;
-  width: 100%;
-}
 
 /* The timeline: Margins stand above the track as orange posts you can tap; the track fills blue. */
 .timeline {
-  padding-top: 8px;
+  padding-top: 0;
 }
 
+/* 30 px (#6682): the posts are pointer-only and out of the reading order; the list rows are how to reach each Margin. */
 .timeline-ticks {
   position: relative;
-  height: 44px;
-  margin: 0 11px -10px;
+  height: 30px;
+  margin: 0 11px -8px;
 }
 
 .tick {
   position: absolute;
   bottom: 0;
   width: 44px;
+  /* Still a 44 px target: it reaches up over the space above the track, never down over the scrubber. */
   height: 44px;
   transform: translateX(-50%);
   border-radius: 6px;
@@ -1237,6 +1140,26 @@ button:disabled {
   width: 9px;
   margin-left: -4.5px;
   background: linear-gradient(to right, var(--orange-mark) 0 3px, transparent 3px 6px, var(--orange-mark) 6px);
+}
+
+/* The Margin playing now: a filled dot at the top of its post, inside the post's own box, so nothing moves (#6682). */
+.tick-playing::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  border-radius: 50%;
+  background: var(--orange-mark);
+  box-shadow: 0 0 0 4px rgb(184 110 0 / 0.25);
+}
+
+@media (prefers-color-scheme: dark) {
+  .tick-playing::after {
+    box-shadow: 0 0 0 4px rgb(240 184 82 / 0.4);
+  }
 }
 
 .tick:hover::before,
@@ -1314,6 +1237,7 @@ button:disabled {
 }
 
 .play-button {
+  position: relative;
   display: grid;
   place-items: center;
   width: 72px;
@@ -1321,6 +1245,80 @@ button:disabled {
   border-radius: 50%;
   background: var(--tint);
   color: var(--on-tint);
+}
+
+/* Loading: a thin ring turning round Play's edge, in place of a line of its own (#6682), so nothing moves. */
+.play-button.is-loading::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  border: 2.5px solid transparent;
+  border-top-color: var(--tint);
+  border-right-color: var(--tint);
+  animation: play-loading 0.9s linear infinite;
+}
+
+@keyframes play-loading {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .play-button.is-loading::after {
+    animation: none;
+    border-color: var(--tint);
+    border-bottom-color: transparent;
+  }
+}
+
+/* The one line under Play (#6682). Its room is one line, laid out on every Now page from the first frame; what fills it
+   never pushes what is below. Names, then words, give way with "…". */
+.now-status {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  height: 1.4em;
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  color: var(--muted);
+  /* Not wider than the column: long words give way with "…" rather than widening the page (overflow stays visible so
+     "Get help"'s target can reach past the line). */
+  min-width: 0;
+}
+
+.now-status-words {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.now-status strong {
+  color: var(--ink);
+}
+
+.now-status-glyph {
+  display: inline-block;
+  width: 1em;
+  margin: 0 0.3em;
+  color: var(--orange-mark);
+  vertical-align: -0.12em;
+}
+
+.now-status-glyph .icon {
+  width: 1em;
+  height: 1em;
+}
+
+/* "Get help" keeps its 44 px target, centred on the line and reaching past it, so it never drops the words below the
+   line's room (the words clip and ellipsize themselves). */
+.now-status .help-link {
+  flex: none;
+  margin-block: calc((1.4em - 44px) / 2);
 }
 
 .speed-button {
@@ -1444,7 +1442,20 @@ button:disabled {
 .np-margins {
   display: grid;
   gap: 10px;
-  padding-top: 10px;
+  padding-top: 0;
+}
+
+/* The Margin playing now (#6682): one fill on the whole row, colour only and no change of size, plus "Playing" in its name.
+   The list is never scrolled to it: a scroll the listener didn't make would move Hear and Reply. */
+.np-margins .margin.is-playing {
+  background: #fff0be;
+  box-shadow: inset 3px 0 0 var(--orange-mark), inset 0 0 0 1.5px var(--orange-mark);
+}
+
+@media (prefers-color-scheme: dark) {
+  .np-margins .margin.is-playing {
+    background: rgb(240 184 82 / 0.15);
+  }
 }
 
 .np-margins h3 {
@@ -2272,13 +2283,9 @@ body:not(:has(.mini-player)) .toasts {
   outline-offset: 2px;
 }
 
-/* Room for the dock (and the Next Margin pill) that sits over the bottom of both tabs. */
+/* Room for the dock that sits over the bottom of both tabs: its drawn height (measured, safe area included) + 16 px. */
 .now-playing {
-  padding-bottom: calc(var(--np-dock-h, 76px) + 56px + env(safe-area-inset-bottom));
-}
-
-.np-on-margins {
-  --np-dock-h: 124px;
+  padding-bottom: calc(var(--np-dock-h, 180px) + 16px);
 }
 
 .np-body-margins {
@@ -2302,9 +2309,71 @@ body:not(:has(.mini-player)) .toasts {
   border-top: 1px solid var(--rule);
 }
 
-/* On Now the dock also holds Write and Record a Margin (#5801), so the floating Next Margin pill covers no Margin button. */
-.np-on-now {
-  --np-dock-h: 136px;
+/* The lane (#6682): the dock's first row, 48 px with 8 px above it, kept whenever the episode has a Margin or Margins
+   are off. Next Margin, the answer row, Sent and the rest take turns in it, so nothing that arrives moves a button. */
+/* One column no wider than the screen: a long one-line label gives way inside it instead of widening the dock. */
+.np-dock {
+  padding-top: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.np-dock-swap {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+
+.np-lane {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  max-width: 560px;
+  width: 100%;
+  /* 48 px at the default text size; it grows with the browser's text size, never with what is in it. */
+  height: max(48px, calc(1.5rem + 22px));
+  margin: 0 auto;
+}
+
+.np-lane-item {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+  height: 100%;
+  animation: np-lane-in 0.15s ease-out;
+}
+
+.np-lane-item[data-lane='answer'],
+.np-lane-item[data-lane='sent'] {
+  justify-content: stretch;
+}
+
+@keyframes np-lane-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .np-lane-item {
+    animation: none;
+  }
+}
+
+.lane-button {
+  min-height: 44px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.lane-button > span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .np-dock .np-dock-actions {
@@ -2319,6 +2388,10 @@ body:not(:has(.mini-player)) .toasts {
   flex: 1 1 0;
   min-width: 0;
   min-height: 48px;
+  padding: 4px 6px;
+  font-size: 0.9375rem;
+  /* One line at the default text size (#6682); a large text size wraps inside the button rather than overlap. */
+  overflow-wrap: anywhere;
 }
 
 .np-on-margins .np-dock {
@@ -2421,13 +2494,14 @@ body:not(:has(.mini-player)) .toasts {
   color: #141a14;
 }
 
-/* Next Margin: a small pill floating just above the dock, on whichever tab shows (Cole, 2026-12-04: floating). It also says the Margins' state
-   (#5689): a leading bubble segment turns them off for this listen; off, it reads "Margins off"; with nothing ahead,
-   a filled "Skip to Sam's Margins" rises in. */
+/* Next Margin: a small pill in the dock's lane, right-aligned, on whichever tab shows (#6682; it floated over the page
+   before, Cole 2026-12-04). It also says the Margins' state (#5689): off, it reads "Margins off"; with nothing ahead, a
+   filled "Skip to Sam's Margins". One line, never wider than the lane. */
 .mc-pill {
-  position: absolute;
-  right: var(--gutter);
-  bottom: calc(100% + 10px);
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
   min-height: 44px;
   border-radius: 22px;
   display: inline-flex;
@@ -2436,9 +2510,25 @@ body:not(:has(.mini-player)) .toasts {
   font-weight: 650;
   background: rgb(46 61 54 / 0.94);
   color: #fff;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22), 0 4px 14px rgb(0 0 0 / 0.35);
-  backdrop-filter: blur(8px);
-  transition: background-color 0.25s ease, color 0.25s ease, transform 0.25s ease, opacity 0.25s ease;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.22);
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+/* Dark pills on a dark dock (dark scheme, the Margins tab): a ring so they stand clear of it. */
+.np-on-margins .mc-pill:not(.mc-pill-again) {
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.28);
+}
+
+@media (prefers-color-scheme: dark) {
+  .mc-pill:not(.mc-pill-again) {
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.28);
+  }
+}
+
+.mc-pill > button {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .mc-pill > button {
@@ -2492,18 +2582,17 @@ body:not(:has(.mini-player)) .toasts {
 .mc-pill-again {
   background: var(--listening-accent, #dbed8d);
   color: #141a14;
-  box-shadow: 0 4px 14px rgb(0 0 0 / 0.35);
-  animation: mc-pill-rise 0.25s ease-out;
+  box-shadow: none;
+}
+
+.mc-pill-again .mc-pill-main .icon {
+  margin-right: 0;
 }
 
 /* "That was X's last Margin" (#5857): the pill's own dark style, rising as the again pill does. A long name truncates,
    never "last Margin". */
-.mc-pill-done {
-  max-width: calc(100% - 2 * var(--gutter));
-  animation: mc-pill-rise 0.25s ease-out;
-}
-
-.mc-pill-done .mc-pill-main {
+.mc-pill-done .mc-pill-main,
+.mc-pill-again .mc-pill-main {
   min-width: 0;
   max-width: 100%;
 }
@@ -2527,16 +2616,14 @@ body:not(:has(.mini-player)) .toasts {
   white-space: nowrap;
 }
 
+/* The second listen's name gives way only as far as the lane needs, so "…" sits right against "’s Margins". */
+.mc-pill-again .mc-done-who {
+  max-width: none;
+}
+
 .mc-pill-done .mc-pill-main .icon:last-child {
   width: 18px;
   height: 18px;
-}
-
-@keyframes mc-pill-rise {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
 }
 
 /* Off for this listen (#5689): the Margins' marks and rows stay, dimmed, so where they sit still shows. */
@@ -2551,11 +2638,6 @@ body:not(:has(.mini-player)) .toasts {
 @media (prefers-reduced-motion: reduce) {
   .mc-pill {
     transition: none;
-  }
-
-  .mc-pill-again,
-  .mc-pill-done {
-    animation: none;
   }
 }
 
@@ -2678,9 +2760,10 @@ body:not(:has(.mini-player)) .toasts {
   padding: 4px 0 6px;
 }
 
+/* Every row keeps the playing row's right inset, so a row starting to play moves none of its buttons (#6682). */
 .mc-row {
   position: relative;
-  padding: 10px 0 8px 14px;
+  padding: 10px 8px 8px 14px;
   border-radius: 10px;
 }
 
@@ -2702,7 +2785,6 @@ body:not(:has(.mini-player)) .toasts {
 .mc-playing {
   background: rgb(219 237 141 / 0.1);
   box-shadow: inset 0 0 0 1px rgb(219 237 141 / 0.55);
-  padding-right: 8px;
 }
 
 .mc-playing::before {
@@ -3101,11 +3183,6 @@ body:not(:has(.mini-player)) .toasts {
   margin-left: 12px;
 }
 
-.arrived-margin-words {
-  color: inherit;
-  font-size: 1rem;
-  text-align: left;
-}
 
 /* ---------- Follow sheet results (#5510) ---------- */
 
@@ -3323,6 +3400,88 @@ body:not(:has(.mini-player)) .toasts {
   transition: width 250ms linear;
 }
 
+/* The answer row in Now Playing's lane (#6682): a 48 px capsule, its ochre line draining along the foot. */
+.answer-lane {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0 4px 0 16px;
+  border: 1px solid var(--rule);
+  border-radius: 24px;
+  background: var(--surface);
+  color: var(--ink);
+  overflow: hidden;
+}
+
+.answer-lane .answer-offer {
+  width: 100%;
+  min-width: 0;
+}
+
+.answer-lane .answer-row {
+  flex-wrap: nowrap;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.answer-lane .answer-row-title {
+  min-width: 0;
+  font-size: 1rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.answer-lane .answer-row-buttons {
+  flex: none;
+  gap: 6px;
+}
+
+.answer-lane .answer-type,
+.answer-lane .answer-speak {
+  width: 40px;
+  height: 40px;
+}
+
+.answer-lane .answer-drain {
+  bottom: 0;
+}
+
+.answer-lane .answer-sent-line {
+  align-items: center;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.answer-lane .answer-sent-line span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* On the Margins tab's dark dock: white words, Aa with a white ring, the mic in the listening accent. */
+.np-on-margins .answer-lane {
+  background: rgb(255 255 255 / 0.1);
+  border-color: rgb(255 255 255 / 0.22);
+  color: #fff;
+}
+
+.np-on-margins .answer-lane .answer-row-title,
+.np-on-margins .answer-lane .answer-sent-line span {
+  color: #fff;
+}
+
+.np-on-margins .answer-lane .answer-type {
+  border-color: #fff;
+  color: #fff;
+}
+
+.np-on-margins .answer-lane .answer-speak {
+  background: var(--listening-accent);
+  color: var(--listening-bg);
+}
+
 /* The listen-here card (#6054): the same row on the sender's row of the card, with its own draining line, while the
    run goes on. */
 .mc-row .answer-offer {
@@ -3449,11 +3608,6 @@ body:not(:has(.mini-player)) .toasts {
   background: var(--coral);
 }
 
-/* Room for the app card over the dock, so it covers nothing at the page's end. */
-.now-playing:has(.np-dock .app-offer) {
-  padding-bottom: calc(var(--np-dock-h, 76px) + 56px + 170px + env(safe-area-inset-bottom));
-}
-
 /* The one app card (#5802): above the pill, with a × so the words carry it, never the colour alone. */
 .app-offer {
   display: grid;
@@ -3499,6 +3653,58 @@ body:not(:has(.mini-player)) .toasts {
 .app-offer-see {
   background: var(--tint-soft);
   color: var(--tint);
+}
+
+.app-offer a.button {
+  text-decoration: none;
+}
+
+/* In Now Playing's dock (#6682): the card takes the room of the lane and Write/Record, which stay laid out under it
+   (hidden and inert), so the dock's height never changes. Sized to that room; at a large text size it grows upward over
+   the page, and its × puts it away. */
+.app-offer-compact {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  min-height: 100%;
+  margin: 0 auto;
+  grid-template-columns: 30px 1fr 40px;
+  align-content: center;
+  gap: 6px 10px;
+  padding: 10px 12px;
+  box-shadow: none;
+}
+
+.app-offer-compact h3 {
+  font-size: 1rem;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.app-offer-compact .app-offer-glyph svg {
+  width: 28px;
+  height: 28px;
+}
+
+.app-offer-compact .app-offer-close {
+  width: 40px;
+  height: 40px;
+}
+
+.app-offer-compact .app-offer-actions > * {
+  min-width: 0;
+  min-height: 44px;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.np-dock-swap [inert] {
+  visibility: hidden;
 }
 
 /* See what it does: the ink animations full screen, Get the app pinned. */
