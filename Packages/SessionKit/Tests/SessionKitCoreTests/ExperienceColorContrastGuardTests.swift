@@ -590,10 +590,12 @@ final class AppColorUsageGuardTests: XCTestCase {
     /// PlaybackQuoteLinkCard: a quote link's card in the Now tab, white at 10% as the footnote card, its ✕ plate at 12%
     /// and its divider at 20%, none behind text that isn't white (#6376).
     /// QuoteLinkNoteRow: the link note row's divider, white at 16% on the player's dark surface, with no text on it (#6505).
+    /// FloatingCard: the drop shadow under a card that floats over Now, black at 18% as the Safari steps picture's, with no
+    /// text on it (#6505).
     private static let systemColorBaseline: [String: Int] = [
         "AppTopBanners.swift": 1, "DraftChangesViews.swift": 2, "EdgeSwipeBackTransition.swift": 1, "MarginRecordingScreen.swift": 2,
         "FirstMarginPromptCard.swift": 2, "SaveFromSafariPicture.swift": 3, // #5837 Design: the share sheet's own greys
-        "FootnoteCardView.swift": 2, "Gate1RootView.swift": 1, "Gate2LiveActivityWidget.swift": 14,
+        "FloatingCard.swift": 1, "FootnoteCardView.swift": 2, "Gate1RootView.swift": 1, "Gate2LiveActivityWidget.swift": 14,
         "ListeningOptionsLayout.swift": 1, "LiveActivityTourPreview.swift": 1, "LiveSessionActivityWidget.swift": 8,
         "LiveSessionDock.swift": 1, "LiveSessionLineUpPicture.swift": 1, "MiniPlayer.swift": 1,
         "PinnedMarginCardView.swift": 4, "PlaybackFeedbackTagView.swift": 3, "PlaybackLivePassageView.swift": 1,
