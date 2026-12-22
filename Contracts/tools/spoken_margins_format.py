@@ -444,8 +444,23 @@ def _is_public_identifier(segments, index, host):
 _SUBSTACK_FILE = re.compile(r'/feed/podcast/(?:[0-9]+/[0-9a-f]{32}\.mp3|transcript/[0-9]+/[0-9a-f]{32}\.vtt)')
 
 
+def _is_ambiguous_address(value):
+    """An address URL readers disagree on (a `\\`, control character or space as written, or a `\\` or control
+    character once decoded): a browser reads `\\` as `/` and drops tabs, so the reader calls it private (#6555)."""
+    decoded = value
+    for _ in range(3):
+        step = urllib.parse.unquote(decoded, errors='replace')
+        if step == decoded:
+            break
+        decoded = step
+    return (re.search(r'[\\\x00-\x20\x7f]', value) is not None
+            or re.search(r'[\\\x00-\x1f\x7f]', decoded) is not None)
+
+
 def is_shareable_link(value):
     """True when the exporter would keep this link in a packet (no access secret in it)."""
+    if not isinstance(value, str) or _is_ambiguous_address(value):
+        return False
     parts = urllib.parse.urlsplit(value)
     host = (parts.hostname or '').lower()
     if parts.scheme.lower() not in ('http', 'https') or not host or parts.username or parts.password:

@@ -224,9 +224,19 @@ function rawPath(value: string): string | undefined {
 const SUBSTACK_FILE = /^\/feed\/podcast\/(?:[0-9]+\/[0-9a-f]{32}\.mp3|transcript\/[0-9]+\/[0-9a-f]{32}\.vtt)$/;
 const isSubstackFile = (host: string, path: string): boolean => host === 'api.substack.com' && SUBSTACK_FILE.test(path);
 
+/**
+ * An address URL readers disagree on (#6555 audit on b55b270): a browser reads `\\` as `/` and drops tab and newline, so
+ * `https://cdn.example.net\\members/e.mp3` reaches `/members/` while the raw reading takes it as host. Any `\\`, control
+ * character or space as written, or a `\\` or control character once decoded (`%5C`, `%0A`), makes the link private.
+ */
+function isAmbiguousAddress(value: string): boolean {
+  // eslint-disable-next-line no-control-regex
+  return /[\\\x00-\x20\x7f]/.test(value) || /[\\\x00-\x1f\x7f]/.test(fullyDecoded(value));
+}
+
 /** The link unchanged when it is an http(s) link holding no access secret, else undefined. */
 export function shareableLink(value: string | undefined): string | undefined {
-  if (!value) return undefined;
+  if (!value || isAmbiguousAddress(value)) return undefined;
   let url: URL;
   try {
     url = new URL(value);

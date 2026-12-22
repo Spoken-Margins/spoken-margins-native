@@ -149,8 +149,20 @@ public enum ShareableLinkPolicy {
             && name.utf8.allSatisfy { (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) || (UInt8(ascii: "a")...UInt8(ascii: "f")).contains($0) }
     }
 
+    /// An address that URL readers disagree on (#6555 audit on b55b270): a browser reads `\` as `/` and drops tab and
+    /// newline, so `https://cdn.example.net\members/e.mp3` reaches `/members/` while a stricter reader sees it as part of
+    /// the host and never checks the path. Any `\`, control character or space as written, or a `\` or control character
+    /// once decoded (`%5C`, `%0A`), makes the link private rather than guess which reading the server takes.
+    private static func isAmbiguousAddress(_ value: String) -> Bool {
+        func odd(_ scalar: Unicode.Scalar, spaceToo: Bool) -> Bool {
+            scalar == "\\" || scalar.value < 0x20 || scalar.value == 0x7F || (spaceToo && scalar == " ")
+        }
+        return value.unicodeScalars.contains { odd($0, spaceToo: true) }
+            || fullyDecoded(value).unicodeScalars.contains { odd($0, spaceToo: false) }
+    }
+
     private static func isShareableLink(_ value: String) -> Bool {
-        guard let components = URLComponents(string: value), looksLikeLink(value),
+        guard !isAmbiguousAddress(value), let components = URLComponents(string: value), looksLikeLink(value),
               let host = components.host?.lowercased(), !host.isEmpty,
               components.user == nil, components.password == nil else { return false }
         if privateHostSuffixes.contains(where: { host == $0 || host.hasSuffix("." + $0) }) {
