@@ -5,7 +5,9 @@ holds them) are held to a cap, and past it their words scroll (`ViewThatFits(in:
 `ScrollView`). On an iPhone SE at xxxLarge the friend's run-up card scrolled with only the tops of its detail line's
 letters showing above "Skip to Ada now", and nothing said there was more (Test Desk on 2d259c93c, 2026-12-18). Each such
 scroll now carries `.scrollOverflowCue()`: the edge with more words fades and the scroll bar flashes. SwiftUI layout
-can't be read on the host, so this scan guards the source: a new capped card with a bare scroll fails here.
+can't be read on the host, so this scan guards the source: in any file that draws under `PinnedCardHeightCap` or
+`PinnedSlotHeightCap`, a `ViewThatFits(in: .vertical)` whose fallback is a bare scroll fails here. A card drawn inside the
+slot from another file is covered by the slot's own scroll.
 
 Full-screen sheets that scroll their words above a bottom inset (the Supertonic notice, the Watch tip, the terms) are not
 pinned cards and are not held to this.

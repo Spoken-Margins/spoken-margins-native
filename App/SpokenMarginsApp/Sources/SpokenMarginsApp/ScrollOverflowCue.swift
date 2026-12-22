@@ -2,7 +2,7 @@ import SwiftUI
 import SessionKit
 
 /// The cue on a pinned card's scroll (#5707): the edge that has more words fades over about one line, and the scroll bar
-/// flashes when the scroll appears and whenever words come to lie below. On an iPhone SE at xxxLarge the run-up card's
+/// flashes when the scroll appears and when there starts or stops being more below (not on a countdown tick). On an iPhone SE at xxxLarge the run-up card's
 /// words scrolled above its whole buttons with only the tops of the detail line's letters showing and no sign they
 /// scrolled (Test Desk on 2d259c93c). The Design draws scrolling words this way (#5707 Design, AX5 mockup).
 ///
