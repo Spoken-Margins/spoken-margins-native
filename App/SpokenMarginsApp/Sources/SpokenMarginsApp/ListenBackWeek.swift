@@ -427,9 +427,15 @@ final class ListenBackWeek: ObservableObject {
             // The opening is in the silence after its ending pause, played to its end, or was stopped there because the
             // rest failed: not the week's end (#6498). The card says it is getting the rest ready, or why it couldn't.
             card = restFailure.map { .failed(reason: $0) } ?? .preparing
-            if let at = snapshot.currentMediaTimeMs, at > 0, abs((episode.pausedAtMs ?? 0) - at) >= 1_000 {
-                history.episode?.pausedAtMs = at
-                saveHistory()
+            // Kept where the whole week goes on, never the place in the silence, which is past Margin 2's start
+            // (audit on 68531f0).
+            if let live = snapshot.currentMediaTimeMs, live > 0 {
+                let at = ListenBackOpening.keptPlaceMs(playheadMs: live, openingEndMs: opening.openingEndMs,
+                                                       quietRangesMs: opening.quietRangesMs)
+                if abs((episode.pausedAtMs ?? 0) - at) >= 1_000 || (episode.pausedAtMs ?? 0) > at {
+                    history.episode?.pausedAtMs = at
+                    saveHistory()
+                }
             }
             return
         }

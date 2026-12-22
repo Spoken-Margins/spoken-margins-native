@@ -50,6 +50,15 @@ public enum ListenBackOpening {
         return nil
     }
 
+    /// The place to keep for a week left while its opening plays (#6498). In the opening's trailing silence, which the
+    /// whole week leaves out, the live place is up to two minutes past where the whole week goes on, so keeping it would
+    /// skip the start of the next Margin: it keeps the ending pause's middle instead (`landingMs`), or the opening's end
+    /// when its silences aren't known. Before the silence, the live place is the same in both files and is kept.
+    public static func keptPlaceMs(playheadMs: Int, openingEndMs: Int?, quietRangesMs: [Range<Int>]) -> Int {
+        guard let openingEndMs, playheadMs >= openingEndMs else { return playheadMs }
+        return min(landingMs(playheadMs: playheadMs, quietRangesMs: quietRangesMs) ?? openingEndMs, openingEndMs)
+    }
+
     public enum Handover: Equatable, Sendable {
         /// Move onto the whole week now.
         case now

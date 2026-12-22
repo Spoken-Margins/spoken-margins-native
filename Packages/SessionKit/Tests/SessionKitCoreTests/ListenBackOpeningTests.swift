@@ -100,6 +100,22 @@ final class ListenBackOpeningTests: XCTestCase {
         XCTAssertLessThanOrEqual(40_500 + ListenBackOpening.seekToleranceMs, 41_000)
     }
 
+    /// Audit on 68531f0: a week left in the opening's silence kept the place there (about 70 s in), which is past the
+    /// start of Margin 2 in the whole week, so ▶ skipped it. The kept place is where the whole week goes on.
+    func testAWeekLeftInTheOpeningsSilenceKeepsThePlaceWhereTheWeekGoesOn() {
+        let quiet = [10_000..<10_500, 40_000..<41_000]
+        for at in [41_000, 41_001, 70_000, 161_000] {
+            XCTAssertEqual(ListenBackOpening.keptPlaceMs(playheadMs: at, openingEndMs: 41_000, quietRangesMs: quiet), 40_500, "\(at)")
+        }
+        // Before the silence the place is the same in both files and is kept as it is.
+        for at in [5_000, 10_250, 40_400, 40_999] {
+            XCTAssertEqual(ListenBackOpening.keptPlaceMs(playheadMs: at, openingEndMs: 41_000, quietRangesMs: quiet), at, "\(at)")
+        }
+        // Silences unknown: the opening's end. Not an opening: the live place.
+        XCTAssertEqual(ListenBackOpening.keptPlaceMs(playheadMs: 70_000, openingEndMs: 41_000, quietRangesMs: []), 41_000)
+        XCTAssertEqual(ListenBackOpening.keptPlaceMs(playheadMs: 70_000, openingEndMs: nil, quietRangesMs: quiet), 70_000)
+    }
+
     func testTheWaitIsInRealTimeAtTheListenersSpeed() {
         XCTAssertEqual(ListenBackOpening.handover(playheadMs: 37_250, isPlaying: true, rate: 1.5, quietRangesMs: quiet), .wait(ms: 2_000))
         XCTAssertEqual(ListenBackOpening.handover(playheadMs: 37_250, isPlaying: true, rate: 0, quietRangesMs: quiet), .wait(ms: 3_000))
