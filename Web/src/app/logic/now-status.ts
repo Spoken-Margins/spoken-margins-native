@@ -4,10 +4,11 @@
 // button shift underneath someone's finger"). These functions only pick what each place says; the screens draw it.
 
 /** What the lane can hold, in the order it wins: the first that applies is drawn. */
-// One change from the Design's order (Default taken on #6682): Sent and Answer come right after a blocked clip, above
-// Margins off, the landing offer and Hear without the episode, so an answer row's 8 s always runs on screen and "Sent to X"
+// Two changes from the Design's order (Defaults taken on #6682): Sent and Answer come right after a blocked clip, above
+// Margins off, Hear without the episode and the landing offer, so an answer row's 8 s always runs on screen and "Sent to X"
 // always shows. Each is short-lived and the item under it comes back when it goes.
-export const LANE_ORDER = ['blocked', 'sent', 'answer', 'off', 'landing', 'unplayable', 'skip', 'next', 'again', 'done'] as const;
+// A file whose episode can't play offers Hear without the episode before the landing offer, whose Play would fail.
+export const LANE_ORDER = ['blocked', 'sent', 'answer', 'off', 'unplayable', 'landing', 'skip', 'next', 'again', 'done'] as const;
 export type LaneKind = (typeof LANE_ORDER)[number];
 
 /**

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { LANE_ORDER, againParts, idleText, insideSwapGuard, keepsLane, laneItem, statusLine, SWAP_GUARD_MS, type LaneKind } from './now-status.ts';
 
 test('the lane draws the first item that applies, in the Design order', () => {
-  assert.deepEqual([...LANE_ORDER], ['blocked', 'sent', 'answer', 'off', 'landing', 'unplayable', 'skip', 'next', 'again', 'done']);
+  assert.deepEqual([...LANE_ORDER], ['blocked', 'sent', 'answer', 'off', 'unplayable', 'landing', 'skip', 'next', 'again', 'done']);
   // Each item wins over every item after it.
   LANE_ORDER.forEach((kind, i) => {
     const facts = Object.fromEntries(LANE_ORDER.slice(i).map((k) => [k, true])) as Record<LaneKind, boolean>;
@@ -18,6 +18,8 @@ test('the lane draws the first item that applies, in the Design order', () => {
   // An answer row or Sent is never hidden under Margins off or Hear without the episode, so its 8 s run on screen.
   assert.equal(laneItem({ off: true, answer: true }), 'answer');
   assert.equal(laneItem({ unplayable: true, sent: true }), 'sent');
+  // A file whose episode failed: Hear without the episode, not the landing offer's Play, which would fail (#3356).
+  assert.equal(laneItem({ landing: true, unplayable: true }), 'unplayable');
 });
 
 test('the lane keeps its room on an episode with Margins or with Margins off, and not on one with none', () => {
