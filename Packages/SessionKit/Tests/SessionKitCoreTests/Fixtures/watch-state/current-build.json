@@ -7,6 +7,8 @@
       {
         "filedAt" : 1797000070,
         "id" : "m-filed",
+        "place" : "session",
+        "positionMs" : 70000,
         "sessionId" : "s-phone",
         "words" : "Filed in Budget meeting, about 1:10"
       }
