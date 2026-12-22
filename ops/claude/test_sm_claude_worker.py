@@ -242,9 +242,9 @@ class Harness:
         return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
 
     def ops(self, **kw):
-        def claude(wt, prompt, transcript, out_dir):
+        def claude(wt, prompt, transcript, out_dir, model=None):
             index = len(os.listdir(self.state))
-            res = w.default_claude(wt, prompt, transcript, out_dir, lambda: 'secret-token')
+            res = w.default_claude(wt, prompt, transcript, out_dir, lambda: 'secret-token', model)
             if index in self.arm_after:
                 branch = subprocess.run(['git', 'rev-parse', '--abbrev-ref', 'HEAD'], cwd=wt, capture_output=True,
                                         text=True).stdout.strip()
@@ -1284,10 +1284,10 @@ class DesignRunTests(unittest.TestCase):
                                      for i in self.h.gh.items.values() if 'needs-design' in self.h.gh.names(i['number'])]
         run = ops.claude
 
-        def claude(wt, prompt, transcript, out_dir):
+        def claude(wt, prompt, transcript, out_dir, model=None):
             self.seen = {'captures': sorted(p.name for p in (out_dir / 'captures').iterdir())
                          if (out_dir / 'captures').exists() else None}
-            result = run(wt, prompt, transcript, out_dir)
+            result = run(wt, prompt, transcript, out_dir, model=model)
             for n in posts:   # what the session does with gh while it runs
                 item = self.h.gh.items[n]
                 item['comments'].append(dict({'body': '**Design**\n\n1. Flow', 'createdAt': iso(self.h.clock_now)},
@@ -1358,7 +1358,8 @@ class DesignRunTests(unittest.TestCase):
         self.assertNotIn('xcodebuild-lane', prompt)       # the build rules are not this job's
         self.assertNotIn("A cloud thread's pass", prompt)   # the cloud tail of the brief is not the worker's
         self.assertNotIn('REST only', prompt)
-        self.assertEqual(call['argv'][call['argv'].index('--model') + 1], w.MODEL)
+        self.assertEqual(call['argv'][call['argv'].index('--model') + 1], w.DESIGN_MODEL)   # design goes up to Opus; builds stay on MODEL
+        self.assertNotEqual(w.DESIGN_MODEL, w.MODEL)
         self.assertEqual(call['argv'][call['argv'].index('--permission-mode') + 1], 'dontAsk')
 
     def test_the_prompt_carries_the_ask_family(self):
@@ -1451,7 +1452,7 @@ class PrRunTests(unittest.TestCase):
         seen = {}
         real = ops.claude
 
-        def claude(wt, prompt, transcript, out_dir):
+        def claude(wt, prompt, transcript, out_dir, model=None):
             seen['labels_during'] = self.h.gh.names(50)
             subprocess.run(['git', 'checkout', '-q', '-b', 'tmp'], cwd=wt)
             res = real(wt, prompt, transcript, out_dir)
@@ -1496,7 +1497,7 @@ class PrRunTests(unittest.TestCase):
         ops = self.h.ops()
         real = ops.claude
 
-        def claude(wt, prompt, transcript, out_dir):
+        def claude(wt, prompt, transcript, out_dir, model=None):
             res = real(wt, prompt, transcript, out_dir)
             self.h.gh.items[50]['labels'].append({'name': 'automerge'})
             return res
@@ -1511,7 +1512,7 @@ class PrRunTests(unittest.TestCase):
         ops = self.h.ops()
         real = ops.claude
 
-        def claude(wt, prompt, transcript, out_dir):
+        def claude(wt, prompt, transcript, out_dir, model=None):
             res = real(wt, prompt, transcript, out_dir)
             self.h.gh.items[50]['labels'].append({'name': 'automerge'})
             return res

@@ -88,7 +88,10 @@ HOME_DIR = Path(os.environ.get('SM_CLAUDE_WORKER_HOME') or sm_paths.state_dir('c
 
 CLAUDE = Path(os.environ.get('SM_CLAUDE_CLI', str(Path.home() / '.local' / 'bin' / 'claude')))
 KEYCHAIN_SERVICE = 'claude-code-oauth'     # the audit job's token (ops/codex/sm_codex_audit.py)
-MODEL = os.environ.get('SM_CLAUDE_WORKER_MODEL', 'opus')
+# Sonnet builds and finishes; Opus designs (owner, 2026-12-22, #6802: Sonnet by default, design and
+# investigation go up to Opus).
+MODEL = os.environ.get('SM_CLAUDE_WORKER_MODEL', 'sonnet')
+DESIGN_MODEL = os.environ.get('SM_CLAUDE_WORKER_DESIGN_MODEL', 'opus')
 EFFORT = os.environ.get('SM_CLAUDE_WORKER_EFFORT', 'high')
 RUN_TIMEOUT_S = int(os.environ.get('SM_CLAUDE_WORKER_TIMEOUT_MIN', '90')) * 60  # under the Dial's 2 h "quiet" line
 MAX_TURNS = os.environ.get('SM_CLAUDE_WORKER_MAX_TURNS', '250')
@@ -789,8 +792,8 @@ def keychain_token() -> Optional[str]:
 WORKER_SETTINGS = Path(__file__).resolve().with_name('worker-settings.json')
 
 
-def claude_command(out_dir: Path) -> list:
-    cmd = [str(CLAUDE), '-p', '-', '--output-format', 'json', '--model', MODEL, '--effort', EFFORT,
+def claude_command(out_dir: Path, model: Optional[str] = None) -> list:
+    cmd = [str(CLAUDE), '-p', '-', '--output-format', 'json', '--model', model or MODEL, '--effort', EFFORT,
            '--permission-mode', 'dontAsk', '--tools', TOOLS, '--allowedTools', TOOLS,
            '--strict-mcp-config', '--setting-sources', 'project', '--settings', str(WORKER_SETTINGS),
            '--add-dir', str(out_dir),
@@ -803,7 +806,8 @@ def claude_command(out_dir: Path) -> list:
 
 
 def default_claude(wt: Path, prompt: str, transcript: Path, out_dir: Path,
-                   token: Optional[Callable[[], Optional[str]]] = None) -> tuple[str, str]:
+                   token: Optional[Callable[[], Optional[str]]] = None,
+                   model: Optional[str] = None) -> tuple[str, str]:
     """One fresh headless Claude session (no --resume). The prompt goes in on stdin; the JSON result is
     kept as the transcript (the usage ledger reads it). Returns (kind, why): kind is 'ok', 'capped'
     (turns, budget or wall time ran out, so the work so far is real), or 'fault' (it never ran)."""
@@ -815,7 +819,7 @@ def default_claude(wt: Path, prompt: str, transcript: Path, out_dir: Path,
     env = {k: v for k, v in os.environ.items() if k != 'ANTHROPIC_API_KEY'}
     env['CLAUDE_CODE_OAUTH_TOKEN'] = secret
     with open(transcript, 'wb') as tfh:
-        proc = subprocess.Popen(claude_command(out_dir), cwd=str(wt), env=env, stdin=subprocess.PIPE, stdout=tfh,
+        proc = subprocess.Popen(claude_command(out_dir, model), cwd=str(wt), env=env, stdin=subprocess.PIPE, stdout=tfh,
                                 stderr=subprocess.PIPE, encoding='utf-8', errors='replace', start_new_session=True)
         try:
             _, err = proc.communicate(prompt, timeout=RUN_TIMEOUT_S)
@@ -858,8 +862,8 @@ class Ops:
         self.home, self.repo_root, self.own_root = home, repo_root, own_root
         self.run, self.now, self.alive, self.memory_ok = run, now, alive, memory_ok
         self.window = window
-        self.claude = claude or (lambda wt, prompt, transcript, out_dir: default_claude(
-            wt, prompt, transcript, out_dir, token))
+        self.claude = claude or (lambda wt, prompt, transcript, out_dir, model=None: default_claude(
+            wt, prompt, transcript, out_dir, token, model))
         self.free_bytes = free_bytes or (lambda: shutil.disk_usage(str(Path.home())).free)
         self.echo = echo
         self.ledger_dir = ledger_dir or (usage.DEFAULT_DIR if home.parent == sm_paths.ops_home()
@@ -1843,7 +1847,7 @@ def run_design(ops: Ops, slot: int, numbers: list) -> str:
         name = batch_name(queue, anchor, riders[anchor].get('title') or '')
         claimed = True
         ops.comment(anchor, f'Claimed by project thread "{worker_title(slot)}" at {utc_stamp(now)}. Design pass on '
-                            + ', '.join(f'#{n}' for n in members) + f'. Model {MODEL} {EFFORT}.')
+                            + ', '.join(f'#{n}' for n in members) + f'. Model {DESIGN_MODEL} {EFFORT}.')
 
         ops.must(['git', 'fetch', '--quiet', 'origin', f'refs/heads/{BASE_BRANCH}:refs/remotes/origin/{BASE_BRANCH}'],
                  cwd=ops.repo_root, timeout=600)
@@ -1863,10 +1867,10 @@ def run_design(ops: Ops, slot: int, numbers: list) -> str:
                                      previous_notes(rows), context_text(members, context, context_error, out_dir))
         (run_dir / 'prompt.md').write_text(prompt)
         transcript = run_dir / 'transcript.json'
-        usage_run = usage.Run(ops.ledger_dir, 'design', MODEL, EFFORT, transcript,
+        usage_run = usage.Run(ops.ledger_dir, 'design', DESIGN_MODEL, EFFORT, transcript,
                               targets=[{'issues': members, 'trigger': f'design pass: {name}'}], log=ops.log)
         try:
-            kind, why_run = ops.claude(wt, prompt, transcript, out_dir)
+            kind, why_run = ops.claude(wt, prompt, transcript, out_dir, model=DESIGN_MODEL)
         finally:
             usage_run.model_finished()
         why_run = one_line(why_run)

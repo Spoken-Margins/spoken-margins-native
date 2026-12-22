@@ -83,7 +83,8 @@ The merge-check comment keeps its old first line, **Merge check (triage desk) on
 
 ## Model and effort
 
-- **Default:** Opus 5.6 at high effort for every stream. Sonnet 5.6 takes any seat Opus 5.5 held (2026-12-21: on six blind replays of settled work, one run each, Sonnet 5.6 matched or beat Opus 5.5 on all six at under half the list price, and Opus 5.6 was first or tied on all six).
+- **Default:** Sonnet 5.6 at high effort, for building, finishing, dispatch, triage and the Test Desk (owner, 2026-12-22: "systemic design and investigation should be escalated to Opus, but otherwise we stick with Sonnet"). The project's default model is Sonnet 5.6.
+- **Go up to Opus 5.6** for systemic design (a design pass, a flow review, a change to the pipeline's or the product's shape), for an investigation whose cause isn't known yet, and for the merge audit. Evidence (2026-12-21, six blind replays of settled work, one run each): Sonnet 5.6 matched or beat Opus 5.5 on all six at under half the list price; Opus 5.6 was first or tied on all six, and its lead was on finding call sites and faults nobody had named. With the sibling rule in `AGENTS.md` ("Fix the cause"), Sonnet 5.6 closed most of that gap on one replay.
 - **Go higher (xhigh or max)** for A2 `seams` (both milestones), the first milestone of F1 `coop`, and B4 `bridge` M1 and E3 `maps` M2, which set the server and privacy shape. Mistakes there are expensive for everyone downstream.
 - **Research streams** (A3, G2, and the research milestones of B3, C1, C2 and E1) can use the `deep-research` skill for literature and market scans.
 - **Codex (OpenAI plan)** works from the same briefs, since it reads `AGENTS.md` too. Good uses: a second implementation attempt on a research question (for example the C1 scorer or B3 matcher), or an independent review of a gate stream's PR. Don't put two agents on the same milestone at once.
