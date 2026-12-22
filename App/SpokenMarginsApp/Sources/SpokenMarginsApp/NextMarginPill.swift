@@ -15,7 +15,8 @@ import SwiftUI
 /// The tab's content scrolls under it.
 struct NextMarginPill: View {
     @EnvironmentObject private var model: Gate1AppModel
-    @EnvironmentObject private var catalogDrawer: CatalogDrawerModel
+    /// Optional: tests host the player without the catalog drawer (as `\.firstRunGuide`), and then no taster shows.
+    @Environment(\.catalogDrawerIfPresent) private var catalogDrawer
     @State private var playbackTick = 0 // the countdown follows the playhead (#2074)
     /// Whether this pill may take its last shape, "A good part next" (#6490). Only the pill over the panes; the compact
     /// dock's lane sizes itself from `isShowing`, which doesn't know the catalog.
@@ -44,7 +45,7 @@ struct NextMarginPill: View {
     var body: some View {
         let _ = playbackTick
         let source = MarginsTabSource(model: model)
-        let tasters = offersEndTaster ? FriendEndTasterOffer.listings(model: model, drawer: catalogDrawer) : []
+        let tasters = offersEndTaster ? catalogDrawer.map { FriendEndTasterOffer.listings(model: model, drawer: $0) } ?? [] : []
         let live: NextMarginPillState = model.recordingNavigationIsLocked
             ? .hidden : source.pillState(model: model, offersTaster: !tasters.isEmpty)
         let state: NextMarginPillState = live == .hidden && holdsLastShapeWhileHidden ? lastShown : live
@@ -68,7 +69,7 @@ struct NextMarginPill: View {
             if holdsLastShapeWhileHidden, shown != .hidden { lastShown = shown }
         }
         // The catalog's bundled copy, read once without the network, so the end of a friend's item knows its tasters.
-        .task { if offersEndTaster { await catalogDrawer.loadSnapshot() } }
+        .task { if offersEndTaster { await catalogDrawer?.loadSnapshot() } }
         .trackedSheet(isPresented: Binding(get: { tasterSheet != nil }, set: { if !$0 { tasterSheet = nil } }), onDismiss: {
             // The taster starts once its sheet has gone, at its passage (#6005's landing).
             guard let added = tasterAdded else { return }

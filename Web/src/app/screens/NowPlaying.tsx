@@ -638,9 +638,10 @@ export function NowPlaying({
           )}
         </section>
         {/* "A good part next" (#6490): a friend's episode heard to its end, none of their Margins unheard (those come first,
-            as the second listen offers them) and nothing asked of them any more (#5802). Last on
-            the page, so its arrival moves nothing. */}
-        {atEnd && friendMargins(margins).length > 0 && unheard === 0 && !flow.offer && !flow.sent && !composer && (
+            as the second listen offers them) and nothing asked of them any more (#5802). Not while a Margin sounds: one
+            that ends the episode counts as heard when it starts, and its answer offer follows it. Last on the page, so
+            its arrival moves nothing. */}
+        {atEnd && !arrivedNow && friendMargins(margins).length > 0 && unheard === 0 && !flow.offer && !flow.sent && !composer && (
           <FriendEndTasters seed={episode.pageUrl ?? episode.audioUrl ?? episode.title} itemUrl={episode.pageUrl} />
         )}
       </div>

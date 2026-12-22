@@ -97,3 +97,9 @@ struct FriendEndTasterSheet: View {
         }
     }
 }
+
+extension EnvironmentValues {
+    /// The catalog drawer for views that tests also host without it (the Margins pill over the player's panes, #6490):
+    /// nil there, and the end of a friend's item offers no taster. The app root sets it beside the environment object.
+    @Entry var catalogDrawerIfPresent: CatalogDrawerModel?
+}

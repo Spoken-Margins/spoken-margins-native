@@ -267,6 +267,7 @@ struct SpokenMarginsApp: App {
                 .environmentObject(model)
                 .environmentObject(sharingCoordinator)
                 .environmentObject(catalogDrawer)
+                .environment(\.catalogDrawerIfPresent, catalogDrawer)
                 .environmentObject(firstRunGuide)
                 .environment(\.firstRunGuide, firstRunGuide)
                 .environmentObject(bridge)
