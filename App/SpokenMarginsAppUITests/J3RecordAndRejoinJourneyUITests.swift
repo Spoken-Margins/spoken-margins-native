@@ -35,6 +35,8 @@ final class J3RecordAndRejoinJourneyUITests: XCTestCase {
         var marginId = ""
         var marginPosition = 0
         var beforeOpeningMargin = 0
+        var readBeforeOpening = Date()
+        var marginPlay = (started: Date(), ended: Date())
 
         try XCTContext.runActivity(named: "J3 step 1: Record about 10 s while the podcast plays, then finish") { _ in
             app.launch()
@@ -49,22 +51,28 @@ final class J3RecordAndRejoinJourneyUITests: XCTestCase {
             waitUntil("Podcast did not reach 0:30 before recording", timeout: 45) {
                 self.currentPosition().map { $0 >= 30 } ?? false
             }
+            // The hosted Mac takes about a second per query, so the clock moves while the test reads and taps. The podcast
+            // plays only before the record tap and after the finish tap; the time spent there is what it may move (#6738).
+            let readBefore = Date()
             marginPosition = try position()
-
-            tap("playback.interject.button")
+            let pausedBy = tap("playback.interject.button").after
             XCTAssertTrue(element("recording.screen").waitForExistence(timeout: 5), "Recording did not open")
             let duration = element("recording.duration.label")
             XCTAssertTrue(duration.waitForExistence(timeout: 5), "Recording clock is missing")
             waitUntil("Recording clock did not reach 10 s", timeout: 20) {
                 self.seconds(duration.label).map { $0 >= 10 } ?? false
             }
-            tap("recording.finish.button")
+            let resumedFrom = tap("recording.finish.button").before
 
             XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 8), "Did not return to Now Playing")
             try waitUntilPlaying("Podcast did not resume after the Margin was saved")
             let resumed = try position()
+            let playable = seconds(from: readBefore, to: pausedBy) + seconds(from: resumedFrom, to: Date())
             XCTAssertGreaterThanOrEqual(resumed, marginPosition - 2, "Podcast jumped back after the Margin")
-            XCTAssertLessThan(resumed - marginPosition, 10, "Podcast kept playing under the recording instead of pausing")
+            // Playing under the recording would add its 10 s or more on top of the time outside it.
+            XCTAssertLessThan(resumed - marginPosition, playable + 3,
+                              "Podcast kept playing under the recording instead of pausing: its clock moved \(resumed - marginPosition) s, "
+                              + "but it could play for only \(playable) s outside the recording")
             try waitUntilAdvancing("Podcast clock is stuck after the Margin")
             assertOwnMarginFilters()
 
@@ -84,10 +92,11 @@ final class J3RecordAndRejoinJourneyUITests: XCTestCase {
                 self.currentPosition().map { $0 >= start + 60 } ?? false
             }
             try waitUntilPlaying("Podcast stopped during the minute")
+            readBeforeOpening = Date()
             beforeOpeningMargin = try position()
             openTimeline()
             element(marginId).tap()
-            playMarginToTheEnd()
+            marginPlay = playMarginToTheEnd()
         }
 
         try XCTContext.runActivity(named: "J3 step 3: Return to the source; it continues at a sensible place") { _ in
@@ -97,11 +106,15 @@ final class J3RecordAndRejoinJourneyUITests: XCTestCase {
             // The source was playing when the Margin opened, so it must play again by itself: no tap on Play here.
             try waitUntilPlaying("Podcast stayed stopped after the Margin (it must play again by itself)")
             let now = try position()
+            // The source plays until the Margin starts and again from its end, and the hosted Mac's slow queries spend
+            // seconds there (#6738). The Margin's own 10 s or more must not show on the source's clock.
+            let playable = seconds(from: readBeforeOpening, to: marginPlay.started) + seconds(from: marginPlay.ended, to: Date())
             // "Where you were" is the position when the Margin opened, not the Margin's own place a minute or more earlier.
             XCTAssertGreaterThanOrEqual(now, beforeOpeningMargin - 5,
                                         "Podcast continued at \(now) s, before where you were (\(beforeOpeningMargin) s), perhaps at the Margin (\(marginPosition) s)")
-            XCTAssertLessThan(now - beforeOpeningMargin, 30,
-                              "Podcast continued at \(now) s, far past where you were (\(beforeOpeningMargin) s)")
+            XCTAssertLessThan(now - beforeOpeningMargin, playable + 3,
+                              "Podcast continued at \(now) s, far past where you were (\(beforeOpeningMargin) s): it could play "
+                              + "for only \(playable) s outside the Margin")
             try waitUntilAdvancing("Podcast is stuck after the Margin played")
         }
 
@@ -149,17 +162,21 @@ final class J3RecordAndRejoinJourneyUITests: XCTestCase {
             openTimeline()
             XCTAssertTrue(element(marginId).waitForExistence(timeout: 5), "The Margin is gone after relaunch")
             element(marginId).tap()
-            playMarginToTheEnd()
+            _ = playMarginToTheEnd()
         }
     }
 
     private var playPause: XCUIElement { app.buttons["playback.play.button"] }
 
-    private func playMarginToTheEnd() {
+    /// Plays the open Margin to its end. Returns when its play tap was done, and a moment no later than its end (the
+    /// last check that still saw it playing), the window in which the source may not play.
+    @discardableResult
+    private func playMarginToTheEnd() -> (started: Date, ended: Date) {
         XCTAssertTrue(element("marginDetail.screen").waitForExistence(timeout: 5), "Margin did not open")
         let play = app.buttons["marginDetail.playRecording.button"]
         XCTAssertTrue(play.waitForExistence(timeout: 5), "The Margin has no recording to play")
         play.tap()
+        let started = Date()
         waitUntil("The Margin never started playing") { play.label == "Stop playing" }
         assertNoAudioProblemShown()
         // An unplayable file resets the button at once, so require it to keep playing first.
@@ -169,8 +186,13 @@ final class J3RecordAndRejoinJourneyUITests: XCTestCase {
         stopsEarly.isInverted = true
         XCTAssertEqual(XCTWaiter().wait(for: [stopsEarly], timeout: 5), .completed,
                        "The Margin stopped before its 10 s recording could finish")
-        waitUntil("The Margin never played to the end", timeout: 25) { play.label == "Hear my recording" }
+        var lastSeenPlaying = Date()
+        waitUntil("The Margin never played to the end", timeout: 25) {
+            guard play.label == "Hear my recording" else { lastSeenPlaying = Date(); return false }
+            return true
+        }
         assertNoAudioProblemShown()
+        return (started, lastSeenPlaying)
     }
 
     private func assertNoAudioProblemShown() {
@@ -261,12 +283,27 @@ final class J3RecordAndRejoinJourneyUITests: XCTestCase {
         return parts.compactMap { $0 }.reduce(0) { $0 * 60 + $1 }
     }
 
-    private func tap(_ identifier: String) {
+    /// Taps a control, scrolling to it first if needed. Returns the moments just before and just after the tap itself, so a
+    /// step can tell how long the app ran on either side of it. Each `isHittable` is a query of about a second on the
+    /// hosted Mac, so it is asked only until it holds (a `where` clause asked it on every one of the four turns).
+    @discardableResult
+    private func tap(_ identifier: String) -> (before: Date, after: Date) {
         let control = app.buttons[identifier].firstMatch
         XCTAssertTrue(control.waitForExistence(timeout: 5), "Missing control: \(identifier)")
-        for _ in 0..<4 where !control.isHittable { app.swipeUp() }
-        XCTAssertTrue(control.isHittable, "Control can't be tapped: \(identifier)")
+        var swipes = 0
+        while !control.isHittable, swipes < 4 {
+            app.swipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(swipes < 4 || control.isHittable, "Control can't be tapped: \(identifier)")
+        let before = Date()
         control.tap()
+        return (before, Date())
+    }
+
+    /// Whole seconds from one moment to another, rounded up, as the podcast clock could have moved in between.
+    private func seconds(from start: Date, to end: Date) -> Int {
+        Int(end.timeIntervalSince(start).rounded(.up))
     }
 
     private func element(_ identifier: String) -> XCUIElement {

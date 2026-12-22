@@ -689,8 +689,8 @@ func TestEveryClubPathIsLoggedAsOneRoute(t *testing.T) {
 	}
 }
 
-// Club posts share the one buffered-packet slot with share-link uploads: while one packet is being read, a
-// second answers 503 busy and is not stored.
+// gatedBody is a request body that stops after its first read until release is closed: a packet still
+// arriving from a slow sender.
 type gatedBody struct {
 	started chan struct{}
 	release chan struct{}
@@ -712,8 +712,11 @@ func (b *gatedBody) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-func TestASecondPostWhileOneIsBeingReadAnswersBusy(t *testing.T) {
-	c := newClubHarness(t)
+// A packet still arriving from a slow sender does not hold the one buffered-packet slot (#6537): a second
+// post and a share-link upload made meanwhile are both stored, and the slow post is stored once it arrives.
+func TestASecondPostWhileOneIsStillArrivingIsStored(t *testing.T) {
+	c := newReplyHarness(t)
+	c.setSwitch(config.ServiceClubs, true)
 	k := deriveClub(t, secretK(22))
 	c.create(k, sealedPart(links.PartClubHeader, 64, "h"), clubAddr)
 	gate := &gatedBody{started: make(chan struct{}), release: make(chan struct{}), data: sealedPart(2, 64, "first")}
@@ -722,18 +725,20 @@ func TestASecondPostWhileOneIsBeingReadAnswersBusy(t *testing.T) {
 		done <- c.do("POST", api.PathClubs+"/"+k.id+"/posts", gate, k.post, "198.51.100.20")
 	}()
 	<-gate.started
-	r := c.post(k, sealedPart(2, 64, "second"), "198.51.100.21")
-	if r.code != 503 || r.errCode() != "busy" {
-		t.Errorf("a second post while one is read: HTTP %d %s, want 503 busy", r.code, r.body)
+	if r := c.post(k, sealedPart(2, 64, "second"), "198.51.100.21"); r.code != 201 {
+		t.Errorf("a second post while one arrives: HTTP %d %s, want 201", r.code, r.body)
+	}
+	if r := c.uploadWith(nil); r.code != 201 {
+		t.Errorf("a share link while a post arrives: HTTP %d %s, want 201", r.code, r.body)
 	}
 	close(gate.release)
 	if first := <-done; first.code != 201 {
-		t.Errorf("the first post: HTTP %d %s", first.code, first.body)
+		t.Errorf("the slow post: HTTP %d %s", first.code, first.body)
 	}
 	var l listing
 	json.Unmarshal(c.list(k, 0, clubAddr).body, &l)
-	if len(l.Posts) != 1 {
-		t.Errorf("%d posts kept, want only the first", len(l.Posts))
+	if len(l.Posts) != 2 {
+		t.Errorf("%d posts kept, want both", len(l.Posts))
 	}
 }
 
