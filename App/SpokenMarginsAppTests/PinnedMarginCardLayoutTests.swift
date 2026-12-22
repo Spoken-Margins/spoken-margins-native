@@ -278,7 +278,8 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
 
     /// #5490, Test Desk on fb442ee: on an iPhone SE on its side at accessibility2 and accessibility5, Ben (synthetic
     /// test)'s countdown card ("Margin from Ben (synthetic test) in 2:53", "3 of 3") showed its headline cut by its own
-    /// "Skip to just before Ben": the words scrolled inside the card's cap and only "Margin / from Ben" showed. The card is
+    /// "Skip to just before Ben": the words scrolled inside the card's cap and only "Margin / from Ben" showed, because "3 of
+    /// 3" beside the headline left it 120 pt and three lines. The count now starts the detail line (2026-12-22 ruling). The card is
     /// drawn here as the player draws it on its side: the SE pane's width, the pane's cap with Next Margin's room
     /// (`PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent:pillRoom:)`), and `playerSplitPane` on. The headline must
     /// be whole above the first button, and the words must not need to scroll. A failure reports the measured heights.
@@ -287,11 +288,14 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
         let paneWidth: CGFloat = 302
         let paneContent = 293.0
         let cap = CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: paneContent, pillRoom: NextMarginPillClearance.points))
-        let card = PinnedMarginCard(
-            subject: .friend("Ben (synthetic test)"), stage: .upNext(msRemaining: 173_000, arrival: .playsByItself),
-            position: "3 of 3", noun: .episode, nextPress: NextMarginPress.seekToLeadIn(mediaTimeMs: 60_000))
-        for size in [DynamicTypeSize.accessibility2, .accessibility5] {
-            let context = "Ben (synthetic test)'s countdown card on an iPhone SE on its side at \(size), cap \(Int(cap)) pt"
+        // Ben's card as the desk saw it, and the ruling's longer case: a long name and a two-digit count (2026-12-22).
+        let cards = [("Ben (synthetic test)", 173_000, "3 of 3"), ("Christopher Alexander", 773_000, "12 of 14")].map { name, ms, count in
+            (name: name, card: PinnedMarginCard(
+                subject: .friend(name), stage: .upNext(msRemaining: ms, arrival: .playsByItself),
+                position: count, noun: .episode, nextPress: NextMarginPress.seekToLeadIn(mediaTimeMs: 60_000)))
+        }
+        for (name, card) in cards { for size in [DynamicTypeSize.accessibility2, .accessibility5] {
+            let context = "\(name)'s countdown card on an iPhone SE on its side at \(size), cap \(Int(cap)) pt"
             let body = PinnedMarginCardBody(card: card, detail: card.detail, isReview: false, navigationLocked: false, perform: { _ in })
             let words = UIHostingController(rootView: body.environment(\.dynamicTypeSize, size).environment(\.playerSplitPane, true))
                 .sizeThatFits(in: CGSize(width: paneWidth, height: .greatestFiniteMagnitude)).height
@@ -318,7 +322,14 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
                                      "\(context): the headline at \(headline) runs under the first button at y \(buttonTop); \(measured)")
             XCTAssertLessThanOrEqual(words, cap + 2 * 12 + 2 * 8 + 0.5,
                                      "\(context): the card's words and buttons need more than its cap, so the words scroll; \(measured)")
-        }
+            // The count starts the line under the headline, not beside it, so the headline has the card's width (#5490 ruling).
+            let position = nodes.first { $0.identifier == "marginCard.position" }?.frame
+            XCTAssertNotNil(position, "\(context): the count is not drawn; \(measured)")
+            if let position {
+                XCTAssertGreaterThanOrEqual(position.minY, headline.maxY - 0.5,
+                                            "\(context): the count at \(position) is not under the headline at \(headline)")
+            }
+        } }
     }
 
     private static func height(of body: PinnedMarginCardBody, size: DynamicTypeSize, width: CGFloat) -> CGFloat {

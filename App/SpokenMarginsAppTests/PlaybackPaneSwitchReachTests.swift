@@ -230,6 +230,15 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 if let headline, let buttonTop, headline.maxY > buttonTop + 0.5 {
                     problems.append("the card's headline at \(headline) runs under its first button at y \(buttonTop)")
                 }
+                // Nothing of the Now page shows under the card (#5490 Design ruling, 2026-12-22): the desk saw "Play Margins
+                // from friends" peek out under Next Margin, cut by the switch.
+                if let card, let switchTop = nodes.filter({ Self.slots.contains($0.identifier ?? "") }).map(\.frame.minY).min() {
+                    let below = CGRect(x: card.minX, y: card.maxY + 0.5, width: card.width, height: max(switchTop - card.maxY - 1, 0))
+                    for node in nodes where !pills.contains(node.identifier ?? "") && !(node.identifier ?? "").hasPrefix("marginCard")
+                        && !(node.label ?? "").isEmpty && node.frame.intersects(below) && node.frame.width < card.width + 40 {
+                        problems.append("\(node.identifier ?? node.label ?? "?") at \(node.frame) shows under the card")
+                    }
+                }
                 if problems.isEmpty { break }
                 try await Task.sleep(for: .milliseconds(50))
             } while ContinuousClock.now < pollDeadline
@@ -698,15 +707,25 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         try await assertThreePassageLines(window: Self.windows[1].size, name: "iPhone SE")
         // The Test Desk's case on fb442ee: a short first sentence, as in the built-in welcome text, which the reading line
         // a third of the way down scrolled up until the pane's title line was cut in half by the pane's top edge.
+        let welcome = "Welcome to Spoken Margins. " + (1...40).map { "Sentence number \($0) of a long article that keeps going." }
+            .joined(separator: " ")
         try await assertThreePassageLines(
             window: Self.windows[1].size, name: "iPhone SE, a short first sentence", title: "Welcome to Spoken Margins",
-            text: "Welcome to Spoken Margins. " + (1...40).map { "Sentence number \($0) of a long article that keeps going." }
-                .joined(separator: " "))
+            text: welcome)
+        // The desk saw the half title during real playback (#5490 Design ruling, 2026-12-22): after the page has followed
+        // the voice on to the next sentences, it rests at its top or with the header gone whole.
+        for sentence in [1, 2, 3] {
+            let start = welcome.range(of: "Sentence number \(sentence) ").map { welcome.distance(from: welcome.startIndex, to: $0.lowerBound) }
+            try await assertThreePassageLines(
+                window: Self.windows[1].size, name: "iPhone SE, followed on to sentence \(sentence + 1)",
+                title: "Welcome to Spoken Margins", text: welcome, followTo: start)
+        }
     }
 
     private func assertThreePassageLines(
         window: CGSize, name: String,
-        title: String = "A long article title that wraps over several lines at the largest text size", text: String? = nil
+        title: String = "A long article title that wraps over several lines at the largest text size", text: String? = nil,
+        followTo: Int? = nil
     ) async throws {
         let place = "article, \(name) on its side, accessibility5"
         let model = makeArticleModel()
@@ -719,6 +738,19 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         defer { mounted.close() }
         let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
         _ = try await tree.waitForNode("the play button in \(place)") { $0.identifier == "playback.play.button" }
+        if let followTo {
+            // The voice moves on: the page follows the lit sentence, then comes to rest. Read once the title's frame holds.
+            _ = try await tree.waitForNode("a passage sentence in \(place)") { $0.identifier?.hasPrefix("playback.now.passage.sentence.") == true }
+            model.snapshot.currentTextStart = followTo
+            var last: CGRect?
+            let settle = ContinuousClock.now + .seconds(10)
+            repeat {
+                try await Task.sleep(for: .milliseconds(250))
+                let now = tree.nodes().first { $0.identifier == "playback.itemTitle.button" }?.frame
+                if now == last { break }
+                last = now
+            } while ContinuousClock.now < settle
+        }
         let body = UIFont.preferredFont(
             forTextStyle: .body,
             compatibleWith: UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge))
@@ -751,7 +783,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                         problems.append("the pane's title at \(title) is cut by the pane's top edge at y \(pane.minY); "
                                         + "measured: pane \(pane), first sentence \(first), passage in view \(Int(inView)) pt")
                     }
-                } else {
+                } else if followTo == nil { // after following, the header may have scrolled away whole
                     problems.append("the item's title is not in the accessibility tree")
                 }
                 if sentences.isEmpty {

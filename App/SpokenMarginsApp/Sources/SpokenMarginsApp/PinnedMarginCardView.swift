@@ -155,10 +155,22 @@ struct PinnedMarginCardBody: View {
                 // before Ben" broke mid-word and the buttons took the whole card, leaving the headline "Ne" (#5490 Design
                 // amendment, 2026-12-21). Read outside, `isLargeText` still stacks the buttons.
                 // The words scroll inside the card once they would push it past its cap; the buttons are always whole.
+                // On its side at accessibility sizes the room goes to the buttons, then the headline, then the count and
+                // detail, which scroll under a headline that stays put; the words are clipped to their own frame, so they
+                // never draw behind a button (#5490 Design ruling, 2026-12-22).
                 ViewThatFits(in: .vertical) {
                     words
-                    ScrollView { words }
-                        .scrollBounceBehavior(.basedOnSize)
+                    if countUnderHeadline {
+                        VStack(alignment: .leading, spacing: 8) {
+                            headlineRow
+                            ScrollView { lowerWords }
+                                .scrollBounceBehavior(.basedOnSize)
+                        }
+                        .clipped()
+                    } else {
+                        ScrollView { words }
+                            .scrollBounceBehavior(.basedOnSize)
+                    }
                 }
                 buttons
                     .fixedSize(horizontal: false, vertical: true)
@@ -191,34 +203,57 @@ struct PinnedMarginCardBody: View {
         return card.stage == .waitingForTap
     }
 
+    /// On its side at accessibility sizes the count ("3 of 3") starts the detail line instead of sitting beside the
+    /// headline, so the headline has the card's width less its icon: on an iPhone SE beside "3 of 3" it had 120 pt and
+    /// took three lines (#5490 Design ruling, 2026-12-22; the kept card's Change already moves the same way, #5554).
+    private var countUnderHeadline: Bool { onItsSide && dynamicTypeSize.isAccessibilitySize }
+
     /// The headline, the position and the detail line.
     private var words: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: icon)
-                    .foregroundStyle(.white)
-                    .accessibilityHidden(true)
-                Text(card.headline)
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                    .foregroundStyle(.white)
-                    // Wraps at every size: the one-line rule (#3597) shrank and then cut a long name (#5707). A long
-                    // name can add a line between stages; a cut one was worse.
-                    .fixedSize(horizontal: false, vertical: true)
-                    .numericTextTransition()
-                    .accessibilityFocused($focusedPart, equals: .headline)
-                    .accessibilityIdentifier(headlineIdentifier)
-                Spacer(minLength: 8)
-                // The kept card's Change sits where a position would (#5554 Design, Screen 4); under the detail at large sizes.
-                if !isLargeText, let change = card.headlineAction { changeButton(change) }
-                if let position = card.position {
-                    Text(position)
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.85))
-                        .accessibilityIdentifier(isReview ? "review.progress" : "marginCard.position")
-                }
+            headlineRow
+            lowerWords
+        }
+        // The written card turning into the kept card: the icon, the detail and Change cross-fade (#5554). Still under
+        // Reduce Motion.
+        .motionAnimation(.easeInOut(duration: 0.3), value: keptInApp)
+    }
+
+    /// The icon, the headline and, except on its side at accessibility sizes, the count or Change beside it.
+    private var headlineRow: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: icon)
+                .foregroundStyle(.white)
+                .accessibilityHidden(true)
+            Text(card.headline)
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+                .foregroundStyle(.white)
+                // Wraps at every size: the one-line rule (#3597) shrank and then cut a long name (#5707). A long
+                // name can add a line between stages; a cut one was worse.
+                .fixedSize(horizontal: false, vertical: true)
+                .numericTextTransition()
+                .accessibilityFocused($focusedPart, equals: .headline)
+                .accessibilityIdentifier(headlineIdentifier)
+            Spacer(minLength: 8)
+            // The kept card's Change sits where a position would (#5554 Design, Screen 4); under the detail at large sizes.
+            if !isLargeText, let change = card.headlineAction { changeButton(change) }
+            if !countUnderHeadline, let position = card.position {
+                Text(position)
+                    .font(Self.positionFont)
+                    .foregroundStyle(.white.opacity(0.85))
+                    .accessibilityIdentifier(positionIdentifier)
             }
-            detailText
+        }
+    }
+
+    private static let positionFont = Font.footnote.weight(.semibold)
+    private var positionIdentifier: String { isReview ? "review.progress" : "marginCard.position" }
+
+    /// The detail line, which the count starts on its side at accessibility sizes, and Change under it at large sizes.
+    private var lowerWords: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            detailLine
                 .font(.footnote)
                 .foregroundStyle(.white.opacity(0.85))
                 // The transcript of a Margin waiting for a tap, or of a silent one the listener went to (#4934), is capped at every
@@ -226,15 +261,29 @@ struct PinnedMarginCardBody: View {
                 .lineLimit(capsDetail ? (isLargeText ? 4 : 2) : (isLargeText ? nil : 2))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
-                // VoiceOver reads the plain words. The inline icon (`detailText`) is only a picture of the control the words name.
+            if isLargeText, let change = card.headlineAction { changeButton(change) }
+        }
+    }
+
+    /// "3 of 3 · It plays by itself…" on its side at accessibility sizes, else the detail alone. VoiceOver reads the count,
+    /// then the plain words; the inline icon (`detailText`) is only a picture of the control the words name.
+    @ViewBuilder private var detailLine: some View {
+        if countUnderHeadline, let position = card.position {
+            (Text(position).font(Self.positionFont) + Text(" · ") + detailText)
+                .accessibilityRepresentation {
+                    VStack(alignment: .leading) {
+                        Text(position).accessibilityIdentifier(positionIdentifier)
+                        Text(detail)
+                            .accessibilityFocused($focusedPart, equals: .detail)
+                            .accessibilityIdentifier("marginCard.detail")
+                    }
+                }
+        } else {
+            detailText
                 .accessibilityLabel(detail)
                 .accessibilityFocused($focusedPart, equals: .detail)
                 .accessibilityIdentifier("marginCard.detail")
-            if isLargeText, let change = card.headlineAction { changeButton(change) }
         }
-        // The written card turning into the kept card: the icon, the detail and Change cross-fade (#5554). Still under
-        // Reduce Motion.
-        .motionAnimation(.easeInOut(duration: 0.3), value: keptInApp)
     }
 
     private var keptInApp: Bool {

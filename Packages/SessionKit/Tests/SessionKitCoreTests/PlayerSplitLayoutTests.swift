@@ -252,4 +252,17 @@ final class PlayerSplitLayoutTests: XCTestCase {
         XCTAssertFalse(PlayerSplitLayout.columnRestsOnKeptRow(content: 360, visible: 0, keepFrom: 50))
         XCTAssertFalse(PlayerSplitLayout.columnRestsOnKeptRow(content: 360, visible: 260, keepFrom: 400))
     }
+
+    /// #5490 Design ruling (2026-12-22): following the voice never leaves the Now page resting part way through its header.
+    func testNowRestsAtItsTopRatherThanPartWayThroughTheHeader() {
+        let headerEnd = 18.0 + 34 + 20 // the page's top padding, a one-line title, the gap to the passage
+        XCTAssertFalse(PlayerSplitLayout.nowRestsAtTop(offset: 0, headerEnd: headerEnd), "already at its top")
+        XCTAssertFalse(PlayerSplitLayout.nowRestsAtTop(offset: 0.3, headerEnd: headerEnd), "at its top within rounding")
+        for offset in [1.0, 17, 35, headerEnd - 1] {
+            XCTAssertTrue(PlayerSplitLayout.nowRestsAtTop(offset: offset, headerEnd: headerEnd), "\(offset) pt cuts the header")
+        }
+        for offset in [headerEnd, headerEnd + 40, 900] {
+            XCTAssertFalse(PlayerSplitLayout.nowRestsAtTop(offset: offset, headerEnd: headerEnd), "\(offset) pt has the header gone whole")
+        }
+    }
 }
