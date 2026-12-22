@@ -52,6 +52,13 @@ enum LinkedPageTranscriptMapper {
         }
     }
 
+    /// A published transcript with no times was just saved (`finishDiscoveredSourceTranscript`): a verdict from before
+    /// it ("no linked page") no longer holds, so the item is lined up again.
+    static func untimedTranscriptArrived(itemId: String, services: Services) {
+        settled.remove(itemId)
+        resume(itemId: itemId, services: services)
+    }
+
     struct Outcome {
         var status: String
         var isVerdict: Bool
@@ -198,7 +205,9 @@ enum LinkedPageTranscriptMapper {
         if let latest = try? await reader.read({ try $0.loadItem(id: itemId) }), latest.transcriptId != nil {
             let stillUntimed = (try? await reader.read({ try $0.untimedPublishedTranscriptText(itemId: itemId) })) ?? nil
             guard let publishedText, stillUntimed == publishedText else {
-                return Outcome(status: "skipped: transcript arrived meanwhile", isVerdict: true)
+                // An untimed published transcript that landed meanwhile is lined up on the next open, not settled.
+                let untimedArrived = publishedText == nil && stillUntimed != nil
+                return Outcome(status: "skipped: transcript arrived meanwhile", isVerdict: !untimedArrived)
             }
         }
         await services.attach(timeline, itemId)
