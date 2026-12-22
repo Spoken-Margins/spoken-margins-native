@@ -40,6 +40,13 @@ struct LibraryCollectionScreen: View {
     /// The research trail under way, for Continue the Stops (#5872).
     @ObservedObject private var stopTrailState = StopTrailState.shared
     @State private var isShowingWhatNext = false
+    /// Bumped by the header's "N not added", which scrolls to the "Not added" group (#6518).
+    @State private var notAddedJumps = 0
+    /// The left-out groups the listener opened, by `LeftOutGroupRow.id`.
+    @State private var openLeftOutGroups: Set<String> = []
+    /// "Choose the folder again" opens the folder picker from the screen, never from inside a row (#5615).
+    @StateObject private var presenter = ListRowPresenter()
+    private static let notAddedAnchor = "library.collection.notAdded"
 
     init(collectionID: String, openNote: @escaping (SpokenNoteOpening) -> Void) {
         self.collectionID = collectionID
@@ -90,6 +97,10 @@ struct LibraryCollectionScreen: View {
     }
 
     var body: some View {
+        ScrollViewReader { scroller in screen(scroller) }
+    }
+
+    private func screen(_ scroller: ScrollViewProxy) -> some View {
         List {
             if let row {
                 header(row)
@@ -100,10 +111,13 @@ struct LibraryCollectionScreen: View {
                         .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
                 }
                 if row.progress.entries.isEmpty {
-                    Text(row.progress.isImporting ? row.progress.detailLine : "Nothing here yet. In the Library, tap Select, tick what belongs here, then Add to Collection.")
-                        .font(.subheadline)
-                        .foregroundStyle(AppColors.secondaryText)
-                        .experienceListBlock(horizontalSizeClass: horizontalSizeClass)
+                    // An imported folder with nothing in it but files to fix shows the header and its group alone (#6518).
+                    if !row.progress.showsNotAddedGroup {
+                        Text(row.progress.isImporting ? row.progress.detailLine : "Nothing here yet. In the Library, tap Select, tick what belongs here, then Add to Collection.")
+                            .font(.subheadline)
+                            .foregroundStyle(AppColors.secondaryText)
+                            .experienceListBlock(horizontalSizeClass: horizontalSizeClass)
+                    }
                 }
                 let trail = trail
                 let shown = LibraryCollectionShownList(row.progress, showing: showing)
@@ -123,6 +137,10 @@ struct LibraryCollectionScreen: View {
                 if let hidden = shown.hiddenLine, !isSelecting {
                     hiddenFooter(hidden)
                 }
+                // Which files didn't come in and what to do about each (#6518), after the items.
+                if row.progress.showsNotAddedGroup, !isSelecting {
+                    notAddedGroup(row.progress)
+                }
                 // What next? closes the loop after the last source (#5872).
                 if let trail, trail.hasStops, !isSelecting {
                     whatNextRow
@@ -132,6 +150,10 @@ struct LibraryCollectionScreen: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(AppColors.bone)
+        .listRowPresenterHost(presenter)
+        .onChange(of: notAddedJumps) {
+            withMotion { scroller.scrollTo(Self.notAddedAnchor, anchor: .top) }
+        }
         .navigationTitle(isSelecting ? selection.title : (row?.name ?? ""))
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(isSelecting)
@@ -260,9 +282,7 @@ struct LibraryCollectionScreen: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 if row.progress.isImporting { ProgressView().controlSize(.mini) }
-                Text(detailLine(row))
-                    .font(.subheadline)
-                    .foregroundStyle(AppColors.secondaryText)
+                detailLineView(row)
             }
             if let problem {
                 Text(problem)
@@ -275,6 +295,148 @@ struct LibraryCollectionScreen: View {
                 .disabled(isSelecting)
             // Off during Select, so a change of filter never drops ticks.
             if !row.progress.entries.isEmpty { showingMenu(row.progress).disabled(isSelecting) }
+        }
+    }
+
+    /// The header's line. When files weren't added, its "N not added" is drawn as a link and the line scrolls to the
+    /// group (#6518); "N not added" always ends the line (`LibraryCollectionProgress.detailLine`).
+    @ViewBuilder private func detailLineView(_ row: LibraryCollectionRow) -> some View {
+        let line = detailLine(row)
+        let count = LibraryCollectionProgress.notAddedWords(row.progress.notAddedCount)
+        if row.progress.showsNotAddedGroup, row.progress.notAddedCount > 0, line.hasSuffix(count) {
+            Button { notAddedJumps += 1 } label: {
+                (Text(line.dropLast(count.count)).foregroundStyle(AppColors.secondaryText)
+                    + Text(count).fontWeight(.semibold).foregroundStyle(AppColors.evergreen))
+                    .font(.subheadline)
+                    .multilineTextAlignment(.leading)
+                    .expandedHitArea(vertical: 10)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(line.replacingOccurrences(of: " · ", with: ", "))
+            .accessibilityHint("Shows what wasn't added")
+            .accessibilityIdentifier("library.collection.notAddedLink")
+        } else {
+            Text(line)
+                .font(.subheadline)
+                .foregroundStyle(AppColors.secondaryText)
+        }
+    }
+
+    // MARK: Not added (#6518)
+
+    /// The group that closes the list: "Not added", a card with a warning row per file to fix and a folded line per
+    /// left-out group, then "Choose the folder again" for a folder picked in Files, and the note that says how to fix.
+    @ViewBuilder private func notAddedGroup(_ progress: LibraryCollectionProgress) -> some View {
+        Text("Not added")
+            .font(.footnote.weight(.semibold))
+            .textCase(.uppercase)
+            .foregroundStyle(AppColors.secondaryText)
+            .accessibilityAddTraits(.isHeader)
+            .id(Self.notAddedAnchor)
+            .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
+        ExperienceSurface(padding: 12) {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(progress.notAddedRows) { notAddedRow($0) }
+                ForEach(progress.leftOutGroups) { leftOutGroup($0) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("library.collection.notAddedGroup")
+        .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
+        if let footer = progress.notAddedFooter {
+            VStack(alignment: .leading, spacing: 8) {
+                if footer.offersChooseAgain {
+                    Button(action: chooseFolderAgain) {
+                        Text(LibraryFolderSkip.Footer.chooseFolderAgainTitle)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(SecondaryButtonStyle())
+                    .accessibilityIdentifier("library.collection.chooseFolderAgain")
+                }
+                Text(footer.note)
+                    .font(.footnote)
+                    .foregroundStyle(AppColors.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 6)
+        }
+    }
+
+    private func notAddedRow(_ row: LibraryCollectionProgress.NotAddedRow) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle")
+                .foregroundStyle(AppColors.ochreText)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.name)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(AppColors.text)
+                Text(row.reason)
+                    .font(.footnote)
+                    .foregroundStyle(AppColors.secondaryText)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(row.accessibilityLabel)
+    }
+
+    @ViewBuilder private func leftOutGroup(_ group: LibraryCollectionProgress.LeftOutGroupRow) -> some View {
+        let isOpen = openLeftOutGroups.contains(group.id)
+        let line = HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: group.group == .pictures ? "photo" : "doc")
+                .foregroundStyle(AppColors.secondaryText)
+                .accessibilityHidden(true)
+            Text(group.title)
+                .font(.subheadline)
+                .foregroundStyle(AppColors.text)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if group.canOpen {
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(AppColors.secondaryText)
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
+                    .accessibilityHidden(true)
+            }
+        }
+        VStack(alignment: .leading, spacing: 6) {
+            if group.canOpen {
+                Button {
+                    withMotion(.easeInOut(duration: 0.2)) {
+                        if isOpen { openLeftOutGroups.remove(group.id) } else { openLeftOutGroups.insert(group.id) }
+                    }
+                } label: { line.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(group.title)
+                .accessibilityValue(isOpen ? "expanded" : "collapsed")
+                .accessibilityIdentifier("library.collection.leftOut.\(group.id)")
+            } else {
+                line.accessibilityElement(children: .combine)
+            }
+            if isOpen {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let detail = group.detail {
+                        Text(detail).font(.footnote).foregroundStyle(AppColors.secondaryText)
+                    }
+                    ForEach(Array(group.names.enumerated()), id: \.offset) { _, name in
+                        Text(name).font(.subheadline).foregroundStyle(AppColors.text)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, 30)
+            }
+        }
+    }
+
+    /// The same folder picker as Add › Import from Files; the merge finds the folder by its path and adds only what's new.
+    private func chooseFolderAgain() {
+        let model = model
+        presenter.pickFolder { result in
+            guard case .success(let url) = result else { return }
+            Task { await model.importFolderAsCollection(url) }
         }
     }
 
