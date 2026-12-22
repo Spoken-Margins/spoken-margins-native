@@ -78,7 +78,10 @@ final class WriteInsteadOverAHeldVoiceAppTests: XCTestCase {
 
         model.toggleReplyOfCurrentMargin() // Stop replying
         XCTAssertNil(model.writtenMarginDraft?.reply, "precondition: an ordinary Margin")
+        let heldAt = try XCTUnwrap(model.marginVoicePlayer.currentPlayer?.currentItem?.currentTime().seconds)
         model.saveWrittenMargin(text: "Mine")
+        let playsOnFrom = try XCTUnwrap(model.marginVoicePlayer.currentPlayer?.currentItem?.currentTime().seconds)
+        XCTAssertLessThan(abs(playsOnFrom - heldAt), 0.3, "the voice plays on from where it was held, not further on")
 
         try await assertVoicePlaysOnAfterTheWriting(fixture)
     }

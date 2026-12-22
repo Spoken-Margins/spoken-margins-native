@@ -102,7 +102,15 @@ extension Gate1AppModel {
             return
         }
         diagnostics["marginReply.heldVoice"] = "playedOn:\(playing.id)"
+        let before = marginVoicePlayer.sharedClockLine
         resumeHeldMarginVoice(held)
+        diagnostics["sharedVoice.playedOnAt"] = "\(before) -> \(marginVoicePlayer.sharedClockLine) \(SharedCardClock.now)"
+        // Half a second on, whether it really plays: the clock moving and the rate (#6777, desk step 6).
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let self, self.playingImportedCommentary?.id == playing.id else { return }
+            self.diagnostics["sharedVoice.halfSecondOn"] = "\(self.marginVoicePlayer.sharedClockLine) \(SharedCardClock.now)"
+        }
     }
 
     /// The system transport while a shared voice is held for a recording: it belongs to the recording, so a headphone
@@ -133,6 +141,7 @@ extension Gate1AppModel {
             } else {
                 marginVoiceHeldForRecording = held(.shared, paused: importedCommentaryIsPaused)
                 setImportedCommentaryPaused(true)
+                diagnostics["sharedVoice.heldAt"] = "\(marginVoicePlayer.sharedClockLine) \(SharedCardClock.now)" // #6777
                 setSharedVoiceTransport(heldForRecording: true)
             }
         } else if let conductor = marginMomentConductor, conductor.isPlayingVoice {

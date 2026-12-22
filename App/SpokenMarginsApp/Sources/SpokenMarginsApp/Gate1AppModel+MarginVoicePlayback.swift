@@ -573,6 +573,7 @@ extension Gate1AppModel: MarginVoicePlayerHost {
     }
 
     func marginVoiceSharedPlaybackEnded() {
+        diagnostics["sharedVoice.endedAt"] = "\(marginVoicePlayer.sharedClockLine) \(SharedCardClock.now)" // #6777
         stopImportedCommentaryPlayback(resumeSource: true)
         offerNextMarginWaitingForTheEnd()
     }
