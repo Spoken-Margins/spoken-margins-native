@@ -38,9 +38,12 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         super.tearDown()
     }
 
+    /// The simulator the window is mounted on: each window is a phone's size, drawn on whichever simulator runs the tests,
+    /// so an iPhone SE-sized window on an iPhone 17 keeps the iPhone 17's safe areas (Test Desk on 2b10591).
+    private static let onDevice = ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"].map { " window on an \($0)" } ?? ""
     private static let windows: [(name: String, size: CGSize)] = [
         ("iPhone SE portrait", CGSize(width: 375, height: 667)),
-        ("iPhone SE landscape", CGSize(width: 667, height: 375)),
+        ("iPhone SE landscape\(onDevice)", CGSize(width: 667, height: 375)),
         ("iPad portrait", CGSize(width: 820, height: 1180)),
     ]
 
@@ -239,8 +242,10 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     if stackedButtonsMovedTo6771 {
                         // A headline line at xxxLarge, where the card's words stop on its side: 85.5 pt over three lines.
                         let firstLine: CGFloat = 28.5
-                        if let card, headline.minY > card.minY + 12.5 {
-                            problems.append("the card's words are scrolled: its headline starts at y \(headline.minY), not at the card's top")
+                        // Unscrolled: the headline starts at the card's top, inside its 12 pt padding.
+                        if let card, abs(headline.minY - (card.minY + 12)) > 0.5 {
+                            problems.append("the card's words are scrolled or pushed: its headline starts at y \(headline.minY), "
+                                + "not 12 pt under the card's top at y \(card.minY)")
                         }
                         if headline.minY + firstLine > buttonTop + 0.5 {
                             problems.append("the headline's first line at \(headline) is not whole above the first button at y \(buttonTop)")
@@ -680,7 +685,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     }
 
     /// The phones the resting-card rulings were worked out for, on their side.
-    private static let restingWindows: [(name: String, size: CGSize)] = [windows[1], ("iPhone 17 landscape", CGSize(width: 874, height: 402))]
+    private static let restingWindows: [(name: String, size: CGSize)] = [windows[1], ("iPhone 17 landscape\(onDevice)", CGSize(width: 874, height: 402))]
 
     /// Problems with a resting card on its side and the page under it (#5490 fifth and sixth amendments, #6097).
     /// After a friend's last Margin nothing is ahead, so Next Margin may give way to another pill or none
@@ -755,7 +760,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// The windows and sizes the Test Desk saw fail on its side (#5490, on 8f7361a and c1e4462).
     private static let onItsSideCases: [(window: (name: String, size: CGSize), size: DynamicTypeSize)] = [
         (windows[1], .accessibility2), (windows[1], .accessibility5),
-        (("iPhone 17 landscape", CGSize(width: 874, height: 402)), .accessibility5),
+        (("iPhone 17 landscape\(onDevice)", CGSize(width: 874, height: 402)), .accessibility5),
     ]
 
     /// #6478 (audit on c1e4462, #5490 Design ruling): on its side at accessibility sizes a friend's card leaving on its own
@@ -974,7 +979,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             UserDefaults.standard.removePersistentDomain(forName: suite)
         }
         let windows: [(name: String, size: CGSize)] = [
-            ("iPhone 17 landscape", CGSize(width: 874, height: 402)), Self.windows[1],
+            ("iPhone 17 landscape\(Self.onDevice)", CGSize(width: 874, height: 402)), Self.windows[1],
         ]
         let cards: [(name: String, identifier: String, buttons: [String])] = [
             ("the speech ask", "speechAsk.card", ["speechAsk.yes", "speechAsk.notNow"]),

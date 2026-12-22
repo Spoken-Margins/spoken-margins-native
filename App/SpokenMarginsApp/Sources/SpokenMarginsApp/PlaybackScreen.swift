@@ -469,13 +469,17 @@ struct PlaybackScreen: View {
             // Every card keeps #6363's 75% rule; its words scroll past it, and the slot holds it clear of Next Margin
             // (`pinnedSlotCap`). A resting card under the second-listen or share pill is held to the room above that pill
             // less its padding, its words scrolling inside it (#5490 ruling on the last-Margin card, 2026-12-22).
-            let share = CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: splitPaneContent))
+            // In whole points: the slot's cap is this plus the card's padding, and a card drawn at a fractional cap
+            // rounds up to the screen's pixels, so it measured a third of a point over the slot's cap on a 3x screen
+            // and the slot fell back to its scrolling copy (Test Desk on 2b10591: an iPhone SE-sized window on an
+            // iPhone 17, cap 163.25, card 187.33).
+            let share = CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: splitPaneContent)).rounded(.down)
             // Every friend's card is held to the room above the pill it counts, less its padding, so its drawn edge ends
             // 8 pt above that pill (eighth amendment, rule 1): its words scroll inside it, its buttons stay whole. The slot
             // was already held to that room; the card's own cap was not, so a card that could not shrink drew past the
             // slot, 1.5 pt under Next Margin (Test Desk app tests on dbf8d25, waiting card at accessibility5).
             if model.pinnedMarginCard != nil {
-                return min(share, CGFloat(splitRoomAbovePill - PlayerSplitLayout.pinnedCardPadding))
+                return min(share, CGFloat(splitRoomAbovePill - PlayerSplitLayout.pinnedCardPadding).rounded(.down))
             }
             return share
         }
