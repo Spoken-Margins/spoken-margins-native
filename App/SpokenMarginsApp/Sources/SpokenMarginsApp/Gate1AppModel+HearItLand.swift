@@ -79,7 +79,7 @@ extension Gate1AppModel {
     /// The main-thread half of `hearItLandAfterSpokenSave`, once the Margins are read. The listener may have moved on while
     /// the read ran (a new recording, another item), which is the same as the playback not being able to start.
     private func startHearItLandPlayback(savedId: String, itemId: String, among interjections: [Interjection]?) {
-        let clock: MarginMomentClock = snapshot.targetType == TargetType.itemTextTTS.rawValue ? .liveNarration : .media
+        let clock = reviewSourceClock // the one Margin clock choice (#6775)
         guard !snapshot.isRecording, snapshot.itemId == itemId, let interjections,
               let playback = HearItLand.savedPlayback(
                 savedId: savedId, among: interjections, now: Date(), clock: clock, targetMediaTimeMs: snapshot.currentMediaTimeMs,

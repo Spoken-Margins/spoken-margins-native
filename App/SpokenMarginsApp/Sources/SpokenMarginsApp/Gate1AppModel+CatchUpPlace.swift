@@ -9,16 +9,15 @@ import SessionKit
 extension Gate1AppModel {
     /// The clock a review or catch-up run on the item on Now counts on (#5409): narration time for an article read aloud
     /// on the device, whose Margins are placed by characters, else the media's own time. The same choice "Play this
-    /// moment" makes (#1577), so a review's places and the place it owes back are on one clock.
+    /// moment" makes (#1577), so a review's places and the place it owes back are on one clock. The Next Margin pill and
+    /// the Margins pane's jump arrows count on it too (#6775): `MarginMomentClock.forSource` is the one choice.
     var reviewSourceClock: MarginMomentClock {
-        snapshot.targetType == TargetType.itemTextTTS.rawValue ? .liveNarration : .media
+        MarginMomentClock.forSource(targetType: snapshot.targetType)
     }
 
     /// Where the source stands on `reviewSourceClock`: the playhead, or the narration time of the text being read.
     var reviewSourcePositionMs: Int? {
-        let clock = reviewSourceClock
-        guard clock.isNarratedText else { return snapshot.currentMediaTimeMs }
-        return snapshot.currentTextStart.map(clock.position(forTextOffset:))
+        reviewSourceClock.playhead(mediaTimeMs: snapshot.currentMediaTimeMs, textStart: snapshot.currentTextStart)
     }
 
     /// Moves the source to a place on `reviewSourceClock`, for a review's or catch-up run's place given back.

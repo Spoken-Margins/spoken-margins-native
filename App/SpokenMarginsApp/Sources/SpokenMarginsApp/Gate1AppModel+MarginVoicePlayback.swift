@@ -557,7 +557,7 @@ extension Gate1AppModel {
     /// (an article read aloud on the device, #1577) counts its lead-in in narration time; see `MarginMomentClock`.
     func startMarginMomentIfSpoken(_ interjection: Interjection, store: SQLiteSessionStore) {
         guard interjection.isSpokenItemMargin else { return }
-        let clock: MarginMomentClock = snapshot.targetType == TargetType.itemTextTTS.rawValue ? .liveNarration : .media
+        let clock = reviewSourceClock // the one Margin clock choice (#6775)
         // The moment seeks the source and waits for it on the clock of the file playing: a note's Shorter pauses version
         // runs on its own, while Margins are saved on the recording's (#4779).
         // On a text written over before #5523 the lead-in and the later Margins use their passages' new places, and a

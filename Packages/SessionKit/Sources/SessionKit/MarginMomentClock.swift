@@ -18,6 +18,19 @@ public enum MarginMomentClock: Sendable, Equatable {
         charactersPerSecond: ListeningTimeEstimator.defaultCharactersPerSecond
     )
 
+    /// The Margin clock of a source playing as `targetType` (a `TargetType` raw value): narration time for an article read
+    /// aloud on the device, whose Margins are placed by characters, else the media's own time. "Play this moment", a
+    /// review and the Next Margin pill all read this one choice, so they never count one Margin on two clocks (#6775).
+    public static func forSource(targetType: String?) -> MarginMomentClock {
+        targetType == TargetType.itemTextTTS.rawValue ? .liveNarration : .media
+    }
+
+    /// The playhead on this clock: the media time, or the narration time of the text being read.
+    public func playhead(mediaTimeMs: Int?, textStart: Int?) -> Int? {
+        guard isNarratedText else { return mediaTimeMs }
+        return textStart.map(position(forTextOffset:))
+    }
+
     public var isNarratedText: Bool {
         if case .narratedText = self { return true }
         return false

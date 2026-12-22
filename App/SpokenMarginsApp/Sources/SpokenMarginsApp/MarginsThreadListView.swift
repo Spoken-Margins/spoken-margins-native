@@ -51,7 +51,9 @@ struct MarginsThreadListView: View {
             entry: entry, mode: mode,
             isPlaying: mode == .playback && source.isPlaying(entry.row, model: model),
             canJump: source.canJump(entry.row),
-            direction: MarginsTabList.jumpDirection(entry.row, playheadMs: playheadMs),
+            // During playback the arrow reads the source's Margin clock, narration time on text read aloud (#6775).
+            direction: mode == .playback ? source.jumpDirection(entry.row, model: model)
+                : MarginsTabList.jumpDirection(entry.row, playheadMs: playheadMs),
             identifier: source.identifier(entry.row),
             showDetails: {
                 if let own = source.ownRow(entry.row) { selectedMargin = own }

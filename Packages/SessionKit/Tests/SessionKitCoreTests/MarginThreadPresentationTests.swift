@@ -244,6 +244,51 @@ final class MarginThreadPresentationTests: XCTestCase {
         XCTAssertEqual(MarginsArrivalPreview.startWithUnheard(control) { _ in true }?.reference, .imported("c-first"))
     }
 
+    /// #6775: on an article read aloud on the device, a friend's six Margins placed in the text have no time, so the Next
+    /// Margin pill counted none of them. On the narration clock it counts to the next passage ahead, in narration time at
+    /// 1x, the clock the friend card's countdown uses there. Ids are shuffled against the text and share one `createdAt`.
+    func testNextMarginCountsDownToAFriendsTextPlacedMarginsOnNarration() throws {
+        func onText(_ id: String, char: Int?) -> ImportedCommentaryInterjection {
+            var margin = imported(id, layer: "layer-a", scoped: id, time: nil, offset: 0)
+            margin.resolution = char.map { ImportedAnchorResolution(evidenceClass: .articleTextVerified, localStartChar: $0) }
+                ?? ImportedAnchorResolution(evidenceClass: .unresolved)
+            return margin
+        }
+        let margins = [
+            onText("f-1308", char: 1_308), onText("b-544", char: 544), onText("e-2167", char: 2_167),
+            onText("a-1950", char: 1_950), onText("d-820", char: 820), onText("c-1600", char: 1_600),
+            onText("g-lost", char: nil),
+        ]
+        let rows = MarginsControlCenter.rows(itemId: "item", localMargins: [], layers: [layerA], importedMargins: margins)
+        XCTAssertEqual(rows.map(\.timeMs), Array(repeating: nil, count: 7), "no clock times them on text read aloud")
+        XCTAssertEqual(rows.map(\.textPlace), [544, 820, 1_308, 1_600, 1_950, 2_167, nil])
+
+        let clock = MarginMomentClock.liveNarration
+        let playhead = try XCTUnwrap(clock.playhead(mediaTimeMs: nil, textStart: 900))
+        XCTAssertNil(NextMarginSkip.next(playheadMs: 0, rows: rows, autoplay: .all), "the bug: on media time none is ahead")
+        let skip = try XCTUnwrap(NextMarginSkip.next(playheadMs: playhead, rows: rows, autoplay: .all, clock: clock))
+        XCTAssertEqual(skip.firstToPlay, .imported("f-1308"))
+        XCTAssertEqual(skip.marginTimeMs, clock.position(forTextOffset: 1_308))
+        XCTAssertEqual(skip.msUntilMargin, clock.position(forTextOffset: 1_308) - clock.position(forTextOffset: 900))
+        XCTAssertEqual(skip.msUntilMargin, 29_143, "408 characters at 14 a second")
+        XCTAssertEqual(skip.countdown, "0:30")
+        XCTAssertEqual(skip.action, .seekToLeadIn)
+        XCTAssertGreaterThanOrEqual(skip.destinationMs, playhead, "the press never moves the reading back")
+        // The pill shows the countdown, and once past the last one "nothing ahead" means past the last Margin.
+        XCTAssertTrue(MarginsControlCenter.hasClockPlaces(rows, on: clock))
+        XCTAssertFalse(MarginsControlCenter.hasClockPlaces(rows, on: .media))
+        XCTAssertEqual(NextMarginPillState.resolve(
+            isQuiet: false, nextSkip: skip, hasTimedMargins: true, reachedEnd: false, secondListen: nil,
+            canStartSecondListen: false), .next(skip))
+        XCTAssertNil(NextMarginSkip.next(
+            playheadMs: clock.position(forTextOffset: 2_167), rows: rows, autoplay: .all, clock: clock),
+            "the Margin with no passage is never next")
+        // The pane's jump arrows: behind the reading goes back, ahead goes forward.
+        XCTAssertEqual(MarginsTabList.jumpDirection(rows[0], playheadMs: playhead, clock: clock), .backward)
+        XCTAssertEqual(MarginsTabList.jumpDirection(rows[2], playheadMs: playhead, clock: clock), .forward)
+        XCTAssertEqual(MarginsTabList.jumpDirection(rows[6], playheadMs: playhead, clock: clock), .forward, "no place reads forward")
+    }
+
     func testAnUnnamedSenderReadsAsSomeone() {
         let rows = MarginThreadPresentation.rows(
             itemId: "item", localMargins: [], layers: [layer("layer-x", digest: digestC, label: "  ")],

@@ -1,5 +1,5 @@
 import Foundation
-import SessionKit
+@testable import SessionKit
 import XCTest
 
 /// The Margins tab and arrival preview list (owner's design 2026-11-17, part of #3216), and "Next Margin".
@@ -177,6 +177,58 @@ final class MarginsControlCenterTests: XCTestCase {
     }
 
     // MARK: Next Margin
+
+    /// #6775: on text read aloud a row's place on the Margin clock is its passage, timed or not; on media it is its time.
+    func testOnNarratedTextNextMarginGoesByPassageAndPrefersUnheardThreads() throws {
+        func row(_ id: String, time: Int?, char: Int?, hearing: MarginsControlCenter.Hearing = .unheard, depth: Int = 0)
+            -> MarginsControlCenter.Row {
+            var row = MarginsControlCenter.Row(
+                reference: .imported(id), depth: depth, senderLabel: "Dee", hearing: hearing, words: .coming, leadIn: nil,
+                timeMs: time, isStarred: false, note: nil)
+            row.textPlace = char
+            return row
+        }
+        let clock = MarginMomentClock.liveNarration
+        // A timed row sorts first in the list; on text its passage (3 000) is what counts, not its time.
+        let rows = [
+            row("timed", time: 5_000, char: 3_000), row("heard", time: nil, char: 1_400, hearing: .heard),
+            row("reply", time: nil, char: 1_200, depth: 1), row("unheard", time: nil, char: 2_000), row("lost", time: nil, char: nil),
+        ]
+        let playhead = clock.position(forTextOffset: 1_000)
+        XCTAssertEqual(NextMarginSkip.next(playheadMs: playhead, rows: rows, autoplay: .all, clock: clock)?.firstToPlay,
+                       .imported("heard"), "the nearest thread by passage, never a reply")
+        XCTAssertEqual(NextMarginSkip.next(playheadMs: playhead, rows: rows, autoplay: .unheard, clock: clock)?.firstToPlay,
+                       .imported("reply"), "Unheard: the nearest thread holding an unheard Margin plays that one")
+        // Ties by list order.
+        let tied = [row("first", time: nil, char: 2_000), row("second", time: nil, char: 2_000)]
+        XCTAssertEqual(NextMarginSkip.next(playheadMs: 0, rows: tied, autoplay: .all, clock: clock)?.firstToPlay, .imported("first"))
+        // On media time, today's result: only the timed row, by its time.
+        let media = try XCTUnwrap(NextMarginSkip.next(playheadMs: 1_000, rows: rows, autoplay: .all))
+        XCTAssertEqual(media, NextMarginSkip.next(playheadMs: 1_000, rows: rows, autoplay: .all, clock: .media))
+        XCTAssertEqual(media.marginTimeMs, 5_000)
+        XCTAssertEqual(rows[0].clockMs(on: .media), 5_000)
+        XCTAssertEqual(rows[0].clockMs(on: clock), clock.position(forTextOffset: 3_000))
+        XCTAssertNil(rows[4].clockMs(on: clock))
+        XCTAssertNil(rows[4].clockMs(on: .media))
+        // Inside a friend's Margin's lead-in on text the press plays it now, never back to the lead-in's start.
+        let inside = try XCTUnwrap(NextMarginSkip.next(
+            playheadMs: clock.position(forTextOffset: 1_900), rows: [row("near", time: nil, char: 2_000)], autoplay: .all,
+            clock: clock))
+        XCTAssertEqual(inside.action, .playMargin)
+        XCTAssertEqual(inside.press(
+            playheadMs: clock.position(forTextOffset: 1_900),
+            target: .init(goTo: .friendsMoment, momentLeadInMs: MarginMomentSequence.defaultLeadInMs, friendsMarginCanPlayNow: true)),
+            .playFriendsMarginNow)
+    }
+
+    func testTheMarginClockIsNarrationTimeOnlyForTextReadAloud() {
+        XCTAssertEqual(MarginMomentClock.forSource(targetType: TargetType.itemTextTTS.rawValue), .liveNarration)
+        XCTAssertEqual(MarginMomentClock.forSource(targetType: TargetType.transcriptBackedMedia.rawValue), .media)
+        XCTAssertEqual(MarginMomentClock.forSource(targetType: nil), .media)
+        XCTAssertEqual(MarginMomentClock.media.playhead(mediaTimeMs: 42_000, textStart: 900), 42_000)
+        XCTAssertEqual(MarginMomentClock.liveNarration.playhead(mediaTimeMs: nil, textStart: 140), 10_000)
+        XCTAssertNil(MarginMomentClock.liveNarration.playhead(mediaTimeMs: 42_000, textStart: nil))
+    }
 
     func testSkipGoesToTheNextMarginsLeadInAndCountsDownToTheMargin() {
         let skip = NextMarginSkip.next(playheadMs: 60_000, marginTimesMs: [400_000, 190_000, 100_000])
