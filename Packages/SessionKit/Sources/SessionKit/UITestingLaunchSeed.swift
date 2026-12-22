@@ -24,6 +24,10 @@ public enum UITestingLaunchSeed: Equatable, Sendable {
     /// A fresh install (#2854): the Library is emptied and the app's defaults wiped, then nothing is seeded, so the
     /// first-run flow (Welcome sample, drawer, Terms, first Margin prompt) runs as a new listener meets it.
     case firstRun
+    /// One article that plays its publisher's own recording through a map that leaves two sentences out (#6744): the
+    /// recording is a generated local tone kept as an offline download, so the script and the Test Desk need no network.
+    /// It is where a "Play from here" jump on a sentence the map left out is checked to light that sentence.
+    case publisherVoiceArticle
 
     public static let textItemId = "item-ui-text-regression"
     public static let podcastItemId = "item-ui-podcast"
@@ -72,6 +76,8 @@ public enum UITestingLaunchSeed: Equatable, Sendable {
                 text: text,
                 reference: environment["SPOKEN_MARGINS_UI_TEST_SOURCE_URL"] ?? "ui-test"
             )
+        } else if environment["SPOKEN_MARGINS_UI_TEST_PUBLISHER_VOICE"] == "1" {
+            self = .publisherVoiceArticle
         } else if environment["SPOKEN_MARGINS_UI_TEST_PODCAST"] == "1" {
             let seconds = environment["SPOKEN_MARGINS_UI_TEST_PODCAST_SECONDS"].flatMap(Int.init) ?? 1_500
             self = .offlinePodcast(title: title ?? "UI Test Episode", durationSeconds: min(max(seconds, 10), 3_600))
@@ -90,7 +96,7 @@ public enum UITestingLaunchSeed: Equatable, Sendable {
     public var writesLibrary: Bool {
         switch self {
         case .none, .keepLibrary: return false
-        case .fixture, .text, .offlinePodcast, .importedPDF, .firstRun: return true
+        case .fixture, .text, .offlinePodcast, .importedPDF, .firstRun, .publisherVoiceArticle: return true
         }
     }
 
@@ -112,6 +118,16 @@ public enum UITestingLaunchSeed: Equatable, Sendable {
         switch self {
         case .none, .keepLibrary, .fixture, .importedPDF, .firstRun:
             return nil
+        case .publisherVoiceArticle:
+            return Item(
+                id: Self.publisherVoiceItemId,
+                title: "Harbour at dawn (publisher voice)",
+                mediaType: "text",
+                text: Self.publisherVoiceText,
+                externalReference: "https://example.invalid/ui-test/harbour-at-dawn",
+                status: "ready",
+                externalReferenceType: "url"
+            )
         case let .text(title, text, reference):
             return Item(
                 id: Self.textItemId,
@@ -149,6 +165,69 @@ public enum UITestingLaunchSeed: Equatable, Sendable {
             itemId: Self.podcastItemId,
             remoteURL: Self.podcastRemoteURL,
             localRelativePath: Self.podcastFileName,
+            state: .availableOffline,
+            bytesWritten: bytesWritten,
+            expectedBytes: bytesWritten
+        )
+    }
+
+    // MARK: The publisher-voice article (#6744)
+
+    public static let publisherVoiceItemId = "item-ui-publisher-voice"
+    public static let publisherVoiceFileName = "ui-test-publisher-voice.caf"
+    public static let publisherVoiceRemoteURL = "https://cdn.example.invalid/ui-test-publisher-voice.caf"
+    /// Six sentences; the recording speaks each in 3.5 s, one every 4 s.
+    public static let publisherVoiceSentences = [
+        "The harbour wakes before the town does.",
+        "Boats knock softly against the old stone pier.",
+        "A gull lands on the third mooring post and watches the water.",
+        "Nobody on the quay looks up from their ropes.",
+        "By seven the fog has lifted off the bay.",
+        "The first ferry leaves on time."
+    ]
+    /// The sentences the map leaves out, by index: the third and fourth, so a run of two missing sentences sits
+    /// between placed neighbours.
+    public static let publisherVoiceUnplacedSentences: Set<Int> = [2, 3]
+    public static let publisherVoiceDurationSeconds = 24
+    public static var publisherVoiceText: String { publisherVoiceSentences.joined(separator: " ") }
+
+    /// Where each sentence starts in `publisherVoiceText`.
+    public static var publisherVoiceSentenceStarts: [Int] {
+        var starts: [Int] = []
+        var cursor = 0
+        for sentence in publisherVoiceSentences {
+            starts.append(cursor)
+            cursor += sentence.count + 1
+        }
+        return starts
+    }
+
+    /// The recording's record: placed segments for every sentence but the unplaced ones, and a map status, so the app's
+    /// mapper never transcribes the tone and writes over the map.
+    public static func publisherVoiceRecord() -> PublisherAudio {
+        let starts = publisherVoiceSentenceStarts
+        let segments = publisherVoiceSentences.enumerated().compactMap { index, sentence -> MediaTimelineSegment? in
+            guard !publisherVoiceUnplacedSentences.contains(index) else { return nil }
+            return MediaTimelineSegment(
+                id: "ui-publisher-voice-\(index + 1)", startMs: index * 4_000, endMs: index * 4_000 + 3_500,
+                startChar: starts[index], endChar: starts[index] + sentence.count, text: sentence)
+        }
+        let placed = publisherVoiceSentences.count - publisherVoiceUnplacedSentences.count
+        return PublisherAudio(
+            itemId: publisherVoiceItemId, audioURL: publisherVoiceRemoteURL,
+            durationMs: publisherVoiceDurationSeconds * 1_000, detectedFrom: "article_feed_enclosure",
+            textMap: TranscriptTimeline(segments: segments, chapters: [], durationMs: publisherVoiceDurationSeconds * 1_000),
+            textMapStatus: "aligned(\(placed) of \(publisherVoiceSentences.count) sentences)")
+    }
+
+    /// The finished download the recording plays from, pointing at `publisherVoiceFileName` in `PodcastAudio`: the
+    /// engine plays an item's offline download in place of its remote address.
+    public static func publisherVoiceDownload(bytesWritten: Int64) -> PodcastDownloadRecord {
+        PodcastDownloadRecord(
+            id: "download-\(publisherVoiceItemId)",
+            itemId: publisherVoiceItemId,
+            remoteURL: publisherVoiceRemoteURL,
+            localRelativePath: publisherVoiceFileName,
             state: .availableOffline,
             bytesWritten: bytesWritten,
             expectedBytes: bytesWritten

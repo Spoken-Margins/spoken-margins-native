@@ -46,6 +46,7 @@ enum UITestingLaunchSeedWriter {
         // J14 (#4100): a listener with history on the episode. Marked complete by hand, and/or a saved place.
         if UITestingHooks.podcastStartsCompleted { item.sourceCompletedAt = Date() }
         try store.seed(item: item)
+        if case .publisherVoiceArticle = seed { try writePublisherVoice(into: store) }
         if case let .offlinePodcast(_, durationSeconds) = seed, let place = UITestingHooks.podcastPlaceSeconds,
            !UITestingHooks.seedsMarginsTab {
             try store.saveSession(UITestingLaunchSeed.podcastSession(placeSeconds: place, durationSeconds: durationSeconds, now: Date()))
@@ -138,6 +139,23 @@ enum UITestingLaunchSeedWriter {
               let marked = UITestingLaunchSeed.listenerMarginMarkedShared(try store.loadInterjections(itemId: UITestingLaunchSeed.podcastItemId))
         else { return }
         try store.saveInterjection(marked)
+    }
+
+    /// The publisher-voice article's recording (#6744): a tone as long as the map, kept as the article's offline download,
+    /// and the record with the map, saved through the same admission the app's lookups use. After `seed(item:)`, since
+    /// the record is saved only for an article that exists.
+    private static func writePublisherVoice(into store: SQLiteSessionStore) throws {
+        let support = try FileManager.default.url(
+            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+        )
+        let folder = support.appending(path: "PodcastAudio", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appending(path: UITestingLaunchSeed.publisherVoiceFileName)
+        let bytes = try writeEpisodeAudio(to: url, seconds: UITestingLaunchSeed.publisherVoiceDurationSeconds)
+        try store.savePodcastDownload(UITestingLaunchSeed.publisherVoiceDownload(bytesWritten: bytes))
+        guard case .saved = try store.savePublisherAudioIfItemExists(UITestingLaunchSeed.publisherVoiceRecord()) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
     }
 
     /// A quiet tone as small 8 kHz PCM, so writing a 25-minute episode takes well under a second.

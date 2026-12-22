@@ -56,6 +56,9 @@ public final class SessionEngine {
     /// Articles playing their publisher's recording right now, by item id (#547). The Library keeps
     /// the plain article; the engine plays a copy whose audio is the recording.
     private var publisherPlayback: [String: PublisherAudioPlayback] = [:]
+    /// The text place a seek into a publisher's recording asked for, held while the player's landing is within its seek
+    /// tolerance (#6744). Cleared by any other seek.
+    private var publisherTextSeekPin: (itemId: String, charOffset: Int, mediaTimeMs: Int)?
     /// Recordings that failed to play, by item id: the address and when. The article keeps its on-device
     /// voice for a while instead of waiting out the same failure at every start, and tries again after
     /// `publisherAudioRetryInterval` (the network may be back) or when the record names another recording.
@@ -1006,6 +1009,7 @@ public final class SessionEngine {
         try requireNavigationAllowed("seekMedia")
         try requirePlayback("seekMedia")
         forgetBackTapLanding()
+        publisherTextSeekPin = nil
         guard let session = currentSession,
               session.currentTargetType == .transcriptBackedMedia || session.currentTargetType == .browserOwnedMedia else {
             throw SessionKitError.invalidCommandForState("seekMedia")
@@ -1048,6 +1052,7 @@ public final class SessionEngine {
         try requireNavigationAllowed("stagePausedMediaPosition")
         try requirePlayback("stagePausedMediaPosition")
         forgetBackTapLanding()
+        publisherTextSeekPin = nil
         guard snapshot.status == .paused,
               let session = currentSession,
               session.currentTargetType == .transcriptBackedMedia || session.currentTargetType == .browserOwnedMedia else {
@@ -1126,12 +1131,17 @@ public final class SessionEngine {
            let timeline = sourceTranscriptTimeline(itemId: item.id),
            let mediaTimeMs = publisherPlayback[item.id]?.mediaTimeMs(textOffset: charOffset)
                ?? PreparedNarrationFallback.mediaTimeMs(textOffset: charOffset, timeline: timeline) {
+            let pin = publisherPlayback[item.id] == nil ? nil : (itemId: item.id, charOffset: charOffset, mediaTimeMs: mediaTimeMs)
             do {
-                return try seekMedia(toMediaTimeMs: mediaTimeMs)
+                let moved = try seekMedia(toMediaTimeMs: mediaTimeMs)
+                publisherTextSeekPin = pin
+                return moved
             } catch SessionKitError.invalidCommandForState(let reason)
                 where reason == "media_seek_player_unavailable" && snapshot.status == .paused {
                 // A restored, paused session has no player yet: the next start opens the narration there.
-                return try stagePausedMediaPosition(toMediaTimeMs: mediaTimeMs)
+                let staged = try stagePausedMediaPosition(toMediaTimeMs: mediaTimeMs)
+                publisherTextSeekPin = pin
+                return staged
             }
         }
         // The recording doesn't reach this place (a sentence the map couldn't place), so the article reads on
@@ -4826,8 +4836,26 @@ public final class SessionEngine {
         return percent(for: max(0, min(textStart ?? session.position.charOffset, text.count)), text: text)
     }
 
-    private func generatedTextOffset(mediaTimeMs: Int, timeline: TranscriptTimeline) -> Int {
-        PreparedNarrationFallback.textOffset(mediaTimeMs: mediaTimeMs, timeline: timeline)
+    /// The text place `mediaTimeMs` reaches in an article's narration. A publisher's recording maps through its own plan,
+    /// which places the sentences its map left out (#6744); generated narration through its timeline. While a plan is
+    /// held, `sourceTranscriptTimeline` gives the plan's own timeline, so the two never disagree.
+    private func generatedTextOffset(mediaTimeMs: Int, timeline: TranscriptTimeline, session: Session) -> Int {
+        if let publisher = publisherPlayback[session.itemId] {
+            let offset = publisher.textOffset(mediaTimeMs: mediaTimeMs)
+            // A seek to a text place may land a little before the time asked for, in the sentence before (a left-out
+            // sentence's start is only a few characters' share past its neighbour's end). Until the recording is past
+            // the seek's reach, the place reads as the one asked for, so "Play from here" lights the tapped sentence.
+            // Only the place shown and kept here is held; the map itself stays exact both ways (#6744).
+            if let pin = publisherTextSeekPin, pin.itemId == session.itemId {
+                if mediaTimeMs > pin.mediaTimeMs + PublisherAudioPlayback.seekToleranceMs || offset >= pin.charOffset {
+                    publisherTextSeekPin = nil
+                } else if mediaTimeMs >= pin.mediaTimeMs - PublisherAudioPlayback.seekToleranceMs {
+                    return pin.charOffset
+                }
+            }
+            return offset
+        }
+        return PreparedNarrationFallback.textOffset(mediaTimeMs: mediaTimeMs, timeline: timeline)
     }
 
     private func mediaPercent(_ mediaTimeMs: Int, durationMs: Int?) -> Int {
@@ -5279,7 +5307,6 @@ public final class SessionEngine {
         if let publisher, recordFailure {
             publisherAudioUnavailable[item.id] = (publisher.recording.audioURL, now())
         }
-        let publisherTimeline = publisher?.timeline
         if publisher != nil {
             publisherPlayback[item.id] = nil
         }
@@ -5294,9 +5321,15 @@ public final class SessionEngine {
         }
         currentItem = detached
         let timelineDescribesTarget = targetIsCurrentRender
+        // A publisher's recording reads its place through the plan, which places the sentences its map left out, so the
+        // app's voice reads on from the sentence that was lit, not from the start of a run of left-out ones (#6744).
+        var from = session
+        if let publisher, let mediaTimeMs = session.position.mediaTimeMs {
+            from.position.charOffset = publisher.textOffset(mediaTimeMs: mediaTimeMs)
+        }
         var reading = PreparedNarrationFallback.liveSpeechSession(
-            from: session, item: detached,
-            timeline: publisherTimeline ?? (timelineDescribesTarget ? sourceTranscriptTimeline(for: session) : nil)
+            from: from, item: detached,
+            timeline: publisher != nil ? nil : (timelineDescribesTarget ? sourceTranscriptTimeline(for: session) : nil)
         )
         reading.position.chapterId = chapterId(for: reading.position.charOffset)
         currentSession = reading
@@ -5577,7 +5610,7 @@ public final class SessionEngine {
                     playbackRateObserved: session.playbackRate
                 )
                 let textStart = isTextBackedMedia(item(for: session))
-                    ? generatedTextOffset(mediaTimeMs: mediaTimeMs, timeline: timeline)
+                    ? generatedTextOffset(mediaTimeMs: mediaTimeMs, timeline: timeline, session: session)
                     : resolved.startChar
                 return PlaybackPosition(
                     itemId: session.itemId,
@@ -6513,7 +6546,7 @@ public final class SessionEngine {
                 playbackRateObserved: session.playbackRate
             )
             let textStart = isTextBackedMedia(item(for: session))
-                ? generatedTextOffset(mediaTimeMs: clamped, timeline: timeline)
+                ? generatedTextOffset(mediaTimeMs: clamped, timeline: timeline, session: session)
                 : resolved.startChar
             updated.position = Position(
                 charOffset: textStart,
@@ -6681,7 +6714,7 @@ public final class SessionEngine {
                 playbackRateObserved: playbackPosition.playbackRate
             )
             let textStart = isTextBackedMedia(item(for: session))
-                ? generatedTextOffset(mediaTimeMs: mediaTimeMs, timeline: timeline)
+                ? generatedTextOffset(mediaTimeMs: mediaTimeMs, timeline: timeline, session: session)
                 : resolved.startChar
             updated.position.chapterId = resolved.chapterId
             updated.position.charOffset = textStart
