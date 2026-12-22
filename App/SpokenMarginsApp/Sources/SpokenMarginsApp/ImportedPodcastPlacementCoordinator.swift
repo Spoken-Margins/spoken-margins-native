@@ -312,7 +312,7 @@ final class ImportedPodcastPlacementCoordinator {
                         recipientTranscript: recipientTranscript)
                     let updated = ImportedPodcastPlacement.apply(
                         fusedResolutions, to: records, layer: &layer,
-                        recipientDigest: recipientDigest, hasTranscript: recipientTranscript != nil,
+                        recipientDigest: recipientDigest,
                         recipientDurationMs: item.media?.durationMs)
                     var mapOutcome: SharedListeningMapPlacement.Outcome?
                     if layer.listeningMapProposals?.first != nil, layer.editionFingerprintSpines?.first == nil {

@@ -1367,20 +1367,17 @@ final class SharingTests: XCTestCase {
 
         let rejection = try XCTUnwrap(acoustic["inside-intro"])
         XCTAssertEqual(PodcastAnchorFusionResolver.preservingVerifiedPlacement(
-            previous: placed, proposed: rejection, previousEdition: "edition-b", currentEdition: "edition-b",
-            hasTranscript: false
+            previous: placed, proposed: rejection, previousEdition: "edition-b", currentEdition: "edition-b"
         ), rejection, "a stored machine placement on the rejected edition is withdrawn")
         let confirmed = ImportedAnchorResolution(
             evidenceClass: .recipientConfirmed, localMediaTimeMs: 10_000, confidence: 1, algorithmVersion: "recipient.v1"
         )
         XCTAssertEqual(PodcastAnchorFusionResolver.preservingVerifiedPlacement(
-            previous: confirmed, proposed: rejection, previousEdition: "edition-b", currentEdition: "edition-b",
-            hasTranscript: false
+            previous: confirmed, proposed: rejection, previousEdition: "edition-b", currentEdition: "edition-b"
         ), confirmed, "a listener's confirmation stays")
         // An ordinary unresolved pass still keeps the stored placement.
         XCTAssertEqual(PodcastAnchorFusionResolver.preservingVerifiedPlacement(
-            previous: placed, proposed: unresolved, previousEdition: "edition-b", currentEdition: "edition-b",
-            hasTranscript: false
+            previous: placed, proposed: unresolved, previousEdition: "edition-b", currentEdition: "edition-b"
         ), placed)
     }
 
@@ -1407,8 +1404,7 @@ final class SharingTests: XCTestCase {
         )
         XCTAssertNotNil(transcriptOnly.localMediaTimeMs, "fusion alone places the intro Margin")
         XCTAssertEqual(PodcastAnchorFusionResolver.preservingVerifiedPlacement(
-            previous: rejection, proposed: transcriptOnly, previousEdition: "edition-b", currentEdition: "edition-b",
-            hasTranscript: true
+            previous: rejection, proposed: transcriptOnly, previousEdition: "edition-b", currentEdition: "edition-b"
         ), rejection, "the stored verdict stays on the same edition")
 
         // The content flanks error on retry, so only the intro's two flanks answer: too few for the edition
@@ -1426,26 +1422,22 @@ final class SharingTests: XCTestCase {
         )
         XCTAssertEqual(retry["inside-intro"], introFused, "the partial retry places the intro on its own")
         XCTAssertEqual(PodcastAnchorFusionResolver.preservingVerifiedPlacement(
-            previous: rejection, proposed: introFused, previousEdition: "edition-b", currentEdition: "edition-b",
-            hasTranscript: true
+            previous: rejection, proposed: introFused, previousEdition: "edition-b", currentEdition: "edition-b"
         ), rejection, "a partial acoustic retry doesn't lift the stored verdict")
         let exact = ImportedAnchorResolution(
             evidenceClass: .exactEdition, localMediaTimeMs: 10_000, confidence: 1, algorithmVersion: "exact-edition.v1"
         )
         XCTAssertEqual(PodcastAnchorFusionResolver.preservingVerifiedPlacement(
-            previous: rejection, proposed: exact, previousEdition: "edition-b", currentEdition: "edition-b",
-            hasTranscript: false
+            previous: rejection, proposed: exact, previousEdition: "edition-b", currentEdition: "edition-b"
         ), exact, "the sender's exact file lifts the verdict")
         let confirmed = ImportedAnchorResolution(
             evidenceClass: .recipientConfirmed, localMediaTimeMs: 10_000, confidence: 1, algorithmVersion: "recipient.v1"
         )
         XCTAssertEqual(PodcastAnchorFusionResolver.preservingVerifiedPlacement(
-            previous: rejection, proposed: confirmed, previousEdition: "edition-b", currentEdition: "edition-b",
-            hasTranscript: false
+            previous: rejection, proposed: confirmed, previousEdition: "edition-b", currentEdition: "edition-b"
         ), confirmed, "a listener's confirmation lifts the verdict")
         XCTAssertEqual(PodcastAnchorFusionResolver.preservingVerifiedPlacement(
-            previous: rejection, proposed: transcriptOnly, previousEdition: "edition-b", currentEdition: "edition-c",
-            hasTranscript: true
+            previous: rejection, proposed: transcriptOnly, previousEdition: "edition-b", currentEdition: "edition-c"
         ), transcriptOnly, "a different edition starts afresh")
     }
 

@@ -107,7 +107,7 @@ final class WebPacketImportTests: XCTestCase {
         let fused = ImportedPodcastPlacement.fuse(
             queries: queries, records: records, acoustic: acoustic, recipientTranscript: nil)
         let placed = ImportedPodcastPlacement.apply(
-            fused, to: records, layer: &layer, recipientDigest: String(repeating: "c", count: 64), hasTranscript: false,
+            fused, to: records, layer: &layer, recipientDigest: String(repeating: "c", count: 64),
             recipientDurationMs: 3_600_000)
 
         XCTAssertEqual(placed.map(\.resolution.evidenceClass), [.timestampFallback, .timestampFallback])

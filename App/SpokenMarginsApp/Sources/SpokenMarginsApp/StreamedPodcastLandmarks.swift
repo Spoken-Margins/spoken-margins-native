@@ -175,10 +175,12 @@ final class StreamedPodcastLandmarks {
         var all: [String: Int] { placements }
     }
 
-    /// A Margin this path may place: not yet placed, or placed by an earlier stream scan. One placed another way (a
-    /// downloaded file's pass, the listener moving it) is left as it is.
+    /// A Margin this path may place: not yet placed, placed by an earlier stream scan, or placed only as a guess from
+    /// the words on one side of it (#6398), which a landmark match in the audio outranks. One placed another way (a
+    /// downloaded file's pass, the listener moving it) is left as it is. A guess the scan doesn't find stays a guess.
     nonisolated static func isOurs(_ record: ImportedCommentaryInterjection) -> Bool {
         record.resolution.localMediaTimeMs == nil || record.resolution.algorithmVersion == algorithmVersion
+            || record.resolution.algorithmVersion == ImportedAnchorResolution.oneSidedTranscriptAlgorithmVersion
     }
 
     /// Imported podcast layers on the item whose Margins carry landmark clips.

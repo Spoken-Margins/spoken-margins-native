@@ -1128,15 +1128,15 @@ final class SpokenMarginsPackageHandoffTests: XCTestCase {
         let absent = ImportedAnchorResolution(evidenceClass: .unresolved)
         for (old, current) in [("old", "new"), (nil, "new"), (nil, nil)] as [(String?, String?)] {
             let result = PodcastAnchorFusionResolver.preservingVerifiedPlacement(previous: previous, proposed: absent,
-                previousEdition: old, currentEdition: current, hasTranscript: false)
+                previousEdition: old, currentEdition: current)
             XCTAssertEqual(result.evidenceClass, .unresolved)
             XCTAssertNil(result.localMediaTimeMs)
         }
         XCTAssertEqual(PodcastAnchorFusionResolver.preservingVerifiedPlacement(previous: previous, proposed: absent,
-            previousEdition: "same", currentEdition: "same", hasTranscript: false), previous)
+            previousEdition: "same", currentEdition: "same"), previous)
         let moved = ImportedAnchorResolution(evidenceClass: .acousticVerified, localMediaTimeMs: 65_000)
         XCTAssertEqual(PodcastAnchorFusionResolver.preservingVerifiedPlacement(previous: previous, proposed: moved,
-            previousEdition: "old", currentEdition: "new", hasTranscript: true), moved)
+            previousEdition: "old", currentEdition: "new"), moved)
     }
 
     func testReplacingRecipientEditionInvalidatesDurablePlacementsAndProjection() throws {

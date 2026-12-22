@@ -271,6 +271,8 @@ struct Build23ImportedMarginSnapshot: Identifiable, Equatable {
     let canListen: Bool
     /// Shown instead of the resolution while the Margin is being placed (#872).
     var placementLabel: String? = nil
+    /// The place is a guess (`ImportedAnchorResolution.isApproximatePlacement`, #6398).
+    var isApproximatePlacement = false
 }
 
 struct Build23ImportedLayerSnapshot: Identifiable, Equatable {
@@ -766,7 +768,8 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
             positionDescription: position,
             isPlayable: Gate1AppModel.isPlayableImportedCommentaryResolution(margin.resolution),
             canListen: SharedMarginAudio.canOffer(margin),
-            placementLabel: label
+            placementLabel: label,
+            isApproximatePlacement: margin.resolution.isApproximatePlacement
         )
     }
 

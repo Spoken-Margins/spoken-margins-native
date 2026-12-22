@@ -238,7 +238,7 @@ public enum MarginThreadPresentation {
     /// reads "about"; a Margin placed by its text only has no clock, so no place.
     private static func importedPlace(of margin: ImportedCommentaryInterjection) -> ParentContext.Place? {
         guard let time = MarginLayerSynthesis.placedTime(margin.resolution) else { return nil }
-        let approximate = [.mapInterpolated, .timestampFallback].contains(margin.resolution.evidenceClass)
+        let approximate = margin.resolution.isApproximatePlacement
         return .clock(ms: time, approximate: approximate)
     }
 

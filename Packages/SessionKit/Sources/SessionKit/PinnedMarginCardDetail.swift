@@ -35,11 +35,24 @@ public enum PinnedMarginCardDetail {
             self.placementLine = isPodcast
                 ? SharedMarginPlacementWording.pinnedCardLine(
                     for: plan,
-                    // A Margin shifted by its matched neighbours has the ad difference taken out already.
-                    atSenderClock: interjection.resolution.evidenceClass != .mapInterpolated,
+                    atSenderClock: Self.playsAtSenderClock(interjection.resolution),
                     senderCopyMs: layer.itemIdentity.durationMs, listenerCopyMs: listenerCopyMs, subject: subject)
                 : nil
             self.placingDescription = isPodcast ? nil : placingDescription
+        }
+
+        /// Whether a roughly placed Margin plays at the sender's own clock, so the two copies' lengths say how far off it
+        /// may be. A Margin shifted by its matched neighbours has the ad difference taken out already, and one placed by
+        /// the words on one side (#6398) sits where those words end in this copy: neither is. A Margin with no place
+        /// plays at the sender's time.
+        static func playsAtSenderClock(_ resolution: ImportedAnchorResolution) -> Bool {
+            switch resolution.evidenceClass {
+            case .timestampFallback:
+                return true
+            case .exactEdition, .articleTextVerified, .transcriptVerified, .acousticVerified, .fused, .mapInterpolated,
+                 .recipientConfirmed, .ambiguous, .absentFromRecipientEdition, .unresolved:
+                return !resolution.isApproximatePlacement
+            }
         }
     }
 

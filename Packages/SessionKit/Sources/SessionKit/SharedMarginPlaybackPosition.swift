@@ -12,11 +12,10 @@ public struct SharedMarginPlaybackPosition: Sendable, Equatable {
         let resolution = interjection.resolution
         if !resolution.isAmbiguous, let local = resolution.localMediaTimeMs, local >= 0 {
             switch resolution.evidenceClass {
-            case .exactEdition, .transcriptVerified, .acousticVerified, .fused, .recipientConfirmed:
-                self.init(mediaTimeMs: local, isApproximate: false)
-                return
-            case .mapInterpolated, .timestampFallback:
-                self.init(mediaTimeMs: local, isApproximate: true)
+            case .exactEdition, .transcriptVerified, .acousticVerified, .fused, .recipientConfirmed,
+                 .mapInterpolated, .timestampFallback:
+                // A one-sided transcript guess (#6398) is a placement, but approximate.
+                self.init(mediaTimeMs: local, isApproximate: resolution.isApproximatePlacement)
                 return
             case .articleTextVerified, .ambiguous, .absentFromRecipientEdition, .unresolved:
                 break

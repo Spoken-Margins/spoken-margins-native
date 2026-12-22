@@ -785,6 +785,15 @@ public enum PodcastTranscriptAnchorResolver {
     public static let maximumBoundarySpreadMs = 10_000
     public static let minimumTokenSimilarity = 0.72
     public static let minimumUniquenessGap = 0.08
+    /// The farthest apart the words before and the words after a Margin may be found, when something was inserted
+    /// between them on the listener's copy (an ad), for the words before to still place it (#6398). Past this, a match
+    /// at `minimumTokenSimilarity` is too weak to place on.
+    public static let maximumInsertedSpanMs = 180_000
+    /// A Margin placed by the words on one side of it only (#6398). Persisted; must not change.
+    public static let oneSidedAlgorithmVersion = ImportedAnchorResolution.oneSidedTranscriptAlgorithmVersion
+    /// Ambiguous because the words on a side of the Margin appear more than once on the listener's copy (#6398).
+    /// Persisted; must not change.
+    public static let repeatAlgorithmVersion = "podcast-transcript-anchor.repeat.v1"
 
     private struct TimedToken {
         let value: String
@@ -861,7 +870,10 @@ public enum PodcastTranscriptAnchorResolver {
                 )
             }
             if !prefixMatches.isEmpty || !suffixMatches.isEmpty {
-                return ambiguousTranscriptResolution()
+                return oneSidedResolution(
+                    prefix: selectUniqueMatch(prefixMatches, tokenCount: prefix.count),
+                    suffix: selectUniqueMatch(suffixMatches, tokenCount: suffix.count),
+                    tokens: recipientTokens)
             }
             return ImportedAnchorResolution(
                 evidenceClass: .unresolved,
@@ -889,6 +901,50 @@ public enum PodcastTranscriptAnchorResolver {
                 algorithmVersion: "podcast-transcript-anchor.v2"
             )
         }
+    }
+
+    /// Both sides sent enough words, and no before-and-after pair lies within `maximumBoundarySpreadMs` (#6398). When
+    /// the words on one side match once and the other side's words are simply not on this copy (a different ad, a
+    /// re-edit), the Margin is placed where the matched words end (before) or begin (after), marked a guess
+    /// (`oneSidedAlgorithmVersion`). When both match once with words inserted between them, at most
+    /// `maximumInsertedSpanMs`, it is placed where the words before end: a Margin answers what came before it. A side
+    /// that matches more than once, the words after found before the words before, or the two too far apart stays
+    /// ambiguous.
+    private static func oneSidedResolution(
+        prefix: MatchSelection, suffix: MatchSelection, tokens: [TimedToken]
+    ) -> ImportedAnchorResolution {
+        switch (prefix, suffix) {
+        case (.ambiguous, _), (_, .ambiguous):
+            return ImportedAnchorResolution(
+                evidenceClass: .ambiguous, isAmbiguous: true, algorithmVersion: repeatAlgorithmVersion)
+        case (.unique(let before), .none):
+            return oneSidedPlacement(atMs: tokens[before.range.upperBound - 1].endMs, similarity: before.similarity)
+        case (.none, .unique(let after)):
+            return oneSidedPlacement(atMs: tokens[after.range.lowerBound].startMs, similarity: after.similarity)
+        case (.unique(let before), .unique(let after)):
+            let beforeEnd = tokens[before.range.upperBound - 1].endMs
+            let afterStart = tokens[after.range.lowerBound].startMs
+            // Something was inserted only when words lie between the two (an ad, a re-edit is speech). A long pause or
+            // music between them on this copy is no insertion: the sender's copy has it too, and the Margin could sit
+            // anywhere in it, so it stays as before (found on real episode text: an intro's music bed, 12.7 s).
+            let insertedWords = after.range.lowerBound - before.range.upperBound
+            guard afterStart >= beforeEnd, afterStart - beforeEnd <= maximumInsertedSpanMs,
+                  insertedWords >= minimumContextTokenCount else {
+                return ambiguousTranscriptResolution()
+            }
+            return oneSidedPlacement(atMs: beforeEnd, similarity: before.similarity)
+        case (.none, .none):
+            return ImportedAnchorResolution(evidenceClass: .unresolved, algorithmVersion: "podcast-transcript-anchor.v2")
+        }
+    }
+
+    private static func oneSidedPlacement(atMs timeMs: Int, similarity: Double) -> ImportedAnchorResolution {
+        ImportedAnchorResolution(
+            evidenceClass: .transcriptVerified,
+            localMediaTimeMs: timeMs,
+            confidence: transcriptConfidence(similarity: similarity, usesBothSides: false),
+            algorithmVersion: oneSidedAlgorithmVersion
+        )
     }
 
     private static func timedTokens(in timeline: TranscriptTimeline) -> [TimedToken] {
@@ -1004,6 +1060,19 @@ public enum PodcastAnchorFusionResolver {
     public static let maximumCrossEvidenceSpreadMs = 10_000
     public static let maximumInterpolationSpanMs = 600_000
     public static let permittedInterpolationRate = 0.5...1.5
+    /// The transcript and the audio placed a Margin more than `maximumCrossEvidenceSpreadMs` apart (#6398): evidence
+    /// against any place, so it may replace a saved one. Persisted; must not change.
+    public static let fusionConflictAlgorithmVersion = "podcast-anchor-fusion.conflict.v1"
+    /// The transcript found the words around the Margin more than once, and the audio doesn't pick (#6398). Persisted.
+    public static let fusionRepeatAlgorithmVersion = "podcast-anchor-fusion.repeat.v1"
+    /// The Margin's place broke the sender's order against another Margin's (#6398). Persisted; must not change.
+    public static let orderConflictAlgorithmVersion = "podcast-anchor-order.conflict.v1"
+
+    /// A one-sided transcript guess (#6398): placed by the words on one side of the Margin only.
+    static func isOneSidedGuess(_ resolution: ImportedAnchorResolution) -> Bool {
+        resolution.evidenceClass == .transcriptVerified
+            && resolution.algorithmVersion == PodcastTranscriptAnchorResolver.oneSidedAlgorithmVersion
+    }
 
     public static func fuse(
         transcript: ImportedAnchorResolution,
@@ -1012,11 +1081,18 @@ public enum PodcastAnchorFusionResolver {
         if acoustic.evidenceClass == .exactEdition, acoustic.localMediaTimeMs != nil {
             return acoustic
         }
+        // The transcript says the passage repeats: the audio doesn't pick between the copies (#27: unplaced beats a
+        // confident wrong place).
+        if transcript.algorithmVersion == PodcastTranscriptAnchorResolver.repeatAlgorithmVersion {
+            return ambiguous(algorithmVersion: fusionRepeatAlgorithmVersion)
+        }
         let transcriptTime = transcript.localMediaTimeMs
         let acousticTime = acoustic.localMediaTimeMs
+        let transcriptIsGuess = isOneSidedGuess(transcript)
         if let transcriptTime, let acousticTime {
             guard abs(transcriptTime - acousticTime) <= maximumCrossEvidenceSpreadMs else {
-                return ambiguous()
+                // A guess never outweighs the audio, the timing authority.
+                return transcriptIsGuess ? acoustic : ambiguous(algorithmVersion: fusionConflictAlgorithmVersion)
             }
             return ImportedAnchorResolution(
                 evidenceClass: .fused,
@@ -1027,6 +1103,8 @@ public enum PodcastAnchorFusionResolver {
         }
         if transcriptTime != nil {
             guard acoustic.evidenceClass != .ambiguous else { return ambiguous() }
+            // A guess keeps its own version, so every reader still says "about here".
+            if transcriptIsGuess { return transcript }
             return ImportedAnchorResolution(
                 evidenceClass: .transcriptVerified,
                 localMediaTimeMs: transcriptTime,
@@ -1063,15 +1141,18 @@ public enum PodcastAnchorFusionResolver {
     }
 
     /// The resolution a re-resolution stores: a verified placement on the same recipient edition survives a
-    /// weaker result, so a pass without a transcript doesn't undo one with it. An edition rejection (#456)
-    /// isn't weaker: it withdraws the machine placements it finds. A listener's own confirmation stays.
+    /// later result that finds no place, with or without a transcript (#6398). Only evidence against the saved place
+    /// replaces it: an edition rejection (#456), which withdraws the machine placements it finds; the transcript and
+    /// the audio disagreeing, or the place breaking the sender's order (`…conflict.v1`); or the transcript finding the
+    /// passage repeats, when the transcript alone put the saved place there (`…repeat.v1`). A listener's own
+    /// confirmation stays against all of those. A proposal that places the Margin replaces the saved place, as before.
     /// A stored rejection survives a later pass on the same edition too, unless that pass confirms the edition
     /// itself (`confirmsEdition`). The packet and the file are the same, so a pass that disagrees has lost
     /// evidence: its acoustic step failed, leaving the shared intro's transcript (Codex audit on 75b32ad), or
     /// only the intro's flanks were answered, too few for the edition check (Codex audit on 2e6228e).
     public static func preservingVerifiedPlacement(
         previous: ImportedAnchorResolution, proposed: ImportedAnchorResolution,
-        previousEdition: String?, currentEdition: String?, hasTranscript: Bool
+        previousEdition: String?, currentEdition: String?
     ) -> ImportedAnchorResolution {
         let sameEdition = currentEdition != nil && currentEdition == previousEdition
         if PodcastAcousticAnchorResolver.isEditionRejection(proposed) {
@@ -1082,10 +1163,35 @@ public enum PodcastAnchorFusionResolver {
         }
         let verified = isInlinePlacement(previous)
             && previous.evidenceClass != .timestampFallback && previous.evidenceClass != .mapInterpolated
-        let weaker = proposed.evidenceClass == .unresolved || proposed.evidenceClass == .absentFromRecipientEdition
-            || (!hasTranscript && proposed.evidenceClass == .ambiguous
-                && (previous.evidenceClass == .transcriptVerified || previous.evidenceClass == .fused))
-        return sameEdition && verified && weaker ? previous : proposed
+        guard sameEdition, verified, findsNoPlace(proposed) else { return proposed }
+        if previous.evidenceClass == .recipientConfirmed { return previous }
+        if isConflict(proposed) { return proposed }
+        if isRepeat(proposed), previous.evidenceClass == .transcriptVerified { return proposed }
+        return previous
+    }
+
+    /// A result with no position to play at: nothing found, not on this copy, or found more than once.
+    static func findsNoPlace(_ resolution: ImportedAnchorResolution) -> Bool {
+        if resolution.isAmbiguous { return true }
+        switch resolution.evidenceClass {
+        case .unresolved, .absentFromRecipientEdition, .ambiguous:
+            return true
+        case .exactEdition, .articleTextVerified, .transcriptVerified, .acousticVerified, .fused,
+             .mapInterpolated, .timestampFallback, .recipientConfirmed:
+            return false
+        }
+    }
+
+    /// Positive evidence against a place: the transcript and the audio disagree, or the place breaks the sender's order.
+    static func isConflict(_ resolution: ImportedAnchorResolution) -> Bool {
+        resolution.algorithmVersion == fusionConflictAlgorithmVersion
+            || resolution.algorithmVersion == orderConflictAlgorithmVersion
+    }
+
+    /// The transcript found the passage around the Margin more than once.
+    static func isRepeat(_ resolution: ImportedAnchorResolution) -> Bool {
+        resolution.algorithmVersion == fusionRepeatAlgorithmVersion
+            || resolution.algorithmVersion == PodcastTranscriptAnchorResolver.repeatAlgorithmVersion
     }
 
     /// Whether a resolution is evidence about the edition itself, enough to lift an edition rejection: the
@@ -1113,34 +1219,67 @@ public enum PodcastAnchorFusionResolver {
         }
     }
 
+    /// Withdraws placements that contradict the sender's order. When a reversed pair holds a one-sided guess
+    /// (#6398) and a Margin placed by other evidence, only the guess goes; otherwise both, as before.
     public static func enforcingMonotonicOrder(
         queries: [PodcastPortableAnchorQuery],
         resolutions: [String: ImportedAnchorResolution]
     ) -> [String: ImportedAnchorResolution] {
-        let positioned = queries.compactMap { query -> (id: String, sender: Int, recipient: Int)? in
+        let positioned = queries.compactMap { query -> OrderedPlacement? in
             guard let sender = query.senderMediaTimeMs,
-                  let recipient = resolutions[query.packageScopedId]?.localMediaTimeMs else { return nil }
-            return (query.packageScopedId, sender, recipient)
-        }.sorted { lhs, rhs in
+                  let resolution = resolutions[query.packageScopedId],
+                  let recipient = resolution.localMediaTimeMs else { return nil }
+            return OrderedPlacement(
+                id: query.packageScopedId, sender: sender, recipient: recipient,
+                rank: isOneSidedGuess(resolution) ? 0 : 1)
+        }
+        return withdrawing(orderConflicts(positioned), from: resolutions)
+    }
+
+    /// One placed Margin, for the order check. In a reversed pair the lower `rank` is withdrawn alone; equal ranks
+    /// both go. A placement with `rank` nil is never withdrawn (the listener's own).
+    struct OrderedPlacement {
+        let id: String
+        let sender: Int
+        let recipient: Int
+        let rank: Int?
+    }
+
+    static func orderConflicts(_ placements: [OrderedPlacement]) -> Set<String> {
+        let positioned = placements.sorted { lhs, rhs in
             lhs.sender == rhs.sender ? lhs.id < rhs.id : lhs.sender < rhs.sender
         }
         var contradicted: Set<String> = []
         for firstIndex in positioned.indices {
             for secondIndex in positioned.index(after: firstIndex)..<positioned.endIndex {
+                let first = positioned[firstIndex], second = positioned[secondIndex]
                 // Only a genuinely reversed pair contradicts the sender's order. Equal recipient
                 // times are two Margins at the same moment, and equal sender times have no order
                 // to reverse (the id tie-break above is arbitrary).
-                if positioned[firstIndex].sender < positioned[secondIndex].sender,
-                   positioned[firstIndex].recipient > positioned[secondIndex].recipient {
-                    contradicted.insert(positioned[firstIndex].id)
-                    contradicted.insert(positioned[secondIndex].id)
+                guard first.sender < second.sender, first.recipient > second.recipient else { continue }
+                switch (first.rank, second.rank) {
+                case (nil, nil):
+                    continue
+                case (.some, nil):
+                    contradicted.insert(first.id)
+                case (nil, .some):
+                    contradicted.insert(second.id)
+                case (let lhs?, let rhs?):
+                    if lhs <= rhs { contradicted.insert(first.id) }
+                    if rhs <= lhs { contradicted.insert(second.id) }
                 }
             }
         }
+        return contradicted
+    }
+
+    static func withdrawing(
+        _ contradicted: Set<String>, from resolutions: [String: ImportedAnchorResolution]
+    ) -> [String: ImportedAnchorResolution] {
         guard !contradicted.isEmpty else { return resolutions }
-        return resolutions.mapValues { $0 }.merging(
-            Dictionary(uniqueKeysWithValues: contradicted.map { ($0, ambiguous()) })
-        ) { _, replacement in replacement }
+        var result = resolutions
+        for id in contradicted { result[id] = ambiguous(algorithmVersion: orderConflictAlgorithmVersion) }
+        return result
     }
 
     /// Projects an unresolved or acoustically absent margin only when direct
@@ -1195,7 +1334,8 @@ public enum PodcastAnchorFusionResolver {
     }
 
     private static func isDirectlyVerified(_ resolution: ImportedAnchorResolution) -> Bool {
-        guard !resolution.isAmbiguous else { return false }
+        // A one-sided guess (#6398) is never an anchor for its neighbours.
+        guard !resolution.isAmbiguous, !isOneSidedGuess(resolution) else { return false }
         switch resolution.evidenceClass {
         case .exactEdition, .transcriptVerified, .acousticVerified, .fused, .recipientConfirmed:
             return true
@@ -1205,11 +1345,11 @@ public enum PodcastAnchorFusionResolver {
         }
     }
 
-    private static func ambiguous() -> ImportedAnchorResolution {
+    private static func ambiguous(algorithmVersion: String = "podcast-anchor-fusion.v1") -> ImportedAnchorResolution {
         ImportedAnchorResolution(
             evidenceClass: .ambiguous,
             isAmbiguous: true,
-            algorithmVersion: "podcast-anchor-fusion.v1"
+            algorithmVersion: algorithmVersion
         )
     }
 }

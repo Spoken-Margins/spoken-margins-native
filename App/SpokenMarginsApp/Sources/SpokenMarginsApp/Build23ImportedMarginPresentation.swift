@@ -9,7 +9,10 @@ enum Build23ImportedLayerPresentation {
         FriendArrivalWords.playModeLabel(mode)
     }
 
-    static func marginResolutionLabel(_ resolution: AnchorResolutionEvidenceClass) -> String {
+    /// - Parameter isApproximate: the placement is a guess (`ImportedAnchorResolution.isApproximatePlacement`), such
+    ///   as a Margin placed by the words on one side of it only (#6398); never "verified".
+    static func marginResolutionLabel(_ resolution: AnchorResolutionEvidenceClass, isApproximate: Bool = false) -> String {
+        if isApproximate, resolution == .transcriptVerified { return "Transcript estimate" }
         switch resolution {
         case .exactEdition:
             return "Exact edition"
@@ -429,7 +432,9 @@ private struct Build23ImportedLayerList: View, Equatable {
         if let placementLabel = margin.placementLabel { return placementLabel }
         switch margin.resolution {
         case .unresolved, .absentFromRecipientEdition, .ambiguous: return nil
-        default: return Build23ImportedLayerPresentation.marginResolutionLabel(margin.resolution)
+        default:
+            return Build23ImportedLayerPresentation.marginResolutionLabel(
+                margin.resolution, isApproximate: margin.isApproximatePlacement)
         }
     }
 

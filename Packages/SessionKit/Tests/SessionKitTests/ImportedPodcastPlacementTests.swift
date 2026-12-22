@@ -188,13 +188,13 @@ final class ImportedPodcastPlacementTests: XCTestCase {
         layer target: inout ImportedCommentaryLayer,
         acoustic: [String: ImportedAnchorResolution] = [:],
         digest: String = "same",
-        hasTranscript: Bool = false,
+        transcript: TranscriptTimeline? = nil,
         recipientDurationMs: Int? = nil
     ) -> [ImportedCommentaryInterjection] {
         let fused = ImportedPodcastPlacement.fuse(
-            queries: queries(records), records: records, acoustic: acoustic, recipientTranscript: nil)
+            queries: queries(records), records: records, acoustic: acoustic, recipientTranscript: transcript)
         return ImportedPodcastPlacement.apply(
-            fused, to: records, layer: &target, recipientDigest: digest, hasTranscript: hasTranscript,
+            fused, to: records, layer: &target, recipientDigest: digest,
             recipientDurationMs: recipientDurationMs)
     }
 
@@ -271,7 +271,7 @@ final class ImportedPodcastPlacementTests: XCTestCase {
         XCTAssertEqual(target.sourceResolutionStatus, .contextOnly)
 
         // The same on a pass whose acoustic step found nothing at all (it threw, so the answer is empty).
-        records = pass(records, layer: &target, acoustic: [:], hasTranscript: true)
+        records = pass(records, layer: &target, acoustic: [:])
         XCTAssertEqual(records[1].resolution.evidenceClass, .unresolved)
     }
 
@@ -312,7 +312,7 @@ final class ImportedPodcastPlacementTests: XCTestCase {
         var target = layer(id: "layer")
         var records = [record(id: "a", senderMs: 18_838)]
         for passNumber in 1...2 {
-            records = pass(records, layer: &target, hasTranscript: passNumber == 2)
+            records = pass(records, layer: &target)
             XCTAssertEqual(records[0].resolution.evidenceClass, .timestampFallback, "pass \(passNumber)")
             XCTAssertEqual(records[0].resolution.localMediaTimeMs, 18_838, "pass \(passNumber)")
             XCTAssertEqual(target.sourceResolutionStatus, .resolved, "pass \(passNumber)")
@@ -328,7 +328,7 @@ final class ImportedPodcastPlacementTests: XCTestCase {
         var sameEdition = layer(id: "layer", resolvedRecipientEditionSHA256: "same")
         let weaker = ["a": ImportedAnchorResolution(evidenceClass: .unresolved)]
         let kept = ImportedPodcastPlacement.apply(
-            weaker, to: records, layer: &sameEdition, recipientDigest: "same", hasTranscript: false)
+            weaker, to: records, layer: &sameEdition, recipientDigest: "same")
         XCTAssertEqual(kept[0].resolution, placed)
         XCTAssertEqual(sameEdition.sourceResolutionStatus, .resolved,
                        "the status follows the resolutions as stored, not the proposed ones")
@@ -336,14 +336,14 @@ final class ImportedPodcastPlacementTests: XCTestCase {
 
         var otherEdition = layer(id: "layer", resolvedRecipientEditionSHA256: "old")
         let replaced = ImportedPodcastPlacement.apply(
-            weaker, to: records, layer: &otherEdition, recipientDigest: "new", hasTranscript: false)
+            weaker, to: records, layer: &otherEdition, recipientDigest: "new")
         XCTAssertEqual(replaced[0].resolution.evidenceClass, .unresolved)
         XCTAssertEqual(otherEdition.sourceResolutionStatus, .contextOnly)
         XCTAssertEqual(otherEdition.resolvedRecipientEditionSHA256, "new", "set on every pass")
 
         var unknownEdition = layer(id: "layer")
         _ = ImportedPodcastPlacement.apply(
-            [:], to: records, layer: &unknownEdition, recipientDigest: "new", hasTranscript: true)
+            [:], to: records, layer: &unknownEdition, recipientDigest: "new")
         XCTAssertEqual(unknownEdition.resolvedRecipientEditionSHA256, "new")
     }
 
@@ -352,7 +352,7 @@ final class ImportedPodcastPlacementTests: XCTestCase {
         let records = [record(id: "a", senderMs: 10_000, resolution: before)]
         var target = layer(id: "layer")
         let updated = ImportedPodcastPlacement.apply(
-            [:], to: records, layer: &target, recipientDigest: "digest", hasTranscript: false)
+            [:], to: records, layer: &target, recipientDigest: "digest")
         XCTAssertEqual(updated[0].resolution, before)
         XCTAssertEqual(target.sourceResolutionStatus, .ambiguous)
     }
