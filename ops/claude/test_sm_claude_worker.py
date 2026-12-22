@@ -1346,7 +1346,8 @@ class DesignRunTests(unittest.TestCase):
 
     def test_the_prompt_is_the_brief_filled_in(self):
         self.h.plan({'handoff': 'x'})
-        w.run_design(self.ops(), 1, [41, 42, 43])
+        with unittest.mock.patch.object(w, 'DESIGN_MODEL', 'design-model-marker'):
+            w.run_design(self.ops(), 1, [41, 42, 43])
         [call] = self.h.calls()
         prompt = call['prompt']
         for text in ('This run\'s batch: Finding a friend', '- #41 Flow step 41', '- #43 Flow step 43',
@@ -1358,8 +1359,7 @@ class DesignRunTests(unittest.TestCase):
         self.assertNotIn('xcodebuild-lane', prompt)       # the build rules are not this job's
         self.assertNotIn("A cloud thread's pass", prompt)   # the cloud tail of the brief is not the worker's
         self.assertNotIn('REST only', prompt)
-        self.assertEqual(call['argv'][call['argv'].index('--model') + 1], w.DESIGN_MODEL)   # design goes up to Opus; builds stay on MODEL
-        self.assertNotEqual(w.DESIGN_MODEL, w.MODEL)
+        self.assertEqual(call['argv'][call['argv'].index('--model') + 1], 'design-model-marker')   # the design pass's own setting
         self.assertEqual(call['argv'][call['argv'].index('--permission-mode') + 1], 'dontAsk')
 
     def test_the_prompt_carries_the_ask_family(self):

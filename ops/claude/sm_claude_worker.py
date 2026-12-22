@@ -18,7 +18,7 @@ Job order (as the Codex worker's, which this replaces after 2026-10-15):
 2. A `ready` issue that carries `where:mac`. A pending hand-off first, then `priority`,
    regressions and reverts, `found-on-phone`, the focus milestone, then oldest.
 3. A design pass (#3866): one batch of `needs-design` issues that scripts/design_queue.py picks. The child
-   sends ops/claude/design-pass-brief.md to the same kind of headless session on Opus, which reads, drafts one design for
+   sends ops/claude/design-pass-brief.md to the same kind of headless session, which reads, drafts one design for
    the batch, has a fresh reviewer read it, then posts a **Design** comment on each issue and swaps the label.
    It writes no code and opens no PR. Its stop note (`stopping: design pass, K of M designed`) paces the
    picker and tells scripts/sm_sweep.py (rule 14) the pass is alive.
@@ -88,10 +88,10 @@ HOME_DIR = Path(os.environ.get('SM_CLAUDE_WORKER_HOME') or sm_paths.state_dir('c
 
 CLAUDE = Path(os.environ.get('SM_CLAUDE_CLI', str(Path.home() / '.local' / 'bin' / 'claude')))
 KEYCHAIN_SERVICE = 'claude-code-oauth'     # the audit job's token (ops/codex/sm_codex_audit.py)
-# Sonnet builds and finishes; Opus designs (owner, 2026-12-22, #6802: Sonnet by default, design and
-# investigation go up to Opus).
+# Sonnet builds, finishes and designs an issue batch (owner, 2026-12-22, #6802: Sonnet by default; systemic
+# design, investigation and the audit go up to Opus). The design pass keeps its own setting so it can move alone.
 MODEL = os.environ.get('SM_CLAUDE_WORKER_MODEL', 'sonnet')
-DESIGN_MODEL = os.environ.get('SM_CLAUDE_WORKER_DESIGN_MODEL', 'opus')
+DESIGN_MODEL = os.environ.get('SM_CLAUDE_WORKER_DESIGN_MODEL', 'sonnet')
 EFFORT = os.environ.get('SM_CLAUDE_WORKER_EFFORT', 'high')
 RUN_TIMEOUT_S = int(os.environ.get('SM_CLAUDE_WORKER_TIMEOUT_MIN', '90')) * 60  # under the Dial's 2 h "quiet" line
 MAX_TURNS = os.environ.get('SM_CLAUDE_WORKER_MAX_TURNS', '250')
