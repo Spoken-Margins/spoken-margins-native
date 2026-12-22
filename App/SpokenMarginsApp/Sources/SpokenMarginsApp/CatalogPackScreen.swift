@@ -1,8 +1,9 @@
 import SwiftUI
 import SessionKit
 
-/// One pack on the drawer's Packs chip (#4285 §2a): its own section with two rows, so a tap on one can never reach the
-/// other. Row 1 opens the Pack screen; row 2 is the pack button.
+/// One pack on the drawer's Packs chip (#4285 §2a): its own section of rows, so a tap on one can never reach another.
+/// Row 1 opens the Pack screen; then the pack's taster, when it has one (#6005), so tasting comes before following;
+/// then the pack button.
 struct CatalogPackSection: View {
     @EnvironmentObject private var drawer: CatalogDrawerModel
     let pack: SourceCatalogPack
@@ -14,9 +15,30 @@ struct CatalogPackSection: View {
             }
             .listRowBackground(Color.clear)
             .accessibilityIdentifier("catalog.pack.\(pack.id)")
+            if let listing = drawer.tasterListing(for: pack) {
+                CatalogPackTasterRow(listing: listing)
+            }
             CatalogPackButton(pack: pack)
                 .listRowBackground(Color.clear)
         }
+    }
+}
+
+/// A pack's taster inside the drawer (#6005), on the Packs chip and the Pack screen.
+struct CatalogPackTasterRow: View {
+    @EnvironmentObject private var drawer: CatalogDrawerModel
+    let listing: CatalogTasterListing
+
+    var body: some View {
+        CatalogTasterRow(
+            listing: listing,
+            state: drawer.tasterStarts[listing.id],
+            isOffline: drawer.isOffline,
+            isWaiting: drawer.isStartingSomething,
+            identifier: "catalog.taster.\(listing.id)"
+        ) { drawer.playTaster(listing) }
+        .equatable()
+        .listRowBackground(Color.clear)
     }
 }
 
@@ -72,19 +94,19 @@ struct CatalogPackButton: View {
                     ProgressView()
                     Text(CatalogPackWords.buttonTitle(state))
                 }
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .accessibilityElement(children: .combine)
             case .followedAll:
                 Label(CatalogPackWords.buttonTitle(state), systemImage: "checkmark")
-                    .font(.body.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             case .retry(let failed):
-                followButton(title: CatalogPackWords.buttonTitle(state))
+                followButton(title: CatalogPackWords.buttonTitle(state), symbol: "arrow.clockwise")
                 Text(CatalogPackWords.retryFootnote(failed: failed))
                     .font(.footnote)
                     .foregroundStyle(AppColors.secondaryText)
             case .followRest, .followAll:
-                followButton(title: CatalogPackWords.buttonTitle(state))
+                followButton(title: CatalogPackWords.buttonTitle(state), symbol: "plus")
             }
         }
         // The button's label is centred, and a plain list starts a row's separator at its first text, so the line
@@ -94,16 +116,18 @@ struct CatalogPackButton: View {
         .accessibilityIdentifier("catalog.pack.\(pack.id).followAll")
     }
 
-    private func followButton(title: String) -> some View {
+    /// A small `softGreen` capsule, "+ Follow all N" (#6005), so it reads as the pack's action, under its taster.
+    private func followButton(title: String, symbol: String) -> some View {
         Button { drawer.followAll(pack) } label: {
-            Text(title).font(.body.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+            Label(title, systemImage: symbol).labelStyle(.titleAndIcon)
         }
-        .filledActionButton()
+        .buttonStyle(GuidedListenButtonStyle())
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
 /// The Pack screen (#4285 §2b), pushed inside the drawer: summary, pace, the pack button and a note, then one row per
-/// visible source in §2f order with its pace, Follow control and a More menu (Unfollow, Not for me).
+/// visible source in §2f order with its pace, Follow control and a More menu (Unfollow, No more <source>).
 struct CatalogPackScreen: View {
     @EnvironmentObject private var drawer: CatalogDrawerModel
     let packId: String
@@ -141,6 +165,10 @@ struct CatalogPackScreen: View {
             Section {
                 Text(pack.summary).font(.body)
                 Text(drawer.footnote(for: pack)).font(.footnote).foregroundStyle(AppColors.secondaryText)
+                // The same taster row as on the Packs chip, above Follow all and the source list (#6005).
+                if let listing = drawer.tasterListing(for: pack) {
+                    CatalogPackTasterRow(listing: listing)
+                }
                 CatalogPackButton(pack: pack)
                 Text(CatalogPackWords.followingNote).font(.footnote).foregroundStyle(AppColors.secondaryText)
             }
@@ -192,7 +220,7 @@ private struct CatalogPackSourceRow: View {
             if state == .followed {
                 Button(CatalogPackWords.unfollowTitle) { drawer.unfollowFromPack(entry) }
             }
-            Button(FollowingDismissMessages.notForMeTitle) { drawer.notForMeFromPack(entry) }
+            Button(CatalogPackWords.noMoreTitle(source: entry.title)) { drawer.notForMeFromPack(entry) }
         }
     }
 
@@ -231,7 +259,8 @@ private struct CatalogPackSourceRow: View {
             if state == .followed {
                 Button(CatalogPackWords.unfollowTitle, systemImage: "minus.circle") { drawer.unfollowFromPack(entry) }
             }
-            Button(FollowingDismissMessages.notForMeTitle, systemImage: FollowingDismissMessages.notForMeSystemImage, role: .destructive) {
+            // Hear less's one-result form on a source (#5875): No more <source>, no sheet.
+            Button(CatalogPackWords.noMoreTitle(source: entry.title), systemImage: "hand.thumbsdown", role: .destructive) {
                 drawer.notForMeFromPack(entry)
             }
         } label: {
@@ -246,7 +275,7 @@ private struct CatalogPackSourceRow: View {
     }
 }
 
-/// The Not for me screen (#4285 §2c): each hidden source with Show again, newest first. Show again removes the hide
+/// The Hidden shows screen (#4285 §2c, was "Not for me"; #5875): each hidden source with Show again, newest first. Show again removes the hide
 /// and doesn't follow; when the last row goes, the screen pops back.
 struct CatalogNotForMeScreen: View {
     @EnvironmentObject private var drawer: CatalogDrawerModel
@@ -279,23 +308,11 @@ struct CatalogNotForMeScreen: View {
         .accessibilityIdentifier("catalog.notForMeScreen")
     }
 
+    /// The same row Rules › Hear less › Hidden shows draws (#5875).
     private func row(_ source: NotForMeStore.HiddenSource) -> some View {
-        CatalogShowRowLayout(artworkURL: source.artworkURL.flatMap(URL.init(string:))) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(source.title).font(.headline)
-                Text(CatalogPackWords.hiddenOn(source.hiddenAt)).font(.caption).foregroundStyle(AppColors.secondaryText)
-            }
-        } control: {
-            Button {
-                Task { await drawer.showAgain(source, feedURL: drawer.feedURL(for: source)) }
-            } label: {
-                Text(CatalogPackWords.showAgainTitle).frame(minHeight: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.bordered)
-            .accessibilityLabel("\(CatalogPackWords.showAgainTitle), \(source.title)")
+        HearLessHiddenShowRow(title: source.title, artworkURL: source.artworkURL, hiddenAt: source.hiddenAt) {
+            await drawer.showAgain(source, feedURL: drawer.feedURL(for: source))
         }
-        .padding(.vertical, 4)
-        .listRowBackground(Color.clear)
     }
 }
 

@@ -102,7 +102,7 @@ struct CalendarLinkContent: View {
             .disabled(asking)
             .padding(.top, 20)
             .accessibilityIdentifier("calendar.link")
-            Label("Your calendar stays on this phone.", systemImage: "lock.fill")
+            Label("Read on this phone.", systemImage: "lock.fill")
                 .font(.footnote)
                 .foregroundStyle(AppColors.secondaryText)
                 .frame(maxWidth: .infinity)
@@ -339,7 +339,7 @@ struct CalendarSettingsScreen: View {
             } header: {
                 Text("Suggest meetings from")
             } footer: {
-                Label("Read on this phone only. Nothing from your calendar is sent anywhere.", systemImage: "lock.fill")
+                Label("Read on this phone. A meeting's name, people and notes go into its session. They leave the phone when you share that session, and the name also goes with its Margins if you send Margins to Readwise or a notes folder.", systemImage: "lock.fill")
             }
             Section {
                 Toggle("Remind me a minute before", isOn: Binding(

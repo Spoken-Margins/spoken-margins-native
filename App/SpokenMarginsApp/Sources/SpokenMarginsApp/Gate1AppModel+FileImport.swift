@@ -37,7 +37,7 @@ extension Gate1AppModel {
                 title: enteredTitle.isEmpty ? parsed.title : enteredTitle,
                 mediaType: "text",
                 text: parsed.text,
-                externalReference: "manual-import",
+                externalReference: DraftMatch.manualPasteReference,
                 status: deterministicMap == nil ? "needs_listening_map" : "ready",
                 externalReferenceType: "manual"
             )
@@ -57,6 +57,7 @@ extension Gate1AppModel {
                 selectedItem = try loadItemDetail(id: item.id, store: store)
             }
             diagnostics["lastImport"] = item.id
+            checkPastedDraft(item) // a paste can be the next draft of a document here (#6006)
             markOnboardingSteps([.addedOwnSource])
             importTitle = ""
             importText = ""
@@ -260,10 +261,15 @@ extension Gate1AppModel {
             return (imported, stage(url, itemId: itemId, kind: .docx, originalStore: originalStore, failures: &stagingFailures))
         }
         guard url.pathExtension.lowercased() == "pdf" else {
-            return (ImportedSourceText(
-                text: try String(contentsOf: url, encoding: .utf8),
-                documentStructure: nil
-            ), nil)
+            // The one plain-text decoder (#6457): UTF-8, UTF-16 and Windows-1252 read; a binary file is refused as before.
+            // A generous ceiling, checked before the file is read; a refused file gets its own sentence (#6457).
+            if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > PlainTextFileDecoding.appMaximumBytes {
+                throw PlainTextFileRefusal(.tooLarge(megabytes: PlainTextFileDecoding.appMaximumBytes / 1_000_000), fileName: url.lastPathComponent)
+            }
+            guard let text = PlainTextFileDecoding.decode(try Data(contentsOf: url)) else {
+                throw PlainTextFileRefusal(.unreadable, fileName: url.lastPathComponent)
+            }
+            return (ImportedSourceText(text: text, documentStructure: nil), nil)
         }
         #if canImport(PDFKit)
         let staged = stage(url, itemId: itemId, kind: .pdf, originalStore: originalStore, failures: &stagingFailures)
@@ -354,9 +360,10 @@ extension Gate1AppModel {
         for prepared in prepared {
             do {
                 // A text file whose words are already here is reopened, not added again; a revised one is a new item
-                // linked to the draft before it (#5523). PDFs keep their own edition path.
+                // linked to the draft before it (#5523). A PDF is only ever asked about, never linked or reopened by its
+                // words (#6006, #6014).
                 var draft: DraftImportResult?
-                if prepared.item.mediaType == "text" {
+                if DraftMatch.takesPart(prepared.item) {
                     switch try DraftImportPlanner.plan(
                         prepared.item, fileNameStem: DraftMatch.fileNameStem(prepared.item.externalReference), repository: store) {
                     case .alreadyHere(var existing):

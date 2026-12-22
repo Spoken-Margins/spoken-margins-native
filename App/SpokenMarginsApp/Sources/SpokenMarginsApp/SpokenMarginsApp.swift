@@ -132,6 +132,8 @@ struct SpokenMarginsApp: App {
         ListeningEditionShortcutBridge.model = model
         #endif
         OutsideBookBridge.model = model // Resume takes a book session back off its book (#1989)
+        // Before the app delegate files a Watch transfer that woke the app, so an "On this episode" Margin reaches its item (#6522).
+        PlayerRunController.attach(model)
         #if SM_LOCKED_MARGIN_SPIKE
         model.installLockedMarginIntentBridge() // phone builds only (#3086)
         #endif
@@ -206,7 +208,9 @@ struct SpokenMarginsApp: App {
             ),
             episodes: .live(model),
             guide: guide,
-            guidedListen: { [weak model] sourceId in await model?.startGuidedListen(sourceId: sourceId) ?? false }
+            guidedListen: { [weak model] sourceId in await model?.startGuidedListen(sourceId: sourceId) ?? false },
+            // Listen without following, and the pack tasters (#6005).
+            taste: .live(model)
         )
         model.notForMe.catalog = { [weak drawer] in drawer?.catalog }
         // A closed "Suggested by your AI" preview drops what it settled: what it followed, and what it couldn't offer.
@@ -270,6 +274,7 @@ struct SpokenMarginsApp: App {
                 .preferredColorScheme(UITestingHooks.appearanceRequest.flatMap { $0 == "dark" ? ColorScheme.dark : ($0 == "light" ? .light : nil) })
                 .onReceive(NotificationCenter.default.publisher(for: ListeningReadyNotifications.opened)) { _ in model.openReadyListeningEdition() }
                 .onOpenURL(perform: open)
+                .screenshotChecksSheet(on: .root)
                 .onCompatibleChange(of: scenePhase) { phase in
                     if phase == .active {
                         MainThreadOperationLabels.shared.scoped("scene.active") { model.handleAppBecameActive() }
@@ -281,6 +286,8 @@ struct SpokenMarginsApp: App {
                         }
                         // A decision made in iOS Settings, or Margins that waited through a relaunch, are settled wherever the listener is (#4715).
                         SpeechAskController.shared.reconcile(model: model)
+                        // Pictures a screenshot shortcut asked to have checked are asked about once (#5838).
+                        ScreenshotChecksController.shared.look()
                     } else if phase == .inactive || phase == .background {
                         MainThreadOperationLabels.shared.scoped("scene.inactiveOrBackground") { model.handleAppBecameInactiveOrBackground(entersBackground: phase == .background) }
                         MainThreadOperationLabels.shared.scoped("scene.inactiveOrBackground.zoteroNotes") { ZoteroNoteSync.shared.stop() }
@@ -302,6 +309,10 @@ struct SpokenMarginsApp: App {
                 #endif
                 .task {
                     MainThreadOperationLabels.shared.scoped("launch.sourceLinkHandoffs") { model.importPendingSourceLinkHandoffs() }
+                    // A share sent while the app stays in front, beside Safari on an iPad, arrives without leaving it (#6529).
+                    ExtensionHandoffWatch.shared.start { [weak model] in
+                        MainThreadOperationLabels.shared.scoped("extensionHandoff.signal") { model?.importPendingSourceLinkHandoffs() }
+                    }
                     SpeechAskController.shared.reconcile(model: model)
                     #if DEBUG
                     // The screen tour's packets (#3237) open the way a listener's tap does.

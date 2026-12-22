@@ -92,7 +92,7 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
     /// Past half a second it prints the main thread's stack, so the lane log shows what the backlog is.
     private static func drainMainQueue(label: String) -> TimeInterval {
         let start = Date()
-        let watch = MainThreadStallWatch(label: label)
+        let watch = MainThreadStallWatch(label: "the drain \(label)")
         defer { watch.finish() }
         let drained = MainQueueDrainFlag()
         DispatchQueue.main.async { DispatchQueue.main.async { drained.done = true } }
@@ -6216,6 +6216,7 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
         }
         let document = try XCTUnwrap(PDFDocument(url: file))
         XCTAssertEqual(NativePDFDocumentExtractor.pagesToReadFromPictures(in: document), [0, 1], "no text layer on either page")
+        XCTAssertTrue(NativePDFDocumentExtractor.drawsPicture(try XCTUnwrap(document.page(at: 0))), "a scan draws its page picture")
 
         let extracted = try NativePDFDocumentExtractor.extractStructured(fromFile: file, sourceSHA256: nil)
         let lower = extracted.document.text.lowercased()
@@ -6519,6 +6520,9 @@ final class Gate1AppModelWorkflowTests: XCTestCase {
         try FileManager.default.copyItem(at: fixture, to: file)
         let document = try XCTUnwrap(PDFDocument(url: file))
         XCTAssertEqual(document.outlineRoot?.numberOfChildren, 20, "the fixture carries its outline")
+        // Its pages are short and read alike but draw no picture: typed words, never a scan to read (#6603).
+        XCTAssertFalse(NativePDFDocumentExtractor.drawsPicture(try XCTUnwrap(document.page(at: 1))))
+        XCTAssertEqual(NativePDFDocumentExtractor.pagesToReadFromPictures(in: document), [])
 
         let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
         model.resetAndSeed()

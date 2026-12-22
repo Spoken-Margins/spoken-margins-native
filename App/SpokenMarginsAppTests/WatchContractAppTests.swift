@@ -105,7 +105,8 @@ final class WatchContractAppTests: XCTestCase {
 
         try deliver(receiver, margin, bytes: "aac-fast")
         reply = await receiver.handle(try overTheWire(envelope(.marginDetails(margin)))).value
-        XCTAssertEqual(reply.answers.first?.outcome, .alreadyFiled)
+        // The filing pass this message ran answers first-hand, and the fast lane now carries that answer (#6552).
+        XCTAssertEqual(reply.answers.map(\.outcome), [.filed])
         XCTAssertEqual(reply.answers.first?.receipt.sha256, try sha("aac-fast"))
         XCTAssertEqual(reply.answers.first?.filedWords, "Filed in a quick session")
     }
@@ -133,6 +134,24 @@ final class WatchContractAppTests: XCTestCase {
         receiver.nowPlayingChanged(nil)
         let none = await receiver.handle(try overTheWire(envelope(.hello(holding: [])))).value
         XCTAssertNil(none.board.nowPlaying, "nothing loaded: the Watch goes back to its single Record")
+    }
+
+    /// #6695: Done on the Watch arrives as the Margin's details marked with the item it paused. The phone asks to play it
+    /// again at once, on arrival, not after a filing pass; an unmarked Margin (Discard, nothing paused) asks nothing.
+    func testAMarginMarkedByDoneAsksToPlayAgainOnArrivalAndAnUnmarkedOneDoesNot() async throws {
+        let receiver = makeReceiver(LiveSessionFileWorker(clock: { .distantPast }, root: root))
+        var asked: [(String?, String)] = []
+        receiver.resumeAfterMargin = { asked.append(($0.resumesItemId, $1)) }
+        receiver.runTransport = { _ in XCTFail("Done sends no bare Play") }
+        let marked = WatchMarginTransfer(id: "w-done", wallStart: Date(), durationMs: 2_000, resumesItemId: "ep")
+
+        let reply = receiver.handle(try overTheWire(envelope(.marginDetails(marked))))
+        XCTAssertEqual(asked.map(\.0), ["ep"], "asked before the reply's filing pass")
+        XCTAssertEqual(asked.map(\.1), ["details"])
+        _ = await reply.value
+
+        _ = await receiver.handle(try overTheWire(envelope(.marginDetails(WatchMarginTransfer(id: "w-plain", wallStart: Date(), durationMs: 2_000))))).value
+        XCTAssertEqual(asked.count, 1, "an unmarked Margin asks nothing")
     }
 
     /// #3494: a command the player refuses changes nothing that would send a board, yet the Watch has already flipped its

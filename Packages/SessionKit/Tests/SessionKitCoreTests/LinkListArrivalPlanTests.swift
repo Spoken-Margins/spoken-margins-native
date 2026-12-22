@@ -438,6 +438,30 @@ final class LinkListArrivalPlanTests: XCTestCase {
         XCTAssertNil(LinkListArrivalRecord.decode(Data("{}".utf8)))
     }
 
+    /// #6373 audit: a pasted reply's "ready to add" line was stored while its Preview was up, and iOS can end the app
+    /// with the Preview on screen. No Preview comes back after a relaunch, so a later run reads the "Not added" line.
+    func testAReadyToAddLineDoesNotOutliveTheRunThatShowedItsPreview() throws {
+        let suite = "arrival-run-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        LinkListArrivalRecord(
+            title: "Stops", date: date, summary: "3 stops from Claude for \u{201C}Essay\u{201D}, ready to add.",
+            ifThisRunEnds: "Not added: 3 stops from Claude for \u{201C}Essay\u{201D}."
+        ).save(to: defaults)
+        let stored = try XCTUnwrap(LinkListArrivalRecord.load(from: defaults))
+
+        XCTAssertEqual(LinkListArrivalRecord.resultLine(stored), "3 stops from Claude for \u{201C}Essay\u{201D}, ready to add.")
+        XCTAssertEqual(LinkListArrivalRecord.resultLine(stored, run: "a later run"),
+                       "Not added: 3 stops from Claude for \u{201C}Essay\u{201D}.")
+        let settled = LinkListArrivalRecord(title: "Stops", date: date, summary: "3 stops added to \u{201C}Essay\u{201D}.")
+        XCTAssertEqual(LinkListArrivalRecord.resultLine(settled, run: "a later run"), "3 stops added to \u{201C}Essay\u{201D}.",
+                       "a record with nothing pending reads the same in every run")
+        let older = Data(#"{"title":"Stops","date":"2027-01-15T08:00:00Z","summary":"Added."}"#.utf8)
+        XCTAssertEqual(LinkListArrivalRecord.resultLine(LinkListArrivalRecord.decode(older), run: "a later run"), "Added.",
+                       "a record from a build before #6373 still reads")
+    }
+
     // MARK: Burst: the same list by two routes is one collection
 
     func testTheSameListFromPasteAndFromAFileSharesOneKey() throws {

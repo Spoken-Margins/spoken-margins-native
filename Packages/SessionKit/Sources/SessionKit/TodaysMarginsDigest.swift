@@ -75,7 +75,7 @@ public enum TodaysMarginsDigest {
             .compactMap { candidate -> Entry? in
                 let margin = candidate.margin
                 guard margin.status == "active" else { return nil }
-                let takenAt = madeAt[margin.id] ?? margin.recordedAt(in: candidate.session)
+                let takenAt = madeAt[margin.sessionScopedId] ?? margin.recordedAt(in: candidate.session)
                 guard calendar.isDate(takenAt, inSameDayAs: day) else { return nil }
                 let words = words(of: margin)
                 let isSpoken = margin.captureKind != .written
@@ -87,16 +87,20 @@ public enum TodaysMarginsDigest {
         return ordered(found)
     }
 
-    /// When each Margin that was saved from a live session was made there, by the id it has in the database. A record
-    /// saved before the links were kept (`savedMarginIds` nil) adds nothing, and its Margins keep their stored time.
+    /// When each Margin that was saved from a live session was made there, keyed by `LiveSessionMarginPlacer.savedKey`
+    /// (its session-scoped id): Margin ids are numbered per session, so a bare id like `ij-001` would date every other
+    /// session's first Margin too (#6435). A record saved before the links were kept (`savedMarginIds` nil) adds
+    /// nothing, and its Margins keep their stored time.
     public static func madeAt(records: [LiveSessionRecord]) -> [String: Date] {
         var made: [String: Date] = [:]
         // An outside book's later sessions count too (#1989).
-        for part in records.flatMap(OutsideBookAppend.parts(of:)) {
-            guard let links = part.savedMarginIds else { continue }
-            let markedAt = Dictionary(part.session.margins.map { ($0.id, $0.markedAt) }, uniquingKeysWith: { first, _ in first })
-            for (liveId, storedId) in links {
-                if let at = markedAt[liveId] { made[storedId] = at }
+        for record in records {
+            for part in OutsideBookAppend.parts(of: record) {
+                guard let links = part.savedMarginIds else { continue }
+                let markedAt = Dictionary(part.session.margins.map { ($0.id, $0.markedAt) }, uniquingKeysWith: { first, _ in first })
+                for (liveId, storedId) in links {
+                    if let at = markedAt[liveId] { made[LiveSessionMarginPlacer.savedKey(itemId: record.itemId, savedId: storedId)] = at }
+                }
             }
         }
         return made

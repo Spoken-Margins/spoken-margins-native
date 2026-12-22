@@ -3,6 +3,7 @@ package clubs
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -99,11 +100,11 @@ func TestReplyBoxCaps(t *testing.T) {
 		t.Fatalf("10 MB plus one byte: %v, want ErrTooLarge", err)
 	}
 	for i := 1; i <= ReplyMaxPosts; i++ {
-		if _, err := s.Post(c.id, c.post, answer(100, "a"), t0); err != nil {
+		if _, err := s.Post(c.id, c.post, answer(100, fmt.Sprint("a", i)), t0); err != nil {
 			t.Fatalf("post %d: %v", i, err)
 		}
 	}
-	if _, err := s.Post(c.id, c.post, answer(100, "a"), t0); !errors.Is(err, ErrClubFull) {
+	if _, err := s.Post(c.id, c.post, answer(100, "one more"), t0); !errors.Is(err, ErrClubFull) {
 		t.Fatalf("21st post: %v, want ErrClubFull", err)
 	}
 
@@ -111,7 +112,7 @@ func TestReplyBoxCaps(t *testing.T) {
 	s, c = open(t), newClub(6)
 	madeReply(t, s, c)
 	for i := 0; i < 5; i++ {
-		if _, err := s.Post(c.id, c.post, answer(ReplyMaxPostBytes, "full"), t0); err != nil {
+		if _, err := s.Post(c.id, c.post, answer(ReplyMaxPostBytes, fmt.Sprint("full ", i)), t0); err != nil {
 			t.Fatalf("full answer %d: %v", i, err)
 		}
 	}
@@ -182,7 +183,7 @@ func TestAClosedBoxTakesNoPostsAndItsSenderStillReadsAndReports(t *testing.T) {
 	s, c := open(t), newClub(11)
 	madeReply(t, s, c)
 	for i := 0; i < 2; i++ {
-		if _, err := s.Post(c.id, c.post, answer(100, "a"), t0); err != nil {
+		if _, err := s.Post(c.id, c.post, answer(100, fmt.Sprint("a", i)), t0); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -255,7 +256,7 @@ func TestReplyFolderHoldsExactlyTheDeclaredFiles(t *testing.T) {
 	s, c := open(t), newClub(17)
 	madeReply(t, s, c)
 	for i := 0; i < 2; i++ {
-		if _, err := s.Post(c.id, c.post, answer(64, "p"), t0); err != nil {
+		if _, err := s.Post(c.id, c.post, answer(64, fmt.Sprint("p", i)), t0); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -364,5 +365,47 @@ func TestReplyCountsCountLiveBoxesAndAnsweredOnes(t *testing.T) {
 	}
 	if boxes, _, _ := s.ReplyCounts(linkEnds.AddDate(0, 0, ReplyReadDays)); boxes != 0 {
 		t.Fatalf("boxes past readsUntil still counted: %d", boxes)
+	}
+}
+
+// A friend's "Try again" after a send whose answer was lost (#6538): the page posts the same sealed bytes again, and
+// the box answers with the number it already gave instead of keeping the answer twice. That holds when the box has
+// since filled and when the first copy was disabled by a report; a different post of the same size is still a post.
+func TestARetryOfTheSameSealedAnswerIsStoredOnce(t *testing.T) {
+	s, c := open(t), newClub(18)
+	madeReply(t, s, c)
+	first := answer(100, "the answer")
+	seq, err := s.Post(c.id, c.post, first, t0)
+	if err != nil || seq != 1 {
+		t.Fatalf("first post: %d %v", seq, err)
+	}
+	total := s.Total()
+	if again, err := s.Post(c.id, c.post, first, t0.Add(time.Minute)); err != nil || again != 1 {
+		t.Fatalf("the same bytes again: %d %v, want 1 nil", again, err)
+	}
+	if got, _ := s.List(c.id, c.read, 0, t0); len(got) != 1 || s.Total() != total {
+		t.Fatalf("after a retry the box lists %v and the pool holds %d, want one post and %d", got, s.Total(), total)
+	}
+	if other, err := s.Post(c.id, c.post, answer(100, "another answer"), t0); err != nil || other != 2 {
+		t.Fatalf("another answer of the same size: %d %v, want 2 nil", other, err)
+	}
+	// A retry still answers once the box is full.
+	for i := 3; i <= ReplyMaxPosts; i++ {
+		if _, err := s.Post(c.id, c.post, answer(100, fmt.Sprint("fill ", i)), t0); err != nil {
+			t.Fatalf("post %d: %v", i, err)
+		}
+	}
+	if again, err := s.Post(c.id, c.post, first, t0); err != nil || again != 1 {
+		t.Fatalf("a retry into a full box: %d %v, want 1 nil", again, err)
+	}
+	// A retry of a post a report disabled is not stored again.
+	if err := s.DisablePost(c.id, c.read, 1, t0); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := s.Post(c.id, c.post, first, t0); err != nil || again != 1 {
+		t.Fatalf("a retry of a disabled post: %d %v, want 1 nil", again, err)
+	}
+	if got, _ := s.List(c.id, c.read, 0, t0); len(got) != ReplyMaxPosts {
+		t.Fatalf("the box lists %d posts, want %d", len(got), ReplyMaxPosts)
 	}
 }

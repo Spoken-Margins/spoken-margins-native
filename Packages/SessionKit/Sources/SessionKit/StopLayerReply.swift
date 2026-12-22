@@ -31,10 +31,26 @@ public struct StopLayerReply: Equatable, Sendable {
         public var quote: String
         /// Why it's worth hearing, trimmed and cut at a word to `maxNoteCharacters`.
         public var note: String
+        /// The AI says the passage repeats something the listener has already heard (#5872): an offer to skip it, never
+        /// a skip. From `"heard": true`.
+        public var heard: Bool
+        /// For audio: the AI's guess at where the passage starts, in milliseconds, from `"at"` (seconds, or "h:mm:ss" /
+        /// "m:ss"). Used only when the quote can't be found in a timed transcript, and then the stop says "About here".
+        public var atMs: Int?
+        /// For audio: the publisher chapter the passage is in, from `"chapter"`, the last fallback for its place.
+        public var chapter: String?
+        /// The AI says the source's useful part ends here (#6468): from `quote` on, the rest repeats what the listener has
+        /// heard or drifts from the topic, and the note says why. An offer to move on, never a skip, and never a place
+        /// Next Stop or Skim goes to. From `"end": true`; it wins over `heard`.
+        public var end: Bool
 
-        public init(quote: String, note: String) {
+        public init(quote: String, note: String, heard: Bool = false, atMs: Int? = nil, chapter: String? = nil, end: Bool = false) {
             self.quote = quote
             self.note = note
+            self.heard = heard && !end
+            self.atMs = atMs
+            self.chapter = chapter
+            self.end = end
         }
     }
 
@@ -124,7 +140,11 @@ public struct StopLayerReply: Equatable, Sendable {
                     continue
                 }
                 guard stops.count < maxStops else { continue }
-                stops.append(Stop(quote: quote, note: note))
+                stops.append(Stop(
+                    quote: quote, note: note, heard: (stopFields?["heard"] as? Bool) ?? false,
+                    atMs: stopFields?["at"].flatMap(parseAt),
+                    chapter: (stopFields?["chapter"] as? String).flatMap(cleanChapter),
+                    end: isTrue(stopFields?["end"])))
             }
             entries.append(Entry(
                 url: (url?.isEmpty ?? true) ? nil : url,
@@ -137,6 +157,48 @@ public struct StopLayerReply: Equatable, Sendable {
             .flatMap { $0.isEmpty ? nil : String($0.prefix(maxByCharacters)).trimmingCharacters(in: .whitespaces) }
         let madeBy: Maker = (object["madeBy"] as? String)?.lowercased() == "person" ? .person : .ai
         return StopLayerReply(by: by, madeBy: madeBy, entries: entries)
+    }
+
+    /// Only a JSON `true`: `"true"`, `1` and anything else are false, so an AI's odd spelling never marks a stop.
+    static func isTrue(_ value: Any?) -> Bool {
+        guard let number = value as? NSNumber else { return false }
+        // JSONSerialization gives true/false as a boolean NSNumber (type "c", on Apple's Foundation and Linux's), 1 as an integer.
+        return String(cString: number.objCType) == "c" && number.boolValue
+    }
+
+    /// The longest `at` a stop may give: 24 hours.
+    public static let maxAtMs = 24 * 60 * 60 * 1_000
+    public static let maxChapterCharacters = 120
+
+    /// `"at"` as milliseconds: a number of seconds (`754`, `754.5`), or a clock (`"12:34"`, `"1:02:03"`, `"754"`). Nil for
+    /// anything else, a negative time or one past `maxAtMs`.
+    public static func parseAt(_ value: Any) -> Int? {
+        var seconds: Double?
+        if value is Bool, !(value is NSNumber) {
+            return nil
+        } else if let number = value as? Int {
+            seconds = Double(number)
+        } else if let number = value as? Double {
+            seconds = number
+        } else if let text = (value as? String)?.trimmingCharacters(in: .whitespaces), !text.isEmpty {
+            let parts = text.split(separator: ":", omittingEmptySubsequences: false)
+            guard (1...3).contains(parts.count) else { return nil }
+            var total = 0.0
+            for (index, part) in parts.enumerated() {
+                guard let piece = Double(part), piece >= 0, index == parts.count - 1 || piece == piece.rounded() else { return nil }
+                if index > 0, piece >= 60 { return nil }
+                total = total * 60 + piece
+            }
+            seconds = total
+        }
+        guard let seconds, seconds.isFinite, seconds >= 0 else { return nil }
+        let ms = Int((seconds * 1_000).rounded())
+        return ms <= maxAtMs ? ms : nil
+    }
+
+    static func cleanChapter(_ text: String) -> String? {
+        let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        return flat.isEmpty ? nil : String(flat.prefix(maxChapterCharacters))
     }
 
     /// The quote as it is looked for: NFC (a reply's decomposed accents match the article's composed ones), trimmed,

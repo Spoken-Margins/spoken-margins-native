@@ -12,7 +12,7 @@ Owner decision 2026-11-18: no per-PR simulator runs; main is tested on a schedul
 reads: a commit status with context `main-t3` whose state is `success` only when every app test passed.
 
 Who reads it:
-- scripts/phone-build. A build of the trunk takes the newest commit in the tip's history that main-t3 passed, not the
+- scripts/phone-build. A build of the trunk takes the nearest commit on the tip's first-parent line that main-t3 passed, not the
   tip itself, and says so when they differ; with none in reach it builds nothing. A build of a named commit (--commit)
   or a hosted build of a commit without a green main-t3 is refused with a line naming the SHA, and phone-build starts
   a main-t3 run on that commit itself (`request`) when it is on main and has no result or a runner fault, so a build
@@ -47,16 +47,23 @@ LAUNCH_CONTEXT = 'release-launch'
 CONTEXTS = (CONTEXT, LAUNCH_CONTEXT)
 WORKFLOW = 'main-t3.yml'
 DEFAULT_REPO = 'Spoken-Margins/spoken-margins-native'
-# How far back in the tip's history a trunk build looks for a commit main-t3 passed. main-t3 runs every 3 hours and on
-# a push (with a 3-hour floor), so a green commit is normally a few merges back; 100 covers a busy day.
-HISTORY_DEPTH = 100
+# How far back in the tip's history a trunk build looks for a commit both checks passed. The history is read a page at
+# a time, newest first, until a green commit turns up. One page was not enough (#6704): on 2026-12-19 a green e5d3b98
+# sat 145 commits behind the tip after a busy day, and the owner build and the phone build found nothing for 36 hours.
+# HISTORY_MAX_PAGES only stops a runaway read; reaching it is logged.
+HISTORY_PAGE = 100
+HISTORY_MAX_PAGES = 10
+HISTORY_DEPTH = HISTORY_PAGE * HISTORY_MAX_PAGES
 
 Gh = Callable[..., Optional[str]]
 
-HISTORY_QUERY = '''query($owner: String!, $name: String!, $expr: String!) {
+# $cursor is left out on the first page (null), then set to the last page's endCursor.
+HISTORY_QUERY = '''query($owner: String!, $name: String!, $expr: String!, $cursor: String) {
   repository(owner: $owner, name: $name) { object(expression: $expr) { ... on Commit {
-    history(first: %d) { nodes { oid status { t3: context(name: "%s") { state } launch: context(name: "%s") { state } }
-    } } } } } }''' % (HISTORY_DEPTH, CONTEXT, LAUNCH_CONTEXT)
+    history(first: %d, after: $cursor) { pageInfo { hasNextPage endCursor }
+      nodes { oid parents(first: 1) { nodes { oid } }
+        status { t3: context(name: "%s") { state } launch: context(name: "%s") { state } } }
+    } } } } }''' % (HISTORY_PAGE, CONTEXT, LAUNCH_CONTEXT)
 # The GraphQL alias each context is read under in HISTORY_QUERY.
 ALIASES = {CONTEXT: 't3', LAUNCH_CONTEXT: 'launch'}
 
@@ -94,14 +101,49 @@ def newest_state(statuses, context: str = CONTEXT) -> tuple[Optional[str], Optio
     return (ours[0].get('state') or None), (ours[0].get('target_url') or None)
 
 
+def first_parent(node) -> Optional[str]:
+    """The oid of a history node's first parent (`parents` in HISTORY_QUERY), or None for a root or a node read without parents."""
+    parents = (((node or {}).get('parents') or {}).get('nodes')) or []
+    return ((parents[0] or {}).get('oid') or None) if parents else None
+
+
+def first_parent_line(nodes, tip: str = '') -> tuple[list, bool]:
+    """(the nodes on `tip`'s first-parent line (the first node's when `tip` is empty or a prefix of none), in ancestry order; whether that line ended in `nodes`).
+
+    GitHub's `history` lists every ancestor ordered by commit date, not by ancestry (#6721): a commit whose clock ran
+    ahead sorts above its own descendants, and commits from merged branches sit between main's own. So the line is
+    walked by parent links instead: the first node is the commit itself, each next one its first parent. The line
+    ended when it reached a root; it did not when the next parent is not among `nodes` yet (a later page has it)."""
+    nodes = [n for n in nodes or [] if isinstance(n, dict) and n.get('oid')]
+    if not nodes:
+        return [], True
+    by_oid = {n['oid']: n for n in nodes}
+    # GitHub lists the commit asked for first, but the walk starts from it by name rather than trust that order.
+    start = next((n for n in nodes if tip and n['oid'].startswith(tip)), nodes[0])
+    line, node, seen = [], start, set()
+    while node is not None and node['oid'] not in seen:
+        seen.add(node['oid'])
+        line.append(node)
+        if 'parents' not in node:
+            return line, False  # read without parent links: where the line goes is unknown
+        parent = first_parent(node)
+        if parent is None:
+            return line, True
+        node = by_oid.get(parent)
+    return line, node is not None
+
+
+def is_green(node) -> bool:
+    """Both checks passed on a history node."""
+    status = (node or {}).get('status') or {}
+    return all(((status.get(ALIASES[c]) or {}).get('state') or '').lower() == 'success' for c in CONTEXTS)
+
+
 def newest_green(nodes) -> Optional[str]:
-    """The oid of the first commit in a history (the commit itself first) that both checks passed, or None."""
-    for node in nodes or []:
-        status = (node or {}).get('status') or {}
-        states = [((status.get(ALIASES[c]) or {}).get('state') or '').lower() for c in CONTEXTS]
-        if all(state == 'success' for state in states) and node.get('oid'):
-            return node['oid']
-    return None
+    """The oid of the nearest commit on the first node's first-parent line (the commit itself first) that both checks
+    passed, or None. Nearest by ancestry, never by commit date (#6721)."""
+    line, _ = first_parent_line(nodes)
+    return next((n['oid'] for n in line if is_green(n)), None)
 
 
 def pair_state(statuses) -> tuple[Optional[str], Optional[str], str]:
@@ -134,17 +176,35 @@ def state_and_check(gh: Gh, repo: str, sha: str) -> tuple[Optional[str], Optiona
 
 
 def green_in_history(gh: Gh, repo: str, sha: str) -> tuple[Optional[str], bool]:
-    """(the newest commit both checks passed in `sha`'s history, read). `read` is False when GitHub could not be read."""
+    """(the nearest commit on `sha`'s first-parent line that both checks passed, read). `read` is False when GitHub could not be read."""
     owner, name = repo.split('/', 1)
-    raw = gh('api', 'graphql', '-f', f'query={HISTORY_QUERY}', '-f', f'owner={owner}', '-f', f'name={name}',
-             '-f', f'expr={sha}')
-    if raw is None:
-        return None, False
-    try:
-        nodes = json.loads(raw)['data']['repository']['object']['history']['nodes']
-    except (ValueError, KeyError, TypeError):
-        return None, False
-    return newest_green(nodes), True
+    cursor = None
+    nodes = []
+    for _ in range(HISTORY_MAX_PAGES):
+        args = ['api', 'graphql', '-f', f'query={HISTORY_QUERY}', '-f', f'owner={owner}', '-f', f'name={name}',
+                '-f', f'expr={sha}']
+        if cursor:
+            args += ['-f', f'cursor={cursor}']
+        raw = gh(*args)
+        if raw is None:
+            return None, False
+        try:
+            history = json.loads(raw)['data']['repository']['object']['history']
+            nodes += history['nodes']
+        except (ValueError, KeyError, TypeError):
+            return None, False
+        # The pages come in commit-date order, so the line is walked again over everything read so far (#6721).
+        line, ended = first_parent_line(nodes, sha)
+        green = next((n['oid'] for n in line if is_green(n)), None)
+        if green:
+            return green, True
+        page = history.get('pageInfo') or {}
+        cursor = page.get('endCursor') if page.get('hasNextPage') else None
+        if ended or not cursor:
+            return None, True
+    print(f'main_t3_gate: read {HISTORY_DEPTH} commits of {sha[:7]}\'s history (the cap) and found no commit with '
+          f'{CONTEXT} and {LAUNCH_CONTEXT} green; older commits were not read (#6704)', file=sys.stderr)
+    return None, True
 
 
 def refusal(sha: str, state: Optional[str], read: bool = True, check: str = '') -> str:

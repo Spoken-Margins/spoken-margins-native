@@ -42,6 +42,7 @@ import (
 	"spokenmargins.dev/bridge/internal/config"
 	"spokenmargins.dev/bridge/internal/links"
 	"spokenmargins.dev/bridge/internal/maps"
+	"spokenmargins.dev/bridge/internal/quote"
 	"spokenmargins.dev/bridge/internal/relay"
 	"spokenmargins.dev/bridge/internal/reportrules"
 	"spokenmargins.dev/bridge/internal/reports"
@@ -146,6 +147,17 @@ type Server struct {
 	// origins, answers 503 like the switch being off.
 	Relay *relay.Relay
 
+	// QuoteTranscriber transcribes audio for the quote finder (#6376, quote.go). Nil answers 503
+	// "unconfigured"; the quote switch, off by default, answers 503 "disabled" before that.
+	QuoteTranscriber quote.Transcriber
+	// Quote limits, zero meaning the default in quoteLimits: finds per client network per hour (20),
+	// per audio address per hour (30), minutes of audio transcribed per UTC day (300), and finds in
+	// flight at once (1).
+	QuotePerIPPerHour       int
+	QuotePerAddressPerHour  int
+	QuoteAudioMinutesPerDay int
+	QuoteConcurrent         int
+
 	// Audience checks the owner's signed uploads that make an audience link (#6012, internal/audience). Nil,
 	// or one with no key, refuses every audience upload; ordinary links are unchanged either way.
 	Audience *audience.Verifier
@@ -170,28 +182,44 @@ type Server struct {
 	ClubWritesPerIPPerHour int
 	ClubBytesPerIPPerHour  int64
 
-	once             sync.Once
-	ipSecret         []byte
-	mu               sync.Mutex
-	challenges       map[string]time.Time
-	ipWindow         window
-	mapWindow        window
-	linkWindow       window
-	relayWindow      window
-	linkReportWindow window
-	linkOpenedWindow window
-	clubWindow       window
-	clubReportWindow window
-	clubBytes        byteWindow
-	linkSlots        chan struct{}
-	linkReports      map[linkReportKey]int
-	uploadSlots      chan struct{}
-	keyWindow        window
-	logMu            sync.Mutex
-	tokenQuota       dayQuota
-	holdQuota        dayQuota
-	permits          permitBook
-	requestCounts    map[logKey]int
+	// SpoolDir holds packet uploads while they arrive (upload_spool.go, #6537), as files unlinked the moment
+	// they are made. Empty means the system's temporary folder; the service passes a folder in its state
+	// directory, so the bytes go to disk and not to a memory-backed /tmp counted against its limit.
+	SpoolDir string
+	// UploadIdle and UploadCeiling bound a packet upload's reading: cut off after UploadIdle with no new
+	// byte, or UploadCeiling after it began. Zero means 30 s and 3 minutes.
+	UploadIdle    time.Duration
+	UploadCeiling time.Duration
+
+	once        sync.Once
+	ipSecret    []byte
+	mu          sync.Mutex
+	challenges  map[string]time.Time
+	ipWindow    window
+	mapWindow   window
+	linkWindow  window
+	relayWindow window
+	// The quote finder's limits (quote.go). Memory only, like every window.
+	quoteWindow        window
+	quoteAddressWindow window
+	quoteSeconds       dayQuota
+	quoteOnce          sync.Once
+	quoteSlots         chan struct{}
+	linkReportWindow   window
+	linkOpenedWindow   window
+	clubWindow         window
+	clubReportWindow   window
+	clubBytes          byteWindow
+	linkSlots          chan struct{}
+	linkReports        map[linkReportKey]int
+	uploadSlots        chan struct{}
+	spoolSlots         chan struct{}
+	keyWindow          window
+	logMu              sync.Mutex
+	tokenQuota         dayQuota
+	holdQuota          dayQuota
+	permits            permitBook
+	requestCounts      map[logKey]int
 	// audienceReporters is, per audience link, the keyed hashes of the networks that have reported it
 	// (#6012, audience_reports.go). Memory only; a link's entry goes when it comes down, or within the hour after it ends.
 	audienceMu        sync.Mutex
@@ -223,6 +251,7 @@ func (s *Server) init() {
 		}
 		s.uploadSlots = make(chan struct{}, maxConcurrentUploads)
 		s.linkSlots = make(chan struct{}, 1)
+		s.spoolSlots = make(chan struct{}, spoolSlotCount)
 	})
 }
 
@@ -271,6 +300,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /l/{id}/opened", s.linkOpened)
 	mux.HandleFunc("POST /l/{id}/report/reason", s.reportReason)
 	mux.HandleFunc("GET "+PathRelay, s.relay)
+	mux.HandleFunc("POST "+PathQuote, s.quoteFind)
+	mux.HandleFunc("OPTIONS "+PathQuote, s.quotePreflight)
 	mux.HandleFunc("POST "+PathClubs, s.createClub)
 	mux.HandleFunc("POST "+PathClubs+"/{id}/posts", s.postClub)
 	mux.HandleFunc("GET "+PathClubs+"/{id}/posts", s.listClubPosts)
@@ -297,7 +328,7 @@ var loggedRoutes = map[string]bool{
 	"/api/v1/health": true, PathConfig: true, PathManifest: true,
 	"/api/v1/attest/challenge": true, "/api/v1/attest/register": true, "/api/v1/ping": true,
 	PathLinks: true, PathMapTranscripts: true, PathTokens: true, PathTokenKeys: true,
-	PathRelay: true,
+	PathRelay: true, PathQuote: true,
 }
 
 // logRoute is the route name the request log may record for path.
@@ -326,6 +357,10 @@ func (r *statusRecorder) WriteHeader(code int) {
 	r.status = code
 	r.ResponseWriter.WriteHeader(code)
 }
+
+// Unwrap lets http.ResponseController reach the connection, so a packet upload can move its deadlines
+// (upload_spool.go) and the quote route can extend its own write deadline.
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 func latencyBucket(d time.Duration) string {
 	switch {

@@ -127,10 +127,13 @@ public enum RuleSuggestionInputs {
         states: [RuleSuggestionState],
         lists: [FollowList],
         importedEntryIds: [String: String] = [:],
+        notForMe: [NotForMeStore.MarkedItem] = [],
         now: Date
     ) -> [RuleSuggestion] {
         let episodes = episodes(items: items, subscriptions: subscriptions, entries: entries, importedEntryIds: importedEntryIds)
-        let evidence = RuleEvidenceBuilder.build(episodes: episodes, sessions: sessions, margins: margins, marks: marks, now: now)
+        // A Hear less › Not this episode is a Not for me mark; it argues for a rule as a Show less mark did (#5875).
+        let allMarks = HearLessEvidence.marks(showLess: marks, notForMe: notForMe, subscriptions: subscriptions, entries: entries)
+        let evidence = RuleEvidenceBuilder.build(episodes: episodes, sessions: sessions, margins: margins, marks: allMarks, now: now)
         return RuleSuggester.suggest(
             evidence: evidence, shows: shows(subscriptions: subscriptions, entries: entries),
             rules: rules, states: states, lists: lists, now: now)

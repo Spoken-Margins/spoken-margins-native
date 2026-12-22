@@ -44,6 +44,7 @@ struct SpokenMarginsWatchApp: App {
             case .background:
                 WatchDiagnostics.wentToBackground()
                 WatchLink.shared.appWentToBackground()
+                recorder.clearNotice() // read or missed: Home opens clean next time (#6707)
             default: break
             }
         }
@@ -127,8 +128,9 @@ struct WatchHomeView: View {
                         episodeHeader(playing, now: now)
                         episodeButtons(home)
                         transportRow(playing)
-                        // "Filed in…" stays within reach of the crown once it has left the top.
-                        if case .idle = recorder.state, !lastMarginIsNews(now: now) { statusLine(home, now: now) }
+                        // "Filed in…" stays within reach of the crown once it has left the top, in room that is always
+                        // kept, so nothing below moves when it arrives (#6552, #6478).
+                        filedSlot(now: now)
                     } else {
                         recordButton(.session)
                             .frame(height: 120)
@@ -191,17 +193,89 @@ struct WatchHomeView: View {
             Label(message, systemImage: "exclamationmark.triangle")
                 .font(.footnote)
                 .frame(maxWidth: .infinity, alignment: .leading)
-        } else if lastMarginIsNews(now: now), let id = link.lastMarginId, let display = link.ledger.display(id, now: now) {
-            Label(display.words, systemImage: display.symbol)
+        } else if case .notice(let message) = recorder.state {
+            // Where the title stood. It arrives with the screen (a tap, or the end of a recording) and leaves only on a
+            // tap or when the app leaves the front, never on a timer, so two lines may move the buttons (#6707, #6478).
+            Label(message, systemImage: "info.circle")
                 .font(.footnote)
                 .lineLimit(2)
+                .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, alignment: .leading)
+        } else if lastMarginIsNews(now: now), let id = link.lastMarginId, let headline = link.ledger.headline(id, now: now) {
+            // One line, never two: it arrives on its own, so it must not move the buttons (#6552, #6478). The words echo
+            // the button the Margin landed on; the time is pinned right and never cut.
+            HStack(spacing: 4) {
+                Label {
+                    Text(headline.words)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                } icon: {
+                    Image(systemName: headline.symbol)
+                        .foregroundStyle(tint(headline.tint))
+                }
+                Spacer(minLength: 2)
+                if let time = headline.time {
+                    Text(time)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+            .font(.footnote)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(headline.spoken)
         } else {
             Text(playing.title)
                 .font(.footnote)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    /// The tick takes the colour of the button's plate; the words carry the meaning (the owner is red-green colour-blind).
+    private func tint(_ tint: WatchMarginLedger.Headline.Tint) -> Color {
+        switch tint {
+        case .episode: Color(WatchPlatePalette.headerText(.episode))
+        case .session: Color(WatchPlatePalette.headerText(.session))
+        case .plain: .primary
+        }
+    }
+
+    /// Under the player: two lines of room, always kept. Empty while the line above says where the last Margin went; then
+    /// the full sentence ("Filed in this episode, about 12:30"). It used to appear only once the news left the top, which
+    /// made it pop in on a timer (#6552).
+    @ViewBuilder
+    private func filedSlot(now: Date) -> some View {
+        let display: WatchMarginLedger.Display? = {
+            guard case .idle = recorder.state, let id = link.lastMarginId,
+                  let display = link.ledger.display(id, now: now) else { return nil }
+            // A refusal's reason has no room on the one line above, so it stands here at once; the room is already kept,
+            // so nothing moves. Otherwise the sentence waits until the line above has gone back to the title.
+            if case .couldNotFile = display { return display }
+            return lastMarginIsNews(now: now) ? nil : display
+        }()
+        reservedLines(display?.words, symbol: display?.symbol ?? "")
+    }
+
+    /// Two lines of room, always kept, so a line that arrives on its own moves nothing (#6552, #6478). A longer line
+    /// (a long session name, a refusal's reason) grows downwards, away from every button above it, and is never cut.
+    private func reservedLines(_ words: String?, symbol: String) -> some View {
+        ZStack(alignment: .topLeading) {
+            Text(" ")
+                .lineLimit(2, reservesSpace: true)
+                .accessibilityHidden(true)
+            if let words {
+                // The words themselves wrap, so the line is never cut to "…" at large text sizes (#6404).
+                Label {
+                    Text(words).fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: symbol)
+                }
+            }
+        }
+        .font(.footnote)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// "On this episode" is the big one; "On the session" is smaller and only there while a session runs.
@@ -364,22 +438,19 @@ struct WatchHomeView: View {
         case .failed(let message):
             Label(message, systemImage: "exclamationmark.triangle")
                 .font(.footnote)
+        case .notice(let message):
+            // Below Record, where "Filed in…" stands, so Record itself never moves for it (#6707, #6478).
+            reservedLines(message, symbol: "info.circle")
         case .idle:
-            if let id = link.lastMarginId, let display = link.ledger.display(id, now: now) {
-                Label(display.words, systemImage: display.symbol)
-                    .font(.footnote)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            // Two lines of room kept whether or not there is a line to show, so an answer arriving from the phone moves
+            // nothing under Record (#6552, #6478).
+            let display = link.lastMarginId.flatMap { link.ledger.display($0, now: now) }
+            reservedLines(display?.words, symbol: display?.symbol ?? "")
         }
     }
 
     @ViewBuilder
     private func below(_ home: WatchSessionModel.Home, now: Date) -> some View {
-        if link.ledger.waitingCount > 0 {
-            NavigationLink(value: WatchRoute.waiting) {
-                Label("\(link.ledger.waitingCount) waiting", systemImage: "hourglass")
-            }
-        }
         if let session = home.session {
             // A meeting ends in one tap; the kinds that ask where you stopped also ask when (#2709).
             if session.kind == .meeting {
@@ -410,6 +481,12 @@ struct WatchHomeView: View {
         }
         NavigationLink(value: WatchRoute.microphoneTest) {
             Label("Microphone test", systemImage: "waveform")
+        }
+        // Last, so its arrival or leaving pushes nothing above it (#6552, #6478).
+        if link.ledger.waitingCount > 0 {
+            NavigationLink(value: WatchRoute.waiting) {
+                Label("\(link.ledger.waitingCount) waiting", systemImage: "hourglass")
+            }
         }
     }
 }

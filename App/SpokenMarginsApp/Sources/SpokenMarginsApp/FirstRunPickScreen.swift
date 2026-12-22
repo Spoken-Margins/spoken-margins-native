@@ -1,5 +1,6 @@
 import SwiftUI
 import SessionKit
+import UIKit
 import UniformTypeIdentifiers
 
 /// #5602: the pick screen a fresh install opens on, "What do you want to hear first?". It is an overlay at the top of the
@@ -78,6 +79,8 @@ struct FirstRunPickScreen: View {
     /// An item a tile's sheet added, played once that sheet has closed, so the Terms sheet the play may need has
     /// nothing to collide with.
     @State private var itemToPlay: String?
+    /// The taster the article sheet added (#6005): its item starts at its passage once the sheet has closed.
+    @State private var tasterToPlay: CatalogTasterListing?
     @State private var tileFrames: [FirstRunGuide.Tile: CGRect] = [:]
     /// A document that didn't import, in the import's own words.
     @State private var documentProblem: String?
@@ -106,9 +109,10 @@ struct FirstRunPickScreen: View {
         .trackedSheet(item: $guide.openSheet, onDismiss: playAddedItem) { tile in
             switch tile {
             case .article:
-                FirstRunArticleSheet(itemToPlay: $itemToPlay)
+                FirstRunArticleSheet(itemToPlay: $itemToPlay, tasterToPlay: $tasterToPlay, connectivity: model.connectivity)
                     .environmentObject(model)
                     .environmentObject(guide)
+                    .environmentObject(drawer)
             default:
                 FirstRunDocumentSheet(itemToPlay: $itemToPlay)
                     .environmentObject(model)
@@ -243,9 +247,15 @@ struct FirstRunPickScreen: View {
     }
 
     private func playAddedItem() {
+        let taster = tasterToPlay
+        tasterToPlay = nil
         guard let itemId = itemToPlay else { return }
         itemToPlay = nil
-        _ = model.startItem(id: itemId)
+        if let taster {
+            model.startTaster(itemId: itemId, listing: taster) // opens at its passage once it plays (#6005)
+        } else {
+            _ = model.startItem(id: itemId)
+        }
     }
 }
 
@@ -382,12 +392,20 @@ struct FirstRunTilePressStyle: ButtonStyle {
 }
 
 /// The article tile's sheet (#5602): one way in, the system Paste button. A link is added and plays once the sheet
-/// has closed; anything that isn't a link says so and leaves Paste under it.
+/// has closed; anything that isn't a link says so and leaves Paste under it. Under Save pages from Safari, "Or hear a
+/// good part" lists the eight pack tasters in pack order (#6005); offline the section hides, as Paste already says.
 struct FirstRunArticleSheet: View {
     @EnvironmentObject private var model: Gate1AppModel
     @EnvironmentObject private var guide: FirstRunGuideModel
+    @EnvironmentObject private var drawer: CatalogDrawerModel
     @Environment(\.dismiss) private var dismiss
     @Binding var itemToPlay: String?
+    @Binding var tasterToPlay: CatalogTasterListing?
+    /// Watched here: the model doesn't redraw for a change of network.
+    @ObservedObject var connectivity: ConnectivityMonitor
+    /// The taster being added, by pack id, and the ones that failed with their words.
+    @State private var startingTaster: String?
+    @State private var tasterFailures: [String: String] = [:]
     @State private var isAdding = false
     @State private var host: String?
     @State private var problem: (title: String, detail: String)?
@@ -399,8 +417,15 @@ struct FirstRunArticleSheet: View {
     /// The sheet's heights. At the accessibility sizes its content is taller than 376 pt, and the fixed height squeezed
     /// it: the title was cut at the top and "Save pages from Safari" read "Save pa…" (#6145). There it opens full
     /// height, as the music-mix and destination sheets do, and its content scrolls if it is taller still.
-    static func detents(for size: DynamicTypeSize) -> Set<PresentationDetent> {
-        size.isAccessibilitySize ? [.large] : [.height(376), .large]
+    /// With the tasters showing (#6005) it opens at half height, full height at the accessibility sizes.
+    static func detents(for size: DynamicTypeSize, showsTasters: Bool = false) -> Set<PresentationDetent> {
+        if size.isAccessibilitySize { return [.large] }
+        return showsTasters ? [.medium, .large] : [.height(376), .large]
+    }
+
+    /// The tasters to offer: none offline, none from a catalog without them (an older cached copy).
+    private var tasters: [CatalogTasterListing] {
+        connectivity.isOffline ? [] : drawer.tasterListings
     }
 
     var body: some View {
@@ -410,7 +435,8 @@ struct FirstRunArticleSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(AppColors.bone.ignoresSafeArea())
-        .presentationDetents(Self.detents(for: dynamicTypeSize))
+        .presentationDetents(Self.detents(for: dynamicTypeSize, showsTasters: !tasters.isEmpty))
+        .task { await drawer.loadSnapshot() } // the bundled catalog, read without a refresh, if the drawer hasn't yet
         .presentationDragIndicator(.visible)
         // A link shared from Safari while the sheet is up arrives the usual way; the sheet makes room for it. The share
         // drain doesn't set `sourceLinkImportState`, so the coach's practice share leaves this sheet up under it (#5837).
@@ -483,10 +509,71 @@ struct FirstRunArticleSheet: View {
                 FirstRunSaveFromSafariButton { showsSaveFromSafari = true }
                     .padding(.top, -6) // 10 pt under Paste
             }
+            if !tasters.isEmpty { tasterSection }
         }
         .padding(.horizontal, 20)
         .padding(.top, 8)
         .padding(.bottom, 16)
+    }
+
+    private var tasterSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(CatalogTasterWords.sectionTitle.uppercased())
+                .font(.caption.weight(.semibold))
+                .tracking(0.6)
+                .foregroundStyle(AppColors.secondaryText)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityLabel(CatalogTasterWords.sectionTitle)
+            VStack(spacing: 0) {
+                ForEach(Array(tasters.enumerated()), id: \.element.id) { index, listing in
+                    if index > 0 { Divider().padding(.leading, 80) }
+                    CatalogTasterRow(
+                        listing: listing,
+                        state: tasterState(for: listing),
+                        isOffline: false,
+                        isWaiting: startingTaster != nil || isAdding,
+                        identifier: "firstRun.article.taster.\(listing.id)"
+                    ) { playTaster(listing) }
+                    .padding(.horizontal, 12)
+                }
+            }
+            .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(AppColors.border, lineWidth: 0.75) }
+        }
+        .padding(.top, 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("firstRun.article.tasters")
+    }
+
+    private func tasterState(for listing: CatalogTasterListing) -> CatalogGuidedListenState? {
+        if startingTaster == listing.id { return .starting }
+        if let message = tasterFailures[listing.id] { return .failed(message) }
+        return nil
+    }
+
+    /// A taster: its article is added with its one stop, the sheet closes, and the pick starts it at its passage, as a
+    /// pasted article plays once the sheet has closed.
+    private func playTaster(_ listing: CatalogTasterListing) {
+        guard startingTaster == nil, !isAdding else { return }
+        problem = nil
+        tasterFailures[listing.id] = nil
+        startingTaster = listing.id
+        Task { @MainActor in
+            do {
+                let itemId = try await model.addTaster(listing)
+                model.hangTelemetry.labels.scoped("firstRun.taster") {
+                    startingTaster = nil
+                    tasterToPlay = listing
+                    itemToPlay = itemId
+                    dismiss()
+                }
+            } catch {
+                model.hangTelemetry.labels.scoped("firstRun.taster") {
+                    startingTaster = nil
+                    tasterFailures[listing.id] = (error as? SourceLinkNotPlayableError)?.message ?? ListenerErrorText.message(for: error)
+                }
+            }
+        }
     }
 
     private func paste(_ content: String?) {
@@ -593,53 +680,40 @@ private struct FirstRunArticlePicture: View {
     }
 }
 
-/// The document tile's sheet once #5603's sample exists: choose a file, or try the short paper.
+/// The document tile's sheet (#5603): "Your reading" and "Their paper" open Files; "Their paper" marks the item as
+/// someone else's paper (kept out of notes, Readwise and Zotero, with "Send the paper back" when the listener stops).
+/// "Try a sample paper" opens the bundled paper as the listener's own reading.
 struct FirstRunDocumentSheet: View {
     @EnvironmentObject private var model: Gate1AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Binding var itemToPlay: String?
     @State private var showsFileImporter = false
     @State private var problem: String?
+    /// Which tile opened Files: the import marks the item only for "Their paper".
+    @State private var picksTheirPaper = false
+    /// One import at a time: a second tap while one opens does nothing.
+    @State private var opening = false
+    @State private var samplePicture: UIImage?
 
     var body: some View {
         NavigationStack {
-            List {
-                if let problem {
-                    FirstRunProblemBox(title: "Couldn't open that file", detail: problem)
-                        .listRowInsets(EdgeInsets())
-                        .accessibilityIdentifier("firstRun.document.problem")
-                }
-                Button { showsFileImporter = true } label: {
-                    Label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Choose a file").font(.headline).foregroundStyle(AppColors.text)
-                            Text("PDF or Word, from Files").font(.footnote).foregroundStyle(AppColors.secondaryText)
-                        }
-                    } icon: {
-                        Image(systemName: "folder.fill")
-                            .foregroundStyle(AppColors.onEvergreen)
-                            .frame(width: 30, height: 30)
-                            .background(AppColors.evergreen, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if let problem {
+                        FirstRunProblemBox(title: "Couldn't open that file", detail: problem)
+                            .accessibilityIdentifier("firstRun.document.problem")
                     }
-                    .frame(minHeight: 44)
+                    tiles
+                    if FirstRunSamplePaper.bundledURL != nil { sampleRow }
                 }
-                .accessibilityIdentifier("firstRun.document.choose")
-                if let sample = FirstRunSamplePaper.bundledURL {
-                    Button { importAndClose(sample) } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Try a short paper").font(.headline).foregroundStyle(AppColors.text)
-                            if let detail = FirstRunSamplePaper.detail {
-                                Text(detail).font(.footnote).foregroundStyle(AppColors.secondaryText)
-                            }
-                        }
-                        .frame(minHeight: 44)
-                    }
-                    .accessibilityIdentifier("firstRun.document.sample")
-                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
             }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
             .background(AppColors.bone)
+            .disabled(opening)
+            .navigationTitle("A PDF or doc")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }
@@ -651,15 +725,141 @@ struct FirstRunDocumentSheet: View {
                 importAndClose(url)
             }
         }
-        .presentationDetents([.height(300)])
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(400), .large])
         .accessibilityIdentifier("firstRun.document.sheet")
+        .task {
+            guard samplePicture == nil,
+                  let data = await FirstRunSamplePaper.firstPagePicture(size: CGSize(width: 68, height: 88)) else { return }
+            samplePicture = UIImage(data: data)
+        }
+    }
+
+    @ViewBuilder private var tiles: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+        layout {
+            FirstRunDocumentTile(title: "Your reading", detail: "PDF or Word") {
+                Image(systemName: "folder.fill")
+                    .font(.system(size: 48))
+                    .foregroundStyle(AppColors.evergreen)
+            } action: { chooseFile(theirPaper: false) }
+                .accessibilityIdentifier("firstRun.document.choose")
+                .accessibilityHint("Opens Files. A PDF or Word document you're reading for yourself.")
+            FirstRunDocumentTile(title: PaperBack.markTitle, detail: "To give feedback") {
+                FirstRunTheirPaperArt()
+            } action: { chooseFile(theirPaper: true) }
+                .accessibilityIdentifier("firstRun.document.theirPaper")
+                .accessibilityHint("Opens Files. Someone else's paper: your Margins go back to them as comments, and stay out of your notes.")
+        }
+    }
+
+    private var sampleRow: some View {
+        Button {
+            guard let sample = FirstRunSamplePaper.bundledURL else { return }
+            picksTheirPaper = false
+            importAndClose(sample)
+        } label: {
+            HStack(spacing: 12) {
+                Group {
+                    if let samplePicture {
+                        Image(uiImage: samplePicture).resizable().scaledToFit()
+                    } else {
+                        Color.white
+                    }
+                }
+                .frame(width: 34, height: 44)
+                .overlay(Rectangle().stroke(AppColors.border, lineWidth: 0.75))
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Try a sample paper").font(.headline).foregroundStyle(AppColors.evergreen)
+                    if let detail = FirstRunSamplePaper.detail {
+                        Text(detail).font(.footnote).foregroundStyle(AppColors.secondaryText)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("firstRun.document.sample")
+    }
+
+    private func chooseFile(theirPaper: Bool) {
+        picksTheirPaper = theirPaper
+        showsFileImporter = true
     }
 
     private func importAndClose(_ url: URL) {
+        guard !opening else { return }
         problem = nil
-        FirstRunDocumentImport.start(url, model: model, failed: { problem = $0 }) { itemId in
+        opening = true
+        let marks = picksTheirPaper
+        FirstRunDocumentImport.start(url, model: model, failed: {
+            problem = $0
+            opening = false
+        }) { itemId in
+            if marks { model.setFeedbackPaper(itemId: itemId, true) }
+            opening = false
             itemToPlay = itemId
             dismiss()
+        }
+    }
+}
+
+/// One of the document sheet's two doors: a picture band over a serif title and a short line.
+private struct FirstRunDocumentTile<Art: View>: View {
+    let title: String
+    let detail: String
+    @ViewBuilder let art: () -> Art
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 0) {
+                art()
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 120)
+                    .background(AppColors.softGreen)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(.title3, design: .serif).bold()).foregroundStyle(AppColors.text)
+                    Text(detail).font(.footnote).foregroundStyle(AppColors.secondaryText)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+            }
+            .background(AppColors.panel)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(AppColors.border, lineWidth: 0.75))
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// "Their paper"'s picture: a small white page with a Margin mark on it.
+private struct FirstRunTheirPaperArt: View {
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach([0.9, 0.7, 0.85, 0.6], id: \.self) { width in
+                    Capsule().fill(AppColors.secondaryText.opacity(0.4)).frame(width: 44 * width, height: 3)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(8)
+            .frame(width: 60, height: 78, alignment: .topLeading)
+            .background(Color.white, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .shadow(color: AppColors.listeningBackground.opacity(0.09), radius: 2, y: 1)
+            HStack(spacing: 0) {
+                AppColors.ochre.frame(width: 3)
+                AppColors.captureBackground.frame(width: 30)
+            }
+            .frame(height: 22)
+            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .offset(x: 16, y: -8)
         }
     }
 }

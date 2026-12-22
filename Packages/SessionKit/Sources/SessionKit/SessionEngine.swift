@@ -117,6 +117,10 @@ public final class SessionEngine {
     /// read from (#1696). A long episode's timeline is several MB of JSON, and the progress tick, `publish` and
     /// Add a Margin each read it a handful of times; decoding it every time kept the main actor busy.
     private var transcriptTimelineCache: (itemId: String, stamp: String, timeline: TranscriptTimeline)?
+    /// The stored timeline the engine read last for an item, kept whatever the store's stamp support (#6459).
+    /// `publish` reads the playing item's timeline on every tick, so this is held while its narration plays, and
+    /// `sharedMarginClock`, which views call on the main thread as they draw, reads it instead of the store.
+    private var heldStoredTimeline: (itemId: String, timeline: TranscriptTimeline?)?
     private var streamingBuffers: [String: String] = [:]
     private var spokenPrefixes: [String: Int] = [:]
     private var externallyStreamedTurnId: String?
@@ -264,6 +268,29 @@ public final class SessionEngine {
         try labels.scoped("start.play") { try playCurrentTarget(session) }
         labels.scoped("start.publish") { publishPlaybackStart(for: session, phase: .itemPlayback) }
         return snapshot
+    }
+
+    /// A new session of an item with its own audio, paused at `atMediaTimeMs`, as a value to save (#6376): a quote link
+    /// cues an episode and never plays it. The app saves it off the main thread and opens it with `inspectSession`, as a
+    /// launch restores a session, so no audio starts and the first Play opens the source at this place. Nil for an item
+    /// with no audio of its own. The fields are `startSession`'s.
+    public static func pausedMediaSession(for item: Item, atMediaTimeMs startMs: Int, now: Date) -> Session? {
+        let type = Self.targetType(of: item)
+        guard type == .transcriptBackedMedia || type == .browserOwnedMedia else { return nil }
+        return Session(
+            id: "session-\(item.id)-\(UUID().uuidString)",
+            itemId: item.id,
+            createdAt: now,
+            updatedAt: now,
+            completedAt: nil,
+            status: "in_progress",
+            phase: .itemPlayback,
+            currentTargetType: type,
+            currentTargetId: Self.targetId(of: item, targetType: type),
+            position: Position(charOffset: 0, mediaTimeMs: max(0, startMs), chapterId: nil),
+            completionPercent: 0,
+            playbackRate: 1
+        )
     }
 
     /// A spoken note moving to its other version (#4779). The two files run on different clocks, so the open session is
@@ -1036,6 +1063,33 @@ public final class SessionEngine {
         return snapshot
     }
 
+    /// The clock a friend's Margin on `itemId` is placed on in the current session (`SharedMarginSessionPlace`, #6459), or
+    /// nil when the session isn't playing that item's source. An article's narration (prepared, or the publisher's
+    /// recording) gives the map `seekText` uses, so Skim, Now and the Margins list find a text-matched Margin at the time
+    /// its passage is heard. Views ask it on the main thread as they draw, so it never reads storage: it takes the item
+    /// and timeline this engine already holds (`publish` reads the playing item's timeline on every tick), and until
+    /// those are held it answers nil, which leaves a friend's Margin at its item-wide place for that draw.
+    public func sharedMarginClock(itemId: String) -> SharedMarginClock? {
+        guard let session = currentSession, session.itemId == itemId else { return nil }
+        switch session.currentTargetType {
+        case .itemTextTTS:
+            return .text
+        case .transcriptBackedMedia:
+            // The item the session plays; `seekText` reads storage only when none is held, which a playing session has.
+            guard let item = currentItem, item.id == itemId else { return nil }
+            guard isTextBackedMedia(item) else { return .media }
+            if let publisher = publisherPlayback[itemId] { // as `seekText` asks it
+                return .narration(SharedMarginNarrationMap(publisher: publisher))
+            }
+            guard let held = heldStoredTimeline, held.itemId == itemId, let timeline = held.timeline else { return nil }
+            return .narration(SharedMarginNarrationMap(timeline: timeline))
+        case .browserOwnedMedia:
+            return .media
+        default:
+            return nil
+        }
+    }
+
     @discardableResult
     public func seekText(toCharOffset charOffset: Int) throws -> SessionSnapshot {
         try requireNavigationAllowed("seekText")
@@ -1270,10 +1324,67 @@ public final class SessionEngine {
     }
 
     /// The held copy of an item just marked added again takes the stamp, so no later save of it takes it back off.
+    /// A feed block lifted by the re-add goes with it (#6109).
     private func keepHeldItemInStep(with item: Item) {
         guard currentItem?.id == item.id else { return }
         currentItem?.addedAgainAt = item.addedAgainAt
         currentItem?.sourceCompletedAt = item.sourceCompletedAt
+        currentItem?.publisherBlocked = item.publisherBlocked
+    }
+
+    /// Takes a feed block off an item after a fresh read of its own feed found none (#6109, "Check the feed again").
+    /// The item the engine holds, which may be playing, takes it too, so no later save of that copy puts it back.
+    /// Returns the saved item, or nil when there is no such item or it carried no block.
+    @discardableResult
+    public func liftPublisherBlock(itemId: String) throws -> Item? {
+        var item = try repository.loadItem(id: itemId)
+        guard item.publisherBlocked == true else { return nil }
+        item.publisherBlocked = nil
+        try saveItem(item)
+        heldItemTookFeedBlockLift(itemId: itemId)
+        return item
+    }
+
+    /// The held copy of an item whose feed block came off in the store takes the lift too, whether or not its session
+    /// is still going, so no later save of that copy puts the block back (#6109). Reads nothing.
+    public func heldItemTookFeedBlockLift(itemId: String) {
+        if currentItem?.id == itemId { currentItem?.publisherBlocked = nil }
+    }
+
+    /// Whether re-adding `item` from `candidate` takes its feed block off (#6109): only the listener's own add, through
+    /// a read of the item's own feed that found no block. An automatic add (a followed show's refresh) never lifts a
+    /// block on a Library item (Design default 4).
+    static func reimportLiftsFeedBlock(_ candidate: LinkResolutionCandidate, item: Item, listenerAdded: Bool) -> Bool {
+        listenerAdded && item.publisherBlocked == true && candidate.publisherBlocked != true && isReadOfOwnFeed(candidate, item: item)
+    }
+
+    /// "Their paper" on the first-run sheet or the item's ⋯ menu (#5603): marks the item as someone else's paper, or
+    /// takes the mark off. The held copy changes with it, so no later save of the playing item takes the mark back off.
+    @discardableResult
+    public func setFeedbackPaper(itemId: String, _ on: Bool) throws -> Item? {
+        try changeItemKeepingHeldCopy(itemId: itemId) { $0.feedbackPaper = on ? true : nil }
+    }
+
+    /// The share sheet reported the copy with comments sent (#5603): "Send the paper back" waits for a newer Margin.
+    @discardableResult
+    public func markPaperSentBack(itemId: String, at date: Date? = nil) throws -> Item? {
+        let sentAt = date ?? now()
+        return try changeItemKeepingHeldCopy(itemId: itemId) { $0.paperSentBackAt = sentAt }
+    }
+
+    private func changeItemKeepingHeldCopy(itemId: String, _ change: (inout Item) -> Void) throws -> Item? {
+        var changed: Item?
+        try inRepositoryTransaction {
+            guard var item = try? repository.loadItem(id: itemId) else { return }
+            change(&item)
+            try saveItem(item)
+            changed = item
+        }
+        if let changed, currentItem?.id == itemId {
+            currentItem?.feedbackPaper = changed.feedbackPaper
+            currentItem?.paperSentBackAt = changed.paperSentBackAt
+        }
+        return changed
     }
 
     private var importGateBusy = false
@@ -3568,6 +3679,32 @@ public final class SessionEngine {
         return snapshot
     }
 
+    /// "Fix the words" (#5603): the listener corrected a misheard word before sending a paper back. The text becomes what
+    /// the Margin shows and exports (`cleanedTranscript`, shown as `displayText`, as a tidy version is stored), and the
+    /// answer is recorded as a used tidy version with no source, so no tidy proposal is laid over their own fix; the
+    /// transcript and recording are kept, so "Use my original words" undoes it. Nothing is written unless the Margin still shows exactly `basedOn`, or
+    /// when `text` is empty. Returns whether the words were written.
+    @discardableResult
+    public func fixMarginWords(interjectionId: String, sessionId: String? = nil, text: String, basedOn: String) throws -> Bool {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty, !transcriptWasDeleted(interjectionId, sessionId) else { return false }
+        let decidedAt = now()
+        var written = false
+        try updateInterjection(interjectionId, sessionId: sessionId) { interjection in
+            guard MarginCommentPlan.commentWords(of: interjection) == basedOn.trimmingCharacters(in: .whitespacesAndNewlines)
+            else { return }
+            interjection.cleanedTranscript = words
+            interjection.displayText = words
+            // A spoken Margin records the fix as a used tidy version with no source, so its Tidy card says "Showing your
+            // fixed words" with "Use my original words" to undo it. A written Margin has no card and no other words.
+            if interjection.captureKind != .written {
+                interjection.tidyDecision = MarginTidyDecision(choice: .usedTidy, source: nil, decidedAt: decidedAt)
+            }
+            written = true
+        }
+        return written
+    }
+
     /// "Keep mine": the Margin stays as spoken and is not offered a tidy version again, until its transcript changes.
     /// A Margin showing a tidy version is left alone (use `useOriginalWords` to go back).
     @discardableResult
@@ -3712,6 +3849,7 @@ public final class SessionEngine {
         currentSession = nil
         publisherPlayback.removeAll()
         transcriptTimelineCache = nil
+        heldStoredTimeline = nil
         currentItem = nil
         currentMap = nil
         recordingAnchor = nil
@@ -4340,7 +4478,9 @@ public final class SessionEngine {
         ]
     }
 
-    private func playbackTargetType(for item: Item) -> TargetType {
+    private func playbackTargetType(for item: Item) -> TargetType { Self.targetType(of: item) }
+
+    private static func targetType(of item: Item) -> TargetType {
         if item.mediaType == TargetType.transcriptBackedMedia.rawValue || item.media?.url != nil {
             return .transcriptBackedMedia
         }
@@ -4430,6 +4570,10 @@ public final class SessionEngine {
     }
 
     private func itemPlaybackTargetId(for item: Item, targetType: TargetType) -> String {
+        Self.targetId(of: item, targetType: targetType)
+    }
+
+    private static func targetId(of item: Item, targetType: TargetType) -> String {
         guard targetType == .transcriptBackedMedia || targetType == .browserOwnedMedia else {
             return item.id
         }
@@ -4443,6 +4587,12 @@ public final class SessionEngine {
 
     /// The item's stored transcript timeline, decoded again only when its stamp moves.
     private func storedTranscriptTimeline(itemId: String) -> TranscriptTimeline? {
+        let timeline = readStoredTranscriptTimeline(itemId: itemId)
+        heldStoredTimeline = (itemId: itemId, timeline: timeline)
+        return timeline
+    }
+
+    private func readStoredTranscriptTimeline(itemId: String) -> TranscriptTimeline? {
         // The stamp is read first: a save between the two reads leaves a newer timeline under an older stamp, which
         // the next call reads again; it can never leave an older timeline under a newer stamp.
         guard let stamp = (try? repository.transcriptTimelineStamp(itemId: itemId)) ?? nil else {
@@ -4803,6 +4953,12 @@ public final class SessionEngine {
         return trimmed
     }
 
+    /// Whether `candidate` came from reading `item`'s own feed, the only read that may take a block off (#6109).
+    static func isReadOfOwnFeed(_ candidate: LinkResolutionCandidate, item: Item) -> Bool {
+        guard candidate.sourceLink.role == "canonical_feed", let feed = nonEmpty(item.sourceURL) else { return false }
+        return FeedURLKey.make(candidate.sourceLink.url) == FeedURLKey.make(feed)
+    }
+
     private func reimportedItem(_ found: Item, from candidate: LinkResolutionCandidate, listenerAdded: Bool) -> Item {
         var existing = found
         // Explicit import also restores a trashed item, without rebuilding
@@ -4814,8 +4970,14 @@ public final class SessionEngine {
         if existing.showTitle == nil { existing.showTitle = Self.nonEmpty(candidate.showTitle) }
         if existing.publishedAt == nil { existing.publishedAt = Self.nonEmpty(candidate.publishedAt) }
         if existing.episodeLinks == nil, !candidate.episodeLinks.isEmpty { existing.episodeLinks = candidate.episodeLinks }
-        // A restriction only ever adds (#5340).
-        if candidate.publisherBlocked == true { existing.publisherBlocked = true }
+        // A restriction adds from any read (#5340), and comes off only when the item's own feed, read again, no longer
+        // carries it (#6109): a self-hosted feed blocked only to stay out of directories kept its audio out of every share.
+        if candidate.publisherBlocked == true {
+            existing.publisherBlocked = true
+        } else if Self.reimportLiftsFeedBlock(candidate, item: existing, listenerAdded: listenerAdded) {
+            existing.publisherBlocked = nil
+            heldItemTookFeedBlockLift(itemId: existing.id) // a playing copy too, which `keepHeldItemInStep` skips
+        }
         // An episode the listener added again shows as just added and not finished, as an article does (#4178).
         // One the engine holds with its session still going is left as it is.
         if listenerAdded, !itemIdsStillListening.contains(existing.id) {
