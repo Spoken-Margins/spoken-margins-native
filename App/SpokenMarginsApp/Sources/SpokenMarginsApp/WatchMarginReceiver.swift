@@ -303,7 +303,7 @@ final class WatchMarginReceiver: NSObject {
             let filed = waiting.filed
             // A Margin deleted on the Watch may already be on the item it was playing (#2542). One the phone filed there
             // and answered stays: the Watch only showed it as still waiting, so Delete lets go of the Watch's copy (#6521).
-            if case .withdraw(let id) = envelope.message, !(await files.isFiledOnItem(watchMarginId: id)) {
+            if case .withdraw(let id) = envelope.message, !(await files.keepsOnItem(watchMarginId: id)) {
                 await PlayerRunController.withdrawWatchMargin(id: id)
             }
             var reply = await files.applyWatch(envelope, now: now())

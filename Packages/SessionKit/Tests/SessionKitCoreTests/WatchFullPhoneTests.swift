@@ -138,7 +138,7 @@ final class WatchFullPhoneTests: XCTestCase {
         fault.set(.filing)
         let full = await worker.fileWatchInbox(now: t0.addingTimeInterval(200))
         XCTAssertEqual(full.answers.map(\.reason), [WatchMarginAnswer.notStoredWords])
-        XCTAssertEqual(landed(worker), ["watch-m1.json", "watch-m1.m4a"])
+        XCTAssertEqual(landed(worker), ["watch-m1.full", "watch-m1.json", "watch-m1.m4a"])
         var ledger = sent(margin)
         XCTAssertEqual(ledger.apply(full.answers[0], now: t0), .rejected)
 
@@ -153,7 +153,7 @@ final class WatchFullPhoneTests: XCTestCase {
         XCTAssertEqual(ledger.apply(filed.answers[0], now: t0), .filed(fileName: "m1.m4a"))
         XCTAssertEqual(ledger.apply(filed.answers[0], now: t0), .ignored, "the confirmation arriving twice changes nothing")
         XCTAssertEqual(ledger.holdingIds, [])
-        XCTAssertEqual(landed(worker), [])
+        XCTAssertEqual(landed(worker), ["watch-m1.full"], "only the empty note that it was once refused")
     }
 
     func testRetryThatFailsAgainIsToldAgainAndOneThatWorksFiles() async throws {
@@ -208,7 +208,7 @@ final class WatchFullPhoneTests: XCTestCase {
         XCTAssertNil(quiet)
         let answer = await worker.refusePlacement(placement, errors: [SessionKitError.persistenceFailed("step_save:13:database or disk is full")])
         XCTAssertEqual(answer?.reason, WatchMarginAnswer.notStoredWords)
-        XCTAssertEqual(landed(worker), ["watch-pod.json", "watch-pod.m4a"])
+        XCTAssertEqual(landed(worker), ["watch-pod.full", "watch-pod.json", "watch-pod.m4a"])
     }
 
     // MARK: Delete wins
@@ -224,7 +224,52 @@ final class WatchFullPhoneTests: XCTestCase {
         let after = await worker.fileWatchInbox(now: t0.addingTimeInterval(300))
         XCTAssertEqual(after.answers, [])
         XCTAssertEqual(after.filed, [])
-        XCTAssertEqual(landed(worker), [])
+        XCTAssertEqual(landed(worker), ["watch-m1.full"])
+    }
+
+    func testDeleteStillWinsWhenALaunchPassFiledItOnTheItemFirst() async throws {
+        let margin = spoken("pod")
+        let run = LiveSessionFiling.PlayerRun(itemId: "ep", startedAt: t0, endedAt: t0.addingTimeInterval(800), startPositionMs: 650_000, rate: 1)
+        let first = makeWorker()
+        try deliver(first, margin)
+        fault.set(.filing)
+        _ = await first.fileWatchInbox(playerRuns: [run], now: t0.addingTimeInterval(200))
+        fault.clear()
+
+        // The app was ended. Its next launch files the kept copy before the Watch's Delete is read.
+        let relaunched = makeWorker()
+        let pass = await relaunched.fileWatchInbox(playerRuns: [run], now: t0.addingTimeInterval(300))
+        _ = await relaunched.completePlacement(try XCTUnwrap(pass.placements.first))
+        let keeps = await relaunched.keepsOnItem(watchMarginId: "pod")
+        XCTAssertFalse(keeps, "the Watch showed it as not filed, so Delete takes it off the item")
+    }
+
+    func testAMarginTheWatchOnlySawWaitingStaysOnItsItem() async throws {
+        let worker = makeWorker()
+        let run = LiveSessionFiling.PlayerRun(itemId: "ep", startedAt: t0, endedAt: t0.addingTimeInterval(800), startPositionMs: 650_000, rate: 1)
+        try deliver(worker, spoken("pod"))
+        let pass = await worker.fileWatchInbox(playerRuns: [run], now: t0.addingTimeInterval(200))
+        _ = await worker.completePlacement(try XCTUnwrap(pass.placements.first))
+        let keeps = await worker.keepsOnItem(watchMarginId: "pod")
+        XCTAssertTrue(keeps)
+    }
+
+    func testALateLandingRefusalLeavesANewerCopyAlone() async throws {
+        let worker = makeWorker()
+        let margin = spoken("m1")
+        try deliver(worker, margin) // the second try landed before the first one's refusal ran
+        let answer = await worker.refuseUnlanded(margin, error: CocoaError(.fileWriteOutOfSpace))
+        XCTAssertNil(answer)
+        XCTAssertEqual(landed(worker), ["watch-m1.json", "watch-m1.m4a"])
+    }
+
+    func testAFailedLandingLeavesAnEarlierKeptCopyWhole() async throws {
+        let worker = makeWorker()
+        let margin = spoken("m1")
+        try deliver(worker, margin)
+        let missing = root.appending(path: "never-arrived.m4a")
+        XCTAssertThrowsError(try worker.storeIncoming(fileAt: missing, transfer: margin))
+        XCTAssertEqual(landed(worker), ["watch-m1.json", "watch-m1.m4a"])
     }
 
     // MARK: Marks

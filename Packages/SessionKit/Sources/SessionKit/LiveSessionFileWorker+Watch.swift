@@ -152,7 +152,7 @@ extension LiveSessionFileWorker {
         // One the phone already put on an item stays: the Watch's Delete lets go of a copy it showed as still waiting,
         // never a Margin the listener can already hear on the item (#6521). It records no deletion either, so a later
         // move of that Margin is not refused.
-        guard !isFiledOnItem(transfer) else { return }
+        guard !isFiledOnItem(transfer) || wasRefusedForSpace(transfer) else { return }
         let all = sessions()
         deletions.marginIds.insert(marginId)
         try? collection?.saveDeletions(deletions)
