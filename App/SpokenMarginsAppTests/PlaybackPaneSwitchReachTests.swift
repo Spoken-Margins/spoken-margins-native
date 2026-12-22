@@ -242,6 +242,15 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     func testOnItsSideACardLeavingMovesNeitherTheSwitchNorThePill() async throws {
         let window = Self.windows[1]
         let model = makePodcastModelWithAFriendsCard()
+        // One of the listener's own Margins after the friend's, so Next Margin still has somewhere to go once the
+        // friend's Margins are gone and the pill stays to be measured.
+        let itemID = model.selectedItem.id
+        model.selectedItem.interjections = [Interjection(
+            id: "reach-own-later", itemId: itemID, sessionId: "reach-session", targetType: .item, targetId: itemID,
+            createdAt: Date(timeIntervalSince1970: 100), roughPercent: 50,
+            anchor: Anchor(anchorType: .media, startChar: 0, endChar: 0, anchorBefore: "", anchorAfter: "", mediaTimeMs: 1_400_000),
+            audioPath: nil, audioStatus: "none", transcriptionStatus: "transcribed", transcript: "Good point.",
+            cleanedTranscript: nil, displayText: nil, status: "active", captureKind: .written)]
         let mounted = try mount(model, size: window.size, textSize: .accessibility3)
         defer { mounted.close() }
         let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
@@ -252,27 +261,40 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             for node in tree.nodes() { if let id = node.identifier, watched.contains(id) { found[id] = node.frame } }
             return found
         }
-        var before: [String: CGRect] = [:]
-        let settleDeadline = ContinuousClock.now + .seconds(10)
-        repeat {
-            before = frames()
-            if before.count == watched.count { break }
-            try await Task.sleep(for: .milliseconds(50))
-        } while ContinuousClock.now < settleDeadline
+        // The column settles its plan over a few main-loop turns after a change (`PlayerSplitColumnPlan.Settler`), so a
+        // frame is read only once every watched control is drawn and two reads 250 ms apart agree. The first run of this
+        // test read the pill mid-settle (#5490, branch-t3 on 4997c90).
+        func settledFrames() async throws -> [String: CGRect] {
+            let deadline = ContinuousClock.now + .seconds(10)
+            var last = frames()
+            repeat {
+                try await Task.sleep(for: .milliseconds(250))
+                let now = frames()
+                if now.count == watched.count, now == last { return now }
+                last = now
+            } while ContinuousClock.now < deadline
+            return last
+        }
+        let before = try await settledFrames()
         XCTAssertEqual(Set(before.keys), Set(watched), "the switch and the pill must both show with the card, or this proves nothing")
+        // The card leaves on its own: the friend's Margins are gone (heard, or the packet removed). Clearing only the
+        // waiting Margin left the friend's next Margin's countdown card in the slot.
         model.pendingImportedCommentary = nil
+        model.selectedItem.importedCommentaryLayers = []
+        model.selectedItem.importedCommentaryInterjections = [:]
         let goneDeadline = ContinuousClock.now + .seconds(10)
         while tree.nodes().contains(where: { $0.identifier == "marginCard" }), ContinuousClock.now < goneDeadline {
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTAssertFalse(tree.nodes().contains { $0.identifier == "marginCard" }, "the card did not leave")
-        try await Task.sleep(for: .milliseconds(300)) // let any layout the card's leaving starts finish
-        let after = frames()
+        let after = try await settledFrames()
         for id in watched {
             guard let old = before[id] else { continue }
             guard let new = after[id] else { XCTFail("\(id) went with the card"); continue }
             XCTAssertEqual(old.minY, new.minY, accuracy: 0.5, "\(id) moved from \(old) to \(new) when the card left")
-            XCTAssertEqual(old.minX, new.minX, accuracy: 0.5, "\(id) moved from \(old) to \(new) when the card left")
+            // The pill's words may change with what is ahead; it keeps its bottom-right corner, so its trailing edge is compared.
+            let (oldX, newX) = id == "playback.nextMargin.pill" ? (old.maxX, new.maxX) : (old.minX, new.minX)
+            XCTAssertEqual(oldX, newX, accuracy: 0.5, "\(id) moved from \(old) to \(new) when the card left")
         }
     }
 
