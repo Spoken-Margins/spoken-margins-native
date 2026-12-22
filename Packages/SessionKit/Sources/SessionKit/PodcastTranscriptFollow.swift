@@ -147,6 +147,26 @@ public enum PodcastTranscriptFollow {
         return .noMatch
     }
 
+    /// The chapters an opened transcript is split into (#6800 desk). A podcast's Listening Map chapters are placeholders
+    /// on its text (a publisher's chapters are saved as characters 0-1, 1-2, …: they are found by time, not by text), so
+    /// the transcript split by them put every later sentence in the last chapter's one-character scene, and the view drew
+    /// no rows. Its chapters here are the episode's own, each placed at the sentence playing at its start; none until
+    /// the words have times.
+    public static func textChapters(mediaChapters: [MediaTimelineChapter], starts: SegmentStarts?, textLength: Int) -> [Chapter] {
+        guard let starts, textLength > 0 else { return [] }
+        var placed: [(chapter: MediaTimelineChapter, start: Int)] = []
+        for chapter in mediaChapters.sorted(by: { $0.startMs < $1.startMs }) {
+            let start = min(textLength, max(0, starts.character(atMediaTimeMs: chapter.startMs) ?? 0))
+            if let last = placed.last, last.start >= start { continue } // two chapters in one sentence: the first names it
+            placed.append((chapter, start))
+        }
+        return placed.enumerated().map { index, entry in
+            let end = index + 1 < placed.count ? placed[index + 1].start : textLength
+            return Chapter(id: entry.chapter.id, title: entry.chapter.title, startChar: entry.start, endChar: end,
+                           percent: entry.start * 100 / textLength)
+        }
+    }
+
     /// Where an opened transcript's words start on screen when this episode isn't playing its own words (#6800 desk: the
     /// transcript opened blank after a relaunch, because its scene is drawn only once moved, and only playback moved it).
     /// The playing sentence when there is one; else the sentence at the episode's last known time, once the words have

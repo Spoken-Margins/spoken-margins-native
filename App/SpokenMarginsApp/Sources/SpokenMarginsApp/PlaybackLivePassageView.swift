@@ -183,6 +183,8 @@ struct PlaybackLivePassageView: View {
     var podcastKind: PodcastTranscriptFollow.Kind? = nil
     /// Where the podcast transcript's segments start, read off the main actor when its scene is built.
     @State private var podcastStarts: PodcastTranscriptFollow.SegmentStarts?
+    /// The podcast transcript's chapters, placed by time once its starts are read (`PodcastTranscriptFollow.textChapters`).
+    @State private var podcastChapters: [Chapter] = []
     @State private var sourceIndex = PlaybackLivePassage.SourceIndex(TimelineSourceContent(text: ""))
     @State private var sourceVersion = 0
     /// The item's footnote markers as shown (#5109), scanned once per text.
@@ -228,8 +230,9 @@ struct PlaybackLivePassageView: View {
     private var input: Input {
         // A note's scene is its own words: an item refresh (a seek refreshes the item) never rebuilds it.
         if noteWords != nil { return Input(itemID: model.selectedItem.id, text: "", chapters: [], noteRevision: noteRevision) }
-        return Input(itemID: model.selectedItem.id, text: model.selectedItem.text, chapters: model.selectedItem.chapters,
-                     noteRevision: 0)
+        // A podcast's map chapters are placeholders on its text; its transcript is split by its own chapters' times (#6800).
+        let chapters = podcastKind == nil ? model.selectedItem.chapters : podcastChapters
+        return Input(itemID: model.selectedItem.id, text: model.selectedItem.text, chapters: chapters, noteRevision: 0)
     }
     private var isNoteSessionItem: Bool { model.snapshot.itemId == model.selectedItem.id }
     /// The note is the session's item and its own audio is what plays (not a Margin on it).
@@ -515,6 +518,9 @@ struct PlaybackLivePassageView: View {
         let starts = try? await StoreReader(store).read { try $0.transcriptSegmentStarts(itemId: itemID) }
         guard !Task.isCancelled, model.selectedItem.id == itemID else { return }
         podcastStarts = starts
+        let chapters = PodcastTranscriptFollow.textChapters(
+            mediaChapters: model.selectedItem.mediaChapters, starts: starts, textLength: scene.state?.characterCount ?? 0)
+        if chapters != podcastChapters { podcastChapters = chapters } // a new input: the scene is split by them again
         updateMargins()
     }
 

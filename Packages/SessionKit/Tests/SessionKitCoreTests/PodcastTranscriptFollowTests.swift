@@ -174,4 +174,29 @@ final class PodcastTranscriptFollowTests: XCTestCase {
         XCTAssertEqual(Follow.openingOffset(playingOffset: nil, starts: starts, mediaTimeMs: 500), 0)
         XCTAssertEqual(Follow.openingOffset(playingOffset: nil, starts: nil, mediaTimeMs: 4_000), 0)
     }
+
+    /// #6800 desk: the transcript opened blank while playing. The cause, and the episode's own chapters placed by time.
+    func testTheTranscriptIsSplitByTheEpisodesChaptersNotTheMapsPlaceholders() {
+        let text = "Today. Thanks a lot. And goodbye."
+        let placeholders = (0..<3).map { Chapter(id: "p\($0)", title: "P\($0)", startChar: $0, endChar: $0 + 1, percent: 0) }
+        var broken = PlaybackNowSceneState(text: text, chapters: placeholders)
+        _ = broken.move(offset: 21)
+        // The cause: a late sentence lands in the last placeholder's one-character scene, so the view drew one letter.
+        XCTAssertEqual(broken.shownScene.sentences.map(\.text), ["d"])
+
+        let starts = PodcastTranscriptFollow.SegmentStarts(characters: [0, 7, 21], milliseconds: [1_000, 3_000, 9_000])
+        let media = [
+            MediaTimelineChapter(id: "b", title: "Second", startMs: 8_000, transcriptSegmentId: ""),
+            MediaTimelineChapter(id: "a", title: "First", startMs: 0, transcriptSegmentId: ""),
+            MediaTimelineChapter(id: "a2", title: "Same sentence", startMs: 500, transcriptSegmentId: ""),
+        ]
+        let chapters = Follow.textChapters(mediaChapters: media, starts: starts, textLength: text.count)
+        XCTAssertEqual(chapters.map(\.title), ["First", "Second"])
+        XCTAssertEqual(chapters.map(\.startChar), [0, 7])
+        XCTAssertEqual(chapters.last?.endChar, text.count)
+        var fixed = PlaybackNowSceneState(text: text, chapters: chapters)
+        _ = fixed.move(offset: 21)
+        XCTAssertEqual(fixed.shownScene.sentences.map(\.text).last, "And goodbye.")
+        XCTAssertTrue(Follow.textChapters(mediaChapters: media, starts: nil, textLength: text.count).isEmpty)
+    }
 }

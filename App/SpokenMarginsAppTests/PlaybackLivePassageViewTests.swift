@@ -69,6 +69,25 @@ final class PlaybackLivePassageViewTests: XCTestCase {
         }
     }
 
+    /// #6800 (Test Desk at dd0d7eb): while the episode PLAYED, its opened transcript drew no sentences. A podcast's
+    /// Listening Map chapters are placeholders (a publisher's chapters are saved as characters 0-1, 1-2, …), so the
+    /// transcript split by them put a late sentence in the last chapter's one-character scene (one letter drawn). The playing case, with the
+    /// map's placeholder chapters as `PublisherChaptersPersister` saves them.
+    func testAPlayingPodcastTranscriptWithPublisherChaptersShowsItsSentences() async throws {
+        let model = makeModel(target: .transcriptBackedMedia)
+        model.selectedItem.chapters = (0..<3).map {
+            Chapter(id: "ch-publisher-podcast_namespace-00\($0 + 1)", title: "Part \($0 + 1)", startChar: $0, endChar: $0 + 1, percent: $0 * 30)
+        }
+        model.snapshot.status = .playing
+        model.snapshot.currentTextStart = "First sentence. Current sentence. ".count // the last sentence, past every placeholder
+        let mounted = try mount(model, podcastKind: .spotChecked)
+        defer { mounted.close() }
+        try await waitForAppearance(mounted)
+        // Before the fix the scene held one letter (one short row); all three sentences show now, as for an article.
+        let height = try await waitForHeight(mounted) { $0 > 130 }
+        XCTAssertGreaterThan(height, 130, "the transcript's sentences must show in the opened transcript")
+    }
+
     /// #4453: a scene of 9,000 sentences (a 1.1 MB book with no chapters) draws only the rows near the screen, and a
     /// tick that stays in the same sentence draws none. Structural and not timed: it counts row bodies.
     func testALongSceneRealizesFewRowsAndASameSentenceTickDrawsNone() async throws {
