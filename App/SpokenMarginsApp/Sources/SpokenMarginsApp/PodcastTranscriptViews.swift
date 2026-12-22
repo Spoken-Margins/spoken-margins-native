@@ -6,7 +6,7 @@ import UIKit
 /// The status icon and words for a podcast's transcript (#6800), on the Transcript card and in the transcript's top row.
 struct PodcastTranscriptStatusLine: View {
     let state: PodcastTranscriptFollow.State
-    var lineLimit = 2
+    var lineLimit: Int? = 2
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -103,23 +103,19 @@ struct PodcastTranscriptTopRow: View {
     let state: PodcastTranscriptFollow.State
     let fix: (PodcastTranscriptFollow.Fix) -> Void
     let done: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
-            PodcastTranscriptStatusLine(state: state, lineLimit: 2)
+            // At accessibility sizes the status took two broken lines beside Done ("Tim- / ing i…", #6800 desk at AX5)
+            // and left room for two lines of words: there only Done is pinned, and the status and its fix lead the
+            // words in the transcript's scroll view (PodcastTranscriptScrollingStatus), in full.
+            if !typeSize.isAccessibilitySize {
+                PodcastTranscriptStatusLine(state: state, lineLimit: 2)
+            }
             Spacer(minLength: 8)
-            if let action = state.fix {
-                Button { fix(action) } label: {
-                    Text(action.title)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(AppColors.listeningBackground)
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 44)
-                        .background(AppColors.listeningAccent, in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("playback.now.transcriptFix")
+            if !typeSize.isAccessibilitySize, let action = state.fix {
+                PodcastTranscriptFixButton(action: action, fix: fix)
             }
             Button(action: done) {
                 Text("Done")
@@ -196,5 +192,45 @@ extension Gate1AppModel {
     /// Those waits are never settled, so this is the same check an open makes; a verdict from this launch still holds.
     func retryPodcastTranscriptIfWaiting() {
         lineUpUntimedTranscriptIfNeeded(itemId: selectedItem.id, kind: selectedItem.transcriptKind)
+    }
+}
+
+/// The fix for a transcript's state, as a filled capsule (#6800).
+struct PodcastTranscriptFixButton: View {
+    let action: PodcastTranscriptFollow.Fix
+    let fix: (PodcastTranscriptFollow.Fix) -> Void
+
+    var body: some View {
+        Button { fix(action) } label: {
+            Text(action.title)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(AppColors.listeningBackground)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+                .frame(minHeight: 44)
+                .background(AppColors.listeningAccent, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("playback.now.transcriptFix")
+    }
+}
+
+/// At accessibility sizes, the open transcript's status and its fix, in full, above its words in its scroll view; the
+/// pinned row above keeps only Done (#6800 desk at AX5). At other sizes it draws nothing: the status is pinned.
+struct PodcastTranscriptScrollingStatus: View {
+    let state: PodcastTranscriptFollow.State
+    let fix: (PodcastTranscriptFollow.Fix) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize, state.words != nil || state.fix != nil {
+            VStack(alignment: .leading, spacing: 10) {
+                PodcastTranscriptStatusLine(state: state, lineLimit: nil)
+                if let action = state.fix { PodcastTranscriptFixButton(action: action, fix: fix) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }

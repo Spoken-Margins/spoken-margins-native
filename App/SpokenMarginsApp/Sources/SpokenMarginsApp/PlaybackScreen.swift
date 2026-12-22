@@ -199,6 +199,9 @@ struct PlaybackScreen: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: Self.nowStackSpacing) {
+                    PodcastTranscriptScrollingStatus(
+                        state: model.podcastTranscriptState(follow: podcastTranscriptFollow),
+                        fix: { model.fixPodcastTranscript($0) })
                     podcastTranscriptPane(proxy: proxy)
                 }
                 .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 22)
