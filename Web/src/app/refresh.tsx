@@ -29,6 +29,14 @@ const RefreshContext = createContext<RefreshApi | null>(null);
 
 type Trigger = 'auto' | 'listener';
 
+interface RunOptions {
+  only?: ReadonlySet<string>;
+  relayAllowed?: boolean;
+  force?: boolean;
+  /** The listener tapped refresh: read through the server freshly (#6544). */
+  fresh?: boolean;
+}
+
 export function FeedRefreshProvider({ children }: { children: ReactNode }) {
   const data = useData();
   const { toast, askRelay } = useUi();
@@ -41,8 +49,9 @@ export function FeedRefreshProvider({ children }: { children: ReactNode }) {
   const running = useRef(false);
 
   const run = useCallback(
-    async (trigger: Trigger, options: { only?: ReadonlySet<string>; relayAllowed?: boolean; force?: boolean } = {}) => {
+    async (trigger: Trigger, options: RunOptions = {}) => {
       const current = dataRef.current;
+      // The Refresh control is disabled while a run reads (Following.tsx), so a tap never lands here mid-run.
       if (running.current || !current.ready) return;
       // Offline, every read fails the way a feed that needs the relay does; say nothing rather than the wrong thing.
       if (!navigator.onLine) {
@@ -62,6 +71,8 @@ export function FeedRefreshProvider({ children }: { children: ReactNode }) {
         const outcomes = await runRefresh({
           shows,
           relayAllowed: options.relayAllowed ?? current.settings.relayAllowed,
+          // Only the listener's tap asks the server for a fresh read; automatic runs may use its memory (#6544).
+          fresh: options.fresh === true,
           needsRelay: (error) => error instanceof NeedsRelayConsent,
           readFeed: (feedUrl, read) => services.sources.readFeed(feedUrl, read),
           onOutcome: async (outcome) => {
@@ -98,7 +109,10 @@ export function FeedRefreshProvider({ children }: { children: ReactNode }) {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [run]);
 
-  const refresh = useCallback(() => run('listener'), [run]);
+  // The Refresh control is the listener asking "is there anything new?", so its reads are fresh (#6544). The "Use the
+  // server" yes below is a listener run too: it reads the feeds skipped while the server was off, and the Design keeps
+  // it on memory like any first read.
+  const refresh = useCallback(() => run('listener', { fresh: true }), [run]);
 
   const skipped = useMemo(() => new Set([...status].filter(([, s]) => s === 'needs-relay').map(([id]) => id)), [status]);
   const skippedRef = useRef(skipped);
