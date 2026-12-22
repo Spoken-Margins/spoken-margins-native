@@ -17,12 +17,14 @@ function prefersReducedMotion(): boolean {
 }
 
 /**
- * The sender's card with the answer row under their words. The 8 seconds stop while a finger, the pointer or focus is
- * in the row. It counts as one of the browser's two offers once it has been on screen, at least half of it, for 3 s.
+ * The answer row in Now Playing's lane (#6682): "Answer Maya" with Aa and a microphone in a 48 px capsule at the top of
+ * the dock, where the pill was, so it pushes nothing and covers nothing. The sender's words are on the status line under
+ * Play. On the Margins tab, where there is no status line, the title adds the Margin's moment ("Answer Maya · 2:05").
  */
-export function AnswerCard({
+export function LaneAnswer({
   margin,
   who,
+  withMoment,
   onSpeak,
   onType,
   onLeave,
@@ -30,24 +32,16 @@ export function AnswerCard({
   margin: Margin;
   /** The sender's name ("Maya", or "your friend"). */
   who: string;
+  withMoment: boolean;
   onSpeak: () => void;
   onType: () => void;
   /** The 8 seconds ran out. */
   onLeave: () => void;
 }) {
   const words = answerWords(who);
-  const reduced = prefersReducedMotion();
   return (
-    <section
-      className={`answer-card${reduced ? ' answer-card-still' : ''}`}
-      aria-label={words.title}
-      data-testid="answer-card"
-      data-counts-after={ANSWER_OFFER_COUNTS_AFTER_MS}
-    >
-      <p className="answer-card-words">
-        <strong>{who.startsWith('your friend') ? 'Your friend' : who}</strong> {formatClock(margin.atSeconds)}: {margin.text ?? 'A spoken Margin'}
-      </p>
-      <AnswerOfferRow who={who} onSpeak={onSpeak} onType={onType} onLeave={onLeave} />
+    <section className="answer-lane" aria-label={words.title} data-testid="answer-card" data-counts-after={ANSWER_OFFER_COUNTS_AFTER_MS}>
+      <AnswerOfferRow who={who} suffix={withMoment ? ` · ${formatClock(margin.atSeconds)}` : undefined} onSpeak={onSpeak} onType={onType} onLeave={onLeave} />
     </section>
   );
 }
@@ -59,11 +53,14 @@ export function AnswerCard({
  */
 export function AnswerOfferRow({
   who,
+  suffix,
   onSpeak,
   onType,
   onLeave,
 }: {
   who: string;
+  /** Said after the title, in the lane on the Margins tab: " · 2:05". */
+  suffix?: string;
   onSpeak: () => void;
   onType: () => void;
   onLeave: () => void;
@@ -127,7 +124,10 @@ export function AnswerOfferRow({
         {words.announce}
       </p>
       <div className="answer-row" onPointerEnter={hold} onPointerLeave={release} onFocus={hold} onBlur={release} data-testid="answer-row">
-        <span className="answer-row-title">{words.title}</span>
+        <span className="answer-row-title">
+          {words.title}
+          {suffix}
+        </span>
         <span className="answer-row-buttons">
           <button type="button" className="answer-type" aria-label={words.typeLabel} onClick={onType}>
             Aa
@@ -189,16 +189,38 @@ export function LevelWave({ level }: { level: (() => number) | undefined }) {
   );
 }
 
-/** After a sent answer: the same card reads "Sent to Maya" for 4 s, in a polite live region. */
-export function SentCard({ who, audience = false }: { who: string; audience?: boolean }) {
+/** The Sent line's two sentences: "Sent to Maya." and what happens next. */
+export function sentParts(who: string, audience: boolean): { first: string; rest: string } {
   const line = sentLine(who.startsWith('your friend') ? undefined : who, audience);
   const [first, ...rest] = line.split('. ');
+  return { first: `${first}.`, rest: rest.join('. ') };
+}
+
+/**
+ * After a sent answer: the same card reads "Sent to Maya" for 4 s, in a polite live region. In Now Playing's lane
+ * (`lane`, #6682) only the first sentence shows, as "✓ Sent to Maya"; the second is on the status line.
+ */
+export function SentCard({ who, audience = false, lane = false }: { who: string; audience?: boolean; lane?: boolean }) {
+  const { first, rest } = sentParts(who, audience);
+  if (lane) {
+    return (
+      <section className="answer-lane answer-lane-sent" aria-label={`Sent to ${who}`} data-testid="answer-sent">
+        <p className="answer-sent-line" role="status">
+          <CheckIcon />
+          <span>
+            <strong>{first.replace(/\.$/, '')}</strong>
+            <span className="visually-hidden">. {rest}</span>
+          </span>
+        </p>
+      </section>
+    );
+  }
   return (
     <section className="answer-card answer-card-sent" aria-label={`Sent to ${who}`} data-testid="answer-sent">
       <p className="answer-sent-line" role="status">
         <CheckIcon />
         <span>
-          <strong>{first}.</strong> {rest.join('. ')}
+          <strong>{first}</strong> {rest}
         </span>
       </p>
     </section>
@@ -209,10 +231,21 @@ export function SentCard({ who, audience = false }: { who: string; audience?: bo
  * The one app card: "Leave Margins on your own podcasts and articles", See what it does and Get the app. Get the app shows
  * only where the app can run; elsewhere See what it does fills the row. × hides it; it is already seen.
  */
-export function AppOffer({ canGetApp, onSee, onDismiss }: { canGetApp: boolean; onSee: () => void; onDismiss: () => void }) {
+export function AppOffer({
+  canGetApp,
+  onSee,
+  onDismiss,
+  compact = false,
+}: {
+  canGetApp: boolean;
+  onSee: () => void;
+  onDismiss: () => void;
+  /** In Now Playing's dock, in the room of the lane and Write/Record (#6682): sized so the dock never grows. */
+  compact?: boolean;
+}) {
   const words = APP_OFFER_WORDS;
   return (
-    <section className="app-offer" aria-labelledby="app-offer-title" data-testid="app-offer">
+    <section className={`app-offer${compact ? ' app-offer-compact' : ''}`} aria-labelledby="app-offer-title" data-testid="app-offer">
       <span className="app-offer-glyph" aria-hidden="true">
         <BubbleIcon />
       </span>

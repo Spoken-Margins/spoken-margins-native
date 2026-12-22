@@ -252,9 +252,9 @@ test('an enclosure that fails to load: one sentence and the Margins still play (
   await page.route('https://example.com/podcast/**', (route) => route.fulfill({ status: 404, body: 'Not found', headers: { 'content-type': 'text/html' } }));
   await page.goto(`${SERVER}/l/${id}#${KEY}`);
   await startFromBeginning(page);
-  const cue = page.getByRole('dialog', { name: EPISODE }).getByTestId('margin-cue');
+  const cue = page.getByRole('dialog', { name: EPISODE }).getByTestId('now-status');
   await expect(cue).toContainText('This episode can’t play here, but you can still hear Web fixture’s Margins.');
-  // The card is the one sentence: no problem toast beside it (#3356). Give a late second one time to appear.
+  // The line under Play is the one sentence (#6682): no problem toast beside it (#3356). Give a late second one time to appear.
   await page.waitForTimeout(1500);
   await expect(page.locator('.toast-problem')).toHaveCount(0);
   await expect(page.getByText('This episode can’t play here', { exact: false })).toHaveCount(1);
