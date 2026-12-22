@@ -72,6 +72,24 @@ public enum SharedFileShare {
         return .document(fileName: "\(stem).\(typeExtension)")
     }
 
+    /// The name a shared document is kept by once its file has loaded: the share's own name when it gave one, else the
+    /// loaded file's own name, else `planned` ("Shared file 2.docx"). Files shares several files with no suggested name
+    /// but hands each over under its real name, so without this every item was "Shared file N" (Test Desk on #6807).
+    /// The loaded name keeps its extension when it is a document's; otherwise the type's extension in `planned` is used.
+    public static func documentFileName(planned: String, attachment: Attachment, loadedFileName: String?) -> String {
+        guard sanitized(attachment.suggestedName ?? "").isEmpty else { return planned }
+        // A name that is only an extension (".pdf") or dots names nothing.
+        let raw = (loadedFileName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let beforeExtension = raw.range(of: ".", options: .backwards).map { String(raw[..<$0.lowerBound]) } ?? raw
+        guard !beforeExtension.trimmingCharacters(in: CharacterSet(charactersIn: ". ")).isEmpty else { return planned }
+        let loaded = sanitized(raw)
+        let stem = (loaded as NSString).deletingPathExtension.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !stem.isEmpty else { return planned }
+        if documentExtensions.contains((loaded as NSString).pathExtension.lowercased()) { return loaded }
+        let plannedExtension = (planned as NSString).pathExtension
+        return plannedExtension.isEmpty ? planned : "\(stem).\(plannedExtension)"
+    }
+
     /// Whether a share hands off several files: two or more of its attachments are files the app takes. A share of one
     /// file, a link, or a page with its text keeps the one-item walk it always had.
     public static func isSeveralFiles(_ attachments: [Attachment]) -> Bool {
@@ -104,6 +122,21 @@ public enum SharedFileShare {
     /// Whether the import's banner for a shared batch offers Keep together: two or more items were added, as a pick from
     /// Files needs for #6007's sheet (Design update on #6406).
     public static func offersKeepTogether(addedCount: Int) -> Bool { addedCount >= 2 }
+
+    /// The import's banner for a shared batch, in the Design update's words (#6406): its opening "Imported N (source)
+    /// file(s)." becomes "Added N file(s) you shared.", counting what was added, and the rest (already in the Library,
+    /// what failed and which files) stays as the import wrote it. Words with no such opening (nothing added, all already
+    /// here, one file's own banner) come back unchanged.
+    public static func bannerWords(importWords: String) -> String {
+        let pattern = #"^Imported (\d+) (?:source )?files?\."#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: importWords, range: NSRange(importWords.startIndex..., in: importWords)),
+              let countRange = Range(match.range(at: 1), in: importWords),
+              let whole = Range(match.range, in: importWords),
+              let count = Int(importWords[countRange]) else { return importWords }
+        let opening = count == 1 ? "Added 1 file you shared." : "Added \(count) files you shared."
+        return opening + importWords[whole.upperBound...]
+    }
 
     /// The card's words when no file of several could be copied.
     public static let nothingSentText = "Nothing was added: these files couldn't be copied. Try sharing them again, or add them from Files in Spoken Margins."

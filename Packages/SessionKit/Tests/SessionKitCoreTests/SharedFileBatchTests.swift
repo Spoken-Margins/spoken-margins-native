@@ -162,6 +162,47 @@ final class SharedFileBatchTests: XCTestCase {
 
     // MARK: The folder
 
+    /// Files shares several files with no suggested name, so each was "Shared file N"; the loaded file's own name is kept
+    /// (Test Desk on #6807: "Desk maps", "Desk rivers", "Desk bridges").
+    func testSeveralFilesSharedWithoutSuggestedNamesKeepTheirOwnNames() throws {
+        typealias A = SharedFileShare.Attachment
+        let shared = [("Desk maps.pdf", ["pdf"]), ("Desk rivers.docx", ["docx"]), ("Desk bridges.docx", ["docx"])]
+        let attachments = shared.map { A(suggestedName: nil, typeExtensions: $0.1) }
+        XCTAssertTrue(SharedFileShare.isSeveralFiles(attachments))
+        let writer = folder.begin()
+        for (index, attachment) in attachments.enumerated() {
+            guard case .document(let planned) = SharedFileShare.kind(of: attachment, index: index) else {
+                return XCTFail("\(shared[index].0) is a document")
+            }
+            XCTAssertEqual(planned, "Shared file \(index + 1).\(shared[index].1[0])")
+            let loaded = try provided(shared[index].0, pdfBytes)
+            let name = SharedFileShare.documentFileName(planned: planned, attachment: attachment, loadedFileName: loaded.lastPathComponent)
+            try writer.add(from: loaded, fileName: name)
+        }
+        _ = try writer.commit()
+        XCTAssertEqual(try folder.pending().first?.fileURLs.map(\.lastPathComponent), shared.map(\.0))
+    }
+
+    /// The neighbours: a share that named its file keeps that name; a loaded name with no document extension takes the
+    /// type's; a loaded name that is empty or only dots keeps the fallback.
+    func testTheLoadedNameIsUsedOnlyWhenTheShareGaveNone() {
+        typealias A = SharedFileShare.Attachment
+        let unnamed = A(suggestedName: nil, typeExtensions: ["pdf"])
+        func name(_ attachment: A, _ loaded: String?, planned: String = "Shared file 1.pdf") -> String {
+            SharedFileShare.documentFileName(planned: planned, attachment: attachment, loadedFileName: loaded)
+        }
+        XCTAssertEqual(name(A(suggestedName: "Reading", typeExtensions: ["pdf"]), "tmp.pdf", planned: "Reading.pdf"), "Reading.pdf")
+        XCTAssertEqual(name(A(suggestedName: "  ", typeExtensions: ["pdf"]), "Week 3.pdf"), "Week 3.pdf")
+        XCTAssertEqual(name(unnamed, "Week 3"), "Week 3.pdf")
+        XCTAssertEqual(name(unnamed, "Week 3.data"), "Week 3.pdf")
+        XCTAssertEqual(name(unnamed, "Café notes.PDF"), "Café notes.PDF")
+        XCTAssertEqual(name(unnamed, " ../Desk: maps.pdf "), "-Desk- maps.pdf")
+        XCTAssertEqual(name(unnamed, nil), "Shared file 1.pdf")
+        XCTAssertEqual(name(unnamed, ""), "Shared file 1.pdf")
+        XCTAssertEqual(name(unnamed, "..."), "Shared file 1.pdf")
+        XCTAssertEqual(name(unnamed, ".pdf"), "Shared file 1.pdf")
+    }
+
     func testTwoFilesWithOneNameBothKeepIt() throws {
         let writer = folder.begin()
         try writer.add(from: try provided("1.pdf", pdfBytes), fileName: "Reading.pdf")
@@ -233,6 +274,28 @@ final class SharedFileBatchTests: XCTestCase {
         XCTAssertFalse(SharedFileShare.offersKeepTogether(addedCount: 0))
         XCTAssertFalse(SharedFileShare.offersKeepTogether(addedCount: 1))
         XCTAssertTrue(SharedFileShare.offersKeepTogether(addedCount: 2))
+    }
+
+    /// The shared batch's banner says "Added N files you shared." and keeps the import's own news after it (audit on 90c40c5).
+    func testTheBannerSaysTheFilesWereSharedAndKeepsWhatFailed() {
+        let rows: [(String, String)] = [
+            ("Imported 3 source files.", "Added 3 files you shared."),
+            ("Imported 1 source file.", "Added 1 file you shared."),
+            ("Imported 2 source files. 1 already in your Library.", "Added 2 files you shared. 1 already in your Library."),
+            ("Imported 2 source files. 1 failed.", "Added 2 files you shared. 1 failed."),
+            ("Imported 3 files.", "Added 3 files you shared."),
+            ("Imported 2 files. 1 couldn't be added: Notes.", "Added 2 files you shared. 1 couldn't be added: Notes."),
+            // Nothing added, all already here, or one file's own banner: unchanged.
+            ("No files were added. 2 couldn't be added: A, B.", "No files were added. 2 couldn't be added: A, B."),
+            ("3 already in your Library.", "3 already in your Library."),
+            ("Added Desk maps to Library.", "Added Desk maps to Library."),
+            ("", ""),
+            // A title that merely contains the words is not an opening.
+            ("Re-Imported 3 files.", "Re-Imported 3 files."),
+        ]
+        for (words, expected) in rows {
+            XCTAssertEqual(SharedFileShare.bannerWords(importWords: words), expected, words)
+        }
     }
 
     /// Keep together joins the import's own banner, so its words (counts, failures) stay and one banner shows. It never

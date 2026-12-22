@@ -65,15 +65,14 @@ extension Gate1AppModel {
 }
 
 extension Gate1AppModel {
-    /// Two or more shared documents added: the import's own banner (its words, counts and any file it couldn't add) gains
-    /// Keep together, which opens #6007's sheet for them (Design update on #6406). The share happened outside the app, so
-    /// the sheet never opens by itself; a listener who lets the banner go keeps separate items. While the first-run pick
+    /// The import's own banner for a shared batch says "Added N files you shared." and keeps what it said about files
+    /// already here or not added (`SharedFileShare.bannerWords`). Two or more added: it gains Keep together, which opens
+    /// #6007's sheet for them (Design update on #6406). The share happened outside the app, so the sheet never opens by itself; a listener who lets the banner go keeps separate items. While the first-run pick
     /// may still show (the launch decided it is owed), a sheet would stack on it, so no button is offered then.
     /// Called in the route's `onFinished`, the same main-actor stretch as the banner.
     func offerKeepingSharedFilesTogether(itemIds: [String], urls: [URL]) {
-        guard SharedFileShare.offersKeepTogether(addedCount: itemIds.count),
-              firstRunArrivalSink?.isClaiming != true else { return }
-        let added = addButtonToBannerJustPosted(UserFeedbackEvent.Action(
+        let offers = SharedFileShare.offersKeepTogether(addedCount: itemIds.count) && firstRunArrivalSink?.isClaiming != true
+        let action = offers ? UserFeedbackEvent.Action(
             title: "Keep together",
             accessibilityLabel: "Keep the \(itemIds.count) files you shared together",
             identifier: "feedback.sharedFiles.keepTogether",
@@ -82,8 +81,10 @@ extension Gate1AppModel {
                 AssignmentKeepTogetherState.shared.offer(itemIds: itemIds, urls: urls, model: self)
             },
             // Gone once the sheet is up, so the button never offers what is on screen (#6208).
-            isDone: { AssignmentKeepTogetherState.shared.request != nil }))
-        diagnostics["lastSharedFileBatchKeepTogether"] = added ? "offered" : "banner_not_shown"
+            isDone: { AssignmentKeepTogetherState.shared.request != nil }) : nil
+        // The Design's words ("Added 3 files you shared."), with the import's news of what was already here or failed.
+        let shown = reworkBannerJustPosted(reword: SharedFileShare.bannerWords(importWords:), action: action)
+        diagnostics["lastSharedFileBatchKeepTogether"] = !shown ? "banner_not_shown" : offers ? "offered" : "not_offered"
     }
 }
 
