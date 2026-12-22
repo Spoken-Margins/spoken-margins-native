@@ -194,11 +194,11 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// draws no header under the card (its one line sat under Next Margin, Test Desk on 8f7361a and c1e4462), the card's
     /// headline is whole above its buttons (it read "Ne" on c1e4462), and the card ends above Next Margin.
     func testOnItsSideWithAFriendsCardTheTitleAndTheCardsHeadlineAreWhole() async throws {
-        // The waiting card, and the countdown card the Test Desk saw on fb442ee: a long name ("Ben (synthetic test)"),
-        // a countdown and a position beside the headline, over Skip to just before and Play now.
+        // A short name, and the long one the Test Desk saw on fb442ee ("Ben (synthetic test)"). Its countdown card is drawn
+        // at the SE pane's size in `PinnedMarginCardLayoutTests`.
         let cards: [(name: String, make: () -> Gate1AppModel)] = [
             ("a friend's waiting card", { self.makePodcastModelWithAFriendsCard() }),
-            ("Ben (synthetic test)'s countdown card", { self.makePodcastModelWithMargins(friendLabel: "Ben (synthetic test)") }),
+            ("Ben (synthetic test)'s waiting card", { self.makePodcastModelWithAFriendsCard(label: "Ben (synthetic test)") }),
         ]
         for (window, size) in Self.onItsSideCases { for card in cards {
             let place = "\(window.name), \(card.name), \(size)"
@@ -696,12 +696,24 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         // The iPhone SE too, with no card (#5490 Design ruling, 2026-12-21): no lane takes the pane's room.
         try await assertThreePassageLines(window: CGSize(width: 874, height: 402), name: "iPhone 17")
         try await assertThreePassageLines(window: Self.windows[1].size, name: "iPhone SE")
+        // The Test Desk's case on fb442ee: a short first sentence, as in the built-in welcome text, which the reading line
+        // a third of the way down scrolled up until the pane's title line was cut in half by the pane's top edge.
+        try await assertThreePassageLines(
+            window: Self.windows[1].size, name: "iPhone SE, a short first sentence", title: "Welcome to Spoken Margins",
+            text: "Welcome to Spoken Margins. " + (1...40).map { "Sentence number \($0) of a long article that keeps going." }
+                .joined(separator: " "))
     }
 
-    private func assertThreePassageLines(window: CGSize, name: String) async throws {
+    private func assertThreePassageLines(
+        window: CGSize, name: String,
+        title: String = "A long article title that wraps over several lines at the largest text size", text: String? = nil
+    ) async throws {
         let place = "article, \(name) on its side, accessibility5"
         let model = makeArticleModel()
-        model.selectedItem.title = "A long article title that wraps over several lines at the largest text size"
+        if let text {
+            model.selectedItem = ItemDetailState(id: "reach-article", title: title, text: text).includingTimelineSource(nil)
+        }
+        model.selectedItem.title = title
         model.snapshot.currentTextStart = 0 // the top of the article, where the header heads the pane
         let mounted = try mount(model, size: window, textSize: .accessibility5)
         defer { mounted.close() }
@@ -735,7 +747,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     // At rest the pane's title line is whole or not drawn: the Test Desk on fb442ee saw it half above the
                     // pane's top edge on an iPhone SE.
                     if title.minX >= column.maxX - 0.5, title.maxY > pane.minY + 0.5, title.minY < pane.minY - 0.5 {
-                        problems.append("the pane's title at \(title) is cut by the pane's top edge at y \(pane.minY)")
+                        let first = sentences.min { $0.frame.minY < $1.frame.minY }?.frame ?? .null
+                        problems.append("the pane's title at \(title) is cut by the pane's top edge at y \(pane.minY); "
+                                        + "measured: pane \(pane), first sentence \(first), passage in view \(Int(inView)) pt")
                     }
                 } else {
                     problems.append("the item's title is not in the accessibility tree")
@@ -1278,12 +1292,13 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         return false
     }
 
-    private func makePodcastModelWithAFriendsCard(saying transcript: String = "A friend's words about this part") -> Gate1AppModel {
+    private func makePodcastModelWithAFriendsCard(saying transcript: String = "A friend's words about this part",
+                                                 label: String = "Reviewer") -> Gate1AppModel {
         let model = makePodcastModel()
         let itemID = model.selectedItem.id
         let layer = ImportedCommentaryLayer(id: "reach-received", itemId: itemID, packageDigest: "digest-\(UUID().uuidString)",
             packageId: "package", itemIdentity: SharedItemIdentity(itemType: .podcast, title: "An episode"),
-            displayLabel: "Reviewer", importedAt: Date(), sourceResolutionStatus: .resolved,
+            displayLabel: label, importedAt: Date(), sourceResolutionStatus: .resolved,
             isEnabled: true, isMuted: false, revealMode: .companion)
         let record = ImportedCommentaryInterjection(id: "reach-note", layerId: layer.id, packageScopedId: "reach-note",
             createdAt: Date(), anchorEvidence: PortableAnchorEvidence(anchorType: .media),

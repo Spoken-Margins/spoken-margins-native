@@ -276,6 +276,51 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
 
     // MARK: - Drawing
 
+    /// #5490, Test Desk on fb442ee: on an iPhone SE on its side at accessibility2 and accessibility5, Ben (synthetic
+    /// test)'s countdown card ("Margin from Ben (synthetic test) in 2:53", "3 of 3") showed its headline cut by its own
+    /// "Skip to just before Ben": the words scrolled inside the card's cap and only "Margin / from Ben" showed. The card is
+    /// drawn here as the player draws it on its side: the SE pane's width, the pane's cap with Next Margin's room
+    /// (`PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent:pillRoom:)`), and `playerSplitPane` on. The headline must
+    /// be whole above the first button, and the words must not need to scroll. A failure reports the measured heights.
+    func testOnItsSideOnAnIPhoneSEAFriendsCountdownCardShowsItsWholeHeadline() async throws {
+        // The SE on its side: the pane beside the column is 302 pt wide and 293 pt tall under the switch (#5490 Design).
+        let paneWidth: CGFloat = 302
+        let paneContent = 293.0
+        let cap = CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: paneContent, pillRoom: NextMarginPillClearance.points))
+        let card = PinnedMarginCard(
+            subject: .friend("Ben (synthetic test)"), stage: .upNext(msRemaining: 173_000, arrival: .playsByItself),
+            position: "3 of 3", noun: .episode, nextPress: NextMarginPress.seekToLeadIn(mediaTimeMs: 60_000))
+        for size in [DynamicTypeSize.accessibility2, .accessibility5] {
+            let context = "Ben (synthetic test)'s countdown card on an iPhone SE on its side at \(size), cap \(Int(cap)) pt"
+            let body = PinnedMarginCardBody(card: card, detail: card.detail, isReview: false, navigationLocked: false, perform: { _ in })
+            let words = UIHostingController(rootView: body.environment(\.dynamicTypeSize, size).environment(\.playerSplitPane, true))
+                .sizeThatFits(in: CGSize(width: paneWidth, height: .greatestFiniteMagnitude)).height
+            let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+            let host = UIHostingController(rootView: AnyView(
+                body.environment(\.dynamicTypeSize, size).environment(\.playerSplitPane, true).environment(\.pinnedCardCap, cap)
+                    .frame(maxHeight: .infinity, alignment: .top)))
+            host.safeAreaRegions = []
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: paneWidth, height: CGFloat(paneContent))
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            let mounted = MountedTree(window: window, previousKeyWindow: previousKeyWindow)
+            defer { mounted.close() }
+            let headline = try await mounted.waitForNode("\(context): the headline") { $0.identifier == "marginCard.headline" }.frame
+            let nodes = mounted.nodes()
+            let cardFrame = nodes.first { $0.identifier == "marginCard" }?.frame ?? .null
+            let buttons = nodes.filter { $0.traits.contains(.button) }.map(\.frame)
+            let buttonTop = buttons.map(\.minY).min() ?? .infinity
+            let measured = "measured: uncapped card \(Int(words.rounded(.up))) pt; card \(cardFrame); headline \(headline); "
+                + "buttons \(buttons.map { "\($0)" }.joined(separator: ", "))"
+            XCTAssertLessThanOrEqual(headline.maxY, buttonTop + 0.5,
+                                     "\(context): the headline at \(headline) runs under the first button at y \(buttonTop); \(measured)")
+            XCTAssertLessThanOrEqual(words, cap + 2 * 12 + 2 * 8 + 0.5,
+                                     "\(context): the card's words and buttons need more than its cap, so the words scroll; \(measured)")
+        }
+    }
+
     private static func height(of body: PinnedMarginCardBody, size: DynamicTypeSize, width: CGFloat) -> CGFloat {
         UIHostingController(rootView: body.environment(\.dynamicTypeSize, size))
             .sizeThatFits(in: CGSize(width: width, height: 4_000)).height
