@@ -177,6 +177,12 @@ struct FindGoodPartsSheet: View {
                 if let line = preview.replacingLine {
                     Text(line).font(.footnote).foregroundStyle(AppColors.secondaryText)
                 }
+                // What the listener told their AI about hearing the notes (#6476): it arrives with the preview, never later.
+                if let line = preview.readingLine {
+                    Label(line, systemImage: preview.reply.readAloud == true ? "speaker.wave.2" : "bell")
+                        .font(.footnote).foregroundStyle(AppColors.secondaryText)
+                        .accessibilityIdentifier("goodParts.readingLine")
+                }
                 if preview.nothingFound {
                     primary(GoodPartsSheetWords.askAgainTitle, symbol: "arrow.clockwise", id: "goodParts.askAgain", action: actions.startOver)
                     notNow

@@ -136,6 +136,9 @@ DURATIONS = {
     ('hosted-portable.yml', 'portable'): 25,
     ('hosted-portable.yml', 'mac-rest'): 30,
     ('hosted-portable.yml', 'app-compile'): 15,
+    # #6486: a merge group's one Mac job, both parts in turn (medians 9.4 and 9.0 minutes, plus set-up). In a merge
+    # group the two jobs above are Linux readers of it and take DEFAULT_LINUX.
+    ('hosted-portable.yml', 'mac-group'): 30,
     ('hosted-web.yml', 'changes'): 0.3,
     ('hosted-web.yml', 'web-shard'): 16,
     ('hosted-web.yml', 'web'): 0.2,
@@ -158,6 +161,7 @@ SLOW_EXTRA = 150  # 'slow' runs this much longer: past the queue's 120-minute ch
 EXTERNAL_DOWNLOADS = {
     ('hosted-portable.yml', 'mac-rest'): 'download.onnxruntime.ai (SwiftPM binary targets), Homebrew casks, Git LFS',
     ('hosted-portable.yml', 'app-compile'): 'download.onnxruntime.ai (SwiftPM binary targets), Git LFS',
+    ('hosted-portable.yml', 'mac-group'): 'download.onnxruntime.ai (SwiftPM binary targets), Git LFS',
     ('hosted-portable.yml', 'portable'): 'PyPI, github.com (Caddy), Docker Hub (swift image)',
     ('hosted-web.yml', 'web-shard'): 'Playwright CDN, Hugging Face (speech model)',
     ('main-t3.yml', 't3'): 'download.onnxruntime.ai, Homebrew (xcodegen), Git LFS',
@@ -445,21 +449,26 @@ class TimedWorld(M.World):
             cache[file] = self.tree.raw(file).get('jobs', {}) or {}
         return cache[file].get(job_id) or {}
 
-    def is_mac(self, file, job_id):
+    def is_mac(self, file, job_id, ctx=None):
         runs_on = str(self.raw_job(file, job_id).get('runs-on', ''))
+        if ctx is not None and '${{' in runs_on:   # a runner chosen per event (#6486: Linux in a merge group)
+            runs_on = M.render(runs_on, ctx)
         return 'xcode' in runs_on or 'macos' in runs_on
 
     def timeout(self, file, job_id):
         return float(self.raw_job(file, job_id).get('timeout-minutes', 360))
 
-    def outcome_for(self, file, job_id):
+    def outcome_for(self, file, job_id, ctx=None):
         key = (file, job_id)
         n = self.attempts.get(key, 0)
         self.attempts[key] = n + 1
-        plan = self.c.jobs.get(key) or (self.c.mac if self.is_mac(file, job_id) else ())
+        mac = self.is_mac(file, job_id, ctx)
+        plan = self.c.jobs.get(key) or (self.c.mac if mac else ())
         outcome = plan[n] if n < len(plan) else (plan[-1] if plan and plan[-1] in ('never',) else 'pass')
         self.outage_hit = False
-        if self.c.outage and key in EXTERNAL_DOWNLOADS and self.c.outage[0] <= self.now < self.c.outage[1]:
+        # A job whose runner depends on the event downloads only when it is on a Mac (#6486).
+        downloads = key in EXTERNAL_DOWNLOADS and (mac or '${{' not in str(self.raw_job(file, job_id).get('runs-on', '')))
+        if self.c.outage and downloads and self.c.outage[0] <= self.now < self.c.outage[1]:
             outcome, self.outage_hit = 'fail', True
         return outcome
 
@@ -487,11 +496,13 @@ class TimedWorld(M.World):
         row = run['rows'][job_id]
         row['status'] = 'in_progress'
         run['state'][job_id] = 'running'
-        mac = self.is_mac(file, job_id)
+        mac = self.is_mac(file, job_id, run['ctx'])
         if mac:
             self.mac_jobs += 1
         base = DURATIONS.get((file, job_id), DEFAULT_MAC if mac else DEFAULT_LINUX)
-        outcome = self.outcome_for(file, job_id)
+        if not mac and '${{' in str(self.raw_job(file, job_id).get('runs-on', '')):
+            base = DEFAULT_LINUX   # #6486: the app build's and Mac rest's Linux readers in a merge group
+        outcome = self.outcome_for(file, job_id, run['ctx'])
         if outcome == 'never':
             self.note(None, f'{file} {job_id}: no runner picks it up')
             return

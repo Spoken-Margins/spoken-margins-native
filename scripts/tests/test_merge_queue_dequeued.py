@@ -473,7 +473,9 @@ class SetupFailureTests(unittest.TestCase):
         for check in github.gets[f'commits/{LIVE}/check-runs']['check_runs']:
             check['details_url'] = check['html_url'] = f'https://github.com/o/r/actions/runs/9/job/{check["id"]}'
         github.gets['actions/runs/9/jobs'] = {'jobs': [{'name': self.GATE_NAME, 'conclusion': 'failure'}] + [
-            {'name': f'hosted web: Playwright {n} of 2', 'conclusion': c} for n, c in enumerate(halves, start=1)]}
+            # The real listing carries each job's steps; a half that never got a runner has none (#6486 reads them).
+            {'name': f'hosted web: Playwright {n} of 2', 'conclusion': c, 'steps': []}
+            for n, c in enumerate(halves, start=1)]}
         return github
 
     def test_the_web_gate_is_judged_by_its_halves_setup(self):
@@ -726,7 +728,7 @@ class StepTableTests(unittest.TestCase):
         'Is there a web app to test yet?': TEST, 'Install packages': PLAN, 'Build': TEST,
         'Install Playwright browsers': PLAN, 'Speech model cache': SETUP, 'Playwright suite': TEST,
         'List tests that passed on retry': TEST, 'Keep the Playwright report': TEST, 'Check the merge rules': TEST,
-        'Both halves passed': GATE,
+        'Both halves passed': GATE, 'Read the merge-group Mac job': GATE,
     }
 
     def steps(self):
