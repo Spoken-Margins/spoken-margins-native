@@ -53,9 +53,11 @@ extension Gate1AppModel {
     /// through here, so a path added later can't leave the last Margin's words behind (Lock Screen and Live Activity
     /// finish, an interruption and the switch to writing did before this).
     func clearRecordingPresentation() {
+        let answered = marginCapture.pendingReply?.link // read before the clear below resets it
         marginCapture.clearPresentationContext()
         justHeardPeek.end()
         endMarginEndPhraseListening() // the listener ends with the recording, however it ended (#3940)
+        settleCardHeldByCapture(answering: answered) // every way a recording ends (#6350)
     }
 
     nonisolated private static func transcribeJustHeard(

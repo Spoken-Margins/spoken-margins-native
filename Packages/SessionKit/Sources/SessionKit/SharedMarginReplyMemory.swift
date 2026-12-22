@@ -37,6 +37,18 @@ public struct SharedMarginReplyMemory: Equatable, Sendable {
         heard = nil
     }
 
+    /// The source reached the places of `prompts` while playing on (#6350): a friend's Margin other than the one heard
+    /// means the listener has moved on, so a Margin started now no longer answers the one heard. Crossing the heard
+    /// Margin itself, or a stop (it answers no one, #5475), changes nothing. Only places reached in play count: a Margin
+    /// lying between the heard one and the playhead that the source never crossed since (the listener played the heard
+    /// one from a list) keeps the window.
+    public mutating func sourceReached(_ prompts: [ImportedCommentaryPrompt]) {
+        guard let heard else { return }
+        if prompts.contains(where: { !$0.layer.isStopLayer && !SharedMarginReplyTie.isParent(heard.draft.link, of: $0) }) {
+            self.heard = nil
+        }
+    }
+
     /// The Margin a Margin started at `now` on `itemId` answers, if any.
     public func reply(forItem itemId: String, at now: Date) -> MarginReplyDraft? {
         guard let heard, heard.itemId == itemId else { return nil }
@@ -89,5 +101,26 @@ public struct MarginReplyChoice: Equatable, Sendable {
     public var switchTitle: String? {
         guard let suggested else { return nil }
         return isIndependent ? "Reply to \(MarginReplyWords.name(suggested.parentSenderLabel))" : MarginReplyWords.stopReplyingTitle
+    }
+}
+
+/// Which shared Margin a Margin started now answers (#6350; the rule the #6345 Design calls "Tying an answer"). The answer
+/// is fixed when the capture starts, never at save:
+/// 1. A friend's Margin whose card is up (waiting for a tap, or playing) is the one answered. A stop's card answers no one.
+/// 2. Otherwise the Margin heard in the last few seconds, which `SharedMarginReplyMemory` forgets as soon as the source
+///    reaches another friend's Margin. On the owner's phone a reply recorded just past the sixth of six written Margins,
+///    whose card was up, was tied to the fifth, heard seconds before.
+public enum SharedMarginReplyTie {
+    /// - Parameters:
+    ///   - cardUp: the shared Margin whose card is showing now, waiting for a tap or playing.
+    ///   - remembered: what `SharedMarginReplyMemory` holds for this item now.
+    public static func reply(cardUp: ImportedCommentaryPrompt?, remembered: MarginReplyDraft?) -> MarginReplyDraft? {
+        if let cardUp { return MarginReplyDraft(parent: cardUp.interjection, in: cardUp.layer) }
+        return remembered
+    }
+
+    /// Whether `link` answers `prompt`'s Margin.
+    public static func isParent(_ link: MarginReplyLink, of prompt: ImportedCommentaryPrompt) -> Bool {
+        link.parent == MarginPacketIdentity(packageDigest: prompt.layer.packageDigest, packageScopedId: prompt.interjection.packageScopedId)
     }
 }

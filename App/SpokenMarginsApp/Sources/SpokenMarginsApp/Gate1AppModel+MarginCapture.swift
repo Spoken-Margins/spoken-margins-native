@@ -223,7 +223,6 @@ extension Gate1AppModel {
         }
         guard !recordingNavigationIsLocked, handOffPlayingMarginToRecording() else { return }
         noteCatchUp(.recordingStarted) // "Your Margin is saved" takes the caught-up card's slot (#4785)
-        suggestSharedMarginReply()
         let voiceCaptureRequestID = marginCapture.beginVoiceRequest()
         AppHaptics.play(.started)
         statusMessage = "Starting Margin..."
@@ -235,9 +234,13 @@ extension Gate1AppModel {
             startedAt: requestedAt
         ))
         let status = microphoneAccess.status()
+        if status == .granted { pauseSourceOnTap(requestedAt: requestedAt) }
+        // After the tap's pause, which reads the source's place now: the last tick can be half a second behind, and a
+        // friend's Margin reached in that half second ends the one heard before it (#6350).
+        suggestSharedMarginReply()
+        holdPendingCardForCapture()
         if status == .granted {
             diagnostics["lastMicrophonePermissionResult"] = "granted"
-            pauseSourceOnTap(requestedAt: requestedAt)
             let start: @MainActor @Sendable () -> Void = { [weak self] in
                 self?.startInterjectionRecording(requestedAt: requestedAt, captureID: voiceCaptureRequestID)
             }
@@ -259,7 +262,9 @@ extension Gate1AppModel {
     /// so the listener never talks over it however long the start takes. Cancel (or a failed start) puts it back.
     private func pauseSourceOnTap(requestedAt: Date) {
         guard let engine else { return }
+        let before = snapshot
         snapshot = engine.pauseSourceForInterjection(request: .tapped(at: requestedAt))
+        noteSharedMarginsReached(previous: before, current: snapshot) // no tick sees this last step (#6350)
     }
 
     /// #2511: switching the audio session to `playAndRecord` moves Bluetooth headphones to the hands-free profile, and
@@ -342,9 +347,11 @@ extension Gate1AppModel {
                     reportWarning("The microphone is off, so write your Margin instead. You can allow it later in Settings.")
                 } else {
                     resumeSourcePausedOnTap()
+                    settleCardHeldByCapture(answering: nil) // #6350
                 }
             case .denied:
                 resumeHeldMarginVoice(heldMarginVoice) // no recording will come of it: the Margin it paused plays on (#1672)
+                settleCardHeldByCapture(answering: nil) // #6350
                 reportFailure("Microphone access is required to record Margins. Enable microphone access in Settings and try again.")
             case .granted:
                 startInterjectionRecording(requestedAt: requestedAt, captureID: voiceCaptureRequestID)
@@ -477,6 +484,7 @@ extension Gate1AppModel {
             abandonRecordingSessionPreparation()
             resumeSourcePausedOnTap()
             resumeHeldMarginVoice(held)
+            settleCardHeldByCapture(answering: nil) // nothing was recorded: a card it held plays or goes as it would have (#6350)
             return
         }
         recordFinalCaptureDiagnostics("cancelled")
@@ -522,6 +530,7 @@ extension Gate1AppModel {
             marginCapture.clearPermissionDenied()
             snapshot = engine.snapshot
             marginCapture.openDraft(makeWrittenMarginDraft(for: capture, store: store, replyChoice: MarginReplyChoice(suggested: reply)))
+            holdPendingCardForCapture() // #6350
             noteCatchUp(.recordingStarted) // a written Margin puts the caught-up card away, as a spoken one does (#4785)
             clearRecordingPresentation()
         } catch {
@@ -595,6 +604,7 @@ extension Gate1AppModel {
             refreshSelectedItemInBackground()
             refreshMarginRowsInBackground(forItem: draft.capture.itemId)
             recordLandmarkClipsForNewestMargin() // #6017
+            settleCardHeldByCapture(answering: draft.reply?.link) // #6350
             hearItLandAfterWrittenSave(itemId: draft.capture.itemId, atMs: draft.capture.anchor.mediaTimeMs) // card + "first Margin heard" (#4713, #4711)
             // After the card: it reads "had saved before" first, as the spoken save does (#4713). A written save is a first
             // Margin too, so the first-Margin prompt and its ring end with it (#6338).
@@ -618,6 +628,7 @@ extension Gate1AppModel {
         do {
             snapshot = try engine.cancelWrittenInterjection(captureId: draft.capture.id)
             marginCapture.closeDraft()
+            settleCardHeldByCapture(answering: draft.reply?.link) // #6350
             clearWrittenMarginJournal(captureId: draft.capture.id)
             if draft.priorWasPlaying { streamingSpeechQueue.resumeAfterInterjection() }
             refreshSelectedItemInBackground()

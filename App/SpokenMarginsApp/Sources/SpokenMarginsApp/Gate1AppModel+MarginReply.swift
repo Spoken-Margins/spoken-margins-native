@@ -91,10 +91,42 @@ extension Gate1AppModel {
 
     // MARK: A Margin recorded over a shared Margin, or just after, answers it (#473, owner 2026-10-25)
 
-    /// The shared Margin a Margin started now answers: the one playing over it or heard in the last few seconds.
+    /// The shared Margin a Margin started now answers: the one whose card is up (playing, or waiting for a tap), else the
+    /// one heard in the last few seconds while the source hasn't reached another friend's Margin since (#6350). The rule
+    /// is `SharedMarginReplyTie`.
     func sharedMarginThisMarginAnswers() -> MarginReplyDraft? {
         guard let itemId = snapshot.itemId else { return nil }
-        return marginCapture.sharedReplyMemory.reply(forItem: itemId, at: Date())
+        let cardUp = (playingImportedCommentary ?? pendingImportedCommentary).flatMap { $0.layer.itemId == itemId ? $0 : nil }
+        return SharedMarginReplyTie.reply(cardUp: cardUp, remembered: marginCapture.sharedReplyMemory.reply(forItem: itemId, at: Date()))
+    }
+
+    // MARK: A card waiting for a tap while a Margin is made (#6350)
+
+    /// A Margin is starting while a friend's card waits for a tap: the card's own auto-play or expiry stops, so the
+    /// friend's voice never starts over the recording and the card can't time out under it. `settleCardHeldByCapture`
+    /// gives it back when the Margin is done. On the owner's phone the sixth question's card waited for its reading through
+    /// a recording, lost its timer, and rose again at 100%.
+    func holdPendingCardForCapture() {
+        guard let pending = pendingImportedCommentary else { return }
+        importedCommentaryAutoPlayTask?.cancel()
+        importedCommentaryAutoPlayTask = nil
+        marginCapture.cardHeldByCapture = pending.id
+    }
+
+    /// The Margin is done (saved, cancelled, or handed to writing and then done). A card it was answering goes, as the
+    /// card's Skip does, saved or not: the listener chose to answer rather than listen. Any other card it held (the listener
+    /// switched to "Stop replying") gets its timer back, so it plays or goes as it would have. Nothing while the Margin is
+    /// still being made (a recording switched to writing).
+    func settleCardHeldByCapture(answering link: MarginReplyLink?) {
+        guard !recordingNavigationIsLocked, let heldID = marginCapture.cardHeldByCapture else { return }
+        marginCapture.cardHeldByCapture = nil
+        guard let pending = pendingImportedCommentary, pending.id == heldID else { return }
+        if let link, SharedMarginReplyTie.isParent(link, of: pending) {
+            diagnostics["marginReply.answeredCard"] = pending.id
+            skipPendingImportedCommentary()
+        } else {
+            rearmPendingCard(pending)
+        }
     }
 
     /// Sets the suggestion for a spoken Margin unless Reply already chose one. The recording screen says whom it answers.
@@ -109,6 +141,7 @@ extension Gate1AppModel {
         noteCatchUp(.recordingStarted) // only once the recording really began (#4785)
         marginCapture.setPresentationContext(RecordingPresentationContext(snapshot: snapshot, startedAt: Date()))
         suggestSharedMarginReply()
+        holdPendingCardForCapture() // #6350
         engine?.changeReplyOfCurrentCapture(to: marginCapture.pendingReply?.link)
         startJustHeardPeek()
     }
