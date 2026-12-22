@@ -70,6 +70,8 @@ struct ReadCostReport {
             ("loadOfflineStorageReservation(id:)", { _ = try store.loadOfflineStorageReservation(id: "reservation-0") }),
             ("loadItemCollections()", { _ = try store.loadItemCollections() }),
             ("loadLibraryFolders()", { _ = try store.loadLibraryFolders() }),
+            ("loadCollectionEntryWhys()", { _ = try store.loadCollectionEntryWhys() }),
+            ("loadCollectionEntryWhys(id:)", { _ = try store.loadCollectionEntryWhys(id: "collection-0") }),
             ("loadPaperSources()", { _ = try store.loadPaperSources() }),
             ("loadFollowLists()", { _ = try store.loadFollowLists() }),
             ("loadFollowList(id:)", { _ = try store.loadFollowList(id: "follow-list-0") }),
