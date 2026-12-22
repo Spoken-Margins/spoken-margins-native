@@ -566,6 +566,22 @@ struct PlaybackScreen: View {
         return !cardFolded && !pageRowFitsUnderCard
     }
 
+    /// What ends a fold when it changes: the card's friend, its kind of stage (the countdown giving way to the last-Margin
+    /// card), the item, and whether its Margin has come up. A countdown ticking changes none of them.
+    private struct CardFoldKey: Equatable {
+        let subject: PinnedMarginCard.Subject?
+        let stageKind: String?
+        let itemID: String
+        let marginCameUp: Bool
+    }
+
+    private var cardFoldKey: CardFoldKey {
+        let card: PinnedMarginCard? = model.pinnedMarginCard
+        return CardFoldKey(
+            subject: card?.subject, stageKind: card.map { Self.stageKind($0.stage) }, itemID: model.selectedItem.id,
+            marginCameUp: card?.stage.holdsThePane ?? false)
+    }
+
     /// A stage's case without its values, so a countdown ticking is not a new card.
     private static func stageKind(_ stage: PinnedMarginCard.Stage) -> String {
         String(String(describing: stage).prefix { $0 != "(" })
@@ -797,14 +813,8 @@ struct PlaybackScreen: View {
                 .accessibilityIdentifier("playback.screen")
                 .announcesScreenChange()
                 // The fold lasts until that card leaves or its next Margin comes up; then the card opens whole (#5490
-                // Design ruling, sixth amendment). Only the listener's tap folds it.
-                .onChange(of: model.pinnedMarginCard?.subject) { _, _ in cardFolded = false }
-                // Another card for the same friend (the countdown giving way to the last-Margin card), or another item.
-                .onChange(of: model.pinnedMarginCard.map { Self.stageKind($0.stage) }) { _, _ in cardFolded = false }
-                .onChange(of: model.selectedItem.id) { _, _ in cardFolded = false }
-                .onChange(of: model.pinnedMarginCard?.stage.holdsThePane ?? true) { _, holds in
-                    if holds { cardFolded = false }
-                }
+                // Design ruling, sixth amendment). One plain key, so this long chain stays easy to type-check.
+                .onChange(of: cardFoldKey) { (_: CardFoldKey, _: CardFoldKey) in cardFolded = false }
                 .onChange(of: model.marginMoment?.target.marginId) { _, target in
                     // A jump from the Margins tab stays there, where its row shows it playing (prototype v3, #3216).
                     if target != nil, selectedPane != .margins { selectedPane = .now }
