@@ -528,6 +528,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                                              canDelete: true, mediaType: "podcast", hasNativeAudio: true,
                                              sourceReference: "their-paper.docx")]
         XCTAssertTrue(model.offersPaperBack(itemId: model.selectedItem.id), "\(place): the fixture offers no paper-back")
+        // Playing, or the paper-back pill shows from the start: on a send-back paper any pause offers it (desk on d97c640).
+        model.snapshot.itemId = model.selectedItem.id
+        model.snapshot.status = .playing
         let mounted = try mount(model, size: window.size, textSize: .accessibility2)
         defer { mounted.close() }
         let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
@@ -541,7 +544,8 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 func frame(_ id: String) -> CGRect? { nodes.first { $0.identifier == id }?.frame }
                 settled = nil
                 guard frame(pillID) != nil else {
-                    problems = ["\(pillID) is not showing: this proves nothing without it"]
+                    let shown = nodes.compactMap(\.identifier).filter { $0.hasPrefix("playback.") && $0.hasSuffix(".pill") }
+                    problems = ["\(pillID) is not showing (\(shown) is, status \(model.snapshot.status)): this proves nothing without it"]
                     try await Task.sleep(for: .milliseconds(50))
                     continue
                 }
