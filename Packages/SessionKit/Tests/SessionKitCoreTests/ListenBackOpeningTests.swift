@@ -78,8 +78,26 @@ final class ListenBackOpeningTests: XCTestCase {
         // In a word, or at the silence's edges, it waits.
         XCTAssertEqual(ListenBackOpening.handover(playheadMs: 39_000, isPlaying: true, rate: 1, quietRangesMs: quiet), .wait(ms: 1_250))
         XCTAssertEqual(ListenBackOpening.handover(playheadMs: 40_050, isPlaying: true, rate: 1, quietRangesMs: quiet), .wait(ms: 200))
-        // Past the last safe point, there is none left: the opening plays out.
-        XCTAssertEqual(ListenBackOpening.handover(playheadMs: 40_400, isPlaying: true, rate: 1, quietRangesMs: quiet), .noneLeft)
+        // Past the middle of the opening's last silence only silence follows (its trailing silence): it moves at once.
+        XCTAssertEqual(ListenBackOpening.handover(playheadMs: 40_400, isPlaying: true, rate: 1, quietRangesMs: quiet), .now)
+    }
+
+    /// Design update on #6498 (2026-12-19): the opening ends in a one-second pause and up to two minutes of silence, and
+    /// the week never pauses. A late rest moves the player from anywhere in that silence to the pause's middle.
+    func testTheEndingPauseIsASecondAndALateMoveLandsAtItsMiddle() {
+        XCTAssertEqual(ListenBackOpening.endingPauseMs, 2 * ListenBackPlanner.gapMs)
+        XCTAssertEqual(ListenBackOpening.trailingSilenceMs, 120_000)
+        let ending = [10_000..<10_500, 40_000..<41_000]
+        for at in [40_400, 40_500, 40_900, 41_000, 41_001, 100_000, 161_000] {
+            XCTAssertEqual(ListenBackOpening.handover(playheadMs: at, isPlaying: true, rate: 1, quietRangesMs: ending), .now, "\(at)")
+            XCTAssertEqual(ListenBackOpening.landingMs(playheadMs: at, quietRangesMs: ending), 40_500, "\(at)")
+        }
+        // Before the pause's middle it waits for it; an earlier gap past its own safe point is never a late move.
+        XCTAssertEqual(ListenBackOpening.handover(playheadMs: 40_000, isPlaying: true, rate: 1, quietRangesMs: ending), .wait(ms: 500))
+        XCTAssertEqual(ListenBackOpening.handover(playheadMs: 10_400, isPlaying: true, rate: 1, quietRangesMs: ending), .wait(ms: 30_100))
+        // The landing's tolerance stays inside the pause.
+        XCTAssertGreaterThanOrEqual(40_500 - ListenBackOpening.seekToleranceMs, 40_000)
+        XCTAssertLessThanOrEqual(40_500 + ListenBackOpening.seekToleranceMs, 41_000)
     }
 
     func testTheWaitIsInRealTimeAtTheListenersSpeed() {

@@ -71,7 +71,8 @@ final class ListenBackWeek: ObservableObject {
     private var opening: ListenBackRenderer.Rendered?
     /// The whole week, made and saved, until the player reaches a silence to move onto it.
     private var madeRest: Item?
-    /// Paused here, at the end of the opening, to wait for the rest; it plays on once the rest is in.
+    /// The opening stopped short of the whole week: its file ran out (two minutes of silence and still no rest), and it
+    /// plays on once the rest is in; or the rest failed, which stops the silence (Design update on #6498, 2026-12-19).
     private var heldForRest = false
     /// Why the rest wasn't made, shown once the opening has played out.
     private var restFailure: String?
@@ -410,9 +411,9 @@ final class ListenBackWeek: ObservableObject {
         let playable = ListenBackSort.playableMs(elapsed: last.map { now.timeIntervalSince($0.at) } ?? 0, wasPlaying: last?.playing ?? false,
                                                  rate: max(last?.rate ?? 1, snapshot.playbackRate))
         pass(episode.passedMarginIds(fromMs: last?.ms, toMs: playheadMs, ended: weekEnded, playableMs: playable), save: !weekEnded)
-        if opening != nil, snapshot.phase == .finished || heldForRest {
-            // The opening played to its end (or was held there) while the rest is made: not the week's end (#6498). The
-            // card says it is getting the rest ready, or why it couldn't.
+        if let opening, snapshot.phase == .finished || heldForRest || playheadMs >= opening.openingEndMs ?? Int.max {
+            // The opening is in the silence after its ending pause, played to its end, or was stopped there because the
+            // rest failed: not the week's end (#6498). The card says it is getting the rest ready, or why it couldn't.
             card = restFailure.map { .failed(reason: $0) } ?? .preparing
             if let at = snapshot.currentMediaTimeMs, at > 0, abs((episode.pausedAtMs ?? 0) - at) >= 1_000 {
                 history.episode?.pausedAtMs = at
@@ -1008,8 +1009,8 @@ final class ListenBackWeek: ObservableObject {
     }
 
     /// One look at the player while the opening may be in it: moves it onto the whole week when that is made and the
-    /// player is at a silence (or paused), holds it at the opening's last silence when the rest isn't made yet, and
-    /// plays it on from the opening's end if it ran out. Returns how long to wait before the next look, or nil when
+    /// player is at a silence (or paused), lets it play on into the opening's silence while the rest isn't made, stops
+    /// that silence when the rest failed, and plays it on from the opening's end if it ran out. Returns how long to wait before the next look, or nil when
     /// there is nothing left to watch.
     private func stepOpening(model: Gate1AppModel) -> Int? {
         guard let opening, let episode = history.episode else { return nil }
@@ -1044,15 +1045,14 @@ final class ListenBackWeek: ObservableObject {
         // and it plays on when the rest is in, as a hold does.
         if !playing, let at, at >= opening.durationMs - ListenBackOpening.aimSlackMs { heldForRest = true }
         guard madeRest != nil else {
-            if playing, let at, let last = opening.quietRangesMs.last, at >= last.lowerBound {
-                // The opening's last silence and the rest isn't made: wait here, not at the file's end. A play by the
-                // listener while it waits comes back here and waits again: a wait, never a skip or a repeat.
+            // The rest isn't made: the opening plays on into the silence after its ending pause, never paused (Design
+            // update on #6498, 2026-12-19). Only a failed rest stops the silence, and the card says why. A play by the
+            // listener after that comes back here and stops again, until ▶ on the card makes the week again.
+            if restFailure != nil, playing, let at, let last = opening.quietRangesMs.last, at >= last.lowerBound {
                 heldForRest = true
                 model.pause()
             }
             if heldForRest {
-                // Failed too: the watch goes on all the same, so a play from the Lock Screen or the mini-player is held
-                // again with the card saying why, until ▶ on the card makes the week again (review of fb6c072).
                 card = restFailure.map { .failed(reason: $0) } ?? .preparing
                 return 300
             }
@@ -1250,7 +1250,7 @@ final class ListenBackWeek: ObservableObject {
             sourceCount: plan.sourceCount,
             // The opening's own length would make its end read as the week's end ("0 min left", the last Margin): the
             // planned length stands in until the rest is made.
-            durationMs: isOpening ? max(plan.estimatedMs, rendered.durationMs + 2_000) : rendered.durationMs,
+            durationMs: isOpening ? max(plan.estimatedMs, (rendered.openingEndMs ?? rendered.durationMs) + 2_000) : rendered.durationMs,
             chapterStartsMs: place.chapters, voiceStartsMs: place.voices,
             noLeadInMarginIds: plan.stops.compactMap { stop -> String? in
                 if case .none = stop.candidate.leadIn { return stop.candidate.marginId }
@@ -1259,7 +1259,7 @@ final class ListenBackWeek: ObservableObject {
             similarGroups: plan.similarGroups,
             // A remake of a walk not heard to its end keeps what was kept on it; a new walk starts with none (audit on c43fab8).
             carriedKeptMarginIds: ListenBackHistory.Episode.keptCarried(replacing: previous.episode, sort: previous.sort),
-            madeThroughMs: isOpening ? rendered.durationMs : nil)
+            madeThroughMs: isOpening ? rendered.openingEndMs ?? rendered.durationMs : nil)
         // A paused week is remade from its next Margin on (Design), by the same decision the card shows
         // (`Episode.resumeIndex`).
         // Not when sorted Margins were left out: the remake holds only Margins still to hear, so it starts at its top.

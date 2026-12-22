@@ -48,6 +48,9 @@ public struct ListenBackRenderer: Sendable {
         public var quietRangesMs: [Range<Int>] = []
         /// How far into `plan.parts` this file reaches, and what the rest of the week continues from.
         public var continuation = Continuation()
+        /// An opening's file only (#6498): where its ending pause ends and its trailing silence starts. The whole week
+        /// takes the opening's file up to here, so the silence is never in it. Nil for a file that holds the week's end.
+        public var openingEndMs: Int?
     }
 
     /// What a render of the rest picks up from (#6498): the parts rendered, and the chapters and words so far.
@@ -193,10 +196,27 @@ public struct ListenBackRenderer: Sendable {
         let firstPart = min(earlier?.continuation.partsRendered ?? 0, plan.parts.count)
         let endPart = min(max(throughPart ?? plan.parts.count, firstPart), plan.parts.count)
         if let earlier {
-            // The opening, as it was heard: its times stay the times of the whole week.
-            guard await append(earlier.audioURL) != nil else { throw Failure.exportFailed }
+            // The opening, as it was heard, through its ending pause: its times stay the times of the whole week. Its
+            // trailing silence stays out.
+            let through = earlier.openingEndMs.map { CMTimeRange(start: .zero, end: time($0)) }
+            guard await append(earlier.audioURL, range: through) != nil else { throw Failure.exportFailed }
         }
-        for part in plan.parts[firstPart..<endPart] {
+        // An opening (a render that stops before the week's end) ends in a one-second pause, then up to two minutes of
+        // silence the player plays while the rest is made (Design update on #6498, 2026-12-19).
+        let isOpening = endPart < plan.parts.count
+        func quiet(_ gapMs: Int) async {
+            // Real silent samples, not an empty stretch: an export drops an empty stretch at the end of a file, and
+            // the opening ends in a gap, where the player moves onto the whole week (#6498).
+            if let file = silence(gapMs), let placed = await append(file) {
+                quietRanges.append(ms(placed.start)..<ms(placed.end))
+            } else {
+                composition.insertEmptyTimeRange(CMTimeRange(start: cursor, duration: time(gapMs)))
+                quietRanges.append(ms(cursor)..<(ms(cursor) + gapMs))
+                cursor = CMTimeAdd(cursor, time(gapMs))
+            }
+        }
+        var endsInPause = false
+        for (index, part) in zip(firstPart..<endPart, plan.parts[firstPart..<endPart]) {
             try Task.checkCancellation()
             try await Self.waitWhileHot()
             if part.marginId != currentChapter, let id = part.marginId {
@@ -215,15 +235,9 @@ public struct ListenBackRenderer: Sendable {
                 if let id = part.marginId, marginStarts[id] == nil { marginStarts[id] = ms(cursor) }
                 _ = await append(tone)
             case .gap(let gapMs):
-                // Real silent samples, not an empty stretch: an export drops an empty stretch at the end of a file, and
-                // the opening ends in this gap, where the player moves onto the whole week (#6498).
-                if let quiet = silence(gapMs), let placed = await append(quiet) {
-                    quietRanges.append(ms(placed.start)..<ms(placed.end))
-                } else {
-                    composition.insertEmptyTimeRange(CMTimeRange(start: cursor, duration: time(gapMs)))
-                    quietRanges.append(ms(cursor)..<(ms(cursor) + gapMs))
-                    cursor = CMTimeAdd(cursor, time(gapMs))
-                }
+                let last = isOpening && index == endPart - 1
+                await quiet(last ? max(gapMs, ListenBackOpening.endingPauseMs) : gapMs)
+                endsInPause = last
             case .leadInAudio(let id):
                 guard let source = sources.leadIn(id) else { break }
                 let leadMs = ListeningMoment.rule(for: .listenBack).leadInMs
@@ -241,6 +255,18 @@ public struct ListenBackRenderer: Sendable {
             }
         }
         guard cursor > .zero, !chapterStarts.isEmpty else { throw Failure.nothingToPlay }
+        var openingEndMs: Int?
+        if isOpening {
+            if !endsInPause { await quiet(ListenBackOpening.endingPauseMs) }
+            openingEndMs = ms(cursor)
+            // Not a quiet range: the move happens at the ending pause's middle, never later in this silence.
+            let chunkMs = 10_000
+            for _ in 0..<(ListenBackOpening.trailingSilenceMs / chunkMs) {
+                if let file = silence(chunkMs), await append(file) != nil { continue }
+                composition.insertEmptyTimeRange(CMTimeRange(start: cursor, duration: time(chunkMs)))
+                cursor = CMTimeAdd(cursor, time(chunkMs))
+            }
+        }
 
         let mix = AVMutableAudioMix()
         mix.inputParameters = [mixParameters]
@@ -270,7 +296,8 @@ public struct ListenBackRenderer: Sendable {
         continuation.currentMarginId = currentChapter
         return Rendered(audioURL: outputURL, durationMs: durationMs,
                         timeline: Self.timeline(opening: openingWords, chapters: chapterStarts, durationMs: durationMs),
-                        marginStartsMs: marginStarts, quietRangesMs: quietRanges, continuation: continuation)
+                        marginStartsMs: marginStarts, quietRangesMs: quietRanges, continuation: continuation,
+                        openingEndMs: openingEndMs)
         #else
         throw Failure.exportFailed
         #endif

@@ -5,10 +5,12 @@ import Foundation
 /// ▶ on Your week used to wait while the whole week was rendered ("Getting it ready…"). Now the opening line and the
 /// first Margin are rendered alone, and that short file plays at once while the rest is made. The rest is rendered
 /// after the opening's own audio (the opening file goes in first, unchanged), so the longer file has the same sound at
-/// the same times; the player moves onto it in the silence that ends the first Margin, where a move can't be heard.
+/// the same times; the player moves onto it in the middle of the one-second pause that ends the opening, where a move
+/// can't be heard.
 ///
-/// When the rest isn't made by then, the week pauses at that same point in the silence and plays on when it is: a
-/// wait, never a repeat or a skip.
+/// The week never pauses while the rest is made (Design update on #6498, 2026-12-19). The opening's file goes on after
+/// that pause with up to two minutes of silence (`trailingSilenceMs`), which the whole week leaves out: when the rest is
+/// late, the listener hears a longer pause and the week plays on from the pause's middle, never a repeat or a skip.
 public enum ListenBackOpening {
     /// Where the rest of the week begins in `plan.parts`: the first part of the Margin after stop `throughStop` (0-based).
     /// The opening is the first Margin, or, for a paused week remade to pick up at Margin k, every Margin through k, so
@@ -21,11 +23,15 @@ public enum ListenBackOpening {
         return index
     }
 
-    /// The player is sent this far into a silence (`landingMs`): it may land up to `seekToleranceMs` either side of
-    /// where it is sent, so the aim is the middle of the planner's 500 ms gap, and the landing stays inside it. A
-    /// playing player moves only while it is within `aimSlackMs` of that point, so the old file is still in the same
-    /// silence when the new one takes over.
-    public static let aimIntoQuietMs = 250
+    /// The pause that ends the opening: twice the planner's half second, so its middle is a safe place to move at.
+    public static let endingPauseMs = 1_000
+    /// The silence after that pause in the opening's own file, so the player keeps playing while a late rest is made.
+    public static let trailingSilenceMs = 120_000
+
+    /// The player is sent to the middle of a silence (`landingMs`): it may land up to `seekToleranceMs` either side of
+    /// where it is sent, so the landing stays inside the planner's 500 ms gap. A playing player moves only while it is
+    /// within `aimSlackMs` of that point, so the old file is still in the same silence when the new one takes over;
+    /// past the middle of the opening's last pause it moves at once, since only silence follows it.
     public static let aimSlackMs = 100
     /// The player's seek tolerance either side of a place it is sent to (`AVPlayer.seek(to:toleranceBefore:toleranceAfter:)`).
     public static let seekToleranceMs = 250
@@ -49,8 +55,8 @@ public enum ListenBackOpening {
         case now
         /// Look again after this many milliseconds of real time: the next safe point is ahead.
         case wait(ms: Int)
-        /// No safe point is left before the end of what is made: the opening plays out, and the rest plays on from
-        /// its end once it is made.
+        /// No silence to move in (an opening with no gaps): the opening plays out, and the rest plays on from its end
+        /// once it is made.
         case noneLeft
     }
 
@@ -60,14 +66,18 @@ public enum ListenBackOpening {
     ///   - playheadMs: where the player is now; nil when it hasn't said.
     ///   - isPlaying: false when it is paused or stopped: the move is silent then, so it happens at once.
     ///   - rate: the playback rate, to turn media time into real time.
-    ///   - quietRangesMs: the silences in the opening file (the planner's gaps), in media time.
+    ///   - quietRangesMs: the silences in the opening file (the planner's gaps, the last one its ending pause), in media
+    ///     time. Only silence follows the last one (`trailingSilenceMs`).
     public static func handover(playheadMs: Int?, isPlaying: Bool, rate: Double, quietRangesMs: [Range<Int>]) -> Handover {
         guard isPlaying else { return .now }
         guard let playheadMs else { return .wait(ms: 200) }
         let speed = rate > 0 ? rate : 1
-        for range in quietRangesMs.sorted(by: { $0.lowerBound < $1.lowerBound }) {
+        let sorted = quietRangesMs.sorted(by: { $0.lowerBound < $1.lowerBound })
+        for (index, range) in sorted.enumerated() {
             let aim = aimPoint(in: range)
             if abs(playheadMs - aim) <= slack(in: range) { return .now }
+            // In the second half of the ending pause, or the silence after it: the move lands at the pause's middle.
+            if index == sorted.count - 1, playheadMs > aim { return .now }
             if playheadMs < aim {
                 return .wait(ms: max(1, Int((Double(aim - playheadMs) / speed).rounded())))
             }
@@ -76,7 +86,7 @@ public enum ListenBackOpening {
     }
 
     static func aimPoint(in range: Range<Int>) -> Int {
-        range.lowerBound + min(aimIntoQuietMs, range.count / 2)
+        range.lowerBound + range.count / 2
     }
 
     static func slack(in range: Range<Int>) -> Int {

@@ -153,8 +153,16 @@ final class ListenBackRendererTests: XCTestCase {
             throughPart: split)
         XCTAssertEqual(opening.timeline.chapters.map(\.id), ["lb-a"])
         XCTAssertEqual(opening.continuation.partsRendered, split)
+        // The opening ends in a one-second pause, then two minutes of silence the whole week leaves out (Design update
+        // on #6498, 2026-12-19).
         let gap = try XCTUnwrap(opening.quietRangesMs.last)
-        XCTAssertEqual(gap.upperBound, opening.durationMs, "the opening ends in its Margin's silence")
+        let openingEnd = try XCTUnwrap(opening.openingEndMs)
+        XCTAssertEqual(gap.upperBound, openingEnd, "the opening's sound ends in its one-second pause")
+        XCTAssertEqual(Double(gap.count), Double(ListenBackOpening.endingPauseMs), accuracy: 50)
+        XCTAssertEqual(Double(opening.durationMs), Double(openingEnd + ListenBackOpening.trailingSilenceMs), accuracy: 100)
+        let openingFile = try await AVURLAsset(url: opening.audioURL).load(.duration)
+        XCTAssertEqual(CMTimeGetSeconds(openingFile), Double(opening.durationMs) / 1_000, accuracy: 0.5,
+                       "the trailing silence is real samples, kept by the export")
 
         let whole = try await ListenBackRenderer().render(
             plan: plan, sources: sources, workFolder: work, outputURL: root.appendingPathComponent("week-whole.m4a"),
@@ -163,8 +171,10 @@ final class ListenBackRendererTests: XCTestCase {
         XCTAssertEqual(whole.timeline.chapters[0].startMs, opening.timeline.chapters[0].startMs)
         XCTAssertEqual(whole.marginStartsMs["a"], opening.marginStartsMs["a"])
         XCTAssertEqual(whole.quietRangesMs.first, opening.quietRangesMs.first)
-        // The second Margin starts where the opening ends (to within one AAC frame of the opening's file).
-        XCTAssertEqual(Double(whole.timeline.chapters[1].startMs), Double(opening.durationMs), accuracy: 50)
+        // The second Margin starts where the opening's pause ends (to within one AAC frame of the opening's file): the
+        // trailing silence is not in the whole week.
+        XCTAssertEqual(Double(whole.timeline.chapters[1].startMs), Double(openingEnd), accuracy: 50)
+        XCTAssertNil(whole.openingEndMs)
         XCTAssertEqual(whole.continuation.partsRendered, plan.parts.count)
         let exported = try await AVURLAsset(url: whole.audioURL).load(.duration)
         XCTAssertEqual(Double(whole.durationMs) / 1_000, CMTimeGetSeconds(exported), accuracy: 0.5)
