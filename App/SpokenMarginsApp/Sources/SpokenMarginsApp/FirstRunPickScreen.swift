@@ -723,10 +723,11 @@ struct FirstRunDocumentSheet: View {
                 }
             }
             .fileImporter(isPresented: $showsFileImporter, allowedContentTypes: ExperienceAddSourceFlow.documentContentTypes,
-                          allowsMultipleSelection: true) { result in
-                // Several files may be an assignment and its readings (#6007).
+                          allowsMultipleSelection: !picksTheirPaper) { result in
+                // Several files may be an assignment and its readings (#6007). "Their paper" is one paper: it picks one
+                // file, so its feedback mark (`importAndClose`) is never skipped by the several-file path.
                 guard case .success(let urls) = result, !urls.isEmpty else { return }
-                if urls.count == 1 { importAndClose(urls[0]) } else { importManyAndClose(urls) }
+                if urls.count == 1 || picksTheirPaper { importAndClose(urls[0]) } else { importManyAndClose(urls) }
             }
         }
         .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(400), .large])
