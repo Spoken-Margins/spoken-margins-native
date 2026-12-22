@@ -323,8 +323,88 @@ final class MainThreadHangProbeTests: XCTestCase {
         let seen = hangs.value
         try conclude(jitter, [{
             XCTAssertEqual(seen.map(\.operation), ["playbackTick"])
-            XCTAssertEqual(seen.first?.samples.map(\.label), ["playbackTick", "runloop.commit"])
+            // A tick can land in the instant between the label popping and the next phase being set, or between the
+            // phase clearing and the block's end, and rightly count `runloop.wake` or `none` once (#6670). The stall's
+            // two stretches are what this checks: the label, then the phase, each on more than one tick.
+            let samples = seen.first?.samples ?? []
+            let long = samples.filter { $0.count > 1 }.map(\.label)
+            XCTAssertEqual(long, ["playbackTick", "runloop.commit"], "was \(samples)")
+            let order = samples.map(\.label)
+            XCTAssertLessThan(order.firstIndex(of: "playbackTick") ?? .max, order.firstIndex(of: "runloop.commit") ?? .min,
+                              "the label came first, was \(samples)")
         }])
+    }
+
+    /// Review of #6670: in the background the probe ticks once a second, so a stall's first tick is already past the
+    /// threshold. An unnamed stall seen on that one tick still reads the stack; it must not wait for a second tick.
+    func testAnUnnamedStallAtTheBackgroundPaceReadsTheStackOnItsFirstTick() throws {
+        let jitter = startJitterSampling()
+        let hangs = Hangs()
+        let calls = Calls()
+        let probe = MainThreadHangProbe(watched: watched, labels: labels, stackSampler: {
+            calls.add()
+            return ["#0 frame"]
+        }) { hangs.add($0) }
+        probe.start(intervalMs: 1000)  // HangTelemetry.backgroundIntervalMs
+        defer { probe.stop() }
+        settle(100)
+        let done = expectation(description: "block over")
+        let labels = labels
+        // The stuck check is sent within a second of the block starting and first read a second later, so a 2.3 s
+        // block is seen on one tick for sure and on a second only when the check went out in its first 0.3 s.
+        watched.async {
+            labels.setPhase(MainRunLoopPhase.commit)
+            usleep(2_300_000)
+            labels.setPhase(nil)
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+        settle()
+        let seen = hangs.value
+        let sampled = calls.value
+        try conclude(jitter, [{
+            XCTAssertEqual(seen.map(\.operation), ["runloop.commit"])
+            XCTAssertEqual(sampled, 1)
+        }])
+    }
+
+    /// #6670: a tick that lands in the moment between one code label and the next sees only the phase. The stall is
+    /// still named by a code label, so that one tick must not read the stack. Four stalls, each with a 40 ms gap past
+    /// the threshold where at most one tick fits: the old rule read the stack in most of them.
+    func testAOneTickGapBetweenCodeLabelsTakesNoStack() throws {
+        let jitter = startJitterSampling()
+        let hangs = Hangs()
+        let calls = Calls()
+        let probe = MainThreadHangProbe(watched: watched, labels: labels, stackSampler: {
+            calls.add()
+            return ["#0 frame"]
+        }) { hangs.add($0) }
+        probe.start(intervalMs: 100)
+        defer { probe.stop() }
+        var checks: [() -> Void] = []
+        for round in 0..<4 {
+            settle(100 + round * 25)
+            let done = expectation(description: "block over")
+            let labels = labels
+            watched.async {
+                labels.setPhase(MainRunLoopPhase.wake)
+                labels.scoped("playbackTick") { usleep(300_000) }
+                usleep(40_000)
+                labels.scoped("snapshotChanged") { usleep(200_000) }
+                labels.setPhase(nil)
+                done.fulfill()
+            }
+            wait(for: [done], timeout: 5)
+            settle()
+            let seen = hangs.value
+            let sampled = calls.value
+            checks.append {
+                XCTAssertEqual(seen.count, round + 1, "round \(round)")
+                XCTAssertEqual(seen.last?.stack, [], "round \(round)")
+                XCTAssertEqual(sampled, 0, "round \(round)")
+            }
+        }
+        try conclude(jitter, checks)
     }
 
     func testACodeLabelWinsOverThePhaseAndThePhaseFillsInWhenNoLabelIsSet() {
