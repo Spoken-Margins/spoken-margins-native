@@ -5264,7 +5264,7 @@
    },
    "output": {
     "kind": "in_app",
-    "what": "spoken Margin (or Lock Screen Mark) filed onto the live session, the playing item or a quick session",
+    "what": "spoken Margin (or Lock Screen Mark, or a Watch Mark) filed onto the live session, the playing item or a quick session",
     "returns_via": null,
     "terminal": null
    },

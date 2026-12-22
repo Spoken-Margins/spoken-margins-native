@@ -540,6 +540,13 @@ final class LiveSessionController: ObservableObject {
     private func takeIn(_ stored: LiveSession) {
         guard stored.id == session?.id else { return }
         var changed = takeInLifecycle(stored)
+        // "Your place" set on the Watch (#6527): the store's clock is newer than this screen's, so take it in, or this
+        // screen's next save would put the old clock back.
+        if let storedSet = stored.sourceClockSetAt, storedSet > (session?.sourceClockSetAt ?? .distantPast) {
+            session?.startPositionMs = stored.startPositionMs
+            session?.sourceClockSetAt = storedSet
+            changed = true
+        }
         for margin in stored.margins {
             if let index = session?.margins.firstIndex(where: { $0.id == margin.id }) {
                 if let text = margin.spokenTranscript, session?.margins[index].spokenTranscript == nil {
