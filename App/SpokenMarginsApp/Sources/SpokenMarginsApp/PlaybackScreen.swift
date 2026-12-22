@@ -248,6 +248,7 @@ struct PlaybackScreen: View {
                         pinnedFirstMarginPromptCard
                         ScrollView { pinnedFirstMarginPromptCard }
                             .scrollBounceBehavior(.basedOnSize)
+                            .scrollOverflowCue() // the edge with more words fades; the scroll bar flashes (#5707)
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -505,6 +506,7 @@ struct PlaybackScreen: View {
                             AnyView(pinnedSlotCards)
                         }
                         .scrollBounceBehavior(.basedOnSize)
+                        .scrollOverflowCue() // the edge with more cards fades; the scroll bar flashes (#5707)
                     }
                 }
                 // Under the cards and outside their cap, so a card at its cap never pushes the tag out of sight (#430).
