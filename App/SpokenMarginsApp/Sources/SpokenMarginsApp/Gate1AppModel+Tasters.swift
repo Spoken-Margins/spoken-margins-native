@@ -12,7 +12,7 @@ import SessionKitPersistence
 /// name it without a discovery.
 extension Gate1AppModel {
     static let tasterStopsBy = "Spoken Margins"
-    static let tasterUnavailable = "Couldn't get that article. Try again."
+    static let tasterUnavailable = CatalogTasterFailure.article
     /// How long a playing taster may go without its stop in Skim's list before it is left to play from where it is.
     static let tasterStopCeiling: Duration = .seconds(8)
     /// How long a taster may wait to start at all, unless the Terms sheet is holding it.
@@ -21,8 +21,19 @@ extension Gate1AppModel {
     /// Adds a taster's article to the Library (or finds it there) and attaches its one stop. Returns the item id; the
     /// caller starts it with `startTaster`, once its sheet has closed. A second tap adds no second item and no second
     /// stop set (the set's digest makes it one).
+    /// Every failure reads as the row's one line for its kind (`CatalogTasterFailure`) and is recorded in diagnostics.
     func addTaster(_ listing: CatalogTasterListing) async throws -> String {
-        if let episode = listing.taster.episode { return try await addPodcastTaster(listing, episode: episode) }
+        do {
+            if let episode = listing.taster.episode { return try await addPodcastTaster(listing, episode: episode) }
+            return try await addArticleTaster(listing)
+        } catch {
+            guard let shown = CatalogTasterFailure.replacement(for: error, isEpisode: listing.isEpisode) else { throw error }
+            diagnostics["lastTasterAdded"] = "\(listing.id):failed:\(type(of: error))"
+            throw shown
+        }
+    }
+
+    private func addArticleTaster(_ listing: CatalogTasterListing) async throws -> String {
         let taster = listing.taster
         let itemId: String
         if let existing = libraryItems.first(where: { Self.sameAddress($0.sourceURL, taster.url) }) {

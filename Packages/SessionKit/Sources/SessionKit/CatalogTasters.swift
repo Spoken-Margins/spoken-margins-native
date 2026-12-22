@@ -109,3 +109,22 @@ public enum CatalogFollowSeed {
         )
     }
 }
+
+/// What a taster row says when its ▶ fails (#6491 Design): one short line per kind, ending "Try again.", in the place of
+/// the row's one meta line. Every failure of either kind maps here, so an import's own longer sentence never shows cut
+/// off on the row. Cancellation passes through: the row is leaving, not failing.
+public enum CatalogTasterFailure {
+    public static let article = "Couldn't get that article. Try again."
+    public static let episode = "Couldn't get that episode. Try again."
+
+    public static func wording(isEpisode: Bool) -> String { isEpisode ? episode : article }
+
+    /// The error the row shows for `error`, or nil when `error` is the row's own wording or a cancellation and
+    /// should be rethrown as it is.
+    public static func replacement(for error: Error, isEpisode: Bool) -> SourceLinkNotPlayableError? {
+        if error is CancellationError { return nil }
+        let wording = wording(isEpisode: isEpisode)
+        if let own = error as? SourceLinkNotPlayableError, own.message == wording { return nil }
+        return SourceLinkNotPlayableError(wording)
+    }
+}

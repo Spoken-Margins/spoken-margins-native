@@ -9,26 +9,13 @@ import SessionKitSharing
 /// one silent AI stop is stored there. `startTaster` then plays it and lands on the stop, as for an article taster.
 /// The rules are SessionKit's (`PodcastTasterPlacement`, `PodcastTasterStops`); this only wires them.
 extension Gate1AppModel {
-    static let podcastTasterUnavailable = "Couldn't get that episode. Try again."
+    static let podcastTasterUnavailable = CatalogTasterFailure.episode
     /// A transcript file larger than this is not read for a taster: the stop falls back to "about here".
     static let podcastTasterTranscriptMaxBytes = 4 * 1_024 * 1_024
 
     /// Adds the taster's episode (or finds it in the Library) and its one stop. Returns the item id; nothing starts.
-    /// Every failure reads the same to the listener: the row's one line says to try again.
+    /// `addTaster` turns any failure into the row's one line.
     func addPodcastTaster(_ listing: CatalogTasterListing, episode: SourceCatalogTasterEpisode) async throws -> String {
-        do {
-            return try await addPodcastTasterSteps(listing, episode: episode)
-        } catch let error as SourceLinkNotPlayableError where error.message == Self.podcastTasterUnavailable {
-            // This file's own failures, already recorded in diagnostics.
-            throw error
-        } catch {
-            // Anything else, including the import's own "not a playable podcast" wording, reads as the Design's one line.
-            diagnostics["lastTasterAdded"] = "\(listing.id):failed:\(type(of: error))"
-            throw SourceLinkNotPlayableError(Self.podcastTasterUnavailable)
-        }
-    }
-
-    private func addPodcastTasterSteps(_ listing: CatalogTasterListing, episode: SourceCatalogTasterEpisode) async throws -> String {
         let taster = listing.taster
         guard let url = URL(string: episode.feedURL.trimmingCharacters(in: .whitespacesAndNewlines)) else {
             throw SourceLinkNotPlayableError(Self.podcastTasterUnavailable)

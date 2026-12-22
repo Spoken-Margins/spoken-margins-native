@@ -435,4 +435,21 @@ final class CatalogTastersTests: XCTestCase {
         XCTAssertNil(UnfollowedListenChoice.item(guid: "gone", in: feed))
         XCTAssertNil(UnfollowedListenChoice.item(guid: "  ", in: feed))
     }
+
+    /// Audits on 0b9ecc1 and 536c7c1: an import's own longer sentence showed cut off on the row's one line.
+    func testEveryTasterFailureReadsAsItsKindsOneLine() throws {
+        struct Refused: Error {}
+        let longer = SourceLinkNotPlayableError("I found the page or feed, but not a playable podcast/audio file.")
+        for isEpisode in [false, true] {
+            let wording = CatalogTasterFailure.wording(isEpisode: isEpisode)
+            XCTAssertTrue(wording.hasSuffix("Try again."))
+            for error in [longer, Refused(), URLError(.timedOut)] as [Error] {
+                XCTAssertEqual(CatalogTasterFailure.replacement(for: error, isEpisode: isEpisode)?.message, wording)
+            }
+            XCTAssertNil(CatalogTasterFailure.replacement(for: SourceLinkNotPlayableError(wording), isEpisode: isEpisode))
+            XCTAssertNil(CatalogTasterFailure.replacement(for: CancellationError(), isEpisode: isEpisode))
+        }
+        XCTAssertEqual(CatalogTasterFailure.replacement(
+            for: SourceLinkNotPlayableError(CatalogTasterFailure.article), isEpisode: true)?.message, CatalogTasterFailure.episode)
+    }
 }
