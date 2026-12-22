@@ -280,5 +280,8 @@ final class PlayerSplitLayoutTests: XCTestCase {
         XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .share(.yourMargins)), .tall)
         XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .share(.paperBack)), .tall)
         XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .hidden), .tall)
+        // On a paper that a pause turns into "Send the paper back", even a countdown counts the tall pill.
+        XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .next(skip), paperBackOnPause: true), .tall)
+        XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .off, paperBackOnPause: true), .tall)
     }
 }

@@ -176,11 +176,14 @@ public enum PlayerSplitLayout {
     /// The tallest pill the model can offer during a card's stage, from the offer when the card arrives or changes stage
     /// (rule 3). With a Margin ahead ("Next Margin in 1:18") or Margins off it stays one line for the stage. With nothing
     /// ahead it is, or may become at the item's end, the second-listen or share pill; with no pill at all (recording, or
-    /// nothing to offer yet) one of those may still rise, so it counts the tall one.
-    public static func countedPill(offer: NextMarginPillState) -> CountedPill {
+    /// nothing to offer yet) one of those may still rise, so it counts the tall one. On a paper the listener may send back,
+    /// any pause turns the pill into "Send the paper back" (`paperBackOnPause`, #5603), so every stage counts the tall one
+    /// (audit on dbf8d25: the room flipped with each pause).
+    public static func countedPill(offer: NextMarginPillState, paperBackOnPause: Bool = false) -> CountedPill {
+        if paperBackOnPause { return .tall }
         switch offer {
-        case .next, .off: .oneLine
-        case .secondListen, .share, .hidden: .tall
+        case .next, .off: return .oneLine
+        case .secondListen, .share, .hidden: return .tall
         }
     }
 

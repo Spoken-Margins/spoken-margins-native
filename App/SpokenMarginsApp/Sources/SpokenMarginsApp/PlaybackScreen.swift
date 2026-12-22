@@ -548,9 +548,10 @@ struct PlaybackScreen: View {
     private func chooseCountedPill() {
         guard let phase = model.pinnedMarginCard?.phase else { countedPill = nil; return }
         if countedPill?.card == phase { return }
-        let offer: NextMarginPillState = model.recordingNavigationIsLocked
-            ? .hidden : MarginsTabSource(model: model).pillState(model: model)
-        countedPill = (phase, PlayerSplitLayout.countedPill(offer: offer))
+        let source = MarginsTabSource(model: model)
+        let offer: NextMarginPillState = model.recordingNavigationIsLocked ? .hidden : source.pillState(model: model)
+        countedPill = (phase, PlayerSplitLayout.countedPill(
+            offer: offer, paperBackOnPause: model.offersPaperBack(itemId: source.itemId)))
     }
 
     /// Hidden copies of the pills the player can float over the pane on its side, laid out where the drawn pill is, with
