@@ -72,6 +72,7 @@ PATH_SCHEMA_RULES = [
     ("fixtures/landmark-fingerprint/cases.json", "landmark-fingerprint-cases.schema.json"),
     ("fixtures/quote-link/match-cases.json", "quote-link-match-cases.schema.json"),
     ("fixtures/quote-link/parse-cases.json", "quote-link-parse-cases.schema.json"),
+    ("fixtures/quote-check/cases.json", "quote-check-cases.schema.json"),
     ("fixtures/link-policy/shareable-links.json", "shareable-link-cases.schema.json"),
     ("quiz/find-something.v1.json", "find-something-quiz.schema.json"),
     ("fixtures/find-something/prompt-*.json", "find-something-prompt-fixture.schema.json"),
