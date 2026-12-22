@@ -124,3 +124,38 @@ public enum SharedMarginReplyTie {
         link.parent == MarginPacketIdentity(packageDigest: prompt.layer.packageDigest, packageScopedId: prompt.interjection.packageScopedId)
     }
 }
+
+/// A friend's card that was waiting for a tap when the listener started a Margin (#6350). The Margin holds it: its own
+/// auto-play or expiry stops, so the friend's voice never starts over the recording or the writing, and the card can't
+/// time out under it. On the owner's phone the sixth question's card lost its timer under a recording and rose again at
+/// 100%. When the Margin is done, spoken or written, saved or cancelled, `settle` says what becomes of the card.
+public struct HeldMarginCard: Equatable, Sendable {
+    public let marginId: String
+    /// The card's own style when it came up: a guided card plays by itself again, a tone card waits its 12 s again, and a
+    /// card the listener jumped to keeps waiting with no timer.
+    public let style: SharedMarginPromptStyle
+
+    public init(marginId: String, style: SharedMarginPromptStyle) {
+        self.marginId = marginId
+        self.style = style
+    }
+
+    public enum Settlement: Equatable, Sendable {
+        /// The card is no longer up (something else took the slot): nothing to do.
+        case nothing
+        /// The Margin answered it: the card goes, as its Skip does.
+        case goes
+        /// It wasn't answered ("Stop replying", a cancelled microphone request): it gets its own timer back.
+        case resumes(SharedMarginPromptStyle)
+    }
+
+    /// - Parameters:
+    ///   - pendingMarginId: the card up now, if any.
+    ///   - answering: what the finished Margin answers (the reply link it was saved or cancelled with).
+    ///   - parent: the held card's Margin, as a reply link names it.
+    public func settle(pendingMarginId: String?, answering: MarginReplyLink?, parent: MarginPacketIdentity) -> Settlement {
+        guard pendingMarginId == marginId else { return .nothing }
+        if answering?.parent == parent { return .goes }
+        return .resumes(style)
+    }
+}

@@ -584,12 +584,17 @@ extension Gate1AppModel {
 
     func switchPendingVoiceCaptureToWrittenMargin() {
         guard isRequestingRecordingPermission, !snapshot.isRecording else { return }
+        let replyChoice = marginCapture.replyChoice // the abandon below resets it; a "Stop replying" made here must stay (#6350)
         marginCapture.abandonVoiceRequest()
         abandonRecordingSessionPreparation()
         let heldShared = heldMarginVoice?.kind == .shared
         marginVoiceHeldForRecording = nil // no recording is coming, so a Margin of any kind stays as it is and nothing is left to play it on (#1672)
         if heldShared { stopImportedCommentaryPlayback(resumeSource: false) } // a card up blocks writing; the Margin is let go, as Add a Margin used to do
         beginWrittenMargin()
+        if replyChoice.isIndependent, let draft = writtenMarginDraft, !draft.replyChoice.isIndependent,
+           draft.replyChoice.suggested == replyChoice.suggested {
+            toggleReplyOfCurrentMargin()
+        }
         if writtenMarginDraft == nil { resumeSourcePausedOnTap() } // the pencil refused: nothing else will put the source back
     }
 

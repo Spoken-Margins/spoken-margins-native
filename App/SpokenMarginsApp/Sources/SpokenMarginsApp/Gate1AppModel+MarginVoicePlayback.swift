@@ -321,6 +321,7 @@ extension Gate1AppModel {
             revealMode: effectiveRevealMode(prompt), arrival: arrival, assistiveTechnologyRunning: AssistiveTechnology.isRunning)
         FeedbackBannerHold.marginCard.setTouched(false) // a touch on the card before can't carry over; focus stays where it is
         sharedMarginOffers.toneOnlyCardID = style.isToneOnly && style.expiresAfterMs == nil ? prompt.id : nil
+        sharedMarginOffers.pendingCardStyle = style
         let pausesSource = sourceWasPlaying && style.pausesSource
         sharedMarginReturn.promptShown(sourceWasPlaying: pausesSource)
         if pausesSource, snapshot.status.isPlaybackActive { pause() }
@@ -331,11 +332,10 @@ extension Gate1AppModel {
         armCardTimer(prompt, style: style)
     }
 
-    /// A card a Margin held while it was made gets its timer back (#6350), as the source crossing it would give it.
-    func rearmPendingCard(_ prompt: ImportedCommentaryPrompt) {
+    /// A card a Margin held while it was made gets its own timer back (#6350).
+    func rearmPendingCard(_ prompt: ImportedCommentaryPrompt, style: SharedMarginPromptStyle) {
         guard pendingImportedCommentary?.id == prompt.id else { return }
-        armCardTimer(prompt, style: SharedMarginPromptStyle.style(
-            revealMode: effectiveRevealMode(prompt), arrival: .crossed, assistiveTechnologyRunning: AssistiveTechnology.isRunning))
+        armCardTimer(prompt, style: style)
     }
 
     /// The source reached shared Margins' places (#6350): the Margin heard before them is no longer the one a new Margin

@@ -107,25 +107,32 @@ extension Gate1AppModel {
     /// gives it back when the Margin is done. On the owner's phone the sixth question's card waited for its reading through
     /// a recording, lost its timer, and rose again at 100%.
     func holdPendingCardForCapture() {
-        guard let pending = pendingImportedCommentary else { return }
+        guard let pending = pendingImportedCommentary, marginCapture.cardHeldByCapture?.marginId != pending.id else { return }
         importedCommentaryAutoPlayTask?.cancel()
         importedCommentaryAutoPlayTask = nil
-        marginCapture.cardHeldByCapture = pending.id
+        let style = sharedMarginOffers.pendingCardStyle ?? SharedMarginPromptStyle.style(
+            revealMode: effectiveRevealMode(pending), arrival: .crossed, assistiveTechnologyRunning: AssistiveTechnology.isRunning)
+        marginCapture.cardHeldByCapture = HeldMarginCard(marginId: pending.id, style: style)
     }
 
     /// The Margin is done (saved, cancelled, or handed to writing and then done). A card it was answering goes, as the
     /// card's Skip does, saved or not: the listener chose to answer rather than listen. Any other card it held (the listener
-    /// switched to "Stop replying") gets its timer back, so it plays or goes as it would have. Nothing while the Margin is
-    /// still being made (a recording switched to writing).
+    /// switched to "Stop replying") gets its own timer back: a guided card plays, a tone card waits its 12 s, a card the
+    /// listener jumped to waits for a tap. Nothing while the Margin is still being made (a recording switched to writing).
     func settleCardHeldByCapture(answering link: MarginReplyLink?) {
-        guard !recordingNavigationIsLocked, let heldID = marginCapture.cardHeldByCapture else { return }
+        guard !recordingNavigationIsLocked, let held = marginCapture.cardHeldByCapture else { return }
         marginCapture.cardHeldByCapture = nil
-        guard let pending = pendingImportedCommentary, pending.id == heldID else { return }
-        if let link, SharedMarginReplyTie.isParent(link, of: pending) {
-            diagnostics["marginReply.answeredCard"] = pending.id
+        guard let pending = pendingImportedCommentary else { return }
+        let parent = MarginPacketIdentity(packageDigest: pending.layer.packageDigest, packageScopedId: pending.interjection.packageScopedId)
+        switch held.settle(pendingMarginId: pending.id, answering: link, parent: parent) {
+        case .nothing:
+            return
+        case .goes:
+            diagnostics["marginReply.heldCard"] = "answered:\(pending.id)"
             skipPendingImportedCommentary()
-        } else {
-            rearmPendingCard(pending)
+        case .resumes(let style):
+            diagnostics["marginReply.heldCard"] = "resumed:\(pending.id)"
+            rearmPendingCard(pending, style: style)
         }
     }
 

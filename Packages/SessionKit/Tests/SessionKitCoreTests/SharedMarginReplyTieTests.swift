@@ -113,4 +113,36 @@ final class SharedMarginReplyTieTests: XCTestCase {
         XCTAssertTrue(SharedMarginReplyTie.isParent(draft(q5).link, of: q5))
         XCTAssertFalse(SharedMarginReplyTie.isParent(draft(q5).link, of: q6))
     }
+
+    // MARK: The card a Margin holds while it is made (#6350)
+
+    private var q6Parent: MarginPacketIdentity { draft(q6).link.parent }
+    private let guided = SharedMarginPromptStyle.style(revealMode: .guided, arrival: .crossed)
+    private let toneCard = SharedMarginPromptStyle.style(revealMode: nil, arrival: .crossed)
+    private let jumpedTo = SharedMarginPromptStyle.style(revealMode: nil, arrival: .jumpedTo)
+
+    /// Spoken or written, saved or cancelled: a Margin that answered the waiting card ends it, as Skip does.
+    func testAHeldCardTheMarginAnsweredGoes() {
+        let held = HeldMarginCard(marginId: q6.id, style: guided)
+        XCTAssertEqual(held.settle(pendingMarginId: q6.id, answering: draft(q6).link, parent: q6Parent), .goes, "spoken or written reply to it")
+    }
+
+    /// The desk's run on #6768: a waiting guided card, Add a Margin, Write instead, Stop replying, Save. The written Margin
+    /// answers nothing, so the card gets its own auto-play back and plays; it is never left untimed or dropped.
+    func testAHeldCardTheMarginDidNotAnswerGetsItsOwnTimerBack() {
+        XCTAssertEqual(HeldMarginCard(marginId: q6.id, style: guided).settle(pendingMarginId: q6.id, answering: nil, parent: q6Parent),
+                       .resumes(guided), "Stop replying, spoken or written: a guided card plays")
+        XCTAssertEqual(HeldMarginCard(marginId: q6.id, style: toneCard).settle(pendingMarginId: q6.id, answering: nil, parent: q6Parent),
+                       .resumes(toneCard), "a tone card waits its 12 s again")
+        XCTAssertEqual(HeldMarginCard(marginId: q6.id, style: jumpedTo).settle(pendingMarginId: q6.id, answering: nil, parent: q6Parent),
+                       .resumes(jumpedTo), "a card the listener jumped to keeps waiting for a tap, with no timer")
+        XCTAssertEqual(HeldMarginCard(marginId: q6.id, style: guided).settle(pendingMarginId: q6.id, answering: draft(q5).link, parent: q6Parent),
+                       .resumes(guided), "an answer to another Margin leaves this card its turn")
+    }
+
+    func testAHeldCardThatIsNoLongerUpIsLeftAlone() {
+        let held = HeldMarginCard(marginId: q6.id, style: guided)
+        XCTAssertEqual(held.settle(pendingMarginId: nil, answering: draft(q6).link, parent: q6Parent), .nothing)
+        XCTAssertEqual(held.settle(pendingMarginId: q5.id, answering: nil, parent: q6Parent), .nothing)
+    }
 }

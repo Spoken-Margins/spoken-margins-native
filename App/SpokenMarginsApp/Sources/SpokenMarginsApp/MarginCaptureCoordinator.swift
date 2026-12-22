@@ -36,7 +36,7 @@ final class MarginCaptureCoordinator: ObservableObject {
     /// The last shared Margin heard, so a Margin recorded over it or just after answers it (#473). Not published.
     private(set) var sharedReplyMemory = SharedMarginReplyMemory()
     /// The friend's card that was waiting for a tap when this Margin started (#6350); it waits, untimed, until the Margin is done.
-    var cardHeldByCapture: String?
+    var cardHeldByCapture: HeldMarginCard?
     /// The compact control's microphone request (#2126): Cancel or a newer request makes a late grant stale.
     private var compactRequest = CurrentRequest()
 
