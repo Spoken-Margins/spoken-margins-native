@@ -88,6 +88,43 @@ final class PlaybackLivePassageViewTests: XCTestCase {
         XCTAssertGreaterThan(height, 130, "the transcript's sentences must show in the opened transcript")
     }
 
+    /// #6800 (Test Desk at 9e1f56a9): the transcript opened at the foot of a scene ("End of this scene"), its lit sentence
+    /// out of view. The open scrolled to the lit sentence in the whole transcript; then its chapters by time arrived and
+    /// split it, the scene was rebuilt smaller, and the scroll stayed where it was, past the new scene's end. Here the
+    /// starts arrive after the open, as they do from the store; the lit sentence's row must be drawn once they have.
+    func testAPodcastTranscriptStaysAtItsLitSentenceWhenItsChaptersArriveAfterTheOpen() async throws {
+        let sentences = (0..<2_000).map { "Sentence number \($0) of the transcript." }
+        let text = sentences.joined(separator: " ")
+        var starts: [Int] = []
+        var cursor = 0
+        for sentence in sentences { starts.append(cursor); cursor += sentence.count + 1 }
+        let model = makeModel(target: .transcriptBackedMedia, text: text)
+        model.selectedItem.mediaChapters = [
+            MediaTimelineChapter(id: "one", title: "One", startMs: 0, transcriptSegmentId: ""),
+            MediaTimelineChapter(id: "two", title: "Two", startMs: 1_000_000, transcriptSegmentId: ""),
+        ]
+        let lit = starts[1_100]
+        model.snapshot.currentTextStart = lit // paused at sentence 1,100, in the second chapter
+        let segmentStarts = PodcastTranscriptFollow.SegmentStarts(characters: starts, milliseconds: starts.indices.map { $0 * 1_000 })
+        let release = Appearance(), arrived = Appearance()
+        NowSceneRowCounter.reset()
+        let mounted = try mount(model, inScrollView: true, podcastKind: .spotChecked, podcastStarts: { _ in
+            // The starts arrive after the open has drawn and scrolled, as a store read finishing: a gate the test opens.
+            while !release.value { try? await Task.sleep(for: .milliseconds(20)) }
+            arrived.value = true
+            return segmentStarts
+        })
+        defer { mounted.close() }
+        try await waitForAppearance(mounted)
+        await poll { NowSceneRowCounter.sentences.contains(lit) } // the open's own scroll, in the whole transcript
+        release.value = true
+        await poll { arrived.value }
+        NowSceneRowCounter.reset()
+        await poll { NowSceneRowCounter.sentences.contains(lit) }
+        XCTAssertTrue(NowSceneRowCounter.sentences.contains(lit),
+                      "the lit sentence's row is drawn (rows drawn at \(NowSceneRowCounter.sentences.min() ?? -1) to \(NowSceneRowCounter.sentences.max() ?? -1))")
+    }
+
     /// #4453: a scene of 9,000 sentences (a 1.1 MB book with no chapters) draws only the rows near the screen, and a
     /// tick that stays in the same sentence draws none. Structural and not timed: it counts row bodies.
     func testALongSceneRealizesFewRowsAndASameSentenceTickDrawsNone() async throws {
@@ -228,7 +265,8 @@ final class PlaybackLivePassageViewTests: XCTestCase {
     }
 
     private func mount(_ model: Gate1AppModel, inScrollView: Bool = false, controller suppliedController: NowSceneController? = nil,
-                       podcastKind: PodcastTranscriptFollow.Kind? = nil) throws -> MountedPassage {
+                       podcastKind: PodcastTranscriptFollow.Kind? = nil,
+                       podcastStarts: (@MainActor (String) async -> PodcastTranscriptFollow.SegmentStarts?)? = nil) throws -> MountedPassage {
         // Made here, not as a default argument: a default argument is evaluated outside the main actor, and the
         // controller's initializer is main-actor isolated (the hosted app build failed on it).
         let controller = suppliedController ?? NowSceneController()
@@ -240,7 +278,7 @@ final class PlaybackLivePassageViewTests: XCTestCase {
             // As on the Now tab: the reader wraps the page scroll view, whose proxy the passage scrolls with.
             ScrollViewReader { proxy in
                 let passage = PlaybackLivePassageView(scene: controller, proxy: proxy, openReader: { _ in XCTFail("Mounting must not open the reader") },
-                                                      podcastKind: podcastKind)
+                                                      podcastKind: podcastKind, podcastStartsSource: podcastStarts)
                 if inScrollView {
                     // The passage in a page scroll view, which is what makes its rows lazy.
                     ScrollView { passage }.frame(height: 700)
@@ -281,6 +319,12 @@ final class PlaybackLivePassageViewTests: XCTestCase {
 
     @MainActor
     private final class Appearance { var value = false }
+
+    /// Waits for `condition`, with a deadline that is only a ceiling.
+    private func poll(_ condition: @MainActor () -> Bool) async {
+        let deadline = ContinuousClock.now + .seconds(15)
+        while ContinuousClock.now < deadline, !condition() { try? await Task.sleep(for: .milliseconds(20)) }
+    }
 
     @MainActor
     private struct MountedPassage {

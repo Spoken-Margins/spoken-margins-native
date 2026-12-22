@@ -181,6 +181,9 @@ struct PlaybackLivePassageView: View {
     /// A podcast's transcript on Now (#6800): what its stored transcript is. Its words always show, lit and followed
     /// only once they have times; a tap plays from a sentence through the media clock. Nil is an article, PDF or note.
     var podcastKind: PodcastTranscriptFollow.Kind? = nil
+    /// Where the podcast transcript's segment starts come from: the store, off the main actor. A test supplies its own,
+    /// to have them arrive after the open as they do in the app.
+    var podcastStartsSource: (@MainActor (String) async -> PodcastTranscriptFollow.SegmentStarts?)? = nil
     /// Where the podcast transcript's segments start, read off the main actor when its scene is built.
     @State private var podcastStarts: PodcastTranscriptFollow.SegmentStarts?
     /// The podcast transcript's chapters, placed by time once its starts are read (`PodcastTranscriptFollow.textChapters`).
@@ -404,6 +407,9 @@ struct PlaybackLivePassageView: View {
         sourceIndex = PlaybackLivePassage.SourceIndex(model.selectedItem.timelineSource, footnotes: footnotes)
         sourceVersion &+= 1
         updateMargins()
+        // A podcast's transcript is built again when its chapters by time arrive, after the open's own scroll: it goes
+        // to the lit sentence again, without animation, so it never opens at the foot of a scene (#6800 desk, 13:12).
+        if podcastKind != nil { Task { @MainActor in scrollToLit(animated: false) } }
     }
 
     /// A note's scene: its sentences as rows, no footnotes or structure, then lit at the clock's time when the note is
@@ -510,12 +516,20 @@ struct PlaybackLivePassageView: View {
     /// Where a podcast transcript's segments start, for play-from and its Margins (#6800). Two integer lists cut out by
     /// SQLite off the main actor; nothing for an article, a note or an untimed block.
     private func readPodcastStarts() async {
-        guard let podcastKind, podcastKind.follows, let store = model.store else {
+        let store = model.store
+        guard let podcastKind, podcastKind.follows, store != nil || podcastStartsSource != nil else {
             if podcastStarts != nil { podcastStarts = nil }
             return
         }
         let itemID = model.selectedItem.id
-        let starts = try? await StoreReader(store).read { try $0.transcriptSegmentStarts(itemId: itemID) }
+        let starts: PodcastTranscriptFollow.SegmentStarts?
+        if let podcastStartsSource {
+            starts = await podcastStartsSource(itemID)
+        } else if let store {
+            starts = (try? await StoreReader(store).read { try $0.transcriptSegmentStarts(itemId: itemID) }) ?? nil
+        } else {
+            starts = nil
+        }
         guard !Task.isCancelled, model.selectedItem.id == itemID else { return }
         podcastStarts = starts
         let chapters = PodcastTranscriptFollow.textChapters(

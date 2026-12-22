@@ -178,13 +178,22 @@ struct PlaybackScreen: View {
             })
     }
 
-    /// The transcript on Now (#6800): its status and fix, Done, then the words, lit and followed once they have times.
-    @ViewBuilder
-    private func podcastTranscriptPane(proxy: ScrollViewProxy) -> some View {
+    /// The open transcript's top row, pinned above the page (#6800): its status and fix, and Done.
+    private var podcastTranscriptTopRow: some View {
         PodcastTranscriptTopRow(
             state: model.podcastTranscriptState(follow: podcastTranscriptFollow),
             fix: { model.fixPodcastTranscript($0) },
             done: { podcastTranscriptOpen = false })
+            .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 22)
+            .padding(.vertical, 6)
+            .frame(maxWidth: 620)
+            .frame(maxWidth: .infinity)
+            .background(AppColors.listeningBackground)
+    }
+
+    /// The transcript on Now (#6800): the words, lit and followed once they have times; its top row is pinned above.
+    @ViewBuilder
+    private func podcastTranscriptPane(proxy: ScrollViewProxy) -> some View {
         PlaybackLivePassageView(scene: nowScene, proxy: proxy, openReader: { _ in },
                                 podcastKind: model.selectedItem.transcriptKind)
     }
@@ -338,6 +347,11 @@ struct PlaybackScreen: View {
         nowScrollView(proxy: proxy)
             // The first-Margin prompt in a text scene: above the page, where following the text can't move it (#5694).
             .safeAreaInset(edge: .top, spacing: 0) { pinnedFirstMarginPrompt }
+            // A podcast's open transcript keeps its status and Done above the page, so a scroll to the lit sentence never
+            // takes Done off screen (#6800 desk: Done was scrolled off the top on open).
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if showsPodcastTranscript { podcastTranscriptTopRow }
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 0) {
                     // The week's Keep and Next, or "Make a note" at its end, pinned above the dock (#6353); nothing for
