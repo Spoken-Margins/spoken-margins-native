@@ -359,6 +359,17 @@ extension View {
     }
 }
 
+/// The spinner inside a filled action button's label (#6732). `filledActionButton()` colours the label through
+/// `foregroundStyle`, but a circular `ProgressView` draws in the `tint`, and the tint there is the button's own fill: a
+/// plain spinner came out evergreen on evergreen, nearly invisible in dark mode beside "Making link…". This one draws in
+/// `onEvergreen`, the label colour the contrast audit checks against evergreen and plum. `test_filled_button_labels.py`
+/// fails a plain `ProgressView()` in a filled button's label.
+struct FilledButtonSpinner: View {
+    var body: some View {
+        ProgressView().tint(AppColors.onEvergreen)
+    }
+}
+
 /// A text field whose placeholder is drawn in the app's secondary text colour. SwiftUI's default placeholder is a
 /// system grey: 1.73:1 on the input fill in light mode and 2.48:1 in dark (#3738). The call shape is `TextField`'s, so a
 /// field changes by its name alone. Alerts keep the plain `TextField`: the system draws their fields.

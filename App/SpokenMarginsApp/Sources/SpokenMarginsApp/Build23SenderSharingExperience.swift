@@ -438,7 +438,7 @@ struct Build23SenderSharingExperience: View {
         } label: {
             if isWorking {
                 HStack(spacing: 8) {
-                    ProgressView()
+                    FilledButtonSpinner()
                     Text("Making link…")
                 }
             } else {

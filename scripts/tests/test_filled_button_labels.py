@@ -6,6 +6,11 @@ colour-blind) can't read on Add to Library. `AppSemanticColorRGB.onEvergreen` is
 contrast audit checks against evergreen and plum, so every such button goes through
 `.filledActionButton(...)`, which sets it, or sets `.foregroundStyle(AppColors.onEvergreen)` itself.
 The app's own contrast test can't see which label a SwiftUI style draws, so this scan guards it.
+
+A spinner in such a label is the same fault by another path (#6732): `foregroundStyle` colours text and symbols, but
+a circular `ProgressView` draws in the tint, which on a filled button is the fill itself. The spinner beside
+"Making link…" was nearly invisible in dark mode. A filled button's label uses `FilledButtonSpinner()`, or tints its
+`ProgressView()` itself.
 """
 import re
 import unittest
@@ -33,6 +38,37 @@ def unlabelled_filled_buttons(text: str) -> list[int]:
     return found
 
 
+# How far below a spinner the button's modifiers may start. The longest label seen (Import, 2026-12-22) puts
+# `.filledActionButton()` nine lines below its spinner.
+SPINNER_REACH = 25
+FILLED = re.compile(r"\.filledActionButton\(|\.buttonStyle\(\.borderedProminent\)")
+
+
+def untinted_spinners_in_filled_buttons(text: str) -> list[int]:
+    """Line numbers of plain `ProgressView()`s inside a label whose button is filled.
+
+    From the spinner, walk down while counting braces. Once the walk has left the brace the spinner sits in (depth
+    below zero), the label's closure has ended, and a filled-button modifier before the next `Button` belongs to the
+    button around the spinner.
+    """
+    lines = text.splitlines()
+    found = []
+    for index, line in enumerate(lines):
+        if "ProgressView()" not in line:
+            continue
+        if ".tint(" in " ".join(lines[index:index + 3]):
+            continue
+        depth = 0
+        for offset, later in enumerate(lines[index:index + SPINNER_REACH]):
+            if offset > 0 and re.search(r"\bButton\s*[({]", later):
+                break
+            if depth < 0 and FILLED.search(later):
+                found.append(index + 1)
+                break
+            depth += later.count("{") - later.count("}")
+    return found
+
+
 class FilledButtonLabelTests(unittest.TestCase):
     def test_scan_flags_the_add_to_library_shape(self):
         bad = """
@@ -47,6 +83,60 @@ class FilledButtonLabelTests(unittest.TestCase):
                 .foregroundStyle(AppColors.onEvergreen)
         """
         self.assertEqual(unlabelled_filled_buttons(good), [])
+
+    def test_scan_flags_a_plain_spinner_in_a_filled_label(self):
+        making_link = """
+        Button {
+            share(.link)
+        } label: {
+            if isWorking {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Making link…")
+                }
+            } else {
+                Label("Share link", systemImage: "link")
+            }
+        }
+        .filledActionButton()
+        """
+        self.assertEqual(untinted_spinners_in_filled_buttons(making_link), [7])
+        one_line = """
+            Button { follow() } label: {
+                Group {
+                    if isFollowing { ProgressView() } else { Text("Follow") }
+                }
+            }
+            .filledActionButton()
+        """
+        self.assertEqual(untinted_spinners_in_filled_buttons(one_line), [4])
+        fixed = making_link.replace("ProgressView()", "FilledButtonSpinner()")
+        self.assertEqual(untinted_spinners_in_filled_buttons(fixed), [])
+        tinted = making_link.replace("ProgressView()", "ProgressView().tint(AppColors.onEvergreen)")
+        self.assertEqual(untinted_spinners_in_filled_buttons(tinted), [])
+        # A spinner outside any button, above a filled button, is not in its label.
+        beside = """
+        if isLoading {
+            ProgressView()
+        }
+        Button("Add") { add() }
+            .filledActionButton()
+        """
+        self.assertEqual(untinted_spinners_in_filled_buttons(beside), [])
+        # A spinner in a plain (bordered) button keeps the system's colour.
+        plain = making_link.replace(".filledActionButton()", ".buttonStyle(.bordered)")
+        self.assertEqual(untinted_spinners_in_filled_buttons(plain), [])
+
+    def test_no_filled_button_label_holds_a_plain_spinner(self):
+        offenders = []
+        spinners = 0
+        for path in sorted(SOURCES.rglob("*.swift")):
+            text = path.read_text(encoding="utf-8")
+            spinners += text.count("FilledButtonSpinner()")
+            for line in untinted_spinners_in_filled_buttons(text):
+                offenders.append(f"{path.relative_to(ROOT)}:{line}")
+        self.assertGreater(spinners, 0, "no FilledButtonSpinner() was seen; has the scan lost the app's views?")
+        self.assertEqual(offenders, [], "use FilledButtonSpinner() inside a filled button's label (#6732)")
 
     def test_every_filled_evergreen_or_plum_button_sets_its_label(self):
         offenders = []
