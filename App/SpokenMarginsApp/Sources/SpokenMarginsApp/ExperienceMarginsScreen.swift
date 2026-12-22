@@ -384,6 +384,8 @@ struct ExperienceMarginsScreen: View, Equatable {
             }
             sendRepliesButton(group, offer: offer)
         }
+        // The Test Desk's offline sent links (#6274): a no-op without `-SMSeedSentLinks`, and in every Release build.
+        .task { SentLinksUITestSeed.seedIfNeeded(itemID: group.itemID) }
     }
 
     /// "Share replies with Ana" (or "Share your Margins with Ana") under an item whose Margins the listener has answered or added since they opened a
