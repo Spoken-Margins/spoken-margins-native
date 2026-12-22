@@ -1430,8 +1430,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           setLoading(false);
         }}
         onPause={(event) => {
-          // The pause that comes with the end is still "was playing" for `ended`, which follows it.
-          if (!event.currentTarget.ended) wasPlaying.current = false;
+          // The pause that comes with the end is still "was playing" for `ended`, which follows it. So is a pause for a
+          // Margin in the last moments: the browser can report it before the end it could not stop.
+          const audio = event.currentTarget;
+          const forMargin = clip.current !== null || readingHold.current !== undefined;
+          const atEnd = isRealEnd({ at: audio.currentTime, longest: longestLength.current, wasPlaying: true });
+          if (!audio.ended && !(forMargin && atEnd)) wasPlaying.current = false;
           setPlaying(false);
           save();
         }}

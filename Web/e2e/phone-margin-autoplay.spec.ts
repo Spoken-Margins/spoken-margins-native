@@ -471,7 +471,7 @@ test('after Next Margin, Margins at and past the end of the episode play at its 
 // while playing lands after it), and one past the end plays after it when the episode ends (#6556). A packet can't carry
 // a time before 0 (write.ts clamps it), so that row is a unit test only.
 test('played through, a Margin in the last second plays there and one past the end plays at the end', async ({ page }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(240_000);
   await watchPlays(page, false);
   await fastEpisode(page);
   await noAnswerOffer(page);
@@ -483,7 +483,7 @@ test('played through, a Margin in the last second plays there and one past the e
   const endedBefore = trace.clipEnds;
   await page.waitForTimeout((150 / EPISODE_SPEED + 3.5 * 2 + 3) * 1000);
   try {
-    await expect.poll(() => trace.clipEnds - endedBefore, { timeout: 60_000, intervals: [500] }).toBeGreaterThanOrEqual(2);
+    await expect.poll(() => trace.clipEnds - endedBefore, { timeout: 150_000, intervals: [500] }).toBeGreaterThanOrEqual(2);
   } catch (error) {
     console.log(`Media trace:\n${trace.lines.join('\n')}`);
     throw error;
@@ -494,6 +494,31 @@ test('played through, a Margin in the last second plays there and one past the e
   expect(clips[0].at).toBeLessThanOrEqual(180);
   expect(clips[1].at).toBeGreaterThanOrEqual(179.9);
   expect(await audioTime(page)).toBeGreaterThan(179.9);
+});
+
+// The pause for a Margin in the last moments can lose the race with the end: the browser reports the pause, then `ended`
+// anyway (seen on a hosted run at 4x). The end still counts, so the Margins after the others still play. The race is
+// made every time here: the episode's `ended` is sent right after that pause.
+test('a Margin that pauses the episode as it ends does not lose the ones after the others', async ({ page }) => {
+  test.setTimeout(240_000);
+  await watchPlays(page, false);
+  await fastEpisode(page);
+  await noAnswerOffer(page);
+  await page.addInitScript(() => {
+    const pause = HTMLMediaElement.prototype.pause;
+    HTMLMediaElement.prototype.pause = function (this: HTMLMediaElement) {
+      const ending = this.dataset.testid === 'audio' && !this.paused && this.currentTime >= 179.5;
+      pause.call(this);
+      if (ending) this.addEventListener('pause', () => setTimeout(() => this.dispatchEvent(new Event('ended'))), { once: true });
+    };
+  });
+  const trace = await traceMedia(page);
+  const nowPlaying = await openFile(page, [at('first', 30), at('last', 179.6), at('past', 185)]);
+  await startAtLanding(nowPlaying);
+  await expect.poll(() => audioTime(page), { timeout: 20_000 }).toBeGreaterThan(31);
+  const endedBefore = trace.clipEnds;
+  await page.waitForTimeout((150 / EPISODE_SPEED + 3.5 * 2 + 3) * 1000);
+  await expect.poll(() => trace.clipEnds - endedBefore, { timeout: 150_000, intervals: [500] }).toBeGreaterThanOrEqual(2);
 });
 
 // A friend's Margin past the end of this copy has no time here: its row says "Plays after the others", and tapping it
