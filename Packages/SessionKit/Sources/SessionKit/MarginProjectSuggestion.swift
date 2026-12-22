@@ -145,9 +145,12 @@ public enum MarginProjectSuggestion {
     /// The wait before looking again while Margins are due but the phone can't ask now (Low Power Mode, heat, Apple
     /// Intelligence not ready). Nothing tells the app the model became ready, so without a look again a Margin the card
     /// counts as waiting once the phone can ask would have no pass coming (audit on 19c0792). Nil when nothing is due or
-    /// the phone can ask, so a phone without the model, or with nothing to ask, is never woken.
-    public static func recheckWhileUnable(somethingDue: Bool, phoneCanAsk: Bool) -> Duration? {
-        somethingDue && !phoneCanAsk ? .seconds(60) : nil
+    /// the phone can ask. The wait starts at a minute and doubles with each look in a row up to ten minutes, so a phone
+    /// that will never have the model (not eligible, Apple Intelligence off) looks at most six times an hour.
+    public static func recheckWhileUnable(somethingDue: Bool, phoneCanAsk: Bool, looksInARow: Int = 1) -> Duration? {
+        guard somethingDue, !phoneCanAsk else { return nil }
+        let doublings = min(max(looksInARow - 1, 0), 4)
+        return .seconds(min(60 * (1 << doublings), 600))
     }
 
     /// One pass of asks (#6061): `next` gives the oldest Margin still due, `ask` asks the model about it, and `record`

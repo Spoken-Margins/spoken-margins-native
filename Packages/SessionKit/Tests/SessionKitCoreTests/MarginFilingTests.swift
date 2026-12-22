@@ -518,4 +518,12 @@ final class MarginFilingTests: XCTestCase {
         XCTAssertNil(MarginProjectSuggestion.recheckWhileUnable(somethingDue: true, phoneCanAsk: true))
         XCTAssertNil(MarginProjectSuggestion.recheckWhileUnable(somethingDue: false, phoneCanAsk: true))
     }
+
+    /// A phone that will never have the model keeps Margins due for good: its looks slow to one every ten minutes.
+    func testLooksWhileThePhoneCantAskSlowToTenMinutes() {
+        XCTAssertEqual(MarginProjectSuggestion.recheckWhileUnable(somethingDue: true, phoneCanAsk: false, looksInARow: 2), .seconds(120))
+        XCTAssertEqual(MarginProjectSuggestion.recheckWhileUnable(somethingDue: true, phoneCanAsk: false, looksInARow: 4), .seconds(480))
+        XCTAssertEqual(MarginProjectSuggestion.recheckWhileUnable(somethingDue: true, phoneCanAsk: false, looksInARow: 5), .seconds(600))
+        XCTAssertEqual(MarginProjectSuggestion.recheckWhileUnable(somethingDue: true, phoneCanAsk: false, looksInARow: 99), .seconds(600))
+    }
 }

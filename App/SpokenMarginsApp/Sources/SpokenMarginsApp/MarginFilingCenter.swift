@@ -311,6 +311,7 @@ final class MarginFilingCenter: ObservableObject {
         guard client.availability().isAvailable else { return lookAgainWhileUnable() }
         retry?.cancel()
         retry = nil
+        unableLooksInARow = 0
         asking = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
             guard let end = await self?.askPass() else { return }
@@ -342,6 +343,9 @@ final class MarginFilingCenter: ObservableObject {
         }
     }
 
+    /// Looks again in a row while the phone couldn't ask, for their slowing wait. A pass starting resets it.
+    private var unableLooksInARow = 0
+
     /// Whether the phone can ask the model now: the model ready, not in Low Power Mode, not hot.
     private var phoneCanAsk: Bool { client?.availability().isAvailable == true && conditions().allowsModel }
 
@@ -350,7 +354,10 @@ final class MarginFilingCenter: ObservableObject {
     private func lookAgainWhileUnable() {
         guard retry == nil, rowsRead, hasProjects, canSave else { return }
         let due = !nextToAsk(key: MarginProjectSuggestion.projectsKey(candidates)).isEmpty
-        guard let wait = MarginProjectSuggestion.recheckWhileUnable(somethingDue: due, phoneCanAsk: phoneCanAsk) else { return }
+        guard let wait = MarginProjectSuggestion.recheckWhileUnable(
+            somethingDue: due, phoneCanAsk: phoneCanAsk, looksInARow: unableLooksInARow + 1)
+        else { unableLooksInARow = 0; return }
+        unableLooksInARow += 1
         retry = Task { [weak self] in
             try? await Task.sleep(for: wait)
             guard !Task.isCancelled else { return }
