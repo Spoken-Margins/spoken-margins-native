@@ -119,6 +119,18 @@ public struct PinnedMarginCard: Equatable, Sendable {
         /// unheard; `allReplies` says every one answered the listener; `shareText` is what "Let Cole know" hands over;
         /// `placeBack` is the clock of the re-listen's place Play gives back (#5238), nil when none is owed.
         case caughtUp(stillNew: Int, allReplies: Bool, shareText: String, placeBack: String? = nil)
+
+        /// Whether the card's Margin is sounding or about to sound, so on its side at accessibility sizes the card may take
+        /// the pane down to Next Margin's room and the Now page under it is hidden (#5490 Design ruling, second amendment,
+        /// 2026-12-22). A resting card (a countdown, the last Margin, a saved answer, a silent landing, a catch-up) leaves
+        /// the page showing under it at the 75% cap: those hold the slot for the rest of a listen, and hiding the page then
+        /// left a text item with no passage.
+        public var holdsThePane: Bool {
+            switch self {
+            case .loading, .speaking, .reading, .voicePaused, .failed, .comingUp, .waitingForTap: true
+            case .silentHere, .upNext, .answerSaved, .savedHere, .lastMargin, .caughtUp: false
+            }
+        }
     }
 
     /// What happens when the source gets to the next Margin.

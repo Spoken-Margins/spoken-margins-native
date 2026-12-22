@@ -265,4 +265,19 @@ final class PlayerSplitLayoutTests: XCTestCase {
             XCTAssertFalse(PlayerSplitLayout.nowRestsAtTop(offset: offset, headerEnd: headerEnd), "\(offset) pt has the header gone whole")
         }
     }
+
+    /// #5490 Design ruling, second amendment (2026-12-22): only a card whose Margin is sounding or about to sound holds the
+    /// pane on its side; a resting card leaves the Now page showing under it.
+    func testOnlyACardWhoseMarginSoundsHoldsThePane() {
+        let holds: [PinnedMarginCard.Stage] = [.loading, .speaking, .reading, .voicePaused, .failed, .comingUp(msRemaining: 8_000),
+                                               .comingUp(msRemaining: nil), .waitingForTap]
+        let rests: [PinnedMarginCard.Stage] = [
+            .silentHere(words: "A note", isApproximate: false), .upNext(msRemaining: 120_000, arrival: .playsByItself),
+            .upNext(msRemaining: nil, arrival: .waitsForYou), .answerSaved(atMs: 65_000, sentTo: "Cole"), .savedHere(atMs: 65_000),
+            .lastMargin(senders: 1), .lastMargin(senders: 3, intro: true),
+            .caughtUp(stillNew: 0, allReplies: true, shareText: "Caught up", placeBack: nil),
+        ]
+        for stage in holds { XCTAssertTrue(stage.holdsThePane, "\(stage) sounds, so it holds the pane") }
+        for stage in rests { XCTAssertFalse(stage.holdsThePane, "\(stage) rests, so the page shows under it") }
+    }
 }
