@@ -301,15 +301,16 @@ final class ShareLinkUploadTests: XCTestCase {
         XCTAssertEqual(Set(source.keys), ["title", "show", "url"])
     }
 
-    func testAnItemWithNoPublicWebAddressNeedsTheFileInTheSameMessage() throws {
+    func testAnItemWithNoPublicWebAddressHasNoPageInThePreview() throws {
         let words = ["Listen to this part."]
         let page = try ShareLinkPreviewBuilder.make(title: "T", show: nil, pageURL: "https://example.com/post", enclosureURL: nil, marginTexts: words)
-        XCTAssertFalse(page.needsCompanionFile)
+        XCTAssertEqual(page.source.url, "https://example.com/post")
         // Every way an item ends up with no public page: none at all, a feed or audio address, a private address.
+        // Whether the file then goes beside the link is the packet's call (ShareLinkCompanionFileTests, #6206).
         for address in [nil, "", "https://example.com/feed/podcast/", "https://cdn.example.com/ep.mp3",
                         "https://example.com/post?token=abc", "http://example.com/post", "file:///private/doc.pdf"] as [String?] {
             let made = try ShareLinkPreviewBuilder.make(title: "T", show: nil, pageURL: address, enclosureURL: nil, marginTexts: words)
-            XCTAssertTrue(made.needsCompanionFile, "\(address ?? "nil")")
+            XCTAssertNil(made.source.url, "\(address ?? "nil")")
         }
     }
 

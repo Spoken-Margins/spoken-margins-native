@@ -36,6 +36,31 @@ public enum ShareLinkPacketPreview {
         )
     }
 
+    /// Whether the `.spokenmargins` file goes in the same message as the link (owner, 2026-10-20): only when the friend
+    /// has nothing to play from the link. A public web page is enough, and so is a public `https` audio address in the
+    /// packet: the link's page plays an episode straight from its audio address, so an episode pasted from a feed with
+    /// no page address of its own still goes as the link alone (#6206). The play check beside the sheet still says when
+    /// that audio doesn't play, and Send as a file stays on the screen.
+    ///
+    /// The packet's audio address already passed the packet's own link check; it is judged again here, alone, so a
+    /// doubt keeps the file in the message, never takes it out.
+    public static func needsCompanionFile(of package: VerifiedSpokenMarginsPackage, preview: ShareLinkPreview) -> Bool {
+        if preview.source.url != nil { return false }
+        return !isPublicAudioAddress(package.manifest.item.enclosureURL)
+    }
+
+    /// A public `https` audio address the link's page can play: no access secret by the shared link check, no user,
+    /// password or port.
+    static func isPublicAudioAddress(_ value: String?) -> Bool {
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty,
+              ShareableLinkPolicy.shareableLink(value) != nil,
+              let components = URLComponents(string: value),
+              components.scheme?.lowercased() == "https",
+              let host = components.host, !host.isEmpty,
+              components.user == nil, components.password == nil, components.port == nil else { return false }
+        return true
+    }
+
     /// The words on the card Messages draws for the link (#5625): from the same verified packet, so the card counts
     /// every Margin going and names the sender the packet names.
     public static func card(of package: VerifiedSpokenMarginsPackage, preview: ShareLinkPreview) -> ShareLinkCard {
