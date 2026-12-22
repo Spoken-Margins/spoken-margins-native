@@ -69,6 +69,9 @@ final class ListenBackWeek: ObservableObject {
     private var restWork: Task<RestOutcome, Never>?
     /// The opening file the player may hold, until the player has moved onto the whole week (or the week left it).
     private var opening: ListenBackRenderer.Rendered?
+    /// The week started from its opening and not yet moved onto the whole week (#6498): the opening's silence and its
+    /// file's end are not the week's end, so Now Playing doesn't show "That's your week" there.
+    var isOpeningInPlayer: Bool { opening != nil }
     /// The whole week, made and saved, until the player reaches a silence to move onto it.
     private var madeRest: Item?
     /// The opening stopped short of the whole week: its file ran out (two minutes of silence and still no rest), and it
@@ -275,8 +278,15 @@ final class ListenBackWeek: ObservableObject {
         prepareTask = nil
         renderWork = nil
         playWhenReady = false
-        // Held at the end of its opening: Stop drops the rest too, and ▶ makes the week again from its next Margin.
-        if opening != nil { stopRest(model: model) }
+        // In the opening: Stop drops the rest too, and ▶ makes the week again from its next Margin. A player in the
+        // opening's silence with no rest to move onto stops there, rather than playing silence to the file's end (#6498).
+        if let opening {
+            if madeRest == nil, isLoadedInPlayer(model), model.snapshot.status.isPlaybackActive,
+               let end = opening.openingEndMs, (model.snapshot.currentMediaTimeMs ?? 0) >= end {
+                model.pause()
+            }
+            stopRest(model: model)
+        }
         // Back to Ready: a ▶ then makes it again (`play` remakes a stale week rather than playing the old file).
         card = readyWhileMaking ?? episode.map { state(for: $0, model: model) } ?? .hidden
     }
@@ -410,7 +420,9 @@ final class ListenBackWeek: ObservableObject {
         lastHeard = (episode.madeAt, playheadMs, now, active, snapshot.playbackRate)
         let playable = ListenBackSort.playableMs(elapsed: last.map { now.timeIntervalSince($0.at) } ?? 0, wasPlaying: last?.playing ?? false,
                                                  rate: max(last?.rate ?? 1, snapshot.playbackRate))
-        pass(episode.passedMarginIds(fromMs: last?.ms, toMs: playheadMs, ended: weekEnded, playableMs: playable), save: !weekEnded)
+        // In the opening's silence, only what the opening played counts as gone by (#6498).
+        let passedToMs = opening.flatMap(\.openingEndMs).map { min(playheadMs, $0) } ?? playheadMs
+        pass(episode.passedMarginIds(fromMs: last?.ms, toMs: passedToMs, ended: weekEnded, playableMs: playable), save: !weekEnded)
         if let opening, snapshot.phase == .finished || heldForRest || playheadMs >= opening.openingEndMs ?? Int.max {
             // The opening is in the silence after its ending pause, played to its end, or was stopped there because the
             // rest failed: not the week's end (#6498). The card says it is getting the rest ready, or why it couldn't.
@@ -1054,7 +1066,8 @@ final class ListenBackWeek: ObservableObject {
             }
             if heldForRest {
                 card = restFailure.map { .failed(reason: $0) } ?? .preparing
-                return 300
+                // Failed: only a play by the listener is left to catch, so it looks once a second, not every 300 ms.
+                return restFailure == nil ? 300 : 1_000
             }
             if case .wait(let ms) = ListenBackOpening.handover(
                 playheadMs: at, isPlaying: playing, rate: snapshot.playbackRate, quietRangesMs: opening.quietRangesMs) {
