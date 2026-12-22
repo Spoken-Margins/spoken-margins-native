@@ -60,6 +60,7 @@ import sm_paths  # noqa: E402
 
 PUBLIC = sm_paths.repo(__file__)  # the public checkout (SM_REPO): test-scope.py
 sys.path.insert(0, str(PUBLIC / 'scripts'))
+import no_runner  # noqa: E402
 import comment_trust  # noqa: E402  (#1822: who may be believed)
 import merge_audit  # noqa: E402  (the lane's report and audit formats live there; reused so they can't drift)
 from runner_report_id import RUNNER_ID  # noqa: E402  (#3951: the same runner-id rule desk-batch.py uses)
@@ -381,20 +382,26 @@ def built_issues(pull: dict) -> list[int]:
     return list(dict.fromkeys(int(n) for n in CLOSING.findall(body) + PART_OF.findall(body)))
 
 
-def check_summary(check_runs: list[dict]) -> dict:
+def check_summary(check_runs: list[dict], unplaced: set = frozenset()) -> dict:
     """Failing and still-running checks on the head. Per check name only the newest run that gave a verdict counts,
-    so a later green run of a check clears its earlier failure; skipped and cancelled runs say nothing."""
+    so a later green run of a check clears its earlier failure; skipped and cancelled runs say nothing. A run in
+    `unplaced` never got a hosted runner (no_runner.py, #6822): its check is `waiting`, not failing."""
     newest: dict[str, dict] = {}
-    running = set()
+    running, waiting = set(), set()
     for run in sorted(check_runs, key=lambda r: r.get('id', 0)):
         name = run.get('name') or ''
         if run.get('status') != 'completed':
             running.add(name)
+        elif run.get('id') in unplaced:
+            newest.pop(name, None)   # its newest run has no result, so an earlier run's no longer stands
+            waiting.add(name)
         elif run.get('conclusion') not in NO_VERDICT:
             newest[name] = run
             running.discard(name)
+            waiting.discard(name)
     failing = sorted(name for name, run in newest.items() if run.get('conclusion') in FAILING)
-    return {'failing': failing, 'running': sorted(running), 'ok': len(newest) - len(failing)}
+    return {'failing': failing, 'running': sorted(running), 'waiting': sorted(waiting - running),
+            'ok': len(newest) - len(failing)}
 
 
 def status_rows(statuses: list[dict]) -> list[dict]:
@@ -461,11 +468,16 @@ def fetch_bundle(api, summary: dict, sleep=time.sleep) -> dict:
     if head and any(label['name'] == 'needs-mac' for label in pull.get('labels', [])):
         info = read('head_commit', f'commits/{head}', default={}) or {}   # only the Mac hand-off check needs it
         committed = ((info.get('commit') or {}).get('committer') or {}).get('date')
-    return {'pull': pull, 'head_committed_at': committed,
+    checks = read('checks', f'commits/{head}/check-runs', paged=True, default=[]) if head else []
+
+    def annotations(check_run_id):
+        return api.pages(f'check-runs/{check_run_id}/annotations')
+
+    return {'pull': pull, 'head_committed_at': committed, 'unplaced': no_runner.never_started(checks, annotations),
             'comments': read('comments', f'issues/{number}/comments', paged=True, default=[]),
             'events': read('events', f'issues/{number}/events', paged=True, default=[]),
             'files': read('files', f'pulls/{number}/files', paged=True, default=[]),
-            'check_runs': read('checks', f'commits/{head}/check-runs', paged=True, default=[]) if head else [],
+            'check_runs': checks,
             # `merge policy` is a commit status (#5162), not a check run
             'statuses': read('statuses', f'commits/{head}/statuses', paged=True, default=[]) if head else [],
             'errors': errors}
@@ -513,7 +525,8 @@ def analyse(bundle: dict, classify=None) -> dict:
     other_audit = newest(audit_list, lambda a: a['shas'] and not any(same(sha, head) for sha in a['shas']))
     armed_at = armed_since(bundle['events'])
     armed = 'automerge' in labels
-    checks = check_summary(bundle['check_runs'] + status_rows(bundle.get('statuses') or []))
+    checks = check_summary(bundle['check_runs'] + status_rows(bundle.get('statuses') or []),
+                           bundle.get('unplaced') or frozenset())
     scope = scope_of([f['filename'] for f in bundle['files']], classify) if bundle['files'] else {'known': False,
                                                                                                     'why': 'no file list'}
     flags: list[dict] = []
@@ -687,7 +700,8 @@ def line(row: dict) -> str:
     title = row['title'] if len(row['title']) <= 60 else row['title'][:59] + '…'
     checks = row['checks']
     shown = ('checks failing ' + ', '.join(checks['failing']) if checks['failing'] else
-             'checks running ' + ', '.join(checks['running']) if checks['running'] else 'checks ok')
+             'checks running ' + ', '.join(checks['running']) if checks['running'] else
+             'checks waiting for a runner ' + ', '.join(checks['waiting']) if checks.get('waiting') else 'checks ok')
     return (f'{marks}#{row["number"]} {row["head7"]} | {lane_text(row)} | {audit_text(row)} | {shown} | '
             f'merge {row["mergeable"]} | {labels} | {issue} | {title}')
 

@@ -88,6 +88,7 @@ NOT_HELD = {
     'scripts/merge_policy.py': MERGE_HELPER,
     'scripts/merge_queue_dequeued.py': MERGE_HELPER,
     'scripts/merge_queue_label_bridge.py': MERGE_HELPER,
+    'scripts/no_runner.py': MERGE_HELPER,
     'scripts/open_cloud_prs.py': MERGE_HELPER,
     'scripts/owner_review_tap.py': MERGE_HELPER,
     'scripts/owner_tap_alert.py': MERGE_HELPER,
