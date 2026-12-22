@@ -207,7 +207,7 @@ extension Gate1AppModel {
     /// (`startCatchUpSession`), never in a finished one, and pauses after the last reply instead of playing on.
     func reviewNewMargins(
         itemId: String, thenContinue: Bool, entries offered: [SharedMarginReview.Entry]? = nil,
-        startingEarlier: StartEarlier.Plan? = nil, catchUp: Bool = false
+        startingEarlier: StartEarlier.Plan? = nil, catchUp: Bool = false, catchUpStarted: CatchUpStart? = nil
     ) {
         guard !rejectNavigationOrSessionMutationWhileRecording("review_new_margins") else { return }
         noteItemStartForStopTrail(id: itemId, trigger: .play) // a friend's Margins review is not a trail start (#5872)
@@ -221,7 +221,8 @@ extension Gate1AppModel {
         // nothing to play leaves the listen quiet.
         endQuietListenOnExplicitStart(itemId: itemId)
         if reviewFriendMarginsOfDeadEpisode(itemId: itemId, entries: offeredEntries) { return } // the episode can't play (#3392)
-        if WrittenMarginReadings.holdReview(itemId: itemId, thenContinue: thenContinue, entries: offeredEntries, catchUp: catchUp, model: self) { return } // readings not ready yet (#3365)
+        // A catch-up whose session the Terms answer started goes on: a second hold would start a second session (#6762).
+        if catchUpStarted == nil, WrittenMarginReadings.holdReview(itemId: itemId, thenContinue: thenContinue, entries: offeredEntries, catchUp: catchUp, model: self) { return } // readings not ready yet (#3365)
         endMarginMoment()
         settleCatchUpPlace(trigger: "review") // a place a catch-up run kept comes back first, so this review returns there (#5238)
         // A Margin voice already playing (your own, #1538, or a friend's) or a shared-Margin card waiting gives way:
@@ -233,11 +234,18 @@ extension Gate1AppModel {
         stopImportedCommentaryPlayback(resumeSource: false)
         var catchUpReturnTo: Int?
         if catchUp {
-            guard let started = startCatchUpSession(itemId: itemId) else { return } // offline or refused: the replies stay new
+            // Offline or refused: the replies stay new. Held by the Terms sheet: the review goes on from that start (#6762).
+            // `catchUpStarted`: the start the Terms sheet held, made once the listener answered; it isn't made twice.
+            guard let started = catchUpStarted ?? startCatchUpSession(itemId: itemId, afterTerms: { model, started in
+                model.reviewNewMargins(itemId: itemId, thenContinue: thenContinue, entries: offeredEntries,
+                                       startingEarlier: startingEarlier, catchUp: true, catchUpStarted: started)
+            }) else { return }
             catchUpReturnTo = started.returnToMediaTimeMs
         } else {
             noteCatchUp(.play) // an ordinary review puts an earlier caught-up card away (#4785)
-            if snapshot.itemId != itemId || !hasActiveSession { startItem(id: itemId) }
+            if snapshot.itemId != itemId || !hasActiveSession, startItemOrHoldForTerms(id: itemId, thenAtPlace: { model, _ in
+                model.reviewNewMargins(itemId: itemId, thenContinue: thenContinue, entries: offeredEntries, startingEarlier: startingEarlier)
+            }).heldForTerms { return } // the Terms sheet keeps the tap (#6762)
         }
         // The item didn't start (offline, refused): its start already said why, and the loaded item's clock says nothing
         // about this one's Margins (audit on #5422).

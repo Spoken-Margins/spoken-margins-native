@@ -45,18 +45,33 @@ struct CatalogTasterRow: View, Equatable {
                         .foregroundStyle(AppColors.secondaryText)
                         .lineLimit(isAccessibilitySize ? nil : 2)
                 }
-                HStack(spacing: 0) {
-                    // The duration never wraps; the source's name gives way first.
-                    Text(CatalogTasterWords.minutes(listing.minutesFromStop)).fixedSize()
-                    Text(" · \(taster.source)").lineLimit(1).truncationMode(.tail)
-                }
-                .font(.caption)
-                .foregroundStyle(AppColors.secondaryText)
+                // A failure or the offline line takes the meta line's place rather than adding a line, so nothing
+                // under the row moves when it arrives (#6478, #6491).
                 if let line = statusLine {
                     Text(line)
                         .font(.caption)
                         .foregroundStyle(AppColors.warningText)
-                        .lineLimit(2)
+                        // One line, as the meta line it replaces, so the row keeps its height (#6478).
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                } else {
+                    HStack(spacing: 0) {
+                        // The kind reads by shape (#6491): a waveform and "Episode" for an episode, a page for an article.
+                        if listing.isEpisode {
+                            Label(CatalogTasterWords.episode, systemImage: "waveform")
+                                .labelStyle(CatalogTasterKindLabelStyle())
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(AppColors.evergreen)
+                                .fixedSize()
+                        } else {
+                            Image(systemName: "doc.plaintext").padding(.trailing, 4)
+                        }
+                        // The duration never wraps; the source's name gives way first.
+                        Text(CatalogTasterWords.minutes(listing.minutesFromStop)).fixedSize()
+                        Text(" · \(taster.source)").lineLimit(1).truncationMode(.tail)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(AppColors.secondaryText)
                 }
                 if isAccessibilitySize {
                     listenCapsule.padding(.top, 4)
@@ -124,6 +139,17 @@ struct CatalogTasterRow: View, Equatable {
     }
 }
 
+/// "〰 Episode " before an episode taster's minutes: the glyph, then the word, then a space before the minutes.
+private struct CatalogTasterKindLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 3) {
+            configuration.icon
+            configuration.title
+        }
+        .padding(.trailing, 4)
+    }
+}
+
 /// The small "AI" tag before a note an AI wrote: `ochreText` on an outline, never a fill.
 struct CatalogAITag: View {
     var body: some View {
@@ -140,16 +166,19 @@ struct CatalogAITag: View {
 /// The taster row's words (#6005).
 enum CatalogTasterWords {
     static let sectionTitle = "Or hear a good part"
+    static let episode = "Episode"
 
     /// "10 min", with a no-break space so it never wraps.
     static func minutes(_ count: Int) -> String { "\(count)\u{00A0}min" }
 
-    /// "Incentives are for losers, Experimental History. AI note: …. 10 minutes from the good part."
+    /// "Incentives are for losers, Experimental History. AI note: …. 10 minutes from the good part."; an episode reads
+    /// "<title>, episode of <show>. …" (#6491).
     static func accessibilityLabel(_ listing: CatalogTasterListing) -> String {
         let taster = listing.taster
         let minutes = listing.minutesFromStop
         let note = taster.note.trimmingCharacters(in: .whitespacesAndNewlines)
         let noteSentence = note.hasSuffix(".") || note.hasSuffix("?") || note.hasSuffix("!") ? note : note + "."
-        return "\(taster.title), \(taster.source). AI note: \(noteSentence) \(minutes) \(minutes == 1 ? "minute" : "minutes") from the good part."
+        let from = listing.isEpisode ? "\(taster.title), episode of \(taster.source)" : "\(taster.title), \(taster.source)"
+        return "\(from). AI note: \(noteSentence) \(minutes) \(minutes == 1 ? "minute" : "minutes") from the good part."
     }
 }

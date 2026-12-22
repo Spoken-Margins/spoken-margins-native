@@ -257,7 +257,7 @@ final class LibraryCollectionImportTests: XCTestCase {
         XCTAssertEqual(I.summary(name: "X", isNew: true, added: 24, failed: 0, notAdded: 0),
                        .init(message: "Made “X” with 24 items.", kind: .success))
         XCTAssertEqual(I.summary(name: "X", isNew: true, added: 1, failed: 1, notAdded: 1),
-                       .init(message: "Made “X” with 1 item. 2 couldn't be added.", kind: .warning))
+                       .init(message: "Made “X” with 1 item. 2 not added.", kind: .warning))
         XCTAssertEqual(I.summary(name: "X", isNew: false, added: 3, failed: 0, notAdded: 0),
                        .init(message: "Added 3 items to “X”.", kind: .success))
         XCTAssertEqual(I.summary(name: "X", isNew: false, added: 0, failed: 0, notAdded: 0),
@@ -278,9 +278,9 @@ final class LibraryCollectionImportTests: XCTestCase {
     func testARePickThatOnlyLosesLinksToAFilledCollectionIsAWarningThatSaysWhatItHolds() {
         typealias I = LibraryCollectionImport
         XCTAssertEqual(I.summary(name: "Mixed", isNew: false, added: 0, failed: 1, notAdded: 0, held: 1),
-                       .init(message: "“Mixed” has 1 item. 1 couldn't be added.", kind: .warning))
+                       .init(message: "“Mixed” has 1 item. 1 not added.", kind: .warning))
         XCTAssertEqual(I.summary(name: "Mixed", isNew: false, added: 0, failed: 2, notAdded: 1, held: 5),
-                       .init(message: "“Mixed” has 5 items. 3 couldn't be added.", kind: .warning))
+                       .init(message: "“Mixed” has 5 items. 3 not added.", kind: .warning))
         // Neighbours keep their lines: an empty collection still fails, nothing lost is still up to date, and a pick that
         // added something still counts what it added.
         XCTAssertEqual(I.summary(name: "Mixed", isNew: false, added: 0, failed: 1, notAdded: 0, held: 0),
@@ -288,7 +288,7 @@ final class LibraryCollectionImportTests: XCTestCase {
         XCTAssertEqual(I.summary(name: "Mixed", isNew: false, added: 0, failed: 0, notAdded: 1, held: 3),
                        .init(message: "“Mixed” is up to date.", kind: .success))
         XCTAssertEqual(I.summary(name: "Mixed", isNew: false, added: 1, failed: 1, notAdded: 0, held: 3),
-                       .init(message: "Added 1 item to “Mixed”. 1 couldn't be added.", kind: .warning))
+                       .init(message: "Added 1 item to “Mixed”. 1 not added.", kind: .warning))
         // A new collection holds nothing before the pick, whatever is passed.
         XCTAssertEqual(I.summary(name: "Mixed", isNew: true, added: 0, failed: 2, notAdded: 0, held: 0),
                        .init(message: "None of the 2 items in “Mixed” could be added.", kind: .failure))

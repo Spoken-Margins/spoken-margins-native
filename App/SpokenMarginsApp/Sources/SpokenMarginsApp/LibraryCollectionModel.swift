@@ -79,6 +79,21 @@ final class LibraryCollectionModel: ObservableObject {
         return (.saved, created.collection)
     }
 
+    /// Marks `itemID` as the collection's assignment and moves it first, or clears the mark with nil (#6007). Through
+    /// `update`, so it acts on the stored copy.
+    func setAssignment(_ itemID: String?, inCollection id: String, store: SQLiteSessionStore, now: Date = Date()) async -> Update {
+        await update(id, store: store) { current, _ in
+            var next = current
+            if let itemID {
+                guard current.itemIDs.contains(itemID) else { return nil }
+                next.itemIDs = [itemID] + current.itemIDs.filter { $0 != itemID }
+            }
+            next.assignmentItemID = itemID
+            if next != current { next.updatedAt = now }
+            return next
+        }
+    }
+
     /// Select's Add to Collection on an existing collection (#4720): the items join at the end in the order given.
     /// Returns how many were new to it, or the failure. Adds to the stored copy, so an import filling it keeps its items.
     func add(_ itemIDs: [String], toCollectionID id: String, store: SQLiteSessionStore, now: Date = Date()) async -> Result<Int, Error> {

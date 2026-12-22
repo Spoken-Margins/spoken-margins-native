@@ -8,20 +8,20 @@ import XCTest
 final class SharedFileRefusalsTests: XCTestCase {
     private struct OtherFailure: Error {}
 
-    /// The share walk's rule, as the extension applies it to each candidate's failure (`keepingRefusal`): a kept refusal
+    /// The share walk's rule, as the extension applies it to each candidate's failure (`keepingFailure`): a kept refusal
     /// becomes "nothing here" and the walk goes on; any other failure ends the share. Returns what the share says or sends.
     private func walk(_ outcomes: [Result<String?, Error>]) -> String {
-        let refusals = SharedFileRefusals()
+        let refusals = ShareFailureLog()
         for outcome in outcomes {
             switch outcome {
             case .success(let found?): return found
             case .success(nil): continue
             case .failure(let error):
-                if refusals.keep(error) { continue }
+                if refusals.carriesOn(after: error) { continue }
                 return "ended: \(error)"
             }
         }
-        return refusals.first?.localizedDescription ?? "generic"
+        return refusals.refusal?.localizedDescription ?? "generic"
     }
 
     /// A UTF-16 CJK file without a BOM, the real input the issue names: the decoder refuses it rather than garble it.
@@ -69,7 +69,7 @@ final class SharedFileRefusalsTests: XCTestCase {
     }
 
     func testAnyOtherFailureStillEndsTheShareAndIsNotKept() {
-        XCTAssertFalse(SharedFileRefusals.isKept(OtherFailure()))
+        XCTAssertFalse(ShareFailureLog.isKept(OtherFailure()))
         XCTAssertTrue(walk([.failure(OtherFailure()), .success("link")]).hasPrefix("ended:"))
         XCTAssertEqual(walk([.success(nil)]), "generic")
     }

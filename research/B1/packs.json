@@ -68,6 +68,20 @@
     "note": "Why most people's values stay thin, and the odd experience that makes some go deep.",
     "minutes": 20,
     "startPercent": 49
+   },
+   "podcastTaster": {
+    "url": "https://omny.fm/shows/cautionary-tales-with-tim-harford/vasa-historys-least-successful-warship",
+    "title": "Vasa: History's Least Successful Warship",
+    "source": "Cautionary Tales",
+    "quote": "Let's go back to that crucial moment when Vice Admiral Fleming and Captain Surfering Hansen stood in front of the palace watching 30 sailors run back and forth on the deck of Vossa.",
+    "note": "Why the Vasa's officers let a ship they knew was unsafe sail, and what that says about teams.",
+    "minutes": 36,
+    "startPercent": 78,
+    "episode": {
+     "feedURL": "https://omny.fm/shows/cautionary-tales-with-tim-harford/playlists/podcast.rss",
+     "guid": "0f180214-8ebf-45fd-a75b-b507015e56c4",
+     "adsShiftTimes": true
+    }
    }
   },
   {
@@ -267,6 +281,20 @@
     "note": "Why bosses fall for AI pitches the way they once fell for efficiency expert Frederick Taylor.",
     "minutes": 14,
     "startPercent": 49
+   },
+   "podcastTaster": {
+    "url": "https://www.buzzsprout.com/1004689/episodes/20244999",
+    "title": "Why the Internet Feels Like It’s Falling Apart w/ Tim Maughan",
+    "source": "Tech Won't Save Us",
+    "quote": "So I like one day I was sat on the bridge of this ship talking to the captain. I think we were interviewing him for some films we were shooting",
+    "note": "A container ship's captain slows his vessel on an email and can't say why: automation up close.",
+    "minutes": 71,
+    "startPercent": 61,
+    "episode": {
+     "feedURL": "https://feeds.buzzsprout.com/1004689.rss",
+     "guid": "Buzzsprout-20244999",
+     "adsShiftTimes": false
+    }
    }
   },
   {
@@ -402,6 +430,20 @@
     "note": "Building rules add to the price of a home, but the cost side is only half the ledger.",
     "minutes": 15,
     "startPercent": 67
+   },
+   "podcastTaster": {
+    "url": "https://omny.fm/shows/odd-lots/marc-levinson-on-how-ups-created-modern-logistics",
+    "title": "Marc Levinson on How UPS Created Modern Logistics",
+    "source": "Odd Lots",
+    "quote": "It seems ridiculously simple. But remember, these were messenger services in their origins. And so a messenger company would get a call, pick up this or carry this message, and a messenger would do that.",
+    "note": "The simple-sounding idea of a central sorting station that turned messenger runs into parcel delivery.",
+    "minutes": 50,
+    "startPercent": 24,
+    "episode": {
+     "feedURL": "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/8a94442e-5a74-4fa2-8b8d-ae27003a8d6b/982f5071-765c-403d-969d-ae27003a8d83/podcast.rss",
+     "guid": "84bd57a3-7784-4f39-9716-b50d01106c9e",
+     "adsShiftTimes": true
+    }
    }
   },
   {
@@ -537,6 +579,20 @@
     "note": "Why one scary statistic about online health claims can mislead, and how to read numbers like it.",
     "minutes": 8,
     "startPercent": 49
+   },
+   "podcastTaster": {
+    "url": "https://www.sensible-med.com/p/of-foxes-hedgehogs-generalists-and",
+    "title": "Friday Reflection 63: Foxes, Hedgehogs, Generalists, and Specialists",
+    "source": "Sensible Medicine",
+    "quote": "Different populations lead to differences in clinical reasoning. While quizzing a medical student, a generalist will frequently mention a diagnosis and then say, but you never see that.",
+    "note": "Why generalists and specialists reason differently: they see different patients and weigh rare diseases differently.",
+    "minutes": 10,
+    "startPercent": 53,
+    "episode": {
+     "feedURL": "https://api.substack.com/feed/podcast/1000397.rss",
+     "guid": "substack:post:211482439",
+     "adsShiftTimes": false
+    }
    }
   }
  ]

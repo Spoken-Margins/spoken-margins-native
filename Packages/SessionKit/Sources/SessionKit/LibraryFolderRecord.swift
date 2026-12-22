@@ -155,7 +155,8 @@ public struct LibraryFolderRecord: Codable, Equatable, Sendable, Identifiable {
     /// Set when the listener deletes the folder. A deleted folder never matches a new pick, and its name still counts
     /// when a new folder is named.
     public var trashedAt: Date?
-    /// Files of kinds the app can't read (images and the like): counted, not named.
+    /// Files of kinds the app can't read and nothing can fix (pictures and the like). Since #6518 it equals
+    /// `leftOut.count` for a record this build wrote; an older build wrote only the count.
     public var skippedOtherCount: Int
     /// Loose items that already were in the Library and moved into the folder instead of being copied.
     public var adoptedCount: Int
@@ -164,11 +165,24 @@ public struct LibraryFolderRecord: Codable, Equatable, Sendable, Identifiable {
     public var notAdded: [NotAdded]
     /// In folder order.
     public var members: [Member]
+    /// The files `skippedOtherCount` counts, by name (#6518). Saved only when there are any, under `leftOut`; a record
+    /// without the key reads as none. A build before #6518 ignores the key, and drops it if it saves the record again:
+    /// the next pick of the folder walks it again.
+    public var leftOut: [NotAdded] {
+        get { storedLeftOut ?? [] }
+        set { storedLeftOut = newValue.isEmpty ? nil : newValue }
+    }
+    private var storedLeftOut: [NotAdded]?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, sourcePath, bookmark, source, importedAt, trashedAt, skippedOtherCount, adoptedCount, capped, notAdded, members
+        case storedLeftOut = "leftOut"
+    }
 
     public init(
         id: String, sourcePath: String, bookmark: Data? = nil, source: Source = .files, importedAt: Date,
         trashedAt: Date? = nil, skippedOtherCount: Int = 0, adoptedCount: Int = 0, capped: Bool = false,
-        notAdded: [NotAdded] = [], members: [Member] = []
+        notAdded: [NotAdded] = [], members: [Member] = [], leftOut: [NotAdded] = []
     ) {
         self.id = id
         self.sourcePath = sourcePath
@@ -181,6 +195,7 @@ public struct LibraryFolderRecord: Codable, Equatable, Sendable, Identifiable {
         self.capped = capped
         self.notAdded = notAdded
         self.members = members
+        self.storedLeftOut = leftOut.isEmpty ? nil : leftOut
     }
 
     public var isTrashed: Bool { trashedAt != nil }

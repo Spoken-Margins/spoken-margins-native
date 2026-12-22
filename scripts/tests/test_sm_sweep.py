@@ -196,7 +196,8 @@ class ClaimState(unittest.TestCase):
 
 class GatheringEvidence(unittest.TestCase):
     def ctx(self, **over):
-        base = {'last_comment': {}, 'comments_complete': True, 'pr_for_issue': {}, 'thread_for_issue': {}}
+        base = {'last_comment': {}, 'comments_complete': True, 'pr_for_issue': {}, 'prs_for_issue': {},
+                'thread_for_issue': {}}
         return dict(base, **over)
 
     def test_a_recent_comment_stops_the_search_before_any_extra_call(self):
@@ -506,6 +507,79 @@ class OpenPrProtection(unittest.TestCase):
         self.assertNotIn('stale-claim', rules(actions))
 
 
+class StalledPrsReleaseClaims(unittest.TestCase):
+    """#5699: an open PR kept its issue `in-progress` for as long as it stayed open, so throwaway and dropped PRs held
+    #3713 (draft #4695, since 11-19) and #4438 (#4441, since 11-17) for two weeks. Now only an armed PR, one waiting on
+    the owner's tap or one with the Mac finisher holds a claim on its own; any other counts only by a fresh commit or
+    comment."""
+
+    def claim_of(self, row, comments=(), dates=None):
+        row = dict({'head': 'feed1234', 'draft': False, 'labels': [], 'flags': [], 'issues': [3713]}, **row)
+        router = world(in_progress=[issue(3713, ['in-progress'])], events={3713: [label_event(at(days=14))]},
+                       comments=list(comments), refs={'dates': dates or {'feed1234': at(days=10)}})
+        facts = facts_of(router, [row])
+        return next(c for c in facts['in_progress'] if c['number'] == 3713)
+
+    def test_a_quiet_unarmed_draft_no_longer_holds_the_claim(self):
+        found = self.claim_of(dict(pr(4695, 3713, armed=False), draft=True))
+        self.assertEqual(found['state'], 'stale')
+        self.assertIn('#4695', found['why'])
+        self.assertIn('neither armed nor moving', found['why'])
+
+    def test_a_quiet_unarmed_pr_into_main_no_longer_holds_the_claim(self):
+        self.assertEqual(self.claim_of(pr(4441, 3713, armed=False))['state'], 'stale')
+
+    def test_an_armed_pr_holds_it_however_old(self):
+        found = self.claim_of(pr(4695, 3713, armed=True))
+        self.assertEqual(found['state'], 'active')
+        self.assertIn('is armed', found['why'])
+
+    def test_a_pr_labelled_for_the_owners_tap_holds_it(self):
+        # The labels rule 16 calls unarmed on purpose (UNARMED_ON_PURPOSE): such a PR is never one of its stalled kinds.
+        for row in (dict(pr(4897, 3713, armed=False), tap_listed=True), dict(pr(4897, 3713, armed=False), tapped=True)):
+            with self.subTest(row=row):
+                found = self.claim_of(row)
+                self.assertEqual(found['state'], 'active')
+                self.assertIn("owner's tap", found['why'])
+
+    def test_the_owner_tap_scope_flag_alone_does_not_hold_it(self):
+        # Audit on 9bed581, findings 1 and 2: rule 16 calls an unlabelled `.github/` PR stalled after a quiet week, and
+        # the flag is only set when the diff was readable, so one failed diff read flipped the claim to stale. Now the
+        # flag never counts and whether the scope was read changes nothing: both rows are judged by activity alone.
+        tap = {'code': 'owner-tap', 'severity': 'look', 'detail': 'x'}
+        unknown = {'code': 'scope-unknown', 'severity': 'look', 'detail': 'x'}
+        for flags in ([tap], [unknown]):
+            with self.subTest(flags=flags):
+                self.assertEqual(self.claim_of(dict(pr(4897, 3713, armed=False), flags=flags))['state'], 'stale')
+                self.assertEqual(self.claim_of(dict(pr(4897, 3713, armed=False), flags=flags),
+                                               dates={'feed1234': at(hours=2)})['state'], 'active')
+
+    def test_a_quiet_pr_with_the_mac_finisher_no_longer_holds_it(self):
+        # Audit on 9bed581, finding 1: an unarmed `needs-mac` PR the finisher never touched held the claim for weeks.
+        row = dict(pr(4897, 3713, armed=False), labels=['needs-mac'], mac={'since': at(days=9), 'finisher_active_at': None})
+        found = self.claim_of(row)
+        self.assertEqual(found['state'], 'stale')
+        self.assertIn('#4897', found['why'])
+
+    def test_the_mac_finisher_acting_inside_the_window_holds_it(self):
+        for mac in ({'since': at(days=3), 'finisher_active_at': at(hours=1)}, {'since': at(hours=2), 'finisher_active_at': None}):
+            with self.subTest(mac=mac):
+                row = dict(pr(4897, 3713, armed=False), labels=['needs-mac'], mac=mac)
+                self.assertEqual(self.claim_of(row)['state'], 'active')
+
+    def test_an_unarmed_pr_with_a_fresh_commit_or_comment_holds_it(self):
+        self.assertEqual(self.claim_of(pr(4695, 3713, armed=False), dates={'feed1234': at(hours=2)})['state'], 'active')
+        self.assertEqual(self.claim_of(pr(4695, 3713, armed=False), comments=[note(4695, 'pushed a fix', at(hours=1))])
+                         ['state'], 'active')
+
+    def test_an_unreadable_head_commit_never_releases(self):
+        row = dict(pr(4695, 3713, armed=False), head='feed1234', draft=False, labels=[], flags=[], issues=[3713])
+        router = world(in_progress=[issue(3713, ['in-progress'])], events={3713: [label_event(at(days=14))]})
+        router.on(r'^commits/feed1234$', sm_status.GitHubError('HTTP 502'))
+        found = next(c for c in facts_of(router, [row])['in_progress'] if c['number'] == 3713)
+        self.assertEqual(found['state'], 'unknown')
+
+
 class ReleasingClaims(unittest.TestCase):
     """--apply: the only write, and only for claims the 6-hour rule calls stale."""
 
@@ -542,7 +616,7 @@ class ReleasingClaims(unittest.TestCase):
         self.assertIn(('DELETE', 'issues/50/labels/in-progress', None), self.router.writes)
         self.assertIn(('POST', 'issues/50/labels', {'labels': ['ready']}), self.router.writes)
         comment = next(body for method, path, body in self.router.writes if path == 'issues/50/comments')
-        self.assertIn('no commit, open PR or comment for 6 hours', comment['body'])
+        self.assertIn('no commit, armed PR or comment for 6 hours', comment['body'])
         self.assertIn('[released]', text)
 
     def test_in_progress_comes_off_last_so_a_failed_step_leaves_the_claim_in_place(self):

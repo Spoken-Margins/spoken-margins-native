@@ -28,8 +28,9 @@ extension Gate1AppModel {
             startItem(id: itemId)
             return
         }
-        if snapshot.itemId != itemId || !snapshot.status.isPlaybackActive {
-            startItem(id: itemId)
+        if snapshot.itemId != itemId || !snapshot.status.isPlaybackActive,
+           startItemOrHoldForTerms(id: itemId, thenAtPlace: { model, _ in model.hearDraftChanges(itemId: itemId, plan: plan) }).heldForTerms {
+            return // the Terms sheet keeps the tap (#6762)
         }
         guard snapshot.itemId == itemId, isTextReadingSnapshot else {
             // Offline, the Terms unanswered, a recording, or a draft on media time: nothing to hop on. What did start plays.

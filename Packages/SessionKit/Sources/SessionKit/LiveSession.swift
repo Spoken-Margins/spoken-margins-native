@@ -97,6 +97,11 @@ public struct LiveSession: Codable, Equatable, Sendable {
     public var endPositionIsEstimate: Bool?
     /// The author typed on the New sheet, for a book that End creates (#1989). Read only when the book doesn't exist yet.
     public var bookAuthor: String?
+    /// When the source's clock was last set while the session ran (the Session pane's Set, or "Your place" on the Watch,
+    /// #6527), by the phone's clock. A Watch Set older than this is ignored, and a screen save that hasn't seen a newer one
+    /// keeps the newer clock. Optional, so a session from an earlier build reads unchanged and an earlier build reading
+    /// one ignores it.
+    public var sourceClockSetAt: Date?
 
     public init(
         id: String, kind: ElsewhereKind = .meeting, title: String = "", startedAt: Date, endedAt: Date? = nil,
