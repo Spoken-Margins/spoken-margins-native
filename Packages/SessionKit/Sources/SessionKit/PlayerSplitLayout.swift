@@ -181,9 +181,12 @@ public enum PlayerSplitLayout {
     /// ahead it is, or may become at the item's end, the second-listen or share pill; with no pill at all (recording, or
     /// nothing to offer yet) one of those may still rise, so it counts the tall one. On a paper the listener may send back,
     /// any pause turns the pill into "Send the paper back" (`paperBackOnPause`, #5603), so every stage counts the tall one
-    /// (audit on dbf8d25: the room flipped with each pause).
-    public static func countedPill(offer: NextMarginPillState, paperBackOnPause: Bool = false) -> CountedPill {
-        if paperBackOnPause { return .tall }
+    /// (audit on dbf8d25: the room flipped with each pause). A card that can rest until the item's end (`stage`'s
+    /// `mayRestUntilItsEnd`, such as the last Margin) counts the tall one even while the listener's own Margin is ahead,
+    /// since passing that Margin changes no stage (audit on 4f4fa0a).
+    public static func countedPill(offer: NextMarginPillState, stage: PinnedMarginCard.Stage? = nil,
+                                   paperBackOnPause: Bool = false) -> CountedPill {
+        if paperBackOnPause || stage?.mayRestUntilItsEnd == true { return .tall }
         switch offer {
         case .next, .off: return .oneLine
         case .secondListen, .share, .hidden: return .tall

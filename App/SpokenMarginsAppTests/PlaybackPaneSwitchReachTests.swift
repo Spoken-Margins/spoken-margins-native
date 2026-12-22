@@ -524,12 +524,26 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// pill rises by itself. The last-Margin card counted the tall pill when it arrived, so its frame, the page and the
     /// fold are the same before and after, and the card ends 8 pt above the pill that rose. On an iPhone SE and an iPhone
     /// 17 on their side at xxxLarge, accessibility2 and accessibility5.
+    /// Audit on 4f4fa0a: also with a Margin of the listener's own still ahead when the card arrives, so the pill reads
+    /// "Next Margin in …" then; the playhead passes that Margin to the item's end without the card's stage changing.
     func testOnItsSideThePillRisingAtTheItemsEndMovesNothingUnderTheLastMarginCard() async throws {
         guard let last = restingCardModels().first(where: { $0.name.contains("last") }) else { return XCTFail("no last-Margin model") }
         for window in Self.restingWindows {
             for size in [DynamicTypeSize.xxxLarge, .accessibility2, .accessibility5] {
-                let place = "\(window.name), the card after Ben's heard last Margin, \(size)"
+              for ownAhead in [false, true] {
+                let place = "\(window.name), the card after Ben's heard last Margin\(ownAhead ? ", own Margin ahead" : ""), \(size)"
                 let model = last.make()
+                if ownAhead {
+                    // The listener's own Margin at 41:40, past the playhead at 33:20 and before the item's end at 1:00:00.
+                    let itemID = model.selectedItem.id
+                    model.selectedItem.interjections = [Interjection(
+                        id: "reach-own-ahead", itemId: itemID, sessionId: "reach-session", targetType: .item, targetId: itemID,
+                        createdAt: Date(timeIntervalSince1970: 100), roughPercent: 69,
+                        anchor: Anchor(anchorType: .media, startChar: 0, endChar: 0, anchorBefore: "", anchorAfter: "",
+                                       mediaTimeMs: 2_500_000),
+                        audioPath: nil, audioStatus: "none", transcriptionStatus: "transcribed", transcript: "Good point.",
+                        cleanedTranscript: nil, displayText: nil, status: "active", captureKind: .written)]
+                }
                 let heard = Date(timeIntervalSince1970: 200)
                 for (layer, records) in model.selectedItem.importedCommentaryInterjections {
                     model.selectedItem.importedCommentaryInterjections[layer] = records.map { var r = $0; r.firstHeardAt = heard; return r }
@@ -569,6 +583,11 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                         try await Task.sleep(for: .milliseconds(100))
                         continue
                     }
+                    if ownAhead, frame("playback.nextMargin.pill") == nil {
+                        problems = ["no Next Margin pill for the listener's own Margin ahead: this fixture proves nothing"]
+                        try await Task.sleep(for: .milliseconds(50))
+                        continue
+                    }
                     before = (card, frame("importedCommentary.autoPlay") != nil, frame("marginCard.fold") != nil)
                     print("#5490 measure, \(place), mid-item: card \(card), page \(before!.pageShows ? "shows" : "hidden"); "
                         + PlayerSplitRoomProbe.line)
@@ -577,6 +596,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 for problem in problems { XCTFail("\(place), mid-item: \(problem)") }
                 guard let before else { continue }
 
+                if ownAhead { model.snapshot.currentMediaTimeMs = 3_600_000 } // past the listener's own Margin
                 model.snapshot.currentPlaybackProgressPercent = 100
                 problems = []
                 var lastPill: CGRect?
@@ -617,6 +637,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     try await Task.sleep(for: .milliseconds(50))
                 } while ContinuousClock.now < deadline
                 for problem in problems { XCTFail("\(place), at the item's end: \(problem)") }
+              }
             }
         }
     }

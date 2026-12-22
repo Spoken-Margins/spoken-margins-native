@@ -131,6 +131,18 @@ public struct PinnedMarginCard: Equatable, Sendable {
             case .silentHere, .upNext, .answerSaved, .savedHere, .lastMargin, .caughtUp: false
             }
         }
+
+        /// Whether the card can stay in this stage until the item's end, where the pill becomes the tall second-listen or
+        /// share pill (#5490 Design ruling, eighth amendment, rule 3). The last Margin, a catch-up, a saved answer, a saved
+        /// first Margin and a silent landing rest there whatever the listener's own Margins ahead are doing: scrubbing past
+        /// them changes no stage (audit on 4f4fa0a). A countdown ends when the friend's Margin arrives, and a sounding or
+        /// waiting card when its Margin is done, so those count the pill offered now.
+        public var mayRestUntilItsEnd: Bool {
+            switch self {
+            case .silentHere, .answerSaved, .savedHere, .lastMargin, .caughtUp: true
+            case .loading, .speaking, .reading, .voicePaused, .failed, .comingUp, .waitingForTap, .upNext: false
+            }
+        }
     }
 
     /// What happens when the source gets to the next Margin.

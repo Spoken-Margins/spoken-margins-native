@@ -561,7 +561,7 @@ struct PlaybackScreen: View {
         let source = MarginsTabSource(model: model)
         let offer: NextMarginPillState = model.recordingNavigationIsLocked ? .hidden : source.pillState(model: model)
         countedPill = (phase, PlayerSplitLayout.countedPill(
-            offer: offer, paperBackOnPause: model.offersPaperBack(itemId: source.itemId)))
+            offer: offer, stage: model.pinnedMarginCard?.stage, paperBackOnPause: model.offersPaperBack(itemId: source.itemId)))
     }
 
     /// Hidden copies of the pills the player can float over the pane on its side, laid out where the drawn pill is, with

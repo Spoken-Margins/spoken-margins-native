@@ -284,4 +284,26 @@ final class PlayerSplitLayoutTests: XCTestCase {
         XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .next(skip), paperBackOnPause: true), .tall)
         XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .off, paperBackOnPause: true), .tall)
     }
+
+    /// Audit on 4f4fa0a: a last-Margin card that arrives while the listener's own Margin is ahead ("Next Margin in …") rests
+    /// in that stage past it to the item's end, where the tall pill rises, so it counts the tall pill from the start. So do
+    /// the other resting stages that can last to the end; a countdown and a sounding card count the pill offered now.
+    func testACardThatCanRestUntilTheItemsEndCountsTheTallPillWhileAMarginIsAhead() {
+        let skip = NextMarginSkip(marginTimeMs: 60_000, leadInStartMs: 55_000, msUntilMargin: 78_000, action: .seekToLeadIn)
+        let resting: [PinnedMarginCard.Stage] = [
+            .lastMargin(senders: 1), .caughtUp(stillNew: 0, allReplies: false, shareText: ""),
+            .answerSaved(atMs: 1_000, sentTo: "Ben"), .savedHere(atMs: 1_000), .silentHere(words: nil, isApproximate: false),
+        ]
+        for stage in resting {
+            XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .next(skip), stage: stage), .tall, "\(stage)")
+            XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .off, stage: stage), .tall, "\(stage)")
+        }
+        let passing: [PinnedMarginCard.Stage] = [
+            .upNext(msRemaining: 78_000, arrival: .playsByItself), .speaking, .reading, .voicePaused, .loading, .failed,
+            .comingUp(msRemaining: 5_000), .waitingForTap,
+        ]
+        for stage in passing {
+            XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .next(skip), stage: stage), .oneLine, "\(stage)")
+        }
+    }
 }
