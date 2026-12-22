@@ -155,7 +155,7 @@ CARD_RULE_FROM = '2026-11-10T00:00:00Z'    # rule 13 starts here; older cards we
 CHECKED_LINE = re.compile(r'^\W*checked:', re.I | re.M)
 PROOF_LABEL = 'agent-verify'                  # #5443: a released claim whose code merged goes back as proof work
 PART_OF = re.compile(r'\bpart\s+of\s+#(\d+)', re.I)   # #5443: a merged slice works on an issue without closing it
-NEEDS_DESIGN = 'needs-design'                 # #3866: waits for an Opus Design comment; never `ready` until then
+NEEDS_DESIGN = 'needs-design'                 # #3866: waits for a Design comment; never `ready` until then
 SKIP_LABELS = {'in-progress', 'needs-owner', 'deferred', 'blocked', NEEDS_DESIGN}
 OUTSIDE_LABEL = 'needs-triage-review'          # an issue by an untrusted author; only a collaborator can make it `ready`
 HOLD_LABELS = {'blocked', 'needs-owner', 'deferred', 'validate-by-use', 'agent-verify',
@@ -1496,7 +1496,7 @@ def decide(facts, window=STALE_AFTER):
         act('design-idle', LOOK, f'{len(design["waiting"])} `needs-design` issue(s) have waited over '
             f'{DESIGN_WAIT.days} days for a Design comment (oldest #{first["number"]}, labelled '
             f'{first["design_since"][:10]}) and {quiet}: no design pass is running. Run '
-            '`scripts/design_queue.py --cloud` and start one cloud Opus thread on its batch (dispatch skill, step 4); '
+            '`scripts/design_queue.py --cloud` and start one cloud thread on its batch (dispatch skill, step 4); '
             'if none prints, read the Mac worker log (ops/claude/README.md) (#3866).',
             issues=[row['number'] for row in design['waiting'][:10]])
     if design.get('designed'):
