@@ -12,6 +12,8 @@ import XCTest
 /// 3. In a short window at accessibility5 the card starts inside the pane, under no bar, and its Listen and Dismiss are
 ///    whole above the dock. The dock left the pane 116 pt while the stack's floor and its lift above Next Margin are
 ///    220 pt.
+/// 4. On an article scrolled away from the playing sentence, the card stands above Back to playing and never on it, and
+///    stays there when following resumes and Back to playing goes (audit on 3a07e6b).
 /// The footnote card, the speech ask and the "what changed" card float in the same slot; the follow card, the feedback
 /// tag and the Library's copied-link card share the end room and the stack's cap (`FloatingEndRoomProbeTests`).
 @MainActor
@@ -143,6 +145,44 @@ final class FloatingCardsStayPutTests: XCTestCase {
         }
     }
 
+    // MARK: - 4. Back to playing's band
+
+    func testOnAnArticleTheFriendsCardStandsClearOfBackToPlayingAndHoldsWhenItGoes() async throws {
+        for size in [DynamicTypeSize.large, .accessibility3] {
+            let place = "an article, iPhone 17 upright, \(size)"
+            let model = makeArticleModel()
+            let scene = NowSceneController()
+            let mounted = try mount(model, size: Self.iPhone17, textSize: size, scene: scene)
+            defer { mounted.close() }
+            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            let back = "playback.now.passage.back"
+            try await pollUntil(timeout: .seconds(20)) { scene.state?.playingSentenceID != nil }
+            model.pendingImportedCommentary = friendsPrompt(model)
+            _ = try await tree.waitForNode("the friend's card, \(place)") { $0.identifier == "marginCard" }
+
+            // The listener scrolls away. A follow scroll coming to rest turns following back on, so say it until it holds.
+            var steady = 0
+            try await pollUntil(timeout: .seconds(20), pollEvery: .milliseconds(50)) {
+                if scene.state?.offersBackToPlaying != true { scene.listenerScrolled() }
+                steady = tree.nodes().contains { $0.identifier == back } ? steady + 1 : 0
+                return steady >= 5
+            }
+            let shown = try await steadyFrames(of: ["marginCard", back, "playback.controls"], in: tree, place: place)
+            let card = try XCTUnwrap(shown["marginCard"]), button = try XCTUnwrap(shown[back])
+            let dock = try XCTUnwrap(shown["playback.controls"])
+            print("Floating over the band: \(place): card \(card), Back to playing \(button), dock \(dock)")
+            XCTAssertLessThanOrEqual(card.maxY, button.minY + 0.5,
+                                     "\(place): the card \(card) covers Back to playing \(button)")
+            XCTAssertLessThanOrEqual(button.maxY, dock.minY + 0.5, "\(place): Back to playing \(button) is under the dock \(dock)")
+
+            scene.backToPlaying()
+            try await pollUntil(timeout: .seconds(20)) { !tree.nodes().contains { $0.identifier == back } }
+            let after = try await steadyFrames(of: ["marginCard"], in: tree, place: place)
+            XCTAssertEqual(try XCTUnwrap(after["marginCard"]).maxY, card.maxY, accuracy: 0.5,
+                           "\(place): the card moved when Back to playing went")
+        }
+    }
+
     // MARK: - Reading frames
 
     private struct ControlMissing: Error {}
@@ -262,6 +302,37 @@ final class FloatingCardsStayPutTests: XCTestCase {
         return model
     }
 
+    /// A long article paused at its middle with a friend's Margin on it: its scene can offer Back to playing.
+    private func makeArticleModel() -> Gate1AppModel {
+        let database = FileManager.default.temporaryDirectory
+            .appendingPathComponent("floating-cards-\(UUID().uuidString).sqlite")
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: database)
+        let text = (1...60).map { "Sentence number \($0) of a long article that keeps going." }.joined(separator: " ")
+        let article = ItemDetailState(id: "floating-article", title: "A long article", text: text)
+        model.selectedItem = article.includingTimelineSource(nil)
+        var snapshot = SessionSnapshot()
+        snapshot.itemId = model.selectedItem.id
+        snapshot.targetType = TargetType.itemTextTTS.rawValue
+        snapshot.status = .paused
+        snapshot.currentTextStart = text.count / 2
+        model.snapshot = snapshot
+        let layer = ImportedCommentaryLayer(id: "floating-friend", itemId: model.selectedItem.id,
+            packageDigest: "digest-\(UUID().uuidString)", packageId: "package",
+            itemIdentity: SharedItemIdentity(itemType: .text, title: "A long article"),
+            displayLabel: "Samantha", importedAt: Date(), sourceResolutionStatus: .resolved,
+            isEnabled: true, isMuted: false, revealMode: .companion)
+        model.selectedItem.importedCommentaryLayers = [layer]
+        model.selectedItem.importedCommentaryInterjections = [layer.id: [
+            ImportedCommentaryInterjection(id: "floating-friend-0", layerId: layer.id,
+                packageScopedId: "floating-friend-0", createdAt: Date(),
+                anchorEvidence: PortableAnchorEvidence(anchorType: .text),
+                approvedTranscript: "The harbour trust paid for this survey.", audioPath: nil, audioDurationMs: 2_000,
+                resolution: ImportedAnchorResolution(evidenceClass: .articleTextVerified,
+                                                     localStartChar: text.count / 2, localEndChar: text.count / 2 + 20, confidence: 1)),
+        ]]
+        return model
+    }
+
     /// The friend's Margin waiting for a tap: its card, with Listen and Dismiss, floats over Now.
     private func friendsPrompt(_ model: Gate1AppModel) -> ImportedCommentaryPrompt? {
         guard let layer = model.selectedItem.importedCommentaryLayers.first,
@@ -272,13 +343,14 @@ final class FloatingCardsStayPutTests: XCTestCase {
 
     // MARK: - Mounting
 
-    private func mount(_ model: Gate1AppModel, size: CGSize, textSize: DynamicTypeSize) throws -> MountedTree {
+    private func mount(_ model: Gate1AppModel, size: CGSize, textSize: DynamicTypeSize,
+                       scene nowScene: NowSceneController? = nil) throws -> MountedTree {
         // The host app holds its main thread to an iPhone's 1 MB stack (#5995), as `PlaybackPaneSwitchReachTests` does.
         _ = try XCTUnwrap(IPhoneStackLimit.installedMainThreadGuard, "the iPhone stack limit is not installed in the test host (#5995)")
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
         let host = UIHostingController(rootView: AnyView(
-            PlaybackScreen().environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))
+            (nowScene.map { PlaybackScreen(nowScene: $0) } ?? PlaybackScreen()).environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))
                 .environment(\.dynamicTypeSize, textSize)
                 .environment(\.verticalSizeClass, .regular)))
         host.traitOverrides.verticalSizeClass = .regular
