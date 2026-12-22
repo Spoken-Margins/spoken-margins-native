@@ -348,9 +348,13 @@ struct PlaybackScreen: View {
                 // Next Margin. It is laid out away at the two moments the title already changes (#3220).
                 if !nowHeaderGivesWayToCard {
                     playbackHeader
-                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.nowPageSpace)).maxY } action: {
-                            nowHeaderEnd = $0 + Self.nowStackSpacing
-                            nowMeasuredTypeSize = dynamicTypeSize
+                        // Measured with the text size, so a size change the header's height doesn't show (it stops growing
+                        // at accessibility3 in its one-line form) still counts as measured at the new size (audit on b056643).
+                        .onGeometryChange(for: NowHeaderMeasure.self) { [dynamicTypeSize] in
+                            NowHeaderMeasure(maxY: $0.frame(in: .named(Self.nowPageSpace)).maxY, size: dynamicTypeSize)
+                        } action: { measure in
+                            nowHeaderEnd = measure.maxY + Self.nowStackSpacing
+                            nowMeasuredTypeSize = measure.size
                         }
                 }
                 capturePermissionRecovery
@@ -522,6 +526,12 @@ struct PlaybackScreen: View {
     private var nowPageGivesWayToCard: Bool { cardHoldsThePane }
 
     private static let nowPageSpace = "playback.now.page"
+
+    /// Where the Now page's header ends, and the text size it was measured at.
+    private struct NowHeaderMeasure: Equatable {
+        let maxY: CGFloat
+        let size: DynamicTypeSize
+    }
     private static let nowTopID = "playback.now.top"
 
     /// On its side at accessibility sizes, with no friend's card, a page that following left part way through its header

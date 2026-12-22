@@ -263,6 +263,12 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             ("the card after Ben's last Margin", {
                 let model = self.makePodcastModelWithMargins(friendLabel: "Ben (synthetic test)", friendRecorded: true)
                 model.selectedItem.interjections = [] // no answer of the listener's own yet
+                // The last-Margin card reads the friend's layers from the Margins rows, which the app fills from its store
+                // (audit on b056643): give it the rows the store would.
+                let layer = try! XCTUnwrap(model.selectedItem.importedCommentaryLayers.first)
+                model.sharedMarginRows = (model.selectedItem.importedCommentaryInterjections[layer.id] ?? []).map {
+                    SharedMarginRow(interjection: $0, layer: layer, itemTitle: model.selectedItem.title)
+                }
                 for prompt in model.importedCommentaryPrompts(includeAnnounced: true) { model.sharedMarginOffers.markAnnounced(prompt.id) }
                 model.snapshot.currentMediaTimeMs = 2_000_000 // past the friend's last Margin at 31:40
                 return model
@@ -276,6 +282,12 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
             _ = try await tree.waitForNode("the card in \(place)") { $0.identifier == "marginCard" }
             XCTAssertEqual(model.pinnedMarginCard?.stage.holdsThePane, false, "\(place): the card is not a resting one: \(String(describing: model.pinnedMarginCard?.stage))")
+            if card.name.contains("last") {
+                guard case .lastMargin = model.pinnedMarginCard?.stage else {
+                    XCTFail("\(place): the card is not the last-Margin card: \(String(describing: model.pinnedMarginCard?.stage))")
+                    continue
+                }
+            }
             var problems: [String] = []
             let pollDeadline = ContinuousClock.now + .seconds(10)
             repeat {
@@ -839,6 +851,46 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         XCTAssertFalse(shown.isEmpty, "after the text size went from accessibility5 to the default, Now shows no passage")
         XCTAssertTrue(shown.contains { ($0.label ?? "").contains("Sentence number 16 ") },
                       "the paused sentence is not in view after the text size changed: \(shown.map { $0.label ?? "" }.prefix(3))")
+    }
+
+    /// Audit on b056643: the header stops growing at accessibility3 in its one-line form, so a change from accessibility3
+    /// to accessibility5 didn't count as measured at the new size and the rest rule stopped. After that change, following
+    /// on must still leave the title line whole or gone.
+    func testOnItsSideAfterTheTextSizeRisesFromAccessibility3TheTitleIsWholeOrGone() async throws {
+        let window = Self.windows[1].size
+        let text = "Welcome to Spoken Margins. " + (1...40).map { "Sentence number \($0) of a long article that keeps going." }
+            .joined(separator: " ")
+        let model = makeArticleModel()
+        model.selectedItem = ItemDetailState(id: "reach-article", title: "Welcome to Spoken Margins", text: text).includingTimelineSource(nil)
+        model.snapshot.currentTextStart = 0
+        let mounted = try mount(model, size: window, textSize: .accessibility3)
+        defer { mounted.close() }
+        let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+        _ = try await tree.waitForNode("a passage sentence") { $0.identifier?.hasPrefix("playback.now.passage.sentence.") == true }
+        let host = try XCTUnwrap(mounted.window.rootViewController as? UIHostingController<AnyView>)
+        let sizeClass: UserInterfaceSizeClass = .compact
+        host.rootView = AnyView(
+            PlaybackScreen().environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))
+                .environment(\.dynamicTypeSize, .accessibility5)
+                .environment(\.verticalSizeClass, sizeClass))
+        for sentence in [1, 2] {
+            let start = try XCTUnwrap(text.range(of: "Sentence number \(sentence) ")).lowerBound
+            model.snapshot.currentTextStart = text.distance(from: text.startIndex, to: start)
+            var problems: [String] = []
+            var last: CGRect?
+            let deadline = ContinuousClock.now + .seconds(10)
+            repeat {
+                try await Task.sleep(for: .milliseconds(250))
+                let title = tree.nodes().first { $0.identifier == "playback.itemTitle.button" }?.frame
+                problems = []
+                if let title, title.minY < -0.5, title.maxY > 0.5 {
+                    problems.append("after following on to sentence \(sentence + 1), the title at \(title) is cut by the pane's top edge")
+                }
+                if title == last { break }
+                last = title
+            } while ContinuousClock.now < deadline
+            for problem in problems { XCTFail("iPhone SE on its side, accessibility3 to accessibility5: \(problem)") }
+        }
     }
 
     private func assertThreePassageLines(
