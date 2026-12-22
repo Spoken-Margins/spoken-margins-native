@@ -369,7 +369,8 @@ struct LibraryCollectionScreen: View {
                 .foregroundStyle(AppColors.ochreText)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.name)
+                // Break chances before the extension's dot, never a mid-word hyphen (#6769). The row's label is the plain name.
+                Text(DisplayLineBreaks.fileName(row.name))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(AppColors.text)
                 Text(row.reason)
@@ -422,7 +423,8 @@ struct LibraryCollectionScreen: View {
                         Text(detail).font(.footnote).foregroundStyle(AppColors.secondaryText)
                     }
                     ForEach(Array(group.names.enumerated()), id: \.offset) { _, name in
-                        Text(name).font(.subheadline).foregroundStyle(AppColors.text)
+                        Text(DisplayLineBreaks.fileName(name)).font(.subheadline).foregroundStyle(AppColors.text)
+                            .accessibilityLabel(name)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
