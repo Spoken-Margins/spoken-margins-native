@@ -1,0 +1,118 @@
+{
+  "ledger" : {
+    "deleted" : [
+      "m-deleted"
+    ],
+    "filed" : [
+      {
+        "filedAt" : 1797000070,
+        "id" : "m-filed",
+        "sessionId" : "s-phone",
+        "words" : "Filed in Budget meeting, about 1:10"
+      }
+    ],
+    "held" : [
+      {
+        "fileName" : "m-saved.m4a",
+        "savedAt" : 1797000001,
+        "status" : {
+          "saved" : {
+
+          }
+        },
+        "transfer" : {
+          "attempt" : 1,
+          "clock" : {
+            "measuredAt" : 1797000000,
+            "offset" : 1.25
+          },
+          "durationMs" : 4000,
+          "id" : "m-saved",
+          "sessionId" : "s-watch",
+          "sha256" : "aa",
+          "wallStart" : 1797000000
+        }
+      },
+      {
+        "fileName" : "m-sent.m4a",
+        "savedAt" : 1797000011,
+        "status" : {
+          "sent" : {
+            "at" : 1797000050
+          }
+        },
+        "transfer" : {
+          "attempt" : 1,
+          "durationMs" : 5000,
+          "id" : "m-sent",
+          "sha256" : "bb",
+          "wallStart" : 1797000010
+        }
+      },
+      {
+        "fileName" : "m-refused.m4a",
+        "refusedFor" : "This Margin was deleted or moved on your iPhone.",
+        "savedAt" : 1797000021,
+        "status" : {
+          "rejected" : {
+            "reason" : "This Margin was deleted or moved on your iPhone."
+          }
+        },
+        "transfer" : {
+          "attempt" : 1,
+          "durationMs" : 6000,
+          "id" : "m-refused",
+          "itemTarget" : {
+            "itemId" : "item-1",
+            "mediaFile" : "episode.mp3",
+            "positionMs" : 61000
+          },
+          "sha256" : "cc",
+          "wallStart" : 1797000020
+        }
+      }
+    ]
+  },
+  "model" : {
+    "board" : {
+      "endNotes" : {
+        "s-old" : "Lecture ended at 10:20, when you started Meeting on iPhone"
+      },
+      "nowPlaying" : {
+        "isPlaying" : true,
+        "itemId" : "item-1",
+        "mediaFile" : "episode.mp3",
+        "positionAt" : 1797000080,
+        "positionMs" : 61000,
+        "rate" : 1.5,
+        "title" : "An episode"
+      },
+      "phoneTime" : 1797000080,
+      "running" : {
+        "id" : "s-phone",
+        "kind" : "meeting",
+        "owner" : "phone",
+        "startPositionMs" : 0,
+        "startedAt" : 1797000000,
+        "title" : "Budget meeting"
+      }
+    },
+    "boardReceivedAt" : 1797000081,
+    "clock" : {
+      "measuredAt" : 1797000000,
+      "offset" : 1.25
+    },
+    "endedHere" : {
+      "s-phone" : 1797000090,
+      "s-watch-ended" : 1797000120
+    },
+    "local" : {
+      "id" : "s-watch",
+      "kind" : "audiobook",
+      "owner" : "watch",
+      "startedAt" : 1797000130,
+      "title" : "Audiobook"
+    }
+  },
+  "seq" : 42
+}

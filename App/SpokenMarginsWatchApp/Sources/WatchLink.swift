@@ -45,11 +45,14 @@ final class WatchLink: NSObject, ObservableObject {
     private override init() {
         super.init()
         Task { [files] in
-            let saved = await files.loadState()
-            if let saved {
+            let read = await files.loadState()
+            if let saved = read?.state {
                 ledger = saved.ledger
                 model = saved.model
                 seq = saved.seq
+            }
+            if let read, !read.lost.isEmpty {
+                WatchDiagnostics.failed(read.keptAside == nil ? "stateUnreadable" : "stateUnreadableKeptAside")
             }
             isLoaded = true
             let waiting = waitingForLoad
@@ -155,12 +158,6 @@ final class WatchLink: NSObject, ObservableObject {
         return model.nowPlayingForRecord(now: Date(), phoneReachable: isReachable)
     }
 
-    /// The item the phone has loaded, for the complication's one tap: with the phone out of reach, a board older than a
-    /// minute by when the phone made it counts as nothing loaded (#5621).
-    func nowPlayingForOneTap(now: Date) -> WatchNowPlaying? {
-        model.nowPlayingForOneTap(now: now, phoneReachable: isReachable)
-    }
-
     /// Returns once the Watch knows what the phone is doing, so a cold launch from the watch face never picks a target
     /// from an empty board (#5621). At once on a warm start. On a cold one, once the saved state is loaded and activation
     /// has applied the phone's last context, plus the answer to the opening hello when the phone is in reach. At once when
@@ -236,16 +233,21 @@ final class WatchLink: NSObject, ObservableObject {
     // MARK: Margins
 
     /// A finished recording, closed on disk: it is held until the phone files it.
-    func record(_ finished: WatchMarginCapture.Finished, id: String, wallStart: Date, itemTarget: WatchItemTarget? = nil) {
-        whenLoaded { self.recordNow(finished, id: id, wallStart: wallStart, itemTarget: itemTarget) }
+    /// `resumesItemId` asks the phone to play that item again (#6695): set on Done when this recording paused it.
+    func record(
+        _ finished: WatchMarginCapture.Finished, id: String, wallStart: Date, itemTarget: WatchItemTarget? = nil, resumesItemId: String? = nil
+    ) {
+        whenLoaded { self.recordNow(finished, id: id, wallStart: wallStart, itemTarget: itemTarget, resumesItemId: resumesItemId) }
     }
 
-    private func recordNow(_ finished: WatchMarginCapture.Finished, id: String, wallStart: Date, itemTarget: WatchItemTarget?) {
+    private func recordNow(
+        _ finished: WatchMarginCapture.Finished, id: String, wallStart: Date, itemTarget: WatchItemTarget?, resumesItemId: String?
+    ) {
         let transfer = WatchMarginTransfer(
             id: id, wallStart: wallStart, durationMs: WatchContract.milliseconds(seconds: finished.duration),
             sessionId: model.sessionIdForMargin(now: wallStart),
             clock: model.clock.flatMap { $0.isFresh(at: wallStart) ? $0 : nil },
-            sha256: finished.sha256, itemTarget: itemTarget
+            sha256: finished.sha256, itemTarget: itemTarget, resumesItemId: resumesItemId
         )
         ledger.record(transfer, fileName: finished.url.lastPathComponent, now: Date())
         lastMarginId = id
@@ -277,10 +279,10 @@ final class WatchLink: NSObject, ObservableObject {
         let session = WCSession.default
         let inFlight = Set(session.outstandingFileTransfers.compactMap { $0.file.metadata?[WatchMarginTransfer.Key.id] as? String })
         let now = Date()
+        guard let directory = WatchLinkFiles.recordingsDirectory() else { return }
         var sent = false
-        for id in ledger.due(now: now, inFlight: inFlight) {
-            guard let item = ledger.held(id), let url = WatchLinkFiles.recordingURL(named: item.fileName),
-                  FileManager.default.fileExists(atPath: url.path) else { continue }
+        // Which due Margins still have their recording on disk is decided in SessionKit, where a host test runs it (#6526).
+        for (id, url) in WatchRecordingFolder.sendable(ledger.due(now: now, inFlight: inFlight), in: ledger, directory: directory) {
             guard let transfer = ledger.markSent(id, now: now) else { continue }
             session.transferFile(url, metadata: transfer.metadata)
             sendFast(.marginDetails(transfer))
@@ -435,14 +437,8 @@ final class WatchLink: NSObject, ObservableObject {
         let known = Set(ledger.held.map(\.fileName))
         let orphans = await files.orphanRecordings(excluding: known)
         guard !orphans.isEmpty else { return }
-        for orphan in orphans {
-            let id = orphan.url.deletingPathExtension().lastPathComponent
-            guard ledger.held(id) == nil else { continue }
-            let transfer = WatchMarginTransfer(
-                id: id, wallStart: orphan.createdAt, durationMs: WatchContract.milliseconds(seconds: orphan.duration), sha256: orphan.sha256
-            )
-            ledger.record(transfer, fileName: orphan.url.lastPathComponent, now: Date())
-        }
+        // Host-tested in SessionKit (#6526).
+        WatchRecordingFolder.adopt(orphans, into: &ledger, now: Date())
         saveState()
         sendDue()
     }
@@ -498,22 +494,10 @@ extension WatchLink: WCSessionDelegate {
     }
 }
 
-/// What the Watch keeps across launches.
-struct WatchLinkState: Codable, Sendable {
-    var ledger: WatchMarginLedger
-    var model: WatchSessionModel
-    var seq: Int
-}
-
 /// The Watch's files: recordings, and the state file, written off the main thread on one serial queue, so writes land
 /// in the order they were made.
 final class WatchLinkFiles: @unchecked Sendable {
-    struct Orphan: Sendable {
-        var url: URL
-        var createdAt: Date
-        var duration: TimeInterval
-        var sha256: String
-    }
+    typealias Orphan = WatchRecordingFolder.Orphan
 
     private let queue = DispatchQueue(label: "com.spokenmargins.watch.files", qos: .utility)
 
@@ -533,15 +517,16 @@ final class WatchLinkFiles: @unchecked Sendable {
         return support.appending(path: "WatchLinkState.json")
     }
 
-    /// Read once at launch, on the files queue: a few kilobytes.
-    func loadState() async -> WatchLinkState? {
-        await withCheckedContinuation { (done: CheckedContinuation<WatchLinkState?, Never>) in
+    /// Read once at launch, on the files queue: a few kilobytes. What doesn't read is left out part by part, and the
+    /// file is kept aside first, so the next save never writes over a ledger this build couldn't read (#6549).
+    func loadState() async -> WatchLinkStateFile.Read? {
+        await withCheckedContinuation { (done: CheckedContinuation<WatchLinkStateFile.Read?, Never>) in
             queue.async {
-                guard let url = Self.stateURL(), let data = try? Data(contentsOf: url) else {
+                guard let url = Self.stateURL() else {
                     done.resume(returning: nil)
                     return
                 }
-                done.resume(returning: try? WatchContractCoding.decoder.decode(WatchLinkState.self, from: data))
+                done.resume(returning: WatchLinkStateFile.read(url))
             }
         }
     }
@@ -568,13 +553,11 @@ final class WatchLinkFiles: @unchecked Sendable {
     func orphanRecordings(excluding known: Set<String>) async -> [Orphan] {
         await withCheckedContinuation { (done: CheckedContinuation<[Orphan], Never>) in
             queue.async {
-                guard let directory = Self.recordingsDirectory(),
-                      let urls = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.creationDateKey]) else {
+                guard let directory = Self.recordingsDirectory() else {
                     done.resume(returning: [])
                     return
                 }
-                let orphans = urls
-                    .filter { $0.pathExtension == "m4a" && !known.contains($0.lastPathComponent) }
+                let orphans = WatchRecordingFolder.orphanCandidates(in: directory, excluding: known)
                     .compactMap { url -> Orphan? in
                         guard let digest = WatchMarginCapture.digest(of: url) else { return nil }
                         let created = (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? Date()

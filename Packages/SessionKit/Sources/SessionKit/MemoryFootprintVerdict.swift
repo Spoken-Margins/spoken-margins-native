@@ -51,6 +51,13 @@ public enum MemoryFootprintVerdict: Equatable, Sendable {
     /// Switches into each media type in the measured run (`PodcastToArticleMemoryTests`): the first loads the engine,
     /// the second is where measuring starts, and each one after it is a change.
     public static let switchesPerTypeInMeasuredRun = minimumChangesPerType + 2
+    /// More switches into each type that the measured run plays when it reads growth per switch, before it fails (#6663).
+    /// A voice's memory can rise in one step and then hold: Supertonic on main-t3 at 362c8f0, 2026-12-20, into the
+    /// article 297 → 309 → 309 → 321 → 373 MB, flat on its rerun. Four changes can't tell that step from memory left
+    /// behind at every switch, and the step put two of them over the threshold at the end. Read again over the longer
+    /// run, memory left behind keeps growing at the new switches, which are the last two changes; a step that has
+    /// ended is flat there, and its one large change sits above the median. Two is the fewest that fill the last two.
+    public static let confirmingSwitchesPerType = 2
 
     public init(samples: [MemoryFootprintLog.Sample]) {
         let lastLaunch = samples.lastIndex { $0.event == .launch }

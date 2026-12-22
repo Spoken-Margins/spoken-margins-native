@@ -35,6 +35,32 @@ final class PlaybackBarContentTests: XCTestCase {
         XCTAssertEqual(content.marks.map(\.position), [4_200, 9_000])
     }
 
+    // #6468: an end mark is where a source's good part ends, not a stop to go to, so the bar draws nothing for it.
+    func testAnEndMarkInAStopSetHasNoTickOnTheTextBar() throws {
+        let content = try XCTUnwrap(PlaybackBarContent.text(
+            length: 1_000, chapterStartChars: [], own: [], shared: [],
+            stops: [
+                shared(id: "s1", .init(evidenceClass: .articleTextVerified, localStartChar: 100), scopedId: "stop-1"),
+                shared(id: "s2", .init(evidenceClass: .articleTextVerified, localStartChar: 700), scopedId: "end-stop-2"),
+            ]
+        ))
+        XCTAssertEqual(content.stopTicks, [100])
+        XCTAssertEqual(content.marks, [])
+    }
+
+    func testAnEndMarkInAStopSetHasNoMarkOnThePodcastBarButAFriendsEndIdStillDraws() throws {
+        let content = try XCTUnwrap(PlaybackBarContent.media(
+            durationMs: 3_600_000, chapterStartsMs: [], own: [],
+            shared: [
+                shared(id: "stop", .init(evidenceClass: .acousticVerified, localMediaTimeMs: 600_000), scopedId: "stop-1", layerId: "stops"),
+                shared(id: "end", .init(evidenceClass: .acousticVerified, localMediaTimeMs: 1_200_000), scopedId: "end-stop-2", layerId: "stops"),
+                shared(id: "friend", .init(evidenceClass: .acousticVerified, localMediaTimeMs: 1_800_000), scopedId: "end-of-week"),
+            ],
+            stopLayerIds: ["stops"]
+        ))
+        XCTAssertEqual(content.marks.map(\.id), ["stop", "friend"])
+    }
+
     func testChaptersComeFromTheMediaChaptersElseTheListeningMapScenes() {
         let publisher = [chapter("ch-2", 900_000), chapter("ch-1", 0)]
         let scenes = [chapter("scene-1", 0), chapter("scene-2", 600_000)]
@@ -87,10 +113,11 @@ final class PlaybackBarContentTests: XCTestCase {
     }
 
     private func shared(
-        id: String, _ resolution: ImportedAnchorResolution, roughPercent: Int? = nil
+        id: String, _ resolution: ImportedAnchorResolution, roughPercent: Int? = nil,
+        scopedId: String? = nil, layerId: String = "layer-1"
     ) -> ImportedCommentaryInterjection {
         ImportedCommentaryInterjection(
-            id: id, layerId: "layer-1", packageScopedId: "pkg::\(id)",
+            id: id, layerId: layerId, packageScopedId: scopedId ?? "pkg::\(id)",
             createdAt: Date(timeIntervalSince1970: 1_790_000_000),
             anchorEvidence: PortableAnchorEvidence(anchorType: .text, mediaTimeMs: nil, roughPercent: roughPercent),
             approvedTranscript: "Nice job, Joe.", resolution: resolution

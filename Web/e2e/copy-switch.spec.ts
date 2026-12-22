@@ -59,6 +59,19 @@ const spoken = (page: Page) => page.evaluate(() => window.__smSilent.spoken.filt
 const speechCalls = (page: Page) => page.evaluate(() => [...window.__smSilent.speechCalls]);
 const audioState = (page: Page) => page.getByTestId('audio').evaluate((a: HTMLAudioElement) => ({ paused: a.paused, t: a.currentTime, src: a.currentSrc || a.src }));
 
+/**
+ * The test's own clock (#6568): the episode plays at FAST_RATE, so a start's 20 s lead-in takes 5 s, not 20 s of real
+ * playback, which a hosted Mac's slow media clock stretched past the ceiling. A speed change is not a seek, so it
+ * leaves a tapped start as the listener left it; seeking near the Margin would drop the start, as a listener's would.
+ * At 4x a `timeupdate` (about 4 a second) steps 1 s of media, inside the start's 3 s grace (PENDING_GRACE_SECONDS).
+ */
+const FAST_RATE = 4;
+const fastForward = (page: Page) =>
+  page.getByTestId('audio').evaluate((a: HTMLAudioElement, rate) => {
+    a.defaultPlaybackRate = rate;
+    a.playbackRate = rate;
+  }, FAST_RATE);
+
 async function openFile(page: Page, file: { name: string; buffer: Buffer }) {
   await page.goto('./');
   const choosing = page.waitForEvent('filechooser');
@@ -124,14 +137,18 @@ test('a Margin start tapped before the final copy arrives still plays when playb
   // The row's start lands in its lead-in (0:06) and plays on; a second later (past the start's 0.5 s landing slack) the
   // final copy arrives. The ceiling stays inside the player's 10 s lookup limit, counted from the open.
   await nowPlaying.locator('.mc-start').first().click();
+  await fastForward(page);
   await expect.poll(async () => (await audioState(page)).t, { timeout: 8_000 }).toBeGreaterThan(7);
   expect((await audioState(page)).t).toBeLessThan(20);
   await page.evaluate(() => window.__csReleasePin?.());
   await expect.poll(async () => (await audioState(page)).src, { timeout: 5_000 }).toBe(FINAL);
+  // The move set the listener's speed again (swapSource). The faster clock never let playback reach the Margin first.
+  await fastForward(page);
+  expect(await readings()).toBe(before);
 
-  // Playback reaches 0:26 and the Margin the listener started is read, not just a tone. Waits on the media clock, not the
-  // wall clock: the hosted Mac plays this stub at about half speed (37.6 s for this test on #6415's run, against a 40 s
-  // wait counted from the release), so the ceilings below are only ceilings.
+  // Playback reaches 0:26 and the Margin the listener started is read, not just a tone. The 20 s lead-in plays at
+  // FAST_RATE, and the wait is on the media clock, not the wall clock: a hosted Mac's media clock has run at 0.38x
+  // (#6568), so the ceilings below are only ceilings.
   await expect.poll(async () => (await audioState(page)).t, { timeout: 90_000 }).toBeGreaterThan(25.5);
   await expect.poll(readings, { timeout: 15_000 }).toBe(before + 1);
 });

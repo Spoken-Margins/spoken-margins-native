@@ -380,12 +380,21 @@ struct Gate2LiveActivityView: View {
     @ViewBuilder
     private var recordButton: some View {
         #if SM_LOCKED_MARGIN_SPIKE
-        // Phone builds only: record in place, without opening the app (#3086).
-        Button(intent: Gate2RecordMarginIntent(finish: state.isRecording)) {
-            Gate2MarginControl(finishes: state.isRecording)
+        if state.marginStartOpensApp && !state.isRecording {
+            // Mixed over another app's audio, a start from the Lock Screen can't take the session (#6454): open the
+            // app, which starts the Margin there.
+            Link(destination: Gate2CompactCommandURL.url(command: "beginInterjection")) {
+                Gate2MarginControl(finishes: false)
+            }
+            .accessibilityLabel("Add a Margin")
+        } else {
+            // Phone builds only: record in place, without opening the app (#3086).
+            Button(intent: Gate2RecordMarginIntent(finish: state.isRecording)) {
+                Gate2MarginControl(finishes: state.isRecording)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(state.isRecording ? "Finish Margin" : "Add a Margin")
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(state.isRecording ? "Finish Margin" : "Add a Margin")
         #else
         Link(destination: Gate2CompactCommandURL.url(command: state.isRecording ? "finishInterjection" : "beginInterjection")) {
             Gate2MarginControl(finishes: state.isRecording)

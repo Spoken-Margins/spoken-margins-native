@@ -127,7 +127,7 @@ struct CatalogPackButton: View {
 }
 
 /// The Pack screen (#4285 §2b), pushed inside the drawer: summary, pace, the pack button and a note, then one row per
-/// visible source in §2f order with its pace, Follow control and a More menu (Unfollow, Not for me).
+/// visible source in §2f order with its pace, Follow control and a More menu (Unfollow, No more <source>).
 struct CatalogPackScreen: View {
     @EnvironmentObject private var drawer: CatalogDrawerModel
     let packId: String
@@ -220,7 +220,7 @@ private struct CatalogPackSourceRow: View {
             if state == .followed {
                 Button(CatalogPackWords.unfollowTitle) { drawer.unfollowFromPack(entry) }
             }
-            Button(FollowingDismissMessages.notForMeTitle) { drawer.notForMeFromPack(entry) }
+            Button(CatalogPackWords.noMoreTitle(source: entry.title)) { drawer.notForMeFromPack(entry) }
         }
     }
 
@@ -259,7 +259,8 @@ private struct CatalogPackSourceRow: View {
             if state == .followed {
                 Button(CatalogPackWords.unfollowTitle, systemImage: "minus.circle") { drawer.unfollowFromPack(entry) }
             }
-            Button(FollowingDismissMessages.notForMeTitle, systemImage: FollowingDismissMessages.notForMeSystemImage, role: .destructive) {
+            // Hear less's one-result form on a source (#5875): No more <source>, no sheet.
+            Button(CatalogPackWords.noMoreTitle(source: entry.title), systemImage: "hand.thumbsdown", role: .destructive) {
                 drawer.notForMeFromPack(entry)
             }
         } label: {
@@ -274,7 +275,7 @@ private struct CatalogPackSourceRow: View {
     }
 }
 
-/// The Not for me screen (#4285 §2c): each hidden source with Show again, newest first. Show again removes the hide
+/// The Hidden shows screen (#4285 §2c, was "Not for me"; #5875): each hidden source with Show again, newest first. Show again removes the hide
 /// and doesn't follow; when the last row goes, the screen pops back.
 struct CatalogNotForMeScreen: View {
     @EnvironmentObject private var drawer: CatalogDrawerModel
@@ -307,23 +308,11 @@ struct CatalogNotForMeScreen: View {
         .accessibilityIdentifier("catalog.notForMeScreen")
     }
 
+    /// The same row Rules › Hear less › Hidden shows draws (#5875).
     private func row(_ source: NotForMeStore.HiddenSource) -> some View {
-        CatalogShowRowLayout(artworkURL: source.artworkURL.flatMap(URL.init(string:))) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(source.title).font(.headline)
-                Text(CatalogPackWords.hiddenOn(source.hiddenAt)).font(.caption).foregroundStyle(AppColors.secondaryText)
-            }
-        } control: {
-            Button {
-                Task { await drawer.showAgain(source, feedURL: drawer.feedURL(for: source)) }
-            } label: {
-                Text(CatalogPackWords.showAgainTitle).frame(minHeight: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.bordered)
-            .accessibilityLabel("\(CatalogPackWords.showAgainTitle), \(source.title)")
+        HearLessHiddenShowRow(title: source.title, artworkURL: source.artworkURL, hiddenAt: source.hiddenAt) {
+            await drawer.showAgain(source, feedURL: drawer.feedURL(for: source))
         }
-        .padding(.vertical, 4)
-        .listRowBackground(Color.clear)
     }
 }
 

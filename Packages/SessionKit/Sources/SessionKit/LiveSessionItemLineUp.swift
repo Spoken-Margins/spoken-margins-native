@@ -34,13 +34,14 @@ public enum LiveSessionItemLineUp {
     }
 
     /// The session to line up: the record's session with only the Margins still on the item (`activeMarginIds`, the
-    /// ids of the item's active Margins). A Margin deleted from the item is not lined up and not brought back.
+    /// `Interjection.sessionScopedId` of each of the item's active Margins, so another session's Margin with the same
+    /// bare id never counts, #6435). A Margin deleted from the item is not lined up and not brought back.
     public static func session(of record: LiveSessionRecord, activeMarginIds: Set<String>) -> LiveSession {
         var session = record.session
         let links = record.savedMarginIds ?? [:]
         session.margins = session.margins.filter { margin in
             guard let saved = links[margin.id] else { return false }
-            return activeMarginIds.contains(saved)
+            return activeMarginIds.contains(LiveSessionMarginPlacer.savedKey(itemId: record.itemId, savedId: saved))
         }
         return session
     }
@@ -191,16 +192,18 @@ public enum LiveSessionItemLineUp {
                     .persist(itemId: item.id, timeline: timeline(for: transcript))
             }
             let byLive = Dictionary(finalPlaced.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            // Keyed by `Interjection.sessionScopedId`: a link names a Margin in the placer's session, and another
+            // session of the item can hold a Margin with the same bare id (#6435).
             var targets: [String: Target] = [:]
             for (liveId, savedId) in links {
                 guard let spot = byLive[liveId] else { continue }
-                targets[savedId] = hasMedia ? .media(max(0, spot.offsetMs)) : .text(max(0, spot.charOffset ?? 0))
+                targets[LiveSessionMarginPlacer.savedKey(itemId: item.id, savedId: savedId)] = hasMedia ? .media(max(0, spot.offsetMs)) : .text(max(0, spot.charOffset ?? 0))
             }
             let linedUp = targets.count
             if !hasMedia {
                 // A Margin added to the item after the session keeps its place in proportion to the text.
-                for margin in margins where targets[margin.id] == nil {
-                    targets[margin.id] = .text(proportional(margin.anchor.startChar, from: oldLength, to: newLength))
+                for margin in margins where targets[margin.sessionScopedId] == nil {
+                    targets[margin.sessionScopedId] = .text(proportional(margin.anchor.startChar, from: oldLength, to: newLength))
                 }
             }
             try reanchor(margins, to: targets, itemId: item.id, repository: repository, now: now)
@@ -229,7 +232,12 @@ public enum LiveSessionItemLineUp {
             guard var item = try? repository.loadItem(id: undo.itemId), item.deletedAt == nil else { throw Failure.itemNotFound }
             let sessions = try repository.loadSessions(itemId: item.id)
             let margins = try sessions.flatMap { try repository.loadInterjections(sessionId: $0.id) }
-            let kept = Dictionary(undo.margins.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            // Keyed by `Interjection.sessionScopedId`: Margin ids are numbered per session, so two sessions of the item
+            // can each hold `ij-001`, and each gets back only its own place (#6435).
+            let kept = Dictionary(
+                undo.margins.map { (Interjection.sessionScopedId(sessionId: $0.sessionId, id: $0.id), $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
             if let text = undo.itemText {
                 let oldLength = (item.text ?? "").count
                 item.text = text
@@ -237,13 +245,13 @@ public enum LiveSessionItemLineUp {
                 if let status = undo.itemStatus { item.status = status }
                 try repository.saveItem(item)
                 var added: [String: Target] = [:]
-                for margin in margins where margin.status == "active" && kept[margin.id] == nil {
-                    added[margin.id] = .text(proportional(margin.anchor.startChar, from: oldLength, to: text.count))
+                for margin in margins where margin.status == "active" && kept[margin.sessionScopedId] == nil {
+                    added[margin.sessionScopedId] = .text(proportional(margin.anchor.startChar, from: oldLength, to: text.count))
                 }
                 try reanchor(margins, to: added, itemId: item.id, repository: repository, now: now)
             }
             for var margin in margins {
-                guard let place = kept[margin.id] else { continue }
+                guard let place = kept[margin.sessionScopedId] else { continue }
                 margin.anchor = place.anchor
                 margin.roughPercent = place.roughPercent
                 margin.anchorContextStatus = place.anchorContextStatus
@@ -279,7 +287,7 @@ public enum LiveSessionItemLineUp {
         return min(newLength - 1, Int((Double(clamped) / Double(oldLength) * Double(newLength)).rounded(.down)))
     }
 
-    /// Gives each Margin in `targets` the anchor a new Margin at that place would get: the engine opens the Margin's
+    /// Gives each Margin in `targets` (keyed by `Interjection.sessionScopedId`) the anchor a new Margin at that place would get: the engine opens the Margin's
     /// own session at the place and builds a written capture there, which is cancelled. The anchor is the engine's
     /// (`buildAnchor`), so it matches a Margin taken while listening, on a recording with or without a transcript and on
     /// text. Each session is put back as it was; the caller then sets its place.
@@ -296,7 +304,7 @@ public enum LiveSessionItemLineUp {
             now: now
         )
         for var margin in margins {
-            guard let target = targets[margin.id], let original = try repository.loadSession(id: margin.sessionId) else { continue }
+            guard let target = targets[margin.sessionScopedId], let original = try repository.loadSession(id: margin.sessionId) else { continue }
             // The capture needs an open session at the place; a finished one is opened for it and put back whole after.
             var session = original
             session.status = "in_progress"

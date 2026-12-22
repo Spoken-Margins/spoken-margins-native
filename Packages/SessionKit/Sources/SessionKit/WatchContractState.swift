@@ -101,21 +101,22 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
 
     /// Reads the saved ledger and drops what the Watch can't show: a Margin with no id, a second record of an id, a
     /// filed record that repeats an id or one the Watch still holds. A list row needs a unique id, and a saved record
-    /// the Watch can't use must cost one row, not the app (#2964). A missing list reads as empty.
+    /// the Watch can't use must cost one row, not the app (#2964). A missing list reads as empty. A row that doesn't
+    /// decode costs that row only, never the list (#6549): a held recording whose row is lost comes back as an orphan.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         var seen = Set<String>()
-        held = (try container.decodeIfPresent([Held].self, forKey: .held) ?? []).filter { item in
+        held = WatchStateDecoding.rows(Held.self, in: container, forKey: .held, decoder: decoder).filter { item in
             !item.id.isEmpty && seen.insert(item.id).inserted
         }
         // A build before #6532 kept a refusal only as the status: keep it through the next Retry too.
         for index in held.indices where held[index].refusedFor == nil {
             if case let .rejected(reason) = held[index].status { held[index].refusedFor = reason }
         }
-        filed = (try container.decodeIfPresent([Filed].self, forKey: .filed) ?? []).filter { item in
+        filed = WatchStateDecoding.rows(Filed.self, in: container, forKey: .filed, decoder: decoder).filter { item in
             !item.id.isEmpty && seen.insert(item.id).inserted
         }
-        deleted = Array((try container.decodeIfPresent([String].self, forKey: .deleted) ?? []).suffix(500))
+        deleted = Array(WatchStateDecoding.rows(String.self, in: container, forKey: .deleted, decoder: decoder).suffix(500))
     }
 
     public func held(_ id: String) -> Held? { held.first { $0.id == id } }
@@ -283,6 +284,24 @@ public struct WatchSessionModel: Codable, Equatable, Sendable {
 
     public init() {}
 
+    private enum CodingKeys: String, CodingKey {
+        case board, boardReceivedAt, local, endedHere, lastEnded, endNote, clock
+    }
+
+    /// Reads the saved model part by part (#6549). A part that doesn't decode (a field a later build made required, a
+    /// board from a phone build this Watch doesn't know) reads as empty and is noted, never failing the whole model: the
+    /// phone sends a fresh board at the next activation, and the rest of the state stays.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        board = WatchStateDecoding.part(WatchBoard.self, in: container, forKey: .board, decoder: decoder)
+        boardReceivedAt = WatchStateDecoding.part(Date.self, in: container, forKey: .boardReceivedAt, decoder: decoder)
+        local = WatchStateDecoding.part(WatchSessionInfo.self, in: container, forKey: .local, decoder: decoder)
+        endedHere = WatchStateDecoding.part([String: Date].self, in: container, forKey: .endedHere, decoder: decoder) ?? [:]
+        lastEnded = WatchStateDecoding.part(WatchSessionInfo.self, in: container, forKey: .lastEnded, decoder: decoder)
+        endNote = WatchStateDecoding.part(String.self, in: container, forKey: .endNote, decoder: decoder)
+        clock = WatchStateDecoding.part(WatchClockStamp.self, in: container, forKey: .clock, decoder: decoder)
+    }
+
     /// Home's state.
     public struct Home: Equatable, Sendable {
         public enum Place: Equatable, Sendable {
@@ -369,11 +388,20 @@ public struct WatchSessionModel: Codable, Equatable, Sendable {
     /// its last board is less than `WatchContract.nowPlayingStaleAfter` old by when the phone made it (`boardMadeAt`), not
     /// when the Watch applied it: an old board re-applied at launch would otherwise offer "On this episode" and aim the
     /// Margin hours past where the phone stopped, at the episode's end (#6426). Nil when the board names no item, or is
-    /// stale and the phone can't be asked, so Home stays the single Record.
+    /// stale and the phone can't be asked, so Home stays the single Record. A paused item goes after
+    /// `WatchContract.pausedItemShownFor` from when it was paused (#6708).
     public func nowPlaying(now: Date, phoneReachable: Bool) -> WatchNowPlaying? {
         guard let playing = board?.nowPlaying, let made = boardMadeAt else { return nil }
+        if Self.pausedTooLong(playing, phoneNow: phoneTime(of: now)) { return nil }
         if phoneReachable { return playing }
         return now.timeIntervalSince(made) <= WatchContract.nowPlayingStaleAfter ? playing : nil
+    }
+
+    /// A paused item's `positionAt` is when the phone paused it, or the Watch did (`noteTransport`): the phone sends a
+    /// paused item again only when it changes (`WatchNowPlayingFeed.shouldPublish`), so the time is not refreshed while it
+    /// sits paused (#6708).
+    static func pausedTooLong(_ playing: WatchNowPlaying, phoneNow: Date) -> Bool {
+        !playing.isPlaying && phoneNow.timeIntervalSince(playing.positionAt) > WatchContract.pausedItemShownFor
     }
 
     /// The item the phone has loaded, for the complication's one tap (#5621): the same rule as Home's.
@@ -620,6 +648,14 @@ public struct WatchRecordingPlan: Equatable, Sendable {
         return .play
     }
 
+    /// The item to mark on a Margin saved with Done, so the phone plays it again (#6695): the item the Watch paused, unless
+    /// the board now names another (the listener moved on). Nil when the Watch paused nothing. Lives here, not beside
+    /// `WatchMarginResumeHold`, because the Watch target compiles this file and not that one.
+    public func resumeItemOnDone(nowPlaying current: WatchNowPlaying?) -> String? {
+        guard resumeOnEnd(nowPlaying: current) != nil, let pausedItemId, !pausedItemId.isEmpty else { return nil }
+        return pausedItemId
+    }
+
     public init(target: WatchRecordingTarget, itemTarget: WatchItemTarget? = nil, pausedPhone: Bool = false, pausedItemId: String? = nil) {
         self.target = target
         self.itemTarget = itemTarget
@@ -729,5 +765,150 @@ public enum WatchLevelMeter {
         guard barProportions.indices.contains(index) else { return 0 }
         let clamped = min(1, max(0, fraction))
         return barProportions[index] * (restingHeight + (1 - restingHeight) * clamped)
+    }
+}
+
+// MARK: - The Watch's saved state (#6549)
+
+/// What the Watch keeps across launches, in `WatchLinkState.json`.
+///
+/// Each part decodes on its own, with defaults for what is missing, so a later build that adds a field to one part
+/// doesn't cost the ledger of held Margins. A part that doesn't decode is noted in the decoder's
+/// `WatchStateDecoding.reportKey`, and `WatchLinkStateFile.read` keeps the file aside before the app writes over it.
+public struct WatchLinkState: Codable, Equatable, Sendable {
+    public var ledger: WatchMarginLedger
+    public var model: WatchSessionModel
+    public var seq: Int
+
+    public init(ledger: WatchMarginLedger, model: WatchSessionModel, seq: Int) {
+        self.ledger = ledger
+        self.model = model
+        self.seq = seq
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case ledger, model, seq
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        ledger = WatchStateDecoding.part(WatchMarginLedger.self, in: container, forKey: .ledger, decoder: decoder) ?? WatchMarginLedger()
+        model = WatchStateDecoding.part(WatchSessionModel.self, in: container, forKey: .model, decoder: decoder) ?? WatchSessionModel()
+        seq = WatchStateDecoding.part(Int.self, in: container, forKey: .seq, decoder: decoder) ?? 0
+    }
+}
+
+/// Tolerant decoding for the Watch's saved state: a part or a row that fails is left out and noted, never thrown.
+public enum WatchStateDecoding {
+    /// What a decode left out, by coding path, such as `ledger.held[2]` or `model.board`.
+    public final class Report: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _lost: [String] = []
+
+        public init() {}
+
+        public var lost: [String] {
+            lock.lock()
+            defer { lock.unlock() }
+            return _lost
+        }
+
+        func note(_ path: [CodingKey], _ key: CodingKey, index: Int? = nil) {
+            var name = (path + [key]).map(\.stringValue).joined(separator: ".")
+            if let index { name += "[\(index)]" }
+            lock.lock()
+            _lost.append(name)
+            lock.unlock()
+        }
+    }
+
+    /// Put a `Report` under this key in a decoder's `userInfo` to learn what was left out.
+    public static let reportKey = CodingUserInfoKey(rawValue: "com.spokenmargins.watch.stateDecodeReport")!
+
+    private static func report(_ decoder: Decoder) -> Report? { decoder.userInfo[reportKey] as? Report }
+
+    /// One part: nil when absent, nil and noted when present but unreadable.
+    static func part<T: Decodable, K: CodingKey>(
+        _ type: T.Type, in container: KeyedDecodingContainer<K>, forKey key: K, decoder: Decoder
+    ) -> T? {
+        do {
+            return try container.decodeIfPresent(type, forKey: key)
+        } catch {
+            report(decoder)?.note(container.codingPath, key)
+            return nil
+        }
+    }
+
+    /// A list whose rows decode one by one: an unreadable row is left out and noted; an absent or unreadable list reads
+    /// as empty.
+    static func rows<T: Decodable, K: CodingKey>(
+        _ type: T.Type, in container: KeyedDecodingContainer<K>, forKey key: K, decoder: Decoder
+    ) -> [T] {
+        guard container.contains(key) else { return [] }
+        guard var list = try? container.nestedUnkeyedContainer(forKey: key) else {
+            if (try? container.decodeNil(forKey: key)) != true { report(decoder)?.note(container.codingPath, key) }
+            return []
+        }
+        var rows: [T] = []
+        while !list.isAtEnd {
+            let index = list.currentIndex
+            if let row = try? list.decode(type) {
+                rows.append(row)
+            } else {
+                report(decoder)?.note(container.codingPath, key, index: index)
+                // Step past the unreadable row.
+                guard (try? list.decode(Skipped.self)) != nil else { break }
+            }
+        }
+        return rows
+    }
+
+    private struct Skipped: Decodable {
+        init(from decoder: Decoder) throws {}
+    }
+}
+
+/// Reads `WatchLinkState.json` without ever losing it (#6549). When a part was left out, or the file doesn't read at
+/// all, a copy is kept beside it as `WatchLinkState.unreadable-<seconds>.json` before the app's next save writes over
+/// the original, so a later build can still recover what this one couldn't read. The newest three copies are kept.
+public enum WatchLinkStateFile {
+    public struct Read: Sendable {
+        /// Nil when there is no file, or nothing in it could be read.
+        public var state: WatchLinkState?
+        /// What was left out, by coding path; `["file"]` when the file didn't read at all.
+        public var lost: [String]
+        /// The copy kept aside, when anything was lost and the copy was written.
+        public var keptAside: URL?
+    }
+
+    public static let keptAsideLimit = 3
+    static let asidePrefix = "WatchLinkState.unreadable-"
+
+    public static func read(_ url: URL, now: Date = Date(), fileManager: FileManager = .default) -> Read {
+        guard let data = try? Data(contentsOf: url) else { return Read(state: nil, lost: [], keptAside: nil) }
+        let report = WatchStateDecoding.Report()
+        let decoder = WatchContractCoding.decoder
+        decoder.userInfo[WatchStateDecoding.reportKey] = report
+        let state = try? decoder.decode(WatchLinkState.self, from: data)
+        let lost = state == nil ? ["file"] : report.lost
+        guard !lost.isEmpty else { return Read(state: state, lost: [], keptAside: nil) }
+        return Read(state: state, lost: lost, keptAside: keepAside(data, beside: url, now: now, fileManager: fileManager))
+    }
+
+    private static func keepAside(_ data: Data, beside url: URL, now: Date, fileManager: FileManager) -> URL? {
+        let directory = url.deletingLastPathComponent()
+        let aside = directory.appendingPathComponent("\(asidePrefix)\(Int(now.timeIntervalSince1970)).json")
+        guard (try? data.write(to: aside, options: .atomic)) != nil else { return nil }
+        let copies = ((try? fileManager.contentsOfDirectory(atPath: directory.path)) ?? [])
+            .filter { $0.hasPrefix(asidePrefix) && $0.hasSuffix(".json") }
+            .sorted { seconds($0) > seconds($1) }
+        for name in copies.dropFirst(keptAsideLimit) {
+            try? fileManager.removeItem(at: directory.appendingPathComponent(name))
+        }
+        return aside
+    }
+
+    private static func seconds(_ name: String) -> Int {
+        Int(name.dropFirst(asidePrefix.count).dropLast(".json".count)) ?? 0
     }
 }

@@ -71,6 +71,36 @@ final class MemoryFootprintVerdictTests: XCTestCase {
         XCTAssertEqual(verdict.diagnosticsLine, "growing 45MB per switch into podcast and text")
     }
 
+    /// Supertonic's run on main-t3 at 362c8f0 (#6663), switch by switch, starting on the podcast; its rerun was flat.
+    private let stepRun: [(MemoryFootprintLog.Event, String, UInt64)] = [
+        (.launch, "none", 131), (.itemStart, "podcast", 147),
+        (.itemSwitch, "text", 74), (.itemSwitch, "podcast", 296), (.itemSwitch, "text", 297), (.itemSwitch, "podcast", 297),
+        (.itemSwitch, "text", 309), (.itemSwitch, "podcast", 309), (.itemSwitch, "text", 309), (.itemSwitch, "podcast", 309),
+        (.itemSwitch, "text", 321), (.itemSwitch, "podcast", 364), (.itemSwitch, "text", 373),
+    ]
+
+    /// Two more switches into each type, after the measured run ended on the article.
+    private func confirmed(podcastAt podcast: [UInt64], textAt text: [UInt64]) -> [MemoryFootprintLog.Sample] {
+        XCTAssertEqual(podcast.count, MemoryFootprintVerdict.confirmingSwitchesPerType)
+        return samples(stepRun + zip(podcast, text).flatMap { [(.itemSwitch, "podcast", $0), (.itemSwitch, "text", $1)] })
+    }
+
+    func testAStepAtTheEndOfTheMeasuredRunReadsAsGrowthUntilMoreSwitchesAreRead() {
+        XCTAssertEqual(MemoryFootprintVerdict(samples: samples(stepRun)),
+                       .growingPerSwitch(mediaTypes: ["text"], megabytesPerSwitch: 12),
+                       "six switches can't tell the step from memory left behind; the run plays more before it fails")
+    }
+
+    func testAStepThatHoldsOverTheConfirmingSwitchesIsSteady() {
+        let verdict = MemoryFootprintVerdict(samples: confirmed(podcastAt: [374, 373], textAt: [374, 374]))
+        XCTAssertEqual(verdict, .steady(switches: 15, playbackMinutes: 0))
+    }
+
+    func testMemoryStillLeftBehindAtTheConfirmingSwitchesIsGrowth() {
+        let verdict = MemoryFootprintVerdict(samples: confirmed(podcastAt: [385, 397], textAt: [385, 397]))
+        XCTAssertEqual(verdict, .growingPerSwitch(mediaTypes: ["podcast", "text"], megabytesPerSwitch: 12))
+    }
+
     func testGrowthJustUnderTheSwitchThresholdIsSteady() {
         let verdict = MemoryFootprintVerdict(samples: switches(textAt: [100, 300, 309, 318, 327, 336],
                                                               podcastAt: [300, 300, 300, 300, 300]))
