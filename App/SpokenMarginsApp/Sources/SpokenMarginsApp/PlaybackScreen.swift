@@ -125,6 +125,10 @@ struct PlaybackScreen: View {
     /// The note's own screen, opened from the no-words card or the part-missing line.
     @State private var openedNote: SpokenNoteOpening?
     @State private var firstMarginPromptAnnounced = false // said once per showing (#5036)
+    /// A podcast's transcript open on Now (#6800), for this visit: Done, another item or another pane closes it.
+    @State private var podcastTranscriptOpen = false
+    /// The line-up's reports, for the Transcript card's words (#6800).
+    @ObservedObject private var podcastTranscriptFollow = PodcastTranscriptFollowStore.shared
 
     /// Back to the Library while playback goes on. The Library label lower down stays; this one is where a listener
     /// looks first: the top-left corner on every tab (#5329).
@@ -153,6 +157,36 @@ struct PlaybackScreen: View {
         SpokenNoteNowPassage.NowLayout.choose(
             isNativeAudio: model.selectedItem.isNativeAudio, isSpokenNote: isSpokenNote,
             availability: noteIsLoaded ? noteTranscript.availability : .loading)
+    }
+
+    /// The podcast's transcript fills Now (#6800).
+    private var showsPodcastTranscript: Bool { podcastTranscriptOpen && nowLayout == .audio }
+
+    /// The Transcript card on a podcast's Now (#6800): its room is there for every episode, from the first draw.
+    private var podcastTranscriptCard: some View {
+        PodcastTranscriptCard(
+            state: model.podcastTranscriptState(follow: podcastTranscriptFollow),
+            sentence: model.podcastSpokenSentence,
+            open: {
+                podcastTranscriptOpen = true
+                // One tap from the card asks for Speech Recognition when it was never asked (#6800 desk): the card says
+                // why, and the system's own prompt is the answer. Refused before, the top row's Allow opens Settings.
+                if model.podcastTranscriptState(follow: podcastTranscriptFollow) == .needsSpeechRecognition(fixable: true),
+                   SpeechRecognitionAccess.state == .notDetermined {
+                    model.fixPodcastTranscript(.allowSpeechRecognition)
+                }
+            })
+    }
+
+    /// The transcript on Now (#6800): its status and fix, Done, then the words, lit and followed once they have times.
+    @ViewBuilder
+    private func podcastTranscriptPane(proxy: ScrollViewProxy) -> some View {
+        PodcastTranscriptTopRow(
+            state: model.podcastTranscriptState(follow: podcastTranscriptFollow),
+            fix: { model.fixPodcastTranscript($0) },
+            done: { podcastTranscriptOpen = false })
+        PlaybackLivePassageView(scene: nowScene, proxy: proxy, openReader: { _ in },
+                                podcastKind: model.selectedItem.transcriptKind)
     }
 
     private func reloadNoteWords() {
@@ -288,7 +322,7 @@ struct PlaybackScreen: View {
 
     private var nowBandShowsBackToPlaying: Bool {
         NowBackToPlayingBand.shows(
-            scene: nowScene, isText: nowLayout == .text, isNoteWords: nowLayout == .noteWords,
+            scene: nowScene, isText: nowLayout == .text || showsPodcastTranscript, isNoteWords: nowLayout == .noteWords,
             isThisItem: model.snapshot.itemId == model.selectedItem.id)
     }
 
@@ -311,7 +345,7 @@ struct PlaybackScreen: View {
                     ListenBackSortBand()
                     // Only for this item's own scene: not for a podcast, nor while another item plays.
                     NowBackToPlayingBand(
-                        scene: nowScene, isText: nowLayout == .text, isNoteWords: nowLayout == .noteWords,
+                        scene: nowScene, isText: nowLayout == .text || showsPodcastTranscript, isNoteWords: nowLayout == .noteWords,
                         isThisItem: model.snapshot.itemId == model.selectedItem.id)
                 }
             }
@@ -328,11 +362,14 @@ struct PlaybackScreen: View {
                 // The week's Listen Back (#5630) draws its own Now: the Margin being heard, not the text and Nearby Margins.
                 if ListenBackItem.isListenBack(itemId: model.selectedItem.id) {
                     ListenBackNowView()
+                } else if showsPodcastTranscript {
+                    podcastTranscriptPane(proxy: proxy)
                 } else {
                 if model.snapshot.phase == .finished {
                     ArrivalFollowCard() // draws the "Finished" line too: its watchers hang on it (#6255)
                 }
                 playbackHeader
+                if nowLayout == .audio { podcastTranscriptCard }
                 capturePermissionRecovery
                 importedCommentaryControl
                 switch nowLayout {
@@ -390,7 +427,17 @@ struct PlaybackScreen: View {
         .scrollBounceBehavior(.always)
         // A spoken note's words: read when Now appears, and again whenever the note may have changed (#4780).
         .onAppear { reloadNoteWords() }
-        .onChange(of: model.selectedItem.id) { _, _ in reloadNoteWords() }
+        .onChange(of: model.selectedItem.id) { _, _ in
+            reloadNoteWords()
+            podcastTranscriptOpen = false
+        }
+        // Words waiting for Speech Recognition or Wi-Fi try again when the app comes back or the network changes (#6800).
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            model.retryPodcastTranscriptIfWaiting()
+        }
+        .onReceive(model.connectivity.$isExpensive.removeDuplicates().dropFirst()) { _ in
+            model.retryPodcastTranscriptIfWaiting()
+        }
         .onChange(of: model.snapshot.itemId == model.selectedItem.id) { _, isThisItem in
             if isThisItem { reloadNoteWords() }
         }
@@ -826,7 +873,7 @@ struct PlaybackScreen: View {
         .onChange(of: selectedPane) { _, pane in
             // Now's scroll view is built fresh each time, so a drag or overscroll from the last one is stale (#4816).
             timelinePull.tracker = TimelinePullTracker()
-            if pane == .now { model.noteFriendListen() }
+            if pane == .now { model.noteFriendListen() } else { podcastTranscriptOpen = false } // per visit (#6800)
         }
     }
 

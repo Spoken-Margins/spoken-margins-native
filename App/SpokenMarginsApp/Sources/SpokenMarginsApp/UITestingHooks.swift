@@ -218,8 +218,16 @@ enum UITestingHooks {
         guard CommandLine.arguments.contains("-SMFailPauseAnalysis") else { return handler }
         return { _, _ in throw CocoaError(.featureUnsupported) }
     }
+    /// Recognised words for a podcast's spot checks, from a file (#6800): a simulator's recogniser fails, so the Test
+    /// Desk can still see the live transcript line up and follow. The value is the file's path; read once.
+    static let spotCheckWordsFixture: SpotCheckWordsFixture? = {
+        guard let path = environment("SPOKEN_MARGINS_UI_TEST_SPOT_CHECK_WORDS"),
+              let data = FileManager.default.contents(atPath: path) else { return nil }
+        return try? SpotCheckWordsFixture(data: data)
+    }()
     #else
     static var isActive: Bool { false }
+    static let spotCheckWordsFixture: SpotCheckWordsFixture? = nil
     static var keepsFirstRun: Bool { false }
     static var suppressesFirstRun: Bool { false }
     static func prepareFirstRunIfRequested() {}

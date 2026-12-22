@@ -1,0 +1,202 @@
+import Foundation
+
+/// Whether a podcast episode's words can follow its audio on Now, and what to say when they can't (#6800).
+///
+/// The Transcript card and the transcript's top row read one `State`, made from the stored transcript's kind, the last
+/// report of the line-up (`LinkedPageTranscriptMapper`, #5712) and Speech Recognition. Every mapper status string has a
+/// row in `UntimedTranscriptFollowTests`, so a new status can't fall through to the wrong words unnoticed.
+public enum PodcastTranscriptFollow {
+    /// What the item's stored transcript is, read from its newest timeline record without decoding it.
+    public enum Kind: String, Codable, Equatable, Sendable {
+        /// No transcript yet.
+        case none
+        /// A published transcript with no times: one block over the whole episode (`SourceTranscriptParsing`).
+        case untimed
+        /// Lined up from spot checks (#5712): sentences timed by the pace between checks, a few seconds out.
+        case spotChecked
+        /// Times from the publisher's captions or a full recognition.
+        case timed
+
+        public init(segmentCount: Int, firstSegmentId: String?) {
+            guard segmentCount > 0 else { self = .none; return }
+            let id = firstSegmentId ?? ""
+            if segmentCount == 1, id.hasSuffix(SourceTranscriptParsing.untimedSegmentIdSuffix) {
+                self = .untimed
+            } else if id.hasPrefix(SpotCheckAligner.segmentIdPrefix) {
+                self = .spotChecked
+            } else {
+                self = .timed
+            }
+        }
+
+        /// Whether the words light and follow the audio.
+        public var follows: Bool { self == .spotChecked || self == .timed }
+    }
+
+    /// The one step that fixes a state, offered as a button in the transcript's top row.
+    public enum Fix: Equatable, Sendable {
+        /// Ask for Speech Recognition, or open the app's page in Settings when it was refused before.
+        case allowSpeechRecognition
+        /// Run the line-up again.
+        case tryAgain
+
+        public var title: String {
+            switch self {
+            case .allowSpeechRecognition: "Allow"
+            case .tryAgain: "Try again"
+            }
+        }
+    }
+
+    public enum State: Equatable, Sendable {
+        case noTranscript
+        case liningUp
+        /// Speech Recognition not allowed. `fixable` is false when Screen Time restricts it: no button can change that.
+        case needsSpeechRecognition(fixable: Bool)
+        case waitingForWiFi
+        case noMatch
+        /// The phone's speech recogniser failed on every check, so nothing is known about the words; tried again later.
+        case recognitionFailed
+        case failed
+        /// The words follow; `approximate` for spot-checked times.
+        case following(approximate: Bool)
+
+        /// The words on the card and in the top row. Nil while following with real times: the card shows the sentence
+        /// and the top row only Done.
+        public var words: String? {
+            switch self {
+            case .noTranscript: "No transcript for this episode"
+            case .liningUp: "Lining up the words with the audio…"
+            case .needsSpeechRecognition(let fixable):
+                fixable
+                    ? "Allow Speech Recognition so the words can follow the audio"
+                    : "Speech Recognition is off in Screen Time, so the words can't follow"
+            case .waitingForWiFi: "Follows along once you're on Wi-Fi"
+            case .noMatch: "These words don't match this recording"
+            case .recognitionFailed: "Speech recognition isn't working right now. It tries again later."
+            case .failed: "Couldn't line up the words"
+            case .following(let approximate): approximate ? "Timing is approximate" : nil
+            }
+        }
+
+        /// The SF Symbol beside the words. Lining up draws a spinner instead (`ellipsis` under Reduce Motion).
+        public var symbol: String? {
+            switch self {
+            case .noTranscript: nil
+            case .liningUp: "ellipsis"
+            case .needsSpeechRecognition: "mic.badge.xmark"
+            case .waitingForWiFi: "wifi"
+            case .noMatch: "text.badge.xmark"
+            case .recognitionFailed: "waveform.slash"
+            case .failed: "arrow.clockwise"
+            case .following(let approximate): approximate ? "waveform" : nil
+            }
+        }
+
+        public var fix: Fix? {
+            switch self {
+            case .needsSpeechRecognition(let fixable): fixable ? .allowSpeechRecognition : nil
+            case .failed, .recognitionFailed: .tryAgain
+            default: nil
+            }
+        }
+
+        /// The card shows the spoken sentence, not status words.
+        public var showsSentence: Bool {
+            if case .following = self { return true }
+            return false
+        }
+    }
+
+    /// The state for an episode. `mapperStatus` is the line-up's last report for this item in this launch, nil before
+    /// any; `lining_up` is reported once Speech Recognition and the network checks pass.
+    public static func state(kind: Kind, mapperStatus: String?, speech: SpeechRecognitionAccessState) -> State {
+        switch kind {
+        case .timed: return .following(approximate: false)
+        case .spotChecked: return .following(approximate: true)
+        case .none:
+            // Only a run on a linked page reports while there's no transcript; its words aren't here to read yet.
+            return mapperStatus == liningUpStatus ? .liningUp : .noTranscript
+        case .untimed:
+            break
+        }
+        switch speech {
+        case .denied, .notDetermined: return .needsSpeechRecognition(fixable: true)
+        case .restricted: return .needsSpeechRecognition(fixable: false)
+        case .authorized: break
+        }
+        guard let status = mapperStatus else { return .liningUp }
+        if status == "waiting_for_speech_recognition" { return .needsSpeechRecognition(fixable: true) }
+        if status == "waiting_for_wifi" || status == "waiting_for_network" { return .waitingForWiFi }
+        if status.hasPrefix(recognitionFailedPrefix) { return .recognitionFailed }
+        if status.hasPrefix("no_match") || status == "skipped: no page lined up before" { return .noMatch }
+        if status.hasPrefix("failed") || status == "skipped: no page could be read" { return .failed }
+        // Lining up, a transcript that arrived meanwhile (the mapper runs again), or "attached:" before the item reloads.
+        if status == liningUpStatus || status.hasPrefix("attached:") || status == "skipped: transcript arrived meanwhile" {
+            return .liningUp
+        }
+        // Any other verdict ended the run without a timeline ("aligned(…)" never reaches here without "attached:").
+        if status.hasPrefix("skipped:") { return .liningUp }
+        return .noMatch
+    }
+
+    /// The start of the line-up's report when the recogniser, not the text, failed: the error's domain and code follow.
+    public static let recognitionFailedPrefix = "failed: speech recognition: "
+
+    /// What the line-up reports once it has passed its checks and starts hearing the episode.
+    public static let liningUpStatus = "lining_up"
+
+    /// How much earlier than a sentence's spot-checked start a play-from starts, so the sentence isn't cut off.
+    public static let spotCheckedLeadInMs = 2_000
+
+    public static func jumpStartMs(segmentStartMs: Int, kind: Kind) -> Int {
+        max(0, segmentStartMs - (kind == .spotChecked ? spotCheckedLeadInMs : 0))
+    }
+
+    /// Where each segment of the stored transcript starts, in the item's text and in the audio, in text order.
+    public struct SegmentStarts: Equatable, Sendable {
+        public let characters: [Int]
+        public let milliseconds: [Int]
+
+        public init(characters: [Int], milliseconds: [Int]) {
+            let pairs = zip(characters, milliseconds).sorted { $0.0 < $1.0 }
+            self.characters = pairs.map(\.0)
+            self.milliseconds = pairs.map(\.1)
+        }
+
+        /// The start time of the segment holding `character`: the last segment starting at or before it.
+        public func startMs(atCharacter character: Int) -> Int? {
+            guard let index = lastIndex(in: characters, atOrBefore: character) else { return nil }
+            return milliseconds[index]
+        }
+
+        /// The start of the segment playing at `mediaTimeMs` in the text, for a Margin placed by its time.
+        public func character(atMediaTimeMs mediaTimeMs: Int) -> Int? {
+            // Segments are in text order, and their times rise with it.
+            var best: Int?
+            for (index, ms) in milliseconds.enumerated() where ms <= mediaTimeMs { best = index }
+            return best.map { characters[$0] }
+        }
+
+        private func lastIndex(in values: [Int], atOrBefore target: Int) -> Int? {
+            var lower = 0
+            var upper = values.count
+            while lower < upper {
+                let middle = (lower + upper) / 2
+                if values[middle] <= target { lower = middle + 1 } else { upper = middle }
+            }
+            return lower == 0 ? nil : lower - 1
+        }
+    }
+}
+
+extension PlaybackLivePassage.Margin {
+    /// An own Margin on a podcast, placed by its media time on the transcript (#6800): a Margin made while the words were
+    /// one untimed block keeps that block's start as its text place, so its saved characters would put it at the top.
+    public init?(own note: Interjection, itemID: String, starts: PodcastTranscriptFollow.SegmentStarts) {
+        guard note.itemId == itemID, note.status == "active", note.targetType == .item, note.hasPlace,
+              let mediaTimeMs = note.anchor.mediaTimeMs,
+              let offset = starts.character(atMediaTimeMs: mediaTimeMs) else { return nil }
+        self.init(id: "\(note.sessionId)::\(note.id)", offset: offset, origin: .own)
+    }
+}

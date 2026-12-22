@@ -1,6 +1,7 @@
 import Foundation
 import SessionKit
 import SessionKitPersistence
+import SQLite3
 import XCTest
 
 /// A published transcript with no times (80,000 Hours' Transistor `transcript.txt`) is saved as one segment over the
@@ -72,5 +73,59 @@ final class UntimedPublishedTranscriptTests: XCTestCase {
             chapters: [], durationMs: 6_945_000)
         try store.saveTranscriptTimeline(SourceTranscriptTimeline(id: "transcript-episode-1", itemId: "episode-1", createdAt: Date(), timeline: lined))
         XCTAssertNil(try store.untimedPublishedTranscriptText(itemId: "episode-1"))
+    }
+
+    // MARK: A Margin's context never comes from the untimed block (#6800 desk)
+
+    private static let block = MediaTimelineSegment(
+        id: "transcript-ep\(SourceTranscriptParsing.untimedSegmentIdSuffix)", startMs: 0, endMs: 6_945_000,
+        startChar: 0, endChar: 60, text: "Opening words of the show. Thanks so much for coming on, Nick.")
+    private static let untimed = TranscriptTimeline(segments: [block], chapters: [], durationMs: 6_945_000)
+
+    func testAMarginCapturedOnAnUntimedBlockGetsNoWords() {
+        let resolved = MediaTimelineAnchorResolver.resolve(mediaTimeMs: 771_000, timeline: Self.untimed)
+        XCTAssertEqual(resolved.anchorBefore, "")
+        XCTAssertEqual(resolved.anchorAfter, "")
+        XCTAssertEqual(resolved.mediaTimeMs, 771_000)
+        XCTAssertNil(SourceAnchorContextResolver.resolve(mediaTimeMs: 771_000, timeline: Self.untimed))
+        XCTAssertNil(SourceAnchorContextResolver.sourceContextWindow(from: Self.untimed, anchorMediaTimeMs: 771_000))
+    }
+
+    func testTimedSegmentsStillGiveWords() {
+        let timed = TranscriptTimeline(segments: [
+            MediaTimelineSegment(id: "linked-page-0001", startMs: 760_000, endMs: 770_000, startChar: 0, endChar: 26, text: "Opening words of the show."),
+            MediaTimelineSegment(id: "linked-page-0002", startMs: 770_000, endMs: 775_000, startChar: 27, endChar: 60, text: "Thanks so much for coming on, Nick."),
+        ], chapters: [], durationMs: 6_945_000)
+        XCTAssertEqual(MediaTimelineAnchorResolver.resolve(mediaTimeMs: 771_000, timeline: timed).anchorBefore, "Thanks so much for coming on, Nick.")
+        XCTAssertNotNil(SourceAnchorContextResolver.resolve(mediaTimeMs: 771_000, timeline: timed))
+    }
+
+    /// A Margin saved by an earlier build with the whole block as its context reads with no words; the row is not changed.
+    func testAMarginSavedWithTheBlockReadsWithNoWordsAndItsRowIsKept() throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("untimed-\(UUID().uuidString).sqlite").path
+        let store = try SQLiteSessionStore(path: path)
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        let saved = Interjection(
+            id: "m", itemId: "ep", sessionId: "s", targetType: .item, targetId: "ep",
+            createdAt: Date(timeIntervalSince1970: 1), roughPercent: 11,
+            anchor: Anchor(anchorType: .transcript, startChar: 0, endChar: 60, anchorBefore: Self.block.text, anchorAfter: "",
+                           mediaTimeMs: 771_000, transcriptSegmentId: Self.block.id),
+            audioPath: nil, audioStatus: "saved", transcriptionStatus: "transcribed",
+            transcript: "Mine", cleanedTranscript: nil, displayText: nil, status: "active", anchorContextStatus: .ready)
+        try store.saveInterjection(saved)
+        let read = try XCTUnwrap(try store.loadInterjections(sessionId: "s").first)
+        XCTAssertEqual(read.anchor.anchorBefore, "")
+        XCTAssertEqual(read.anchor.mediaTimeMs, 771_000)
+        XCTAssertEqual(read.anchorContextStatus, .unavailable)
+        XCTAssertEqual(read.transcript, "Mine")
+        var db: OpaquePointer?
+        XCTAssertEqual(sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        var statement: OpaquePointer?
+        XCTAssertEqual(sqlite3_prepare_v2(db, "SELECT payload FROM records WHERE kind = 'interjection';", -1, &statement, nil), SQLITE_OK)
+        defer { sqlite3_finalize(statement) }
+        XCTAssertEqual(sqlite3_step(statement), SQLITE_ROW)
+        let payload = String(cString: sqlite3_column_text(statement, 0)!)
+        XCTAssertTrue(payload.contains("Thanks so much for coming on"), "the saved row is left as it was")
     }
 }

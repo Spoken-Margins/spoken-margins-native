@@ -193,6 +193,10 @@ public struct ItemDetailLoader {
         detail.drafts = DraftDetailLoader.load(item: item, ownMargins: itemOwnMargins, store: store) // #5523
         detail.feedbackPaper = item.feedbackPaper == true // #5603
         detail.paperSentBackAt = item.paperSentBackAt
+        // A podcast's words on Now (#6800): whether they follow the audio, read without decoding the timeline.
+        if isNativeAudio, !isNote, item.transcriptId != nil {
+            detail.transcriptKind = (try? store.transcriptFollowKind(itemId: id)) ?? .none
+        }
         return detail
     }
 

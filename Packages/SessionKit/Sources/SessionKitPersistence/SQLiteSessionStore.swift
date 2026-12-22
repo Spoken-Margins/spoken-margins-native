@@ -1141,6 +1141,48 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         return trimmed?.isEmpty == false ? trimmed : nil
     }
 
+    /// What the item's newest transcript is (#6800), from its segment count and first segment id, cut out by SQLite so a
+    /// large timeline is never decoded for it.
+    public func transcriptFollowKind(itemId: String) throws -> PodcastTranscriptFollow.Kind {
+        var answer: String?
+        try readTexts(
+            """
+            SELECT CASE WHEN json_valid(payload) AND json_type(payload, '$.timeline.segments') = 'array'
+                THEN json_array_length(payload, '$.timeline.segments') || '|' || ifnull(json_extract(payload, '$.timeline.segments[0].id'), '')
+                END \(Self.newestTranscriptTimelineRecord)
+            """, [itemId], name: "transcript_follow_kind"
+        ) { answer = $0 }
+        guard let answer, let bar = answer.firstIndex(of: "|"), let count = Int(answer[..<bar]) else { return .none }
+        let firstId = String(answer[answer.index(after: bar)...])
+        return PodcastTranscriptFollow.Kind(segmentCount: count, firstSegmentId: firstId.isEmpty ? nil : firstId)
+    }
+
+    /// Where each segment of the item's newest transcript starts in its text and its audio (#6800): two integer lists,
+    /// cut out by SQLite, for a podcast's play-from marks and its Margins' places on Now. Nil with no transcript.
+    public func transcriptSegmentStarts(itemId: String) throws -> PodcastTranscriptFollow.SegmentStarts? {
+        var answer: String?
+        try readTexts(
+            """
+            SELECT json_group_array(json_array(json_extract(segment.value, '$.startChar'), json_extract(segment.value, '$.startMs')))
+            FROM records, json_each(records.payload, '$.timeline.segments') AS segment
+            WHERE records.kind = 'source_transcript_timeline' AND json_valid(records.payload)
+              AND records.item_id = ?
+              AND records.id = (SELECT id FROM records WHERE kind = 'source_transcript_timeline' AND item_id = ?
+                                ORDER BY updated_at DESC, id DESC LIMIT 1);
+            """, [itemId, itemId], name: "transcript_segment_starts"
+        ) { answer = $0 }
+        guard let data = answer?.data(using: .utf8),
+              let pairs = try? JSONDecoder().decode([[Int?]].self, from: data), !pairs.isEmpty else { return nil }
+        var characters: [Int] = []
+        var milliseconds: [Int] = []
+        for pair in pairs where pair.count == 2 {
+            guard let character = pair[0], let ms = pair[1] else { continue }
+            characters.append(character)
+            milliseconds.append(ms)
+        }
+        return characters.isEmpty ? nil : PodcastTranscriptFollow.SegmentStarts(characters: characters, milliseconds: milliseconds)
+    }
+
     /// Only the chapters and duration of an item's source transcript timeline (#777, #2073). A two-hour episode's
     /// timeline holds thousands of segments and several megabytes of JSON, so the Item screen and the Margins tab read
     /// just this slice: SQLite cuts it out and only the small list is decoded. Even the cut has to parse the whole
@@ -2760,7 +2802,8 @@ private enum StoredMarginRow: Decodable {
         var origins: [String: MovedMarginOrigin] = [:]
         for row in rows {
             switch row {
-            case .margin(let margin): margins.append(margin)
+            // Every Margin read goes through here, so no reader sees an untimed transcript's words as context (#6800).
+            case .margin(let margin): margins.append(margin.withoutUntimedBlockContext())
             case .origin(let origin): origins["\(origin.sessionId)::\(origin.marginId)"] = origin
             }
         }

@@ -7,10 +7,11 @@ extension Gate1AppModel {
         LinkedPageTranscriptMapper.resume(itemId: itemId, services: linkedPageTranscriptServices(itemId: itemId, store: store))
     }
 
-    /// A published transcript with no times landed for the open episode: line it up now, as its open would (#5712).
+    /// Lines the open episode up again, as its open would (#5712): a published transcript with no times just landed, or
+    /// the listener fixed what held the line-up (Speech Recognition, Wi-Fi, Try again; #6800).
     func lineUpArrivedUntimedTranscript(itemId: String) {
         guard activeItemId == itemId, let store else { return }
-        LinkedPageTranscriptMapper.untimedTranscriptArrived(
+        LinkedPageTranscriptMapper.lineUpAgain(
             itemId: itemId, services: linkedPageTranscriptServices(itemId: itemId, store: store))
     }
 
@@ -24,8 +25,10 @@ extension Gate1AppModel {
             },
             report: { [weak self] status in
                 self?.diagnostics["linkedPageTranscript"] = "\(itemId): \(status)"
+                PodcastTranscriptFollowStore.shared.report(status, itemId: itemId)
             },
-            pageTranscriptText: { await EpisodePageFetch.extras(for: $0)?.transcriptText }
+            pageTranscriptText: { await EpisodePageFetch.extras(for: $0)?.transcriptText },
+            wordsFixture: UITestingHooks.spotCheckWordsFixture
         )
     }
 }

@@ -39,6 +39,9 @@ enum LinkedPageTranscriptMapper {
         /// A page's own published transcript, when it carries one (#6304): its words without the show notes and pulled
         /// quotes around them, which could line up with the wrong stretch of audio. Nil reads the page as before.
         var pageTranscriptText: @MainActor (URL) async -> String? = { _ in nil }
+        /// A Debug build's stand-in for the recogniser (#6800): words heard elsewhere, for a simulator whose recogniser
+        /// fails. Nil in every Release build and every ordinary launch.
+        var wordsFixture: SpotCheckWordsFixture? = nil
     }
 
     static func resume(itemId: String, services: Services) {
@@ -52,9 +55,10 @@ enum LinkedPageTranscriptMapper {
         }
     }
 
-    /// A published transcript with no times was just saved (`finishDiscoveredSourceTranscript`): a verdict from before
-    /// it ("no linked page") no longer holds, so the item is lined up again.
-    static func untimedTranscriptArrived(itemId: String, services: Services) {
+    /// Lines the item up again, past a verdict from earlier in this launch: a published transcript with no times was just
+    /// saved (`finishDiscoveredSourceTranscript`), so "no linked page" no longer holds; or the listener allowed Speech
+    /// Recognition, came back to Wi-Fi or tapped Try again on the Transcript card (#6800). A run already going is left.
+    static func lineUpAgain(itemId: String, services: Services) {
         settled.remove(itemId)
         resume(itemId: itemId, services: services)
     }
@@ -90,10 +94,12 @@ enum LinkedPageTranscriptMapper {
             return Outcome(status: "skipped: no page lined up before", isVerdict: true)
         }
         // Never prompt for Speech Recognition from here: the listener allows it elsewhere, and the next open tries.
-        guard SpeechRecognitionAccess.isAuthorized else { return Outcome(status: "waiting_for_speech_recognition", isVerdict: false) }
+        guard SpeechRecognitionAccess.isAuthorized || services.wordsFixture != nil else { return Outcome(status: "waiting_for_speech_recognition", isVerdict: false) }
         if !audioURL.isFileURL, await !NetworkPath.isUnmetered() {
             return Outcome(status: "waiting_for_wifi", isVerdict: false)
         }
+        // The player's Transcript card says the words are being lined up from here (#6800).
+        services.report(PodcastTranscriptFollow.liningUpStatus)
         let durationMs: Int
         if let known = media.durationMs, known > 0 {
             durationMs = known
@@ -123,6 +129,7 @@ enum LinkedPageTranscriptMapper {
         let windowCaches = WindowCaches(itemId: itemId)
         defer { windowCaches.removeTheOnesThisRunMade() }
         let transcriber = services.transcriber
+        let wordsFixture = services.wordsFixture
         func collect(_ starts: [Int]) async throws -> [SpotCheckWindow] {
             try await SpotCheckAligner.collectWindows(
                 starts: starts,
@@ -130,7 +137,8 @@ enum LinkedPageTranscriptMapper {
                 stopsTheRun: { OfflineFailure.isConnectivity($0) },
                 attempted: { windowCaches.willTranscribe(start: $0) }
             ) { start, lengthMs in
-                try await transcriber.transcribeSourceAudioWindow(
+                if let wordsFixture { return wordsFixture.timeline(startMs: start, lengthMs: lengthMs, durationMs: durationMs) }
+                return try await transcriber.transcribeSourceAudioWindow(
                     url: audioURL, itemId: itemId, anchorMediaTimeMs: start, durationMs: durationMs,
                     windowBeforeMs: 0, windowAfterMs: lengthMs, for: .sourceWindow
                 )
@@ -147,6 +155,10 @@ enum LinkedPageTranscriptMapper {
                 texts.contains { SpotCheckAligner.align(articleText: $0.text, windows: probe, durationMs: durationMs).alignment.anchoredWindows > 0 }
             }.value
             guard anyPageHeard else {
+                // Every window failed to transcribe (the simulator's recogniser, #6800): not a verdict on the text.
+                if let failure = SpotCheckAligner.recognitionFailure(in: probe) {
+                    return Outcome(status: "\(PodcastTranscriptFollow.recognitionFailedPrefix)\(failure)", isVerdict: false)
+                }
                 let unheard = probe.filter { !$0.heardWords }.count
                 return noMatch(
                     status: "no_match: no page holds the first \(probe.count) windows\(unheard > 0 ? "; \(unheard) heard nothing" : "")",
@@ -170,6 +182,9 @@ enum LinkedPageTranscriptMapper {
             return (entry.0.text, entry.1, anchored)
         }.max { $0.anchored < $1.anchored }
         guard var chosen = best else {
+            if let failure = SpotCheckAligner.recognitionFailure(in: firstPass) {
+                return Outcome(status: "\(PodcastTranscriptFollow.recognitionFailedPrefix)\(failure)", isVerdict: false)
+            }
             let statuses = ranked.map(\.1.alignment.status).joined(separator: "; ")
             let heard = firstPass.filter(\.heardWords).count
             let bestAnchored = ranked.map(\.1.alignment.anchoredWindows).max() ?? 0

@@ -6,6 +6,13 @@ public enum SourceTranscriptParsing {
     /// so the player can't say which words are playing until the text is lined up with the audio (#5712).
     public static let untimedSegmentIdSuffix = "-plain-0001"
 
+    /// Whether a segment is a whole published transcript with no times (one block from 0 to the end). Its words say
+    /// nothing about what plays at a moment, so they are never a Margin's context (#6800 desk: a Margin at 12:51 carried
+    /// all 102,699 characters, read as the episode's last words).
+    public static func isUntimedBlock(segmentId: String?) -> Bool {
+        segmentId?.hasSuffix(untimedSegmentIdSuffix) ?? false
+    }
+
     /// The text of a timeline that is one untimed published transcript, nil for any timeline with real times: one cue
     /// file, a JSON transcript, a recognised transcript or a lined-up one has more than one segment or another id.
     public static func untimedPublishedText(_ timeline: TranscriptTimeline) -> String? {

@@ -6,11 +6,15 @@ public struct SpotCheckWindow: Equatable, Sendable {
     public var startMs: Int
     public var endMs: Int
     public var timeline: TranscriptTimeline
+    /// Why the transcriber failed on this window ("kAFAssistantErrorDomain 1101"), nil when it answered. A failed
+    /// window heard nothing, as music does, but says nothing about whether the text matches (#6800).
+    public var failure: String?
 
-    public init(startMs: Int, endMs: Int, timeline: TranscriptTimeline) {
+    public init(startMs: Int, endMs: Int, timeline: TranscriptTimeline, failure: String? = nil) {
         self.startMs = startMs
         self.endMs = endMs
         self.timeline = timeline
+        self.failure = failure
     }
 
     /// Whether the transcriber recognised any words here. A window that failed (a dropped stream, no speech model)
@@ -70,6 +74,8 @@ public enum SpotCheckNoMatchVerdict: Equatable, Sendable {
 /// aligns again. The page is the referee of its own choice: a page the episode doesn't read anchors too few windows and
 /// comes back `noMatch`, so a wrong link costs one page read and changes nothing.
 public enum SpotCheckAligner {
+    /// The start of every segment id a spot-checked timeline has, so the player can say its timing is approximate (#6800).
+    public static let segmentIdPrefix = "linked-page-"
     /// How long each spot check is.
     public static let windowLengthMs = 30_000
     /// The space between first-pass windows. A 2-hour episode gets 33 windows, about 16 minutes of audio.
@@ -124,15 +130,31 @@ public enum SpotCheckAligner {
             let end = min(durationMs, start + windowLengthMs)
             attempted(start)
             let timeline: TranscriptTimeline
+            var failure: String?
             do {
                 timeline = try await transcribe(start, end - start)
             } catch {
                 if stopsTheRun(error) || error is CancellationError { throw error }
                 timeline = TranscriptTimeline(segments: [], chapters: [], durationMs: durationMs)
+                failure = failureName(error)
             }
-            windows.append(SpotCheckWindow(startMs: start, endMs: end, timeline: timeline))
+            windows.append(SpotCheckWindow(startMs: start, endMs: end, timeline: timeline, failure: failure))
         }
         return windows
+    }
+
+    /// The error's domain and code, never its message: enough to tell a recogniser that can't run from one that heard
+    /// no words, with nothing of the listener's in it.
+    static func failureName(_ error: Error) -> String {
+        let error = error as NSError
+        return "\(error.domain) \(error.code)"
+    }
+
+    /// The recogniser's failure when it, not the text, is why nothing lined up (#6800): no window heard a word and at
+    /// least one failed. Then the run is no verdict on the page; it is tried again later. Nil otherwise.
+    public static func recognitionFailure(in windows: [SpotCheckWindow]) -> String? {
+        guard !windows.isEmpty, !windows.contains(where: \.heardWords) else { return nil }
+        return windows.lazy.compactMap(\.failure).first
     }
 
     /// The verdict when no page holds any probe window: lasting only when every probe window heard words, since one
@@ -237,7 +259,7 @@ public enum SpotCheckAligner {
             let endMs = max(startMs + 1, min(durationMs, Int(end.rounded())))
             previousEndMs = endMs
             segments.append(MediaTimelineSegment(
-                id: "linked-page-\(String(format: "%04d", index + 1))",
+                id: "\(segmentIdPrefix)\(String(format: "%04d", index + 1))",
                 startMs: startMs,
                 endMs: endMs,
                 startChar: sentence.startChar,

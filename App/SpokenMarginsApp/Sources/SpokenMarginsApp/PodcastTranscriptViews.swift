@@ -1,0 +1,197 @@
+import SessionKit
+import Speech
+import SwiftUI
+import UIKit
+
+/// The status icon and words for a podcast's transcript (#6800), on the Transcript card and in the transcript's top row.
+struct PodcastTranscriptStatusLine: View {
+    let state: PodcastTranscriptFollow.State
+    var lineLimit = 2
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if let words = state.words {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if state == .liningUp, !reduceMotion {
+                    ProgressView().controlSize(.small).tint(AppColors.watchSecondary)
+                } else if let symbol = state.symbol {
+                    Image(systemName: symbol).accessibilityHidden(true)
+                }
+                Text(words).lineLimit(lineLimit).fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.body)
+            .foregroundStyle(AppColors.watchSecondary)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(words)
+        }
+    }
+}
+
+/// One fixed card on a podcast's Now (#6800): the sentence being spoken, or why the words aren't following. Its height is
+/// a label and two body lines at the current text size (capped at xxxLarge), whatever it says, so nothing under it moves
+/// when a transcript arrives or the line-up lands (#6478). A tap always opens the transcript.
+struct PodcastTranscriptCard: View {
+    let state: PodcastTranscriptFollow.State
+    /// The sentence playing now, when the words follow and this episode is the one playing.
+    let sentence: String?
+    let open: () -> Void
+
+    /// The card's line when it follows but nothing of this episode plays.
+    static let followingIdleWords = "Read along as it plays"
+
+    private var lineText: String {
+        if state.showsSentence { return sentence ?? state.words ?? Self.followingIdleWords }
+        return state.words ?? ""
+    }
+
+    var body: some View {
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Transcript")
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(AppColors.watchSecondary)
+                KeepsRoom(alignment: .topLeading) {
+                    Text("Room\nRoom").font(.body).lineLimit(2)
+                } content: {
+                    line
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+            .contentShape(RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Transcript, \(lineText)")
+        .accessibilityHint("Opens the transcript")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("playback.now.transcriptCard")
+    }
+
+    @ViewBuilder
+    private var line: some View {
+        if state.showsSentence, let sentence {
+            Text(sentence)
+                .font(.body)
+                .foregroundStyle(.white)
+                .lineLimit(2)
+                .truncationMode(.tail)
+                .id(sentence)
+                .transition(.opacity)
+                .motionAnimation(.easeInOut(duration: 0.3), value: sentence)
+        } else if state.showsSentence {
+            Text(state.words ?? Self.followingIdleWords)
+                .font(.body)
+                .foregroundStyle(AppColors.watchSecondary)
+                .lineLimit(2)
+        } else {
+            PodcastTranscriptStatusLine(state: state)
+        }
+    }
+}
+
+/// The transcript's top row on Now (#6800): the status words, the one fix when there is one, and Done.
+struct PodcastTranscriptTopRow: View {
+    let state: PodcastTranscriptFollow.State
+    let fix: (PodcastTranscriptFollow.Fix) -> Void
+    let done: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            PodcastTranscriptStatusLine(state: state, lineLimit: 2)
+            Spacer(minLength: 8)
+            if let action = state.fix {
+                Button { fix(action) } label: {
+                    Text(action.title)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(AppColors.listeningBackground)
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 44)
+                        .background(AppColors.listeningAccent, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("playback.now.transcriptFix")
+            }
+            Button(action: done) {
+                Text("Done")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(AppColors.listeningAccent)
+                    .minimumTapTarget()
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("playback.now.transcriptDone")
+        }
+        .frame(minHeight: 44)
+    }
+}
+
+/// The Allow button's step: ask for Speech Recognition the first time, or open the app's page in Settings when it was
+/// refused before (#6800). `then` runs once the answer is in; the return from Settings is caught by the screen becoming
+/// active again.
+enum SpeechRecognitionFix {
+    @MainActor
+    static func perform(then: @escaping @Sendable @MainActor () -> Void) {
+        if SpeechRecognitionAccess.state == .notDetermined {
+            SFSpeechRecognizer.requestAuthorization { _ in
+                Task { @MainActor in then() }
+            }
+            return
+        }
+        if let url = URL(string: UIApplication.openSettingsURLString) {
+            UIApplication.shared.open(url)
+        }
+    }
+}
+
+extension Gate1AppModel {
+    /// The words for the selected podcast's Transcript card and top row (#6800).
+    func podcastTranscriptState(follow: PodcastTranscriptFollowStore) -> PodcastTranscriptFollow.State {
+        PodcastTranscriptFollow.state(
+            kind: selectedItem.transcriptKind, mapperStatus: follow.status(for: selectedItem.id),
+            speech: SpeechRecognitionAccess.state)
+    }
+
+    /// The sentence the selected podcast is playing, when its words follow and it is the item playing (#6800). The
+    /// engine's text range is the playing segment's, which is one sentence once lined up.
+    var podcastSpokenSentence: String? {
+        guard selectedItem.transcriptKind.follows, snapshot.itemId == selectedItem.id,
+              snapshot.targetType == TargetType.transcriptBackedMedia.rawValue,
+              let start = snapshot.currentTextStart, let end = snapshot.currentTextEnd, end > start else { return nil }
+        let text = selectedItem.text
+        guard start < text.count else { return nil }
+        let lower = text.index(text.startIndex, offsetBy: start)
+        let upper = text.index(lower, offsetBy: min(end, text.count) - start)
+        let sentence = text[lower..<upper].trimmingCharacters(in: .whitespacesAndNewlines)
+        return sentence.isEmpty ? nil : String(sentence.prefix(400))
+    }
+
+    /// The fix from the transcript's top row.
+    func fixPodcastTranscript(_ fix: PodcastTranscriptFollow.Fix) {
+        let itemId = selectedItem.id
+        switch fix {
+        case .allowSpeechRecognition:
+            SpeechRecognitionFix.perform { [weak self] in
+                self?.objectWillChange.send() // the card reads Speech Recognition when it draws
+                self?.lineUpArrivedUntimedTranscript(itemId: itemId)
+            }
+        case .tryAgain:
+            lineUpArrivedUntimedTranscript(itemId: itemId)
+        }
+    }
+
+    /// Back in the app, or on another network: an episode whose words wait for Speech Recognition or Wi-Fi tries again.
+    /// Those waits are never settled, so this is the same check an open makes; a verdict from this launch still holds.
+    func retryPodcastTranscriptIfWaiting() {
+        guard selectedItem.transcriptKind == .untimed, activeItemId == selectedItem.id, let store else { return }
+        resumeLinkedPageTranscript(itemId: selectedItem.id, store: store)
+    }
+}
