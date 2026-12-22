@@ -460,4 +460,88 @@ final class GrownNotesTests: XCTestCase {
         try Data(json.utf8).write(to: store.fileURL)
         XCTAssertEqual(try store.load().first?.isEnabled, false)
     }
+
+    // MARK: Link notes for Obsidian on a grown folder (#6356)
+
+    func testFlippingLinksRewritesTheOpenUnchangedNoteAndNeverTheEditedOne() async throws {
+        let m1 = margin("m1", "Idle time")
+        try await deliver(item([m1]), destination(links: true))
+        XCTAssertTrue(try read("The Quiet Engine.md").contains("From [[Harbor Review]]"))
+        // Off: the same note, plain names, no block ids; no second file.
+        try await deliver(item([m1]), destination(links: false))
+        XCTAssertEqual(files(), ["The Quiet Engine.md"])
+        var text = try read("The Quiet Engine.md")
+        XCTAssertFalse(text.contains("[["))
+        XCTAssertFalse(text.contains(" ^"))
+        XCTAssertEqual(text.components(separatedBy: "Idle time").count - 1, 1, "the Margin is written once")
+        // On again: back to links.
+        try await deliver(item([m1]), destination(links: true))
+        XCTAssertEqual(files(), ["The Quiet Engine.md"])
+        text = try read("The Quiet Engine.md")
+        XCTAssertTrue(text.contains("From [[Harbor Review]]"))
+        XCTAssertTrue(text.contains("^" + VaultNoteNames.blockID(marginID: "m1")))
+        // An edited note is never rewritten by a flip.
+        let edited = text + "\nMy own line\n"
+        try Data(edited.utf8).write(to: folder.appendingPathComponent("The Quiet Engine.md"))
+        try await deliver(item([m1]), destination(links: false))
+        XCTAssertEqual(try read("The Quiet Engine.md"), edited)
+        XCTAssertEqual(files(), ["The Quiet Engine.md"], "no Margin is written a second time")
+    }
+
+    func testFlippingLinksOffInNotePerMarginKeepsTheSourceNoteAndWritesNoCopy() async throws {
+        let m1 = margin("m1", "Idle time")
+        try await deliver(item([m1]), destination(shape: .margin, links: true))
+        XCTAssertEqual(files(), ["The Quiet Engine – Idle time.md", "The Quiet Engine.md"])
+        let source = try read("The Quiet Engine.md")
+        try await deliver(item([m1]), destination(shape: .margin, links: false))
+        XCTAssertEqual(files(), ["The Quiet Engine – Idle time.md", "The Quiet Engine.md"], "nothing deleted, nothing copied")
+        XCTAssertEqual(try read("The Quiet Engine.md"), source, "the source note, no longer planned, stays as last written")
+        XCTAssertFalse(try read("The Quiet Engine – Idle time.md").contains("[["))
+        try await deliver(item([m1]), destination(shape: .margin, links: true))
+        XCTAssertEqual(files(), ["The Quiet Engine – Idle time.md", "The Quiet Engine.md"])
+        XCTAssertTrue(try read("The Quiet Engine – Idle time.md").contains("[["))
+    }
+
+    func testTurningLinksOnFindsTheVaultButNeverMovesTheNotes() throws {
+        let vault = root.appendingPathComponent("My Vault")
+        try makeVault(vault)
+        // The notes folder inside a vault: its name and path.
+        let inside = vault.appendingPathComponent("Spoken Margins")
+        try FileManager.default.createDirectory(at: inside, withIntermediateDirectories: true)
+        XCTAssertEqual(GrownNotesDestination.vault(ofNotesFolder: inside)?.vaultName, "My Vault")
+        XCTAssertEqual(GrownNotesDestination.vault(ofNotesFolder: inside)?.pathInVault, "Spoken Margins")
+        // The notes folder is the vault itself.
+        XCTAssertEqual(GrownNotesDestination.vault(ofNotesFolder: vault)?.vaultName, "My Vault")
+        XCTAssertEqual(GrownNotesDestination.vault(ofNotesFolder: vault)?.pathInVault, "")
+        // A plain folder holding two vaults would need "which vault?": nothing.
+        let two = root.appendingPathComponent("Two")
+        try makeVault(two.appendingPathComponent("A"))
+        try makeVault(two.appendingPathComponent("B"))
+        XCTAssertNil(GrownNotesDestination.vault(ofNotesFolder: two))
+        // A plain folder in no vault (holding a "Spoken Margins" folder or not): nothing.
+        let plain = root.appendingPathComponent("Plain")
+        try FileManager.default.createDirectory(at: plain.appendingPathComponent("Spoken Margins"), withIntermediateDirectories: true)
+        XCTAssertNil(GrownNotesDestination.vault(ofNotesFolder: plain)?.vaultName)
+        XCTAssertNil(GrownNotesDestination.vault(ofNotesFolder: plain.appendingPathComponent("Spoken Margins"))?.vaultName)
+
+        // The flip changes the switch and, turning on with no vault, takes only the vault's name and path.
+        var plainFolder = destination(links: false)
+        plainFolder.vaultName = nil
+        plainFolder.pathInVault = nil
+        plainFolder.notesSubfolder = "Spoken Margins"
+        let on = plainFolder.linking(true, vault: (vaultName: "My Vault", pathInVault: "Spoken Margins"))
+        XCTAssertTrue(on.linksNotes)
+        XCTAssertEqual(on.vaultName, "My Vault")
+        XCTAssertEqual(on.pathInVault, "Spoken Margins")
+        XCTAssertEqual(on.notesSubfolder, "Spoken Margins", "where the notes go never moves")
+        XCTAssertEqual(on.bookmark, plainFolder.bookmark)
+        XCTAssertEqual(plainFolder.linking(true), plainFolder.linking(true, vault: nil))
+        XCTAssertNil(plainFolder.linking(true).vaultName)
+        // Off keeps the vault for a later on; on never replaces a known vault.
+        let off = on.linking(false)
+        XCTAssertFalse(off.linksNotes)
+        XCTAssertEqual(off.vaultName, "My Vault")
+        XCTAssertEqual(off.notesSubfolder, "Spoken Margins")
+        XCTAssertEqual(off.linking(true, vault: (vaultName: "Work", pathInVault: nil)).vaultName, "My Vault")
+    }
 }

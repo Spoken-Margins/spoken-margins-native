@@ -75,7 +75,7 @@ struct MarginOutputDestinationsSection<Trailing: View>: View {
                     MarginOutputDestinationScreen(coordinator: coordinator, id: row.id)
                         .miniPlayerKeepOut()
                 } label: {
-                    GrownNotesDestinationRow(row: row)
+                    MarginOutputDestinationRow(grown: row)
                 }
             }
             // After the folders: Zotero, then Readwise, each only while it is sending (#4342).
@@ -108,9 +108,29 @@ struct MarginOutputDestinationsSection<Trailing: View>: View {
 /// One notes folder on Notes & Files (#5553): a tile-and-chevron door with the folder's name and one line that names
 /// its Obsidian state, so an Obsidian user finds the way to the switches. Its words come from
 /// `MarginOutputDestinationRowWords`; `scripts/tests/test_notes_folder_row.py` holds the row to them.
-private struct MarginOutputDestinationRow: View {
-    let row: MarginOutputCoordinator.Row
+/// A folder set up through "Grow your notes" draws the same row (#6356), its line leading with its notes folder and shape.
+struct MarginOutputDestinationRow: View {
+    let state: MarginOutputDestinationState
+    let words: MarginOutputDestinationRowWords
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    init(row: MarginOutputCoordinator.Row) {
+        state = MarginOutputDestinationState(needsAccess: row.needsAccess, isFailure: row.status.isFailure, isEnabled: row.destination.isEnabled)
+        words = MarginOutputDestinationRowWords(
+            name: row.destination.name, state: state, failureMessage: row.status.message,
+            scope: row.destination.scope, linksNotes: row.destination.linksNotes)
+    }
+
+    init(grown row: MarginOutputCoordinator.GrownRow) {
+        state = MarginOutputDestinationState(
+            needsAccess: row.needsAccess, isFailure: row.status.isFailure, folderMissing: row.folderMissing,
+            isEnabled: row.destination.isEnabled)
+        words = MarginOutputDestinationRowWords(
+            grownName: row.destination.name, state: state, failureMessage: row.status.message,
+            notesFolder: row.destination.notesFolderName(pickedName: row.folderName),
+            shape: row.destination.shapeChosen ? GrowNotesShapeButton.title(row.destination.shape) : nil,
+            linksNotes: row.destination.linksNotes, folderMissing: row.folderMissing)
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -131,16 +151,6 @@ private struct MarginOutputDestinationRow: View {
         .accessibilityValue(words.value)
         .accessibilityHint(MarginOutputDestinationRowWords.hint)
         .accessibilityIdentifier("settings.marginOutput.destination")
-    }
-
-    private var state: MarginOutputDestinationState {
-        MarginOutputDestinationState(needsAccess: row.needsAccess, isFailure: row.status.isFailure, isEnabled: row.destination.isEnabled)
-    }
-
-    private var words: MarginOutputDestinationRowWords {
-        MarginOutputDestinationRowWords(
-            name: row.destination.name, state: state, failureMessage: row.status.message,
-            scope: row.destination.scope, linksNotes: row.destination.linksNotes)
     }
 
     @ViewBuilder private var line: some View {

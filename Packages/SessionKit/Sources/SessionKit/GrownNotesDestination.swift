@@ -195,6 +195,32 @@ extension GrownNotesDestination {
         return moved
     }
 
+    /// "Link notes for Obsidian" turned on for a grown folder (#6356): the vault its notes folder sits in, so Open in
+    /// Obsidian can find a note. `chosenAgain`'s rule on the notes folder itself: a place with no new subfolder only (a
+    /// folder holding two vaults, or a plain folder that would get a "Spoken Margins" inside it, gives nil), plus the
+    /// notes folder being a vault itself (path ""). Nil leaves "Open in Obsidian" as it was; the caller only ever takes
+    /// `vaultName` and `pathInVault` from this, never the subfolder.
+    public static func vault(ofNotesFolder notesFolder: URL, fileManager: FileManager = .default) -> (vaultName: String, pathInVault: String?)? {
+        if NotesPlace.isVault(notesFolder, fileManager: fileManager) { return (notesFolder.lastPathComponent, "") }
+        guard case .place(let place) = NotesPlace.resolve(picked: notesFolder, route: .obsidian, fileManager: fileManager),
+              place.notesSubfolder == nil, let vaultName = place.vaultName
+        else { return nil }
+        return (vaultName, place.pathInVault)
+    }
+
+    /// The switch flipped (#6356): only `linksNotes` changes, and, turning on with no vault known yet, the vault found
+    /// for the notes folder. Where the notes are written (`notesSubfolder`, `bookmark`) never moves. Turning off keeps
+    /// the vault, for a later on.
+    public func linking(_ on: Bool, vault: (vaultName: String, pathInVault: String?)? = nil) -> GrownNotesDestination {
+        var changed = self
+        changed.linksNotes = on
+        if on, changed.vaultName == nil, let vault {
+            changed.vaultName = vault.vaultName
+            changed.pathInVault = vault.pathInVault
+        }
+        return changed
+    }
+
     /// What a folder picked by Change Folder, Reselect Folder or Choose It Again is to this one (#5551). The notes folder
     /// inside the pick is asked first, so a vault root holding a file of the listener's named like one of the notes never
     /// takes the notes out of their folder. The pick counts as the notes folder itself only while that folder is missing

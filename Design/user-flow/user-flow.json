@@ -3176,7 +3176,7 @@
     "design_ref": "#4727 Design 2026-11-29"
    },
    "status": "merged-unproven",
-   "notes": "Closed issue. #5552: the source note has no back link into the app, so pkm.linked (back into the app) is not reached. #5553: switches hidden behind a status-looking row.",
+   "notes": "Closed issue. #5552: the source note has no back link into the app, so pkm.linked (back into the app) is not reached. #5553: switches hidden behind a status-looking row. #6356: a folder set up through Grow your notes shows the same switch, last on its page (GrowNotesSteps.swift, GrownNotesDestinationSections.obsidianSection), with no person-notes switch; its row says Obsidian links on or off.",
    "role": "step",
    "distinct_because": "a different destination: an Obsidian vault with links"
   },

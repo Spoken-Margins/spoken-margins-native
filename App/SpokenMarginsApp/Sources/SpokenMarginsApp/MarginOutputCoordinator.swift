@@ -1182,6 +1182,39 @@ extension MarginOutputCoordinator {
         deliverSoon()
     }
 
+    /// "Link notes for Obsidian" on a grown folder's page (#6356). `linksNotes` is in the pass key, so the next pass
+    /// rewrites the open notes the listener hasn't edited in the new form; edited and closed notes are never touched. In
+    /// "a note per Margin", links off plans no source note, so the one already written stays as it was; nothing is deleted.
+    /// Turning on with no vault known looks for the notes folder's vault off the main thread and takes only its name and
+    /// path, never moving where the notes are written.
+    func setGrownLinks(of id: String, linksNotes: Bool) {
+        guard let current = grownDestination(id), current.linksNotes != linksNotes else { return }
+        updateGrown(id, save: true) { $0 = $0.linking(linksNotes) }
+        grownPlanners[id] = nil
+        deliverSoon()
+        guard linksNotes, current.vaultName == nil,
+              let access = try? MainThreadOperationLabels.shared.scoped("grownNotesResolveFolder", { try resolveGrownFolder(of: current) })
+        else { return }
+        // Read again: resolving may have refreshed a stale bookmark.
+        guard let resolved = grownDestination(id) else { return }
+        let notesFolder = resolved.notesFolder(in: access)
+        Task { [weak self] in
+            let vault = await Task.detached(priority: .userInitiated) { () -> (vaultName: String, pathInVault: String?)? in
+                let granted = access.startAccessingSecurityScopedResource()
+                defer { if granted { access.stopAccessingSecurityScopedResource() } }
+                return GrownNotesDestination.vault(ofNotesFolder: notesFolder)
+            }.value
+            // The record may have been removed, switched off again or moved to another folder while the lookup ran.
+            guard let self, let vault, let now = self.grownDestination(id), now.linksNotes, now.vaultName == nil,
+                  now.notesSubfolder == resolved.notesSubfolder, now.bookmark == resolved.bookmark
+            else { return }
+            self.updateGrown(id, save: true) { $0 = $0.linking(true, vault: vault) }
+            // A pass that started before the vault arrived sees a changed record and stops; this one runs with it.
+            self.grownPlanners[id] = nil
+            self.deliverSoon()
+        }
+    }
+
     func setGrownIncludesContext(of id: String, _ includes: Bool) {
         updateGrown(id, save: true) { $0.includesContext = includes }
         grownPlanners[id] = nil

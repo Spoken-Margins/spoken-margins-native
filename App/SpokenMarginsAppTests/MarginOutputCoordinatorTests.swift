@@ -344,6 +344,46 @@ final class MarginOutputCoordinatorTests: XCTestCase {
         XCTAssertGreaterThan(contentHeight(counted), contentHeight(none) + 60, "\"Rename 3 Notes\" is drawn on the page")
     }
 
+    /// #6356: "Link notes for Obsidian" on a grown folder's page. Turning it on saves the switch and finds the vault the
+    /// notes folder sits in, without moving where the notes go; turning it off keeps the vault for a later on.
+    func testTurningGrownLinksOnFindsTheVaultAndNeverMovesTheNotes() async throws {
+        let f = try Fixture()
+        let vault = try f.folder("Vault")
+        try FileManager.default.createDirectory(at: vault.appendingPathComponent(".obsidian"), withIntermediateDirectories: true)
+        let picked = vault.appendingPathComponent("Reading", isDirectory: true)
+        try FileManager.default.createDirectory(at: picked, withIntermediateDirectories: true)
+        let grown = GrownNotesDestination(
+            name: "Reading", bookmark: try f.bookmark(picked), notesSubfolder: "Spoken Margins", linksNotes: false
+        )
+        let storeURL = f.root.appendingPathComponent("destinations.json").appendingPathExtension("grown-notes.json")
+        try GrownNotesDestinationStore(fileURL: storeURL).save([grown])
+        let coordinator = try f.makeCoordinator([])
+        defer { coordinator.stop() }
+        try await pollUntil { coordinator.grownRows.first?.needsAccess == false }
+
+        coordinator.setGrownLinks(of: grown.id, linksNotes: true)
+        XCTAssertEqual(coordinator.grownDestination(grown.id)?.linksNotes, true, "the switch moves at once")
+        try await pollUntil { coordinator.grownDestination(grown.id)?.vaultName == "Vault" }
+        let on = try XCTUnwrap(coordinator.grownDestination(grown.id))
+        XCTAssertEqual(on.pathInVault, "Reading/Spoken Margins")
+        XCTAssertEqual(on.notesSubfolder, "Spoken Margins", "where the notes go never moves")
+        try await pollUntil { (try? GrownNotesDestinationStore(fileURL: storeURL).load().first?.vaultName) == "Vault" }
+        let saved = try XCTUnwrap(try GrownNotesDestinationStore(fileURL: storeURL).load().first)
+        XCTAssertEqual(saved.vaultName, "Vault", "the vault found is saved")
+        XCTAssertEqual(saved.linksNotes, true)
+        XCTAssertEqual(saved.notesSubfolder, "Spoken Margins")
+
+        coordinator.setGrownLinks(of: grown.id, linksNotes: false)
+        let off = try XCTUnwrap(coordinator.grownDestination(grown.id))
+        XCTAssertFalse(off.linksNotes)
+        XCTAssertEqual(off.vaultName, "Vault")
+        XCTAssertEqual(off.notesSubfolder, "Spoken Margins")
+        try await pollUntil { (try? GrownNotesDestinationStore(fileURL: storeURL).load().first?.linksNotes) == false }
+        let savedOff = try XCTUnwrap(try GrownNotesDestinationStore(fileURL: storeURL).load().first)
+        XCTAssertFalse(savedOff.linksNotes, "the switch off is saved")
+        XCTAssertEqual(savedOff.vaultName, "Vault")
+    }
+
     /// The folder page in a Form, as `MarginOutputDestinationScreen` holds it, in a window of its own.
     private func mountPage(_ sections: GrownNotesDestinationSections) throws -> UIViewController {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
