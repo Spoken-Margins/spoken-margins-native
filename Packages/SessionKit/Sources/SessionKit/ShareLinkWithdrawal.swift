@@ -77,6 +77,8 @@ public enum ShareLinkWithdrawal {
         case noRoute
         /// 429: the per-network hour is used up.
         case tooManyTries
+        /// 503: share links are switched off on the server for now. Nothing changed.
+        case switchedOff
         /// No answer, a timeout, a 5xx, or anything else the phone can't read as the server's own answer. Nothing is
         /// claimed: the link may still open.
         case couldNotConnect
@@ -95,6 +97,8 @@ public enum ShareLinkWithdrawal {
             return .noRoute
         case 429:
             return .tooManyTries
+        case 503:
+            return .switchedOff
         default:
             return .couldNotConnect
         }
@@ -216,8 +220,11 @@ public struct SentLinksSheetRow: Equatable, Sendable, Identifiable {
     public let withdrawAccessibilityLabel: String
 
     public static let withdrawnWords = "Withdrawn · no longer opens"
+    /// The confirmation's message: the link stops opening and its content is deleted for good, said before the tap.
+    public static let confirmMessage = "It stops opening, for everyone, and what it holds is deleted from the server for good. Anyone who already opened it, or got the file with it, keeps what they have."
     public static let couldNotConnectWords = "Couldn't connect. Try again."
     public static let tooManyTriesWords = "Too many tries. Try again in an hour."
+    public static let switchedOffWords = "Links are switched off for now. Try again later."
 
     public static func make(record: SentShareLink, canWithdraw: Bool, step: Step, receiptsOn: Bool, now: Date,
                             calendar: Calendar = .current, locale: Locale = .current) -> SentLinksSheetRow {
@@ -239,6 +246,8 @@ public struct SentLinksSheetRow: Equatable, Sendable, Identifiable {
             (detail, tone, icon) = (couldNotConnectWords, .warning, false)
         case .done(.tooManyTries):
             (detail, tone, icon) = (tooManyTriesWords, .warning, false)
+        case .done(.switchedOff):
+            (detail, tone, icon) = (switchedOffWords, .warning, false)
         }
         return SentLinksSheetRow(
             id: record.id, headline: headline, detail: detail, tone: tone, showsOpenedIcon: icon,

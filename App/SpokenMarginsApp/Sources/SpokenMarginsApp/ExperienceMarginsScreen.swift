@@ -492,7 +492,8 @@ struct ExperienceMarginsScreen: View, Equatable {
             }
         } else if sentLinks.loaded {
             // The groups wait for the sent-link file (one small read), so a "Link sent …" line is there from the first
-            // frame and never pushes "Share replies" and the rows below when it lands (#6274).
+            // frame and never pushes "Share replies" and the rows below when it lands (#6274). The screen's
+            // `.task { await sentLinks.runChecks() }` reads it (runChecks loads first, whatever the switch says); keep it.
             ForEach(inputs.groups) { group in
                 VStack(alignment: .leading, spacing: 0) {
                     groupHeading(group, offer: inputs.replyBackOffers[group.itemID])

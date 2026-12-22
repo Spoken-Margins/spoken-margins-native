@@ -102,7 +102,8 @@ final class ShareLinkWithdrawalTests: XCTestCase {
             (405, "Method Not Allowed", .noRoute),
             (429, #"{"error":"rate_limited"}"#, .tooManyTries),
             (500, #"{"error":"internal"}"#, .couldNotConnect),
-            (503, #"{"error":"disabled"}"#, .couldNotConnect),
+            (503, #"{"error":"disabled"}"#, .switchedOff),
+            (502, "Bad Gateway", .couldNotConnect),
             (410, #"{"error":"withdrawn"}"#, .couldNotConnect),
         ]
         for (status, body, expected) in table {
@@ -222,6 +223,7 @@ final class ShareLinkWithdrawalTests: XCTestCase {
     func testEachStepSaysWhatHappenedAndOnlyWithdrawnSaysItNoLongerOpens() {
         let now = date(2026, 12, 22, 21, 30)
         let rec = record(id, sent: date(2026, 12, 21, 21, 14), ends: date(2027, 1, 20, 21, 14), opened: true)
+        XCTAssertTrue(SentLinksSheetRow.confirmMessage.contains("deleted from the server for good"), "said before the tap")
         func row(_ step: SentLinksSheetRow.Step) -> SentLinksSheetRow {
             SentLinksSheetRow.make(record: rec, canWithdraw: true, step: step, receiptsOn: true, now: now, calendar: calendar, locale: locale)
         }
@@ -231,6 +233,7 @@ final class ShareLinkWithdrawalTests: XCTestCase {
             (.done(.withdrawn), "Withdrawn · no longer opens", .withdrawn, false, false),
             (.done(.couldNotConnect), "Couldn't connect. Try again.", .warning, true, false),
             (.done(.tooManyTries), "Too many tries. Try again in an hour.", .warning, true, false),
+            (.done(.switchedOff), "Links are switched off for now. Try again later.", .warning, true, false),
             (.done(.cantWithdraw), "Can't be withdrawn · ends Jan 20", .plain, false, false),
             (.done(.noRoute), "Can't be withdrawn · ends Jan 20", .plain, false, false),
         ]

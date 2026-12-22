@@ -893,6 +893,8 @@ const (
 	StatusNoSuchID Status = "no such link"
 	// StatusWithdrawn: its sender withdrew it and its content was deleted then (#6274).
 	StatusWithdrawn Status = "withdrawn by its sender"
+	// StatusHeldAfterWithdrawal: reported and held after its sender withdrew it, so the hold kept no content.
+	StatusHeldAfterWithdrawal Status = "taken down, held, but withdrawn first: no content was held"
 )
 
 // ReadStatus says what the link id is in the links folder dir. It only reads: it makes no folder, so
@@ -923,7 +925,8 @@ func ReadStatus(dir, id string, now time.Time) (Status, error) {
 	switch {
 	case meta.Withdrawn:
 		if held {
-			return StatusHeld, nil
+			// A report after the withdrawal: the hold ran, but the content was already gone (the accepted cost).
+			return StatusHeldAfterWithdrawal, nil
 		}
 		return StatusWithdrawn, nil
 	case meta.Disabled && now.Before(meta.ExpiresAt):

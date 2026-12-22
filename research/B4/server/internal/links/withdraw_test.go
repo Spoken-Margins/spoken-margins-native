@@ -286,6 +286,9 @@ func TestReportAfterWithdrawalKeepsTheTombstoneWords(t *testing.T) {
 	if changed, err := s.Withdraw(id, v.SecretHex, made); err != nil || changed {
 		t.Fatal(changed, err)
 	}
+	if st, _ := ReadStatus(s.dir, id, made); st != StatusHeldAfterWithdrawal {
+		t.Fatalf("owner's status %q", st)
+	}
 }
 
 // A link with live content but a held copy (a hold whose takedown has not finished) is never withdrawn.

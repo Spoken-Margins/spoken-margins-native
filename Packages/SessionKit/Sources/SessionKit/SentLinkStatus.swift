@@ -89,7 +89,7 @@ public final class SentLinkStatus: ObservableObject {
             // The server keeps no hash for it: the link stays live and ends on its own day, never withdrawable.
             secrets[id] = nil
             save()
-        case .noRoute, .tooManyTries, .couldNotConnect:
+        case .noRoute, .tooManyTries, .switchedOff, .couldNotConnect:
             break
         }
         return outcome

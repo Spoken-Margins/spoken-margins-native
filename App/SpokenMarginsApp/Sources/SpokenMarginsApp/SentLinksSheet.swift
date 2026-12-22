@@ -64,7 +64,8 @@ struct SentLinksSheet: View {
                     .accessibilityIdentifier("sentLinks.confirmWithdraw")
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
-                Text("It stops opening, for everyone. Anyone who already opened it, or got the file with it, keeps what they have.")
+                // Says the content goes for good before the sender confirms (Cole's ruling 2026-12-22: deleted at once).
+                Text(SentLinksSheetRow.confirmMessage)
             }
         }
         .task {
