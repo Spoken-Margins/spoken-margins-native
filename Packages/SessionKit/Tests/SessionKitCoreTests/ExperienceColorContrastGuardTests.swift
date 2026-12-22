@@ -255,7 +255,7 @@ final class AppTintedFillPairsTests: XCTestCase {
 final class AppColorUsageGuardTests: XCTestCase {
     private func appSwiftFiles() throws -> [URL] {
         let inputs: [TestInputs.Input] = [
-            .appSources, .appSharedSources, .appGate2Shared, .appGoogleDocSteps, .appBrowserTextExtension, .appShareExtension,
+            .appSources, .appSharedSources, .appGate2Shared, .appGoogleDocSteps, .appBrowserTextExtension, .appShareExtension, .appShareRouting,
             .appGate2Widget, .appWatch, .appWatchApp, .appWatchWidget
         ]
         var files: [URL] = []
@@ -325,11 +325,15 @@ final class AppColorUsageGuardTests: XCTestCase {
         "ochre@0.14": .audited, "secondaryText@0.45": .noText,
         // #6004: Grow your notes. The note paper's soft shadow, the dark ink at 9% under the panel; no text on it.
         "listeningBackground@0.09": .noText,
+        // #5641: a notes folder's Paused label, its glyph and word in text on secondaryText at 0.14 over bone (`tintedFillPairs`).
+        "secondaryText@0.14": .audited,
         // Fills with text or an icon on them that no pair measures yet.
         // The empty track of the storage bar: the swatches on it carry the meaning. The artwork tile fills
         // (`SMExperienceTypeCover`) are drawn by a view nothing uses yet, so they are left out until it is.
         "ochre@0.20": .noText, "plum@0.16": .noText,
         "border@0.45": .noText, "watchSecondary@0.24": .noText,
+        // The Now tab's rewind and fast-forward marks (#5936): a glyph, no text; 3.4:1 on listeningBackground.
+        "watchSecondary@0.6": .noText,
         // Chapter summaries (#2060): the placeholder bars under a chapter being written (pulsing between two alphas) and
         // the clear end of the bone fade behind the item screen's pinned buttons. No text sits on either.
         "secondaryText@0.12": .noText, "secondaryText@0.24": .noText, "bone@0": .noText,
@@ -815,5 +819,245 @@ final class AppColorUsageGuardTests: XCTestCase {
             unlisted.sorted(), [],
             "add a pair for it to AppColorContrastAudit.textBackgroundPairs (4.5:1 for text, 3:1 for an icon or shape) and let the audit measure it"
         )
+    }
+}
+
+// MARK: Cards: text inside a container that carries the fill
+
+/// #6739: the token-chain scan above pairs a foreground with a fill only in one modifier chain. A card sets its fill on
+/// the container (`HStack { … }.padding().background(AppColors.captureBackground, in: …)`), so the text inside it was
+/// never paired with the card, and `ochreText` (light in dark mode) sat on the always-pale capture card at 1.6:1. This
+/// scan pairs every foreground token inside a container with the container's own fill, unless a nearer container or the
+/// view's own chain has a fill of its own.
+extension AppColorUsageGuardTests {
+    struct ContainerChain: Equatable {
+        let foreground: String
+        let background: String
+        /// The container is drawn with `.environment(\.colorScheme, .light)`, so only its light colours are ever seen.
+        let lightOnly: Bool
+    }
+
+    private static func isWord(_ byte: UInt8) -> Bool {
+        (byte >= 48 && byte <= 57) || (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || byte == 95
+    }
+
+    /// The index of the bracket that opens the one closing at `close`, walking back.
+    private static func opening(_ bytes: [UInt8], closingAt close: Int, open: UInt8, shut: UInt8) -> Int? {
+        var depth = 0
+        var index = close
+        while index >= 0 {
+            if bytes[index] == shut { depth += 1 } else if bytes[index] == open {
+                depth -= 1
+                if depth == 0 { return index }
+            }
+            index -= 1
+        }
+        return nil
+    }
+
+    /// The index of the bracket that closes the one opening at `start`, walking forward.
+    private static func closing(_ bytes: [UInt8], openingAt start: Int, open: UInt8, shut: UInt8) -> Int? {
+        var depth = 0
+        var index = start
+        while index < bytes.count {
+            if bytes[index] == open { depth += 1 } else if bytes[index] == shut {
+                depth -= 1
+                if depth == 0 { return index }
+            }
+            index += 1
+        }
+        return nil
+    }
+
+    private static let openParen = UInt8(ascii: "("), closeParen = UInt8(ascii: ")")
+    private static let openBrace = UInt8(ascii: "{"), closeBrace = UInt8(ascii: "}")
+    private static let dot = UInt8(ascii: "."), space = UInt8(ascii: " ")
+
+    /// Walks back from `index` (just before a `.modifier`) over the chain's earlier modifiers, `.name`, `.name(…)` and
+    /// `.name(…) { … }`, and returns the `}` that closes the container the chain hangs on, or nil when the chain starts
+    /// on a plain view (`Text(…)`), which the token-chain scan owns.
+    private static func containerClose(_ bytes: [UInt8], before index: Int) -> Int? {
+        var cursor = index - 1
+        while true {
+            while cursor >= 0, bytes[cursor] == space { cursor -= 1 }
+            guard cursor >= 0 else { return nil }
+            if bytes[cursor] == closeBrace {
+                // A trailing closure: a modifier's (`.overlay { … }`) is part of the chain; a container's is the end.
+                guard let open = opening(bytes, closingAt: cursor, open: openBrace, shut: closeBrace) else { return nil }
+                var head = open - 1
+                while head >= 0, bytes[head] == space { head -= 1 }
+                if head >= 0, bytes[head] == closeParen {
+                    guard let paren = opening(bytes, closingAt: head, open: openParen, shut: closeParen) else { return nil }
+                    head = paren - 1
+                }
+                var start = head
+                while start >= 0, isWord(bytes[start]) { start -= 1 }
+                if start >= 0, start < head, bytes[start] == dot {
+                    cursor = start - 1
+                    continue
+                }
+                return cursor
+            }
+            if bytes[cursor] == closeParen {
+                guard let paren = opening(bytes, closingAt: cursor, open: openParen, shut: closeParen) else { return nil }
+                cursor = paren - 1
+            }
+            var start = cursor
+            while start >= 0, isWord(bytes[start]) { start -= 1 }
+            guard start < cursor, start >= 0, bytes[start] == dot else { return nil }
+            cursor = start - 1
+        }
+    }
+
+    /// The modifier chain that follows index `end` (just after a `)` or `}`), as text: `.name`, `.name(…)`, `.name { … }`.
+    private static func chain(_ bytes: [UInt8], after end: Int) -> String {
+        var cursor = end
+        while true {
+            var next = cursor
+            while next < bytes.count, bytes[next] == space { next += 1 }
+            guard next < bytes.count, bytes[next] == dot else { break }
+            var word = next + 1
+            while word < bytes.count, isWord(bytes[word]) { word += 1 }
+            guard word > next + 1 else { break }
+            cursor = word
+            var look = cursor
+            while look < bytes.count, bytes[look] == space { look += 1 }
+            if look < bytes.count, bytes[look] == openParen,
+               let shut = closing(bytes, openingAt: look, open: openParen, shut: closeParen) {
+                cursor = shut + 1
+                look = cursor
+                while look < bytes.count, bytes[look] == space { look += 1 }
+            }
+            if look < bytes.count, bytes[look] == openBrace,
+               let shut = closing(bytes, openingAt: look, open: openBrace, shut: closeBrace) {
+                cursor = shut + 1
+            }
+        }
+        return String(decoding: bytes[end..<cursor], as: UTF8.self)
+    }
+
+    private static func hasOwnFill(_ chainText: String) -> Bool {
+        // `.tint(` is a fill too: a prominent button draws its label on its tint.
+        chainText.contains(".background(") || chainText.contains(".fill(") || chainText.contains(".tint(")
+    }
+
+    private static let viewStart = #"\b[A-Z][A-Za-z0-9]*\("#
+
+    /// The part of `text` after the last brace, semicolon or view constructor, which is where the view's own chain starts.
+    private static func ownView(before text: Substring) -> String {
+        var piece = text.split(omittingEmptySubsequences: false, whereSeparator: { "{};".contains($0) }).last.map(String.init) ?? ""
+        if let start = piece.range(of: viewStart, options: [.regularExpression, .backwards]) { piece = String(piece[start.lowerBound...]) }
+        return piece
+    }
+
+    /// The part of `text` before the next brace, semicolon or view constructor, which is where the view's own chain ends.
+    private static func ownView(after text: Substring) -> String {
+        var piece = text.split(omittingEmptySubsequences: false, whereSeparator: { "{};".contains($0) }).first.map(String.init) ?? ""
+        if let next = piece.range(of: viewStart, options: .regularExpression) { piece = String(piece[..<next.lowerBound]) }
+        return piece
+    }
+
+    static func containerChains(in text: String) throws -> [ContainerChain] {
+        let bytes = Array(text.utf8)
+        let fill = try NSRegularExpression(pattern: #"\.background\(\s*AppColors\.(\w+)\s*[,)]"#)
+        let foreground = try NSRegularExpression(pattern: #"(?:foregroundStyle|foregroundColor)\(\s*AppColors\.(\w+)\s*\)"#)
+        var found: [ContainerChain] = []
+        // Work in byte offsets: the collapsed sources are compared byte for byte, so map each match to UTF-8 offsets.
+        func utf8Offset(_ location: Int) -> Int {
+            let utf16 = text.utf16
+            let index = utf16.index(utf16.startIndex, offsetBy: location)
+            return text.utf8.distance(from: text.utf8.startIndex, to: index)
+        }
+        for match in fill.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let tokenRange = Range(match.range(at: 1), in: text) else { continue }
+            let background = String(text[tokenRange])
+            let at = utf8Offset(match.range.location)
+            guard let close = containerClose(bytes, before: at),
+                  let open = opening(bytes, closingAt: close, open: openBrace, shut: closeBrace) else { continue }
+            let lightOnly = chain(bytes, after: close + 1).contains(#".environment(\.colorScheme, .light)"#)
+            // Blocks inside the container that carry a fill of their own: their text is on that fill, not this one.
+            var covered: [ClosedRange<Int>] = []
+            var index = open + 1
+            while index < close {
+                if bytes[index] == openBrace, let shut = closing(bytes, openingAt: index, open: openBrace, shut: closeBrace), shut < close {
+                    if hasOwnFill(chain(bytes, after: shut + 1)) { covered.append(index...shut) }
+                }
+                index += 1
+            }
+            let body = String(decoding: bytes[(open + 1)..<close], as: UTF8.self)
+            for inner in foreground.matches(in: body, range: NSRange(body.startIndex..., in: body)) {
+                guard let range = Range(inner.range(at: 1), in: body), let whole = Range(inner.range, in: body) else { continue }
+                let position = open + 1 + body.utf8.distance(from: body.utf8.startIndex, to: whole.lowerBound)
+                if covered.contains(where: { $0.contains(position) }) { continue }
+                // The view's own chain, both ways, from its constructor to the next brace, statement or view: a fill
+                // there (`Capsule().fill(…)`, `Text(…).background(…)`) is the token-chain scan's, not the card's.
+                if hasOwnFill(Self.ownView(before: body[..<whole.lowerBound])) || hasOwnFill(Self.ownView(after: body[whole.upperBound...])) {
+                    continue
+                }
+                found.append(.init(foreground: String(body[range]), background: background, lightOnly: lightOnly))
+            }
+        }
+        return found
+    }
+
+    func testContainerScanPairsTextInsideACardWithTheCardsFill() throws {
+        func chains(_ text: String) throws -> [String] {
+            try Self.containerChains(in: text).map { "\($0.foreground)/\($0.background)\($0.lightOnly ? " light" : "")" }
+        }
+        // The Your week card as it was (#6739): the label sits two blocks inside the card that carries the fill.
+        let card = "HStack(alignment: .top) { RoundedRectangle(cornerRadius: 2).fill(AppColors.ochre).frame(width: 4) VStack { HStack { Image(systemName: \"waveform\") Text(meta) } .font(.footnote).foregroundStyle(AppColors.ochreText) Text(words).foregroundStyle(AppColors.interjectText) } } .padding(14).frame(maxWidth: .infinity).background(AppColors.captureBackground, in: RoundedRectangle(cornerRadius: 14))"
+        XCTAssertEqual(try chains(card), ["ochreText/captureBackground", "interjectText/captureBackground"])
+        // A modifier with a trailing closure between the container and its fill is still the chain.
+        let overlay = "VStack { Text(a).foregroundStyle(AppColors.text) } .overlay(alignment: .leading) { Rectangle().fill(AppColors.ochre) } .background(AppColors.panel)"
+        XCTAssertEqual(try chains(overlay), ["text/panel"])
+        // A nearer container with its own fill, and a view with its own fill, are not on the outer card.
+        let nested = "VStack { Text(a).foregroundStyle(AppColors.text) HStack { Text(b).foregroundStyle(AppColors.onEvergreen) } .background(AppColors.evergreen) Text(c).foregroundStyle(AppColors.bone).background(AppColors.secondaryText, in: Capsule()) Capsule().fill(AppColors.ochre).foregroundStyle(AppColors.plum) } .background(AppColors.panel)"
+        XCTAssertEqual(try chains(nested).sorted(), ["onEvergreen/evergreen", "text/panel"])
+        // A fill on a plain view is the token-chain scan's, and a card drawn in the light appearance says so.
+        XCTAssertEqual(try chains("Text(a).foregroundStyle(AppColors.text).background(AppColors.panel)"), [])
+        let light = "HStack { Text(a).foregroundStyle(AppColors.ochreText) } .padding(4).background(AppColors.captureBackground, in: Capsule()).environment(\\.colorScheme, .light)"
+        XCTAssertEqual(try chains(light), ["ochreText/captureBackground light"])
+    }
+
+    /// Whether the pair reads at 4.5:1 where it is seen: in both appearances, or only the light one for a card drawn light.
+    private static func containerPairPasses(_ chain: ContainerChain) -> Bool {
+        if auditHasPair(foreground: chain.foreground, background: chain.background) {
+            let pair = AppColorContrastAudit.allPairs.first {
+                $0.foreground == tokensByName[chain.foreground] && $0.background == tokensByName[chain.background]
+            }
+            return pair.map { AppColorContrastAudit.measurements(for: [$0]).allSatisfy { !$0.fails } || chain.lightOnly } ?? false
+        }
+        guard chain.lightOnly, let fore = tokensByName[chain.foreground], let back = tokensByName[chain.background] else { return false }
+        return AppColorContrastAudit.contrastRatio(foreground: fore.light, background: back.light) >= 4.5
+    }
+
+    /// Every colour the app draws on a card's fill, from anywhere inside the card, is a pair the audit measures (or, for a
+    /// card drawn in the light appearance, reads at 4.5:1 in light). `ochreText` on `captureBackground`, the Your week
+    /// card's label, fails here: 1.6:1 in dark mode (#6739).
+    func testEveryCardTheAppDrawsHasItsTextMeasuredOnItsFill() throws {
+        var found: [String: Set<String>] = [:]
+        var failing: Set<String> = []
+        for file in try appSwiftFiles() {
+            for chain in try Self.containerChains(in: try collapsedText(file)) {
+                let key = "\(chain.foreground) on \(chain.background)"
+                found[key, default: []].insert(file.lastPathComponent)
+                XCTAssertNotNil(Self.tokensByName[chain.foreground], "\(file.lastPathComponent): \(chain.foreground) is not an AppColors token or alias")
+                if !Self.containerPairPasses(chain) { failing.insert("\(key) (\(file.lastPathComponent))") }
+            }
+        }
+        XCTAssertGreaterThan(found.count, 10, "the scan must see the app's cards")
+        XCTAssertNotNil(found["captureText on captureBackground"] ?? found["interjectText on captureBackground"], "the scan must see a capture card")
+        XCTAssertEqual(
+            failing.sorted(), [],
+            "text inside a card is read on the card's fill: use a token that passes there (on captureBackground, the capture* tokens) or add a pair to AppColorContrastAudit.textBackgroundPairs"
+        )
+    }
+
+    /// The scan sees the fault that shipped: the card as it was, with `ochreText`, fails; with `captureOchreText` it passes.
+    func testTheOldYourWeekCardFailsAndTheFixedOnePasses() throws {
+        let old = "HStack { VStack { Text(meta).foregroundStyle(AppColors.ochreText) } } .padding(14).background(AppColors.captureBackground, in: RoundedRectangle(cornerRadius: 14))"
+        let fixed = old.replacingOccurrences(of: "AppColors.ochreText", with: "AppColors.captureOchreText")
+        XCTAssertEqual(try Self.containerChains(in: old).map(Self.containerPairPasses), [false])
+        XCTAssertEqual(try Self.containerChains(in: fixed).map(Self.containerPairPasses), [true])
     }
 }

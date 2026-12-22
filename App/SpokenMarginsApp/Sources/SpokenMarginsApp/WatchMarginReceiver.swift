@@ -42,6 +42,8 @@ final class WatchMarginReceiver: NSObject {
     private(set) var nowPlaying: WatchNowPlaying?
     /// Runs a transport command from the Watch. Replaceable in tests, which have no player.
     var runTransport: (WatchTransport) -> Void = { PlayerRunController.runWatchTransport($0) }
+    /// Plays the item a Watch Margin paused again, when it asks to (#6695); the argument names the lane. Replaceable in tests.
+    var resumeAfterMargin: (WatchMarginTransfer, String) -> Void = { PlayerRunController.resumeAfterWatchMargin($0, lane: $1) }
     /// How long after a transport command the board goes out once more. Replaceable in tests.
     var transportSettle: Duration = .milliseconds(1_500)
     /// Answers handed to WatchConnectivity, newest last (at most 50), kept for tests and diagnostics.
@@ -170,11 +172,12 @@ final class WatchMarginReceiver: NSObject {
     }
 
     private func runPass() async {
-        await transcribe(await fileWaiting())
+        await transcribe(await fileWaiting().filed)
     }
 
-    /// Files what is waiting and answers the Watch, without transcribing.
-    private func fileWaiting() async -> [LiveSessionFileWorker.FiledMargin] {
+    /// Files what is waiting and answers the Watch, without transcribing. Returns what was filed, for transcribing, and
+    /// the answers it sent, so a fast-lane reply can carry them too (#6552).
+    private func fileWaiting() async -> (filed: [LiveSessionFileWorker.FiledMargin], answers: [WatchMarginAnswer]) {
         if !reconciledMovedMargins, let store = movedMarginStore() {
             // Before the inbox is filed, so the Library row, the Watch and the screen never see a moved Margin twice.
             reconciledMovedMargins = await LiveMarginMoving.reconcileAtLaunch(store: store, files: files)
@@ -190,10 +193,11 @@ final class WatchMarginReceiver: NSObject {
         changed = pass.changed || changed
         let placed = await placeOnPlayerItems(pass.placements)
         changed = placed.changed || changed
-        send(pass.answers + placed.answers)
+        let answers = pass.answers + placed.answers
+        send(answers)
         publish(board: await files.watchBoard())
         if changed { announceChange() }
-        return pass.filed + placed.filed
+        return (pass.filed + placed.filed, answers)
     }
 
     /// Writes each Margin the filing rule put on the item our player was playing (#2542), and only then clears and answers
@@ -256,6 +260,11 @@ final class WatchMarginReceiver: NSObject {
             runTransport(transport)
             republishAfterTransport()
         }
+        // Done on the Watch plays the paused item again on the first news of the Margin, also at once (#6695).
+        if case .marginDetails(let margin) = envelope.message, margin.resumesItemId != nil {
+            resumeAfterMargin(margin, fastLane ? "details" : "details_sure")
+            republishAfterTransport()
+        }
         // The Watch's own record (#3506) goes to a file for the Diagnostics export; it is small and not a session change.
         if case .diagnostics(let report) = envelope.message, let file = WatchDiagnosticsStore.defaultFileURL {
             // A small file write, off the main thread; an older copy arriving late never replaces a newer one.
@@ -265,13 +274,18 @@ final class WatchMarginReceiver: NSObject {
         let files = files
         let work = Task { [weak self] () -> (WatchPhoneReply, [LiveSessionFileWorker.FiledMargin]) in
             await previous?.value
-            let filed = await self?.fileWaiting() ?? []
+            let waiting: (filed: [LiveSessionFileWorker.FiledMargin], answers: [WatchMarginAnswer]) =
+                await self?.fileWaiting() ?? (filed: [], answers: [])
+            let filed = waiting.filed
             // A Margin deleted on the Watch may already be on the item it was playing (#2542).
             if case .withdraw(let id) = envelope.message { await PlayerRunController.withdrawWatchMargin(id: id) }
             var reply = await files.applyWatch(envelope, now: now())
             guard let self else { return (reply, filed) }
             reply.board = reply.board.with(nowPlaying: self.nowPlaying)
             self.send(reply.answers)
+            // The pass's own answers (an episode placement's "filed", with its place) ride the fast lane too; they
+            // already went on the sure lane in `fileWaiting` (#6552).
+            reply = reply.adding(waiting.answers)
             self.publish(board: reply.board)
             // A reminder set for "it's still going" must not arrive for a session the Watch has ended (#2709).
             if case .sessionEnd = envelope.message { LiveSessionStillGoingReminder.cancel() }
@@ -381,7 +395,15 @@ extension WatchMarginReceiver: WCSessionDelegate {
 
     nonisolated func session(_ session: WCSession, didReceive file: WCSessionFile) {
         guard receive(fileAt: file.fileURL, metadata: file.metadata) else { return }
-        Task { @MainActor in self.processInbox() }
+        // The sure lane's copy of Done (#6695): the file can reach a locked phone when the fast lane's details could not.
+        let margin = WatchMarginTransfer(metadata: file.metadata)
+        Task { @MainActor in
+            if let margin, margin.resumesItemId != nil {
+                self.resumeAfterMargin(margin, "file")
+                self.republishAfterTransport()
+            }
+            self.processInbox()
+        }
     }
 
     /// The sure lane: answers go back on it too.

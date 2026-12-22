@@ -131,22 +131,29 @@ public struct SilentMarginLanding: Equatable, Sendable {
     /// The landing for a Skim press that went to the silent `stop` (#4934). It keeps the stop's own place and unit, not the place
     /// a list's go-to would find for the same Margin, so `skimTarget` can tell the next press this stop is behind or ahead of
     /// it. Nil when `stop` is not a silent Margin stop, or is not this Margin's.
+    ///
+    /// `sharedClock` is the clock the stop was placed on (`SkimStopRouting.stops(sharedClock:)`, #6459), so the card's
+    /// "approximate" follows the same place: on an article's narration a verified passage is not approximate, whatever the
+    /// sender's own time says (audit on 0253d69, finding 2). Nil keeps a recording's own time (`SharedMarginPlaybackPosition`).
     public init?(
         skipping stop: SkimStop, margin: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer, itemId: String,
-        unit: SkimStops.PositionUnit
+        unit: SkimStops.PositionUnit, sharedClock: SharedMarginClock? = nil
     ) {
         guard stop.kind == .margin, stop.isSilent, stop.id == margin.id else { return nil }
-        self.init(margin, in: layer, itemId: itemId, position: stop.position, unit: unit)
+        self.init(margin, in: layer, itemId: itemId, position: stop.position, unit: unit, sharedClock: sharedClock)
     }
 
     private init(
         _ margin: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer, itemId: String, position: Int,
-        unit: SkimStops.PositionUnit
+        unit: SkimStops.PositionUnit, sharedClock: SharedMarginClock? = nil
     ) {
         let words = margin.approvedTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
         let approximate: Bool
         switch unit {
-        case .milliseconds: approximate = SharedMarginPlaybackPosition(margin)?.isApproximate ?? true
+        case .milliseconds:
+            // The clock `SkimStop.margin` placed the stop on, when it counts milliseconds; else a recording's own time.
+            let clock = sharedClock.flatMap { $0.countsMilliseconds ? $0 : nil } ?? .media
+            approximate = SharedMarginSessionPlace(margin, clock: clock)?.isApproximate ?? true
         case .characters: approximate = false
         }
         // A quote link's kept note names no one: "Link note · about 31:05" (#6505).

@@ -9,6 +9,7 @@ import {
   MAX_AFTER_CHARACTERS,
   MAX_BEFORE_CHARACTERS,
   PART,
+  PreviewUnreadableError,
   checkPreview,
   keyFromFragment,
   openPart,
@@ -26,6 +27,9 @@ const key = keyFromFragment(vector.keyFragment);
 const sealedPreview = fromBase64(vector.preview.sealedBase64);
 const sealedPacket = fromBase64(vector.packet.sealedBase64);
 const damaged = (error) => error instanceof DamagedLinkError && error.message === DAMAGED_MESSAGE;
+// A link that can't be opened (no key, wrong key, a flipped byte) versus one that opened but this page can't read (#6540).
+const cutOff = (error) => damaged(error) && !(error instanceof PreviewUnreadableError);
+const unreadable = (error) => damaged(error) && error instanceof PreviewUnreadableError;
 
 test('the shared vector opens to the same bytes the phone sealed', async () => {
   assert.equal(key.length, 32);
@@ -43,7 +47,7 @@ test('the landing page reads the key from location.hash and parses the preview',
 
 test('a missing or malformed key fails plainly', async () => {
   for (const hash of ['', '#', `#${vector.keyFragment.slice(0, -3)}`, `#${vector.keyFragment}AAAA`, '#not a key', undefined]) {
-    await assert.rejects(openPreview(sealedPreview, hash), damaged, String(hash));
+    await assert.rejects(openPreview(sealedPreview, hash), cutOff, String(hash));
   }
   assert.deepEqual(keyFromFragment(`#${vector.keyFragment}=`), key);
   assert.equal(keyFromFragment(`#+${vector.keyFragment.slice(1)}`), null);
@@ -52,23 +56,23 @@ test('a missing or malformed key fails plainly', async () => {
 test('the wrong key, a tampered byte or a truncated blob fails plainly', async () => {
   const wrongKey = key.slice();
   wrongKey[0] ^= 1;
-  await assert.rejects(openPart(sealedPacket, PART.packet, wrongKey), damaged);
+  await assert.rejects(openPart(sealedPacket, PART.packet, wrongKey), cutOff);
 
   for (const index of [0, 7, 8, 20, Math.floor(sealedPacket.length / 2), sealedPacket.length - 1]) {
     const tampered = sealedPacket.slice();
     tampered[index] ^= 1;
-    await assert.rejects(openPart(tampered, PART.packet, key), damaged, `byte ${index}`);
+    await assert.rejects(openPart(tampered, PART.packet, key), cutOff, `byte ${index}`);
   }
   for (const length of [0, 8, 35, 36, sealedPacket.length - 1]) {
-    await assert.rejects(openPart(sealedPacket.slice(0, length), PART.packet, key), damaged, `length ${length}`);
+    await assert.rejects(openPart(sealedPacket.slice(0, length), PART.packet, key), cutOff, `length ${length}`);
   }
 });
 
 test('a packet cannot be passed off as the preview', async () => {
-  await assert.rejects(openPart(sealedPacket, PART.preview, key), damaged);
+  await assert.rejects(openPart(sealedPacket, PART.preview, key), cutOff);
   const relabelled = sealedPacket.slice();
   relabelled[7] = PART.preview;
-  await assert.rejects(openPart(relabelled, PART.preview, key), damaged);
+  await assert.rejects(openPart(relabelled, PART.preview, key), cutOff);
 });
 
 // A link that decrypts cleanly but holds something that is not a preview: the
@@ -101,7 +105,7 @@ test('a correctly sealed preview that is not valid JSON or not valid UTF-8 fails
   };
   for (const [name, plaintext] of Object.entries(cases)) {
     const sealed = await seal(plaintext, PART.preview, key);
-    await assert.rejects(openPreview(sealed, hash), damaged, name);
+    await assert.rejects(openPreview(sealed, hash), unreadable, name);
   }
 });
 
@@ -133,7 +137,7 @@ test('excerpts are held to their ceilings on each side, in code points', () => {
       const preview = vectorPreview();
       preview.margins[0][side] = text;
       if (valid) assert.equal(checkPreview(preview).margins[0][side], text, `${side}/${name}`);
-      else assert.throws(() => checkPreview(preview), damaged, `${side}/${name}`);
+      else assert.throws(() => checkPreview(preview), unreadable, `${side}/${name}`);
     }
   }
   // The caps differ: 121 characters fit before a Margin, not after it.
@@ -142,7 +146,7 @@ test('excerpts are held to their ceilings on each side, in code points', () => {
   preview.margins[0].after = '';
   assert.doesNotThrow(() => checkPreview(preview));
   preview.margins[0].after = 'x'.repeat(MAX_AFTER_CHARACTERS + 1);
-  assert.throws(() => checkPreview(preview), damaged);
+  assert.throws(() => checkPreview(preview), unreadable);
 });
 
 test('a preview without a title or a Margin, or with odd types, fails plainly', () => {
@@ -160,7 +164,7 @@ test('a preview without a title or a Margin, or with odd types, fails plainly', 
     'null margin': (p) => { p.margins = [null]; return p; },
   };
   for (const [name, change] of Object.entries(variants)) {
-    assert.throws(() => checkPreview(change(vectorPreview())), damaged, name);
+    assert.throws(() => checkPreview(change(vectorPreview())), unreadable, name);
   }
   const extra = vectorPreview();
   extra.unknown = true;
@@ -275,7 +279,7 @@ test('a link whose item has no public page says the item came as a file, once, a
   assert.doesNotMatch(publicPage.getElementById('margins').textContent, new RegExp(FILE_NOTE));
 });
 
-test('the page says plainly when the link is missing its key, expired, damaged or unreachable', async () => {
+test('the page says plainly when the link is missing its key, expired, damaged, unreadable or unreachable', async () => {
   const never = async () => assert.fail('fetched without a usable key');
   for (const missing of ['', '#', '#not a key', `#${vector.keyFragment.slice(0, -3)}`]) {
     assert.equal(await showSharedMargins(shell(), missing, never), pageWords.CUT_OFF_MESSAGE, missing);
@@ -293,7 +297,7 @@ test('the page says plainly when the link is missing its key, expired, damaged o
     ['offline', async () => { throw new TypeError('Failed to fetch'); }, OFFLINE_MESSAGE],
     ['tampered', async () => answer(200, tampered), pageWords.CUT_OFF_MESSAGE],
     ['the packet served as the preview', async () => answer(200, sealedPacket), pageWords.CUT_OFF_MESSAGE],
-    ['an excerpt over its ceiling', async () => answer(200, overCapSealed), pageWords.CUT_OFF_MESSAGE],
+    ['an excerpt over its ceiling', async () => answer(200, overCapSealed), pageWords.UNREADABLE_MESSAGE],
   ]) {
     const document = shell();
     assert.equal(await showSharedMargins(document, linkHash, respond), message, name);
@@ -410,4 +414,47 @@ test('?report opens the report form and nothing else does (#3355)', () => {
   assert.equal(document.getElementById('report').hasAttribute('open'), false);
   pageWords.openReportForm(document, '?report');
   assert.equal(document.getElementById('report').hasAttribute('open'), true);
+});
+
+// #6540: the sealed preview is authenticated, so once it opens the link is whole. What fails after that is a preview this
+// page can't read, never "cut off"; what fails before it stays "cut off"; only a download that breaks is "offline".
+test('a preview that opens but the page can’t read says so, not cut off or offline (#6540)', async () => {
+  const UNREADABLE = 'This page can’t read these Margins. Open the link in the Spoken Margins app on iPhone.';
+  assert.equal(pageWords.UNREADABLE_MESSAGE, UNREADABLE);
+  const text = (value) => new TextEncoder().encode(value);
+  const sealText = (bytes) => seal(bytes, PART.preview, key);
+  const changed = (change) => { const preview = vectorPreview(); change(preview); return sealJSON(preview); };
+  const wrongKey = key.slice();
+  wrongKey[0] ^= 1;
+  const otherKeyHash = `#${Buffer.from(wrongKey).toString('base64url')}`;
+  const tampered = sealedPreview.slice();
+  tampered[sealedPreview.length - 1] ^= 1;
+  const brokenBody = { status: 200, arrayBuffer: async () => { throw new TypeError('network error'); } };
+  const rows = [
+    ['the vector preview', linkHash, async () => answer(200, sealedPreview), ''],
+    ['before over its ceiling', linkHash, async () => answer(200, await changed((p) => { p.margins[0].before = 'x'.repeat(MAX_BEFORE_CHARACTERS + 1); })), UNREADABLE],
+    ['after over its ceiling', linkHash, async () => answer(200, await changed((p) => { p.margins[0].after = 'x'.repeat(MAX_AFTER_CHARACTERS + 1); })), UNREADABLE],
+    ['no title', linkHash, async () => answer(200, await changed((p) => { p.source.title = ''; })), UNREADABLE],
+    ['no Margins', linkHash, async () => answer(200, await changed((p) => { p.margins = []; })), UNREADABLE],
+    ['a Margin with no text', linkHash, async () => answer(200, await changed((p) => { delete p.margins[0].text; })), UNREADABLE],
+    ['not JSON', linkHash, async () => answer(200, await sealText(text('not json'))), UNREADABLE],
+    ['empty plaintext', linkHash, async () => answer(200, await sealText(new Uint8Array())), UNREADABLE],
+    ['invalid UTF-8', linkHash, async () => answer(200, await sealText(Uint8Array.from([0xff, 0xfe]))), UNREADABLE],
+    ['the wrong key', otherKeyHash, async () => answer(200, sealedPreview), pageWords.CUT_OFF_MESSAGE],
+    ['a flipped byte', linkHash, async () => answer(200, tampered), pageWords.CUT_OFF_MESSAGE],
+    ['a blob cut short', linkHash, async () => answer(200, sealedPreview.slice(0, 30)), pageWords.CUT_OFF_MESSAGE],
+    ['the packet served as the preview', linkHash, async () => answer(200, sealedPacket), pageWords.CUT_OFF_MESSAGE],
+    ['the download breaks mid-body', linkHash, async () => brokenBody, OFFLINE_MESSAGE],
+    ['the fetch fails', linkHash, async () => { throw new TypeError('Failed to fetch'); }, OFFLINE_MESSAGE],
+  ];
+  const wrong = [];
+  for (const [name, hash, respond, says] of rows) {
+    const document = shell();
+    const shown = await showSharedMargins(document, hash, respond);
+    const articles = document.querySelectorAll('article').length;
+    if (shown !== says || document.getElementById('status').textContent !== says || (says ? articles !== 0 : articles === 0)) {
+      wrong.push(`${name}: said ${JSON.stringify(shown)}`);
+    }
+  }
+  assert.deepEqual(wrong, [], 'rows that said the wrong thing');
 });

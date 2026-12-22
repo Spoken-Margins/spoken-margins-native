@@ -56,13 +56,16 @@ public struct PlaybackBarContent: Sendable, Equatable {
     /// A podcast bar. `chapterStartsMs` are the chapters the Timeline lists. Nil when the duration isn't known yet.
     /// `shared` must not hold a quote link's kept notes: they come as `linkNotes` (`QuoteLinkNotes.partition`), drawn
     /// as link notes, with `hearing`, the stretch a quote link's card is listening to (#6505).
+    /// `stopLayerIds` names the item's stop sets (#5475), so an end mark in one (#6468) draws nothing: it is where the
+    /// good part ends, not a place to go to. A friend's Margin whose id happens to start with "end-" still draws.
     public static func media(
         durationMs: Int,
         chapterStartsMs: [Int],
         own: [Interjection],
         shared: [ImportedCommentaryInterjection],
         linkNotes: [QuoteLinkNotes.Note] = [],
-        hearing: QuoteSearchPlan.Window? = nil
+        hearing: QuoteSearchPlan.Window? = nil,
+        stopLayerIds: Set<String> = []
     ) -> PlaybackBarContent? {
         guard durationMs > 0 else { return nil }
         let seconds = Double(durationMs) / 1_000
@@ -70,14 +73,16 @@ public struct PlaybackBarContent: Sendable, Equatable {
             length: seconds,
             chapterStarts: chapterStartsMs.map { Double($0) / 1_000 },
             marks: own.compactMap { PlaybackBarLayout.Mark.media($0, durationSeconds: seconds) }
-                + shared.compactMap { PlaybackBarLayout.Mark.media($0, durationSeconds: seconds) },
+                + shared.filter { !($0.isEndStop && stopLayerIds.contains($0.layerId)) }
+                    .compactMap { PlaybackBarLayout.Mark.media($0, durationSeconds: seconds) },
             linkNotes: QuoteLinkNotes.barMarks(linkNotes),
             band: QuoteLinkNotes.band(window: hearing, durationMs: durationMs)
         )
     }
 
     /// A text bar. Nil for a source with no text. `stops` are the stops of the item's live stop sets (#5475): each placed
-    /// one is a tick, and none is a diamond.
+    /// one is a tick, and none is a diamond. An end mark (#6468) is not a stop to go to, so it has no tick: the card's
+    /// words carry it.
     public static func text(
         length: Int,
         chapterStartChars: [Int],
@@ -92,7 +97,7 @@ public struct PlaybackBarContent: Sendable, Equatable {
             marks: own.compactMap { PlaybackBarLayout.Mark.text($0) }
                 + shared.compactMap { PlaybackBarLayout.Mark.text($0, textLength: length) },
             stopTicks: stops.compactMap { stop in
-                guard SharedMarginPlacementStatus.isPlaced(stop.resolution), let start = stop.resolution.localStartChar,
+                guard !stop.isEndStop, SharedMarginPlacementStatus.isPlaced(stop.resolution), let start = stop.resolution.localStartChar,
                       start >= 0, start <= length else { return nil }
                 return Double(start)
             }.sorted()

@@ -216,7 +216,7 @@ struct ExperienceMarginDetailView: View {
                 Section {
                     // The live session's photo comes first, above the words (#4180). No lookup entry (any other Margin,
                     // or before the lookup loads) shows nothing, never the missing-file line.
-                    if let photo = photoIndex.photo(forMarginId: current.interjection.id) {
+                    if let photo = photoIndex.photo(for: current.interjection) {
                         LiveSessionPhotoDetail(
                             photo: photo.photo, altText: photo.altText(for: current.interjection), maxHeight: photoMaxHeight
                         )

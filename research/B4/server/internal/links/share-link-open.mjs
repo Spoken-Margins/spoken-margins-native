@@ -26,6 +26,18 @@ export class DamagedLinkError extends Error {
   }
 }
 
+/**
+ * The preview opened, so its bytes are exactly what the sender sealed (AES-GCM is authenticated), but this page can't
+ * read them: not JSON, or a shape or ceiling its check refuses, as a newer sender build might send (#6540). A kind of
+ * DamagedLinkError, so every caller that treats a link as damaged still does; only the share page words it apart.
+ */
+export class PreviewUnreadableError extends DamagedLinkError {
+  constructor() {
+    super();
+    this.name = 'PreviewUnreadableError';
+  }
+}
+
 /** The 32-byte key from a link's `#` part (with or without the `#`), or null. */
 export function keyFromFragment(hash) {
   if (typeof hash !== 'string') return null;
@@ -77,7 +89,7 @@ export async function openPreview(sealed, hash, subtle = globalThis.crypto?.subt
   try {
     return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plaintext));
   } catch {
-    throw new DamagedLinkError();
+    throw new PreviewUnreadableError();
   }
 }
 
@@ -95,23 +107,23 @@ const optionalString = (value) => value === undefined || typeof value === 'strin
 /**
  * Checks an opened preview the way the server used to: a source title, at least one Margin, string
  * fields, and excerpts within the ceilings. Fields it doesn't know (such as `schema`) are ignored.
- * Returns only the fields the page shows; anything else fails as DamagedLinkError.
+ * Returns only the fields the page shows; anything else fails as PreviewUnreadableError (a DamagedLinkError).
  */
 export function checkPreview(preview) {
   const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-  if (!isObject(preview) || !isObject(preview.source) || !Array.isArray(preview.margins)) throw new DamagedLinkError();
+  if (!isObject(preview) || !isObject(preview.source) || !Array.isArray(preview.margins)) throw new PreviewUnreadableError();
   const { title, show, url } = preview.source;
   if (typeof title !== 'string' || title.trim() === '' || !optionalString(show) || !optionalString(url)) {
-    throw new DamagedLinkError();
+    throw new PreviewUnreadableError();
   }
-  if (preview.margins.length === 0) throw new DamagedLinkError();
+  if (preview.margins.length === 0) throw new PreviewUnreadableError();
   const margins = preview.margins.map((margin) => {
     if (!isObject(margin) || typeof margin.text !== 'string' || !optionalString(margin.before) || !optionalString(margin.after)) {
-      throw new DamagedLinkError();
+      throw new PreviewUnreadableError();
     }
     const before = margin.before ?? '';
     const after = margin.after ?? '';
-    if (codePoints(before) > MAX_BEFORE_CHARACTERS || codePoints(after) > MAX_AFTER_CHARACTERS) throw new DamagedLinkError();
+    if (codePoints(before) > MAX_BEFORE_CHARACTERS || codePoints(after) > MAX_AFTER_CHARACTERS) throw new PreviewUnreadableError();
     return { text: margin.text, before, after };
   });
   return { source: { title, show: show ?? '', url: url ?? '' }, margins };

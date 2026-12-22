@@ -116,7 +116,8 @@ extension Gate1AppModel {
     /// the taster's note when there are several (an AI's Find the good parts may have added its own).
     private func tasterStop(itemId: String, note: String) -> SkimStop? {
         guard let stops = skimStopList?.stops else { return nil }
-        let rows = sharedMarginRows.filter { $0.layer.itemId == itemId && $0.layer.isStopLayer }
+        // An end mark (#6468) is never a taster: it is where the good part ends.
+        let rows = sharedMarginRows.filter { $0.layer.itemId == itemId && $0.layer.isStopLayer && !$0.interjection.isEndStop }
         let wanted = note.trimmingCharacters(in: .whitespacesAndNewlines)
         let preferred = rows.first { row in
             let margin = row.interjection

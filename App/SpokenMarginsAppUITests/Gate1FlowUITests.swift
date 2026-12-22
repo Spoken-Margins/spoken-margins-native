@@ -907,9 +907,15 @@ final class Gate1FlowUITests: XCTestCase {
         // Exercise a short touch; video evidence checks the transient button
         // highlight separately from the completion banner assertion below.
         copy.press(forDuration: 0.05)
+        // A confirmation goes after 3 s (FeedbackBannerPolicy). The screenshot used to come first and took about 2 s on
+        // the hosted Mac, so the banner was found and then gone by the next query, or gone before the wait (#6694).
+        // Look for the banner and its words in one query, before anything else, and take the screenshot after.
+        let confirmation = app.descendants(matching: .any)
+            .matching(identifier: "app.feedback.banner")
+            .matching(NSPredicate(format: "label CONTAINS %@", "Copied Margin with its context."))
+            .firstMatch
+        XCTAssertTrue(confirmation.waitForExistence(timeout: 3), "Copy confirmation must be visible inside the Margin sheet")
         captureScreen(named: "margin-detail-after-quick-tap")
-        XCTAssertTrue(element("app.feedback.banner").waitForExistence(timeout: 3), "Copy confirmation must be visible inside the Margin sheet")
-        XCTAssertTrue(app.staticTexts["Copied Margin with its context."].exists)
         app.buttons["marginDetail.star.button"].tap()
         XCTAssertEqual(app.buttons["marginDetail.star.button"].label, "Unstar Margin")
         captureScreen(named: "second-edition-written-margin-detail")

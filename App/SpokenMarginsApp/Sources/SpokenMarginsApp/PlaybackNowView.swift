@@ -32,9 +32,13 @@ struct PlaybackNowView: View {
         // A quote link's notes before Keep (#6505); kept ones come with the shared rows and are drawn as link notes below.
         let arrivingNotes = QuoteLinkArrival.notes(quoteLinkCard, itemId: model.selectedItem.id).filter(\.isListed)
         // A written-over text's missing passages count down to nothing; a moved one at its new place (#5523).
+        let sharedClock = model.engine?.sharedMarginClock(itemId: model.selectedItem.id) ?? .media
         let candidates = model.selectedItem.drafts.placedForPositions(ownOnPlayingClock.map(\.interjection))
             .compactMap { PlaybackNowMargins.Margin(own: $0, itemID: model.selectedItem.id, clock: clock) }
-            + shared.compactMap { PlaybackNowMargins.Margin(shared: $0.interjection, layer: $0.layer, itemID: model.selectedItem.id) }
+            + shared.compactMap {
+                // On an article's narration a friend's text Margin counts down to its passage there (#6459).
+                PlaybackNowMargins.Margin(shared: $0.interjection, layer: $0.layer, itemID: model.selectedItem.id, clock: sharedClock)
+            }
             + arrivingNotes.compactMap { PlaybackNowMargins.Margin(linkNote: $0) }
         // A generated response has its own clock. Never count down episode Margins against it.
         let isSourceClock = model.snapshot.itemId == model.selectedItem.id

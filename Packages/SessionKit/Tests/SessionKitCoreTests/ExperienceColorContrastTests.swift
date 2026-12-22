@@ -342,6 +342,9 @@ final class AppColorContrastCoverageTests: XCTestCase {
         "MeetingSuggestionCard.swift",
         // A quote link's note row, drawn only in the player's Now tab and Margins pane (#6505).
         "QuoteLinkNoteRow.swift",
+        // "Without the screen" draws its first landing place, the live session, on the always-dark listening
+        // background, with the listening secondary note (#5877).
+        "MarginsAwayHelp.swift",
     ]
 
     func testWatchColoursStayOnTheAlwaysDarkPlaybackSurface() throws {

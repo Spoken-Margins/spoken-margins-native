@@ -48,6 +48,14 @@ public enum WatchContract {
     public static let filedIsNewsFor: TimeInterval = 30
     /// With the phone out of reach, a now-playing line older than this is not shown (#3494).
     public static let nowPlayingStaleAfter: TimeInterval = 60
+    /// A paused item stops being the Watch's item this long after the phone paused it, reachable phone or not (#6708): the
+    /// Watch drops "On this episode" and its player, and Record and the complication's tap go to the session. The same
+    /// time as the phone's card for a pause the listener made (`LiveActivityLifecycle.pausedIdleLimit`), so the two go
+    /// together; the Watch works it out from the board itself because a suspended phone sends nothing when its card goes.
+    /// A pause a call caused keeps the phone's card thirty minutes, but the board doesn't say why the item paused, so the
+    /// Watch drops it after five all the same: the risk here is a Margin recorded by accident, and the listener resumes
+    /// from the phone after a call.
+    public static let pausedItemShownFor: TimeInterval = 5 * 60
     /// With the phone in reach, a "playing" board older than this, by when the phone made it, is asked about again before
     /// Record aims a Margin by it, and while the Watch app is in front: the phone sends a board only when something changes,
     /// so an old one may come from a phone app that has since crashed or been ended (#6523).
@@ -328,6 +336,8 @@ public struct WatchMarginTransfer: Codable, Equatable, Sendable {
         public static let targetItemId = "targetItemId"
         public static let targetPositionMs = "targetPositionMs"
         public static let targetMediaFile = "targetMediaFile"
+        // #6695. Absent unless the Watch paused the phone's item for this Margin and the listener tapped Done.
+        public static let resumesItemId = "resumesItemId"
     }
 
     public var id: String
@@ -344,10 +354,14 @@ public struct WatchMarginTransfer: Codable, Equatable, Sendable {
     public var attempt: Int
     /// Set when the listener chose "On this episode": the Margin belongs on that item, not in the running session (#3494).
     public var itemTarget: WatchItemTarget?
+    /// The item the Watch paused when this Margin began, set when the listener tapped Done: the phone plays it again
+    /// when it hears the Margin ended, if nothing moved since (#6695, `WatchMarginResumeHold`). Nil after Discard, when
+    /// the Watch paused nothing, and from every Watch build before it.
+    public var resumesItemId: String?
 
     public init(
         id: String, wallStart: Date, durationMs: Int, sessionId: String? = nil, clock: WatchClockStamp? = nil, sha256: String = "",
-        attempt: Int = 1, itemTarget: WatchItemTarget? = nil
+        attempt: Int = 1, itemTarget: WatchItemTarget? = nil, resumesItemId: String? = nil
     ) {
         self.id = id
         self.wallStart = wallStart
@@ -357,10 +371,11 @@ public struct WatchMarginTransfer: Codable, Equatable, Sendable {
         self.sha256 = sha256
         self.attempt = attempt
         self.itemTarget = itemTarget
+        self.resumesItemId = resumesItemId
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, wallStart, durationMs, sessionId, clock, sha256, attempt, itemTarget
+        case id, wallStart, durationMs, sessionId, clock, sha256, attempt, itemTarget, resumesItemId
     }
 
     /// Reads what slice 1a wrote beside a landed file too, which had only the first three fields.
@@ -374,7 +389,8 @@ public struct WatchMarginTransfer: Codable, Equatable, Sendable {
             clock: try container.decodeIfPresent(WatchClockStamp.self, forKey: .clock),
             sha256: try container.decodeIfPresent(String.self, forKey: .sha256) ?? "",
             attempt: try container.decodeIfPresent(Int.self, forKey: .attempt) ?? 1,
-            itemTarget: try container.decodeIfPresent(WatchItemTarget.self, forKey: .itemTarget)
+            itemTarget: try container.decodeIfPresent(WatchItemTarget.self, forKey: .itemTarget),
+            resumesItemId: try container.decodeIfPresent(String.self, forKey: .resumesItemId)
         )
     }
 
@@ -405,7 +421,9 @@ public struct WatchMarginTransfer: Codable, Equatable, Sendable {
             clock: clock,
             sha256: (metadata[Key.sha256] as? String) ?? "",
             attempt: max(1, (metadata[Key.attempt] as? NSNumber)?.intValue ?? 1),
-            itemTarget: itemTarget
+            itemTarget: itemTarget,
+            resumesItemId: (metadata[Key.resumesItemId] as? String)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
         )
     }
 
@@ -429,6 +447,7 @@ public struct WatchMarginTransfer: Codable, Equatable, Sendable {
             if let position = itemTarget.positionMs { metadata[Key.targetPositionMs] = position }
             if let file = itemTarget.mediaFile { metadata[Key.targetMediaFile] = file }
         }
+        if let resumesItemId { metadata[Key.resumesItemId] = resumesItemId }
         return metadata
     }
 
@@ -493,7 +512,8 @@ public struct WatchMarginAnswer: Codable, Equatable, Sendable {
     public var receipt: WatchMarginReceipt
     public var outcome: Outcome
     public var sessionId: String?
-    /// "Budget meeting", "a quick session", or "what was playing".
+    /// "Budget meeting", "a quick session", or "this episode" (a Margin written onto the item the phone was playing;
+    /// phones before #6552 also said "what was playing").
     public var filedIn: String?
     /// How far into the session it was taken.
     public var positionMs: Int?
@@ -507,6 +527,12 @@ public struct WatchMarginAnswer: Codable, Equatable, Sendable {
         self.positionMs = positionMs
         self.reason = reason
     }
+
+    /// `filedIn` for a Margin the phone wrote onto the item its player was playing, the words of the Watch's own
+    /// "On this episode" button (#3494, #6552).
+    public static let thisEpisode = "this episode"
+    /// `filedIn` for a quick session.
+    public static let quickSession = "a quick session"
 
     /// The phone has a recording by this id with other bytes; the Watch keeps its own.
     public static let differentCopyWords = "Your iPhone has a different copy of this Margin."
@@ -528,7 +554,7 @@ public struct WatchMarginAnswer: Codable, Equatable, Sendable {
         guard confirmsFiled else { return nil }
         let place = filedIn?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         var words = "Filed in \(place.isEmpty ? "your iPhone" : place)"
-        if let positionMs, filedIn != "a quick session" { words += ", about \(WatchContractFormat.clock(ms: positionMs))" }
+        if let positionMs, filedIn != Self.quickSession { words += ", about \(WatchContractFormat.clock(ms: positionMs))" }
         return words
     }
 }
@@ -598,6 +624,25 @@ public struct WatchPhoneReply: Codable, Equatable, Sendable {
     public var dictionary: [String: Any] {
         guard let data = try? WatchContractCoding.encoder.encode(self) else { return [:] }
         return [WatchContract.replyKey: data]
+    }
+
+    /// The reply with the answers a filing pass just made added (#6552): the fast lane then carries an episode
+    /// placement's own "filed", not only what `applyWatch` read back. A pass answer replaces a reply answer for the
+    /// same capture, since it was made first-hand; the rest keep their order.
+    public func adding(_ passAnswers: [WatchMarginAnswer]) -> WatchPhoneReply {
+        guard !passAnswers.isEmpty else { return self }
+        var latest: [String: WatchMarginAnswer] = [:]
+        for answer in passAnswers { latest[answer.receipt.captureId] = answer }
+        var merged: [WatchMarginAnswer] = []
+        var seen = Set<String>()
+        for answer in answers + passAnswers {
+            let id = answer.receipt.captureId
+            guard seen.insert(id).inserted else { continue }
+            merged.append(latest[id] ?? answer)
+        }
+        var reply = self
+        reply.answers = merged
+        return reply
     }
 
     public init?(dictionary: [String: Any]) {
@@ -674,6 +719,17 @@ public enum WatchContractFormat {
         return seconds >= 3_600
             ? String(format: "%d:%02d:%02d", seconds / 3_600, seconds / 60 % 60, seconds % 60)
             : String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+
+    /// "12 minutes 30 seconds", for VoiceOver (#6552).
+    public static func spokenClock(ms: Int) -> String {
+        let seconds = max(0, ms) / 1_000
+        func unit(_ count: Int, _ name: String) -> String { "\(count) \(name)\(count == 1 ? "" : "s")" }
+        var parts: [String] = []
+        if seconds >= 3_600 { parts.append(unit(seconds / 3_600, "hour")) }
+        if seconds >= 60 { parts.append(unit(seconds / 60 % 60, "minute")) }
+        parts.append(unit(seconds % 60, "second"))
+        return parts.joined(separator: " ")
     }
 
     /// "14:05", in the device's time zone.

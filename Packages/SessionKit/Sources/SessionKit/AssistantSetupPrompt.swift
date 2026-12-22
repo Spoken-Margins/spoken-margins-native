@@ -191,7 +191,8 @@ public enum AssistantSetupPrompt {
     }
 
     /// How a research list's stops are written (#5872, Design "Flow" 3): on every source, from its text or transcript,
-    /// marked `heard` when the listener has heard it explained, with a time for podcasts. Never an AI summary.
+    /// marked `heard` when the listener has heard it explained, with a time for podcasts. Never an AI summary. An `end`
+    /// stop marks where the rest of a source repeats, asked for only where one really does (#6468).
     /// What the AI does about links it can open, and when it can't open any (#5872, an AI's feedback 2026-12-18: its
     /// sites were all blocked and the prompt gave no fallback).
     public static let browseLine = "Open each link if you can browse, and leave out any that don't load. If you can't open links in this chat, tell me so before you make the list, use only links you are sure are real, and leave stops out."
@@ -199,7 +200,7 @@ public enum AssistantSetupPrompt {
     /// How the app finds a stop's quote (`PortableArticleAnchorResolver`), so the AI knows what "copied exactly" needs.
     public static let quoteMatchingLine = "How Spoken Margins finds a quote: case, accents, punctuation and spacing don't matter, but the words must be in the same order and appear only once in the piece; if the opening words appear twice, quote more of the passage. A quote it can't find is shown to me as not found, never guessed."
 
-    public static let researchStopsParagraph = "Give every entry 2 to 6 \"stops\": the passages most worth my time, in the order they come. For each, copy its opening words exactly as written (at least 8 words) in \"quote\", and write one line, under 20 words, on why in \"note\". If what I've heard already explains that passage, add \"heard\": true, so I can choose to skip it. For a podcast episode, quote its published transcript if it has one, and add \"at\": your best guess at when the passage starts, as \"h:mm:ss\" (or the chapter's name as \"chapter\"). Quote only words you have read; never summarise a source instead of pointing me to it. Put your own name in \"by\"."
+    public static let researchStopsParagraph = "Give every entry 2 to 6 \"stops\": the passages most worth my time, in the order they come. For each, copy its opening words exactly as written (at least 8 words) in \"quote\", and write one line, under 20 words, on why in \"note\". If what I've heard already explains that passage, add \"heard\": true, so I can choose to skip it. Only when the rest of a source from some point on repeats what I've heard or another entry, add one more stop where that part begins, with \"end\": true and a note on what it repeats, so I can choose to move on; leave it out when the whole source is worth my time. For a podcast episode, quote its published transcript if it has one, and add \"at\": your best guess at when the passage starts, as \"h:mm:ss\" (or the chapter's name as \"chapter\"). Quote only words you have read; never summarise a source instead of pointing me to it. Put your own name in \"by\"."
 
     /// The example block of a Library job: two plain links under `title`, or, for research, two entries with stops.
     private static func appendItemBlock(to lines: inout [String], title: String, offersStops: Bool, research: Bool = false) {
