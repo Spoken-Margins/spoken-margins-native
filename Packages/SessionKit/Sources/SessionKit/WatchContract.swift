@@ -512,7 +512,8 @@ public struct WatchMarginAnswer: Codable, Equatable, Sendable {
     public var receipt: WatchMarginReceipt
     public var outcome: Outcome
     public var sessionId: String?
-    /// "Budget meeting", "a quick session", or "what was playing".
+    /// "Budget meeting", "a quick session", or "this episode" (a Margin written onto the item the phone was playing;
+    /// phones before #6552 also said "what was playing").
     public var filedIn: String?
     /// How far into the session it was taken.
     public var positionMs: Int?
@@ -526,6 +527,12 @@ public struct WatchMarginAnswer: Codable, Equatable, Sendable {
         self.positionMs = positionMs
         self.reason = reason
     }
+
+    /// `filedIn` for a Margin the phone wrote onto the item its player was playing, the words of the Watch's own
+    /// "On this episode" button (#3494, #6552).
+    public static let thisEpisode = "this episode"
+    /// `filedIn` for a quick session.
+    public static let quickSession = "a quick session"
 
     /// The phone has a recording by this id with other bytes; the Watch keeps its own.
     public static let differentCopyWords = "Your iPhone has a different copy of this Margin."
@@ -547,7 +554,7 @@ public struct WatchMarginAnswer: Codable, Equatable, Sendable {
         guard confirmsFiled else { return nil }
         let place = filedIn?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         var words = "Filed in \(place.isEmpty ? "your iPhone" : place)"
-        if let positionMs, filedIn != "a quick session" { words += ", about \(WatchContractFormat.clock(ms: positionMs))" }
+        if let positionMs, filedIn != Self.quickSession { words += ", about \(WatchContractFormat.clock(ms: positionMs))" }
         return words
     }
 }
@@ -617,6 +624,25 @@ public struct WatchPhoneReply: Codable, Equatable, Sendable {
     public var dictionary: [String: Any] {
         guard let data = try? WatchContractCoding.encoder.encode(self) else { return [:] }
         return [WatchContract.replyKey: data]
+    }
+
+    /// The reply with the answers a filing pass just made added (#6552): the fast lane then carries an episode
+    /// placement's own "filed", not only what `applyWatch` read back. A pass answer replaces a reply answer for the
+    /// same capture, since it was made first-hand; the rest keep their order.
+    public func adding(_ passAnswers: [WatchMarginAnswer]) -> WatchPhoneReply {
+        guard !passAnswers.isEmpty else { return self }
+        var latest: [String: WatchMarginAnswer] = [:]
+        for answer in passAnswers { latest[answer.receipt.captureId] = answer }
+        var merged: [WatchMarginAnswer] = []
+        var seen = Set<String>()
+        for answer in answers + passAnswers {
+            let id = answer.receipt.captureId
+            guard seen.insert(id).inserted else { continue }
+            merged.append(latest[id] ?? answer)
+        }
+        var reply = self
+        reply.answers = merged
+        return reply
     }
 
     public init?(dictionary: [String: Any]) {
@@ -693,6 +719,17 @@ public enum WatchContractFormat {
         return seconds >= 3_600
             ? String(format: "%d:%02d:%02d", seconds / 3_600, seconds / 60 % 60, seconds % 60)
             : String(format: "%d:%02d", seconds / 60, seconds % 60)
+    }
+
+    /// "12 minutes 30 seconds", for VoiceOver (#6552).
+    public static func spokenClock(ms: Int) -> String {
+        let seconds = max(0, ms) / 1_000
+        func unit(_ count: Int, _ name: String) -> String { "\(count) \(name)\(count == 1 ? "" : "s")" }
+        var parts: [String] = []
+        if seconds >= 3_600 { parts.append(unit(seconds / 3_600, "hour")) }
+        if seconds >= 60 { parts.append(unit(seconds / 60 % 60, "minute")) }
+        parts.append(unit(seconds % 60, "second"))
+        return parts.joined(separator: " ")
     }
 
     /// "14:05", in the device's time zone.

@@ -41,10 +41,105 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
 
     /// A Margin the phone filed: kept, without audio, so the Watch can say where it went.
     public struct Filed: Codable, Equatable, Sendable, Identifiable {
+        /// Where the phone put it, for the one line above the Watch's buttons (#6552).
+        public enum Place: String, Codable, Equatable, Sendable {
+            /// On the item the phone was playing: "On this episode".
+            case item
+            /// In a named session: "On the session".
+            case session
+            /// In a quick session.
+            case quick
+            /// The phone named no place ("Filed in your iPhone").
+            case unknown
+
+            /// Read from the phone's answer. Phones before #6552 said "what was playing" for the item too.
+            public init(answer: WatchMarginAnswer) {
+                self.init(sessionId: answer.sessionId, filedIn: answer.filedIn)
+            }
+
+            init(sessionId: String?, filedIn: String?) {
+                let place = filedIn?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+                if place == WatchMarginAnswer.quickSession {
+                    self = .quick
+                } else if sessionId != nil {
+                    self = .session
+                } else if place == WatchMarginAnswer.thisEpisode || place == "what was playing" {
+                    self = .item
+                } else {
+                    self = .unknown
+                }
+            }
+        }
+
         public var id: String
+        /// The full sentence: "Filed in this episode, about 12:30".
         public var words: String
         public var sessionId: String?
         public var filedAt: Date
+        /// Absent in a record saved by a build before #6552: `resolvedPlace` reads it from the words then.
+        public var place: Place?
+        public var positionMs: Int?
+
+        public init(
+            id: String, words: String, sessionId: String?, filedAt: Date, place: Place? = nil, positionMs: Int? = nil
+        ) {
+            self.id = id
+            self.words = words
+            self.sessionId = sessionId
+            self.filedAt = filedAt
+            self.place = place
+            self.positionMs = positionMs
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case id, words, sessionId, filedAt, place, positionMs
+        }
+
+        /// The new fields are read leniently: a place a later build adds reads as unknown, never costs the row.
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            id = try container.decode(String.self, forKey: .id)
+            words = try container.decode(String.self, forKey: .words)
+            sessionId = try container.decodeIfPresent(String.self, forKey: .sessionId)
+            filedAt = try container.decode(Date.self, forKey: .filedAt)
+            if let raw = try? container.decodeIfPresent(String.self, forKey: .place) {
+                place = Place(rawValue: raw) ?? .unknown
+            } else {
+                place = nil
+            }
+            positionMs = try? container.decodeIfPresent(Int.self, forKey: .positionMs)
+        }
+
+        /// Where it went, for a record of any age: the saved place, else read from the sentence an older build kept.
+        public var resolvedPlace: Place {
+            if let place { return place }
+            let prefix = "Filed in "
+            var named = words.hasPrefix(prefix) ? String(words.dropFirst(prefix.count)) : words
+            if let comma = named.range(of: ", about ") { named = String(named[..<comma.lowerBound]) }
+            return Place(sessionId: sessionId, filedIn: named)
+        }
+    }
+
+    /// The one line above the Watch's buttons while the last Margin is news (#6552): short words that echo the button
+    /// it landed on, a time pinned to the right, a symbol whose shape carries the state, and the tint of that button's
+    /// plate for the symbol only (the words carry the meaning; the owner is red-green colour-blind). VoiceOver reads
+    /// `spoken`, the full sentence.
+    public struct Headline: Equatable, Sendable {
+        public enum Tint: Equatable, Sendable {
+            /// The "On this episode" plate's header colour.
+            case episode
+            /// The "On the session" plate's header colour.
+            case session
+            /// The ordinary text colour.
+            case plain
+        }
+
+        public var words: String
+        /// "12:30", or nil when the phone gave no position (or for a quick session).
+        public var time: String?
+        public var symbol: String
+        public var tint: Tint
+        public var spoken: String
     }
 
     /// What the Watch shows for one Margin, in words and an icon shape (never colour alone).
@@ -198,12 +293,18 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
                 refuse(index, reason: WatchMarginAnswer.differentCopyWords)
                 return .rejected
             }
-            if let refusal = item.refusedFor, answer.outcome == .alreadyFiled, answer.sessionId == nil {
+            // An "already filed" naming "this episode" is proof: only a phone from #6552 on sends it, and only with these
+            // bytes in place on the item. Older phones never name a place on a repeat, so they stay guarded.
+            if let refusal = item.refusedFor, answer.outcome == .alreadyFiled, answer.sessionId == nil,
+               answer.filedIn != WatchMarginAnswer.thisEpisode {
                 refuse(index, reason: refusal) // the Watch's copy may be the only one (#6532)
                 return .rejected
             }
             held.remove(at: index)
-            filed.append(Filed(id: item.id, words: answer.filedWords ?? "Filed", sessionId: answer.sessionId, filedAt: now))
+            filed.append(Filed(
+                id: item.id, words: answer.filedWords ?? "Filed", sessionId: answer.sessionId, filedAt: now,
+                place: Filed.Place(answer: answer), positionMs: answer.positionMs
+            ))
             filed = Array(filed.suffix(Self.filedKept))
             return .filed(fileName: item.fileName)
         }
@@ -260,6 +361,48 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
         }
         if let done = filed.last(where: { $0.id == id }) { return .filed(done.words) }
         return nil
+    }
+
+    /// The one line above the buttons for this Margin (#6552), or nil when the Watch knows nothing of it.
+    public func headline(_ id: String, now: Date) -> Headline? {
+        if let item = held(id) {
+            switch item.status {
+            case .rejected(let reason):
+                return Headline(words: "Not filed", time: nil, symbol: "exclamationmark.triangle", tint: .plain, spoken: "Not filed: \(reason)")
+            case .saved, .sent:
+                let display: Display = now.timeIntervalSince(item.savedAt) >= WatchContract.waitingAfter ? .waitingForIPhone : .savedOnWatch
+                return Headline(words: display.words, time: nil, symbol: display.symbol, tint: .plain, spoken: display.words)
+            }
+        }
+        guard let done = filed.last(where: { $0.id == id }) else { return nil }
+        let place = done.resolvedPlace
+        let words: String
+        let tint: Headline.Tint
+        switch place {
+        case .item:
+            (words, tint) = (WatchRecordingTarget.episode.words, .episode)
+        case .session:
+            (words, tint) = (WatchRecordingTarget.session.words, .session)
+        case .quick:
+            (words, tint) = ("In a quick session", .plain)
+        case .unknown:
+            (words, tint) = ("Filed on your iPhone", .plain)
+        }
+        let positionMs = place == .quick || place == .unknown ? nil : done.positionMs ?? Self.position(in: done.words)
+        let spoken = positionMs.map { done.words.replacingOccurrences(of: WatchContractFormat.clock(ms: $0), with: WatchContractFormat.spokenClock(ms: $0)) }
+        return Headline(
+            words: words, time: positionMs.map(WatchContractFormat.clock(ms:)), symbol: "checkmark", tint: tint,
+            spoken: spoken ?? done.words
+        )
+    }
+
+    /// The "12:30" at the end of a sentence an older build kept, in milliseconds.
+    private static func position(in words: String) -> Int? {
+        guard let about = words.range(of: ", about ", options: .backwards) else { return nil }
+        let parts = words[about.upperBound...].split(separator: ":").map { Int($0) }
+        guard (2...3).contains(parts.count), parts.allSatisfy({ $0 != nil }) else { return nil }
+        let seconds = parts.compactMap { $0 }.reduce(0) { $0 * 60 + $1 }
+        return seconds * 1_000
     }
 }
 
