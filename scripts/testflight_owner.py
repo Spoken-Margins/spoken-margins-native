@@ -171,10 +171,14 @@ def build_key(text):
     return int(match.group(1)), int(match.group(2) or 0)
 
 
-def next_build(versions, upload_tags):
-    """The next owner build number after every build App Store Connect has (VERSIONS) and every upload tag."""
+def next_build(versions, upload_tags, owner_tags=()):
+    """The next owner build number after every build App Store Connect has (VERSIONS) and every upload tag.
+
+    OWNER_TAGS counts too: Apple drops a build it rejects after the upload from its list (39.1 on 2026-12-21), but
+    the number is spent and its tag exists, so using it again fails."""
     keys = [k for k in (build_key(v) for v in versions) if k is not None]
     keys += [(n, 0) for n in upload.tag_numbers(upload_tags)]
+    keys += [build_key(m.group(2)) for m in map(TAG_RE.match, owner_tags) if m]
     if not keys:
         raise Failure('no earlier upload found, so there is no build number to follow')
     whole = max(k[0] for k in keys)
@@ -320,7 +324,8 @@ def plan(args, asc=None, run=git, gate_gh=None, ancestor=is_ancestor):
         return 0
     asc = asc or testers.Asc()
     app = upload.app_id(asc.get)
-    build = next_build(asc_versions(asc.get, app), run('tag', '--list', 'testflight/*').split())
+    build = next_build(asc_versions(asc.get, app), run('tag', '--list', 'testflight/*').split(),
+                       run('tag', '--list', f'{TAG_PREFIX}*').split())
     if upload.asc_builds(asc.get, app, build):
         raise Failure(f'App Store Connect already has Build {build}')
     holder, _, _ = account_holder(asc.get)

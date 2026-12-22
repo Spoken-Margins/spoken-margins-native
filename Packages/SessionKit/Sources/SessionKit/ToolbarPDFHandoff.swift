@@ -1,7 +1,8 @@
 import Foundation
 
 /// A PDF the Safari toolbar button hands over as bytes, read in the page with its own cookies (#6520), as the share
-/// sheet does (#271). Compiled into the Safari extension too (project.yml), so the extension and the app read one rule.
+/// sheet does (#271). Compiled into the Safari and share extensions too (project.yml), so the extensions and the app
+/// read one rule.
 public enum ToolbarPDFHandoff {
     /// The page reads at most this many bytes (`Tools/BrowserExtraction/pagePDF.mjs`, `maximumPagePDFBytes`).
     public static let maximumPDFBytes = 15 * 1_024 * 1_024
@@ -33,6 +34,15 @@ public enum ToolbarPDFHandoff {
             return nil
         }
         return address
+    }
+
+    /// The web address of a PDF the share sheet's preprocessor read in the page (#6559): the PDF's own `documentURL`,
+    /// then the page's `url`, each only as `webSourceAddress` allows. Nil keeps the file address, as before.
+    public static func pageSourceAddress(fromPageResults results: [String: Any]) -> String? {
+        for key in ["documentURL", "url"] {
+            if let address = webSourceAddress(results[key] as? String) { return address }
+        }
+        return nil
     }
 
     /// `MarginPlacementCheck.sharedFilePrefix`, spelled out because the extension doesn't compile that file.

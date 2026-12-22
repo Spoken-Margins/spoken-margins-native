@@ -77,7 +77,7 @@ final class TodaysMarginsShortcutIntentTests: XCTestCase {
 
         // Made two days ago, so today's digest leaves it out even though the database stamps it with now.
         let old = try await TodaysMarginsShortcutAction.text(
-            store: store, liveSessions: [], savedMarginTimes: [stored.id: now.addingTimeInterval(-2 * 86_400)], now: now)
+            store: store, liveSessions: [], savedMarginTimes: [stored.sessionScopedId: now.addingTimeInterval(-2 * 86_400)], now: now)
         XCTAssertFalse(old.contains("Saved from a meeting."), old)
         let current = try await TodaysMarginsShortcutAction.text(store: store, liveSessions: [], savedMarginTimes: [:], now: now)
         XCTAssertTrue(current.contains("> Saved from a meeting."), current)

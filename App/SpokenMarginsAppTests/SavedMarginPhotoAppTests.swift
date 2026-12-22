@@ -35,10 +35,10 @@ final class SavedMarginPhotoAppTests: XCTestCase {
         let links = try XCTUnwrap(LiveSessionRecord.load(itemId: saved.itemId, from: directory)?.savedMarginIds)
         let photoSavedId = try XCTUnwrap(links[photoMarginId])
         let plainSavedId = try XCTUnwrap(links[plainMarginId])
-        XCTAssertEqual(SavedMarginPhotoIndex.shared.photo(forMarginId: photoSavedId)?.photo, session.margins[0].photo,
+        XCTAssertEqual(SavedMarginPhotoIndex.shared.photo(itemId: saved.itemId, savedId: photoSavedId)?.photo, session.margins[0].photo,
                        "the item screen opened after the save would draw no photo until a relaunch")
-        XCTAssertNil(SavedMarginPhotoIndex.shared.photo(forMarginId: plainSavedId))
-        XCTAssertNil(SavedMarginPhotoIndex.shared.photo(forMarginId: photoMarginId), "the live id is not the key")
+        XCTAssertNil(SavedMarginPhotoIndex.shared.photo(itemId: saved.itemId, savedId: plainSavedId))
+        XCTAssertNil(SavedMarginPhotoIndex.shared.photo(itemId: saved.itemId, savedId: photoMarginId), "the live id is not the key")
     }
 
     func testPurgingTheItemDropsItsPhotoAtOnceAndRemovesItsFolder() async throws {
@@ -48,19 +48,19 @@ final class SavedMarginPhotoAppTests: XCTestCase {
         let saved = try await model.saveLiveSession(session, transcript: nil, placed: [], recordingURL: nil)
         savedItemIds.append(saved.itemId)
         let photoSavedId = try XCTUnwrap(LiveSessionRecord.load(itemId: saved.itemId, from: directory)?.savedMarginIds?[photoMarginId])
-        XCTAssertNotNil(SavedMarginPhotoIndex.shared.photo(forMarginId: photoSavedId))
+        XCTAssertNotNil(SavedMarginPhotoIndex.shared.photo(itemId: saved.itemId, savedId: photoSavedId))
         let file = try XCTUnwrap(LiveSessionPhotoStore(root: directory).fileURL(for: XCTUnwrap(session.margins[0].photo)))
 
         model.removeLiveSessionRecord(itemId: saved.itemId)
 
-        XCTAssertNil(SavedMarginPhotoIndex.shared.photo(forMarginId: photoSavedId), "a purged item still showed its photo")
+        XCTAssertNil(SavedMarginPhotoIndex.shared.photo(itemId: saved.itemId, savedId: photoSavedId), "a purged item still showed its photo")
         try await pollUntil { !FileManager.default.fileExists(atPath: file.path) }
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "the purge left the session's photo behind")
     }
 
     func testAFreshIndexHasNothingUntilItLoads() {
         let index = SavedMarginPhotoIndex()
-        XCTAssertNil(index.photo(forMarginId: "any-margin"))
+        XCTAssertNil(index.photo(itemId: "any-item", savedId: "any-margin"))
         XCTAssertFalse(index.isLoaded)
     }
 

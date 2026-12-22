@@ -34,11 +34,20 @@ extension Gate1AppModel {
         let state = RuleSuggestionsState.shared
         let generation = state.nextGeneration()
         let importedEntries = listeningSignals.importedEntries
+        // Hear less › Not this episode is a Not for me mark; the learner reads it as it read Show less (#5875).
+        let notForMe = await hearLessNotForMeMarks()
         let found = await Task.detached(priority: .utility) {
             // Read here: on a cold cache it reads a file (as `reloadFollowingShowEntries` does).
-            RuleSuggestionsLoader.load(store: store, importedEntryIds: importedEntries.entryIds())
+            RuleSuggestionsLoader.load(store: store, importedEntryIds: importedEntries.entryIds(), notForMe: notForMe)
         }.value
         state.publish(found, generation: generation)
+    }
+
+    /// Every Not this episode (Not for me) mark, newest first; empty when the store can't be read yet.
+    func hearLessNotForMeMarks() async -> [NotForMeStore.MarkedItem] {
+        guard let notForMeStore = try? requireNotForMeStore() else { return [] }
+        await notForMeStore.load()
+        return await notForMeStore.allMarkedItems()
     }
 
     /// The mark for this episode, when the Show screen's or the Item screen's menu wrote one.
@@ -61,33 +70,8 @@ extension Gate1AppModel {
         }.value
     }
 
-    /// **Show less like this**, from either menu. The toast offers **Undo**.
-    func markShowLess(_ mark: ShowLessMark) async {
-        guard let store else {
-            reportFailure("The Library isn't ready yet.")
-            return
-        }
-        do {
-            _ = try await ListeningRulesState.shared.service(for: store).markShowLess(mark)
-        } catch {
-            reportFailure(error, context: "Marking the episode failed")
-            return
-        }
-        await reloadFollowingShowEntries()
-        presentFeedback(UserFeedbackEvent(
-            kind: .success,
-            message: ShowLessWords.toast,
-            action: UserFeedbackEvent.Action(
-                title: ShowLessWords.undo,
-                accessibilityLabel: ShowLessWords.menuTitle(isMarked: true),
-                identifier: "showLess.undo.button",
-                perform: { [weak self] in
-                    Task { await self?.unmarkShowLess(entryId: mark.entryId, itemId: mark.itemId) }
-                })))
-        await reloadRuleSuggestions()
-    }
-
-    /// **Undo Show less**, from either menu or the toast.
+    /// Takes a Show less mark off: Rules › Episodes passed on › Bring back, and the Undo of the Item screen's fallback
+    /// mark (#5875). New Show less marks are written only by that fallback.
     func unmarkShowLess(entryId: String?, itemId: String?) async {
         guard let store else { return }
         do {
@@ -142,8 +126,9 @@ extension Gate1AppModel {
     }
 }
 
-/// What the Item screen's **Show less like this** marks (#4046 PR 12).
-struct ShowLessTarget: Sendable {
+/// The followed show an Item screen's item came from (#4046 PR 12): what its **Hear less…** sheet acts on (#5875).
+struct ShowLessTarget: Sendable, Identifiable {
+    var id: String { item.id }
     let item: Item
     let subscription: FeedSubscription
     let entryId: String?

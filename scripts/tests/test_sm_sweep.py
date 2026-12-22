@@ -133,6 +133,7 @@ def world(comments=(), ready=(), in_progress=(), events=None, refs=None, tick=TI
     router.on(r'^events', [])
     router.on(r'^pulls\?state=open', [])
     router.on(r'^pulls\?state=closed', [])
+    router.on(r'^pulls/\d+/files', [{'filename': 'Packages/SessionKit/Sources/SessionKit/Work.swift'}])
     router.gql['issues'] = {'repository': {'issues': {'pageInfo': {'hasNextPage': False, 'endCursor': None},
                                                       'nodes': list(open_issues)}}}
     router.gql['lookup'] = lambda query, variables: {'repository': {
@@ -1346,6 +1347,46 @@ class QueueState(unittest.TestCase):
         self.assertEqual(found[0]['unblock']['blockers'][0]['at'], '2026-10-13T00:00:00Z')
         self.assertIn('only a check is still owed', found[0]['detail'])
 
+    def test_a_docs_only_part_of_pr_is_not_the_blockers_code(self):
+        # #6619: #6381 said `Part of #6376` and changed only docs/decisions.md; rule 18 then readied #6608.
+        def files(*names):
+            return lambda path: [{'filename': n} for n in names]
+        held = {7: [blocker(5, state='open', labels=['agent-verify'])]}
+        docs = merged_pull(901, 'Part of #5', '2026-10-14T00:00:00Z')
+        code = merged_pull(900, 'Part of #5', '2026-10-13T00:00:00Z')
+
+        def decide(pulls, routes):
+            router = world(open_rest=[rest_issue(7, labels=['area: x'], blocked_by=1)])
+            router.on(r'^pulls\?state=closed', pulls)
+            router.on(r'^issues/(\d+)/dependencies/blocked_by', lambda path: held.get(
+                int(re.search(r'issues/(\d+)', path).group(1)), []))
+            router.on(r'^issues/(\d+)/comments$', [])
+            for number, value in routes.items():
+                router.on(rf'^pulls/{number}/files', value)
+            return router, sweep.decide(facts_of(router))[0]
+
+        _, actions = decide([docs], {901: files('docs/decisions.md')})
+        self.assertNotIn('unblocked', rules(actions))
+        _, actions = decide([docs], {901: files('docs/decisions.md', 'Packages/SessionKit/Sources/SessionKit/A.swift')})
+        self.assertIn('unblocked', rules(actions))
+        router, actions = decide([docs, code], {901: files('docs/decisions.md', 'README.md'),
+                                                900: files('scripts/sm_sweep.py')})
+        found = [a for a in actions if a['rule'] == 'unblocked'][0]
+        self.assertIn('code merged in #900', found['detail'])
+        self.assertEqual(sum(1 for path in router.reads if path.startswith('pulls/90')), 2)
+        _, actions = decide([docs], {901: sm_status.GitHubError('files unreadable')})
+        self.assertNotIn('unblocked', rules(actions))   # unread files never count as landed code
+        self.assertIsNone(sweep.merged_work(None, router))
+
+    def test_a_claim_released_after_a_docs_only_pr_goes_back_as_plain_ready(self):
+        router = world()
+        work = sweep.merged_work([merged_pull(800, 'Part of #50', at(days=1))],
+                                 router.on(r'^pulls/800/files', [{'filename': 'docs/decisions.md'}]))
+        self.assertIsNone(work.get(50))
+        self.assertEqual(work.get(50, {}), {})
+        with self.assertRaises(KeyError):
+            work[50]
+
     def test_one_open_blocker_holds_all_of_it(self):
         _, actions = self.decide([rest_issue(7, labels=['area: x'], blocked_by=1, total=2)],
                                  blockers={7: [blocker(5), blocker(6, state='open')]})
@@ -1356,6 +1397,48 @@ class QueueState(unittest.TestCase):
             with self.subTest(label=label):
                 _, actions = self.decide([rest_issue(7, labels=['area: x', label], total=1)], blockers={7: [blocker(5)]})
                 self.assertNotIn('unblocked', rules(actions))
+
+    def test_a_claimed_issue_is_listed_not_made_ready(self):
+        # #6616: #6519 got `ready` on top of `in-progress` while PR #6592 built it
+        router, actions = self.decide([rest_issue(7, labels=['area: x', 'in-progress'], total=1)],
+                                      blockers={7: [blocker(5)]})
+        self.assertNotIn('unblocked', rules(actions))
+        held = [a for a in actions if a['rule'] == 'unblocked-held']
+        self.assertEqual(held[0]['issues'], [7])
+        self.assertIn('claimed', held[0]['detail'])
+        self.assertFalse([w for w in router.writes if 'labels' in w[1]])
+
+    def test_an_issue_an_open_pr_builds_is_listed_not_made_ready(self):
+        for body in ('Part of #7', 'Closes #7'):
+            with self.subTest(body=body):
+                router = world(open_rest=[rest_issue(7, labels=['area: x'], total=1)])
+                router.on(r'^issues/7/dependencies/blocked_by', [blocker(5)])
+                router.on(r'^issues/7/comments$', [])
+                row = dict(pr(6592), draft=False, builds=sm_status.built_issues({'body': body}))
+                actions, _ = sweep.decide(facts_of(router, rows=[row]))
+                self.assertNotIn('unblocked', rules(actions))
+                held = [a for a in actions if a['rule'] == 'unblocked-held']
+                self.assertIn('built by PR #6592', held[0]['detail'])
+
+    def test_a_draft_or_a_mention_does_not_hold_it(self):
+        for row in (dict(pr(6592), draft=True, builds=[7]),
+                    dict(pr(6592), draft=False, builds=sm_status.built_issues({'body': 'Refs #7, see #7'}))):
+            with self.subTest(row=row):
+                router = world(open_rest=[rest_issue(7, labels=['area: x'], total=1)])
+                router.on(r'^issues/7/dependencies/blocked_by', [blocker(5)])
+                router.on(r'^issues/7/comments$', [])
+                actions, _ = sweep.decide(facts_of(router, rows=[row]))
+                self.assertIn('unblocked', rules(actions))
+                self.assertNotIn('unblocked-held', rules(actions))
+
+    def test_apply_rechecks_the_claim_on_the_live_labels(self):
+        api = world().on(r'^issues/7$', {'state': 'open', 'labels': [{'name': 'in-progress'}]})
+        self.assertIn('skipped', sweep.unblock(api, {'number': 7, 'recheck': False, 'blockers': []}))
+        self.assertEqual(api.writes, [])
+        api = world().on(r'^issues/7$', {'state': 'open', 'labels': []})
+        self.assertIn('skipped', sweep.unblock(api, {'number': 7, 'recheck': False, 'blockers': [],
+                                                     'held': 'built by PR #6592'}))
+        self.assertEqual(api.writes, [])
 
     def test_an_unreadable_dependency_list_is_said_not_assumed_clean(self):
         router = world(open_rest=[rest_issue(7, labels=['area: x'], total=1)])

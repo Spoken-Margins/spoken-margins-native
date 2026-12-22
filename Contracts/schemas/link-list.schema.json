@@ -29,7 +29,11 @@
               "required": ["quote", "note"],
               "properties": {
                 "quote": { "type": "string", "minLength": 24, "maxLength": 1000 },
-                "note": { "type": "string" }
+                "note": { "type": "string" },
+                "heard": { "type": "boolean" },
+                "at": { "type": ["number", "string"] },
+                "chapter": { "type": "string" },
+                "end": { "type": "boolean", "description": "Where the source's useful part ends: the rest repeats (#6468). Not a place to go to; its card offers Skip the Rest." }
               }
             }
           }
