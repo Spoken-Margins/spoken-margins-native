@@ -66,7 +66,8 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         func start() { step(0) }
 
         private func step(_ index: Int) {
-            guard index < providers.count else { finish(); return }
+            // The batch commit (a move and its record) runs on `handoffQueue`, off the card's thread (#6534).
+            guard index < providers.count else { SourceLinkShareViewController.handoffQueue.async { self.finish() }; return }
             let provider = providers[index]
             let next: @Sendable () -> Void = { DispatchQueue.main.async { self.step(index + 1) } }
             switch SharedFileShare.kind(of: attachments[index], index: index) {
@@ -166,9 +167,11 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
             handoffId: report.batchId,
             errorCode: report.sent == 0 ? "nothing_sent" : (report.failedNames.isEmpty ? nil : "some_not_sent")
         )
-        if let containerURL = FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: SourceLinkHandoffStore.appGroupIdentifier
-        ) {
+        // The record is written on `handoffQueue`, as a single share's is (#6534); Done waits for that queue.
+        Self.handoffQueue.async {
+            guard let containerURL = FileManager.default.containerURL(
+                forSecurityApplicationGroupIdentifier: SourceLinkHandoffStore.appGroupIdentifier
+            ) else { return }
             try? record.save(inAppGroupRoot: containerURL)
         }
         if let words = SharedFileShare.sentText(sent: report.sent, failedNames: report.failedNames, others: report.others) {
@@ -589,6 +592,9 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
     private func endGoogleDocCopy(_ finish: GoogleDocFinish) {
         googleDocCopying = false
         if closeAfterGoogleDocCopy {
+            // Done came during the copy, so no "Sent" shows; the Word file or the link it wrote still wakes an app in
+            // front, as "Sent" would have (#6529).
+            if case .saved = finish { HandoffWrittenSignal.post() }
             close()
         } else {
             showGoogleDocFinish(finish)
