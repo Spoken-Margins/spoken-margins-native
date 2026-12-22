@@ -462,6 +462,65 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
     }
 
+    /// #5490 Design ruling, eighth amendment, and the audit on dbf8d25: on someone else's paper a pause turns the pill into
+    /// "Send the paper back", three lines tall, so a countdown card there counts that pill from the start, and the pause
+    /// moves nothing. On an iPhone SE on its side at accessibility2, before and after the pause: the headline's first line
+    /// and both buttons are whole, and the card's bottom is 8 pt above the pill drawn then.
+    /// The fixture is the podcast with a Word file's name on its Library row, which is all `offersPaperBack` reads of the
+    /// source (`PaperBack.isDocument`); the listener's own Margin on it is what is unsent.
+    func testOnItsSideACountdownCardOnASendBackPaperCountsTheTallPillAndAPauseMovesNothing() async throws {
+        let window = Self.restingWindows[0]
+        let place = "\(window.name), Ben's countdown card on a send-back paper, accessibility2"
+        let model = makePodcastModelWithMargins(friendLabel: "Ben (synthetic test)", friendRecorded: true)
+        model.selectedItem.feedbackPaper = true
+        model.libraryItems = [LibraryItemRow(id: model.selectedItem.id, title: model.selectedItem.title, status: "Ready",
+                                             canDelete: true, mediaType: "podcast", hasNativeAudio: true,
+                                             sourceReference: "their-paper.docx")]
+        XCTAssertTrue(model.offersPaperBack(itemId: model.selectedItem.id), "\(place): the fixture offers no paper-back")
+        let mounted = try mount(model, size: window.size, textSize: .accessibility2)
+        defer { mounted.close() }
+        let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+        try await showNow(tree, place)
+        func check(_ moment: String, pillID: String, before: CGRect?) async throws -> CGRect? {
+            var problems: [String] = []
+            var settled: CGRect?
+            let deadline = ContinuousClock.now + .seconds(10)
+            repeat {
+                let nodes = tree.nodes()
+                func frame(_ id: String) -> CGRect? { nodes.first { $0.identifier == id }?.frame }
+                settled = nil
+                guard frame(pillID) != nil else {
+                    problems = ["\(pillID) is not showing: this proves nothing without it"]
+                    try await Task.sleep(for: .milliseconds(50))
+                    continue
+                }
+                problems = restingCardProblems(nodes: nodes, window: window.size, place: place, needsNextMargin: false)
+                if let card = frame("marginCard") {
+                    if let headline = frame("marginCard.headline"), headline.minY < card.minY - 0.5 {
+                        problems.append("the headline's first line at \(headline) starts above the card at \(card)")
+                    }
+                    let buttons = nodes.filter { Self.cardButtons.contains($0.identifier ?? "") }
+                    if buttons.count < 2 { problems.append("the card shows \(buttons.count) of its two buttons") }
+                    if let before, abs(card.minY - before.minY) > 0.5 || abs(card.maxY - before.maxY) > 0.5 {
+                        problems.append("the card moved from \(before) to \(card) with the pause")
+                    }
+                    if problems.isEmpty {
+                        print("#5490 measure, \(place), \(moment): card \(card), pill \(frame(pillID).map { "\($0)" } ?? "none")")
+                        settled = card
+                        break
+                    }
+                }
+                try await Task.sleep(for: .milliseconds(50))
+            } while ContinuousClock.now < deadline
+            for problem in problems { XCTFail("\(place), \(moment): \(problem)") }
+            return settled
+        }
+        let playing = try await check("playing", pillID: "playback.nextMargin.pill", before: nil)
+        guard playing != nil else { return }
+        model.snapshot.status = .paused
+        _ = try await check("paused", pillID: "playback.endShare.pill", before: playing)
+    }
+
     /// #5490 Design ruling, sixth amendment (2026-12-22): where the page is hidden under Ben's countdown card on its side,
     /// the listener's fold makes the card one row and shows the page, the auto-play switch clear of Next Margin; unfold
     /// brings the whole card back; and his Margin coming up (here: waiting for its tap, a stage that holds the pane) opens
