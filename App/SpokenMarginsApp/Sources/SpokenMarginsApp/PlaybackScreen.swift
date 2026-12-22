@@ -375,6 +375,57 @@ struct PlaybackScreen: View {
         Group {
             if showsPodcastTranscript { podcastTranscriptScrollView } else { nowScrollView(proxy: proxy) }
         }
+        // Each of the two scroll views reports the listener's scrolling and the rows on screen, and pulls into Timeline.
+        // A spoken note's words: read when Now appears, and again whenever the note may have changed (#4780).
+        .onAppear { reloadNoteWords() }
+        .onChange(of: model.selectedItem.id) { _, _ in
+            reloadNoteWords()
+            podcastTranscriptOpen = false
+        }
+        // Words waiting for Speech Recognition or Wi-Fi try again when the app comes back or the network changes (#6800).
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            model.retryPodcastTranscriptIfWaiting()
+        }
+        .onReceive(model.connectivity.$isExpensive.removeDuplicates().dropFirst()) { _ in
+            model.retryPodcastTranscriptIfWaiting()
+        }
+        .onChange(of: model.snapshot.itemId == model.selectedItem.id) { _, isThisItem in
+            if isThisItem { reloadNoteWords() }
+        }
+        .onChange(of: model.openSessionMediaURL) { _, _ in reloadNoteWords() }
+        .onReceive(NotificationCenter.default.publisher(for: .spokenNoteChanged)
+            .receive(on: DispatchQueue.main)) { _ in reloadNoteWords() }
+        .trackedFullScreenCover(item: $openedNote, onDismiss: { reloadNoteWords() }) { opening in
+            SpokenNoteRecordingView(opening: opening).environmentObject(model)
+        }
+        // The sentences on screen, and the listener's own scrolling (a drag or a fling; a scroll the
+        // view makes itself reports `.animating`), which stops the scene following playback (#4453).
+        .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.1) { nowScene.sentencesOnScreen($0) }
+        .onScrollPhaseChange { _, phase in
+            // Only a finger still on the screen can pull past the bottom into Timeline (#4816).
+            timelinePull.tracker.dragChanged(isDragging: phase == .interacting)
+            switch phase {
+            case .interacting, .decelerating: nowScene.listenerScrolled()
+            case .idle: nowScene.scrollCameToRest()
+            default: break
+            }
+        }
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            // ScrollGeometry's container is the inset content viewport.
+            // The offset calculation below expects the whole viewport.
+            TimelinePullPresentation.overscrollDistance(
+                contentOffsetY: geometry.contentOffset.y,
+                contentHeight: geometry.contentSize.height,
+                containerHeight: geometry.containerSize.height
+                    + geometry.contentInsets.top + geometry.contentInsets.bottom,
+                bottomInset: geometry.contentInsets.bottom,
+                topInset: geometry.contentInsets.top
+            )
+        } action: { _, distance in
+            // A bounce after a fling, a scene that gets shorter, or the view scrolling itself never
+            // counts: scrolling to the bottom of Now must not change the tab (#4816).
+            if timelinePull.tracker.overscrollChanged(distance) { openTimeline() }
+        }
             // The first-Margin prompt in a text scene: above the page, where following the text can't move it (#5694).
             .safeAreaInset(edge: .top, spacing: 0) { pinnedFirstMarginPrompt }
             // A podcast's open transcript keeps its status and Done above the page, so a scroll to the lit sentence never
@@ -467,56 +518,6 @@ struct PlaybackScreen: View {
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .scrollBounceBehavior(.always)
-        // A spoken note's words: read when Now appears, and again whenever the note may have changed (#4780).
-        .onAppear { reloadNoteWords() }
-        .onChange(of: model.selectedItem.id) { _, _ in
-            reloadNoteWords()
-            podcastTranscriptOpen = false
-        }
-        // Words waiting for Speech Recognition or Wi-Fi try again when the app comes back or the network changes (#6800).
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            model.retryPodcastTranscriptIfWaiting()
-        }
-        .onReceive(model.connectivity.$isExpensive.removeDuplicates().dropFirst()) { _ in
-            model.retryPodcastTranscriptIfWaiting()
-        }
-        .onChange(of: model.snapshot.itemId == model.selectedItem.id) { _, isThisItem in
-            if isThisItem { reloadNoteWords() }
-        }
-        .onChange(of: model.openSessionMediaURL) { _, _ in reloadNoteWords() }
-        .onReceive(NotificationCenter.default.publisher(for: .spokenNoteChanged)
-            .receive(on: DispatchQueue.main)) { _ in reloadNoteWords() }
-        .trackedFullScreenCover(item: $openedNote, onDismiss: { reloadNoteWords() }) { opening in
-            SpokenNoteRecordingView(opening: opening).environmentObject(model)
-        }
-        // The sentences on screen, and the listener's own scrolling (a drag or a fling; a scroll the
-        // view makes itself reports `.animating`), which stops the scene following playback (#4453).
-        .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.1) { nowScene.sentencesOnScreen($0) }
-        .onScrollPhaseChange { _, phase in
-            // Only a finger still on the screen can pull past the bottom into Timeline (#4816).
-            timelinePull.tracker.dragChanged(isDragging: phase == .interacting)
-            switch phase {
-            case .interacting, .decelerating: nowScene.listenerScrolled()
-            case .idle: nowScene.scrollCameToRest()
-            default: break
-            }
-        }
-        .onScrollGeometryChange(for: CGFloat.self) { geometry in
-            // ScrollGeometry's container is the inset content viewport.
-            // The offset calculation below expects the whole viewport.
-            TimelinePullPresentation.overscrollDistance(
-                contentOffsetY: geometry.contentOffset.y,
-                contentHeight: geometry.contentSize.height,
-                containerHeight: geometry.containerSize.height
-                    + geometry.contentInsets.top + geometry.contentInsets.bottom,
-                bottomInset: geometry.contentInsets.bottom,
-                topInset: geometry.contentInsets.top
-            )
-        } action: { _, distance in
-            // A bounce after a fling, a scene that gets shorter, or the view scrolling itself never
-            // counts: scrolling to the bottom of Now must not change the tab (#4816).
-            if timelinePull.tracker.overscrollChanged(distance) { openTimeline() }
-        }
     }
 
     /// The tallest a friend's card's words and buttons may be, measured from the player as drawn; nil until it is.

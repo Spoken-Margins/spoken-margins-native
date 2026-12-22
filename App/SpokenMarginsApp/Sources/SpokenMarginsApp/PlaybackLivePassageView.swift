@@ -374,7 +374,7 @@ struct PlaybackLivePassageView: View {
                 // its rows are laid out.
                 Task { @MainActor in scrollToLit(animated: false) }
             }
-            .onChange(of: input) { _, _ in if !waitsForPodcastStarts { rebuild() } }
+            .onChange(of: input) { _, _ in if !waitsForPodcastStarts, builtInput != input { rebuild() } }
             .onChange(of: model.selectedItem.timelineSource) { _, value in
                 guard noteWords == nil else { return } // a note's rows are its own words
                 sourceIndex = PlaybackLivePassage.SourceIndex(value, footnotes: footnotes)
