@@ -67,7 +67,7 @@ extension Gate1AppModel {
         conductor.onVoiceUnavailable = { [weak self] (marginId: String, reason: String) in
             self?.diagnostics["marginMoment.voiceUnavailable"] = "\(marginId):\(reason)"
             if let warning = self?.hearItLandVoiceUnavailableWarning(marginId) {
-                self?.reportWarning(warning, savesMargin: true)
+                self?.reportWarning(warning) // not savesMargin: a transcription Retry about this Margin stays (#3793)
                 return
             }
             // A catch-up run ends paused, so it never says listening continues (#4785).

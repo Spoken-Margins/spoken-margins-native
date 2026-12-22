@@ -206,7 +206,10 @@ extension Gate1AppModel {
         labels.scoped("marginSave.status") {
             HearItLandState.shared.savedNewsIsHeld = playsBack && !isWarning
             if isWarning { reportWarning(message, savesMargin: true) }
-            else if playsBack { reportSuccess(message) } // the status line and Diagnostics, no banner
+            else if playsBack {
+                reportSuccess(message) // the status line and Diagnostics, no banner
+                withdrawTranscriptionFailureCoveredBySave()
+            }
             else { reportConfirmation(message, savesMargin: true) }
         }
     }

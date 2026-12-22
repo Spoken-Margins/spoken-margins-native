@@ -138,10 +138,18 @@ extension Gate1AppModel {
         return "Margin saved, but its recording couldn't play, so listening continues."
     }
 
-    /// The banner the save held back, once, for a playback that did not start (#6812).
+    /// An earlier Margin's transcription failure is covered by the next save's news (#3793). A held banner covers
+    /// nothing, so the save takes it down itself.
+    func withdrawTranscriptionFailureCoveredBySave() {
+        if let event = feedbackEvent, event.origin?.work == .marginTranscription { dismissFeedback(id: event.id) }
+    }
+
+    /// The banner the save held back, once, for a playback that did not start (#6812). A transcription failure up by
+    /// now is this Margin's own, and it stays: its Retry is what the listener needs.
     private func sayHeldSavedNews() {
         guard HearItLandState.shared.savedNewsIsHeld else { return }
         HearItLandState.shared.savedNewsIsHeld = false
+        guard feedbackEvent?.origin?.work != .marginTranscription else { return }
         reportConfirmation(Self.marginSavedNews, savesMargin: true)
     }
 

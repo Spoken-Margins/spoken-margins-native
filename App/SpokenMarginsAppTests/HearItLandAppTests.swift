@@ -266,6 +266,37 @@ final class HearItLandAppTests: XCTestCase {
         XCTAssertEqual(model.feedbackEvent?.message, savedNews)
     }
 
+    /// #3793: the held banner must not wipe this Margin's own transcription failure when the playback is cut.
+    func testACutPlaybackLeavesTheMarginsTranscriptionRetryUp() async throws {
+        let model = try recordingModel()
+        defer { model.endMarginMoment(); model.pause() }
+        await finish(model)
+        _ = try XCTUnwrap(model.marginMoment, "skipped for: \(skipped(model))")
+        let sessionId = try XCTUnwrap(model.snapshot.sessionId)
+        model.feedbackEvent = transcriptionFailure(sessionId: sessionId)
+
+        model.endMarginMoment()
+
+        XCTAssertNotNil(model.feedbackEvent?.retry)
+    }
+
+    /// #3793: an earlier Margin's Retry goes when the next save lands, as the success banner used to cover it.
+    func testASaveWithAPlaybackTakesDownAnEarlierTranscriptionRetry() async throws {
+        let model = try recordingModel()
+        defer { model.endMarginMoment(); model.pause() }
+        model.feedbackEvent = transcriptionFailure(sessionId: "earlier")
+        await finish(model)
+
+        XCTAssertNil(model.feedbackEvent?.retry)
+    }
+
+    private func transcriptionFailure(sessionId: String) -> UserFeedbackEvent {
+        UserFeedbackEvent(
+            kind: .error, message: "That Margin couldn't be transcribed.",
+            retry: .init(key: "transcription") {},
+            origin: FeedbackOrigin(itemId: "item-pill", sessionId: sessionId, work: .marginTranscription))
+    }
+
     // MARK: the playback, then the ask
 
     /// A save while the speech card is owed: the playback runs first, and the card shows when its voice ends. It runs on a
