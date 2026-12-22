@@ -92,6 +92,13 @@ def project_versions(project_yml, pbxproj):
     return int(build), version
 
 
+def versions_at(sha, run):
+    """(build, version) of SHA's project files, read with `git show`: `check` holds the App Store Connect key, so it
+    runs main's scripts and never checks out the commit it uploads (#6205 audit)."""
+    return project_versions(run('show', f'{sha}:project.yml'),
+                            run('show', f'{sha}:SpokenMarginsNative.xcodeproj/project.pbxproj'))
+
+
 def tag_numbers(tags):
     """{build number: tag} for every upload tag, whatever its version prefix: Apple's build numbers never repeat here."""
     found = {}
@@ -157,11 +164,10 @@ def summary_lines(build, version, sha, share_links, tag, lines, total):
     return [head, since] + [f'- {deploy_check.quiet(line)}' for line in lines]
 
 
-def plan(args, run=git, root=ROOT):
+def plan(args, run=git):
     if args.started_by == deploy_check.OWNER_LOGIN:
         raise Failure(SELF_STARTED.format(env=GATE_ENVIRONMENT, owner=deploy_check.OWNER_LOGIN))
-    build, version = project_versions((root / 'project.yml').read_text(),
-                                      (root / 'SpokenMarginsNative.xcodeproj/project.pbxproj').read_text())
+    build, version = versions_at(args.sha, run)
     refuse_used(build, run('tag', '--list', 'testflight/*').split())
     tag = last_upload_tag(args.sha, run)
     lines, total = changes_since(tag, args.sha, run)
@@ -179,6 +185,133 @@ def plan(args, run=git, root=ROOT):
     if os.environ.get('GITHUB_OUTPUT'):
         with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
             out.write(outputs)
+    return 0
+
+
+# ---- Which commit ---------------------------------------------------------------------------------------------
+
+OWNER_TAG_RE = re.compile(r'^owner-testflight/\d+(?:\.\d+)*-build-(\d+)(?:\.(\d+))?$')
+
+
+def owner_builds(run=git):
+    """[(tag, build, commit)] of the owner's owner-testflight builds, newest first (numeric order: 38.10 after 38.2)."""
+    found = []
+    for name in run('tag', '--list', 'owner-testflight/*').split():
+        match = OWNER_TAG_RE.match(name)
+        if match:
+            found.append(((int(match.group(1)), int(match.group(2) or 0)), name))
+    found.sort(reverse=True)
+    return [(name, name.rsplit('-build-', 1)[1], run('rev-parse', f'{name}^{{commit}}').strip()) for _, name in found]
+
+
+def newest_owner_build(run=git):
+    """(tag, commit) of the owner's newest owner-testflight build, or None, whether or not it reached his phone."""
+    builds = owner_builds(run)
+    return (builds[0][0], builds[0][2]) if builds else None
+
+
+OWNER_GROUP_NAME = 'Owner builds'  # testflight_owner.GROUP_NAME; a test keeps the two the same
+
+
+def owner_build_reached(get, app, group_id, build):
+    """True when App Store Connect lists Build BUILD as processed (VALID) and in the owner's group of one: the build
+    TestFlight offered his phone. testflight-owner.yml tags a build right after the upload, before Apple processes it,
+    so a tag alone does not mean he got it (Build 39.1 was tagged, then refused, 2026-12-21, #6701; #6805 audit)."""
+    rows = asc_builds(get, app, build)
+    if not any(r.get('attributes', {}).get('processingState') == 'VALID' for r in rows):
+        return False
+    query = urllib.parse.urlencode({'filter[app]': app, 'filter[betaGroups]': group_id, 'filter[version]': str(build),
+                                    'limit': 10})
+    return any(str(r.get('attributes', {}).get('version')) == str(build)
+               for r in get(f'/v1/builds?{query}').get('data', []))
+
+
+def owner_group_id(get, app):
+    query = urllib.parse.urlencode({'filter[app]': app, 'limit': 200})  # testflight_testers.all_groups's read
+    groups = [g for g in get(f'/v1/betaGroups?{query}').get('data', [])
+              if g.get('attributes', {}).get('name') == OWNER_GROUP_NAME]
+    if len(groups) != 1:
+        raise Failure(f'expected one App Store Connect group named "{OWNER_GROUP_NAME}", found {len(groups)}')
+    return groups[0]['id']
+
+
+def asc_reached(get=None):
+    """A reached(build) function for pick_commit, reading App Store Connect (GET only)."""
+    get = get or asc_session()
+    app = app_id(get)
+    group = owner_group_id(get, app)
+    return lambda build: owner_build_reached(get, app, group, build)
+
+
+def pick_commit(choice, head, run=git, reached=None):
+    """(sha, why): the commit this upload archives (2026-12-12, the owner: what goes to testers is what he tested and
+    approved, "unless I say otherwise, rather than just the latest main, which might sneak in issues").
+
+    An empty CHOICE is the commit of his newest owner build. `main` is main's head (HEAD, the dispatched commit). Any
+    other value is a commit hash. Every path then checks that main itself once pointed at the commit: its first-parent
+    line, not its whole history, which holds every commit of every merged PR branch, including states reverted before
+    the merge that no review saw as a whole tree (#6205 audit)."""
+    choice = (choice or '').strip()
+    if not choice:
+        if reached is None:
+            raise TypeError('the default pick needs reached(build), which reads App Store Connect')
+        found, passed = None, []
+        for tag, build, commit in owner_builds(run):
+            if reached(build):
+                found = (tag, commit)
+                break
+            passed.append(tag.split('/', 1)[1])
+        if not found:
+            raise Failure('There is no owner build that reached your phone to take the commit from'
+                          + (f' ({", ".join(passed)} never did)' if passed else '')
+                          + '. Start the run with the commit input set to `main` or to a commit hash on main.')
+        tag, sha = found
+        why = f'the commit of your newest owner build, {tag.split("/", 1)[1]}'
+        if passed:
+            why += f' (newer tags {", ".join(passed)} never reached your phone)'
+        refuse_before_bump(tag, sha, run)
+    elif choice == 'main':
+        sha, why = head, 'the head of main, as you asked'
+    elif re.fullmatch(r'[0-9a-f]{7,40}', choice):
+        sha, why = run('rev-parse', '--verify', f'{choice}^{{commit}}').strip(), 'the commit you named'
+        if not sha.startswith(choice):
+            # A tag or branch whose name looks like a hash resolves first; only a real commit hash counts.
+            raise Failure(f'The commit input {choice!r} names a tag or branch, not a commit hash. Use the hash.')
+    else:
+        raise Failure(f'The commit input is {choice!r}: leave it empty, or use `main` or a commit hash.')
+    line = run('rev-list', '--first-parent', head).split()
+    if sha not in line:
+        raise Failure(f'{sha[:9]} was never main\'s head: it is not a commit main itself pointed at (a merged PR\'s '
+                      'own branch commits are not), so it is not uploaded.')
+    behind = line.index(sha)
+    return sha, f'{why}; main is {behind} commit(s) ahead of it' if behind else f'{why}; it is main\'s head'
+
+
+def refuse_before_bump(tag, sha, run=git):
+    """An owner build cut between an upload and the PR that bumps the number still says the uploaded number; `plan`
+    would refuse it as a reused build and send him to bump a number main already bumped (#6205 audit)."""
+    build = versions_at(sha, run)[0]
+    uploads = tag_numbers(run('tag', '--list', 'testflight/*').split())
+    newest = max(uploads, default=None)
+    if newest is not None and build <= newest:
+        raise Failure(f'Your newest owner build, {tag.split("/", 1)[1]}, is from {sha[:9]}, which still says Build '
+                      f'{build}: it predates the bump past the last upload, {uploads[newest]}. Wait for the next '
+                      'owner build, or start the run with the commit input set to `main`.')
+
+
+def pick(args, run=git, reached=None):
+    if not (args.choice or '').strip() and reached is None:
+        reached = asc_reached()
+    sha, why = pick_commit(args.choice, args.head, run, reached)
+    text = f'### Commit to upload\n\n{sha[:9]}: {why}.\n'
+    summary = os.environ.get('GITHUB_STEP_SUMMARY')
+    if summary:
+        with open(summary, 'a') as out:
+            out.write(text)
+    print(text, end='')
+    if os.environ.get('GITHUB_OUTPUT'):
+        with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+            out.write(f'sha={sha}\nwhy={why}\n')
     return 0
 
 
@@ -248,9 +381,11 @@ def asc_wait(args, get=None, sleep=time.sleep, clock=time.monotonic):
 
 # ---- Notice -----------------------------------------------------------------------------------------------------
 
-def notice_body(build, version, sha, share_links, tag, lines, total, run_url):
+def notice_body(build, version, sha, share_links, tag, lines, total, run_url, why=''):
     body = [f'@{deploy_check.OWNER_LOGIN} Build {build} is ready to upload to TestFlight, and it is waiting for your OK.',
             '', 'What would ship.'] + summary_lines(build, version, sha, share_links, tag, lines, total)[1:]
+    if why:
+        body += ['', f'Commit: {sha[:9]}, {why}.']
     body += ['', f'Share-link creation is {share_links} in this build. It goes to App Store Connect only; '
              'no tester group is changed by this run.',
              f'To upload it, open the run and tap "Review deployments", then Approve: {run_url}',
@@ -263,7 +398,7 @@ def notice(args, run=git, api=deploy_check.gh):
     lines, total = changes_since(tag, args.sha, run)
     if not tag:
         lines = [run('log', '-1', '--format=%h %s', args.sha).strip()]
-    body = notice_body(args.build, args.version, args.sha, args.share_links, tag, lines, total, args.run_url)
+    body = notice_body(args.build, args.version, args.sha, args.share_links, tag, lines, total, args.run_url, getattr(args, 'why', ''))
     if args.dry_run:
         print(body, end='')
         return 0
@@ -395,7 +530,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description='Checks around a gated TestFlight upload.')
     sub = parser.add_subparsers(dest='command', required=True)
     parts = {name: sub.add_parser(name)
-             for name in ('plan', 'asc-check', 'notice', 'gate', 'archive', 'asc-wait', 'tag')}
+             for name in ('plan', 'asc-check', 'notice', 'gate', 'archive', 'asc-wait', 'tag', 'pick')}
     for name in ('plan', 'notice', 'archive', 'tag'):
         parts[name].add_argument('--sha', required=True)
     for name in ('plan', 'notice', 'archive'):
@@ -407,6 +542,9 @@ def main(argv=None):
     parts['plan'].add_argument('--started-by', required=True, help='github.triggering_actor')
     parts['notice'].add_argument('--last-tag', default='')
     parts['notice'].add_argument('--run-url', required=True)
+    parts['notice'].add_argument('--why', default='')
+    parts['pick'].add_argument('--choice', default='', help='the workflow\'s commit input')
+    parts['pick'].add_argument('--head', required=True, help='github.sha, main\'s head')
     parts['notice'].add_argument('--dry-run', action='store_true')
     parts['gate'].add_argument('--run-id', type=int, required=True)
     parts['archive'].add_argument('--archive', required=True)
@@ -415,7 +553,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if getattr(args, 'sha', None) is not None and not re.fullmatch(r'[0-9a-f]{40}', args.sha):
         parser.error('--sha must be a full commit hash')
-    commands = {'plan': plan, 'asc-check': asc_check, 'notice': notice, 'gate': gate, 'archive': archive,
+    if getattr(args, 'head', None) is not None and not re.fullmatch(r'[0-9a-f]{40}', args.head):
+        parser.error('--head must be a full commit hash')
+    commands = {'pick': pick, 'plan': plan, 'asc-check': asc_check, 'notice': notice, 'gate': gate, 'archive': archive,
                 'asc-wait': asc_wait, 'tag': tag}
     try:
         return commands[args.command](args)

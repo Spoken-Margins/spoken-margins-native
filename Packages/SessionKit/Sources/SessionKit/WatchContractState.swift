@@ -24,8 +24,16 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
     }
 
     public struct Held: Codable, Equatable, Sendable, Identifiable {
+        /// What the Watch holds (#6527): a spoken Margin with its recording, or a Mark, which has none.
+        public enum Kind: String, Codable, Equatable, Sendable {
+            case margin
+            case mark
+        }
+
         public var transfer: WatchMarginTransfer
-        /// The recording's file name in the Watch's recordings folder.
+        /// The recording's file name in the Watch's recordings folder. A Mark's names no file that exists
+        /// (`<id>.mark`), never an empty name, which resolves to the recordings folder itself: a build that doesn't know
+        /// Marks then finds no file to send or remove, and every file operation here asks `recordingFileName` instead.
         public var fileName: String
         public var status: Status
         /// When it was saved, by the Watch's clock.
@@ -35,8 +43,15 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
         /// what a phone before #6532 said for a recording it had thrown away at the refusal, so it is no proof the phone
         /// holds it. Absent in state saved by an earlier build.
         public var refusedFor: String?
+        /// Absent in every row saved before #6527, and for a spoken Margin: those read as a Margin.
+        public var kind: Kind?
 
         public var id: String { transfer.id }
+
+        public var isMark: Bool { kind == .mark }
+
+        /// The recording to send or remove, or nil for a Mark, which has none. Every file operation reads this.
+        public var recordingFileName: String? { isMark ? nil : fileName }
     }
 
     /// A Margin the phone filed: kept, without audio, so the Watch can say where it went.
@@ -175,6 +190,8 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
         case ignored
         /// The phone filed it: delete this recording file.
         case filed(fileName: String)
+        /// The phone filed a Mark (#6527): there is no file to delete.
+        case filedMark
         /// The transfer was damaged: it is sent again on the next turn.
         case willResend
         /// The phone refused it: it waits with Retry and Delete.
@@ -225,8 +242,11 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
         held(id) == nil && (filed.contains { $0.id == id } || deleted.contains(id))
     }
 
-    /// Margins not yet filed: the "1 waiting" count on Home.
+    /// Margins not yet filed: the "1 waiting" count on Home. Marks count too (#6527).
     public var waitingCount: Int { held.count }
+
+    /// The recording file names the Watch still holds, for the launch's orphan check. A Mark names none.
+    public var recordingFileNames: Set<String> { Set(held.compactMap(\.recordingFileName)) }
 
     // MARK: Recording and sending
 
@@ -234,6 +254,17 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
     public mutating func record(_ transfer: WatchMarginTransfer, fileName: String, now: Date) {
         guard held(transfer.id) == nil, !deleted.contains(transfer.id), !filed.contains(where: { $0.id == transfer.id }) else { return }
         held.append(Held(transfer: transfer, fileName: fileName, status: .saved, savedAt: now))
+    }
+
+    /// A Mark tapped on the Watch (#6527): held like a Margin, sent as a message, never as a file.
+    public mutating func recordMark(_ transfer: WatchMarginTransfer, now: Date) {
+        guard held(transfer.id) == nil, !deleted.contains(transfer.id), !filed.contains(where: { $0.id == transfer.id }) else { return }
+        var mark = transfer
+        mark.durationMs = 0
+        mark.sha256 = ""
+        held.append(Held(
+            transfer: mark, fileName: "\(WatchMarginTransfer.safeFileStem(mark.id)).mark", status: .saved, savedAt: now, kind: .mark
+        ))
     }
 
     /// The ids to hand to WatchConnectivity now, oldest first: never sent, failed, or sent `retryAfter` ago with no
@@ -312,7 +343,8 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
                 place: Filed.Place(answer: answer), positionMs: answer.positionMs
             ))
             filed = Array(filed.suffix(Self.filedKept))
-            return .filed(fileName: item.fileName)
+            guard let fileName = item.recordingFileName else { return .filedMark }
+            return .filed(fileName: fileName)
         }
         if !answer.receipt.confirmsDelivery {
             held[index].status = .saved
@@ -337,13 +369,18 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
         held[index].lastError = "retried by the listener"
     }
 
-    /// Delete: the Watch lets go of it. Returns the recording's file name to remove.
+    /// Delete: the Watch lets go of it. Returns the recording's file name to remove (nil for a Mark, or when not held).
     public mutating func delete(_ id: String) -> String? {
+        remove(id)?.recordingFileName
+    }
+
+    /// Delete, returning what was held, so the caller removes a recording only when there is one (#6527).
+    public mutating func remove(_ id: String) -> Held? {
         guard let index = held.firstIndex(where: { $0.id == id }) else { return nil }
         let item = held.remove(at: index)
         deleted.append(item.id)
         deleted = Array(deleted.suffix(500))
-        return item.fileName
+        return item
     }
 
     // MARK: Showing it
@@ -409,6 +446,77 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
         guard (2...3).contains(parts.count), parts.allSatisfy({ $0 != nil }) else { return nil }
         let seconds = parts.compactMap { $0 }.reduce(0) { $0 * 60 + $1 }
         return seconds * 1_000
+    }
+}
+
+// MARK: Marks and the Waiting row (#6527, #6525)
+
+extension WatchMarginLedger {
+    /// The ids of held Marks to send now, by the same rule as recordings (`due`). They go as messages, never files.
+    public func dueMarks(now: Date, inFlight: Set<String> = []) -> [String] {
+        due(now: now, inFlight: inFlight).filter { held($0)?.isMark == true }
+    }
+
+    /// The one-line state trailing the Mark row while the last Mark is news (#6527 item 3): a symbol whose shape carries
+    /// the state, and for a filed Mark where it landed ("at 1:10"). Nil once it is no longer news, so the row reads
+    /// plain "Mark" again. Its height never changes.
+    public struct MarkState: Equatable, Sendable {
+        public var symbol: String
+        /// "at 1:10", or nil.
+        public var words: String?
+        /// For VoiceOver: "Marked, filed in Budget meeting, about 1:10".
+        public var spoken: String
+    }
+
+    public func markState(_ id: String, now: Date) -> MarkState? {
+        guard isNews(id, now: now) else { return nil }
+        if let item = held(id) {
+            switch item.status {
+            case .rejected(let reason):
+                return MarkState(symbol: "exclamationmark.triangle", words: nil, spoken: "Mark not filed: \(reason)")
+            case .saved, .sent:
+                let display: Display = now.timeIntervalSince(item.savedAt) >= WatchContract.waitingAfter ? .waitingForIPhone : .savedOnWatch
+                return MarkState(symbol: display.symbol, words: nil, spoken: "Marked, \(display.words.lowercased())")
+            }
+        }
+        guard let done = filed.last(where: { $0.id == id }) else { return nil }
+        let place = done.resolvedPlace
+        let positionMs = place == .quick || place == .unknown ? nil : done.positionMs
+        let sentence = done.words.prefix(1).lowercased() + done.words.dropFirst()
+        return MarkState(
+            symbol: "checkmark", words: positionMs.map { "at \(WatchContractFormat.clock(ms: $0))" }, spoken: "Marked, \(sentence)"
+        )
+    }
+}
+
+/// The sheet Delete opens on a Waiting row (#6525): every held Margin is one the phone has not confirmed (filed ones
+/// leave the ledger at once), so Delete always asks first.
+public struct WatchDeleteAsk: Equatable, Sendable {
+    /// "Delete this Margin?", or "Delete this Mark?".
+    public var title: String
+    /// "Not on iPhone yet · 0:18"; a Mark has no length.
+    public var detail: String
+    /// What VoiceOver says for the row's two buttons: "Retry the 10:42 Margin", "Delete the 10:42 Margin".
+    public var retryLabel: String
+    public var deleteLabel: String
+
+    public static let notOnIPhone = "Not on iPhone yet"
+
+    public init(_ item: WatchMarginLedger.Held, timeZone: TimeZone = .current) {
+        let noun = item.isMark ? "Mark" : "Margin"
+        title = "Delete this \(noun)?"
+        detail = item.isMark
+            ? Self.notOnIPhone
+            : "\(Self.notOnIPhone) · \(WatchContractFormat.clock(ms: item.transfer.durationMs))"
+        let time = WatchContractFormat.timeOfDay(item.transfer.wallStart, timeZone: timeZone)
+        retryLabel = "Retry the \(time) \(noun)"
+        deleteLabel = "Delete the \(time) \(noun)"
+    }
+
+    /// Whether the sheet for `id` still has something to ask about. The phone may file the Margin while the sheet is
+    /// open: then it leaves the ledger, and the sheet closes itself with nothing deleted.
+    public static func stillAsks(_ id: String, in ledger: WatchMarginLedger) -> Bool {
+        ledger.held(id) != nil
     }
 }
 
@@ -675,6 +783,18 @@ public struct WatchSessionModel: Codable, Equatable, Sendable {
         local = session // shown running until the phone's board agrees
         lastEnded = nil
         endNote = nil
+        return session.id
+    }
+
+    /// "Your place" set on the Watch (#6527 item 4): the running session's source was at `clockMs` at `at`. Updates the
+    /// Watch's own copy at once, so the state line reads "about 1:23" before the phone answers; the phone's next board
+    /// carries what it set. Returns the session's id, to send, or nil when no session runs.
+    public mutating func setClock(clockMs: Int, at: Date, now: Date) -> String? {
+        guard let (session, _) = running(now: now) else { return nil }
+        let sinceStart = WatchContract.milliseconds(seconds: max(0, at.timeIntervalSince(session.startedAt)))
+        let start = clockMs - sinceStart
+        if local?.id == session.id { local?.startPositionMs = start }
+        if board?.running?.id == session.id { board?.running?.startPositionMs = start }
         return session.id
     }
 

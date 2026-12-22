@@ -324,6 +324,26 @@ final class StopLayerPlanTests: XCTestCase {
         XCTAssertEqual(moved.first, try XCTUnwrap(managed.rows.first?.offset) + 31)
     }
 
+    /// A podcast taster's stop is placed by time (#6491). When the episode's transcript later becomes its text, the text
+    /// pass must leave it alone: re-placing it by characters would drop its time and the player could no longer land.
+    func testAPodcastTastersTimePlacedStopIsNeverReplacedByText() throws {
+        let store = InMemorySessionRepository()
+        let item = try LongEssay.item(id: "episode")
+        let taster = SourceCatalogTaster(
+            url: "https://show.example.com/42", title: "Episode 42", source: "Show", quote: "A passage long enough to be a quote here.",
+            note: "Why this moment.", minutes: 40, startPercent: 50,
+            episode: SourceCatalogTasterEpisode(feedURL: "https://show.example.com/feed.xml", guid: "42"))
+        let made = PodcastTasterStops.records(
+            itemId: item.id, identity: SharedItemIdentity(itemType: .podcast, canonicalURL: "https://show.example.com/feed.xml", title: "Episode 42"),
+            taster: taster, resolution: PodcastTasterPlacement.resolution(transcriptMs: 1_200_000, adsShiftTimes: false, durationMs: nil, startPercent: 50),
+            layerId: "T", now: Date())
+        _ = try store.importCommentaryLayer(made.layer, interjections: made.stops)
+        let layer = try XCTUnwrap(try store.loadImportedCommentaryLayer(id: "T"))
+        XCTAssertFalse(StopLayerPlan.needsPlacement(layer, textEditionSHA256: "any-edition"))
+        XCTAssertEqual(try StopLayerPlan.placePending(itemId: item.id, item: item, store: store), 0)
+        XCTAssertEqual(try store.loadImportedCommentaryInterjections(layerId: "T").first?.resolution.localMediaTimeMs, 1_200_000)
+    }
+
     /// A set waiting for its article's text is titled by its stops, on the item screen's card and in Manage: it read
     /// "0 stops from Claude", as if the AI had found nothing.
     func testAWaitingSetIsTitledByItsStops() throws {

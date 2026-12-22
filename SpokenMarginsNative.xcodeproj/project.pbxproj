@@ -55,6 +55,7 @@
 		6F5DFC5F4C769E46FE30EFBD /* SamplePaper in Resources */ = {isa = PBXBuildFile; fileRef = 450D9E2747B8329A14932166 /* SamplePaper */; };
 		71B86095F8D6F351C9B266F6 /* WatchOneTapRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60B1E4E7560C333DF4DBE526 /* WatchOneTapRecord.swift */; };
 		743C3A98AF0A4F6C6CEB0477 /* sharing-loop-sam-margin.spokenmargins in Resources */ = {isa = PBXBuildFile; fileRef = 12BCAD96EDD33184A779F29E /* sharing-loop-sam-margin.spokenmargins */; };
+		74CE4ECF69B039FF0A1366F3 /* ShareAttemptFailure.swift in Sources */ = {isa = PBXBuildFile; fileRef = 838F9A73D3449159D88A569D /* ShareAttemptFailure.swift */; };
 		759A636FBB051FE185153C48 /* CompactCommandInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FCE0AD069AAE865F7860A7D /* CompactCommandInbox.swift */; };
 		76005D25F3CFA0070E96DA24 /* ClipboardIntakeClassifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCF082C6D01456C6743B188A /* ClipboardIntakeClassifier.swift */; };
 		78065128412B4F94A3B7B6FD /* LiveSessionMarkInbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4862005D70FCAAD37CE521AA /* LiveSessionMarkInbox.swift */; };
@@ -239,6 +240,7 @@
 		6EADF0ADF906AD86C7BAA9FB /* SharedPDFTooLarge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedPDFTooLarge.swift; sourceTree = "<group>"; };
 		742BEE6988765C9B1F078C8B /* icon-256.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "icon-256.png"; sourceTree = "<group>"; };
 		79C73610A77492D5B579839B /* Kitten */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Kitten; path = App/SpokenMarginsApp/Resources/Kitten; sourceTree = SOURCE_ROOT; };
+		838F9A73D3449159D88A569D /* ShareAttemptFailure.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareAttemptFailure.swift; sourceTree = "<group>"; };
 		8C1BFB86196C5C1BE2E52BEF /* Defuddle-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "Defuddle-LICENSE.txt"; sourceTree = "<group>"; };
 		8F367ACB3F416E7998733B56 /* sharing-loop-sam-reply.spokenmargins */ = {isa = PBXFileReference; path = "sharing-loop-sam-reply.spokenmargins"; sourceTree = "<group>"; };
 		8F3CB8553EF550E6A50DC56F /* Kokoro */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Kokoro; path = App/SpokenMarginsApp/Resources/Kokoro; sourceTree = SOURCE_ROOT; };
@@ -567,6 +569,7 @@
 				4862005D70FCAAD37CE521AA /* LiveSessionMarkInbox.swift */,
 				5990E7D7943F6BA780972F84 /* MeetingDocTitle.swift */,
 				261FBCD93B6140C45A4FF81F /* PlainTextFileDecoding.swift */,
+				838F9A73D3449159D88A569D /* ShareAttemptFailure.swift */,
 				B7320FFAE0B872D361CC2789 /* SharedAudioHandoffFolder.swift */,
 				560D52A721FF5CC518CC1D21 /* SharedFileBatchFolder.swift */,
 				6EADF0ADF906AD86C7BAA9FB /* SharedPDFTooLarge.swift */,
@@ -1151,6 +1154,7 @@
 				EDDCF26F9D6C48C4A0082CFC /* ListenerErrorText.swift in Sources */,
 				41572750371458FB46B2BF6C /* MeetingDocTitle.swift in Sources */,
 				9DF71AB10602E88078877626 /* PlainTextFileDecoding.swift in Sources */,
+				74CE4ECF69B039FF0A1366F3 /* ShareAttemptFailure.swift in Sources */,
 				B83FE4278E98C22E2A7E57FB /* ShareSheetRouting.swift in Sources */,
 				4107C26D658CC87B390521AA /* SharedAudioHandoffFolder.swift in Sources */,
 				55C079B996E489E154D8A07A /* SharedFileBatchFolder.swift in Sources */,

@@ -23,6 +23,9 @@ final class WatchMarginRecorder: ObservableObject {
     @Published private(set) var plan: WatchRecordingPlan?
     /// An item was loaded when this recording began, so the listener chose a target and the screen names it.
     @Published private(set) var choiceWasShown = false
+    /// This recording shows the one-time note about other voices in place of the meeting hint (#6527 item 6). Fixed when
+    /// the recording starts, so the lines never change under the listener.
+    @Published private(set) var showsVoicesNote = false
 
     /// The microphone level while recording, for the level bars beside the clock (#5621). Not published: the bars read it
     /// on their own fast timeline, so Home's once-a-second redraw is not touched.
@@ -103,6 +106,20 @@ final class WatchMarginRecorder: ObservableObject {
     /// named either. Home's buttons leave it out and use the board as Home shows it.
     func start(target: WatchRecordingTarget = .session, oneTapNowPlaying: WatchNowPlaying?? = nil) async {
         guard !isRecording else { return }
+        #if DEBUG
+        // A sample-data launch writes no recording: one would be adopted and sent to the phone on the next real launch.
+        if link.isSampleLaunch {
+            state = .failed("Sample screen: nothing is recorded.")
+            return
+        }
+        #endif
+        // A full Watch records nothing (#6527 item 1): Record is drawn dimmed, and a tap says why, through the same failed
+        // line any start failure uses, with a failure tap on the wrist. The free space is read now, not from Home's last read.
+        if WatchStorage.refusesRecording(freeBytes: await link.freeBytesNow()) {
+            WKInterfaceDevice.current().play(.failure)
+            state = .failed(WatchStorage.fullWords)
+            return
+        }
         guard await AVAudioApplication.requestRecordPermission() else {
             state = .failed("Spoken Margins can't use the microphone. Turn it on in the Watch app on your iPhone.")
             return
@@ -126,6 +143,8 @@ final class WatchMarginRecorder: ObservableObject {
             if let pause = plan.pauseOnStart, !link.sendTransport(pause) { plan.pausedPhone = false }
             self.plan = plan
             choiceWasShown = nowPlaying != nil
+            showsVoicesNote = target == .session
+                && link.home(now: now).session?.kind.showsVoicesNote(alreadyShown: WatchVoicesNote.wasShown) == true
             state = .recording(since: now)
             pollLevel(startedAt: now)
         } catch {
@@ -141,8 +160,10 @@ final class WatchMarginRecorder: ObservableObject {
         state = .idle
         self.plan = nil
         stopPollingLevel()
+        recordingEnded()
         let finished = await capture.stop()
         playStopHaptics()
+        link.readFreeSpace(force: true)
         // Done plays the paused item again through the Margin itself (#6695): its details on the fast lane and its file
         // on the sure lane both carry the item, and the phone resumes on the first to arrive. A bare Play went on the
         // fast lane once, and was lost whenever a locked phone couldn't take it at that moment.
@@ -163,9 +184,36 @@ final class WatchMarginRecorder: ObservableObject {
         state = .idle
         self.plan = nil
         stopPollingLevel()
+        recordingEnded() // Discard, and the silent-start discard (#6707), count as seeing the note
         await capture.discard()
         resumePhone(after: plan)
     }
+
+    /// The recording ended by any route: once the voices note has been on screen, it never shows again (#6527).
+    private func recordingEnded() {
+        var real = true
+        #if DEBUG
+        real = !link.isSampleLaunch // a sample screen never sets the real flag
+        #endif
+        if showsVoicesNote, real { WatchVoicesNote.wasShown = true }
+        showsVoicesNote = false
+    }
+
+    #if DEBUG
+    /// A debug launch's recording screen with sample data (`WatchDebugScreen`): the screen as it looks while recording,
+    /// with no microphone, no file and nothing sent.
+    func showSampleRecording(target: WatchRecordingTarget, voicesNote: Bool, since: Date) {
+        plan = WatchRecordingPlan(target: target)
+        choiceWasShown = false
+        showsVoicesNote = voicesNote
+        state = .recording(since: since)
+    }
+
+    /// A debug launch's failed line, as after a tap on a full Watch's Record.
+    func showSampleFailure(_ message: String) {
+        state = .failed(message)
+    }
+    #endif
 
     /// Two clicks, a quarter second apart: the recording stopped (#5621). Discard plays none.
     private func playStopHaptics() {
@@ -327,6 +375,17 @@ actor WatchMarginCapture {
             case .noFolder: "The Watch has no room for the recording."
             }
         }
+    }
+}
+
+/// Whether the one-time note about other voices has been on screen on this Watch (#6527 item 6), kept in the Watch's
+/// own defaults. Absent on a Watch upgraded from an earlier build, so the note shows once there too.
+enum WatchVoicesNote {
+    static let defaultsKey = "WatchVoicesNoteShown"
+
+    @MainActor static var wasShown: Bool {
+        get { UserDefaults.standard.bool(forKey: defaultsKey) }
+        set { UserDefaults.standard.set(newValue, forKey: defaultsKey) }
     }
 }
 

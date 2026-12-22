@@ -54,6 +54,9 @@ PREFIX = 'claude/'
 BASE = 'main'
 MAX_AGE_DAYS = 7
 HISTORY = 20
+# A dispatched run leaves a branch pushed this recently to that branch's own dispatch (#6691); the scheduled sweep and
+# the dispatched runs after this long pick it up if its own dispatch failed.
+OWN_DISPATCH_GRACE = dt.timedelta(minutes=10)
 ALLOWED_LABELS = frozenset({'automerge'})
 # Branch names GitHub allows that are also safe to echo into a summary; a workflow_dispatch input is held to this too.
 BRANCH_RE = re.compile(r'^claude/[A-Za-z0-9._/-]{1,200}$')
@@ -304,6 +307,15 @@ class GitHub:
                           {'title': request.title, 'head': branch, 'base': BASE, 'body': pr_body(request, branch, oid)})
         return answer['number']
 
+    def open_pr_numbers(self, branch: str) -> list[int]:
+        """Numbers of the open PRs into `main` with this branch as their head, lowest first."""
+        query = f'repos/{self.repo}/pulls?head={self.owner}:{branch}&base={BASE}&state=open&per_page=100'
+        answer = self._gh([query])
+        return sorted(pr['number'] for pr in answer or [] if isinstance(pr, dict) and pr.get('number'))
+
+    def close_pr(self, number: int) -> None:
+        self._gh([f'repos/{self.repo}/pulls/{number}', '-X', 'PATCH', '--input', '-'], {'state': 'closed'})
+
     def add_labels(self, number: int, labels: tuple[str, ...]) -> None:
         self._gh([f'repos/{self.repo}/issues/{number}/labels', '-X', 'POST', '--input', '-'], {'labels': list(labels)})
 
@@ -313,13 +325,30 @@ def has_request_headline(history: list[dict]) -> bool:
     return any(HEADLINE_RE.match(c.get('messageHeadline') or '') and is_empty(c) for c in history)
 
 
+def waited_past_own_dispatch(refs: list[dict], now: dt.datetime) -> set[str]:
+    """Branch names whose tip is at least OWN_DISPATCH_GRACE old: their own session's dispatch would have run by now."""
+    names = set()
+    for ref in refs:
+        when = (ref.get('target') or {}).get('committedDate')
+        if when and now - parse_time(when) >= OWN_DISPATCH_GRACE:
+            names.add(PREFIX + (ref.get('name') or ''))
+    return names
+
+
 def find(gh: GitHub, now: dt.datetime, extra: list[str] | None = None) -> list[str]:
     """Most recent `claude/` branches have no PR and never ask for one (188 of 338 on 2026-11-23), so first read only
     first lines, then full messages for the few branches whose first lines include a request.
 
-    Every run is a full sweep, a dispatch for one branch included (`extra` only adds names): the VPS backstop and the
-    sweep's rule 15 count any run as one, so a branch-only run must not leave another session's failed dispatch behind."""
-    names = sorted(set(recent_candidates(gh.claude_refs(), now)) | set(extra or []))
+    A scheduled run (no `extra`) sweeps every branch. A dispatched run takes its own branch, and another branch only
+    once that branch's tip is OWN_DISPATCH_GRACE old (#6691): a fresh branch is left to its own session's dispatch, so a
+    run for branch A never picks a branch B pushed at the same moment. It still rescues an older one, because the VPS
+    backstop and the sweep's rule 15 count any run as one, so a dispatched run must not leave another session's failed
+    dispatch behind."""
+    refs = gh.claude_refs()
+    candidates = set(recent_candidates(refs, now))
+    if extra:
+        candidates = (candidates & waited_past_own_dispatch(refs, now)) | set(extra)
+    names = sorted(candidates)
     if not names:
         return []
     refs, headlines = gh.branches(names, full=False)
@@ -330,6 +359,27 @@ def find(gh: GitHub, now: dt.datetime, extra: list[str] | None = None) -> list[s
         return []
     refs, ahead = gh.branches(asking)
     return pick(refs, ahead, now)
+
+
+def keep_one_pr(gh: GitHub, branch: str, number: int) -> tuple[int, str]:
+    """After opening #number, make sure the branch has one open PR (#6691). GitHub does not refuse a second PR for a
+    head when two runs ask in the same second (#6688 and #6689, 2026-12-20), so every run that opened a PR looks again
+    and closes every open PR on the branch but the lowest, the first one opened. The run that opened last sees both
+    unless GitHub's list lags its create; the workflow's one concurrency group is the main guard, this is the backstop. Returns (the PR kept, a problem to log or '')."""
+    try:
+        numbers = gh.open_pr_numbers(branch)
+    except RuntimeError as err:
+        return number, f'could not check for a duplicate PR ({err})'
+    if len(numbers) < 2:
+        return number, ''
+    kept = numbers[0]
+    problems = []
+    for extra in numbers[1:]:
+        try:
+            gh.close_pr(extra)
+        except RuntimeError as err:
+            problems.append(f'duplicate #{extra} NOT closed ({err}): close it by hand')
+    return kept, '; '.join(problems)
 
 
 def open_prs(gh: GitHub, names: list[str], now: dt.datetime, log=print) -> tuple[list[tuple[str, int]], int]:
@@ -352,6 +402,13 @@ def open_prs(gh: GitHub, names: list[str], now: dt.datetime, log=print) -> tuple
                 failures += 1
             continue
         line = f'{name}: opened #{number} "{request.title}"'
+        kept, problem = keep_one_pr(gh, name, number)
+        if problem:
+            line += f'; {problem}'
+            failures += 1
+        if kept != number:
+            log(f'{line}; closed it as a duplicate of #{kept}, which a run racing this one opened')
+            continue
         if request.labels:
             try:
                 gh.add_labels(number, request.labels)

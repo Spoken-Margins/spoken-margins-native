@@ -8,6 +8,10 @@ Subcommands:
 - run --sha SHA --tests "A B" --out FILE: the named test classes (or, with none, both whole plans) through
   main_t3.py's T3 machinery on a fresh simulator clone. It makes no GitHub call and needs no token: the job that runs
   it, on the branch's own code, holds `contents: read` only. It writes FILE (the result) and exits 0 only on a pass.
+- yield --run-id ID: before the Mac job, on Linux with `actions: read`, waits while merge groups have a Mac job
+  waiting, or while BRANCH_MAC_CAP other branch-t3 runs hold Macs, so the merge queue goes first (#6482). It polls
+  every YIELD_POLL_SECONDS and goes ahead at YIELD_CEILING_SECONDS, or at once if it can't read the queue, and leaves
+  how long it waited for the report.
 - report --result FILE --run-url URL [--pr N]: the trusted job, running main's copy of this file with
   `pull-requests: write`, posts the result on pull request N and in the job summary. The result is data here.
 
@@ -22,6 +26,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import main_t3 as T  # noqa: E402
@@ -33,6 +38,23 @@ SELECTOR = re.compile(r'[A-Za-z_][A-Za-z0-9_]*(?:/[A-Za-z_][A-Za-z0-9_]*(?:\(\))
 APP_TEST_TARGET = 'SpokenMarginsAppTests'
 COMMENT_LIMIT = 60000  # GitHub's comment limit is 65536
 STATES = ('success', 'failure', 'error')
+
+# ---- Yielding hosted Macs to the merge queue (#6482) ----
+# On 2026-12-18 twelve branch-t3 runs in 2.5 hours took hosted Macs while merge-group Mac jobs waited a median of
+# 16 and up to 94 minutes: GitHub hands runners out first come, first served. A branch run now waits on Linux first.
+MAC_LABEL = 'xcode-27'
+# The merge-group workflows that hold a Mac job (test_branch_t3.py keeps this equal to the workflow files).
+MERGE_MAC_WORKFLOWS = ('.github/workflows/hosted-portable.yml', '.github/workflows/hosted-web.yml')
+TEST_JOB = 'branch-t3: app tests on the branch'
+YIELD_JOB = 'branch-t3: wait for the merge queue'
+# The plan allows five Macs and the queue asks for up to six (three groups of two), so at most two branch runs at once.
+BRANCH_MAC_CAP = 2
+# A poll costs about ten API calls, and every Actions token in the repository shares about 1,000 an hour, so a
+# five-minute poll keeps even a dozen waiting runs near that budget; below API_RESERVE left it skips the poll.
+YIELD_POLL_SECONDS = 300
+API_RESERVE = 300
+YIELD_CEILING_SECONDS = 3600
+NOT_STARTED = ('queued', 'waiting', 'pending', 'requested')
 
 
 # ---- Pure logic (scripts/tests/test_branch_t3.py) -------------------------------------------------
@@ -77,7 +99,80 @@ def group(names: list, plans: dict) -> tuple:
     return plan_for_tests(names, plans)
 
 
-def comment_body(result: dict, run_url: str) -> str:
+def yield_decision(merge_waiting: int, branch_holding: int, waited: float,
+                   ceiling: float = YIELD_CEILING_SECONDS, cap: int = BRANCH_MAC_CAP) -> tuple:
+    """('wait' | 'go', why) for a branch run about to take a Mac."""
+    if merge_waiting:
+        why = f'{merge_waiting} merge-group Mac job(s) waiting for a runner'
+    elif branch_holding >= cap:
+        why = f'{branch_holding} other branch-t3 run(s) hold Macs (at most {cap} at once)'
+    else:
+        return 'go', 'no merge-group Mac job waiting'
+    if waited >= ceiling:
+        return 'go', f'went ahead at the {int(ceiling // 60)}-minute ceiling: {why}'
+    return 'wait', why
+
+
+def merge_mac_jobs_waiting(runs: list, jobs_of) -> int:
+    """Mac jobs of unfinished merge-group runs that have no runner yet. `jobs_of(run)` returns the run's jobs."""
+    count = 0
+    for run in runs:
+        if str(run.get('path') or '').split('@')[0] not in MERGE_MAC_WORKFLOWS or run.get('status') == 'completed':
+            continue
+        count += sum(1 for job in jobs_of(run)
+                     if job.get('status') in NOT_STARTED and MAC_LABEL in (job.get('labels') or []))
+    return count
+
+
+def branch_runs_holding_macs(runs: list, jobs_of, own_run_id: int) -> int:
+    """Other branch-t3 runs past their wait whose Mac job has not finished. A run still in its own wait is not
+    counted, or two waiting runs would hold each other until the ceiling."""
+    count = 0
+    for run in runs:
+        if int(run.get('id') or 0) == own_run_id or run.get('status') == 'completed':
+            continue
+        jobs = {job.get('name'): job for job in jobs_of(run)}
+        waiter, test = jobs.get(YIELD_JOB), jobs.get(TEST_JOB)
+        if test and test.get('status') != 'completed' and (waiter is None or waiter.get('status') == 'completed'):
+            count += 1
+    return count
+
+
+def wait_for_the_queue(snapshot, sleep=time.sleep, clock=time.monotonic,
+                       poll: float = YIELD_POLL_SECONDS, ceiling: float = YIELD_CEILING_SECONDS,
+                       budget=lambda: API_RESERVE) -> tuple:
+    """Polls `snapshot()` -> (merge_waiting, branch_holding) until it may go. Returns (seconds waited, why).
+    A snapshot that raises goes ahead: a fault in this check never holds a requested run. While `budget()` (API calls
+    left) is under API_RESERVE it keeps the last answer instead of polling, so waiting runs can't drain the token."""
+    start = clock()
+    last = None
+    while True:
+        waited = clock() - start
+        try:
+            if last is None or budget() >= API_RESERVE:
+                last = snapshot()
+            merge_waiting, branch_holding = last
+        except Exception as error:  # noqa: BLE001
+            return waited, f'went ahead: could not read the queue ({T.truncate(str(error), 200)})'
+        action, why = yield_decision(merge_waiting, branch_holding, waited, ceiling)
+        print(f'{int(waited)}s: {action}: {why}', flush=True)
+        if action == 'go':
+            return waited, why
+        sleep(min(poll, max(1.0, ceiling - waited)))
+
+
+def yield_line(waited: float, why: str) -> str:
+    """The report's line about the wait, or '' when the run did not wait."""
+    minutes = round(max(0.0, waited) / 60)
+    why = T.truncate(why, 200)
+    if minutes >= 1:
+        return f'- Waited {minutes} min for the merge queue\'s Macs before starting ({why}).'
+    if why.startswith('went ahead'):
+        return f'- Did not wait for the merge queue: {why}.'
+    return ''
+
+
+def comment_body(result: dict, run_url: str, waited_line: str = '') -> str:
     """The pull request comment for a result read from the test job's file (untrusted text is cut and quoted)."""
     state = result.get('state') if result.get('state') in STATES else 'error'
     sha = re.sub(r'[^0-9a-f]', '', str(result.get('sha') or ''))[:40]
@@ -90,6 +185,8 @@ def comment_body(result: dict, run_url: str) -> str:
     lines = [MARKER, f'**branch-t3 {words}** on `{sha[:7]}`: {scope}.', '',
              f'- {T.truncate(str(result.get("description") or ""), 300)}',
              f'- Passed: {int(res.get("passed") or 0)}. Failed: {failed_count}.']
+    if waited_line:
+        lines.append(waited_line)
     if res.get('retried'):
         lines.append('- Passed on retry (counts as a pass): ' +
                      ', '.join(T.short_test(str(t)) for t in res['retried'][:20]))
@@ -157,12 +254,42 @@ def command_report(args) -> int:
             raise ValueError('not an object')
     except (OSError, ValueError):
         result = {'state': 'error', 'sha': args.sha, 'description': 'the test job left no result (it stopped early)'}
-    body = comment_body(result, args.run_url)
+    try:
+        waited = float(args.waited_seconds or 0)
+    except ValueError:
+        waited = 0.0
+    body = comment_body(result, args.run_url, yield_line(waited, re.sub(r'[`<>\n]', ' ', args.yield_note or '')))
     T.write_summary(body)
     print(body)
     if args.pr:
         T.gh('api', '-X', 'POST', f'repos/{T.repo()}/issues/{args.pr}/comments', '--input', '-',
              stdin=json.dumps({'body': body + '\n'}))
+    return 0
+
+
+def command_yield(args) -> int:
+    def jobs_of(run):
+        return json.loads(T.gh('api', f'repos/{T.repo()}/actions/runs/{run["id"]}/jobs?filter=latest&per_page=100'))['jobs']
+
+    def snapshot():
+        runs = []
+        for status in ('queued', 'in_progress'):
+            runs += json.loads(T.gh('api', f'repos/{T.repo()}/actions/runs?event=merge_group&status={status}'
+                                           '&per_page=100'))['workflow_runs']
+        merge_waiting = merge_mac_jobs_waiting(runs, jobs_of)
+        if merge_waiting:
+            return merge_waiting, 0
+        branch = json.loads(T.gh('api', f'repos/{T.repo()}/actions/workflows/branch-t3.yml/runs?status=in_progress'
+                                        '&per_page=100'))['workflow_runs']
+        return 0, branch_runs_holding_macs(branch, jobs_of, args.run_id)
+
+    def budget():
+        # /rate_limit itself costs nothing against the limit.
+        return int(json.loads(T.gh('api', 'rate_limit'))['resources']['core']['remaining'])
+
+    waited, why = wait_for_the_queue(snapshot, budget=budget)
+    T.write_outputs(waited=int(waited), note=re.sub(r'[\r\n]', ' ', why))
+    T.write_summary(f'## branch-t3 wait for the merge queue\n\nWaited {int(waited // 60)} min: {why}')
     return 0
 
 
@@ -180,10 +307,14 @@ def main(argv=None) -> int:
     report.add_argument('--run-url', required=True)
     report.add_argument('--sha', default='')
     report.add_argument('--pr', type=int, default=0)
+    report.add_argument('--waited-seconds', default='0')
+    report.add_argument('--yield-note', default='')
+    wait = sub.add_parser('yield')
+    wait.add_argument('--run-id', type=int, default=int(os.environ.get('GITHUB_RUN_ID') or 0))
     args = parser.parse_args(argv)
     if not re.fullmatch(r'[0-9a-f]{40}', getattr(args, 'sha', '') or '0' * 40):
         parser.error('--sha must be a full 40-character commit SHA')
-    return {'run': command_run, 'report': command_report}[args.command](args)
+    return {'run': command_run, 'report': command_report, 'yield': command_yield}[args.command](args)
 
 
 if __name__ == '__main__':
