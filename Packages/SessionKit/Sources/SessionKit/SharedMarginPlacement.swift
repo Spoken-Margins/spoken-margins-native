@@ -163,6 +163,7 @@ extension ImportedCommentaryLayer {
     /// episode has downloaded. A layer that isn't this item's (`.wrongSource`) gets no pass, ever.
     public var awaitsPlacementPass: Bool {
         itemIdentity.itemType == .podcast && sourceResolutionStatus != .wrongSource && resolvedRecipientEditionSHA256 == nil
+            && !PodcastTasterStops.isTimePlaced(self)
     }
 }
 
