@@ -35,7 +35,9 @@ final class ShareLinkRepairTests: XCTestCase {
             ("blocked and private: the block is the one a read can lift", blockedAndPrivate, .showHidesEpisode, true),
             ("private feed", Self.episode(feed: Self.privateFeed), .privateFeed, false),
             ("a file on the phone", Self.episode(enclosure: "file:///episode.mp3", feed: nil), .audioOnlyOnPhone, false),
-            ("an http address", Self.episode(enclosure: "http://media.example.com/episode-12.mp3", feed: nil), .audioOnlyOnPhone, false),
+            ("an http address is on the publisher's server, not the phone", Self.episode(enclosure: "http://media.example.com/episode-12.mp3", feed: nil), .noPublicAudio, false),
+            ("an HTTP address in capitals", Self.episode(enclosure: "HTTP://media.example.com/episode-12.mp3", feed: nil), .noPublicAudio, false),
+            ("no audio address at all", Self.episode(enclosure: "", feed: nil), .audioOnlyOnPhone, false),
             ("open episode the web still refused", Self.episode(), .noPublicAudio, false),
         ]
         for (name, item, cause, offersCheck) in rows {

@@ -27,9 +27,11 @@ public enum ShareLinkRepair {
         case .privateFeed: return .privateFeed
         case nil: break
         }
+        // Only audio with no web address is on the phone. An `http` episode's audio is on the publisher's server; the
+        // packet leaves it out because it needs https, so the friend's link has no public audio link (#6690 audit).
         let audio = item.media?.url?.trimmingCharacters(in: .whitespacesAndNewlines)
         let scheme = audio.flatMap { URLComponents(string: $0)?.scheme?.lowercased() }
-        return scheme == "https" ? .noPublicAudio : .audioOnlyOnPhone
+        return scheme == "https" || scheme == "http" ? .noPublicAudio : .audioOnlyOnPhone
     }
 
     /// The line under the warning's heading, naming the cause in plain words.
