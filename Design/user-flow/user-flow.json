@@ -4604,7 +4604,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Entries: Now Playing Share (PlaybackScreen.swift:747), finished card (PlaybackScreen.swift:606), Margins tab item heading (flow-map e147), item header (e184), Margin detail More (e158); five doors to one sheet. Link is the main button when built with SM_SHARE_LINK_CREATION, file is second (#3750, Build23SenderSharingExperience.swift:397); paused/ended links lead with file (#1728). Returns via the friend's reply file or reply box. returns_via was 'share-replies-back-received' (not a recorded feature).",
+   "notes": "Entries: Now Playing Share (PlaybackScreen.swift:747), finished card (PlaybackScreen.swift:606), Margins tab item heading (flow-map e147), item header (e184), Margin detail More (e158); five doors to one sheet. Link is the main button when built with SM_SHARE_LINK_CREATION, file is second (#3750, Build23SenderSharingExperience.swift:397); paused/ended links lead with file (#1728). When the background play check finds the episode won't play in a browser, the line names the cause from the item and, for a feed block, offers Check the feed again in place; a lifted block makes the next Share link build a new packet (#6109, ShareLinkSender.swift ShareLinkFeedCheckButton). Returns via the friend's reply file or reply box. returns_via was 'share-replies-back-received' (not a recorded feature).",
    "role": "step"
   },
   {
@@ -4826,7 +4826,8 @@
    ],
    "siblings": [
     "footnote-card",
-    "timeline-and-pictures"
+    "timeline-and-pictures",
+    "now-text-jump"
    ],
    "origin": {
     "issue": "#1547 (bug fix; feature predates it)",
@@ -4837,6 +4838,55 @@
    "status": "shipped",
    "notes": "Two doors: tap a passage on the Now pane (PlaybackScreen.swift:268) or the Text icon inside Listening options (PlaybackScreen.swift:1254). Find in text sits only on the Timeline pane's toolbar (PlaybackScreen.swift:476).",
    "role": "control"
+  },
+  {
+   "id": "now-text-jump",
+   "name": "Play from a sentence on Now",
+   "job": "find a place in an item",
+   "use_cases": [
+    "articles",
+    "papers"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "c.first_sound"
+   ],
+   "before": "art.listening",
+   "after": "art.listening",
+   "entry": {
+    "screen": "PlaybackScreen",
+    "taps_from_launch": 1,
+    "cite": "PlaybackLivePassageView.swift (NowSceneRow.jumpStrip)"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "playback moves to a sentence",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "record-margin-button",
+    "written-margin"
+   ],
+   "fed_by": [
+    "now-playing-player"
+   ],
+   "siblings": [
+    "source-text-peek",
+    "timeline-and-pictures",
+    "footnote-card"
+   ],
+   "origin": {
+    "issue": "#5936",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#5936 Design 2026-12-21 (https://claude.ai/artifact/Rs3tafyK9SkgFiv4YYoLtr)"
+   },
+   "status": "merged-unproven",
+   "notes": "A rewind or fast-forward mark in the gutter of every sentence but the playing one; a tap on that strip seeks to the sentence's start and keeps the play state. A row with a Margin shows its diamond instead. The sentence tap still opens the reader.",
+   "role": "control",
+   "distinct_because": "the only door at sentence grain from the text being read"
   },
   {
    "id": "spoken-note",

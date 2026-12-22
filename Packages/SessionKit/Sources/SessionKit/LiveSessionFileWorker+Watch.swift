@@ -80,7 +80,8 @@ extension LiveSessionFileWorker {
             return .answer(WatchMarginAnswer(receipt: receipt, outcome: .rejected, reason: WatchMarginAnswer.deletedOrMovedWords))
         }
         let holder = sessions().values.first { $0.margins.contains { $0.id == transfer.marginId } }
-        let dealtWith = openWatchInbox()?.entry(captureId)?.state == .incorporated
+        let entry = openWatchInbox()?.entry(captureId)
+        let dealtWith = entry?.state == .incorporated
         guard holder != nil || dealtWith else { return .notHeld }
         let destination = recordingURL(for: transfer.audioPath)
         // Only a Margin a session holds gets a recording put back: one dealt with and held by none (refused, or on an
@@ -90,8 +91,17 @@ extension LiveSessionFileWorker {
             : WatchRecordingHold.ensure(destination, from: source, expected: expected, watchSent: transfer.sha256)
         switch hold {
         case let .held(sha):
+            let receipt = WatchMarginReceipt(captureId: captureId, sha256: sha, status: status)
+            if holder == nil, entry?.placedOnItem == true {
+                // Written onto the playing item: said as the first answer said it (#6552). Only this build sends an
+                // "already filed" naming "this episode", and only with these bytes in place, so the Watch may trust it
+                // after a refusal.
+                return .answer(WatchMarginAnswer(
+                    receipt: receipt, outcome: .alreadyFiled, filedIn: WatchMarginAnswer.thisEpisode, positionMs: entry?.itemPositionMs
+                ))
+            }
             return .answer(WatchMarginAnswer(
-                receipt: WatchMarginReceipt(captureId: captureId, sha256: sha, status: status), outcome: .alreadyFiled,
+                receipt: receipt, outcome: .alreadyFiled,
                 sessionId: holder?.id, filedIn: holder.map(Self.name(of:)),
                 positionMs: holder?.margins.first { $0.id == transfer.marginId }?.sessionOffsetMs
             ))
@@ -103,14 +113,16 @@ extension LiveSessionFileWorker {
     }
 
     /// True when the phone filed this Watch recording onto an item rather than a session: the inbox records it as
-    /// filed (`completePlacement`), no session holds it, and the listener hasn't deleted it here.
+    /// written onto the item (`completePlacement`, `placedOnItem`, #6552), no session holds it, and the listener hasn't
+    /// deleted it here. A capture dealt with but refused carries no such mark, so a Watch Delete of it still records
+    /// the deletion.
     public func isFiledOnItem(watchMarginId id: String) -> Bool {
         isFiledOnItem(WatchMarginTransfer(id: id, wallStart: Date(timeIntervalSince1970: 1), durationMs: 0))
     }
 
     private func isFiledOnItem(_ transfer: WatchMarginTransfer) -> Bool {
         let all = sessions() // loads the deletions too
-        guard openWatchInbox()?.entry(transfer.captureId)?.state == .incorporated,
+        guard let entry = openWatchInbox()?.entry(transfer.captureId), entry.state == .incorporated, entry.placedOnItem == true,
               !deletions.marginIds.contains(transfer.marginId) else { return false }
         return !all.values.contains { $0.margins.contains { $0.id == transfer.marginId } }
     }

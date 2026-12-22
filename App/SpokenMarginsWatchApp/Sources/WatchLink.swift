@@ -404,8 +404,8 @@ final class WatchLink: NSObject, ObservableObject {
         saveState()
         switch effect {
         case .filed(let fileName):
+            // No haptic: the listener is looking at the Watch after Stop, and the line above the buttons says it (#6552).
             files.removeRecording(named: fileName)
-            if WKApplication.shared().applicationState == .active { WKInterfaceDevice.current().play(.click) }
         case .willResend, .rejected, .ignored:
             break
         }
