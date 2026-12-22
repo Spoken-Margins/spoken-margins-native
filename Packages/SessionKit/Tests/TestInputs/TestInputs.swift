@@ -36,6 +36,8 @@ public enum TestInputs {
         case appGoogleDocSteps = "App/GoogleDocSteps"
         case appBrowserTextExtension = "App/SpokenMarginsBrowserTextExtension"
         case appShareExtension = "App/SpokenMarginsShareExtension"
+        /// The share extension's routing (#6531), compiled into the extension and the app's tests.
+        case appShareRouting = "App/ShareRouting"
         case appGate2Widget = "App/SpokenMarginsGate2Widget"
         case appWatch = "App/SpokenMarginsWatch"
         case appWatchApp = "App/SpokenMarginsWatchApp"

@@ -54,6 +54,8 @@ export interface AppleEpisodeAudio {
   audioOrigin: AudioOrigin;
   durationSeconds?: number;
   guid?: string;
+  /** The episode's title as Apple lists it (for an episode a quote link added with no title yet, #6376). */
+  title?: string;
 }
 
 /** The lookup couldn't be asked or answered: offline, a refusal, or something that is not JSON. */
@@ -232,10 +234,12 @@ function appleListedAudio(results: unknown[], ref: AppleEpisodeRef): AppleEpisod
   if (!audioUrl) return null;
   const millis = episode.trackTimeMillis;
   const guid = text(episode.episodeGuid);
+  const title = text(episode.trackName);
   return {
     audioUrl,
     audioOrigin: 'podcast-enclosure',
     ...(typeof millis === 'number' && Number.isFinite(millis) && millis > 0 && { durationSeconds: millis / 1000 }),
     ...(guid && { guid }),
+    ...(title && { title }),
   };
 }

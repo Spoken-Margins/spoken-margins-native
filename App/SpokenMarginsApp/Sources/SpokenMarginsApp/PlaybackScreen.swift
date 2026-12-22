@@ -97,7 +97,6 @@ struct PlaybackScreen: View {
     @Namespace private var transportNamespace
     @State private var splitTitleHeights = PlayerSplitColumnTitleHeights()
     @State private var selectedInterjection: Interjection?
-    @State private var isPastingAssistantResponse = false
     @State private var mediaScrubState = PlaybackScrubState()
     @State private var textScrubState = PlaybackScrubState()
     @State private var isSleepTimerPresented = false
@@ -111,7 +110,7 @@ struct PlaybackScreen: View {
     @AppStorage(GoodPartsLabs.defaultsKey) private var goodPartsLabsOn = false
     @Environment(\.openURL) private var openURL
 
-    private enum OptionsDestination { case item, timeline, margins, paste, sourceText, findGoodParts }
+    private enum OptionsDestination { case item, timeline, margins, sourceText, findGoodParts }
     @State private var timelinePull = TimelinePullHolder()
     @State private var playbackTick = 0 // bumped by each progress tick, so this screen follows the clock (#2074)
     @StateObject private var nowScene: NowSceneController
@@ -306,10 +305,15 @@ struct PlaybackScreen: View {
             // The first-Margin prompt in a text scene: above the page, where following the text can't move it (#5694).
             .safeAreaInset(edge: .top, spacing: 0) { pinnedFirstMarginPrompt }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                // Only for this item's own scene: not for a podcast, nor while another item plays.
-                NowBackToPlayingBand(
-                    scene: nowScene, isText: nowLayout == .text, isNoteWords: nowLayout == .noteWords,
-                    isThisItem: model.snapshot.itemId == model.selectedItem.id)
+                VStack(spacing: 0) {
+                    // The week's Keep and Next, or "Make a note" at its end, pinned above the dock (#6353); nothing for
+                    // any other item.
+                    ListenBackSortBand()
+                    // Only for this item's own scene: not for a podcast, nor while another item plays.
+                    NowBackToPlayingBand(
+                        scene: nowScene, isText: nowLayout == .text, isNoteWords: nowLayout == .noteWords,
+                        isThisItem: model.snapshot.itemId == model.selectedItem.id)
+                }
             }
             // The text area's height: the most a card may take and what a held card has room for (#4588). Read outside
             // the inset, so the band coming or going never moves it.
@@ -320,7 +324,7 @@ struct PlaybackScreen: View {
 
     private func nowScrollView(proxy: ScrollViewProxy) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: Self.nowStackSpacing) {
                 // The week's Listen Back (#5630) draws its own Now: the Margin being heard, not the text and Nearby Margins.
                 if ListenBackItem.isListenBack(itemId: model.selectedItem.id) {
                     ListenBackNowView()
@@ -531,6 +535,8 @@ struct PlaybackScreen: View {
             if selectedPane == .now { PinnedMarginCardView() }
             // A note read where it is cited: the same slot, never beside a friend's card (#3777).
             if selectedPane == .now { FootnoteCardPinnedView() }
+            // "Hear what changed" (#6006): which change of how many, and the Margin that asked for it.
+            if selectedPane == .now { DraftChangesCardView() }
             // The app's line before iOS asks about Speech Recognition; a friend's card keeps the slot first (#4715).
             if selectedPane == .now { SpeechAskCardSlot() }
         }
@@ -730,13 +736,10 @@ struct PlaybackScreen: View {
             .trackedSheet(isPresented: $isFindInTextPresented) {
                 FindInTextSheet().environmentObject(model)
             }
+            .paperBackSheet(model: model) // the end pill's "Send the paper back" (#5603)
             .scrollDismissesKeyboard(.interactively)
             .trackedSheet(item: $selectedInterjection) { interjection in
                 ExperienceMarginDetailView(row: MarginRow(interjection: interjection, itemTitle: model.selectedItem.title, sessionDate: nil))
-                    .environmentObject(model)
-            }
-            .trackedSheet(isPresented: $isPastingAssistantResponse) {
-                PastedAssistantResponseView(isPresented: $isPastingAssistantResponse)
                     .environmentObject(model)
             }
             .trackedSheet(item: $sourceTextTarget) { target in
@@ -1210,9 +1213,11 @@ struct PlaybackScreen: View {
 
     /// The end line under Add a Margin on Now (#6166): "Mark complete", then Export and Share, which the owner asked to
     /// "come with it". Words at the standard sizes, where all three fit an iPhone SE; above them Export and Share are
-    /// 44 pt icons (VoiceOver still says "Export" and "Share Margins") and the line stops growing at accessibility3, the
-    /// cap the old row under play had (#5501); there "Mark complete" may wrap to two lines rather than be cut. Fixed
-    /// layouts, not ViewThatFits: the bounded dock measures its rows.
+    /// 44 pt icons (VoiceOver still says "Export" and "Share Margins") and the line stops growing at the largest of
+    /// accessibility1, 2 and 3 where "Mark complete" stays on one line beside them (#5970, `endLineTextSize`): on an
+    /// iPhone SE at accessibility5 its two-line wrap at accessibility3 hid the line under the pane switch. Where no size
+    /// fits, accessibility1 and the words may wrap rather than be cut. Fixed layouts, not ViewThatFits: the bounded dock
+    /// measures its rows.
     ///
     /// The line keeps the room of all three from the first moment of the item (#6479): Mark complete arriving at three
     /// quarters, with Export and Share, rose Add a Margin and the pencil a row under the listener's finger mid-listen. Now
@@ -1229,14 +1234,15 @@ struct PlaybackScreen: View {
     private func nowEndLineView(_ line: PlayerNowControls.EndLine) -> some View {
         if !line.isEmpty {
             let words = dynamicTypeSize <= .large
-            HStack(spacing: words ? 20 : 14) {
+            let textSize = endLineTextSize
+            HStack(spacing: words ? 20 : CGFloat(PlayerNowControls.endLineIconSpacing)) {
                 if line.markComplete {
-                    // At accessibility sizes "Mark complete" may take two lines: on an iPhone SE at accessibility3 to 5
-                    // the 212 pt beside the two icons cut it to "Mark comp…" even at the 0.8 scale floor (Test Desk on
-                    // 5917961). Its own line limit wins over the line's one; it is laid out first so the icons keep
-                    // their 44 pt and the words wrap rather than shrink.
+                    // At accessibility sizes the line's size is chosen so "Mark complete" fits on one line (#5970). Where
+                    // no size does, it may take two: on an iPhone SE at accessibility3 the 212 pt beside the two icons cut
+                    // it to "Mark comp…" even at the 0.8 scale floor (Test Desk on 5917961). Its own line limit wins over
+                    // the line's one; it is laid out first so the icons keep their 44 pt and the words wrap, not shrink.
                     PlaybackMarkCompleteButton(presence: .offered)
-                        .lineLimit(words ? 1 : 2)
+                        .lineLimit(words || textSize.oneLine ? 1 : 2)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .layoutPriority(1)
@@ -1249,11 +1255,22 @@ struct PlaybackScreen: View {
             .buttonStyle(.plain)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
-            .dynamicTypeSize(...PlaybackSecondaryControlsRow<EmptyView>.largestTypeSize)
+            .dynamicTypeSize(...(words ? PlaybackSecondaryControlsRow<EmptyView>.largestTypeSize : textSize.size))
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("playback.endLine")
         }
+    }
+
+    /// The end line's text size cap above the Large size (#5970, `PlaybackEndLineTextSize`). Its width comes from the
+    /// screen's geometry, never the line's own frame, so it is known on the first layout, and it depends only on that
+    /// width (the line always keeps the room of all three controls), so the line's height holds through a listen: the
+    /// landscape split's column, or upright the dock's width (at most 620 pt) less its 22 pt sides.
+    private var endLineTextSize: (size: DynamicTypeSize, oneLine: Bool) {
+        let window = layoutWindow
+        let rowWidth = activeSplit.map(\.columnWidth)
+            ?? Double(min(window.width - window.leading - window.trailing, 620) - 44)
+        return PlaybackEndLineTextSize.cap(rowWidth: rowWidth)
     }
 
     /// The line along the dock's top, and between the landscape split's column and pane (#5490): one colour, one use.
@@ -1494,7 +1511,6 @@ struct PlaybackScreen: View {
         case .item: model.openCurrentPlaybackItem()
         case .timeline: openTimeline()
         case .margins: model.openMargins()
-        case .paste: isPastingAssistantResponse = true
         case .sourceText: openSourceText()
         case .findGoodParts: model.openFindGoodParts()
         }
@@ -1768,11 +1784,21 @@ struct PlaybackScreen: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { splitSwitchRowHeight = $0 }
     }
 
+    /// The Now page's title mode: on its side with the title left out of the column, one pane line (#5490 Design,
+    /// 2026-12-20). Keyed on the card slot being held, the same test PinnedMarginCardView uses to draw it, so the
+    /// title is small for the whole friend listen and never changes with the card's stage (#3598, #3220).
+    private var nowTitleMode: PlaybackTitleMode {
+        PlaybackTitleMode.choose(
+            cardSlotHeld: model.pinnedMarginCard != nil,
+            onSideTitleInColumn: activeSplit == nil ? nil : titleInSplitColumn)
+    }
+
+    /// On its side as the one pane line, the header's lines keep one line each, sit 4 pt apart, stop growing at
+    /// accessibility3, and the passage starts 8 pt under them (#5490 Design, Screen 1).
     private var playbackHeader: some View {
-        // Keyed on the card slot being held, the same test PinnedMarginCardView uses to draw it, so the
-        // title is small for the whole friend listen and never changes with the card's stage (#3598, #3220).
-        let titleMode = PlaybackTitleMode.choose(cardSlotHeld: model.pinnedMarginCard != nil)
-        return VStack(alignment: .leading, spacing: 12) {
+        let titleMode = nowTitleMode
+        let paneLine = titleMode == .paneLine
+        return VStack(alignment: .leading, spacing: paneLine ? CGFloat(PlayerSplitLayout.nowHeaderSpacing) : 12) {
             // On its side the title, and the show's name under it, head the controls column when the column's plan
             // keeps them there (#5490, #5623); what gives way heads the Now page instead.
             if !titleInSplitColumn {
@@ -1800,6 +1826,8 @@ struct PlaybackScreen: View {
                     Text(chapter)
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(AppColors.watchSecondary)
+                        .lineLimit(paneLine ? 1 : nil)
+                        .truncationMode(.tail)
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
                 }
@@ -1809,6 +1837,8 @@ struct PlaybackScreen: View {
 
             if let noteId = playingSpokenNoteId {
                 SpokenNoteAudioVersionLine(clean: model.spokenNoteClean, noteId: noteId)
+                    .lineLimit(paneLine ? 1 : nil)
+                    .truncationMode(.tail)
             }
 
             // Whose audio reads the article (#4640): only while the publisher's recording plays it.
@@ -1819,6 +1849,8 @@ struct PlaybackScreen: View {
                 Text(line)
                     .font(.subheadline)
                     .foregroundStyle(AppColors.watchSecondary)
+                    .lineLimit(paneLine ? 1 : nil)
+                    .truncationMode(.tail)
                     .accessibilityIdentifier("playback.publisherAudioLine")
             }
 
@@ -1830,23 +1862,31 @@ struct PlaybackScreen: View {
                     sessionId: model.snapshot.sessionId,
                     interjections: model.selectedItem.interjections,
                     isRetrying: model.isRetryingInterjectionTranscription
-                ))
+                ), singleLine: paneLine)
             }
 
             // The chapter title is not repeated here: the dock's chapter row, right above the bar (just under it at
             // accessibility sizes, #5898), already shows it and opens the same item details (#1475).
         }
+        // The pane line's header stops growing at accessibility3, like the dock's secondary row; the passage keeps the
+        // listener's own size (#5490 Design, Screen 1).
+        .dynamicTypeSize(.xSmall...(paneLine ? PlaybackSecondaryControlsRow<EmptyView>.largestTypeSize : .accessibility5))
         // A container, so the title button and the lines below keep their own identifiers: an identifier on a plain
         // stack is copied onto every child, which made the old Library chevron the first "playback.title" button (#2894).
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("playback.title")
+        // The page's stack spaces its rows 20 pt; the passage starts 8 pt under the pane line's header.
+        .padding(.bottom, paneLine ? CGFloat(PlayerSplitLayout.nowHeaderToPassage) - Self.nowStackSpacing : 0)
     }
+
+    /// The spacing of the Now page's stack (`nowScrollView`).
+    private static let nowStackSpacing: CGFloat = 20
 
     /// The item's title (with the sleep-timer readout it carries) and, for a podcast, the show: the top of the Now page,
     /// or the top of the landscape split's controls column (#5490).
     @ViewBuilder
     private var playbackTitleBlock: some View {
-        let titleMode = PlaybackTitleMode.choose(cardSlotHeld: model.pinnedMarginCard != nil)
+        let titleMode = nowTitleMode
         // The title starts at the left margin, in line with the text below; the Library arrow is in the bar (#5329).
         PlaybackSourceTitleView(
             title: model.playbackItemHeaderTitle,
@@ -1865,7 +1905,18 @@ struct PlaybackScreen: View {
             Text(show)
                 .font(.subheadline)
                 .foregroundStyle(AppColors.watchSecondary)
+                .lineLimit(titleMode == .paneLine ? 1 : nil)
+                .truncationMode(.tail)
                 .accessibilityIdentifier("playback.showTitle")
+        }
+
+        // On Play the Stops: which collection, and which of its sources this is (#5872 Design, mockup 5).
+        if let trailLine = model.stopTrailSourceLine {
+            Text(trailLine)
+                .font(.subheadline)
+                .foregroundStyle(AppColors.watchSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("playback.stopTrailSource")
         }
     }
 
@@ -2578,7 +2629,8 @@ struct PlaybackScreen: View {
             ),
             // A written-over text's missing passages have no mark; a moved one's mark is at its new place (#5523).
             own: model.selectedItem.drafts.placedForPositions(model.selectedItem.interjections),
-            shared: activeImportedMargins
+            shared: activeImportedMargins,
+            stopLayerIds: stopLayerIds // an end mark in a stop set draws nothing (#6468)
         )
     }
 
@@ -2898,22 +2950,13 @@ struct PlaybackScreen: View {
                     Image(systemName: "info.circle")
                         .accessibilityHidden(true)
                     Spacer()
+                    // No paste here (#5872): an AI's reply comes back through one route, Your AI's paste and the
+                    // Library's Paste, so the first listen carries no second door back.
                     Text("Conversation")
                         .font(.headline)
-                    Button {
-                        if isPlaybackOptionsPresented { closeOptions(to: .paste) }
-                        else { isPastingAssistantResponse = true }
-                    } label: {
-                        Image(systemName: "plus")
-                            .frame(width: 34, height: 34)
-                    }
-                    .buttonStyle(IconButtonStyle())
-                    .disabled(!model.hasActiveSession)
-                    .accessibilityLabel("Paste Assistant Response")
-                    .accessibilityIdentifier("conversation.pasteResponse.button")
                 }
                 if model.selectedItem.turns.isEmpty {
-                    Text("Generate an on-device summary, or paste a response from another chatbot.")
+                    Text("Generate an on-device summary.")
                         .foregroundStyle(AppColors.secondaryText)
                 } else {
                     ForEach(model.selectedItem.turns, id: \.id) { turn in
@@ -3031,64 +3074,6 @@ private struct GuidedOnboardingPlaybackCard: View {
                 .accessibilityIdentifier("onboarding.finish.button")
         case .inactive:
             EmptyView()
-        }
-    }
-}
-
-private struct PastedAssistantResponseView: View {
-    @EnvironmentObject private var model: Gate1AppModel
-    @Binding var isPresented: Bool
-    @FocusState private var isFocused: Bool
-
-    var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    Button {
-                        model.importPastedAssistantResponse(autoPlay: true)
-                        isPresented = false
-                    } label: {
-                        Label("Import And Play", systemImage: "play.fill")
-                    }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .disabled(model.pastedAssistantResponse.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .accessibilityIdentifier("pasteResponse.importPlay.button")
-
-                    Button {
-                        model.importPastedAssistantResponse(autoPlay: false)
-                        isPresented = false
-                    } label: {
-                        Label("Import", systemImage: "plus")
-                    }
-                    .buttonStyle(SecondaryButtonStyle())
-                    .disabled(model.pastedAssistantResponse.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .accessibilityIdentifier("pasteResponse.import.button")
-                }
-                TextEditor(text: $model.pastedAssistantResponse)
-                    .font(.body)
-                    .frame(height: 180)
-                    .padding(8)
-                    .inputEditorBackground()
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(AppColors.border))
-                    .focused($isFocused)
-                    .accessibilityLabel("Assistant response text")
-                    .accessibilityIdentifier("pasteResponse.editor")
-                Spacer()
-            }
-            .padding(20)
-            .navigationTitle("Paste Response")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Close") { isPresented = false }
-                        .accessibilityIdentifier("pasteResponse.close.button")
-                }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Done") { isFocused = false }
-                }
-            }
-            .onAppear { isFocused = true }
         }
     }
 }

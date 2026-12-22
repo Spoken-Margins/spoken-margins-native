@@ -53,10 +53,13 @@ public enum AssistantSetupPrompt {
     /// The prompt for `job`. The daily brief is `make(date:locale:timeZone:notes:quickFolderName:)`, unchanged.
     /// - Parameter offersStops: the Labs switch "Find the good parts with your AI" is on (#5475): the Library jobs (Crash
     ///   course, For a friend) may carry stops, as the daily brief does. Off, nothing changes.
-    public static func make(job: Job, date: Date, locale: Locale = .current, timeZone: TimeZone = .current, offersStops: Bool = false) -> String {
+    /// - Parameter teachesQuoteLinks: the build opens quote links (`SM_QUOTE_LINKS`, #6376): the daily brief teaches them.
+    public static func make(job: Job, date: Date, locale: Locale = .current, timeZone: TimeZone = .current, offersStops: Bool = false,
+                            teachesQuoteLinks: Bool = false) -> String {
         switch job {
         case .dailyBrief(let notes, let quickFolderName):
-            return make(date: date, locale: locale, timeZone: timeZone, notes: notes, quickFolderName: quickFolderName, offersStops: offersStops)
+            return make(date: date, locale: locale, timeZone: timeZone, notes: notes, quickFolderName: quickFolderName, offersStops: offersStops,
+                        teachesQuoteLinks: teachesQuoteLinks)
         case .newShows(let topic, let kinds, let count):
             return newShows(topic: topic, kinds: kinds, count: count)
         case .crashCourse(let topic, let level, let pace, let quickFolderName):
@@ -86,7 +89,8 @@ public enum AssistantSetupPrompt {
             lines.append("\(firstSentence) Please help me put together a crash course on \"\(topic)\": a short set of things to hear, in the order I should hear them.")
         }
         lines.append("")
-        lines.append("Where I'm starting: \(level.title.lowercased()) (\(level.detail.lowercased())). How long: \(pace.detail.lowercased()).")
+        lines.append("Where I'm starting: \(level.title.lowercased()) (\(level.detail.lowercased())). How much time I have: \(pace.budget).")
+        lines.append("If I attach a syllabus or reading list, build the course from it. If I attach a file of what I've heard, use it to know what I've heard already.")
         lines.append("")
         lines.append("How we'll work:")
         lines.append("1. Ask me at most two short questions, only if you need to (for example, what I already know or why I'm learning it). Then wait for my answers.")
@@ -96,13 +100,16 @@ public enum AssistantSetupPrompt {
         } else {
             lines.append("3. When I say \"make the list\", give me the course: articles, newsletter posts, podcast episodes or PDFs, from the basics up, in the order I should hear them.")
         }
-        lines.append("Use each one's own page; for a podcast episode, an Apple Podcasts episode link if you can. Open each link if you can browse, and leave out any that don't load. Primary sources and people who know the subject first; skip things that repeat each other.")
+        lines.append("Use each one's own page; for a podcast episode, an Apple Podcasts episode link if you can. \(browseLine) Primary sources and people who know the subject first; skip things that repeat each other.")
         if daily {
             lines.append("4. On later days, or on a schedule I set up with you, skip the questions and make that day's list, unless I tell you something changed.")
         }
-        if offersStops { lines.append(GoodPartsPrompt.briefParagraph) }
+        // A crash course always carries stops (#5872, Design Default 7): the course is skimmed at them.
+        _ = offersStops
+        lines.append(researchStopsParagraph)
+        lines.append(quoteMatchingLine)
         lines.append("")
-        appendItemBlock(to: &lines, title: title, offersStops: offersStops)
+        appendItemBlock(to: &lines, title: title, offersStops: true, research: true)
         lines.append("")
         let titleRule = daily ? "Start \"title\" with \"\(topic)\" and end it with today's date, as in the example." : "Put \"\(title)\" exactly in \"title\"."
         lines.append("Rules: every link starts with https://. At most \(LinkListFile.maxEntries) entries. \(titleRule) Entries play in the order you list them.")
@@ -129,7 +136,7 @@ public enum AssistantSetupPrompt {
         lines.append("How we'll work:")
         lines.append("1. Ask me at most two short questions, only if you need to (for example, what they already like, or what to steer clear of). Then wait for my answers.")
         lines.append("2. While we talk, don't write a list or any code block. Describe what you have in mind in plain sentences.")
-        lines.append("3. When I say \"make the list\", give me things that fill about that much time: articles, newsletter posts, podcast episodes or PDFs, best first. Use each one's own page; for a podcast episode, an Apple Podcasts episode link if you can. Open each link if you can browse, and leave out any that don't load.")
+        lines.append("3. When I say \"make the list\", give me things that fill about that much time: articles, newsletter posts, podcast episodes or PDFs, best first. Use each one's own page; for a podcast episode, an Apple Podcasts episode link if you can. \(browseLine)")
         if offersStops { lines.append(GoodPartsPrompt.briefParagraph) }
         lines.append("")
         appendItemBlock(to: &lines, title: title, offersStops: offersStops)
@@ -183,8 +190,20 @@ public enum AssistantSetupPrompt {
         return lines.joined(separator: "\n")
     }
 
-    /// The example block of a Library job: two plain links under `title`.
-    private static func appendItemBlock(to lines: inout [String], title: String, offersStops: Bool) {
+    /// How a research list's stops are written (#5872, Design "Flow" 3): on every source, from its text or transcript,
+    /// marked `heard` when the listener has heard it explained, with a time for podcasts. Never an AI summary. An `end`
+    /// stop marks where the rest of a source repeats, asked for only where one really does (#6468).
+    /// What the AI does about links it can open, and when it can't open any (#5872, an AI's feedback 2026-12-18: its
+    /// sites were all blocked and the prompt gave no fallback).
+    public static let browseLine = "Open each link if you can browse, and leave out any that don't load. If you can't open links in this chat, tell me so before you make the list, use only links you are sure are real, and leave stops out."
+
+    /// How the app finds a stop's quote (`PortableArticleAnchorResolver`), so the AI knows what "copied exactly" needs.
+    public static let quoteMatchingLine = "How Spoken Margins finds a quote: case, accents, punctuation and spacing don't matter, but the words must be in the same order and appear only once in the piece; if the opening words appear twice, quote more of the passage. A quote it can't find is shown to me as not found, never guessed."
+
+    public static let researchStopsParagraph = "Give every entry 2 to 6 \"stops\": the passages most worth my time, in the order they come. For each, copy its opening words exactly as written (at least 8 words) in \"quote\", and write one line, under 20 words, on why in \"note\". If what I've heard already explains that passage, add \"heard\": true, so I can choose to skip it. Only when the rest of a source from some point on repeats what I've heard or another entry, add one more stop where that part begins, with \"end\": true and a note on what it repeats, so I can choose to move on; leave it out when the whole source is worth my time. For a podcast episode, quote its published transcript if it has one, and add \"at\": your best guess at when the passage starts, as \"h:mm:ss\" (or the chapter's name as \"chapter\"). Quote only words you have read; never summarise a source instead of pointing me to it. Put your own name in \"by\"."
+
+    /// The example block of a Library job: two plain links under `title`, or, for research, two entries with stops.
+    private static func appendItemBlock(to lines: inout [String], title: String, offersStops: Bool, research: Bool = false) {
         lines.append("The list is one JSON code block in exactly this format:")
         lines.append("")
         lines.append("```json")
@@ -193,8 +212,18 @@ public enum AssistantSetupPrompt {
         if offersStops { lines.append("  \"by\": \"Claude\",") }
         lines.append("  \"title\": \"\(title)\",")
         lines.append("  \"entries\": [")
-        lines.append("    { \"url\": \"https://example.com/article\" },")
-        lines.append("    { \"url\": \"https://example.com/episode\" }")
+        if research {
+            lines.append("    { \"url\": \"https://example.com/article\", \"title\": \"The piece's own title\", \"stops\": [")
+            lines.append("      { \"quote\": \"The opening words of the passage, copied exactly as written\", \"note\": \"One line on why it's worth hearing\" },")
+            lines.append("      { \"quote\": \"The opening words of a passage that explains what I already know\", \"note\": \"The background again\", \"heard\": true }")
+            lines.append("    ] },")
+            lines.append("    { \"url\": \"https://example.com/episode\", \"title\": \"The episode's own title\", \"stops\": [")
+            lines.append("      { \"quote\": \"The opening words of the passage from the episode's transcript\", \"note\": \"One line on why\", \"at\": \"0:12:34\" }")
+            lines.append("    ] }")
+        } else {
+            lines.append("    { \"url\": \"https://example.com/article\" },")
+            lines.append("    { \"url\": \"https://example.com/episode\" }")
+        }
         lines.append("  ]")
         lines.append("}")
         lines.append("```")
@@ -241,7 +270,7 @@ public enum AssistantSetupPrompt {
         lines.append("")
         lines.append("How it gets to my phone: right after the block, add this line: \"\(handBackLine)\" Spoken Margins shows me the collection and asks before following anything.")
         lines.append("")
-        lines.append("If I share \"Spoken Margins listening signals.jsonl\", it lists what I finished, shared and left Margins on, for shows I follow, as counts and titles. Use it to learn what I like and to ask better questions.")
+        lines.append("If I attach a Spoken Margins listening file, it says what I have heard over the last six months: titles and how far. Use it to learn what I like and to ask better questions.")
         return lines.joined(separator: "\n")
     }
 
@@ -260,13 +289,16 @@ public enum AssistantSetupPrompt {
     ///   - quickFolderName: the chosen Quick Folder's name, or nil when none is chosen.
     ///   - offersStops: the Labs switch "Find the good parts with your AI" is on (#5475): the AI may add stops to long
     ///     items, and the example names the AI in `by`. Off, the prompt is exactly as before.
+    ///   - teachesQuoteLinks: the build opens quote links (#6376): one paragraph teaches the AI to write one when it
+    ///     wants to show the listener a moment in a podcast. Off, the prompt is exactly as before.
     public static func make(
         date: Date,
         locale: Locale = .current,
         timeZone: TimeZone = .current,
         notes: String? = nil,
         quickFolderName: String? = nil,
-        offersStops: Bool = false
+        offersStops: Bool = false,
+        teachesQuoteLinks: Bool = false
     ) -> String {
         var lines: [String] = []
         lines.append("\(firstSentence) Please help me build a daily brief: a short list of things worth my time.")
@@ -275,7 +307,7 @@ public enum AssistantSetupPrompt {
         lines.append("How we'll work:")
         lines.append("1. Talk with me first. Ask me a few short questions, no more than three at a time, about what I need: what the brief is for, what I want to learn or keep up with, how much time I have, how challenging it should be, articles or podcasts, and how many things I want. Skip anything I've already told you. Then wait for my answers.")
         lines.append("2. While we talk, don't write a list or any code block. Describe ideas in plain sentences.")
-        lines.append("3. When you have what you need, or I say \"make the list\", give me the list: \(briefItemCount) things unless I ask for a different number. Articles, newsletter posts, podcast episodes or PDFs. Use each one's own page; for a podcast episode, an Apple Podcasts episode link if you can. Open each link if you can browse, and leave out any that don't load.")
+        lines.append("3. When you have what you need, or I say \"make the list\", give me the list: \(briefItemCount) things unless I ask for a different number. Articles, newsletter posts, podcast episodes or PDFs. Use each one's own page; for a podcast episode, an Apple Podcasts episode link if you can. \(browseLine)")
         lines.append("4. If you find a show or newsletter I'd like to follow, you may add its RSS feed link with \"follow\": true, at most \(LinkListFile.maxFollows). Use the feed itself (for many newsletters, the address ending in /feed), never a podcasts.apple.com link. Spoken Margins asks me before following anything.")
         lines.append("5. On later days, or on a schedule I set up with you, skip the questions and make that day's list, unless I tell you something changed.")
         if offersStops { lines.append(GoodPartsPrompt.briefParagraph) }
@@ -305,11 +337,19 @@ public enum AssistantSetupPrompt {
             lines.append("If you can save files, save the block as a .json file with today's date in its name, in my folder named \"\(folder)\", instead.")
         }
         lines.append("")
+        if teachesQuoteLinks {
+            lines.append(quoteLinkParagraph)
+            lines.append("")
+        }
         lines.append("If I share \"Spoken Margins listening signals.jsonl\", it lists what I finished, shared and left Margins on, for shows I follow, as counts and titles. Use it to learn what I like and to ask better questions. If I share an AI Handoff Markdown file, it holds my Margins' words; use them only to help me.")
         lines.append("")
         lines.append("You can't change my settings, but you can tell me where they are: voices and speaking rate are in Settings > Voice; your Quick Folder is in Settings > Connected Apps > Your AI; Quiet and Unfollow this show are on a show's screen in Following.")
         return lines.joined(separator: "\n")
     }
+
+    /// How the AI shows the listener a moment in a podcast (#6376, `docs/quote-links.md`): one link, in a chat, any day.
+    /// Notes describe the episode, never the listener.
+    public static let quoteLinkParagraph = "When we talk about a podcast episode and you want me to hear a moment in it, you can give me one link instead of a time: https://spokenmargins.com/q#episode=<the episode's Apple Podcasts link or page, URL-encoded>&at=<your guess at the time, like 23:10>&quote=<the first \(QuoteLink.minQuoteWords) to \(QuoteLink.maxQuoteWords) words said there, exactly as said, with + for spaces>&note=<one line on why, under \(QuoteLink.maxNoteCharacters) characters>&by=<your name>. Spoken Margins finds those words in my copy and cues the episode there. You may add up to \(QuoteLink.maxStops - 1) more moments as at2, quote2, note2 through at\(QuoteLink.maxStops), quote\(QuoteLink.maxStops), note\(QuoteLink.maxStops). Notes describe the episode, never me. Keep the link under 2,000 characters. The format: https://spokenmargins.com/ai/quote-links/"
 
     /// The notes as they go into the prompt: each newline becomes a space, each backtick becomes `'` (so the notes
     /// can't open a code fence in the listener's AI), the ends are trimmed, and the text is cut to

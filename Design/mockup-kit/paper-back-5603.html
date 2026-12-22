@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>#5603 Send the paper back</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+.listen { background: var(--listening-bg); color: #EEF3EA; }
+[data-theme="dark"] .listen { background: #0F241D; }
+.listen .h { font: 700 30px/1.12 var(--serif); margin: 28px 0 6px; }
+.listen .sub { font: 600 15px var(--sans); color: var(--listening-secondary); }
+.passage { font: 400 18px/1.42 var(--sans); color: rgba(238,243,234,.72); margin: 14px 0 0 24px; }
+.passage.now { color: #EEF3EA; background: rgba(219,237,141,.14); border-left: 3px solid var(--listening-accent); padding: 8px 10px; border-radius: 10px; }
+.panes { position:absolute; left:16px; right:16px; bottom:240px; display:flex; background: rgba(255,255,255,.07); border-radius: 14px; padding: 4px; font: 600 16px var(--sans); }
+.panes span { flex:1; text-align:center; padding: 10px 0; } .panes .on { background: rgba(255,255,255,.16); border-radius: 10px; }
+.ctrl { position:absolute; left:0; right:0; bottom:96px; display:flex; justify-content:center; gap:22px; align-items:center; }
+.ctrl .c { width:60px; height:60px; border-radius:30px; background: rgba(255,255,255,.08); display:grid; place-items:center; font-size:20px; }
+.ctrl .p { width:74px; height:74px; border-radius:37px; background: var(--listening-accent); color:#17392F; display:grid; place-items:center; font-size:26px; }
+.bar { position:absolute; left:16px; right:16px; bottom:28px; display:flex; gap:10px; }
+.bar .add { flex:1; height:50px; border-radius:14px; background: var(--capture-bg); color: var(--capture-text); display:grid; place-items:center; font: 600 18px var(--sans); }
+.bar .w { width:50px; height:50px; border-radius:14px; background: var(--capture-bg); color: var(--capture-text); display:grid; place-items:center; }
+.endpill { position:absolute; left:50%; transform:translateX(-50%); bottom: 300px; height:44px; padding: 0 18px; border-radius:22px;
+  background: rgba(250,252,247,.94); color:#144C36; font: 600 16px var(--sans); display:flex; align-items:center; gap:8px; box-shadow: 0 8px 24px rgba(0,0,0,.35); white-space:nowrap; }
+.tile { flex:1; border-radius:18px; background: var(--panel); border: .75px solid var(--border); overflow:hidden; }
+.tile .pic { height:150px; background: var(--soft-green); display:grid; place-items:center; position:relative; }
+.tile .lbl { padding: 10px 12px 12px; }
+.tile .t { font: 700 19px/1.2 var(--serif); }
+.pg { width:96px; height:124px; background:#fff; box-shadow: 0 4px 12px rgba(0,0,0,.15); border:.5px solid #ccc; overflow:hidden; }
+.pg img { width:100%; display:block; }
+.folder { width:72px; height:54px; background: var(--evergreen); border-radius: 8px 8px 10px 10px; position:relative; margin-top:30px; }
+.folder::before { content:""; position:absolute; top:-10px; left:0; width:40px; height:14px; background: var(--evergreen); border-radius:6px 6px 0 0; }
+.sheetpage { position:relative; height:150px; border-radius:16px; background: var(--soft-green); overflow:hidden; margin-bottom:14px; }
+.sheetpage .paper { position:absolute; left:16px; top:14px; width:190px; bottom:-10px; background:#fff; border:.5px solid #ccc; padding:12px; font: 11px/1.4 var(--serif); color:#222; }
+.hl { background: rgba(194,133,41,.45); border-radius:3px; }
+.bubble { position:absolute; right:12px; top:22px; width:140px; background: var(--capture-bg); color: var(--capture-text); border-radius:12px; padding:8px 10px 8px 13px; font: 12px/1.35 var(--sans); border-left:3px solid var(--ochre); box-shadow: 0 4px 12px rgba(0,0,0,.12); }
+.cm { padding: 12px 0; border-top: .5px solid var(--border); }
+.cm .q { font: italic 14px/1.35 var(--serif); color: var(--secondary); }
+.cm .w { display:flex; gap:10px; align-items:flex-start; margin-top:6px; }
+.cm .words { flex:1; font: 16px/1.35 var(--sans); }
+.cm .fix { color: var(--evergreen); font: 600 15px var(--sans); white-space:nowrap; }
+.edit { border: 1.5px solid var(--evergreen); border-radius: 12px; padding: 10px 12px; font: 17px/1.4 var(--sans); background: var(--input); min-height:110px; }
+.navrow { display:flex; justify-content:space-between; align-items:center; font: 17px var(--sans); color: var(--evergreen); margin-bottom: 14px; }
+.navrow b { color: var(--text); font-weight:600; }
+.ax .cm .words { font-size: 26px; } .ax .cm .q { font-size: 22px; } .ax .navrow { font-size: 24px; } .ax .btn { font-size: 26px; min-height: 64px; }
+</style>
+</head>
+<body>
+
+<!-- 1. Before: the document sheet today (reconstructed from code, FirstRunPickScreen.swift:597; the sample row is hidden because no paper is bundled) -->
+<div>
+<div class="phone" data-shot="01-before-doc-sheet">
+  <div class="island"></div><div class="status">9:41</div>
+  <div class="scrim"></div>
+  <div class="sheet" style="top:530px; background: var(--bone)">
+    <div class="navrow"><span></span><b>A PDF or doc</b><span>✕</span></div>
+    <div class="group"><div class="row"><div class="art" style="width:30px;height:30px;border-radius:8px;background:var(--evergreen)"></div><div class="grow"><div class="headline">Choose a file</div><div class="footnote">PDF or Word, from Files</div></div></div></div>
+  </div>
+</div>
+<div class="caption-under">Before (reconstructed from code, not seen). One list row. No sample, so a student with no paper to hand has nothing to try.</div>
+</div>
+
+<!-- 2. After -->
+<div>
+<div class="phone" data-shot="02-after-doc-sheet">
+  <div class="island"></div><div class="status">9:41</div>
+  <div class="scrim"></div>
+  <div class="sheet" style="top:460px; background: var(--bone)">
+    <div class="navrow"><span></span><b>A PDF or doc</b><span>✕</span></div>
+    <div style="display:flex; gap:14px">
+      <div class="tile"><div class="pic"><div class="folder"></div></div><div class="lbl"><div class="t">Your reading</div><div class="footnote">PDF or Word</div></div></div>
+      <div class="tile"><div class="pic"><div class="pg" style="padding:10px;font:9px/1.5 var(--serif);color:#333">Draft 2<br>The causes of the 1848 revolutions…<div class="bubble" style="position:static;width:auto;margin-top:8px;font-size:9px;padding:4px 6px">Good start</div></div></div><div class="lbl"><div class="t">Their paper</div><div class="footnote">To give feedback</div></div></div>
+    </div>
+    <div style="display:flex;align-items:center;gap:12px;margin-top:14px" class="row"><div class="pg" style="width:34px;height:44px"><div style="width:100%;height:100%;background:#fff" title="the sample paper's first page (drawn by the app)"></div></div><div class="grow"><div class="headline" style="color:var(--evergreen)">Try a sample paper</div><div class="footnote">6 pages · no internet needed</div></div></div>
+  </div>
+</div>
+<div class="caption-under">After. Two doors that say why you are here: your own reading, or someone's paper to give feedback on. A sample paper (its real first page) for anyone without one to hand.</div>
+</div>
+
+<!-- 3. Paused on a paper with unsent Margins: the pill -->
+<div>
+<div class="phone listen" data-shot="03-paused-pill">
+  <div class="island"></div><div class="status">9:41</div>
+  <div class="content">
+    <div class="h">Draft 2: Why 1848?</div>
+    <div class="sub">Maya Chen · page 3 of 8</div>
+    <div class="passage">The harvest failures of 1846 left cities hungry and angry.</div>
+    <div class="passage now">But hunger alone cannot explain why the revolts spread so fast.</div>
+  </div>
+  <div class="endpill rise"><svg width="16" height="18" viewBox="0 0 16 18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 1v11M4 5l4-4 4 4M3 8H1.5v9h13V8H13"/></svg> Send the paper back</div>
+  <div class="panes"><span class="on">Now</span><span>Timeline</span><span>Margins</span></div>
+  <div class="ctrl"><div class="c">‹¶</div><div class="p">▶</div><div class="c">¶›</div></div>
+  <div class="bar"><div class="add">🎙 Add a Margin</div><div class="w">✎</div></div>
+</div>
+<div class="caption-under">Paused (or at the end) on someone's paper with Margins not yet sent: the end pill reads "Send the paper back". Playing hides it again.</div>
+</div>
+
+<!-- 4. The sheet -->
+<div>
+<div class="phone" data-shot="04-send-sheet">
+  <div class="island"></div><div class="status">9:41</div>
+  <div class="scrim"></div>
+  <div class="sheet" style="top:64px; background: var(--bone)">
+    <div class="navrow"><span>Cancel</span><b>Send the paper back</b><span></span></div>
+    <div class="sheetpage">
+      <div class="paper">In written communication, the reader and the writer are equally important. <span class="hl">After identifying your goal, think about the author’s goal for sharing this project.</span> This will help you interpret the data.</div>
+      <div class="bubble rise">Good, but say why the author’s goal changes how you read the figures.</div>
+    </div>
+    <div class="footnote" style="margin:0 2px 4px">3 comments · go into the PDF</div>
+    <div class="cm"><div class="q">“think about the author’s goal for sharing…”</div><div class="w"><div class="words">Good, but say why the author’s goal changes how you read the figures.</div><div class="fix">Fix</div><div style="color:var(--evergreen);font-size:20px;line-height:1">●</div></div></div>
+    <div class="cm"><div class="q">“Table 1 includes a handful of example intentions…”</div><div class="w"><div class="words">This table could be a check list for the first week.</div><div class="fix">Fix</div><div style="color:var(--evergreen);font-size:20px;line-height:1">●</div></div></div>
+    <div class="cm"><div class="q">“it is by the act of reading that this experience…”</div><div class="w"><div class="words">Lovely line. Keep it.</div><div class="fix">Fix</div><div style="color:var(--evergreen);font-size:20px;line-height:1">●</div></div></div>
+    <div class="group-label" style="margin:14px 0 6px">Name on comments</div><div class="group"><div class="row"><div class="grow">Ms Rivera</div></div></div>
+  </div>
+  <div class="action-bar" style="bottom:24px"><div class="btn primary wide">Send the paper back</div></div>
+</div>
+<div class="caption-under">The same export sheet as ⋯ › PDF with your Margins, opened for this job: the picture shows a comment landing, each comment can be fixed, the name on the comments, and one button.</div>
+</div>
+
+<!-- 5. Fix -->
+<div>
+<div class="phone" data-shot="05-fix-words">
+  <div class="island"></div><div class="status">9:41</div>
+  <div class="scrim"></div>
+  <div class="sheet" style="top:300px">
+    <div class="navrow"><span>Cancel</span><b>Fix the words</b><span style="font-weight:600">Save</span></div>
+    <div class="cm" style="border:0"><div class="q">“think about the author’s goal for sharing this project.”</div></div>
+    <div class="edit">Good, but say why the author’s goal changes how you read the figures.</div>
+    <div class="footnote" style="margin-top:10px">Your recording is kept.</div>
+  </div>
+</div>
+<div class="caption-under">Fix: a misheard word is corrected before it goes. The fix becomes the Margin's words everywhere; the recording and the heard words stay.</div>
+</div>
+
+<!-- 6. AX5 -->
+<div>
+<div class="phone ax" data-shot="06-ax5-send-sheet">
+  <div class="island"></div><div class="status">9:41</div>
+  <div class="sheet" style="top:64px; background: var(--bone)">
+    <div class="navrow" style="flex-direction:column;align-items:flex-start;gap:6px"><span>Cancel</span><b style="font-size:30px">Send the paper back</b></div>
+    <div class="cm"><div class="q">“think about the author’s goal for sharing this project.”</div><div class="words" style="margin-top:6px">Good, but say why the author’s goal changes how you read the figures.</div><div style="display:flex;justify-content:space-between;margin-top:6px"><span class="fix" style="font-size:24px">Fix</span><span style="color:var(--evergreen);font-size:26px">●</span></div></div>
+  </div>
+  <div class="action-bar" style="bottom:24px"><div class="btn primary wide">Send the paper back</div></div>
+</div>
+<div class="caption-under">Largest text: the picture drops out, each comment shows in full with Fix and its check under it, the list scrolls, and the button stays pinned.</div>
+</div>
+
+</body>
+</html>

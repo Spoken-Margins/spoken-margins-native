@@ -585,6 +585,29 @@ final class StopLayerImportTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(try store.loadImportedCommentaryLayer(id: "S2")).stopMaker, .person)
     }
 
+    /// #6376 audit: a quote link's kept notes share the AI's maker and `by` with a list's stop set, but they are their
+    /// own set. A brief's stops are not skipped because of them, and Find the good parts' Add does not remove them.
+    func testAQuoteLinksKeptNotesAreNotTheSameContributorsSet() throws {
+        let item = try LongEssay.item()
+        let reply = try LongEssay.briefReply()
+        let by = try XCTUnwrap(reply.by)
+        guard case .success(let link) = QuoteLink.parse(fragment: "episode=https%3A%2F%2Fa.example%2Fep.mp3&at=90&note=Why&by="
+            + by.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!) else { return XCTFail("parse refused") }
+        _ = try QuoteLinkStops.keep(link: link, itemId: item.id, identity: identity, first: .init(mediaTimeMs: 90_000, heard: false),
+                                    store: store, now: now, newLayerId: "Q")
+        XCTAssertEqual(try XCTUnwrap(try store.loadImportedCommentaryLayer(id: "Q")).stopMaker, reply.madeBy, "the case this guards")
+
+        XCTAssertTrue(try StopLayerPlan.attachPending(reply: reply, entry: reply.entries[0], itemId: item.id, identity: identity,
+                                                      store: store, now: now, newLayerId: "L1"), "the brief's stops are not skipped")
+        try StopLayerPlan.remove(layerId: "L1", store: store, now: now)
+        var fewer = reply.entries[0]
+        fewer.stops = Array(fewer.stops.prefix(2))
+        let preview = StopLayerPlan.preview(reply: reply, entry: fewer, item: item, existing: try existing(item.id))
+        XCTAssertEqual(preview.variant, .new, "nothing to replace")
+        try StopLayerPlan.add(preview, identity: identity, store: store, now: now, newLayerId: "S1")
+        XCTAssertEqual(Set(try store.loadImportedCommentaryLayers(itemId: item.id).filter(\.isLiveStopLayer).map(\.id)), ["Q", "S1"])
+    }
+
     /// The Library's grouped reads count friends' Margins in SQL, not through `friendLayers`: a stop set adds nothing to
     /// the row's count, its senders or its Recently Added date, alone or beside a friend's layer.
     func testTheLibraryReadsCountNoStops() throws {

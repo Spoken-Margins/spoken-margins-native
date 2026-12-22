@@ -255,7 +255,7 @@ final class AppTintedFillPairsTests: XCTestCase {
 final class AppColorUsageGuardTests: XCTestCase {
     private func appSwiftFiles() throws -> [URL] {
         let inputs: [TestInputs.Input] = [
-            .appSources, .appSharedSources, .appGate2Shared, .appGoogleDocSteps, .appBrowserTextExtension, .appShareExtension,
+            .appSources, .appSharedSources, .appGate2Shared, .appGoogleDocSteps, .appBrowserTextExtension, .appShareExtension, .appShareRouting,
             .appGate2Widget, .appWatch, .appWatchApp, .appWatchWidget
         ]
         var files: [URL] = []
@@ -325,6 +325,8 @@ final class AppColorUsageGuardTests: XCTestCase {
         "ochre@0.14": .audited, "secondaryText@0.45": .noText,
         // #6004: Grow your notes. The note paper's soft shadow, the dark ink at 9% under the panel; no text on it.
         "listeningBackground@0.09": .noText,
+        // #5641: a notes folder's Paused label, its glyph and word in text on secondaryText at 0.14 over bone (`tintedFillPairs`).
+        "secondaryText@0.14": .audited,
         // Fills with text or an icon on them that no pair measures yet.
         // The empty track of the storage bar: the swatches on it carry the meaning. The artwork tile fills
         // (`SMExperienceTypeCover`) are drawn by a view nothing uses yet, so they are left out until it is.
@@ -581,14 +583,19 @@ final class AppColorUsageGuardTests: XCTestCase {
     /// SafariShareStepsPicture: the app icon's drop shadow in Help, black at 18%, with no text on it (#5527).
     /// PlaybackMarginsView: the empty pane's outline of a Margin, white at 10% behind white words, as the footnote card
     /// (#5623).
+    /// DraftChangesViews: the "Hear what changed" card's Margin words (white at 85%) and fill (white at 10%), as the
+    /// footnote card (#6006).
+    /// PlaybackQuoteLinkCard: a quote link's card in the Now tab, white at 10% as the footnote card, its ✕ plate at 12%
+    /// and its divider at 20%, none behind text that isn't white (#6376).
     private static let systemColorBaseline: [String: Int] = [
-        "AppTopBanners.swift": 1, "EdgeSwipeBackTransition.swift": 1, "MarginRecordingScreen.swift": 2,
+        "AppTopBanners.swift": 1, "DraftChangesViews.swift": 2, "EdgeSwipeBackTransition.swift": 1, "MarginRecordingScreen.swift": 2,
         "FirstMarginPromptCard.swift": 2, "SaveFromSafariPicture.swift": 3, // #5837 Design: the share sheet's own greys
         "FootnoteCardView.swift": 2, "Gate1RootView.swift": 1, "Gate2LiveActivityWidget.swift": 14,
         "ListeningOptionsLayout.swift": 1, "LiveActivityTourPreview.swift": 1, "LiveSessionActivityWidget.swift": 8,
         "LiveSessionDock.swift": 1, "LiveSessionLineUpPicture.swift": 1, "MiniPlayer.swift": 1,
         "PinnedMarginCardView.swift": 4, "PlaybackFeedbackTagView.swift": 3, "PlaybackLivePassageView.swift": 1,
         "PlaybackMarginRowView.swift": 1, "PlaybackMarginsView.swift": 1, "PlaybackMarginTranscriptionStatusView.swift": 1, "PlaybackPositionSlider.swift": 1,
+        "PlaybackQuoteLinkCard.swift": 3,
         "PlaybackScreen.swift": 5, "PlaybackSpokenNoteAudioVersion.swift": 1, "SafariShareStepsPicture.swift": 1,
         "SpeechAskCardView.swift": 3, "WatchUntetheredView.swift": 28
     ]

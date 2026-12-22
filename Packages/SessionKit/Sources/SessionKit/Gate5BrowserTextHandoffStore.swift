@@ -38,12 +38,15 @@ public struct Gate5BrowserTextHandoffStore: @unchecked Sendable {
         guard !id.isEmpty else {
             throw Gate5BrowserTextHandoffStoreError.invalidPayload("payloadId is empty")
         }
+        guard let url = payloadURL(payloadID: id) else {
+            throw Gate5BrowserTextHandoffStoreError.invalidPayload("payloadId is not a hand-off id")
+        }
         let directory = baseDirectory.appendingPathComponent(Self.payloadDirectoryName, isDirectory: true)
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(BrowserTextPayload(id: id, handoff: handoff))
-            .write(to: payloadURL(payloadID: id), options: [.atomic])
+            .write(to: url, options: [.atomic])
     }
 
     public func handoff(payloadID: String) throws -> BrowserTextHandoff {
@@ -51,7 +54,9 @@ public struct Gate5BrowserTextHandoffStore: @unchecked Sendable {
         guard !payloadID.isEmpty else {
             throw Gate5BrowserTextHandoffStoreError.invalidPayload("payloadId is empty")
         }
-        let url = payloadURL(payloadID: payloadID)
+        guard let url = payloadURL(payloadID: payloadID) else {
+            throw Gate5BrowserTextHandoffStoreError.invalidPayload("payloadId is not a hand-off id")
+        }
         guard fileManager.fileExists(atPath: url.path) else {
             throw Gate5BrowserTextHandoffStoreError.missingPayload(payloadID)
         }
@@ -79,11 +84,15 @@ public struct Gate5BrowserTextHandoffStore: @unchecked Sendable {
         let sorted = dated.sorted { lhs, rhs in
             lhs.date == rhs.date ? lhs.url.lastPathComponent < rhs.url.lastPathComponent : lhs.date < rhs.date
         }
+        // A file whose name the id rule refuses was never written by a hand-off writer and can't be read or deleted
+        // by id, so it is left out rather than retried on every drain (#6536).
         return sorted.map { (id: $0.url.deletingPathExtension().lastPathComponent, fileDate: $0.date) }
+            .filter { HandoffPayloadID.validated($0.id) == $0.id }
     }
 
+    /// Nothing to delete for an id `save` would refuse (#6536).
     public func deletePayload(payloadID: String) throws {
-        let url = payloadURL(payloadID: payloadID)
+        guard let url = payloadURL(payloadID: payloadID) else { return }
         guard fileManager.fileExists(atPath: url.path) else { return }
         try fileManager.removeItem(at: url)
     }
@@ -97,7 +106,9 @@ public struct Gate5BrowserTextHandoffStore: @unchecked Sendable {
         )
         let directory = baseDirectory.appendingPathComponent(Self.failedPayloadDirectoryName, isDirectory: true)
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-        let url = failedPayloadURL(payloadID: payloadID)
+        guard let url = failedPayloadURL(payloadID: payloadID) else {
+            throw Gate5BrowserTextHandoffStoreError.invalidPayload("payloadId is not a hand-off id")
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(failed).write(to: url, options: [.atomic])
@@ -116,7 +127,10 @@ public struct Gate5BrowserTextHandoffStore: @unchecked Sendable {
     }
 
     public func retryFailed(payloadID: String) throws {
-        let url = failedPayloadURL(payloadID: payloadID)
+        guard let url = failedPayloadURL(payloadID: payloadID),
+              let pendingURL = payloadURL(payloadID: payloadID) else {
+            throw Gate5BrowserTextHandoffStoreError.invalidPayload("payloadId is not a hand-off id")
+        }
         guard fileManager.fileExists(atPath: url.path) else {
             throw Gate5BrowserTextHandoffStoreError.missingPayload(payloadID)
         }
@@ -126,25 +140,30 @@ public struct Gate5BrowserTextHandoffStore: @unchecked Sendable {
         let payload = BrowserTextPayload(id: payloadID, handoff: failed.handoff)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(payload).write(to: payloadURL(payloadID: payloadID), options: [.atomic])
+        try encoder.encode(payload).write(to: pendingURL, options: [.atomic])
         try deleteFailed(payloadID: payloadID)
     }
 
     public func deleteFailed(payloadID: String) throws {
-        try? fileManager.removeItem(at: failedPayloadURL(payloadID: payloadID))
+        guard let url = failedPayloadURL(payloadID: payloadID) else { return }
+        try? fileManager.removeItem(at: url)
     }
 
-    private func payloadURL(payloadID: String) -> URL {
-        baseDirectory
-            .appendingPathComponent(Self.payloadDirectoryName, isDirectory: true)
-            .appendingPathComponent(payloadID)
-            .appendingPathExtension("json")
+    /// The file a pending or failed payload id names, or nil when the id fails `HandoffPayloadID` and so could
+    /// name a path outside its folder: every path built from an id goes through these two (#6536).
+    private func payloadURL(payloadID: String) -> URL? {
+        payloadFileURL(folder: Self.payloadDirectoryName, payloadID: payloadID)
     }
 
-    private func failedPayloadURL(payloadID: String) -> URL {
-        baseDirectory
-            .appendingPathComponent(Self.failedPayloadDirectoryName, isDirectory: true)
-            .appendingPathComponent(payloadID)
+    private func failedPayloadURL(payloadID: String) -> URL? {
+        payloadFileURL(folder: Self.failedPayloadDirectoryName, payloadID: payloadID)
+    }
+
+    private func payloadFileURL(folder: String, payloadID: String) -> URL? {
+        guard let id = HandoffPayloadID.validated(payloadID) else { return nil }
+        return baseDirectory
+            .appendingPathComponent(folder, isDirectory: true)
+            .appendingPathComponent(id)
             .appendingPathExtension("json")
     }
 }

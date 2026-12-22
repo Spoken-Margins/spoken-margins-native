@@ -12,11 +12,17 @@ extension PlaybackNowMargins.Margin {
         self.init(id: "\(interjection.sessionId)::\(interjection.id)", position: Double(time) / 1_000, origin: .own)
     }
 
-    /// Share the moment player's position rules, including its approximate sender-time fallback.
-    public init?(shared interjection: ImportedCommentaryInterjection, layer: ImportedCommentaryLayer, itemID: String) {
-        guard layer.itemId == itemID, layer.deletedAt == nil, interjection.layerId == layer.id,
-              let position = SharedMarginPlaybackPosition(interjection) else { return nil }
-        self.init(id: "shared::\(layer.id)::\(interjection.id)", position: Double(position.mediaTimeMs) / 1_000,
-                  origin: .shared, isApproximate: position.isApproximate)
+    /// A friend's Margin at its one place in the session (`SharedMarginSessionPlace`, #6459). `clock` is the playing
+    /// source's: on an article's narration a Margin matched in the listener's text counts down to its passage on that
+    /// narration. Without one, a recording's own time, with its approximate sender-time fallback. Now counts seconds,
+    /// so a text clock places nothing.
+    public init?(
+        shared interjection: ImportedCommentaryInterjection, layer: ImportedCommentaryLayer, itemID: String,
+        clock: SharedMarginClock = .media
+    ) {
+        guard layer.itemId == itemID, layer.deletedAt == nil, interjection.layerId == layer.id, clock.countsMilliseconds,
+              let place = SharedMarginSessionPlace(interjection, clock: clock) else { return nil }
+        self.init(id: "shared::\(layer.id)::\(interjection.id)", position: Double(place.position) / 1_000,
+                  origin: .shared, isApproximate: place.isApproximate)
     }
 }

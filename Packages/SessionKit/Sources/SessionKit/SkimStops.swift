@@ -51,15 +51,17 @@ public struct SkimStop: Sendable, Equatable {
         return SkimStop(kind: .margin, id: margin.id, position: position)
     }
 
-    /// A shared Margin at the best position the listener has (`SharedMarginPlaybackPosition`), or nil.
-    public static func margin(_ margin: ImportedCommentaryInterjection, unit: SkimStops.PositionUnit) -> SkimStop? {
-        let position: Int?
-        switch unit {
-        case .milliseconds: position = SharedMarginPlaybackPosition(margin)?.mediaTimeMs
-        case .characters: position = margin.resolution.isAmbiguous ? nil : margin.resolution.localStartChar
-        }
-        guard let position, position >= 0 else { return nil }
-        return SkimStop(kind: .margin, id: margin.id, position: position)
+    /// A shared Margin at its one place in the session (`SharedMarginSessionPlace`, #6459), or nil. `clock` is the
+    /// session's: on an article's narration, a Margin matched in the listener's text is found on the narration's clock.
+    /// Without one, milliseconds count a recording's own time and characters the text. A clock that doesn't count in
+    /// `unit` places nothing.
+    public static func margin(
+        _ margin: ImportedCommentaryInterjection, unit: SkimStops.PositionUnit, clock: SharedMarginClock? = nil
+    ) -> SkimStop? {
+        let clock = clock ?? unit.restingSharedMarginClock
+        guard clock.countsMilliseconds == unit.countsMilliseconds,
+              let place = SharedMarginSessionPlace(margin, clock: clock), place.position >= 0 else { return nil }
+        return SkimStop(kind: .margin, id: margin.id, position: place.position)
     }
 
     /// The listener's own written Margin, at the same place `margin(_:unit:)` gives it, as a silent stop, or nil with none (#4938).
@@ -70,9 +72,11 @@ public struct SkimStop: Sendable, Equatable {
         }
     }
 
-    /// A friend's Margin that is never spoken, at the same place `margin(_:unit:)` gives it, or nil with none (#4934).
-    public static func silentMargin(_ margin: ImportedCommentaryInterjection, unit: SkimStops.PositionUnit) -> SkimStop? {
-        Self.margin(margin, unit: unit).map { SkimStop(kind: .margin, id: $0.id, position: $0.position, isSilent: true) }
+    /// A friend's Margin that is never spoken, at the same place `margin(_:unit:clock:)` gives it, or nil with none (#4934).
+    public static func silentMargin(
+        _ margin: ImportedCommentaryInterjection, unit: SkimStops.PositionUnit, clock: SharedMarginClock? = nil
+    ) -> SkimStop? {
+        Self.margin(margin, unit: unit, clock: clock).map { SkimStop(kind: .margin, id: $0.id, position: $0.position, isSilent: true) }
     }
 }
 
@@ -88,6 +92,14 @@ public struct SkimStops: Sendable, Equatable {
         case milliseconds
         /// Spoken text, where positions are characters; converts the lead-in's length.
         case characters(perSecond: Double)
+
+        var countsMilliseconds: Bool {
+            if case .milliseconds = self { return true }
+            return false
+        }
+
+        /// The clock a friend's Margin is placed on when the caller names none: a recording's own time, or the text.
+        var restingSharedMarginClock: SharedMarginClock { countsMilliseconds ? .media : .text }
 
         /// `ms` of source time in this unit, with no clamp: the same conversion as `SkimStops.leadInLength(ms:)`
         /// without its 30 s to 2 min limits, for a window shorter than a lead-in (#4934).
