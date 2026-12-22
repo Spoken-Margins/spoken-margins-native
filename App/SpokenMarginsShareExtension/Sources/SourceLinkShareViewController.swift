@@ -66,7 +66,8 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         func start() { step(0) }
 
         private func step(_ index: Int) {
-            guard index < providers.count else { finish(); return }
+            // The batch commit (a move and its record) runs on `handoffQueue`, off the card's thread (#6534).
+            guard index < providers.count else { SourceLinkShareViewController.handoffQueue.async { self.finish() }; return }
             let provider = providers[index]
             let next: @Sendable () -> Void = { DispatchQueue.main.async { self.step(index + 1) } }
             switch SharedFileShare.kind(of: attachments[index], index: index) {
@@ -166,9 +167,11 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
             handoffId: report.batchId,
             errorCode: report.sent == 0 ? "nothing_sent" : (report.failedNames.isEmpty ? nil : "some_not_sent")
         )
-        if let containerURL = FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: SourceLinkHandoffStore.appGroupIdentifier
-        ) {
+        // The record is written on `handoffQueue`, as a single share's is (#6534); Done waits for that queue.
+        Self.handoffQueue.async {
+            guard let containerURL = FileManager.default.containerURL(
+                forSecurityApplicationGroupIdentifier: SourceLinkHandoffStore.appGroupIdentifier
+            ) else { return }
             try? record.save(inAppGroupRoot: containerURL)
         }
         if let words = SharedFileShare.sentText(sent: report.sent, failedNames: report.failedNames, others: report.others) {
@@ -193,6 +196,9 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
     /// The Google Doc export under way (#2998), held so Done or the 8 s ceiling can end it; it finishes only once.
     private var googleDocTask: Task<Void, Never>?
     private var googleDocFinished = false
+    /// A claimed Doc export is being copied on `handoffQueue`; Done waits for it (#6534).
+    private var googleDocCopying = false
+    private var closeAfterGoogleDocCopy = false
     private var stepsHost: UIViewController?
 
     override func viewDidLoad() {
@@ -228,13 +234,28 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
             }.start()
             return
         }
+        // The hand-off is written off the main thread (#6534): a long page's JSON encode and write made the card hitch.
+        // The card changes only on main, and only after the write came back, so "Sent" never shows for a failed write.
         extractSharedImport { [weak self] result in
-            DispatchQueue.main.async {
-                self?.handle(result)
+            Self.handoffQueue.async {
+                let outcome = Self.writeHandoff(result)
+                DispatchQueue.main.async {
+                    self?.show(outcome, for: result)
+                }
             }
         }
     }
 
+    /// Where the share's file work runs (#6534): the hand-off writes, the share record and the Google Doc copy. One serial
+    /// queue, so the writes land in the order they were made, as they did on main.
+    nonisolated private static let handoffQueue = DispatchQueue(label: "com.spokenmargins.share.handoff", qos: .userInitiated)
+
+    /// Runs file work on `handoffQueue` and comes back with its answer, for the Google Doc task (which runs on main).
+    nonisolated private static func offMain<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { continuation in
+            handoffQueue.async { continuation.resume(returning: work()) }
+        }
+    }
 
     private func extractSharedImport(completion: @escaping ExtractionCompletion) {
         let providers = extensionContext?.inputItems
@@ -244,10 +265,25 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         ShareSheetRouting().route(providers, trace: candidateTrace, completion: completion)
     }
 
-    private func handle(_ result: Result<SharedImport, Error>) {
-        var handoffId: String?
-        var failure: Error?
-        defer { recordShareDiagnostics(result, handoffId: handoffId, failure: failure) }
+    /// What writing a share's hand-off came to: made on `handoffQueue`, shown on main (#6534).
+    private enum HandoffOutcome: Sendable {
+        /// Written (or nothing to write): the card says `message`.
+        case saved(String, handoffId: String?)
+        /// The Doc's link hand-off is written; the Word export is tried next, on the card.
+        case googleDoc(GoogleDocLink, handoffId: String, store: SourceLinkHandoffStore)
+        case failed(Error)
+
+        var handoffId: String? {
+            switch self {
+            case .saved(_, let handoffId): handoffId
+            case .googleDoc(_, let handoffId, _): handoffId
+            case .failed: nil
+            }
+        }
+    }
+
+    /// Writes the share's hand-off into the App Group. Never on main (#6534): a page payload is the whole page's text.
+    nonisolated private static func writeHandoff(_ result: Result<SharedImport, Error>) -> HandoffOutcome {
         do {
             switch result {
             case .success(.sourceLink(let inputURL)):
@@ -257,8 +293,8 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                     sourceSurface: "share_sheet",
                     startSession: false
                 )
-                handoffId = try SourceLinkHandoffStore.appGroup().save(handoff)
-                showSaved("Sent link to Spoken Margins.")
+                let handoffId = try SourceLinkHandoffStore.appGroup().save(handoff)
+                return .saved("Sent link to Spoken Margins.", handoffId: handoffId)
             case .success(.remotePDF(let inputURL)):
                 let handoff = SourceLinkHandoff(
                     id: "source-link-\(UUID().uuidString)",
@@ -266,8 +302,8 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                     sourceSurface: "share_sheet_pdf",
                     startSession: false
                 )
-                handoffId = try SourceLinkHandoffStore.appGroup().save(handoff)
-                showSaved("Sent PDF to Spoken Margins.")
+                let handoffId = try SourceLinkHandoffStore.appGroup().save(handoff)
+                return .saved("Sent PDF to Spoken Margins.", handoffId: handoffId)
             case .success(.localPDF(let inputURL, let sourceAddress)):
                 let handoff = SourceLinkHandoff(
                     id: "source-link-\(UUID().uuidString)",
@@ -276,40 +312,62 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                     startSession: false,
                     sourceAddress: sourceAddress
                 )
-                handoffId = try SourceLinkHandoffStore.appGroup().save(handoff)
+                let handoffId = try SourceLinkHandoffStore.appGroup().save(handoff)
                 // A PDF saved from Google Docs under Meet's long name is called by its short title (#2998).
                 let pdfName = URL(string: inputURL)?.lastPathComponent ?? ""
                 if let short = MeetingDocTitle.shortTitle(forFileName: pdfName) {
-                    showSaved("Sent \(TranscriptImportMessage.displayName(for: short)) to Spoken Margins.")
-                } else {
-                    showSaved("Sent PDF to Spoken Margins.")
+                    return .saved("Sent \(TranscriptImportMessage.displayName(for: short)) to Spoken Margins.", handoffId: handoffId)
                 }
+                return .saved("Sent PDF to Spoken Margins.", handoffId: handoffId)
             case .success(.browserText(let payload)), .success(.sharedText(let payload)):
                 try saveBrowserText(payload)
-                handoffId = payload.id
-                showSaved("Sent \(payload.source.title) to Spoken Margins.")
+                return .saved("Sent \(payload.source.title) to Spoken Margins.", handoffId: payload.id)
             case .success(.spokenMarginsPackage):
-                showSaved("Sent shared session to Spoken Margins. Open Spoken Margins to import it.")
+                return .saved("Sent shared session to Spoken Margins. Open Spoken Margins to import it.", handoffId: nil)
             case .success(.transcriptFile(let name)):
-                showSaved("Sent \(Self.transcriptTitle(name)) to Spoken Margins.")
+                return .saved("Sent \(transcriptTitle(name)) to Spoken Margins.", handoffId: nil)
             case .success(.audioFile(let name)):
-                showSaved("Sent \(Self.transcriptTitle(name)) to Spoken Margins.")
+                return .saved("Sent \(transcriptTitle(name)) to Spoken Margins.", handoffId: nil)
             case .success(.googleDoc(let link, let inputURL)):
-                handoffId = try beginGoogleDoc(link, inputURL: inputURL)
+                // The link hand-off is written first, so swiping the card away loses nothing (#2998).
+                let store = try SourceLinkHandoffStore.appGroup()
+                let handoffId = try store.save(SourceLinkHandoff(
+                    id: "source-link-\(UUID().uuidString)", inputURL: inputURL, sourceSurface: "share_sheet", startSession: false))
+                return .googleDoc(link, handoffId: handoffId, store: store)
             case .failure(let error):
-                throw error
+                return .failed(error)
             }
         } catch {
-            failure = error
-            completeWithError(error)
+            return .failed(error)
         }
     }
 
-    /// Writes what the share offered, what each tried representation yielded, which route won and the handoff it
-    /// wrote to the App Group, so a lane run (#271) and the app's Diagnostics (#5338) can tell where a share stopped.
-    /// Type identifiers, random ids and error codes only: no URLs, titles or text. Best effort; a failure never
+    /// Shows what the write came to, on main, and leaves the share record for `handoffQueue` to write.
+    private func show(_ outcome: HandoffOutcome, for result: Result<SharedImport, Error>) {
+        switch outcome {
+        case .saved(let message, _):
+            showSaved(message)
+        case .googleDoc(let link, let handoffId, let store):
+            beginGoogleDoc(link, handoffId: handoffId, store: store)
+        case .failed(let error):
+            completeWithError(error)
+        }
+        var failure: Error?
+        if case .failed(let error) = outcome { failure = error }
+        let record = shareRecord(result, handoffId: outcome.handoffId, failure: failure)
+        Self.handoffQueue.async {
+            guard let containerURL = FileManager.default.containerURL(
+                forSecurityApplicationGroupIdentifier: SourceLinkHandoffStore.appGroupIdentifier
+            ) else { return }
+            try? record.save(inAppGroupRoot: containerURL)
+        }
+    }
+
+    /// What the share offered, what each tried representation yielded, which route won and the handoff it wrote to the
+    /// App Group, so a lane run (#271) and the app's Diagnostics (#5338) can tell where a share stopped. Type
+    /// identifiers, random ids and error codes only: no URLs, titles or text. Saved best effort; a failure never
     /// affects the share.
-    private func recordShareDiagnostics(_ result: Result<SharedImport, Error>, handoffId: String?, failure: Error?) {
+    private func shareRecord(_ result: Result<SharedImport, Error>, handoffId: String?, failure: Error?) -> ShareExtensionShareRecord {
         let route: String
         switch result {
         case .success(.sourceLink): route = "share_sheet"
@@ -325,20 +383,16 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         }
         var failureError = failure
         if case .failure(let error) = result { failureError = error }
-        let record = ShareExtensionShareRecord(
+        return ShareExtensionShareRecord(
             attachmentTypes: sharedAttachmentTypes,
             route: route,
             candidates: candidateTrace.candidates,
             handoffId: handoffId,
             errorCode: failureError.map(ShareExtensionShareRecord.failureCode)
         )
-        guard let containerURL = FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: SourceLinkHandoffStore.appGroupIdentifier
-        ) else { return }
-        try? record.save(inAppGroupRoot: containerURL)
     }
 
-    private func saveBrowserText(_ payload: BrowserTextSharePayload) throws {
+    nonisolated private static func saveBrowserText(_ payload: BrowserTextSharePayload) throws {
         guard let containerURL = FileManager.default.containerURL(
             forSecurityApplicationGroupIdentifier: SourceLinkHandoffStore.appGroupIdentifier
         ) else {
@@ -470,8 +524,17 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
         googleDocFinished = true
         googleDocTask?.cancel()
         guard !didCompleteRequest else { return }
+        // A claimed Doc copy runs to its end first: closed mid-copy, the extension could end with both the Word file and
+        // the link it replaces, and the app would add the Doc twice (#6534).
+        if googleDocCopying {
+            closeAfterGoogleDocCopy = true
+            return
+        }
         didCompleteRequest = true
-        extensionContext?.completeRequest(returningItems: nil)
+        // The request completes once every write queued before it (the hand-off, the share record) is done (#6534).
+        Self.handoffQueue.async {
+            DispatchQueue.main.async { self.extensionContext?.completeRequest(returningItems: nil) }
+        }
     }
 
     // MARK: Google Docs (#2998)
@@ -480,12 +543,10 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
     /// The app holds the link a little longer than this, so a Doc is added once (#6529).
     nonisolated private static let googleDocCeiling: TimeInterval = GoogleDocShareHold.exportCeiling
 
-    /// Starts a Google Doc share. The link handoff is written first, so swiping the card away loses nothing; it is replaced
-    /// by the Word file when the export arrives, and deleted when the copy steps show, so the app won't fetch it again.
-    private func beginGoogleDoc(_ link: GoogleDocLink, inputURL: String) throws -> String {
-        let store = try SourceLinkHandoffStore.appGroup()
-        let handoffId = try store.save(SourceLinkHandoff(
-            id: "source-link-\(UUID().uuidString)", inputURL: inputURL, sourceSurface: "share_sheet", startSession: false))
+    /// Starts a Google Doc share, once its link handoff is written (`writeHandoff`), so swiping the card away loses
+    /// nothing; the link is replaced by the Word file when the export arrives, and deleted when the copy steps show, so the
+    /// app won't fetch it again.
+    private func beginGoogleDoc(_ link: GoogleDocLink, handoffId: String, store: SourceLinkHandoffStore) {
         updateStatus("Opening the Google Doc\u{2026}")
         closeButton.isHidden = false
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("GoogleDocExport-\(UUID().uuidString)")
@@ -500,38 +561,85 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                 group.cancelAll()
                 return first
             }
-            await MainActor.run { self?.finishGoogleDoc(result, handoffId: handoffId, store: store) }
-            try? FileManager.default.removeItem(at: folder)
+            // The share ends once: Done or a swipe before this point leaves the link for the app, and once claimed here
+            // the copy runs to its end even if Done comes during it. The copy of an export of up to 10 MB runs off main
+            // (#6534); the card changes on main after it.
+            let claimed = self?.claimGoogleDocFinish() ?? false
+            let finish: GoogleDocFinish? = await Self.offMain {
+                defer { try? FileManager.default.removeItem(at: folder) }
+                return claimed ? Self.keepGoogleDocExport(result, handoffId: handoffId, store: store) : nil
+            }
+            if let finish { self?.endGoogleDocCopy(finish) }
         }
-        return handoffId
     }
 
-    /// Ends a Google Doc share once: the Word file, the copy steps, or the link left for the app.
-    private func finishGoogleDoc(_ result: GoogleDocExportResult?, handoffId: String, store: SourceLinkHandoffStore) {
-        guard !googleDocFinished, !didCompleteRequest else { return }
+    /// What a Google Doc share came to, made off main and shown on it.
+    private enum GoogleDocFinish: Sendable {
+        case saved(String)
+        case error(String)
+        case signInSteps
+    }
+
+    /// Takes the end of a Google Doc share, once: false when Done, a swipe or the ceiling already ended it.
+    private func claimGoogleDocFinish() -> Bool {
+        guard !googleDocFinished, !didCompleteRequest else { return false }
         googleDocFinished = true
+        googleDocCopying = true
+        return true
+    }
+
+    /// The claimed copy is done: shows its end, or closes the card when Done came during it.
+    private func endGoogleDocCopy(_ finish: GoogleDocFinish) {
+        googleDocCopying = false
+        if closeAfterGoogleDocCopy {
+            // Done came during the copy, so no "Sent" shows; the Word file or the link it wrote still wakes an app in
+            // front, as "Sent" would have (#6529).
+            if case .saved = finish { HandoffWrittenSignal.post() }
+            close()
+        } else {
+            showGoogleDocFinish(finish)
+        }
+    }
+
+    /// Keeps the Word file, or removes the link handoff when the copy steps or a size refusal replace it. Never on main.
+    nonisolated private static func keepGoogleDocExport(
+        _ result: GoogleDocExportResult?,
+        handoffId: String,
+        store: SourceLinkHandoffStore
+    ) -> GoogleDocFinish {
         switch result {
         case .file(let fileURL, let name):
             do {
                 let folder = TranscriptHandoffFolder(baseDirectory: store.rootDirectory)
                 try folder.save(from: fileURL, originalName: name)
                 try? store.deletePayload(payloadID: handoffId)
-                showSaved("Sent \(Self.transcriptTitle(name)) to Spoken Margins.")
+                return .saved("Sent \(transcriptTitle(name)) to Spoken Margins.")
             } catch let message as TranscriptImportMessage where message.kind == .tooLarge {
                 try? store.deletePayload(payloadID: handoffId)
-                showError(message.errorDescription ?? "")
+                return .error(message.errorDescription ?? "")
             } catch {
-                showSaved("Sent link to Spoken Margins.")
+                return .saved("Sent link to Spoken Margins.")
             }
         case .needsSignIn:
             try? store.deletePayload(payloadID: handoffId)
-            showGoogleDocSteps()
+            return .signInSteps
         case .tooLarge:
             try? store.deletePayload(payloadID: handoffId)
-            showError(TranscriptImportMessage(.tooLarge, fileName: "Google Doc").errorDescription ?? "")
+            return .error(TranscriptImportMessage(.tooLarge, fileName: "Google Doc").errorDescription ?? "")
         case .unavailable, .failed, nil:
             // Offline, Google busy, or no answer in 8 s: the app tries the link when it next comes forward.
-            showSaved("Sent link to Spoken Margins.")
+            return .saved("Sent link to Spoken Margins.")
+        }
+    }
+
+    /// Ends a Google Doc share on the card: the Word file, the copy steps, or the link left for the app. Nothing when Done
+    /// closed the card during the copy.
+    private func showGoogleDocFinish(_ finish: GoogleDocFinish) {
+        guard !didCompleteRequest else { return }
+        switch finish {
+        case .saved(let message): showSaved(message)
+        case .error(let message): showError(message)
+        case .signInSteps: showGoogleDocSteps()
         }
     }
 
@@ -564,7 +672,7 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
 
 
     /// What the status line calls the file: its name without the extension, as the app titles the item.
-    private static func transcriptTitle(_ name: String) -> String {
+    nonisolated private static func transcriptTitle(_ name: String) -> String {
         // Meet's long file names are called by their short title, as the app titles the item (#2998).
         if let short = MeetingDocTitle.shortTitle(forFileName: name) { return TranscriptImportMessage.displayName(for: short) }
         let stem = (name as NSString).deletingPathExtension
