@@ -69,6 +69,9 @@ final class ListenBackWeek: ObservableObject {
     private var restWork: Task<RestOutcome, Never>?
     /// The opening file the player may hold, until the player has moved onto the whole week (or the week left it).
     private var opening: ListenBackRenderer.Rendered?
+    /// The session that played the opening, kept while it is in the player: a week left in its opening's silence has its
+    /// saved place moved back once the rest is made (`finishOpeningOutOfPlayer`).
+    private var openingSessionId: String?
     /// The week started from its opening and not yet moved onto the whole week (#6498): the opening's silence and its
     /// file's end are not the week's end, so Now Playing doesn't show "That's your week" there.
     var isOpeningInPlayer: Bool { opening != nil }
@@ -991,6 +994,7 @@ final class ListenBackWeek: ObservableObject {
         restWork = nil
         openingWatch = nil
         opening = nil
+        openingSessionId = nil
         madeRest = nil
         heldForRest = false
         restFailure = nil
@@ -1044,9 +1048,10 @@ final class ListenBackWeek: ObservableObject {
                 }
                 return 500
             }
-            finishOpening(model: model, movePlayer: false, resume: false)
+            finishOpeningOutOfPlayer(opening, model: model)
             return nil
         }
+        openingSessionId = model.snapshot.sessionId ?? openingSessionId
         if model.snapshot.status.isPlaybackActive { model.tickPlaybackProgress() } // the live place, not the last tick's
         let snapshot = model.snapshot
         if snapshot.phase == .finished {
@@ -1104,6 +1109,18 @@ final class ListenBackWeek: ObservableObject {
         }
     }
 
+    /// The rest is made with the week out of the player. Its saved session may have been left in the opening's silence,
+    /// past where the whole week goes on: that place is moved back to the ending pause's middle first, so a resume from
+    /// any control starts there and not partway into the next Margin (audit on a513a72).
+    private func finishOpeningOutOfPlayer(_ opening: ListenBackRenderer.Rendered, model: Gate1AppModel) {
+        if let sessionId = openingSessionId, let engine = model.engine {
+            let kept = ListenBackOpening.keptPlaceMs(playheadMs: opening.durationMs, openingEndMs: opening.openingEndMs,
+                                                    quietRangesMs: opening.quietRangesMs)
+            try? engine.pullBackGeneratedMediaPlace(sessionId: sessionId, toMediaTimeMs: kept)
+        }
+        finishOpening(model: model, movePlayer: false, resume: false)
+    }
+
     /// The player leaves the opening: onto the whole week now, or (not in the player) at its next start. The opening's
     /// file goes once nothing plays it.
     ///
@@ -1117,6 +1134,7 @@ final class ListenBackWeek: ObservableObject {
         openingWatch?.cancel()
         openingWatch = nil
         opening = nil
+        openingSessionId = nil
         madeRest = nil
         heldForRest = false
         restFailure = nil

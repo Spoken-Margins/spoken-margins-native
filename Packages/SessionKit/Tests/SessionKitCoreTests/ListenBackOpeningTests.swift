@@ -305,6 +305,70 @@ final class ListenBackOpeningTests: XCTestCase {
         return (item, engine, audio, repository)
     }
 
+    /// Audit on a513a72: the listener leaves the week in its opening's silence (70 s in; the ending pause's middle is
+    /// 40.5 s), the rest is made while another item plays, and ▶ resumes the week. It must start at the pause's middle,
+    /// not 70 s into the whole week, which is partway into Margin 2.
+    func testAWeekLeftInItsOpeningsSilenceResumesWhereTheWholeWeekGoesOn() throws {
+        let (opening, engine, audio, repository) = try openWeek(file: "week-2026-12-07-aaaa-opening.m4a", durationMs: 161_000)
+        audio.mediaTimeMs = 70_000
+        let weekSession = try XCTUnwrap(try engine.syncPlaybackProgress().sessionId)
+        // Leaves for another item.
+        let other = Item(
+            id: "episode", title: "Episode", mediaType: "audio", text: nil, externalReference: "https://example.com/e.mp3",
+            status: "ready", media: ItemMedia(sourceType: .nativeMediaFile, url: "file:///tmp/episode.m4a", durationMs: 600_000))
+        try repository.saveItem(other)
+        _ = try engine.endSession() // as the app's `startNewSession` ends the week's session first
+        _ = try engine.startSession(itemId: other.id)
+        // The rest is made: the week's item names the whole week, and its place is moved back.
+        var whole = opening
+        whole.media?.url = URL(fileURLWithPath: "/tmp/week-2026-12-07-bbbb.m4a").absoluteString
+        whole.media?.durationMs = 300_000
+        try repository.saveItem(whole)
+        try engine.pullBackGeneratedMediaPlace(sessionId: weekSession, toMediaTimeMs: 40_500)
+        // ▶ on the week: the app's start resumes its saved session (`PlayRule.startAction`, then `resumeSession`).
+        guard case .resume(let session) = PlayRule.startAction(sessions: try repository.loadSessions(itemId: whole.id), addedAgainAt: nil) else {
+            return XCTFail("the week's session should resume")
+        }
+        _ = try engine.inspectSession(sessionId: session.id)
+        let resumed = try engine.resumePlayback()
+        XCTAssertEqual(audio.contexts.last??.playbackURL, whole.media?.url)
+        XCTAssertEqual(audio.plays.last?.timeMs, 40_500)
+        XCTAssertEqual(resumed.currentMediaTimeMs, 40_500)
+    }
+
+    func testPullingBackLeavesTheSessionInThePlayerAnEarlierPlaceAndOtherItemsAlone() throws {
+        let other = Item(
+            id: "episode", title: "Episode", mediaType: "audio", text: nil, externalReference: "https://example.com/e.mp3",
+            status: "ready", media: ItemMedia(sourceType: .nativeMediaFile, url: "file:///tmp/episode.m4a", durationMs: 600_000))
+        // The week in the player: the player's to move.
+        do {
+            let (opening, engine, audio, repository) = try openWeek(file: "week-2026-12-07-aaaa-opening.m4a", durationMs: 161_000)
+            audio.mediaTimeMs = 70_000
+            let weekSession = try XCTUnwrap(try engine.syncPlaybackProgress().sessionId)
+            try engine.pullBackGeneratedMediaPlace(sessionId: weekSession, toMediaTimeMs: 40_500)
+            XCTAssertEqual(try repository.loadSessions(itemId: opening.id).first?.position.mediaTimeMs, 70_000)
+            // Another item's session is never moved.
+            try repository.saveItem(other)
+            audio.mediaTimeMs = 0
+            let episodeSession = try XCTUnwrap(try engine.startSession(itemId: other.id).sessionId)
+            audio.mediaTimeMs = 90_000
+            _ = try engine.syncPlaybackProgress()
+            _ = try engine.startSession(itemId: opening.id)
+            try engine.pullBackGeneratedMediaPlace(sessionId: episodeSession, toMediaTimeMs: 40_500)
+            XCTAssertEqual(try repository.loadSession(id: episodeSession)?.position.mediaTimeMs, 90_000)
+        }
+        // Left before the silence: the place is the same in both files and stays.
+        do {
+            let (_, engine, audio, repository) = try openWeek(file: "week-2026-12-07-aaaa-opening.m4a", durationMs: 161_000)
+            audio.mediaTimeMs = 20_000
+            let weekSession = try XCTUnwrap(try engine.syncPlaybackProgress().sessionId)
+            try repository.saveItem(other)
+            _ = try engine.startSession(itemId: other.id)
+            try engine.pullBackGeneratedMediaPlace(sessionId: weekSession, toMediaTimeMs: 40_500)
+            XCTAssertEqual(try repository.loadSession(id: weekSession)?.position.mediaTimeMs, 20_000)
+        }
+    }
+
     func testAnotherItemIsLeftAlone() throws {
         let profile = RuntimeCapabilityProfile(
             id: "week", displayName: "Week", capabilities: ["sync": ["canonical_persistence"], "playback": ["native_media"]])

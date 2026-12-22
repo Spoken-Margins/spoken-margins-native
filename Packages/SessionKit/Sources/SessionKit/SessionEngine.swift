@@ -707,6 +707,24 @@ public final class SessionEngine {
         }
     }
 
+    /// A week that left the player in its opening's trailing silence (#6498). That silence is in the opening's file only,
+    /// so the place saved there is past where the whole week goes on, and a resume from any control (▶ on the card, the
+    /// Library, Continue listening) would start partway into the next Margin (audit on a513a72). This moves the week's
+    /// saved place back to `mediaTimeMs` (the ending pause's middle) when it is later than that. Nothing plays; the
+    /// session in the player is the player's to move, and any other item's session is left alone.
+    public func pullBackGeneratedMediaPlace(sessionId: String, toMediaTimeMs mediaTimeMs: Int) throws {
+        guard currentSession?.id != sessionId, let session = try repository.loadSession(id: sessionId),
+              SessionContinuation.continueResumes(session), let place = session.position.mediaTimeMs, place > mediaTimeMs else { return }
+        let item = try repository.loadItem(id: session.itemId)
+        guard ListenBackItem.isListenBack(mediaType: item.mediaType) else { return }
+        var moved = session
+        moved.position.mediaTimeMs = max(0, mediaTimeMs)
+        moved.position.segmentIndex = nil
+        moved.position.chapterId = nil
+        moved.completionPercent = mediaPercent(max(0, mediaTimeMs), durationMs: item.media?.durationMs)
+        try persistSession(moved)
+    }
+
     /// Whether the media session on `itemId` streams: it plays the item's own address, or another address that is not a
     /// file on this phone (a pinned copy of the stream). A download that finishes mid-session doesn't change it, since a
     /// session keeps the edition it started on (#6017). Nil when no media session on the item has chosen its edition yet.
