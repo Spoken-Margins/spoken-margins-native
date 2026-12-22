@@ -266,6 +266,27 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 if problems.isEmpty { break }
                 try await Task.sleep(for: .milliseconds(50))
             } while ContinuousClock.now < pollDeadline
+            // What a listener sees above the card: the window drawn to pixels, the strip between the slot's top and the
+            // card's drawn top, at the card's middle and just left of it, where only the page's own background is
+            // (Test Desk on e020e42: VoiceOver's frame began at y 0, 18 pt above the drawn card, on the iPhone 17 only).
+            let drawn = PlayerSplitRoomProbe.cardDrawn
+            if !drawn.isNull, drawn.minY >= 6 {
+                let image = UIGraphicsImageRenderer(bounds: mounted.window.bounds).image { _ in
+                    _ = mounted.window.drawHierarchy(in: mounted.window.bounds, afterScreenUpdates: true)
+                }
+                let y = drawn.minY - 4
+                let inCard = Self.pixel(image, at: CGPoint(x: drawn.midX, y: y))
+                let beside = Self.pixel(image, at: CGPoint(x: drawn.minX - 8, y: y))
+                let tinted = zip(inCard, beside).contains { abs(Int($0) - Int($1)) > 3 }
+                print("#5490 pixels, \(place): above the card at y \(y), x \(drawn.midX) reads \(inCard), beside it reads \(beside)"
+                    + (tinted ? ": the card's tint shows above it" : ": the same, nothing shows above the card"))
+                if tinted { problems.append("the card's tint shows \(drawn.minY - y) pt above its top: \(inCard) against \(beside)") }
+            }
+            let screen = mounted.window.windowScene?.screen.bounds ?? .null
+            print("#5490 frames, \(place): screen \(screen), orientation \(mounted.window.windowScene?.effectiveGeometry.interfaceOrientation.rawValue ?? -1), "
+                + "window safe area \(mounted.window.safeAreaInsets); "
+                + tree.nodes().filter { ($0.identifier ?? "").hasPrefix("marginCard") }.map { "\($0.identifier ?? "?") \($0.frame)" }
+                    .joined(separator: "; ") + "; \(PlayerSplitRoomProbe.line)")
             for problem in problems { XCTFail("\(place): \(problem)") }
             if !problems.isEmpty {
                 // The measured heights, for the design pass when the ruling's numbers don't fit (#5490).
@@ -275,6 +296,41 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     + "; \(PlayerSplitRoomProbe.line)")
             }
         } }
+        // A trial, printed only (Test Desk on e020e42): the same cards with their scrolling words ignoring the top safe
+        // area (`PinnedCardSafeAreaTrial`), to see whether a scroll view stretches the card's VoiceOver frame.
+        PlayerSplitRoomProbe.safeAreaTrial = true
+        defer { PlayerSplitRoomProbe.safeAreaTrial = false }
+        for (window, size) in Self.onItsSideCases { for card in cards {
+            let place = "\(window.name), \(card.name), \(size), trial on"
+            let mounted = try mount(card.make(), size: window.size, textSize: size)
+            defer { mounted.close() }
+            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            _ = try await tree.waitForNode("the card in \(place)") { $0.identifier == "marginCard" }
+            var last = ""
+            let deadline = ContinuousClock.now + .seconds(5)
+            repeat {
+                try await Task.sleep(for: .milliseconds(250))
+                let now = tree.nodes().filter { ($0.identifier ?? "").hasPrefix("marginCard") }.map { "\($0.identifier ?? "?") \($0.frame)" }
+                    .joined(separator: "; ")
+                if now == last { break }
+                last = now
+            } while ContinuousClock.now < deadline
+            print("#5490 frames, \(place): \(last); \(PlayerSplitRoomProbe.line)")
+        } }
+    }
+
+    /// One pixel's RGBA bytes from a rendered window, at a point in its coordinates.
+    private static func pixel(_ image: UIImage, at point: CGPoint) -> [UInt8] {
+        guard let cg = image.cgImage else { return [] }
+        let scale = image.scale
+        let x = Int((point.x * scale).rounded(.down)), y = Int((point.y * scale).rounded(.down))
+        var bytes = [UInt8](repeating: 0, count: 4)
+        guard x >= 0, y >= 0, x < cg.width, y < cg.height,
+              let context = CGContext(data: &bytes, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return [] }
+        context.draw(cg, in: CGRect(x: -x, y: y - cg.height + 1, width: cg.width, height: cg.height))
+        return bytes
     }
 
     /// Taps the switch's Now: an item with a friend's Margins the listener hasn't heard opens on the Margins tab unless a

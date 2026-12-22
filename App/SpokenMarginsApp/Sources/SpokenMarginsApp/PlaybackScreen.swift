@@ -3663,6 +3663,9 @@ enum PlayerSplitRoomProbe {
     static var slot = ""
     static var slotInsets = ""
     static var card = ""
+    static var cardDrawn: CGRect = .null
+    /// Turns `PinnedCardSafeAreaTrial` on, for one mount.
+    static var safeAreaTrial = false
     static var line: String { [room, offered, slot, slotInsets, card].joined(separator: "; ") }
 }
 #endif

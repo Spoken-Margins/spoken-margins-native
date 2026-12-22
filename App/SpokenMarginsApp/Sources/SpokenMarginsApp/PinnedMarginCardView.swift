@@ -169,6 +169,7 @@ struct PinnedMarginCardBody: View {
         .background { RoundedRectangle(cornerRadius: 16).fill(.white.opacity(0.10)) }
         #if DEBUG
         // Where the card is drawn and what it was offered, for the layout tests (#5490, Test Desk on 0247c02).
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { PlayerSplitRoomProbe.cardDrawn = $0 }
         .onGeometryChange(for: String.self) { "card drawn \($0.frame(in: .global)), safe area \($0.safeAreaInsets)" } action: {
             PlayerSplitRoomProbe.card = $0 + ", content cap \(min(Self.maxContentHeight, playerCap ?? Self.maxContentHeight))"
         }
@@ -211,11 +212,13 @@ struct PinnedMarginCardBody: View {
                     VStack(alignment: .leading, spacing: 8) {
                         headlineRow
                         ScrollView { lowerWords }
+                            .modifier(PinnedCardSafeAreaTrial())
                             .scrollBounceBehavior(.basedOnSize)
                     }
                     .clipped()
                 } else {
                     ScrollView { words }
+                        .modifier(PinnedCardSafeAreaTrial())
                         .scrollBounceBehavior(.basedOnSize)
                 }
             }
@@ -548,5 +551,22 @@ private struct SplitCardButtonLargeContent: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// A trial for the layout tests only (Test Desk on e020e42, #5490): the card's scrolling words ignore the top safe area
+/// the card sits in, so a scroll view can't stretch the card's VoiceOver frame up into it. Off unless a debug test turns
+/// it on; release builds never change.
+struct PinnedCardSafeAreaTrial: ViewModifier {
+    func body(content: Content) -> some View {
+        #if DEBUG
+        if PlayerSplitRoomProbe.safeAreaTrial {
+            content.ignoresSafeArea(.container, edges: .top)
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
     }
 }
