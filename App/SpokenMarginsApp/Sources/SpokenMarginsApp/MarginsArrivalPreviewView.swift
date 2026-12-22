@@ -65,9 +65,12 @@ struct MarginsArrivalPreviewView: View {
                     Button { if let back { back() } else { dismiss() } } label: {
                         Image(systemName: "chevron.left").font(.body.weight(.semibold))
                     }
+                        .tint(AppColors.listeningAccent)
                         .accessibilityLabel("Back")
                         .accessibilityIdentifier("arrival.back")
                 }
+                // Lime on the fixed listening background, with no glass pill behind it to turn pale (#6241, as #6022).
+                .onDarkPlate()
             }
         }
         .accessibilityIdentifier("arrival.screen")

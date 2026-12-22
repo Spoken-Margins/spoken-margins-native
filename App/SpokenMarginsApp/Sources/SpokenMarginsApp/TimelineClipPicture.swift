@@ -167,13 +167,17 @@ struct TimelineClipViewer: View {
             }
             .navigationTitle(selection.title)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color.black, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { dismiss() } label: { Text("Done").minimumTapTarget() }
+                        .tint(.white)
                         .accessibilityIdentifier("timeline.clip.done")
                 }
+                // White on the fixed black bar, with no glass pill behind it to turn pale (#6241, as #6022).
+                .onDarkPlate()
             }
         }
         .task(id: selection.id) {
