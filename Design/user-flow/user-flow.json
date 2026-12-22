@@ -6076,7 +6076,7 @@
    "entry": {
     "screen": "OUTSIDE_APP",
     "taps_from_launch": null,
-    "cite": "Gate1AppModel.swift:1909"
+    "cite": "Gate1AppModel.swift:1884"
    },
    "output": {
     "kind": "in_app",
