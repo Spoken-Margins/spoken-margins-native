@@ -194,9 +194,15 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// draws no header under the card (its one line sat under Next Margin, Test Desk on 8f7361a and c1e4462), the card's
     /// headline is whole above its buttons (it read "Ne" on c1e4462), and the card ends above Next Margin.
     func testOnItsSideWithAFriendsCardTheTitleAndTheCardsHeadlineAreWhole() async throws {
-        for (window, size) in Self.onItsSideCases {
-            let place = "\(window.name), a friend's card pinned, \(size)"
-            let mounted = try mount(makePodcastModelWithAFriendsCard(), size: window.size, textSize: size)
+        // The waiting card, and the countdown card the Test Desk saw on fb442ee: a long name ("Ben (synthetic test)"),
+        // a countdown and a position beside the headline, over Skip to just before and Play now.
+        let cards: [(name: String, make: () -> Gate1AppModel)] = [
+            ("a friend's waiting card", { self.makePodcastModelWithAFriendsCard() }),
+            ("Ben (synthetic test)'s countdown card", { self.makePodcastModelWithMargins(friendLabel: "Ben (synthetic test)") }),
+        ]
+        for (window, size) in Self.onItsSideCases { for card in cards {
+            let place = "\(window.name), \(card.name), \(size)"
+            let mounted = try mount(card.make(), size: window.size, textSize: size)
             defer { mounted.close() }
             let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
             _ = try await tree.waitForNode("the card in \(place)") { $0.identifier == "marginCard" }
@@ -228,7 +234,13 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(50))
             } while ContinuousClock.now < pollDeadline
             for problem in problems { XCTFail("\(place): \(problem)") }
-        }
+            if !problems.isEmpty {
+                // The measured heights, for the design pass when the ruling's numbers don't fit (#5490).
+                let parts = tree.nodes().filter { ($0.identifier ?? "").hasPrefix("marginCard") || pills.contains($0.identifier ?? "")
+                    || $0.identifier == "playback.now.button" }
+                XCTFail("\(place): measured " + parts.map { "\($0.identifier ?? "?") \($0.frame)" }.joined(separator: "; "))
+            }
+        } }
     }
 
     /// The windows and sizes the Test Desk saw fail on its side (#5490, on 8f7361a and c1e4462).
@@ -719,6 +731,11 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 if let title = nodes.first(where: { $0.identifier == "playback.itemTitle.button" })?.frame {
                     if title.minX >= column.maxX - 0.5, title.height > 60 {
                         problems.append("the pane's title at \(title) is more than one quiet line")
+                    }
+                    // At rest the pane's title line is whole or not drawn: the Test Desk on fb442ee saw it half above the
+                    // pane's top edge on an iPhone SE.
+                    if title.minX >= column.maxX - 0.5, title.maxY > pane.minY + 0.5, title.minY < pane.minY - 0.5 {
+                        problems.append("the pane's title at \(title) is cut by the pane's top edge at y \(pane.minY)")
                     }
                 } else {
                     problems.append("the item's title is not in the accessibility tree")
