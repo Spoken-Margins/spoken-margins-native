@@ -44,23 +44,6 @@ final class PlayerSplitLayoutTests: XCTestCase {
         for phone in Self.phones { _ = try split(phone) }
     }
 
-    /// #5490 Design ruling (2026-12-21): on its side at accessibility sizes a friend's card may grow down to Next
-    /// Margin's room, never tighter than the 75% rule or the floor, and never into the pill's room.
-    func testAFriendsCardOnItsSideStopsAtNextMarginsRoom() {
-        let pill = NextMarginPillClearance.points
-        for pane in [293.0, 311, 349] {
-            let cap = PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: pane, pillRoom: pill)
-            XCTAssertGreaterThanOrEqual(cap, PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: pane),
-                                        "pane \(pane): tighter than the 75% rule")
-            XCTAssertGreaterThanOrEqual(cap, PlayerSplitLayout.pinnedCardFloor, "pane \(pane): under the floor")
-            XCTAssertLessThanOrEqual(cap + PlayerSplitLayout.pinnedCardPadding + pill, pane + 0.5,
-                                     "pane \(pane): the card reaches into Next Margin's room")
-            XCTAssertEqual(PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: pane, pillRoom: 0),
-                           PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: pane), "pane \(pane): pillRoom 0")
-        }
-        XCTAssertEqual(PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: 293, pillRoom: pill), 193, accuracy: 0.5)
-    }
-
     func testPortraitAndIPadKeepTheStackedLayout() {
         for phone in Self.phones {
             XCTAssertNil(PlayerSplitLayout.decide(
@@ -253,19 +236,6 @@ final class PlayerSplitLayoutTests: XCTestCase {
         XCTAssertFalse(PlayerSplitLayout.columnRestsOnKeptRow(content: 360, visible: 260, keepFrom: 400))
     }
 
-    /// #5490 Design ruling (2026-12-22): following the voice never leaves the Now page resting part way through its header.
-    func testNowRestsAtItsTopRatherThanPartWayThroughTheHeader() {
-        let headerEnd = 18.0 + 34 + 20 // the page's top padding, a one-line title, the gap to the passage
-        XCTAssertFalse(PlayerSplitLayout.nowRestsAtTop(offset: 0, headerEnd: headerEnd), "already at its top")
-        XCTAssertFalse(PlayerSplitLayout.nowRestsAtTop(offset: 0.3, headerEnd: headerEnd), "at its top within rounding")
-        for offset in [1.0, 17, 35, headerEnd - 1] {
-            XCTAssertTrue(PlayerSplitLayout.nowRestsAtTop(offset: offset, headerEnd: headerEnd), "\(offset) pt cuts the header")
-        }
-        for offset in [headerEnd, headerEnd + 40, 900] {
-            XCTAssertFalse(PlayerSplitLayout.nowRestsAtTop(offset: offset, headerEnd: headerEnd), "\(offset) pt has the header gone whole")
-        }
-    }
-
     /// #5490 Design ruling, second amendment (2026-12-22): only a card whose Margin is sounding or about to sound holds the
     /// pane on its side; a resting card leaves the Now page showing under it.
     func testOnlyACardWhoseMarginSoundsHoldsThePane() {
@@ -282,20 +252,21 @@ final class PlayerSplitLayoutTests: XCTestCase {
     }
 
     /// #5490 Design ruling, fifth amendment (2026-12-22): the page shows under a card only where one whole row fits clear
-    /// of Next Margin's room; the card keeps the 75% rule and is never cut.
+    /// of Next Margin, counted from where the pill is drawn.
     func testThePageShowsUnderACardOnlyWhereARowFitsClearOfNextMargin() {
         XCTAssertGreaterThanOrEqual(PlayerSplitLayout.pageRowUnderCard, 66, "never under one passage line at accessibility5")
-        XCTAssertGreaterThanOrEqual(PlayerSplitLayout.splitPillRoom, 60, "never under NextMarginPillClearance")
-        // iPhone SE (293) and iPhone 17 (311): the last-Margin card (about 120), the countdown (about 198), the desk's 233.
-        XCTAssertTrue(PlayerSplitLayout.pageShowsUnderCard(paneContent: 293, slotHeight: 120), "SE, last-Margin card")
-        XCTAssertFalse(PlayerSplitLayout.pageShowsUnderCard(paneContent: 293, slotHeight: 198), "SE, countdown card")
-        XCTAssertFalse(PlayerSplitLayout.pageShowsUnderCard(paneContent: 293, slotHeight: 233), "SE, a 233 pt card")
-        XCTAssertTrue(PlayerSplitLayout.pageShowsUnderCard(paneContent: 311, slotHeight: 120), "iPhone 17, last-Margin card")
-        XCTAssertFalse(PlayerSplitLayout.pageShowsUnderCard(paneContent: 311, slotHeight: 198), "iPhone 17, countdown card")
-        XCTAssertFalse(PlayerSplitLayout.pageShowsUnderCard(paneContent: 311, slotHeight: 233), "iPhone 17, the desk's 233")
+        XCTAssertGreaterThanOrEqual(PlayerSplitLayout.splitPillRoom, NextMarginPillClearance.points,
+                                    "the fallback never under NextMarginPillClearance")
+        // Room above the pill as the Test Desk measured it on 49cbb30: iPhone SE 221 (pill top 231, slot top 10); an
+        // iPhone 17 has more. The last-Margin card (about 120), the countdown (about 198), the waiting card (254).
+        XCTAssertTrue(PlayerSplitLayout.pageShowsUnderCard(roomAbovePill: 221, slotHeight: 120), "SE, last-Margin card")
+        XCTAssertFalse(PlayerSplitLayout.pageShowsUnderCard(roomAbovePill: 221, slotHeight: 198), "SE, countdown card")
+        XCTAssertFalse(PlayerSplitLayout.pageShowsUnderCard(roomAbovePill: 221, slotHeight: 254), "SE, waiting card")
+        XCTAssertTrue(PlayerSplitLayout.pageShowsUnderCard(roomAbovePill: 239, slotHeight: 120), "iPhone 17, last-Margin card")
+        XCTAssertFalse(PlayerSplitLayout.pageShowsUnderCard(roomAbovePill: 239, slotHeight: 198), "iPhone 17, countdown card")
         // Exactly one row of room shows it; a point less hides it.
-        let edge = 293 - PlayerSplitLayout.splitPillRoom - PlayerSplitLayout.pageRowUnderCard
-        XCTAssertTrue(PlayerSplitLayout.pageShowsUnderCard(paneContent: 293, slotHeight: edge))
-        XCTAssertFalse(PlayerSplitLayout.pageShowsUnderCard(paneContent: 293, slotHeight: edge + 1))
+        let edge = 221 - PlayerSplitLayout.pageRowUnderCard
+        XCTAssertTrue(PlayerSplitLayout.pageShowsUnderCard(roomAbovePill: 221, slotHeight: edge))
+        XCTAssertFalse(PlayerSplitLayout.pageShowsUnderCard(roomAbovePill: 221, slotHeight: edge + 1))
     }
 }

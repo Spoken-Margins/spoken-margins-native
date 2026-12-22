@@ -140,17 +140,6 @@ public enum PlayerSplitLayout {
         return content - keepFrom > visible + 0.5
     }
 
-    /// Whether the Now page, scrolled by following the voice to `offset` (0 at its top), is part way through its header
-    /// and should come to rest with the header gone whole (`headerEnd`; resting at the top instead pushed the lit sentence
-    /// out of an accessibility5 pane, app tests on 0687557):
-    /// on its side at accessibility sizes the page rests at its top or with the whole header scrolled away, never part
-    /// way, so the title line is never cut at rest (#5490 Design ruling, 2026-12-22; the Test Desk saw it half above the
-    /// pane's top edge on an iPhone SE). `headerEnd` is where the content after the header starts, measured from the
-    /// page's top. The reading line then sits higher than its usual third of the way down, by less than the header.
-    public static func nowRestsAtTop(offset: Double, headerEnd: Double) -> Bool {
-        offset > 0.5 && offset < headerEnd - 0.5
-    }
-
     /// The most of the pane a card pinned over it (a friend's Margin with Listen and Dismiss) may take in the split: 75% of
     /// the pane's content height, so the passage keeps a quarter (#5490 Design, "Friend's card (J9)").
     public static let pinnedCardShare: Double = 0.75
@@ -164,16 +153,6 @@ public enum PlayerSplitLayout {
         max(paneContent * pinnedCardShare - pinnedCardPadding, pinnedCardFloor)
     }
 
-    /// The tallest a friend's card's words and buttons may be on its side at accessibility sizes, where the Now page
-    /// draws no header under the card (#5490 Design ruling, 2026-12-21): the pane less Next Margin's room (`pillRoom`,
-    /// `NextMarginPillClearance.points`) and the card's padding, never tighter than the 75% rule (#6363). With `pillRoom`
-    /// 0, the 75% rule alone. On an iPhone SE's 293 pt pane that is 193 pt, where 75% gave 180.
-    public static func pinnedCardMaxContentHeight(paneContent: Double, pillRoom: Double) -> Double {
-        let share = pinnedCardMaxContentHeight(paneContent: paneContent)
-        guard pillRoom > 0 else { return share }
-        return max(share, paneContent - pillRoom - pinnedCardPadding)
-    }
-
     /// One whole row of the Now page under a card on its side: the friend auto-play row (its two-line label at xLarge and
     /// the switch; no caption in that state) in an iPhone SE's 302 pt pane, never under one passage line at accessibility5
     /// (66 pt) (#5490 Design rulings of 2026-12-22, comments 7940859516 and 7941993719). Kept at 76 until
@@ -181,18 +160,19 @@ public enum PlayerSplitLayout {
     /// larger value only hides the page sooner, never leaves a row under the pill.
     public static let pageRowUnderCard: Double = 76
 
-    /// Next Margin's room at the bottom of the pane on its side: the pill at its xxxLarge cap and its gap above the pane's
-    /// end, never under `NextMarginPillClearance.points` (#5490 Design ruling, fifth amendment, 2026-12-22). The Test Desk's
-    /// app tests on 0687557 saw a waiting card that kept 60 pt clear end 1.5 pt under the pill on an iPhone SE at
-    /// accessibility5, so 62. `PlaybackPaneSwitchReachTests` checks the pill fits in it.
-    public static let splitPillRoom: Double = 62
+    /// Next Margin's room at the bottom of the pane on its side, used only until the pill has been drawn at the current
+    /// text size: the player measures where the pill really is and counts from that (`pageShowsUnderCard`). The Test
+    /// Desk's app tests on 49cbb30 measured 64 pt on an iPhone SE at the default size (the 44 pt pill and its gap above
+    /// the switch), where 62 had been assumed.
+    public static let splitPillRoom: Double = 64
 
-    /// Whether the Now page shows under a card on its side that doesn't hold the pane: only when one whole row fits between
-    /// the card (the pinned slot's measured height, `slotHeight`) and Next Margin's room (#5490 Design ruling, fifth
-    /// amendment, 2026-12-22). Otherwise the page is hidden, by opacity only, so it never feeds back into the card. On an
-    /// iPhone SE's 293 pt pane a 120 pt slot shows it; a 198 pt countdown card hides it.
-    public static func pageShowsUnderCard(paneContent: Double, slotHeight: Double, pillRoom: Double = splitPillRoom) -> Bool {
-        paneContent - slotHeight - pillRoom >= pageRowUnderCard
+    /// Whether the Now page shows under a card on its side that doesn't hold the pane: only when one whole row fits
+    /// between the card (the pinned slot's measured height, `slotHeight`) and Next Margin's top, `roomAbovePill` from the
+    /// slot's top as drawn (#5490 Design ruling, fifth amendment, 2026-12-22). Otherwise the page is hidden, by opacity
+    /// only, so it never feeds back into the card. On an iPhone SE (about 221 pt above the pill) a 120 pt last-Margin card
+    /// shows it; a 198 pt countdown card hides it.
+    public static func pageShowsUnderCard(roomAbovePill: Double, slotHeight: Double) -> Bool {
+        roomAbovePill - slotHeight >= pageRowUnderCard
     }
 
     /// The least height of the card's words and buttons: a headline line and a stacked pair of 44 pt buttons.

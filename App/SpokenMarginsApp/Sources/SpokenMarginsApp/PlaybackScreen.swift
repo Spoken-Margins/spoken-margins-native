@@ -58,17 +58,9 @@ struct PlaybackScreen: View {
     @State private var cardFolded = false
     /// The pinned cards' height without the feedback tag under them (`pageRowFitsUnderCard`).
     @State private var pinnedCardsHeight: CGFloat = 0
-    /// Where the content after the Now page's header starts, from the page's top, and the listener's scrolling there:
-    /// following the voice never leaves the page resting part way through the header (#5490 Design ruling, 2026-12-22).
-    @State private var nowHeaderEnd: CGFloat = 0
-    @State private var nowOffset: CGFloat = 0
-    @State private var nowListenerScrolling = false
-    @State private var nowScrollAnimating = false
-    /// The text size the header was measured at: the rest rule reads it, not a size captured in a deferred check, so a
-    /// text-size change never rests the page on the old size's numbers (#6760).
-    @State private var nowMeasuredTypeSize: DynamicTypeSize?
-    /// The text size now, kept as state so a deferred check reads the current size, not the one its closure captured.
-    @State private var nowTypeSize: DynamicTypeSize?
+    /// On its side, where Next Margin's top was last drawn in the pane, from the top of the pinned slot, and the text size
+    /// it was drawn at (`splitRoomAbovePill`).
+    @State private var nextMarginTop: NextMarginTop?
     /// The height the panes, the cards over them and the dock share under the navigation bar (#5483).
     @State private var paneAreaHeight: CGFloat = 0
     /// The upright dock as drawn, the pane switch included: what it takes of `paneAreaHeight` (#5707).
@@ -348,27 +340,11 @@ struct PlaybackScreen: View {
                 if model.snapshot.phase == .finished {
                     ArrivalFollowCard() // draws the "Finished" line too: its watchers hang on it (#6255)
                 }
-                // On its side at accessibility sizes the header gives way whenever a card holds the slot (#5490 Design
-                // rulings of 2026-12-21 and the 22nd's second amendment): its one line could only sit under the card or
-                // Next Margin. It is laid out away at the two moments the title already changes (#3220).
+                // On its side the header gives way whenever a card holds the slot (`nowHeaderGivesWayToCard`): its line
+                // could only sit under the card or Next Margin. It is laid out away at the two moments the title already
+                // changes (#3220).
                 if !nowHeaderGivesWayToCard {
                     playbackHeader
-                        // Measured with the text size, so a size change the header's height doesn't show (it stops growing
-                        // at accessibility3 in its one-line form) still counts as measured at the new size (audit on b056643).
-                        .onGeometryChange(for: NowHeaderMeasure.self) { [dynamicTypeSize] in
-                            NowHeaderMeasure(maxY: $0.frame(in: .named(Self.nowPageSpace)).maxY, size: dynamicTypeSize)
-                        } action: { measure in
-                            nowHeaderEnd = measure.maxY + Self.nowStackSpacing
-                            nowMeasuredTypeSize = measure.size
-                        }
-                        // Where the page starts once the header is gone whole: the header's end and the stack's spacing,
-                        // so the rest rule can scroll there and keep the lit sentence in the pane.
-                        .overlay(alignment: .bottom) {
-                            Color.clear.frame(height: 1)
-                                .alignmentGuide(.bottom) { _ in -Self.nowStackSpacing }
-                                .accessibilityHidden(true)
-                                .id(Self.nowAfterHeaderID)
-                        }
                 }
                 capturePermissionRecovery
                 importedCommentaryControl
@@ -423,8 +399,6 @@ struct PlaybackScreen: View {
             .padding(.bottom, CGFloat(NextMarginPillClearance.pageEnd(dockHidden: timelineDock.hidesDock, onNow: true)))
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity, alignment: .top)
-            .coordinateSpace(.named(Self.nowPageSpace))
-            .id(Self.nowTopID)
             // On its side at accessibility sizes nothing of the page shows under a friend's card (#5490 Design ruling,
             // 2026-12-22): a sliver of the title or a row could only sit under Next Margin or the switch. The page stays
             // laid out, so it keeps its place and doesn't reflow when the card goes.
@@ -434,8 +408,6 @@ struct PlaybackScreen: View {
         }
         .scrollDisabled(nowPageGivesWayToCard)
         .scrollBounceBehavior(.always)
-        // A new text size makes a new page: the old header's end applies only once the header is measured at the new size.
-        .onChange(of: dynamicTypeSize, initial: true) { _, size in nowTypeSize = size }
         // A spoken note's words: read when Now appears, and again whenever the note may have changed (#4780).
         .onAppear { reloadNoteWords() }
         .onChange(of: model.selectedItem.id) { _, _ in reloadNoteWords() }
@@ -455,29 +427,9 @@ struct PlaybackScreen: View {
             // Only a finger still on the screen can pull past the bottom into Timeline (#4816).
             timelinePull.tracker.dragChanged(isDragging: phase == .interacting)
             switch phase {
-            case .interacting, .decelerating:
-                nowScene.listenerScrolled()
-                nowListenerScrolling = true
-            case .idle:
-                nowScene.scrollCameToRest()
-                // A scroll the view made itself (following, animated) has come to rest; a listener's never moves back.
-                if !nowListenerScrolling { restNowWholeHeader(proxy: proxy) }
-                nowListenerScrolling = false
-                nowScrollAnimating = false
-            case .animating:
-                // Following the voice past the header animates through offsets inside it: rest only where it ends (audit
-                // on 8b9b583), or the page would be sent back to its top on the way and never follow.
-                nowScrollAnimating = true
+            case .interacting, .decelerating: nowScene.listenerScrolled()
+            case .idle: nowScene.scrollCameToRest()
             default: break
-            }
-        }
-        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
-            nowOffset = offset
-            // Following without animation moves the page with no scroll phase: rest it here, once this turn's phase
-            // change (an animated follow reports `.animating`) has arrived.
-            DispatchQueue.main.async {
-                guard !nowListenerScrolling, !nowScrollAnimating, nowOffset == offset else { return }
-                restNowWholeHeader(proxy: proxy)
             }
         }
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
@@ -507,9 +459,9 @@ struct PlaybackScreen: View {
     private var pinnedCardCap: CGFloat? {
         guard paneAreaHeight > 0 else { return nil }
         if activeSplit != nil {
-            // A resting card keeps the 75% rule; its words scroll past it, and its headline and buttons are never cut: the
-            // slot may grow to them, up to Next Margin's room (`pinnedSlotCap`; #5490 Design ruling, fifth amendment).
-            return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: splitPaneContent, pillRoom: splitCardPillRoom))
+            // Every card keeps #6363's 75% rule; its words scroll past it, and the slot holds it clear of Next Margin
+            // (`pinnedSlotCap`).
+            return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: splitPaneContent))
         }
         let dock = timelineDock.hidesDock ? 0 : dockHeight
         return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: Double(paneAreaHeight - dock)))
@@ -527,10 +479,9 @@ struct PlaybackScreen: View {
     /// 0947c07, iPhone SE at the default size). Upright and on an iPad nothing changes.
     private var nowHeaderGivesWayToCard: Bool { activeSplit != nil && model.pinnedMarginCard != nil }
 
-    /// The card's Margin is sounding or about to sound (`PinnedMarginCard.Stage.holdsThePane`), in that state: only then
-    /// may the card take the pane down to Next Margin's room, with the Now page hidden under it (#5490 Design ruling,
-    /// 2026-12-22, second amendment). A resting card (a countdown, the last Margin) holds the slot for the rest of a
-    /// listen, so the page shows under it at the 75% cap: hiding it then left a text item with no passage.
+    /// The card's Margin is sounding or about to sound (`PinnedMarginCard.Stage.holdsThePane`), in that state: the Now
+    /// page is hidden under it (#5490 Design ruling, 2026-12-22, second amendment). A resting card (the last Margin, caught
+    /// up) holds the slot for the rest of a listen, so the page shows under it where a row fits (`pageRowFitsUnderCard`).
     private var cardHoldsThePane: Bool {
         friendCardOnItsSideAtLargeText && model.pinnedMarginCard?.stage.holdsThePane == true
     }
@@ -544,7 +495,24 @@ struct PlaybackScreen: View {
     /// the pinned slot as drawn (#5490 Design ruling, fifth amendment, 2026-12-22). Opacity only follows from it, so the
     /// page never feeds back into the card's height.
     private var pageRowFitsUnderCard: Bool {
-        PlayerSplitLayout.pageShowsUnderCard(paneContent: splitPaneContent, slotHeight: Double(pinnedCardsHeight))
+        PlayerSplitLayout.pageShowsUnderCard(roomAbovePill: splitRoomAbovePill, slotHeight: Double(pinnedCardsHeight))
+    }
+
+    /// Where Next Margin's top is drawn, from the top of the pinned slot, and the text size it was drawn at.
+    private struct NextMarginTop: Equatable {
+        let y: CGFloat
+        let size: DynamicTypeSize
+    }
+
+    private static let paneStackSpace = "playback.paneStack"
+
+    /// On its side, the room from the top of the pinned slot to Next Margin, as drawn (#6730 desk, 2026-12-22): one
+    /// number for the slot's cap and for whether a row of the page fits under a card. Counted from Next Margin itself,
+    /// so its height, its gap to the switch and the pane's paddings are each counted once, whatever the text size. Until
+    /// the pill has been drawn at this size, the pane under the switch less Next Margin's usual room.
+    private var splitRoomAbovePill: Double {
+        if let top = nextMarginTop, top.size == dynamicTypeSize { return Double(top.y) }
+        return splitPaneContent - PlayerSplitLayout.splitPillRoom
     }
 
     /// The resting card the page is hidden under, on its side, offers to fold (#5490 Design ruling, sixth amendment). Not
@@ -593,48 +561,16 @@ struct PlaybackScreen: View {
         return PinnedCardFold(offersFold: cardOffersFold, isFolded: cardFolded) { folded in cardFolded = folded }
     }
 
-    private static let nowPageSpace = "playback.now.page"
-
-    /// Where the Now page's header ends, and the text size it was measured at.
-    private struct NowHeaderMeasure: Equatable {
-        let maxY: CGFloat
-        let size: DynamicTypeSize
-    }
-    private static let nowTopID = "playback.now.top"
-    private static let nowAfterHeaderID = "playback.now.afterHeader"
-
-    /// On its side at accessibility sizes, with no friend's card, a page that following left part way through its header
-    /// goes back to its top, so the title line is whole or gone at rest, never cut (#5490 Design ruling, 2026-12-22).
-    private func restNowWholeHeader(proxy: ScrollViewProxy) {
-        // Only for a page measured at the size it is drawn at: while the text size changes, the header's end and the
-        // offset belong to different layouts, and scrolling a page that is mid-change left Now blank (#6760).
-        guard activeSplit != nil, let size = nowTypeSize, size.isAccessibilitySize, nowMeasuredTypeSize == size,
-              selectedPane == .now, model.pinnedMarginCard == nil,
-              PlayerSplitLayout.nowRestsAtTop(offset: Double(nowOffset), headerEnd: Double(nowHeaderEnd))
-        else { return }
-        // To where the header is gone whole, never back to the top: an unanimated follow (opening Now, cards arriving,
-        // Reduce Motion) leaves the page part way through the header with the lit sentence a third of the way down, and
-        // scrolling back to the top pushed that sentence out of an accessibility5 pane (Test Desk app tests on 0687557,
-        // `testOnItsSideAtAccessibility5NowShowsThreeLinesOfPassage`). Moving up by less than the header's height keeps it.
-        proxy.scrollTo(Self.nowAfterHeaderID, anchor: .top)
-    }
-
-    /// Next Margin's room under a friend's card in that state (`PlayerSplitLayout.splitPillRoom`), else 0: the card's cap is
-    /// the pane less that room, never tighter than #6363's 75% (`PlayerSplitLayout.pinnedCardMaxContentHeight`), only while
-    /// the card holds the pane. Keyed on the card's stage, never on the pill showing, recording, Back to playing or the editor.
-    private var splitCardPillRoom: Double {
-        cardHoldsThePane ? PlayerSplitLayout.splitPillRoom : 0
-    }
-
     /// The tallest the whole pinned slot may be: the card cap with the card's padding (#6352). Every card in the slot then
-    /// fits whole or scrolls, so nothing pinned can make the pane taller than its room. On its side the slot may grow past
-    /// the card's cap to its headline and buttons as drawn, never into Next Margin's room (#5490 Design ruling, fifth
-    /// amendment's addendum: the card's floor is what it draws).
+    /// fits whole or scrolls, so nothing pinned can make the pane taller than its room. On its side with a friend's card,
+    /// never past Next Margin's top either (`splitRoomAbovePill`; Test Desk app tests on 49cbb30): where a card's
+    /// headline and buttons need more than that, it scrolls in the slot, as it did before (#5490 keeps that case open).
     private var pinnedSlotCap: CGFloat? {
-        if activeSplit != nil, paneAreaHeight > 0, model.pinnedMarginCard != nil {
-            return CGFloat(splitPaneContent - PlayerSplitLayout.splitPillRoom)
+        guard let cap = pinnedCardCap.map({ $0 + CGFloat(PlayerSplitLayout.pinnedCardPadding) }) else { return nil }
+        if activeSplit != nil, model.pinnedMarginCard != nil {
+            return min(cap, CGFloat(splitRoomAbovePill))
         }
-        return pinnedCardCap.map { $0 + CGFloat(PlayerSplitLayout.pinnedCardPadding) }
+        return cap
     }
 
     /// The Now, Timeline or Margins pane, with Next Margin over it and the cards pinned above it: the same in the stacked
@@ -672,6 +608,10 @@ struct PlaybackScreen: View {
         .overlay(alignment: .bottomTrailing) {
             if pillDrawnOverPane {
                 NextMarginPill()
+                    // Where it is drawn, from the top of the pinned slot: the slot's room on its side (`splitRoomAbovePill`).
+                    .onGeometryChange(for: NextMarginTop.self) { [dynamicTypeSize] in
+                        NextMarginTop(y: $0.frame(in: .named(Self.paneStackSpace)).minY, size: dynamicTypeSize)
+                    } action: { nextMarginTop = $0 }
             }
         }
         // Pinned above every pane, not inside the Now pane's scrolling header: a failure about this
@@ -715,6 +655,7 @@ struct PlaybackScreen: View {
             // long chain, which the compiler could no longer type-check in time (Test Desk build of b16e010).
             .onChange(of: cardFoldKey) { (_: CardFoldKey, _: CardFoldKey) in cardFolded = false }
         }
+        .coordinateSpace(.named(Self.paneStackSpace))
     }
 
     /// The cards pinned over Now, top to bottom; at most one of the friend's card, the footnote card and the speech ask
