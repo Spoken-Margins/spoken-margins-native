@@ -37,6 +37,9 @@ final class MarginCaptureCoordinator: ObservableObject {
     private(set) var sharedReplyMemory = SharedMarginReplyMemory()
     /// The friend's card that was waiting for a tap when this Margin started (#6350); it waits, untimed, until the Margin is done.
     var cardHeldByCapture: HeldMarginCard?
+    /// A friend's voice Add a Margin held (#1672) when the listener switched to writing (#6777): it stays paused where it
+    /// stopped while they write, and plays on when the written Margin is saved or cancelled, as after a spoken one.
+    var voiceHeldForWriting: HeldMarginVoice?
     /// The compact control's microphone request (#2126): Cancel or a newer request makes a late grant stale.
     private var compactRequest = CurrentRequest()
 

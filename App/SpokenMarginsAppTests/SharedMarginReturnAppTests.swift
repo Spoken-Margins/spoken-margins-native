@@ -610,7 +610,8 @@ struct ReturnFixture {
     /// `senderReadAloud: false` is a written Margin its sender asked not to be read aloud (#3427).
     /// `withFriendRecord: false` leaves the friend's Margin out of the store and the item, for a test about the listener's own
     /// Margins alone (#4938): clearing `sharedMarginRows` is not enough, because `refreshMarginRows()` reloads it from the store.
-    static func make(sourcePlaying: Bool, voiceIsReadable: Bool = true, writtenWords: String? = nil, unplaced: Bool = false, isMuted: Bool = true, senderReadAloud: Bool? = nil, withFriendRecord: Bool = true) async throws -> ReturnFixture {
+    static func make(sourcePlaying: Bool, voiceIsReadable: Bool = true, writtenWords: String? = nil, unplaced: Bool = false, isMuted: Bool = true, senderReadAloud: Bool? = nil, withFriendRecord: Bool = true,
+        recordingClient: RecordingClient? = nil, microphonePermissionRequest: (() async -> Bool)? = nil) async throws -> ReturnFixture {
         let root = FileManager.default.temporaryDirectory.appending(path: "margin-return-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let sourceURL = try makeWAV(duration: 30)
@@ -619,7 +620,10 @@ struct ReturnFixture {
         let db = root.appending(path: "library.sqlite")
         let sourcePlayer = AVPlayerStreamPlaybackClient()
         let routed = RoutedAudioPlaybackClient(speech: NoopAudioPlaybackClient(), media: sourcePlayer)
-        let model = Gate1AppModel(audioPlaybackClient: routed, databaseURLOverride: db)
+        // `recordingClient` lets a test record a Margin over the friend's voice (#6777); with `microphonePermissionRequest`
+        // too, the tap waits on that answer, so a test can switch to writing before the recording starts.
+        let model = Gate1AppModel(audioPlaybackClient: routed, recordingClient: recordingClient,
+            microphonePermissionRequest: microphonePermissionRequest, databaseURLOverride: db)
         model.resetAndSeed()
         let store = try SQLiteSessionStore(path: db.path)
         let itemID = "real-source"

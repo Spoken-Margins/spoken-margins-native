@@ -103,6 +103,7 @@ extension Gate1AppModel {
         importedCommentaryAutoPlayTask?.cancel()
         importedCommentaryAutoPlayTask = nil
         pendingImportedCommentary = nil
+        diagnostics["sharedCard.left"] = "\(dismissed.id) \(SharedCardClock.now)" // with sharedCard.armed: how long it stayed (#6350)
         let returnsSource = sharedMarginReturn.promptDismissed()
         if returnsSource, snapshot.status == .paused {
             resumePlayback(returningFromMargin: true)
@@ -266,6 +267,7 @@ extension Gate1AppModel {
 
     func stopImportedCommentaryPlayback(resumeSource: Bool) {
         if marginVoiceHeldForRecording?.kind == .shared { marginVoiceHeldForRecording = nil } // nothing is held once the voice is gone (#1672)
+        marginCapture.voiceHeldForWriting = nil // nor kept for after a written Margin (#6777)
         let returnsSource = sharedMarginReturn.returnsSourceWhenVoiceEnds(resumeSource: resumeSource)
         stopInterjectionAudioPlayback()
         marginVoicePlayer.forgetSharedMargin()
@@ -352,6 +354,7 @@ extension Gate1AppModel {
         importedCommentaryAutoPlayTask?.cancel()
         importedCommentaryAutoPlayTask = nil
         let autoPlays = style.autoPlayAfterMs != nil
+        diagnostics["sharedCard.armed"] = "\(prompt.id) \(style.autoPlayAfterMs.map { "plays:\($0)" } ?? style.expiresAfterMs.map { "expires:\($0)" } ?? "waits") \(SharedCardClock.now)"
         if let waitMs = style.autoPlayAfterMs ?? style.expiresAfterMs {
             importedCommentaryAutoPlayTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(waitMs))
@@ -366,6 +369,7 @@ extension Gate1AppModel {
                     // A listener still touching the card, or with focus on it, keeps it (#3720).
                     try? await FeedbackBannerHold.marginCard.waitWhileHeld()
                     guard !Task.isCancelled, self.pendingImportedCommentary?.id == prompt.id else { return }
+                    self.diagnostics["sharedCard.expired"] = "\(prompt.id) \(SharedCardClock.now)"
                     self.skipPendingImportedCommentary()
                 }
             }

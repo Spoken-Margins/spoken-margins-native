@@ -70,6 +70,29 @@ extension Gate1AppModel {
         }
     }
 
+    /// Write instead over a friend's voice Add a Margin held (#6777). The voice stays paused where it stopped, the source
+    /// stays paused under it, and Save or Cancel of the written Margin plays it on, as after a spoken Margin. It used to be
+    /// stopped for good here, and the hand-off had already marked it announced, so it never came back. Other voices (a
+    /// moment's, your own) stay as they are, as before.
+    func keepHeldSharedVoiceForWriting(_ held: HeldMarginVoice?) {
+        guard let held, held.kind == .shared, let playing = playingImportedCommentary else { return }
+        marginCapture.voiceHeldForWriting = held
+        diagnostics["marginReply.heldVoice"] = "keptForWriting:\(playing.id)"
+    }
+
+    /// The written Margin is done: the friend's voice it kept plays on from where it stopped (one the listener had paused
+    /// stays paused, for Play), and the source follows it when it ends, as the voice's own return claim says.
+    func playOnVoiceHeldForWriting() {
+        guard let held = marginCapture.voiceHeldForWriting else { return }
+        marginCapture.voiceHeldForWriting = nil
+        guard let playing = playingImportedCommentary, importedCommentaryIsPaused else {
+            diagnostics["marginReply.heldVoice"] = "goneBeforeWritingEnded"
+            return
+        }
+        diagnostics["marginReply.heldVoice"] = "playedOn:\(playing.id)"
+        resumeHeldMarginVoice(held)
+    }
+
     /// The system transport while a shared voice is held for a recording: it belongs to the recording, so a headphone
     /// click or Lock Screen Play/Pause saves the Margin (#1030) as it did when Add a Margin stopped the voice. The
     /// voice takes it back when it plays on. `stopInterjectionAudioPlayback` gives the same back when the voice is let go.

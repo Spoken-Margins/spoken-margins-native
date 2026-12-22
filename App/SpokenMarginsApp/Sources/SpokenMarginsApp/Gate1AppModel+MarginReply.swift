@@ -115,6 +115,19 @@ extension Gate1AppModel {
         marginCapture.cardHeldByCapture = HeldMarginCard(marginId: pending.id, style: style)
     }
 
+    /// What a friend's Margin was when Add a Margin was tapped (#6350 desk step 4b): a card waiting for a tap, a voice
+    /// (and its phase), or nothing. A screenshot can't tell a card from a voice that started a moment later.
+    func noteFriendMarginAtTap() {
+        let at = SharedCardClock.now
+        if let pending = pendingImportedCommentary {
+            diagnostics["marginReply.tapState"] = "card:\(pending.id) \(at)"
+        } else if let playing = playingImportedCommentary {
+            diagnostics["marginReply.tapState"] = "voice:\(playing.id):\(importedCommentaryPhase) \(at)"
+        } else {
+            diagnostics["marginReply.tapState"] = "none \(at)"
+        }
+    }
+
     /// The Margin is done (saved, cancelled, or handed to writing and then done). A card it was answering goes, as the
     /// card's Skip does, saved or not: the listener chose to answer rather than listen. Any other card it held (the listener
     /// switched to "Stop replying") gets its own timer back: a guided card plays, a tone card waits its 12 s, a card the
@@ -200,4 +213,9 @@ extension Gate1AppModel {
             }
         }
     }
+}
+
+/// Seconds on the wall clock, to a tenth, for the shared-card diagnostics: two of them subtract to how long a card stayed.
+enum SharedCardClock {
+    static var now: String { "t=" + String(format: "%.1f", Date().timeIntervalSince1970) }
 }
