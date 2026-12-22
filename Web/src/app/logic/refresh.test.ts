@@ -143,6 +143,23 @@ test('with the listener’s yes, the reader is told the relay is allowed', async
   assert.deepEqual(seen, [true]);
 });
 
+test('a run the listener tapped asks every read to be fresh; an automatic one never does (#6544)', async () => {
+  for (const fresh of [true, false, undefined]) {
+    const seen: (boolean | undefined)[] = [];
+    await runRefresh({
+      shows: [show(), show({ id: 'other', feedUrl: 'https://other.example/feed.rss' })],
+      relayAllowed: true,
+      ...(fresh !== undefined && { fresh }),
+      needsRelay,
+      async readFeed(_url, options) {
+        seen.push(options.fresh);
+        return { show: show(), episodes: [] };
+      },
+    });
+    assert.deepEqual(seen, fresh ? [true, true] : [undefined, undefined], `fresh: ${fresh}`);
+  }
+});
+
 test('feeds are read a few at a time, and one failure doesn’t stop the rest', async () => {
   let inFlight = 0;
   let most = 0;

@@ -57,6 +57,20 @@ test('the relay address encodes a target that has its own query string', () => {
   assert.equal(url.searchParams.get('y'), null);
 });
 
+test('a fresh read (a tapped refresh, #6544) asks the relay with fresh=1; any other read does not', async () => {
+  const plain = relayUrl(RELAY, FEED_URL);
+  const fresh = relayUrl(RELAY, FEED_URL, { fresh: true });
+  assert.equal(new URL(fresh).searchParams.get('fresh'), '1');
+  assert.equal(new URL(fresh).searchParams.get('url'), FEED_URL);
+  assert.equal(new URL(plain).searchParams.get('fresh'), null);
+  for (const [options, expected] of [[{ fresh: true }, fresh], [{}, plain], [{ fresh: false }, plain]] as const) {
+    const calls: string[] = [];
+    const fetch = stubFetch({ [expected]: { body: feedFixture('enclosure-only-episodes.rss') } }, calls);
+    await readUrl(FEED_URL, { fetch, relayBase: RELAY, consent: true, ...options });
+    assert.deepEqual(calls, [FEED_URL, expected], 'the direct read carries no sign of it');
+  }
+});
+
 test('consent without a relay address says so', async () => {
   await assert.rejects(readUrl(FEED_URL, { fetch: stubFetch({}), consent: true }), RelayNotConfigured);
 });

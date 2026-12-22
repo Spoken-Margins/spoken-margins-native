@@ -662,7 +662,12 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	h := w.Header()
-	res, err := r.Fetch(req.Context(), req.URL.Query().Get("url"))
+	ctx := req.Context()
+	// ?fresh=1: a listener tapped refresh (#6544, cache.go).
+	if req.URL.Query().Get("fresh") == "1" {
+		ctx = WithFresh(ctx)
+	}
+	res, err := r.Fetch(ctx, req.URL.Query().Get("url"))
 	if err != nil {
 		var re *Error
 		if !errors.As(err, &re) {

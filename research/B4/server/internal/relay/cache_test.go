@@ -784,3 +784,224 @@ func TestOftenAskedFeedIsNotKeptPastHalfAnHour(t *testing.T) {
 		t.Fatalf("%d downloads after half an hour, want 2: the old copy was still held", got)
 	}
 }
+
+// #6544: a listener's tap on refresh sends ?fresh=1, and "Checked just now"
+// must be true. A fresh ask is answered from memory only when the copy was
+// downloaded or confirmed in the last minute (by anyone); otherwise the
+// publisher is asked, conditionally, and a 304 keeps the copy.
+func TestFreshAskRevalidatesACopyOlderThanAMinute(t *testing.T) {
+	var full, conditional atomic.Int32
+	var version atomic.Int32
+	version.Store(1)
+	r, c, base := cachedRelay(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		etag := fmt.Sprintf(`"v%d"`, version.Load())
+		if req.Header.Get("If-None-Match") == etag {
+			conditional.Add(1)
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		full.Add(1)
+		w.Header().Set("Content-Type", "application/rss+xml")
+		w.Header().Set("ETag", etag)
+		fmt.Fprintf(w, "<rss>%d</rss>", version.Load())
+	}))
+	feed := base + "/feed.rss"
+	fresh := relay.WithFresh(context.Background())
+	freshBody := func() string {
+		t.Helper()
+		res, err := r.Fetch(fresh, feed)
+		if err != nil {
+			t.Fatalf("fresh fetch: %v", err)
+		}
+		return string(res.Body)
+	}
+
+	fetchBody(t, r, feed) // an automatic read fills the memory
+	c.Advance(30 * time.Second)
+	if got := freshBody(); got != "<rss>1</rss>" || full.Load() != 1 || conditional.Load() != 0 {
+		t.Fatalf("fresh within a minute: body %q full=%d conditional=%d, want memory and no request", got, full.Load(), conditional.Load())
+	}
+
+	c.Advance(2 * time.Minute) // still inside the 15 minutes an automatic read trusts
+	if got := fetchBody(t, r, feed); got != "<rss>1</rss>" || conditional.Load() != 0 {
+		t.Fatalf("an automatic read asked the publisher (conditional=%d)", conditional.Load())
+	}
+	if got := freshBody(); got != "<rss>1</rss>" || full.Load() != 1 || conditional.Load() != 1 {
+		t.Fatalf("fresh after a minute: body %q full=%d conditional=%d, want one 304", got, full.Load(), conditional.Load())
+	}
+	c.Advance(20 * time.Second)
+	freshBody() // the 304 just confirmed the copy: no new request
+	if conditional.Load() != 1 {
+		t.Fatalf("a second tap within a minute of a 304 asked again (conditional=%d)", conditional.Load())
+	}
+
+	// The audit's case: a new episode is out while the memory still holds the old feed.
+	version.Store(2)
+	c.Advance(2 * time.Minute)
+	if got := fetchBody(t, r, feed); got != "<rss>1</rss>" {
+		t.Fatalf("automatic read within 15 minutes: %q, want the remembered copy", got)
+	}
+	if got := freshBody(); got != "<rss>2</rss>" {
+		t.Fatalf("a tapped refresh got %q while the publisher had <rss>2</rss>", got)
+	}
+	if got := fetchBody(t, r, feed); got != "<rss>2</rss>" {
+		t.Fatalf("the fresh download did not replace the stored copy: %q", got)
+	}
+}
+
+// A fresh ask never answers the stored copy in place of the publisher: when
+// the host is under Retry-After or the ask fails, it answers an error, so the
+// page counts the show as "couldn't be checked".
+func TestFreshAskNeverAnswersAStaleCopy(t *testing.T) {
+	var asked atomic.Int32
+	var mode atomic.Int32 // 0 ok, 1 429, 2 500
+	r, c, base := cachedRelay(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		asked.Add(1)
+		switch mode.Load() {
+		case 1:
+			w.Header().Set("Retry-After", "600")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		case 2:
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/rss+xml")
+		w.Write([]byte("<rss>kept</rss>"))
+	}))
+	fresh := relay.WithFresh(context.Background())
+	fetchBody(t, r, base+"/a.rss")
+
+	// The revalidation fails outright.
+	mode.Store(2)
+	c.Advance(2 * time.Minute)
+	if _, err := r.Fetch(fresh, base+"/a.rss"); err != relay.ErrUpstreamStatus {
+		t.Fatalf("fresh ask on a failing publisher: %v, want upstream_status", err)
+	}
+
+	// The host says to wait: the asker is told busy, not handed the copy.
+	mode.Store(1)
+	c.Advance(2 * time.Minute)
+	if _, err := r.Fetch(fresh, base+"/a.rss"); err != relay.ErrBusy {
+		t.Fatalf("fresh ask answered by a 429: %v, want busy", err)
+	}
+	n := asked.Load()
+	c.Advance(2 * time.Minute)
+	if _, err := r.Fetch(fresh, base+"/a.rss"); err != relay.ErrBusy {
+		t.Fatalf("fresh ask during Retry-After: %v, want busy", err)
+	}
+	if asked.Load() != n {
+		t.Fatalf("a fresh ask went past the host's Retry-After (%d requests)", asked.Load()-n)
+	}
+	// An automatic read in the same minutes still gets the stored copy, as before.
+	if got := fetchBody(t, r, base+"/a.rss"); got != "<rss>kept</rss>" {
+		t.Fatalf("automatic read during Retry-After: %q", got)
+	}
+}
+
+// A fresh ask that joins a fetch already out shares it, and the answer is
+// held like any other that downloaded nothing; when that fetch ends on the
+// stored copy (the host said wait), the fresh asker gets busy, the other the copy.
+func TestFreshAskJoinsAFetchUnderWay(t *testing.T) {
+	var full atomic.Int32
+	var limited atomic.Bool
+	release := make(chan struct{})
+	arrived := make(chan struct{}, 4)
+	r, c, base := cachedRelay(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		arrived <- struct{}{}
+		<-release
+		if limited.Load() {
+			w.Header().Set("Retry-After", "600")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		full.Add(1)
+		w.Header().Set("Content-Type", "application/rss+xml")
+		w.Write([]byte("<rss/>"))
+	}))
+	join := func(release chan struct{}) (plain, freshErr error) {
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() { defer wg.Done(); _, plain = r.Fetch(context.Background(), base+"/j.rss") }()
+		<-arrived
+		go func() { defer wg.Done(); _, freshErr = r.Fetch(relay.WithFresh(context.Background()), base+"/j.rss") }()
+		deadline := time.Now().Add(5 * time.Second)
+		for r.Cache.Waiting() < 1 && time.Now().Before(deadline) {
+			time.Sleep(time.Millisecond)
+		}
+		close(release)
+		wg.Wait()
+		return
+	}
+	if plain, freshErr := join(release); plain != nil || freshErr != nil || full.Load() != 1 {
+		t.Fatalf("joined fetch: plain=%v fresh=%v upstream=%d, want both ok from one fetch", plain, freshErr, full.Load())
+	}
+	held := len(c.Slept())
+	if held < 1 {
+		t.Fatal("the fresh asker who joined another's fetch was not held")
+	}
+
+	c.Advance(10 * time.Minute)
+	fetchBody(t, r, base+"/j.rss") // a hit keeps the entry asked for
+	limited.Store(true)
+	c.Advance(6 * time.Minute)
+	release = make(chan struct{})
+	if plain, freshErr := join(release); plain != nil || freshErr != relay.ErrBusy {
+		t.Fatalf("fetch ending on the stored copy: plain=%v fresh=%v, want ok and busy", plain, freshErr)
+	}
+}
+
+// A private-looking link never touches the memory, fresh or not.
+func TestFreshAskOnAPrivateLinkPassesThrough(t *testing.T) {
+	var n atomic.Int32
+	r, _, base := cachedRelay(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		n.Add(1)
+		w.Header().Set("Content-Type", "application/rss+xml")
+		w.Write([]byte("<rss/>"))
+	}))
+	fresh := relay.WithFresh(context.Background())
+	for range 2 {
+		if _, err := r.Fetch(fresh, base+"/feed.rss?token=abc"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n.Load() != 2 || r.Cache.Len() != 0 {
+		t.Fatalf("private link: upstream %d, kept %d", n.Load(), r.Cache.Len())
+	}
+}
+
+// ?fresh=1 on the relay's own request is what makes an ask fresh; any other
+// value, or none, is an ordinary read.
+func TestFreshParameterReachesTheCache(t *testing.T) {
+	var asked atomic.Int32
+	r, c, base := cachedRelay(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		asked.Add(1)
+		w.Header().Set("Content-Type", "application/rss+xml")
+		w.Write([]byte("<rss/>"))
+	}))
+	r.Origins = []string{"https://app.test"}
+	serve := func(query string) int {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/relay?url="+url.QueryEscape(base+"/f.rss")+query, nil)
+		req.Header.Set("Origin", "https://app.test")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("relay %s: %d %s", query, w.Code, w.Body.String())
+		}
+		if w.Header().Get("Age") != "" || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("relay %s carries a cache sign: Age=%q Cache-Control=%q", query, w.Header().Get("Age"), w.Header().Get("Cache-Control"))
+		}
+		return int(asked.Load())
+	}
+	serve("")
+	c.Advance(2 * time.Minute)
+	if got := serve("&fresh=0"); got != 1 {
+		t.Fatalf("fresh=0 asked the publisher (%d)", got)
+	}
+	if got := serve(""); got != 1 {
+		t.Fatalf("no fresh asked the publisher (%d)", got)
+	}
+	if got := serve("&fresh=1"); got != 2 {
+		t.Fatalf("fresh=1 did not ask the publisher (%d)", got)
+	}
+}
