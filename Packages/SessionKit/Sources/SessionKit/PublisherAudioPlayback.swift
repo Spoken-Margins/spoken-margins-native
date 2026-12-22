@@ -105,7 +105,7 @@ public struct PublisherAudioPlayback: Equatable, Sendable {
         let textLength = item.text?.count ?? 0
         var offset = session.position.charOffset
         if let mediaTimeMs = session.position.mediaTimeMs {
-            offset = PreparedNarrationFallback.textOffset(mediaTimeMs: mediaTimeMs, timeline: timeline)
+            offset = textOffset(mediaTimeMs: mediaTimeMs)
         }
         stored.currentTargetType = .itemTextTTS
         stored.currentTargetId = session.itemId
@@ -115,20 +115,78 @@ public struct PublisherAudioPlayback: Equatable, Sendable {
 
     /// The recording time for article text at `textOffset`. Generated narration maps text between two
     /// segments to the next segment's start, which is right for whitespace and headings. A publisher map
-    /// may leave whole sentences out, and the recording still speaks them between the neighbours, so
-    /// a place between two placed segments is the earlier one's end: the listener hears the sentence
-    /// the place is in. Nil past the last placed segment, where the article keeps its on-device voice.
+    /// may leave whole sentences out, and the recording still speaks them between the neighbours, so a
+    /// place between two placed segments is found in proportion across that stretch of the recording,
+    /// from the earlier one's end to the later one's start: the listener hears the sentence the place is
+    /// in, and a second or third missing sentence in a row is heard where it falls, not from the first.
+    /// `textOffset(mediaTimeMs:)` maps the stretch back the same way, so a seek to a missing sentence's
+    /// start lights that sentence, not the one before (#6744). Nil past the last placed segment, where the
+    /// article keeps its on-device voice.
     public func mediaTimeMs(textOffset: Int) -> Int? {
-        let placed = timeline.segments
-            .filter { $0.startChar != nil && $0.endChar != nil }
-            .sorted { $0.startMs < $1.startMs }
+        let placed = placedSegments
         let insideOne = placed.contains { ($0.startChar ?? .max) <= textOffset && textOffset < ($0.endChar ?? .min) }
         if !insideOne,
            let previous = placed.last(where: { ($0.endChar ?? .max) <= textOffset }),
-           placed.contains(where: { ($0.startChar ?? .min) > textOffset }) {
-            return previous.endMs
+           let next = placed.first(where: { ($0.startChar ?? .min) > textOffset }) {
+            guard let gap = Gap(previous: previous, next: next) else { return previous.endMs }
+            return gap.mediaTimeMs(textOffset: textOffset)
         }
         return PreparedNarrationFallback.mediaTimeMs(textOffset: textOffset, timeline: timeline)
+    }
+
+    /// The article text the recording has reached at `mediaTimeMs`: inside a placed segment, interpolated as for
+    /// generated narration; between two placed segments, in proportion across the text the map left out, the
+    /// inverse of `mediaTimeMs(textOffset:)`. A time there used to read as the earlier segment's end for the
+    /// whole stretch, so the sentence before stayed lit while the recording spoke the missing one (#6744).
+    public func textOffset(mediaTimeMs: Int) -> Int {
+        let time = max(0, mediaTimeMs)
+        let placed = placedSegments
+        let insideOne = placed.contains { $0.startMs <= time && time < $0.endMs }
+        if !insideOne,
+           let previous = placed.last(where: { $0.endMs <= time }),
+           let next = placed.first(where: { $0.startMs > time }),
+           let gap = Gap(previous: previous, next: next) {
+            return gap.textOffset(mediaTimeMs: time)
+        }
+        return PreparedNarrationFallback.textOffset(mediaTimeMs: time, timeline: timeline)
+    }
+
+    /// The segments with a text place, in recording order.
+    private var placedSegments: [MediaTimelineSegment] {
+        timeline.segments
+            .filter { $0.startChar != nil && $0.endChar != nil }
+            .sorted { $0.startMs < $1.startMs }
+    }
+
+    /// Text the map left out between two placed segments, and the stretch of the recording that speaks it.
+    /// The two directions round so that a text place's time maps back to that place or just after it (never
+    /// before), so a seek to a sentence's start lands in that sentence.
+    private struct Gap {
+        let startChar: Int
+        let chars: Int
+        let startMs: Int
+        let ms: Int
+
+        init?(previous: MediaTimelineSegment, next: MediaTimelineSegment) {
+            guard let endChar = previous.endChar, let nextStart = next.startChar,
+                  nextStart > endChar, next.startMs > previous.endMs else { return nil }
+            startChar = endChar
+            chars = nextStart - endChar
+            startMs = previous.endMs
+            ms = next.startMs - previous.endMs
+        }
+
+        func mediaTimeMs(textOffset: Int) -> Int {
+            let into = max(0, min(textOffset - startChar, chars - 1))
+            // Rounded up: the time is at or after the place's share of the stretch.
+            return startMs + (into * ms + chars - 1) / chars
+        }
+
+        func textOffset(mediaTimeMs: Int) -> Int {
+            let into = max(0, min(mediaTimeMs - startMs, ms - 1))
+            // Rounded down: the inverse of the rounding up above, so a place's own time maps back to it.
+            return startChar + min(into * chars / ms, chars - 1)
+        }
     }
 
     /// A stored article session as it plays when the recording does: at the time the map gives for

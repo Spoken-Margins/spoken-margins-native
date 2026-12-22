@@ -4826,8 +4826,14 @@ public final class SessionEngine {
         return percent(for: max(0, min(textStart ?? session.position.charOffset, text.count)), text: text)
     }
 
-    private func generatedTextOffset(mediaTimeMs: Int, timeline: TranscriptTimeline) -> Int {
-        PreparedNarrationFallback.textOffset(mediaTimeMs: mediaTimeMs, timeline: timeline)
+    /// The text place `mediaTimeMs` reaches in an article's narration. A publisher's recording maps through its own plan,
+    /// which places the sentences its map left out (#6744); generated narration through its timeline. While a plan is
+    /// held, `sourceTranscriptTimeline` gives the plan's own timeline, so the two never disagree.
+    private func generatedTextOffset(mediaTimeMs: Int, timeline: TranscriptTimeline, session: Session) -> Int {
+        if let publisher = publisherPlayback[session.itemId] {
+            return publisher.textOffset(mediaTimeMs: mediaTimeMs)
+        }
+        return PreparedNarrationFallback.textOffset(mediaTimeMs: mediaTimeMs, timeline: timeline)
     }
 
     private func mediaPercent(_ mediaTimeMs: Int, durationMs: Int?) -> Int {
@@ -5577,7 +5583,7 @@ public final class SessionEngine {
                     playbackRateObserved: session.playbackRate
                 )
                 let textStart = isTextBackedMedia(item(for: session))
-                    ? generatedTextOffset(mediaTimeMs: mediaTimeMs, timeline: timeline)
+                    ? generatedTextOffset(mediaTimeMs: mediaTimeMs, timeline: timeline, session: session)
                     : resolved.startChar
                 return PlaybackPosition(
                     itemId: session.itemId,
@@ -6513,7 +6519,7 @@ public final class SessionEngine {
                 playbackRateObserved: session.playbackRate
             )
             let textStart = isTextBackedMedia(item(for: session))
-                ? generatedTextOffset(mediaTimeMs: clamped, timeline: timeline)
+                ? generatedTextOffset(mediaTimeMs: clamped, timeline: timeline, session: session)
                 : resolved.startChar
             updated.position = Position(
                 charOffset: textStart,
@@ -6681,7 +6687,7 @@ public final class SessionEngine {
                 playbackRateObserved: playbackPosition.playbackRate
             )
             let textStart = isTextBackedMedia(item(for: session))
-                ? generatedTextOffset(mediaTimeMs: mediaTimeMs, timeline: timeline)
+                ? generatedTextOffset(mediaTimeMs: mediaTimeMs, timeline: timeline, session: session)
                 : resolved.startChar
             updated.position.chapterId = resolved.chapterId
             updated.position.charOffset = textStart
