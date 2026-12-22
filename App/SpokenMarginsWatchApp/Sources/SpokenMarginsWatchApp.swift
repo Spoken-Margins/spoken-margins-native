@@ -35,12 +35,18 @@ struct SpokenMarginsWatchApp: App {
             }
             // watchOS may hand the tap over as the widget's user activity instead of its link.
             .onContinueUserActivity(WatchOneTapRecord.widgetKind) { _ in oneTap() }
+            // A tap on "Margin cut short" (#6434) while the app runs; a tap that launched it is read at .active below.
+            .onReceive(NotificationCenter.default.publisher(for: WatchCutShortNotice.recordAgainRequestedName)) { _ in
+                recordAgainAfterCut()
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
                 WatchDiagnostics.becameActive()
                 WatchLink.shared.appBecameActive()
+                WatchCutShortNotice.clearDelivered() // in front, the line under Record says it (#6434)
+                recordAgainAfterCut()
             case .background:
                 WatchDiagnostics.wentToBackground()
                 WatchLink.shared.appWentToBackground()
@@ -52,6 +58,17 @@ struct SpokenMarginsWatchApp: App {
 }
 
 extension SpokenMarginsWatchApp {
+    /// A tap on "Margin cut short" (#6434): like the complication, close a running microphone test, go back to Home,
+    /// and record again where the cut Margin was aimed.
+    private func recordAgainAfterCut() {
+        guard let target = WatchCutShortNotice.takeRecordAgainTarget() else { return }
+        Task { @MainActor in
+            await WatchMicrophoneTest.cancelRunning()
+            path = []
+            recorder.recordAgainAfterCut(target: target)
+        }
+    }
+
     /// A tap on the complication: close a running microphone test (it holds the shared audio session), go back to Home,
     /// and start a Margin there, or only show the one already recording.
     private func oneTap() {
@@ -70,6 +87,7 @@ final class WatchAppDelegate: NSObject, WKApplicationDelegate {
         WatchDiagnostics.installExceptionHandler()
         MainActor.assumeIsolated {
             WatchDiagnostics.launched() // before anything else can fail (#3506)
+            WatchCutShortNotice.install() // before a notification tap that launched the app arrives (#6434)
             WatchLink.shared.activate()
         }
     }
