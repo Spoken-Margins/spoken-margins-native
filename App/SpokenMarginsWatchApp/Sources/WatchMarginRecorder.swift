@@ -96,8 +96,10 @@ final class WatchMarginRecorder: ObservableObject {
     }
 
     /// The app left the front: a notice has been read or missed, and Home opens clean next time.
+    /// A cut-short note stays until the next start (#6434): a call that takes the app from the front right after the cut
+    /// must not wipe the only word the listener gets on the screen.
     func clearNotice() {
-        if case .notice = state { state = .idle }
+        if case .notice(let words) = state, words != WatchRecordingCut.note { state = .idle }
     }
 
     /// `oneTapNowPlaying` is the item a complication tap judged by (#5621), so a stale board it ignored is not paused or
@@ -146,19 +148,24 @@ final class WatchMarginRecorder: ObservableObject {
         self.plan = nil
         stopPollingLevel()
         let finished = await capture.stop()
-        if cutShort, let target = plan?.target { WatchCutShortNotice.cutShort(target: target) } else { playStopHaptics() }
+        if !cutShort { playStopHaptics() }
         // Done plays the paused item again through the Margin itself (#6695): its details on the fast lane and its file
         // on the sure lane both carry the item, and the phone resumes on the first to arrive. A bare Play went on the
         // fast lane once, and was lost whenever a locked phone couldn't take it at that moment.
-        let resumesItemId = plan?.resumeItemOnDone(nowPlaying: link.nowPlaying(now: Date()))
+        // A cut never plays the item again: a call or Siri has the phone, and the listener hasn't finished (#6434).
+        let resumesItemId = cutShort ? nil : plan?.resumeItemOnDone(nowPlaying: link.nowPlaying(now: Date()))
         guard let finished else {
-            resumePhone(after: plan) // no Margin to carry it
+            if cutShort { playStopHaptics() } else { resumePhone(after: plan) } // no Margin to carry it
             WatchDiagnostics.failed("recordingNotSaved")
             state = .failed("The recording didn't save.")
             return
         }
         link.record(finished, id: id, wallStart: since, itemTarget: plan?.itemTarget, resumesItemId: resumesItemId)
-        if cutShort, case .idle = state { state = .notice(WatchRecordingCut.note) }
+        if cutShort {
+            // Told only once the take is safely kept (#6434).
+            WatchCutShortNotice.cutShort(target: plan?.target ?? .session)
+            if case .idle = state { state = .notice(WatchRecordingCut.note) }
+        }
     }
 
     func discard() async {
@@ -240,9 +247,16 @@ final class WatchMarginRecorder: ObservableObject {
     }
 
     /// A tap on the "Margin cut short" notification opened the app (#6434): record again, aimed where the cut one was.
+    /// Waits (at most 1.5 s) until the Watch knows what the phone is doing, as the complication's tap does, so a cold
+    /// launch from the notification still aims an episode Margin at its item.
     func recordAgainAfterCut(target: WatchRecordingTarget) {
-        guard !isRecording else { return }
-        toggle(target: target)
+        guard !isRecording, !isSwitching else { return }
+        isSwitching = true
+        Task {
+            await link.whenReady(ceiling: 1.5)
+            await start(target: target)
+            isSwitching = false
+        }
     }
 
     /// No voice since the start: throw the recording away, play the phone's item again if this paused it, and say why.
@@ -343,7 +357,8 @@ actor WatchMarginCapture {
         self.url = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         guard let sha256 = WatchRecordingFolder.keepIfSaved(url, sha256: Self.digest(of: url)) else { return nil }
-        return Finished(url: url, duration: duration, sha256: sha256)
+        // A recorder the system already stopped (a call, Siri, a reset) may report no time: read the closed file (#6434).
+        return Finished(url: url, duration: duration > 0 ? duration : Self.duration(of: url), sha256: sha256)
     }
 
     /// Stops the recorder and deletes what it wrote: a recording the listener threw away is never kept or sent.

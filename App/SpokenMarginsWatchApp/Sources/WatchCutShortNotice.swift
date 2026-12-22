@@ -12,7 +12,7 @@ import WatchKit
 @MainActor
 enum WatchCutShortNotice {
     /// A notification tap's target, kept until Home is on screen to record it. Read once.
-    private(set) static var recordAgainTarget: WatchRecordingTarget?
+    private static var recordAgainTarget: (target: WatchRecordingTarget, cutAt: Date)?
     /// When the last cut was posted, so a tap long after it doesn't start a recording out of nowhere.
     private static var lastCutAt: Date?
     private static let delegate = Delegate()
@@ -65,9 +65,11 @@ enum WatchCutShortNotice {
     }
 
     /// The tap's target, once: Home records it.
+    /// Checked again here, not only at the tap: a target left unread must not start a recording much later.
     static func takeRecordAgainTarget() -> WatchRecordingTarget? {
         defer { recordAgainTarget = nil }
-        return recordAgainTarget
+        guard let pending = recordAgainTarget, WatchRecordingCut.resumes(cutAt: pending.cutAt, tappedAt: Date()) else { return nil }
+        return pending.target
     }
 
     nonisolated fileprivate static let cutAtKey = "cutAt"
@@ -76,7 +78,7 @@ enum WatchCutShortNotice {
     fileprivate static func tapped(target: WatchRecordingTarget?, cutAt: Date?) {
         let at = cutAt ?? lastCutAt
         guard let target, let at, WatchRecordingCut.resumes(cutAt: at, tappedAt: Date()) else { return }
-        recordAgainTarget = target
+        recordAgainTarget = (target, at)
         NotificationCenter.default.post(name: recordAgainRequested, object: nil)
     }
 
@@ -86,22 +88,33 @@ enum WatchCutShortNotice {
     /// Called by the notification centre on its own queue: so nonisolated, reading what it needs before it hops to the
     /// main actor (#2964, #6524).
     private final class Delegate: NSObject, UNUserNotificationCenterDelegate, Sendable {
+        /// The completion-handler form, its handler called on the main queue: the async form lets the system's own
+        /// handler run off the main thread, which UserNotifications asserts against on iOS.
         nonisolated func userNotificationCenter(
-            _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
-        ) async {
+            _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+            withCompletionHandler completionHandler: @escaping () -> Void
+        ) {
             let info = response.notification.request.content.userInfo
-            guard response.notification.request.identifier == WatchRecordingCut.notificationId,
-                  response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
-            let target = WatchRecordingCut.target(userInfoValue: info[WatchRecordingCut.targetKey])
+            let isOurs = response.notification.request.identifier == WatchRecordingCut.notificationId
+                && response.actionIdentifier == UNNotificationDefaultActionIdentifier
+            let target = isOurs ? WatchRecordingCut.target(userInfoValue: info[WatchRecordingCut.targetKey]) : nil
             let cutAt = (info[WatchCutShortNotice.cutAtKey] as? Double).map(Date.init(timeIntervalSince1970:))
-            await MainActor.run { WatchCutShortNotice.tapped(target: target, cutAt: cutAt) }
+            nonisolated(unsafe) let done = completionHandler
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if isOurs { WatchCutShortNotice.tapped(target: target, cutAt: cutAt) }
+                }
+                done()
+            }
         }
 
         /// In front, the line under Record already says it: no banner over the screen.
         nonisolated func userNotificationCenter(
-            _ center: UNUserNotificationCenter, willPresent notification: UNNotification
-        ) async -> UNNotificationPresentationOptions {
-            []
+            _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+        ) {
+            nonisolated(unsafe) let done = completionHandler
+            DispatchQueue.main.async { done([]) }
         }
     }
 }
