@@ -6,7 +6,7 @@ import SessionKit
 /// app-hosted tests) never reaches the real server.
 extension SentLinkStatus {
     /// The sender's sent links, read by the Margins tab's item headings.
-    static let shared = SentLinkStatus(file: .standard(), client: .live)
+    static let shared = SentLinkStatus(file: .standard(), client: .live, withdrawClient: .live)
 }
 
 extension FriendLinkSignaller {

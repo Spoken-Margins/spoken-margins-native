@@ -197,11 +197,15 @@ public struct ShareLinkMade: Equatable, Sendable {
     public let linkId: String?
     /// The box, only when the server answered `201` with `"replyBox": true`. Nil means store no record.
     public let replyBox: ReplyBox?
+    /// The manage secret whose hash rode the upload (#6274), set with `.link`. A server from before #6274 ignores the
+    /// hash and still answers `201`; its link then answers a withdrawal "can't be withdrawn", never "withdrawn".
+    public let manageSecret: ShareLinkManageSecret?
 
-    public init(result: ShareLinkResult, linkId: String? = nil, replyBox: ReplyBox? = nil) {
+    public init(result: ShareLinkResult, linkId: String? = nil, replyBox: ReplyBox? = nil, manageSecret: ShareLinkManageSecret? = nil) {
         self.result = result
         self.linkId = linkId
         self.replyBox = replyBox
+        self.manageSecret = manageSecret
     }
 
     /// The record to keep for the box, or nil when no box was made. `itemId` is the shared item in the sender's Library,
@@ -401,23 +405,28 @@ public struct ShareLinkClient: Sendable {
     public func makeLink(
         packet: Data, preview: ShareLinkPreview, linksState: ServerFeatureState, faultPolicy: ShareLinkFaultPolicy = .off
     ) async -> ShareLinkResult {
-        await make(packet: packet, preview: preview, linksState: linksState, faultPolicy: faultPolicy, replyBox: nil).result
+        await make(packet: packet, preview: preview, linksState: linksState, faultPolicy: faultPolicy, replyBox: nil,
+                   manageSecret: nil).result
     }
 
     /// The same, with a reply box riding the upload as four headers (#4675, `docs/design/reply-mailbox.md`). With a nil
     /// box the request is byte for byte the one `makeLink(packet:preview:linksState:faultPolicy:)` sends. The answer's
     /// `replyBox` is set only when the server answered `201` with `"replyBox": true`; any other `201` (an older server,
     /// its `replies` switch off, headers it refused) is the same link with no box, and the phone stores no record.
+    ///
+    /// With a `manageSecret` (#6274) its hash rides the upload as the `Sm-Manage-Hash` header, so the sender can withdraw
+    /// the link later; without one no such header is sent.
     public func makeLink(
         packet: Data, preview: ShareLinkPreview, linksState: ServerFeatureState, faultPolicy: ShareLinkFaultPolicy = .off,
-        replyBox: ReplyBox?
+        replyBox: ReplyBox?, manageSecret: ShareLinkManageSecret? = nil
     ) async -> ShareLinkMade {
-        await make(packet: packet, preview: preview, linksState: linksState, faultPolicy: faultPolicy, replyBox: replyBox)
+        await make(packet: packet, preview: preview, linksState: linksState, faultPolicy: faultPolicy, replyBox: replyBox,
+                   manageSecret: manageSecret)
     }
 
     private func make(
         packet: Data, preview: ShareLinkPreview, linksState: ServerFeatureState, faultPolicy: ShareLinkFaultPolicy,
-        replyBox: ReplyBox?
+        replyBox: ReplyBox?, manageSecret: ShareLinkManageSecret?
     ) async -> ShareLinkMade {
         func file(_ result: ShareLinkResult) -> ShareLinkMade { ShareLinkMade(result: result) }
         guard hasConsent() else { return file(.needsConsent) }
@@ -450,6 +459,7 @@ public struct ShareLinkClient: Sendable {
         func headers(_ permit: String?) -> [String: String] {
             var all = replyHeaders
             if let permit { all[Self.permitHeader] = permit }
+            if let manageSecret { all[ShareLinkManageSecret.header] = manageSecret.hash }
             return all
         }
         var response: (status: Int, body: Data)
@@ -477,7 +487,8 @@ public struct ShareLinkClient: Sendable {
             return ShareLinkMade(
                 result: .link(link, expiresAt: created.expiresAt),
                 linkId: String(created.path.dropFirst(3)),
-                replyBox: made ? replyBox : nil
+                replyBox: made ? replyBox : nil,
+                manageSecret: manageSecret
             )
         case 403:
             // The permit from the sender check: spent, expired (ten minutes, or a server restart) or paused in between.

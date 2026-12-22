@@ -107,6 +107,8 @@ final class ShareLinkSender: ObservableObject {
     private var playCheckObservation: AnyCancellable?
     /// The record kept once the share sheet says the link was sent (#5275). A cancelled sheet keeps nothing.
     private(set) var pendingSentLink: SentShareLink?
+    /// The manage secret of that link (#6274), kept with its record only when the share sheet says it was sent.
+    private var pendingManageSecret: ShareLinkManageSecret?
     /// A problem found while the share sheet was open is announced when the sheet closes, once.
     private var announcementWaitsForSheet = false
     private var announcedLinkID: String?
@@ -204,6 +206,8 @@ final class ShareLinkSender: ObservableObject {
                 return
             }
             let result: ShareLinkResult
+            // A fresh secret per link, so the sender can withdraw it (#6274); only its hash leaves the phone now.
+            var manageSecret: ShareLinkManageSecret?
             if let seeded = ShareLinkUITestSeed.madeLink() {
                 // The Test Desk's offline link: nothing is sealed, sent or kept (#6109).
                 result = .link(seeded, expiresAt: nil)
@@ -222,8 +226,10 @@ final class ShareLinkSender: ObservableObject {
                 let replyBox: ReplyBox? = LinkReplies.offered && itemId != nil && packageDigest != nil && replyBoxes != nil
                     ? ReplyBox.random() : nil
                 let made = await client.makeLink(
-                    packet: packet, preview: preview, linksState: linksState, faultPolicy: Self.faultPolicy, replyBox: replyBox)
+                    packet: packet, preview: preview, linksState: linksState, faultPolicy: Self.faultPolicy, replyBox: replyBox,
+                    manageSecret: .random())
                 result = made.result
+                manageSecret = made.manageSecret
                 // Before the ticket guards: a stale answer still tells the bar the sender's standing (#1728).
                 readStanding(byTap: true)
                 if let itemId, let packageDigest, let record = made.replyBoxRecord(itemId: itemId, sharedPackageDigest: packageDigest) {
@@ -245,6 +251,7 @@ final class ShareLinkSender: ObservableObject {
                 guard requests.accepts(ticket) else { return }
                 messageBox.card = ShareLinkMessageCard(card: card, link: url, artworkURL: artworkURL)
                 pendingSentLink = itemId.flatMap { SentShareLink(link: url, serverExpiresAt: expiresAt, itemID: $0, createdAt: Date()) }
+                pendingManageSecret = pendingSentLink == nil ? nil : manageSecret
                 // The check starts first so its id is known, then the text is written, all before the sheet opens:
                 // the sheet never sees an empty or stale text. The check runs beside the sheet and never delays it (#4454).
                 playCheckLinkID = ShareLinkUITestSeed.isOn
@@ -493,8 +500,10 @@ final class ShareLinkSender: ObservableObject {
     /// (#5275).
     func recordShared() {
         guard let record = pendingSentLink else { return }
+        let secret = pendingManageSecret
         pendingSentLink = nil
-        SentLinkStatus.shared.add(record)
+        pendingManageSecret = nil
+        SentLinkStatus.shared.add(record, secret: secret)
     }
 
     /// The listener tapped the agreeing button on the consent alert: remember it, then make the link they asked for.

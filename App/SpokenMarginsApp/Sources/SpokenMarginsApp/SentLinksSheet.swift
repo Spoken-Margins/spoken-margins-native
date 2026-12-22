@@ -1,0 +1,170 @@
+import SessionKit
+import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
+
+/// The item whose sent links the "Links you sent" sheet lists (#6274).
+struct SentLinksTarget: Identifiable, Equatable {
+    let itemID: String
+    let itemTitle: String
+    var id: String { itemID }
+}
+
+/// "Links you sent" (#6274): one row per live link the listener sent for one item, newest first, each with Withdraw
+/// when this phone holds its manage secret. It opens from the "Link sent …" line under the item's heading on the
+/// Margins tab. Words and states are SessionKit's (`SentLinksSheetRow`); asking the server is `SentLinkStatus.withdraw`.
+///
+/// The rows are the records as they were when the sheet opened, so a withdrawn row stays in place, reading
+/// "Withdrawn · no longer opens", and no row reorders, leaves or appears while the sheet is open. The withdrawal runs on
+/// its own task, so closing the sheet mid-request never cancels it.
+struct SentLinksSheet: View {
+    let target: SentLinksTarget
+
+    @ObservedObject private var sentLinks = SentLinkStatus.shared
+    @AppStorage(ShareLinkOpenedPolicy.defaultsKey) private var showsOpenedReceipts = true
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.dismiss) private var dismiss
+    /// The item's records when the sheet opened; nil until the file is read.
+    @State private var shown: [SentShareLink]?
+    @State private var confirming: SentLinksSheetRow?
+
+    private var rows: [SentLinksSheetRow] {
+        SentLinksSheetRow.rows(records: shown ?? [], itemID: target.itemID, withdrawable: sentLinks.withdrawableIDs,
+                               steps: sentLinks.withdrawSteps, receiptsOn: showsOpenedReceipts, now: Date())
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(rows) { row in
+                        rowView(row)
+                    }
+                } header: {
+                    header
+                }
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(AppColors.bone)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .accessibilityIdentifier("sentLinks.done")
+                }
+            }
+            .confirmationDialog(
+                "Withdraw this link?",
+                isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+                titleVisibility: .visible,
+                presenting: confirming
+            ) { row in
+                Button("Withdraw link", role: .destructive) { withdraw(row) }
+                    .accessibilityIdentifier("sentLinks.confirmWithdraw")
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("It stops opening, for everyone. Anyone who already opened it, or got the file with it, keeps what they have.")
+            }
+        }
+        .task {
+            await sentLinks.load()
+            if shown == nil { shown = sentLinks.records.filter { $0.itemID == target.itemID } }
+        }
+        .onDisappear { sentLinks.clearFinishedWithdrawSteps() }
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDragIndicator(.visible)
+        .accessibilityIdentifier("sentLinks.sheet")
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Links you sent")
+                .font(.system(.title3, design: .serif).weight(.bold))
+                .foregroundStyle(AppColors.text)
+                .accessibilityAddTraits(.isHeader)
+            Text(target.itemTitle)
+                .font(.footnote)
+                .foregroundStyle(AppColors.secondaryText)
+        }
+        .textCase(nil)
+        .padding(.bottom, 6)
+    }
+
+    private func rowView(_ row: SentLinksSheetRow) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.headline)
+                    .font(.headline)
+                    .foregroundStyle(AppColors.text)
+                detailLine(row)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 8)
+            if row.offersWithdraw {
+                withdrawButton(row)
+            }
+        }
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("sentLinks.row.\(row.id)")
+    }
+
+    @ViewBuilder
+    private func detailLine(_ row: SentLinksSheetRow) -> some View {
+        HStack(spacing: 4) {
+            switch row.tone {
+            case .plain:
+                if row.showsOpenedIcon {
+                    Image(systemName: "envelope.open").foregroundStyle(AppColors.accent).accessibilityHidden(true)
+                }
+                Text(row.detail).foregroundStyle(AppColors.secondaryText)
+            case .withdrawn:
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(AppColors.evergreen).accessibilityHidden(true)
+                Text(row.detail).fontWeight(.semibold).foregroundStyle(AppColors.text)
+            case .warning:
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(AppColors.warningText).accessibilityHidden(true)
+                Text(row.detail).foregroundStyle(AppColors.warningText)
+            }
+        }
+        .font(.footnote)
+        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+    }
+
+    /// A plain red label, no fill. While the request runs, a spinner takes the label's place in the same frame.
+    private func withdrawButton(_ row: SentLinksSheetRow) -> some View {
+        Button {
+            confirming = row
+        } label: {
+            ZStack {
+                Text("Withdraw").opacity(row.isWorking ? 0 : 1)
+                if row.isWorking { ProgressView() }
+            }
+            .foregroundStyle(AppColors.dangerText)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(row.isWorking)
+        .accessibilityLabel(row.isWorking ? "Withdrawing" : row.withdrawAccessibilityLabel)
+        .accessibilityIdentifier("sentLinks.withdraw.\(row.id)")
+    }
+
+    private func withdraw(_ row: SentLinksSheetRow) {
+        let id = row.id
+        confirming = nil
+        // Its own task: closing the sheet must not cancel a request the listener confirmed.
+        Task { @MainActor in
+            guard await SentLinkStatus.shared.withdraw(id) != nil else { return }
+            announce(id)
+        }
+    }
+
+    /// Says the row's new line, so a VoiceOver listener hears the result where it appeared.
+    private func announce(_ id: String) {
+        #if canImport(UIKit)
+        let row = rows.first { $0.id == id }
+        if let detail = row?.detail { UIAccessibility.post(notification: .announcement, argument: detail) }
+        #endif
+    }
+}

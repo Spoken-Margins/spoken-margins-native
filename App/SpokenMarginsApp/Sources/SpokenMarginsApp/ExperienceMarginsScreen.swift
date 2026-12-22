@@ -40,6 +40,8 @@ struct ExperienceMarginsScreen: View, Equatable {
     @State private var selectedSharedMargin: SharedMarginRow?
     /// The item whose reading view is open, from a group's "Read all" (#5685).
     @State private var readingItem: MarginsReadingTarget?
+    /// The item whose "Links you sent" sheet is open, from its "Link sent …" line (#6274).
+    @State private var sentLinksItem: SentLinksTarget?
     @State private var markdownFileURL: URL?
     @State private var isPreparingExportAll = false
     @State private var choosingPaperTableFormat = false
@@ -226,6 +228,9 @@ struct ExperienceMarginsScreen: View, Equatable {
             .trackedSheet(item: $selectedMargin) { row in
                 ExperienceMarginDetailView(row: row).environmentObject(model)
             }
+            .trackedSheet(item: $sentLinksItem) { target in
+                SentLinksSheet(target: target)
+            }
             .trackedSheet(item: $selectedSharedMargin) { row in
                 SharedMarginDetailView(row: row).environmentObject(model)
             }
@@ -373,7 +378,9 @@ struct ExperienceMarginsScreen: View, Equatable {
         VStack(alignment: .leading, spacing: 6) {
             groupHeadingRow(group)
             if let line = sentLinks.line(forItem: group.itemID, receiptsOn: showsOpenedReceipts) {
-                SentLinkLineView(line: line, itemID: group.itemID)
+                SentLinkLineView(line: line, itemID: group.itemID) {
+                    sentLinksItem = SentLinksTarget(itemID: group.itemID, itemTitle: group.itemTitle)
+                }
             }
             sendRepliesButton(group, offer: offer)
         }
@@ -483,7 +490,9 @@ struct ExperienceMarginsScreen: View, Equatable {
                     if model.hasActiveSession { model.openPlayback() } else { model.openLibrary() }
                 } else { model.marginCollectionQuery = MarginCollectionQuery() }
             }
-        } else {
+        } else if sentLinks.loaded {
+            // The groups wait for the sent-link file (one small read), so a "Link sent …" line is there from the first
+            // frame and never pushes "Share replies" and the rows below when it lands (#6274).
             ForEach(inputs.groups) { group in
                 VStack(alignment: .leading, spacing: 0) {
                     groupHeading(group, offer: inputs.replyBackOffers[group.itemID])
@@ -1255,12 +1264,37 @@ struct MarginsScopeRow: View, Equatable {
 }
 
 /// "Link sent today", or "Link sent today · Opened" with an open envelope, under an item's heading (#5275, Screen A).
-/// Static text: the words carry the meaning, and the icon and the accent colour only back them up.
+/// A plain button with a chevron (#6274): it opens "Links you sent", where a link can be withdrawn. The words carry the
+/// meaning; the icon and the evergreen colour only back them up.
 private struct SentLinkLineView: View {
     let line: SentLinkLine
     let itemID: String
+    let open: () -> Void
 
     var body: some View {
+        Button(action: open) {
+            HStack(spacing: 4) {
+                words
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.bold))
+                    .foregroundStyle(AppColors.secondaryText)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .font(.footnote)
+        .foregroundStyle(AppColors.evergreen)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(line.accessibilityLabel)
+        .accessibilityHint("Shows the links you sent for this, and lets you withdraw one.")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("margins.sentLink.\(itemID)")
+    }
+
+    @ViewBuilder
+    private var words: some View {
         HStack(spacing: 4) {
             if line.showsOpenedIcon, let split = line.text.range(of: " · ") {
                 Text(line.text[..<split.lowerBound])
@@ -1273,10 +1307,5 @@ private struct SentLinkLineView: View {
                 Text(line.text)
             }
         }
-        .font(.footnote)
-        .foregroundStyle(AppColors.secondaryText)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(line.accessibilityLabel)
-        .accessibilityIdentifier("margins.sentLink.\(itemID)")
     }
 }

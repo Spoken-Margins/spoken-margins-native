@@ -3264,6 +3264,47 @@
    "role": "control"
   },
   {
+   "id": "withdraw-share-link",
+   "name": "Withdraw a link you sent (Links you sent)",
+   "job": "end a share link",
+   "use_cases": [
+    "friends"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [],
+   "before": "fr.sent",
+   "after": "fr.sent",
+   "entry": {
+    "screen": "ExperienceMarginsScreen",
+    "taps_from_launch": 2,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/SentLinksSheet.swift:21"
+   },
+   "output": {
+    "kind": "none",
+    "what": "the link stops opening; its content is deleted on the server",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [],
+   "fed_by": [
+    "opened-receipts",
+    "share-margins-sender"
+   ],
+   "siblings": [
+    "reply-mailbox"
+   ],
+   "origin": {
+    "issue": "#6274",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#6274 Design 2026-12-22, ruling 2026-12-22"
+   },
+   "status": "built",
+   "notes": "The 'Link sent …' line under an item's heading on the Margins tab opens the sheet; Withdraw, then confirm. Only links made by builds with #6274, against a server with #6274, can be withdrawn.",
+   "role": "control"
+  },
+  {
    "id": "opml-import",
    "name": "Import from another app (OPML)",
    "job": "bring my shows from another app",

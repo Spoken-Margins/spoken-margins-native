@@ -29,6 +29,8 @@ public struct PacketOpenFailureSheetContent: Equatable, Sendable {
         case fileNeedsNewerApp
         case fileTooBig
         case fileDoesNotMatchLibrary
+        /// 410 `withdrawn`: the sender withdrew the link (#6274). The same words as the share page and the web.
+        case withdrawn
     }
 
     public let row: Row
@@ -48,6 +50,8 @@ public struct PacketOpenFailureSheetContent: Equatable, Sendable {
         switch row {
         case .expired:
             (headline, line) = ("This link has expired.", "Ask your friend to share it again.")
+        case .withdrawn:
+            (headline, line) = ("Your friend withdrew this link.", "It no longer opens. If you'd still like it, ask them to send it again.")
         case .unavailable:
             (headline, line) = ("This link isn't available.", "It may have expired, or been removed. Ask your friend to share it again.")
         case .cutOff:
@@ -88,6 +92,7 @@ public struct PacketOpenFailureSheetContent: Equatable, Sendable {
         case .expiredOrUnreachable: self.init(row: .unavailable)
         case .cutOff: self.init(row: .cutOff, reportLinkID: linkID)
         case .damaged: self.init(row: .linkDamaged)
+        case .withdrawn: self.init(row: .withdrawn)
         }
     }
 

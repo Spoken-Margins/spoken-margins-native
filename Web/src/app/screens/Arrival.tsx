@@ -52,6 +52,8 @@ function failureWords(error: unknown): string {
         return ARRIVAL_WORDS.cutOff;
       case 'expired':
         return ARRIVAL_WORDS.expired;
+      case 'withdrawn':
+        return ARRIVAL_WORDS.withdrawn;
       case 'off':
         return ARRIVAL_WORDS.off;
       case 'offline':
@@ -147,7 +149,7 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
         const reason = error instanceof ShareLinkError ? error.reason : 'other';
         // A reload retries an offline or server failure; an expired, switched-off or damaged link stays dead, and this
         // card has no way into the app, so a reload must open the app instead (#5650).
-        if (reason === 'damaged' || reason === 'expired' || reason === 'off') forgetLaunchLink();
+        if (reason === 'damaged' || reason === 'expired' || reason === 'withdrawn' || reason === 'off') forgetLaunchLink();
         setState({ status: 'failed', message: failureWords(error), reason });
         message = messageForFailure(error);
       }

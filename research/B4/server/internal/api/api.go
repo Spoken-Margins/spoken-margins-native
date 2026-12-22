@@ -302,6 +302,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /l/share-link-page.mjs", s.getLinkScript)
 	mux.HandleFunc("GET /l/card.png", s.getLinkCard)
 	mux.HandleFunc("POST "+PathLinks, s.uploadLink)
+	mux.HandleFunc("POST "+pathLinkWithdraw, s.withdrawLink)
 	mux.HandleFunc("POST "+PathLinkSender, s.attested(s.linkSender))
 	mux.HandleFunc("GET /l/{id}", s.getLink)
 	mux.HandleFunc("GET /l/{id}/packet", s.linkCORS(s.getLinkPacket))
@@ -354,6 +355,8 @@ func logRoute(path string) string {
 	switch {
 	case isLinkRoute(path):
 		return routeLinks
+	case isLinkWithdrawRoute(path):
+		return pathLinkWithdraw
 	case loggedRoutes[path]:
 		return path
 	case strings.HasPrefix(path, pathMapsPrefix):

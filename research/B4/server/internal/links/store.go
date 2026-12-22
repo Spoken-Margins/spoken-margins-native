@@ -4,6 +4,7 @@ package links
 import (
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -36,6 +37,17 @@ var (
 	ErrNotAudience = errors.New("links: not an audience link")
 	// ErrFull is the whole links folder's cap (MaxTotalBytes), as clubs.ErrFull is for clubs.
 	ErrFull = errors.New("links: full")
+	// ErrWithdrawn: the link's sender withdrew it (#6274). It is an ErrGone too, so every caller that
+	// answers an ended link keeps doing so; a caller that wants the friend's own words checks it first.
+	ErrWithdrawn = fmt.Errorf("links: withdrawn by its sender: %w", ErrGone)
+)
+
+// ManageSecretHexLen is the length of a link's manage secret as the sender's phone sends it (#6274): 32
+// random bytes in lowercase hex, never in the link. ManageHashHexLen is its stored SHA-256, also lowercase
+// hex. The same shapes as a club's proof and its hash (clubs.HashProof).
+const (
+	ManageSecretHexLen = 64
+	ManageHashHexLen   = 64
 )
 
 // previewFile holds the sealed preview. Before #805 reached the server it was "preview.json", a
@@ -90,6 +102,15 @@ type metadata struct {
 	// nothing about who they are is stored. A server build from before #6012 ignores it, and then treats the
 	// link as any other: one report takes it down.
 	Audience *Audience `json:"audience,omitempty"`
+	// ManageHash is the SHA-256 of the sender's manage secret (#6274), when the phone sent one: only the
+	// sender can withdraw the link. Every later state of the link keeps it (a withdrawal, a takedown, a hold,
+	// a disable, the sweep), so the sender's withdraw keeps answering the same. A server build from before
+	// #6274 ignores it.
+	ManageHash string `json:"manageHash,omitempty"`
+	// Withdrawn says the sender withdrew the link (#6274): its content was deleted then and there, and it
+	// answers ErrWithdrawn from then on. A server build from before #6274 ignores it and, finding no
+	// content, answers 410 as for any ended link.
+	Withdrawn bool `json:"withdrawn,omitempty"`
 }
 
 // Audience is an audience link's report rule and its count so far (#6012).
@@ -113,6 +134,28 @@ type PutOptions struct {
 	// AudienceReports makes an audience link that comes down on this many reports from different people.
 	// Zero makes an ordinary link.
 	AudienceReports int
+	// ManageHash is the hash of the sender's manage secret (#6274), or empty for a link that can't be
+	// withdrawn. It must be ManageHashHexLen lowercase hex.
+	ManageHash string
+}
+
+// ValidManageHash is the stored hash's shape: 64 lowercase hex characters.
+func ValidManageHash(h string) bool {
+	return len(h) == ManageHashHexLen && ValidID(h[:32]) && ValidID(h[32:])
+}
+
+// HashManageSecret is the SHA-256 the server stores for a manage secret, both written as lowercase hex.
+// The phone applies the same function when it makes the link. A secret of the wrong shape has no hash.
+func HashManageSecret(secret string) (string, bool) {
+	if len(secret) != ManageSecretHexLen || !ValidID(secret[:32]) || !ValidID(secret[32:]) {
+		return "", false
+	}
+	raw, err := hex.DecodeString(secret)
+	if err != nil {
+		return "", false
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:]), true
 }
 
 // MaxOpenedMarks caps the marks one link keeps. One real open is one mark (everyone holding the link makes
@@ -208,7 +251,8 @@ func (s *Store) Put(packet []byte, preview []byte, now time.Time) (string, time.
 // PutWith is Put with an owner's options (#6012). Days outside 1 to 30 and a report count below 2 are refused,
 // so a mistake can never make a link longer-lived or easier to keep up than the caller checked.
 func (s *Store) PutWith(packet []byte, preview []byte, now time.Time, opts PutOptions) (string, time.Time, error) {
-	if opts.Days < 0 || opts.Days > int(Lifetime/(24*time.Hour)) || opts.AudienceReports < 0 || opts.AudienceReports == 1 {
+	if opts.Days < 0 || opts.Days > int(Lifetime/(24*time.Hour)) || opts.AudienceReports < 0 || opts.AudienceReports == 1 ||
+		(opts.ManageHash != "" && !ValidManageHash(opts.ManageHash)) {
 		return "", time.Time{}, errors.New("links: bad link options")
 	}
 	if len(packet) == 0 {
@@ -225,7 +269,7 @@ func (s *Store) PutWith(packet []byte, preview []byte, now time.Time, opts PutOp
 		return "", time.Time{}, err
 	}
 	id := hex.EncodeToString(idBytes)
-	m := metadata{Days: opts.Days}
+	m := metadata{Days: opts.Days, ManageHash: opts.ManageHash}
 	if opts.Days == int(Lifetime/(24*time.Hour)) {
 		m.Days = 0
 	}
@@ -299,6 +343,9 @@ func (s *Store) liveUntil(id string, now time.Time) (time.Time, error) {
 	var meta metadata
 	if err := json.Unmarshal(data, &meta); err != nil {
 		return time.Time{}, err
+	}
+	if meta.Withdrawn {
+		return time.Time{}, ErrWithdrawn
 	}
 	if meta.Disabled || !now.Before(meta.ExpiresAt) {
 		return time.Time{}, ErrGone
@@ -577,7 +624,63 @@ func (s *Store) tombstoneLocked(id string) error {
 	} else if err != nil {
 		return err
 	}
-	return s.writeMetaLocked(dir, metadata{ExpiresAt: time.Unix(0, 0).UTC()})
+	tomb := metadata{ExpiresAt: time.Unix(0, 0).UTC()}
+	// The sender's hash and a withdrawal outlive a takedown (#6274), so the sender's withdraw answers the
+	// same after a report as before it, and the sender is never told the link was reported. An unreadable
+	// meta.json keeps neither: the takedown must not wait on it.
+	if old, err := s.readMeta(id); err == nil {
+		tomb.ManageHash, tomb.Withdrawn = old.ManageHash, old.Withdrawn
+	}
+	return s.writeMetaLocked(dir, tomb)
+}
+
+// Withdraw is the sender taking back their own link (#6274). The secret is checked first, in constant time,
+// whatever the link's state: a wrong or missing secret, a link stored without a hash and an unknown id all
+// answer ErrNotFound alike. With the right secret it answers nil in every state, and only a live link
+// changes: its tombstone ({withdrawn, manageHash, expiresAt}) is published first, so every later request is
+// refused at once, and then its packet, preview, reply part and opened marks are deleted in the same call
+// (Cole's ruling, 2026-12-22: delete at once). A link that was taken down, held, disabled or has expired is
+// left exactly as it is, so a hold for a report always wins and its sender learns nothing about it.
+// changed says whether this call withdrew a live link.
+func (s *Store) Withdraw(id, secret string, now time.Time) (changed bool, err error) {
+	given, ok := HashManageSecret(secret)
+	if !ok {
+		// Still the same work as a real check, so a missing secret answers in the same time.
+		given = string(make([]byte, ManageHashHexLen))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	meta, err := s.readMeta(id)
+	if errors.Is(err, ErrNotFound) {
+		return false, ErrNotFound
+	}
+	if err != nil {
+		return false, err
+	}
+	stored := meta.ManageHash
+	if !ValidManageHash(stored) {
+		stored = string(make([]byte, ManageHashHexLen))
+	}
+	if subtle.ConstantTimeCompare([]byte(given), []byte(stored)) != 1 || !ok || !ValidManageHash(meta.ManageHash) {
+		return false, ErrNotFound
+	}
+	if meta.Withdrawn || meta.Disabled || !now.Before(meta.ExpiresAt) || !s.hasPreview(id) {
+		return false, nil
+	}
+	// A held copy means a report reached this link; a hold always wins, even one whose takedown has not
+	// finished yet. Anything but "no such folder" counts as held.
+	if _, err := os.Stat(filepath.Join(s.heldDir(), id)); !errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	dir := filepath.Join(s.dir, id)
+	if err := s.writeMetaLocked(dir, metadata{ExpiresAt: meta.ExpiresAt, ManageHash: meta.ManageHash, Withdrawn: true}); err != nil {
+		return false, err
+	}
+	if err := s.deleteContent(id); err != nil {
+		// The link is already refused everywhere; the daily sweep deletes what is left.
+		return true, err
+	}
+	return true, nil
 }
 
 // MarkOpened records that someone holding the whole link opened it (#5275): it keeps the SHA-256 of token,
@@ -788,6 +891,8 @@ const (
 	StatusParked   Status = "disabled, NOT held yet"
 	StatusExpired  Status = "expired"
 	StatusNoSuchID Status = "no such link"
+	// StatusWithdrawn: its sender withdrew it and its content was deleted then (#6274).
+	StatusWithdrawn Status = "withdrawn by its sender"
 )
 
 // ReadStatus says what the link id is in the links folder dir. It only reads: it makes no folder, so
@@ -816,6 +921,11 @@ func ReadStatus(dir, id string, now time.Time) (Status, error) {
 		return "", err
 	}
 	switch {
+	case meta.Withdrawn:
+		if held {
+			return StatusHeld, nil
+		}
+		return StatusWithdrawn, nil
 	case meta.Disabled && now.Before(meta.ExpiresAt):
 		if held {
 			return StatusHeld, nil

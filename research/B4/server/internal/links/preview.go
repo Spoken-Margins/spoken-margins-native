@@ -127,12 +127,16 @@ const (
 	UnavailableGone Unavailable = iota
 	UnavailablePaused
 	UnavailableError
+	// UnavailableWithdrawn: the sender withdrew the link (#6274). It names only the sender's own act, never a
+	// takedown: a link a report took down reads as UnavailableGone, whatever its sender did after.
+	UnavailableWithdrawn
 )
 
 var unavailableWords = map[Unavailable]struct{ Heading, Body string }{
-	UnavailableGone:   {"This link isn't available", "It may have expired, or been removed. Ask your friend to share it again."},
-	UnavailablePaused: {"Shared links are paused", "Try this link again later, or ask your friend to send the Margins another way."},
-	UnavailableError:  {"Something went wrong", "Try this link again in a moment."},
+	UnavailableGone:      {"This link isn't available", "It may have expired, or been removed. Ask your friend to share it again."},
+	UnavailablePaused:    {"Shared links are paused", "Try this link again later, or ask your friend to send the Margins another way."},
+	UnavailableError:     {"Something went wrong", "Try this link again in a moment."},
+	UnavailableWithdrawn: {"Your friend withdrew this link", "It no longer opens. If you'd still like it, ask them to send it again."},
 }
 
 var unavailable = template.Must(template.New("unavailable").Parse(`<!doctype html>
