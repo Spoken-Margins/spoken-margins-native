@@ -278,11 +278,12 @@ struct PlaybackLivePassageView: View {
     private static let litAnchor = UnitPoint(x: 0.5, y: 0.33)
 
     /// Where playback is, for the rewind and fast-forward marks beside each sentence (#5936): the playing sentence's start
-    /// (`NowSceneJump.pivot`). Nil hides every mark: while a Margin is recorded or written, while a Margin's voice, a Margin
-    /// moment or a summary plays, and on a spoken note, whose rows already play on a tap.
+    /// (`NowSceneJump.pivot`). Nil hides every mark: while a Margin is recorded or written, while a Margin's voice (on its
+    /// own or inside a Margin moment) or a summary plays, and on a spoken note, whose rows already play on a tap. A moment's
+    /// source lead-in keeps the marks: a jump there is a seek like the scrubber's, which tells the moment the source moved.
     private var jumpPivot: Int? {
         let voiceOrSummary = model.playingImportedCommentary != nil || model.playingInterjectionAudioId != nil
-            || model.marginMoment != nil || model.snapshot.skimBridgeState != nil
+            || model.marginMomentConductor?.isPlayingVoice == true || model.snapshot.skimBridgeState != nil
         guard NowSceneJump.marksShown(sourcePlaying: sourceOffset != nil, voiceOrSummaryPlaying: voiceOrSummary,
                                       capturing: model.recordingNavigationIsLocked, isNote: noteWords != nil),
               let state = scene.state else { return nil }
