@@ -57,7 +57,7 @@ A PR that adds a listener-facing feature, removes one, or changes where it sits 
 1. Your AI as one loop, the owner's research ask (send listening data: three doors and a research log, F3, F4, F7; bring the answer back: four doors, F4, F5; no routine, F8): #5872.
 2. The first session (tour ends at Session Export, four ways to learn, expert tools on the new listener's path, F2, F3, F4): #5873.
 3. Getting Margins into notes (eight doors, F4): #5874.
-4. Hearing less of a show (four doors, F4): #5875.
+4. Hearing less of a show (four doors, F4): #5875, merged into one Hear less door.
 5. A copied link (six in-app doors with different results, F4): #5876.
 6. Margins from Siri and Shortcuts (three actions, F4): #5877.
 

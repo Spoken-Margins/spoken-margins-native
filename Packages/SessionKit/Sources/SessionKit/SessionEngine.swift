@@ -117,6 +117,10 @@ public final class SessionEngine {
     /// read from (#1696). A long episode's timeline is several MB of JSON, and the progress tick, `publish` and
     /// Add a Margin each read it a handful of times; decoding it every time kept the main actor busy.
     private var transcriptTimelineCache: (itemId: String, stamp: String, timeline: TranscriptTimeline)?
+    /// The stored timeline the engine read last for an item, kept whatever the store's stamp support (#6459).
+    /// `publish` reads the playing item's timeline on every tick, so this is held while its narration plays, and
+    /// `sharedMarginClock`, which views call on the main thread as they draw, reads it instead of the store.
+    private var heldStoredTimeline: (itemId: String, timeline: TranscriptTimeline?)?
     private var streamingBuffers: [String: String] = [:]
     private var spokenPrefixes: [String: Int] = [:]
     private var externallyStreamedTurnId: String?
@@ -264,6 +268,29 @@ public final class SessionEngine {
         try labels.scoped("start.play") { try playCurrentTarget(session) }
         labels.scoped("start.publish") { publishPlaybackStart(for: session, phase: .itemPlayback) }
         return snapshot
+    }
+
+    /// A new session of an item with its own audio, paused at `atMediaTimeMs`, as a value to save (#6376): a quote link
+    /// cues an episode and never plays it. The app saves it off the main thread and opens it with `inspectSession`, as a
+    /// launch restores a session, so no audio starts and the first Play opens the source at this place. Nil for an item
+    /// with no audio of its own. The fields are `startSession`'s.
+    public static func pausedMediaSession(for item: Item, atMediaTimeMs startMs: Int, now: Date) -> Session? {
+        let type = Self.targetType(of: item)
+        guard type == .transcriptBackedMedia || type == .browserOwnedMedia else { return nil }
+        return Session(
+            id: "session-\(item.id)-\(UUID().uuidString)",
+            itemId: item.id,
+            createdAt: now,
+            updatedAt: now,
+            completedAt: nil,
+            status: "in_progress",
+            phase: .itemPlayback,
+            currentTargetType: type,
+            currentTargetId: Self.targetId(of: item, targetType: type),
+            position: Position(charOffset: 0, mediaTimeMs: max(0, startMs), chapterId: nil),
+            completionPercent: 0,
+            playbackRate: 1
+        )
     }
 
     /// A spoken note moving to its other version (#4779). The two files run on different clocks, so the open session is
@@ -1034,6 +1061,33 @@ public final class SessionEngine {
         lastMediaSeekResolution = nil
         publish(status: .paused, phase: updated.phase)
         return snapshot
+    }
+
+    /// The clock a friend's Margin on `itemId` is placed on in the current session (`SharedMarginSessionPlace`, #6459), or
+    /// nil when the session isn't playing that item's source. An article's narration (prepared, or the publisher's
+    /// recording) gives the map `seekText` uses, so Skim, Now and the Margins list find a text-matched Margin at the time
+    /// its passage is heard. Views ask it on the main thread as they draw, so it never reads storage: it takes the item
+    /// and timeline this engine already holds (`publish` reads the playing item's timeline on every tick), and until
+    /// those are held it answers nil, which leaves a friend's Margin at its item-wide place for that draw.
+    public func sharedMarginClock(itemId: String) -> SharedMarginClock? {
+        guard let session = currentSession, session.itemId == itemId else { return nil }
+        switch session.currentTargetType {
+        case .itemTextTTS:
+            return .text
+        case .transcriptBackedMedia:
+            // The item the session plays; `seekText` reads storage only when none is held, which a playing session has.
+            guard let item = currentItem, item.id == itemId else { return nil }
+            guard isTextBackedMedia(item) else { return .media }
+            if let publisher = publisherPlayback[itemId] { // as `seekText` asks it
+                return .narration(SharedMarginNarrationMap(publisher: publisher))
+            }
+            guard let held = heldStoredTimeline, held.itemId == itemId, let timeline = held.timeline else { return nil }
+            return .narration(SharedMarginNarrationMap(timeline: timeline))
+        case .browserOwnedMedia:
+            return .media
+        default:
+            return nil
+        }
     }
 
     @discardableResult
@@ -3767,6 +3821,7 @@ public final class SessionEngine {
         currentSession = nil
         publisherPlayback.removeAll()
         transcriptTimelineCache = nil
+        heldStoredTimeline = nil
         currentItem = nil
         currentMap = nil
         recordingAnchor = nil
@@ -4395,7 +4450,9 @@ public final class SessionEngine {
         ]
     }
 
-    private func playbackTargetType(for item: Item) -> TargetType {
+    private func playbackTargetType(for item: Item) -> TargetType { Self.targetType(of: item) }
+
+    private static func targetType(of item: Item) -> TargetType {
         if item.mediaType == TargetType.transcriptBackedMedia.rawValue || item.media?.url != nil {
             return .transcriptBackedMedia
         }
@@ -4485,6 +4542,10 @@ public final class SessionEngine {
     }
 
     private func itemPlaybackTargetId(for item: Item, targetType: TargetType) -> String {
+        Self.targetId(of: item, targetType: targetType)
+    }
+
+    private static func targetId(of item: Item, targetType: TargetType) -> String {
         guard targetType == .transcriptBackedMedia || targetType == .browserOwnedMedia else {
             return item.id
         }
@@ -4498,6 +4559,12 @@ public final class SessionEngine {
 
     /// The item's stored transcript timeline, decoded again only when its stamp moves.
     private func storedTranscriptTimeline(itemId: String) -> TranscriptTimeline? {
+        let timeline = readStoredTranscriptTimeline(itemId: itemId)
+        heldStoredTimeline = (itemId: itemId, timeline: timeline)
+        return timeline
+    }
+
+    private func readStoredTranscriptTimeline(itemId: String) -> TranscriptTimeline? {
         // The stamp is read first: a save between the two reads leaves a newer timeline under an older stamp, which
         // the next call reads again; it can never leave an older timeline under a newer stamp.
         guard let stamp = (try? repository.transcriptTimelineStamp(itemId: itemId)) ?? nil else {

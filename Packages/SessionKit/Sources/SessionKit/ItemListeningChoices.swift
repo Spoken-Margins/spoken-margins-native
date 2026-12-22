@@ -64,7 +64,28 @@ public struct ItemListeningChoices: Equatable, Sendable {
         /// The listener's own Margins, one after another (#5637): the first one's moment (its lead-in, then the Margin),
         /// then Next Margin or Skim goes on to the next.
         case reviewOwnMargins
+        /// A later draft's changed passages only, each after the Margin that asked for it (#6006).
+        case hearChanges
     }
+
+    /// "Hear what changed · 4 min" on a later draft (#6006), with what VoiceOver reads for it.
+    public struct DraftChangesChoice: Equatable, Sendable {
+        public let title: String
+        public let accessibilityLabel: String
+
+        public init(title: String, accessibilityLabel: String) {
+            self.title = title
+            self.accessibilityLabel = accessibilityLabel
+        }
+
+        public init(_ plan: DraftChangesPlan, playbackSpeed: Double = 1) {
+            self.init(title: plan.buttonTitle(playbackSpeed: playbackSpeed),
+                      accessibilityLabel: plan.buttonAccessibilityLabel(playbackSpeed: playbackSpeed))
+        }
+    }
+
+    /// The second button on a draft whose changes lead (#6006).
+    public static let wholeDraftTitle = "Play the whole draft"
 
     /// The big button's words.
     public let primaryTitle: String
@@ -102,6 +123,9 @@ public struct ItemListeningChoices: Equatable, Sendable {
     ///   - ownParentDurationsMs: in catch-up, the length of each distinct own Margin the run plays before its reply.
     ///   - ownMargins: the listener's own placed, voiced Margins on this item (`WaitingMargin.own`). In the plain state
     ///     only (no friend's Margin waiting), they make the second button "Skip to your Margins · 3 min" (#5637).
+    ///   - draftChanges: a later draft's "Hear what changed" (#6006). In the plain state only: on a draft not yet heard it
+    ///     is the big button and "Play the whole draft" the second; once heard it is the second button, in place of the
+    ///     listener's own Margins (still one tap away on the Margins tab). Not while the audio is still being made.
     public init(
         unheardFriendMargins: [WaitingMargin],
         marginsBehindPlace: [WaitingMargin] = [],
@@ -112,7 +136,8 @@ public struct ItemListeningChoices: Equatable, Sendable {
         catchUp: ConversationCatchUp? = nil,
         resumesShortOfEnd: Bool = false,
         ownParentDurationsMs: [Int] = [],
-        ownMargins: [WaitingMargin] = []
+        ownMargins: [WaitingMargin] = [],
+        draftChanges: DraftChangesChoice? = nil
     ) {
         if let catchUp {
             // A turn in a conversation the listener is already in, on an item they finished: hear only that, then stop.
@@ -159,6 +184,14 @@ public struct ItemListeningChoices: Equatable, Sendable {
             secondaryAccessibilityLabel = "Skip to \(whose), \(counted), "
                 + "about \(minutes) minute\(minutes == 1 ? "" : "s")"
             secondaryAction = .reviewNewMargins(thenContinue: false)
+        } else if let draftChanges, !isPreparingAudio, !hasFinishedSession, !hasContinuationSession {
+            // A new draft not yet heard: what changed leads, the whole draft is the second choice (#6006).
+            primaryTitle = draftChanges.title
+            primaryAccessibilityLabel = draftChanges.accessibilityLabel
+            primaryAction = .hearChanges
+            secondaryTitle = Self.wholeDraftTitle
+            secondaryAccessibilityLabel = Self.wholeDraftTitle
+            secondaryAction = .play
         } else {
             if isPreparingAudio {
                 primaryTitle = "Listen now"
@@ -169,7 +202,11 @@ public struct ItemListeningChoices: Equatable, Sendable {
             }
             primaryAccessibilityLabel = nil
             primaryAction = .play
-            if !isPreparingAudio, let own = SecondListen.own(ownMargins) {
+            if !isPreparingAudio, let draftChanges {
+                secondaryTitle = draftChanges.title
+                secondaryAccessibilityLabel = draftChanges.accessibilityLabel
+                secondaryAction = .hearChanges
+            } else if !isPreparingAudio, let own = SecondListen.own(ownMargins) {
                 // No friend's offer uses the second button, so the listener's own Margins may (#5637). Not while the
                 // audio is still being made: their moments need it, as "Listen now" does.
                 secondaryTitle = own.title

@@ -484,11 +484,11 @@ func TestCapsAnswerClubFullAndFull(t *testing.T) {
 	k := deriveClub(t, secretK(13))
 	c.create(k, sealedPart(links.PartClubHeader, 64, "h"), clubAddr)
 	for i := 0; i < 2; i++ {
-		if r := c.post(k, sealedPart(2, 100, "p"), clubAddr); r.code != 201 {
+		if r := c.post(k, sealedPart(2, 100, fmt.Sprint("p", i)), clubAddr); r.code != 201 {
 			t.Fatalf("post %d: %d %s", i, r.code, r.body)
 		}
 	}
-	if r := c.post(k, sealedPart(2, 100, "p"), clubAddr); r.code != 409 || r.errCode() != "club_full" {
+	if r := c.post(k, sealedPart(2, 100, "p2"), clubAddr); r.code != 409 || r.errCode() != "club_full" {
 		t.Fatalf("a third post: HTTP %d %s, want 409 club_full", r.code, r.body)
 	}
 	// The folder's own cap: 503 full, with Retry-After, which the app already reads as "couldn't right now".

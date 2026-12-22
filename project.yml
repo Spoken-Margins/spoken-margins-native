@@ -46,15 +46,23 @@ settings:
     # phone builds; a Release archive leaves it off. The server's `clubs` switch can only turn clubs off.
     SM_CLUB_CREATION_CONDITIONS_YES: SM_CLUB_CREATION
     SM_CLUB_CREATION_CONDITIONS_NO: ""
+    # Quote links (#6376, docs/quote-links.md), set when the app is built. The Swift condition SM_QUOTE_LINKS turns on
+    # opening a `/q` link in the app (find the quote, the card, Keep). Debug turns it on so the lane compiles and tests
+    # that code; a Release archive leaves it off until the lawyer answers on public links (2026-10-20), and a build
+    # without it hands `/q` links to the web listener so the link still works.
+    SM_QUOTE_LINKS_CONDITIONS_YES: SM_QUOTE_LINKS
+    SM_QUOTE_LINKS_CONDITIONS_NO: ""
   configs:
     Debug:
       SM_PHONE_BUILD: YES
       SM_SHARE_LINK_CREATION: YES
       SM_CLUB_CREATION: YES
+      SM_QUOTE_LINKS: YES
     Release:
       SM_PHONE_BUILD: NO
       SM_SHARE_LINK_CREATION: NO
       SM_CLUB_CREATION: NO
+      SM_QUOTE_LINKS: NO
 packages:
   SessionKit:
     path: Packages/SessionKit
@@ -88,6 +96,11 @@ targets:
       # The Lock Screen Mark inbox (#2481), host-tested in SessionKit; LiveSessionActivity.swift uses it in the
       # app and the widget, which doesn't link SessionKit.
       - path: Packages/SessionKit/Sources/SessionKit/LiveSessionMarkInbox.swift
+      # The Lock Screen and Live Activity command inbox (#6535), host-tested in SessionKit; Gate2CompactCommandQueue
+      # uses it in the app and the widget.
+      - path: Packages/SessionKit/Sources/SessionKit/CompactCommandInbox.swift
+      # The payload-id rule SourceLinkHandoff.swift checks before it builds a path (#6536); Foundation-only, host-tested.
+      - path: Packages/SessionKit/Sources/SessionKit/HandoffPayloadID.swift
       # The Live Activity's Lock Screen card, so LiveActivityLayoutTests can lay it out at real text sizes (#1940).
       # The widget's `@main` bundle stays in its own file, which the app does not compile.
       - path: App/SpokenMarginsGate2Widget/Sources/Gate2LiveActivityWidget.swift
@@ -176,7 +189,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.spokenmargins.native
         CODE_SIGN_ENTITLEMENTS: App/SpokenMarginsApp/SpokenMarginsApp.entitlements
         CODE_SIGN_STYLE: Automatic
-        CURRENT_PROJECT_VERSION: "39"
+        CURRENT_PROJECT_VERSION: "40"
         INFOPLIST_FILE: App/SpokenMarginsApp/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Spoken Margins
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
@@ -184,7 +197,7 @@ targets:
         REMOVE_STATIC_EXECUTABLES_FROM_EMBEDDED_BUNDLES: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(SM_PHONE_BUILD_CONDITIONS_$(SM_PHONE_BUILD)) $(SM_SHARE_LINK_CREATION_CONDITIONS_$(SM_SHARE_LINK_CREATION)) $(SM_LINK_REPLIES_CONDITIONS_$(SM_LINK_REPLIES)) $(SM_CLUB_CREATION_CONDITIONS_$(SM_CLUB_CREATION))
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(SM_PHONE_BUILD_CONDITIONS_$(SM_PHONE_BUILD)) $(SM_SHARE_LINK_CREATION_CONDITIONS_$(SM_SHARE_LINK_CREATION)) $(SM_LINK_REPLIES_CONDITIONS_$(SM_LINK_REPLIES)) $(SM_CLUB_CREATION_CONDITIONS_$(SM_CLUB_CREATION)) $(SM_QUOTE_LINKS_CONDITIONS_$(SM_QUOTE_LINKS))
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "1,2"
     postBuildScripts:
@@ -285,7 +298,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         NSCameraUsageDescription: Spoken Margins uses the camera only when you tap Photo, to take a picture of the page or board for your Margin. The picture stays on this device and is never sent with a shared Margin.
-        NSCalendarsFullAccessUsageDescription: Spoken Margins reads your calendar on this phone to offer a live session when a meeting is about to start, filled in with its name, who is there and the invite's notes. Nothing from your calendar is sent anywhere.
+        NSCalendarsFullAccessUsageDescription: Spoken Margins reads your calendar on this phone to offer a live session when a meeting is about to start, filled in with its name, who is there and the invite's notes. A meeting's name, people and notes go into its session. They leave the phone when you share that session, and the name also goes with its Margins if you send Margins to Readwise or a notes folder.
         NSMicrophoneUsageDescription: Spoken Margins records your spoken Margins while you listen. Recordings stay on your phone unless you choose to share them.
         NSSpeechRecognitionUsageDescription: Spoken Margins turns your spoken Margins into text so you can search and copy them.
         NSSupportsLiveActivities: true
@@ -325,6 +338,8 @@ targets:
       - path: Packages/SessionKit/Sources/SessionKit/WatchDiagnostics.swift
       # The plates' colours, read by the Watch and by the contrast audit (#3731). Foundation only.
       - path: Packages/SessionKit/Sources/SessionKit/WatchPlatePalette.swift
+      # The recordings folder's rules: a recording reported as not saved is removed, never adopted (#6550). Foundation only.
+      - path: Packages/SessionKit/Sources/SessionKit/WatchRecordingFolder.swift
       # The watch-face complication's link (#5621), shared with the widget extension below.
       - path: Packages/SessionKit/Sources/SessionKit/WatchOneTapRecord.swift
     dependencies:
@@ -334,7 +349,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.spokenmargins.native.watchkitapp
         CODE_SIGN_STYLE: Automatic
-        CURRENT_PROJECT_VERSION: "39"
+        CURRENT_PROJECT_VERSION: "40"
         MARKETING_VERSION: "0.1"
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "4"
@@ -370,7 +385,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.spokenmargins.native.watchkitapp.widget
         CODE_SIGN_STYLE: Automatic
-        CURRENT_PROJECT_VERSION: "39"
+        CURRENT_PROJECT_VERSION: "40"
         MARKETING_VERSION: "0.1"
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "4"
@@ -392,12 +407,15 @@ targets:
       - path: App/Gate2Shared/Sources
         type: syncedFolder
       - path: Packages/SessionKit/Sources/SessionKit/LiveSessionMarkInbox.swift
+      - path: Packages/SessionKit/Sources/SessionKit/CompactCommandInbox.swift
+      # The payload-id rule SourceLinkHandoff.swift checks before it builds a path (#6536); Foundation-only, host-tested.
+      - path: Packages/SessionKit/Sources/SessionKit/HandoffPayloadID.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.spokenmargins.native.gate2widget
         CODE_SIGN_ENTITLEMENTS: App/SpokenMarginsGate2Widget/SpokenMarginsGate2Widget.entitlements
         CODE_SIGN_STYLE: Automatic
-        CURRENT_PROJECT_VERSION: "39"
+        CURRENT_PROJECT_VERSION: "40"
         ENABLE_DEBUG_DYLIB: NO
         MARKETING_VERSION: "0.1"
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(SM_PHONE_BUILD_CONDITIONS_$(SM_PHONE_BUILD))
@@ -426,12 +444,14 @@ targets:
       - path: Packages/SessionKit/Sources/SessionKit/ListenerErrorText.swift
       - path: Packages/SessionKit/Sources/SessionKit/ToolbarPDFHandoff.swift
       - path: App/Gate2Shared/Sources/SourceLinkHandoff.swift
+      # The payload-id rule SourceLinkHandoff.swift checks before it builds a path (#6536); Foundation-only, host-tested.
+      - path: Packages/SessionKit/Sources/SessionKit/HandoffPayloadID.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.spokenmargins.native.browsertext
         CODE_SIGN_ENTITLEMENTS: App/SpokenMarginsBrowserTextExtension/SpokenMarginsBrowserTextExtension.entitlements
         CODE_SIGN_STYLE: Automatic
-        CURRENT_PROJECT_VERSION: "39"
+        CURRENT_PROJECT_VERSION: "40"
         ENABLE_DEBUG_DYLIB: NO
         INFOPLIST_FILE: App/SpokenMarginsBrowserTextExtension/Info.plist
         MARKETING_VERSION: "0.1"
@@ -445,6 +465,9 @@ targets:
       - path: App/SpokenMarginsShareExtension/Sources
         type: syncedFolder
       - path: App/SpokenMarginsShareExtension/Resources
+      # Which representation of a share becomes which hand-off (#6531). A folder of its own, also compiled by the app's
+      # tests, which drive it with real item providers and real files.
+      - path: App/ShareRouting
       # Shared text routing (#662), host-tested in SessionKit. The extension compiles these two
       # Foundation-only files rather than linking SessionKit.
       - path: Packages/SessionKit/Sources/SessionKit/ListenerErrorText.swift
@@ -458,8 +481,12 @@ targets:
       - path: Packages/SessionKit/Sources/SessionKit/PlainTextFileDecoding.swift
       # An MP3 or audiobook file is copied into the App Group unread (#5683), for the app's import from Files to add.
       - path: Packages/SessionKit/Sources/SessionKit/SharedAudioHandoffFolder.swift
+      # Several files shared at once go into one batch the app imports as a several-file pick (#6406).
+      - path: Packages/SessionKit/Sources/SessionKit/SharedFileBatchFolder.swift
       # A shared PDF over the 50 MB limit ends the share with its own sentence (#6446). Foundation-only, host-tested.
       - path: Packages/SessionKit/Sources/SessionKit/SharedPDFTooLarge.swift
+      # A PDF read in a Safari page keeps the page's https address as its source (#6559), by the toolbar's rule (#6520).
+      - path: Packages/SessionKit/Sources/SessionKit/ToolbarPDFHandoff.swift
       # A Google Doc link is tried once as a Word export on the share (#2998): the link rule, the fetch, Meet's short
       # titles and the copy steps' colours are Foundation-only and host-tested in SessionKit; the copy steps' view is the
       # app's own, compiled here too (SM_SHARE_EXTENSION keeps it from importing SessionKit).
@@ -467,6 +494,8 @@ targets:
       - path: Packages/SessionKit/Sources/SessionKit/GoogleDocExportFetcher.swift
       - path: Packages/SessionKit/Sources/SessionKit/MeetingDocTitle.swift
       - path: Packages/SessionKit/Sources/SessionKit/GoogleDocStepsPalette.swift
+      # The payload-id rule SourceLinkHandoff.swift checks before it builds a path (#6536); Foundation-only, host-tested.
+      - path: Packages/SessionKit/Sources/SessionKit/HandoffPayloadID.swift
       - path: App/GoogleDocSteps
       - path: App/Gate2Shared/Sources
         type: syncedFolder
@@ -483,7 +512,7 @@ targets:
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(SM_PHONE_BUILD_CONDITIONS_$(SM_PHONE_BUILD)) SM_SHARE_EXTENSION
         CODE_SIGN_ENTITLEMENTS: App/SpokenMarginsShareExtension/SpokenMarginsShareExtension.entitlements
         CODE_SIGN_STYLE: Automatic
-        CURRENT_PROJECT_VERSION: "39"
+        CURRENT_PROJECT_VERSION: "40"
         ENABLE_DEBUG_DYLIB: NO
         INFOPLIST_FILE: App/SpokenMarginsShareExtension/Info.plist
         MARKETING_VERSION: "0.1"
@@ -536,6 +565,8 @@ targets:
         type: syncedFolder
         excludes:
           - Gate4WatchPackageRenderTests.swift
+      # The share extension's routing (#6531), compiled here too so ShareSheetRoutingTests run it with real files.
+      - path: App/ShareRouting
       - path: App/TestFixtures
         buildPhase: resources
     dependencies:
@@ -557,7 +588,7 @@ targets:
         # Names the file-descriptor guard (OpenDescriptorGuard.swift) as the bundle's NSPrincipalClass (#2818).
         INFOPLIST_FILE: Config/SpokenMarginsAppTestsInfo.plist
         PRODUCT_BUNDLE_IDENTIFIER: com.spokenmargins.native.tests
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(SM_PHONE_BUILD_CONDITIONS_$(SM_PHONE_BUILD)) $(SM_SHARE_LINK_CREATION_CONDITIONS_$(SM_SHARE_LINK_CREATION)) $(SM_LINK_REPLIES_CONDITIONS_$(SM_LINK_REPLIES)) $(SM_CLUB_CREATION_CONDITIONS_$(SM_CLUB_CREATION))
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(SM_PHONE_BUILD_CONDITIONS_$(SM_PHONE_BUILD)) $(SM_SHARE_LINK_CREATION_CONDITIONS_$(SM_SHARE_LINK_CREATION)) $(SM_LINK_REPLIES_CONDITIONS_$(SM_LINK_REPLIES)) $(SM_CLUB_CREATION_CONDITIONS_$(SM_CLUB_CREATION)) $(SM_QUOTE_LINKS_CONDITIONS_$(SM_QUOTE_LINKS))
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/SpokenMarginsApp.app/SpokenMarginsApp"
         BUNDLE_LOADER: "$(TEST_HOST)"
 schemes:
