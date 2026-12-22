@@ -44,7 +44,7 @@ SCANS = (
     'test_launch_library_read_off_main', 'test_list_row_presentations', 'test_listener_tap_opens_off_main', 'test_listener_words', 'test_live_activity_colors', 'test_live_activity_watch_family', 'test_main_thread_labels', 'test_main_thread_reads', 'test_no_automatic_mixing', 'test_no_automatic_resume_paths',
     'test_map_text_gate', 'test_microphone_wording', 'test_no_phase_animator', 'test_mini_player_keep_out', 'test_opml_import_done_closes_host',
     'test_ordered_store_requests', 'test_outer_tap_frame', 'test_overview_docs', 'test_package_resolved',
-    'test_package_watch', 'test_phone_build_gate', 'test_playback_one_share', 'test_playback_now_per_item', 'test_playback_stack_boundaries', 'test_playback_clock_followers', 'test_podcast_anchor_benchmark', 'test_publisher_audio_admission_gate',
+    'test_package_watch', 'test_phone_build_gate', 'test_playback_one_share', 'test_margin_words_reach_open_player', 'test_playback_now_per_item', 'test_playback_stack_boundaries', 'test_playback_clock_followers', 'test_podcast_anchor_benchmark', 'test_publisher_audio_admission_gate',
     'test_public_source_check_callers', 'test_recorder_failed_start', 'test_redraw_guarded_screen_dismiss', 'test_reduce_motion', 'test_release_gate',
     'test_repeat_trigger_scan', 'test_resume_owners', 'test_retired_names', 'test_row_accessibility_actions',
     'test_screen_change_cue', 'test_screen_title_heading', 'test_search_field_keyboard', 'test_segmented_picker_guard',
