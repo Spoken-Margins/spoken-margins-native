@@ -48,6 +48,8 @@ struct PlaybackScreen: View {
     /// The room the Now page's end leaves for the floating cards over the pane's bottom (#6512): the tallest they have been
     /// this visit, so a card leaving on its own never shortens the page under a listener at its end.
     @State private var floatingEndRoom = FloatingEndRoom()
+    /// How far the floating cards sit above the bands at the pane's bottom, Back to playing's among them.
+    @State private var floatingLift = FloatingCardsLift()
     /// The pane's visible height over the dock, which the floating stack never rises past (`FloatingStackCap`).
     @State private var floatingPaneRoom: CGFloat = 0
     /// The footnote card the listener closed (#6512), held here, outside the card slot `ViewThatFits` draws twice.
@@ -321,6 +323,8 @@ struct PlaybackScreen: View {
                         scene: nowScene, isText: nowLayout == .text, isNoteWords: nowLayout == .noteWords,
                         isThisItem: model.snapshot.itemId == model.selectedItem.id)
                 }
+                // The floating cards sit above whatever stands here, so none covers Back to playing (audit on 3a07e6b).
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { floatingLift.bandsMeasured(Double($0)) }
             }
             // The text area's height: the most a card may take and what a held card has room for (#4588). Read outside
             // the inset, so the band coming or going never moves it.
@@ -519,15 +523,23 @@ struct PlaybackScreen: View {
                 // over the page. Outside the scroll, so its clip never cuts the edge.
                 .background(AppColors.listeningBackground)
                 .shadow(radius: 10, y: -4) // the system shadow colour: no new tint to audit
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { floatingEndRoom.measured(Double($0)) }
-                // Above Next Margin's lane when it floats over the pane, so neither covers the other.
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    floatingEndRoom.measured(Double(height))
+                    floatingLift.cardsMeasured(Double(height))
+                }
+                // Above Next Margin's lane and Back to playing's band, so neither covers the other.
                 .padding(.bottom, floatingCardsLift)
         }
     }
 
-    /// How far the floating cards sit above the pane's bottom: Next Margin's lane when it floats over the pane.
+    /// How far the floating cards sit above the pane's bottom: Next Margin's lane when it floats over the pane, kept while
+    /// Back to playing stands in for it, and on Now the bands there when they are taller (`FloatingCardsLift`).
     private var floatingCardsLift: CGFloat {
-        pillDrawnOverPane ? CGFloat(NextMarginPillClearance.points) : 0
+        let lane = pillFloatsOverPane && !timelineDock.hidesDock ? NextMarginPillClearance.points : 0
+        guard selectedPane == .now else { return CGFloat(lane) }
+        return CGFloat(floatingLift.points(
+            pillLane: lane, paneRoom: Double(floatingPaneRoom),
+            cardFloor: PlayerSplitLayout.pinnedCardFloor + PlayerSplitLayout.pinnedCardPadding))
     }
 
     /// Whether the follow card's place is in the floating stack: Now, once the item is finished (#6512).

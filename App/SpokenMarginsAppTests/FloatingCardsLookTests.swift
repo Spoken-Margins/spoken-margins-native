@@ -27,13 +27,20 @@ final class FloatingCardsLookTests: XCTestCase {
     func testLook5IPhoneSELandscapeAX5() async throws { try await look("se-land-ax5", CGSize(width: 667, height: 375), .accessibility5) }
     func testLook6IPhone17LandscapeAX3() async throws { try await look("p17-land-ax3", CGSize(width: 874, height: 402), .accessibility3) }
 
-    private func look(_ name: String, _ size: CGSize, _ textSize: DynamicTypeSize) async throws {
+    func testLook7ArticleBackToPlayingIPhone17Large() async throws { try await look("band-p17-large", CGSize(width: 402, height: 874), .large, article: true) }
+    func testLook8ArticleBackToPlayingIPhone17AX3() async throws { try await look("band-p17-ax3", CGSize(width: 402, height: 874), .accessibility3, article: true) }
+    func testLook9ArticleBackToPlayingIPhoneSEAX5() async throws { try await look("band-se-ax5", CGSize(width: 375, height: 667), .accessibility5, article: true) }
+    func testLookAArticleBackToPlayingLandscapeAX3() async throws { try await look("band-p17-land-ax3", CGSize(width: 874, height: 402), .accessibility3, article: true) }
+
+    private func look(_ name: String, _ size: CGSize, _ textSize: DynamicTypeSize, article: Bool = false) async throws {
         let model = makeModel()
+        let nowScene = NowSceneController()
+        if article { makeArticle(model) }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
         let sizeClass: UserInterfaceSizeClass = size.width > size.height ? .compact : .regular
         let host = UIHostingController(rootView: AnyView(
-            PlaybackScreen().environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))
+            PlaybackScreen(nowScene: nowScene).environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))
                 .environment(\.dynamicTypeSize, textSize)
                 .environment(\.verticalSizeClass, sizeClass)))
         host.traitOverrides.verticalSizeClass = sizeClass == .compact ? UIUserInterfaceSizeClass.compact : .regular
@@ -45,11 +52,20 @@ final class FloatingCardsLookTests: XCTestCase {
         let tree = MountedTree(window: window, previousKeyWindow: previousKeyWindow)
         defer { tree.close() }
         _ = try await tree.waitForNode("the card") { $0.identifier == "marginCard" }
+        if article {
+            try await pollUntil(timeout: .seconds(20)) { nowScene.state?.playingSentenceID != nil }
+            var steady = 0
+            try? await pollUntil(timeout: .seconds(20), pollEvery: .milliseconds(50)) {
+                if nowScene.state?.offersBackToPlaying != true { nowScene.listenerScrolled() }
+                steady = tree.nodes().contains { $0.identifier == "playback.now.passage.back" } ? steady + 1 : 0
+                return steady >= 5
+            }
+        }
         try await Task.sleep(for: .milliseconds(1500))
         for node in tree.nodes() {
             guard let id = node.identifier, ["marginCard", "playback.controls", "playback.title", "importedCommentary.autoPlay",
                   "importedCommentary.listen", "importedCommentary.dismiss", "playback.play.button", "playback.now.button",
-                  "playback.splitColumn"].contains(id) || id.hasPrefix("playback.now.margin.") else { continue }
+                  "playback.splitColumn", "playback.now.passage.back"].contains(id) || id.hasPrefix("playback.now.margin.") else { continue }
             print("SMNODE \(name) \(id) \(node.frame)")
         }
         let format = UIGraphicsImageRendererFormat()
@@ -67,6 +83,21 @@ final class FloatingCardsLookTests: XCTestCase {
             print("SMSHOT \(name) \(index + 1)/\(chunks.count) \(chunk)")
             fflush(stdout)
         }
+    }
+
+    private func makeArticle(_ model: Gate1AppModel) {
+        let text = (1...60).map { "Sentence number \($0) of a long article that keeps going." }.joined(separator: " ")
+        let old = model.selectedItem
+        let item = ItemDetailState(id: old.id, title: "A long article", text: text)
+        model.selectedItem = item.includingTimelineSource(nil)
+        model.selectedItem.importedCommentaryLayers = old.importedCommentaryLayers
+        model.selectedItem.importedCommentaryInterjections = old.importedCommentaryInterjections
+        var snapshot = SessionSnapshot()
+        snapshot.itemId = item.id
+        snapshot.targetType = TargetType.itemTextTTS.rawValue
+        snapshot.status = .paused
+        snapshot.currentTextStart = text.count / 2
+        model.snapshot = snapshot
     }
 
     private func makeModel() -> Gate1AppModel {
