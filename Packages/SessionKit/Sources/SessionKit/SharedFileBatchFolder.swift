@@ -101,6 +101,10 @@ public enum SharedFileShare {
         return TranscriptImportMessage.displayName(for: stem.isEmpty ? fileName : stem)
     }
 
+    /// Whether the import's banner for a shared batch offers Keep together: two or more items were added, as a pick from
+    /// Files needs for #6007's sheet (Design update on #6406).
+    public static func offersKeepTogether(addedCount: Int) -> Bool { addedCount >= 2 }
+
     /// The card's words when no file of several could be copied.
     public static let nothingSentText = "Nothing was added: these files couldn't be copied. Try sharing them again, or add them from Files in Spoken Margins."
 

@@ -73,6 +73,17 @@ public enum FeedbackBannerPolicy {
         if newKind == .error || newAnswersRetryTap { return true }
         return currentIsMarginTranscription && newSavesMargin
     }
+
+    /// Whether a button may join the banner on screen after it was posted, in the same main-actor stretch, before it is
+    /// drawn (#6406: a shared batch's Keep together, known only once the import has said what it added). Only a banner
+    /// with no button and no Retry, saying what the report just recorded (`reported`: the status line for a confirmation
+    /// or warning, the last error for a failure), takes one; an older banner that refused the report keeps its own.
+    public static func mayTakeButton(
+        kind: Kind, message: String, offersRetry: Bool, offersAction: Bool, reported: (status: String, error: String?)
+    ) -> Bool {
+        guard !offersRetry, !offersAction else { return false }
+        return message == (kind == .error ? reported.error : reported.status)
+    }
 }
 
 /// The last failure reported on each item, kept so it stays readable on the item after the banner

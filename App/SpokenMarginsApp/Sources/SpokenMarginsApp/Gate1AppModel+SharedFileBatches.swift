@@ -19,6 +19,9 @@ extension Gate1AppModel {
     func importSharedFileBatches() async {
         let imports = SharedFileBatchImports.shared
         guard imports.inFlight == nil else { return }
+        // Until the launch decides whether the first-run pick is owed, its claim is provisional and would hide Keep
+        // together on every launch; wait for the decision (at once when made), as a toolbar share does (#5626).
+        await firstRunArrivalSink?.launchDecided(ceiling: .seconds(10))
         let batch: SharedFileBatchFolder.Batch
         let folder: SharedFileBatchFolder
         do {
@@ -45,6 +48,8 @@ extension Gate1AppModel {
         var route = TranscriptPickRoute(securityScopedURLs: [])
         route.navigatesWhenFinished = false
         route.onFinished = { [weak self] outcome in
+            // Here, with the import's banner just posted and not yet drawn, Keep together joins it (#6406).
+            self?.offerKeepingSharedFilesTogether(itemIds: outcome.itemIds, urls: batch.fileURLs)
             // The import has read every file by now and said what it added or refused, so the batch is done either way.
             Task { @MainActor in
                 _ = try? await Self.offMain { folder.delete(batch) }
@@ -56,6 +61,29 @@ extension Gate1AppModel {
             }
         }
         importFilesWithTranscriptRule(urls: batch.fileURLs, route: route)
+    }
+}
+
+extension Gate1AppModel {
+    /// Two or more shared documents added: the import's own banner (its words, counts and any file it couldn't add) gains
+    /// Keep together, which opens #6007's sheet for them (Design update on #6406). The share happened outside the app, so
+    /// the sheet never opens by itself; a listener who lets the banner go keeps separate items. While the first-run pick
+    /// may still show (the launch decided it is owed), a sheet would stack on it, so no button is offered then.
+    /// Called in the route's `onFinished`, the same main-actor stretch as the banner.
+    func offerKeepingSharedFilesTogether(itemIds: [String], urls: [URL]) {
+        guard SharedFileShare.offersKeepTogether(addedCount: itemIds.count),
+              firstRunArrivalSink?.isClaiming != true else { return }
+        let added = addButtonToBannerJustPosted(UserFeedbackEvent.Action(
+            title: "Keep together",
+            accessibilityLabel: "Keep the \(itemIds.count) files you shared together",
+            identifier: "feedback.sharedFiles.keepTogether",
+            perform: { [weak self] in
+                guard let self else { return }
+                AssignmentKeepTogetherState.shared.offer(itemIds: itemIds, urls: urls, model: self)
+            },
+            // Gone once the sheet is up, so the button never offers what is on screen (#6208).
+            isDone: { AssignmentKeepTogetherState.shared.request != nil }))
+        diagnostics["lastSharedFileBatchKeepTogether"] = added ? "offered" : "banner_not_shown"
     }
 }
 

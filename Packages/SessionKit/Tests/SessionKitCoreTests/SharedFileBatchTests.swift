@@ -228,6 +228,34 @@ final class SharedFileBatchTests: XCTestCase {
         XCTAssertNil(SharedFileShare.sentText(sent: 0, failedNames: ["a", "b"], others: 0))
     }
 
+    /// The import's banner after a shared batch lands offers Keep together for two or more (Design update on #6406).
+    func testKeepTogetherIsOfferedForTwoOrMore() {
+        XCTAssertFalse(SharedFileShare.offersKeepTogether(addedCount: 0))
+        XCTAssertFalse(SharedFileShare.offersKeepTogether(addedCount: 1))
+        XCTAssertTrue(SharedFileShare.offersKeepTogether(addedCount: 2))
+    }
+
+    /// Keep together joins the import's own banner, so its words (counts, failures) stay and one banner shows. It never
+    /// joins a banner that already has a button or Retry, nor an older banner that refused the import's report (review).
+    func testKeepTogetherJoinsOnlyTheImportsOwnBanner() {
+        let words = "Imported 3 source files."
+        XCTAssertTrue(FeedbackBannerPolicy.mayTakeButton(
+            kind: .success, message: words, offersRetry: false, offersAction: false, reported: (words, nil)))
+        // Two added, one refused: the import's failure banner names it and still takes the button.
+        let refused = "Added 2 files. Couldn't add Notes."
+        XCTAssertTrue(FeedbackBannerPolicy.mayTakeButton(
+            kind: .error, message: refused, offersRetry: false, offersAction: false, reported: ("Error", refused)))
+        XCTAssertFalse(FeedbackBannerPolicy.mayTakeButton(
+            kind: .success, message: words, offersRetry: false, offersAction: true, reported: (words, nil)))
+        XCTAssertFalse(FeedbackBannerPolicy.mayTakeButton(
+            kind: .error, message: "Download failed", offersRetry: true, offersAction: false, reported: ("Error", "Download failed")))
+        // An older banner kept the screen: it says something else than the import reported.
+        XCTAssertFalse(FeedbackBannerPolicy.mayTakeButton(
+            kind: .success, message: "Saved to Margins.", offersRetry: false, offersAction: false, reported: (words, nil)))
+        XCTAssertFalse(FeedbackBannerPolicy.mayTakeButton(
+            kind: .error, message: "Old error", offersRetry: false, offersAction: false, reported: (words, "Something else")))
+    }
+
     /// A file named by `kind` (with the extension the type gave it) is called by its title on the card, as the app titles
     /// the item; audit on 476d11e.
     func testAFileThatCouldntBeCopiedIsCalledByItsTitle() {

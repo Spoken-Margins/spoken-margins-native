@@ -121,3 +121,18 @@ extension Gate1AppModel {
         reportConfirmation(SleepTimerPolicy.expiryConfirmation(mode: mode, noun: sleepTimerNoun))
     }
 }
+
+extension Gate1AppModel {
+    /// Puts `action` on the banner a report just posted, before it is drawn, so the listener sees one banner whose words
+    /// are the report's own and whose timer and VoiceOver announcement count the button (#6406). Call it in the same
+    /// main-actor stretch as the report. Returns false, changing nothing, when that banner isn't on screen
+    /// (`FeedbackBannerPolicy.mayTakeButton`).
+    @discardableResult
+    func addButtonToBannerJustPosted(_ action: UserFeedbackEvent.Action) -> Bool {
+        guard let event = feedbackEvent, FeedbackBannerPolicy.mayTakeButton(
+            kind: event.kind, message: event.message, offersRetry: event.retry != nil, offersAction: event.action != nil,
+            reported: (statusMessage, lastError)) else { return false }
+        feedbackEvent?.action = action
+        return true
+    }
+}
