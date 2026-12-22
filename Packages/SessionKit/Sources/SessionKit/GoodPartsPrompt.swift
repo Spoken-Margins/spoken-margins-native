@@ -39,6 +39,8 @@ public enum GoodPartsPrompt {
         lines.append("")
         lines.append("Before you choose, ask me what I want from it, at most three short questions, then wait. Then pick the \(askedStops.lowerBound) to \(askedStops.upperBound) passages most worth my time, appendices included if they matter. For each, copy its opening words exactly as written (at least \(askedQuoteWords) words) and write one line, under 20 words, on why it's worth hearing. Quote only words you have read in it. Put your own name in \"by\".")
         lines.append("")
+        lines.append(quoteCheckLine)
+        lines.append("")
         lines.append("Reply with one JSON code block in this format:")
         lines.append("")
         lines.append("```json")
@@ -69,6 +71,14 @@ public enum GoodPartsPrompt {
         }
         """
     }
+
+    /// The quote checker in the public repository (#6472): `Contracts/tools/quote_check.py`, standard-library Python
+    /// that places a quote the way `StopLayerPlan` does. Its raw address, so an AI that can run code fetches the file
+    /// itself.
+    public static let quoteCheckerURL = "https://raw.githubusercontent.com/Spoken-Margins/spoken-margins-native/main/Contracts/tools/quote_check.py"
+
+    /// One sentence for an AI that can run code (#6472). An AI that can't skips it; the prompt's rule in words stays.
+    public static let quoteCheckLine = "If you can run code, check your quotes before you send them: run \(quoteCheckerURL) on the text you have open with each quote (python3 quote_check.py text.txt \"quote\" ...), and send only quotes it says are found."
 
     /// The paragraph the daily brief's prompt gains while the Labs switch is on (Design "The prompts").
     public static let briefParagraph = "If something on the list takes more than about 30 minutes to hear and you have read its text, you may add up to \(askedStops.upperBound) \"stops\" to its entry, as \"stops\": [{ \"quote\": \"its opening words, copied exactly\", \"note\": \"one line on why\" }]. Leave stops out for anything you haven't read. Put your own name in \"by\"."

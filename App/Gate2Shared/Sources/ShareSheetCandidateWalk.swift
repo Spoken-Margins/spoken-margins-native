@@ -15,6 +15,16 @@ public enum ShareSheetCandidateOutcome<Import: Sendable>: Sendable {
     case failed(Error)
 }
 
+extension ShareSheetCandidateOutcome {
+    /// A failure `carriesOn` keeps becomes nothing, so the walk goes on to the next candidate and a link or another
+    /// representation can still win; the share extension says the kept reason only when nothing else was found (#6446,
+    /// #6562). Any other outcome, and a failure `carriesOn` declines, is unchanged.
+    public func keepingFailure(_ carriesOn: (Error) -> Bool) -> ShareSheetCandidateOutcome {
+        guard case .failed(let error) = self, carriesOn(error) else { return self }
+        return .nothing
+    }
+}
+
 /// Tries a share's candidates in order, one at a time, and decides what the share hands off: the first
 /// content any candidate yields, or else the first link, or else the first shared text, once nothing
 /// else is left to try (#271, #662).

@@ -91,16 +91,24 @@ public struct SourceCatalogPack: Codable, Equatable, Hashable, Sendable, Identif
     /// One real free article from a pack source that opens at its best passage (#6005). Nil in a catalog from before
     /// tasters; older builds ignore the key. A taster that doesn't decode is dropped on its own, never the pack.
     public var taster: SourceCatalogTaster?
+    /// One episode of a pack show that publishes its transcript, opening at its best moment (#6491). Its `episode` names
+    /// the feed and the item; the quote is placed in the episode's own transcript on the phone. Older builds ignore the
+    /// key, and one without `episode` is dropped on its own.
+    public var podcastTaster: SourceCatalogTaster?
 
-    public init(id: String, title: String, summary: String, entryIds: [String], taster: SourceCatalogTaster? = nil) {
+    public init(
+        id: String, title: String, summary: String, entryIds: [String], taster: SourceCatalogTaster? = nil,
+        podcastTaster: SourceCatalogTaster? = nil
+    ) {
         self.id = id
         self.title = title
         self.summary = summary
         self.entryIds = entryIds
         self.taster = taster
+        self.podcastTaster = podcastTaster
     }
 
-    private enum CodingKeys: String, CodingKey { case id, title, summary, entryIds, taster }
+    private enum CodingKeys: String, CodingKey { case id, title, summary, entryIds, taster, podcastTaster }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -110,6 +118,8 @@ public struct SourceCatalogPack: Codable, Equatable, Hashable, Sendable, Identif
         entryIds = try container.decode([String].self, forKey: .entryIds)
         // A malformed taster (a missing field, a wrong type) loses only the taster: the pack and the catalog stay.
         taster = (try? container.decodeIfPresent(SourceCatalogTaster.self, forKey: .taster)) ?? nil
+        podcastTaster = ((try? container.decodeIfPresent(SourceCatalogTaster.self, forKey: .podcastTaster)) ?? nil)
+            .flatMap { $0.episode == nil ? nil : $0 }
     }
 }
 
@@ -132,8 +142,14 @@ public struct SourceCatalogTaster: Codable, Equatable, Hashable, Sendable {
     public var note: String
     public var minutes: Int
     public var startPercent: Int
+    /// A podcast taster's episode (#6491); nil for an article. Its `url` is then the episode's page, `title` the
+    /// episode's title, `source` the show, `minutes` the episode's length and `quote` words from its transcript.
+    public var episode: SourceCatalogTasterEpisode?
 
-    public init(url: String, title: String, source: String, quote: String, note: String, minutes: Int, startPercent: Int) {
+    public init(
+        url: String, title: String, source: String, quote: String, note: String, minutes: Int, startPercent: Int,
+        episode: SourceCatalogTasterEpisode? = nil
+    ) {
         self.url = url
         self.title = title
         self.source = source
@@ -141,12 +157,37 @@ public struct SourceCatalogTaster: Codable, Equatable, Hashable, Sendable {
         self.note = note
         self.minutes = minutes
         self.startPercent = startPercent
+        self.episode = episode
     }
 
     /// Minutes left from the passage to the end, at least 1.
     public var minutesFromStop: Int {
         let left = Double(minutes) * Double(100 - min(max(startPercent, 0), 100)) / 100
         return max(1, Int(left.rounded()))
+    }
+}
+
+/// The episode a podcast taster plays (#6491): the show's feed and the item's GUID as the feed gives it.
+public struct SourceCatalogTasterEpisode: Codable, Equatable, Hashable, Sendable {
+    public var feedURL: String
+    public var guid: String
+    /// The show's host serves each listener a file with its own ads, so the transcript's times can run early by the ads
+    /// before the passage (`scripts/check_tasters.py` measures it). The stop is then "about here", never exact.
+    public var adsShiftTimes: Bool
+
+    public init(feedURL: String, guid: String, adsShiftTimes: Bool = false) {
+        self.feedURL = feedURL
+        self.guid = guid
+        self.adsShiftTimes = adsShiftTimes
+    }
+
+    private enum CodingKeys: String, CodingKey { case feedURL, guid, adsShiftTimes }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        feedURL = try container.decode(String.self, forKey: .feedURL)
+        guid = try container.decode(String.self, forKey: .guid)
+        adsShiftTimes = try container.decodeIfPresent(Bool.self, forKey: .adsShiftTimes) ?? false
     }
 }
 
@@ -401,6 +442,7 @@ public enum SourceCatalogValidator {
                 .prefix(SourceCatalogPack.maxEntries))
             guard pack.entryIds.count >= SourceCatalogPack.minEntries else { return nil }
             pack.taster = pack.taster.flatMap(validatedTaster)
+            pack.podcastTaster = pack.podcastTaster.flatMap(validatedPodcastTaster)
             return pack
         }
     }
@@ -421,6 +463,14 @@ public enum SourceCatalogValidator {
               (1...SourceCatalogTaster.maxMinutes).contains(taster.minutes),
               (0...100).contains(taster.startPercent) else { return nil }
         return taster
+    }
+
+    /// An episode taster as the schema says it must be, or nil (#6491): a valid taster whose episode names an https
+    /// feed and a GUID of 1 to 512 characters. An invalid one is dropped; its pack stays.
+    static func validatedPodcastTaster(_ taster: SourceCatalogTaster) -> SourceCatalogTaster? {
+        guard let episode = taster.episode, isHTTPS(episode.feedURL),
+              (1...512).contains(episode.guid.trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count) else { return nil }
+        return validatedTaster(taster)
     }
 
     static func isHTTPS(_ raw: String) -> Bool {

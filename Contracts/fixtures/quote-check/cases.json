@@ -1,0 +1,155 @@
+{
+  "about": "Stop quotes and where Spoken Margins places them (#6472). The app's stop reply path (StopLayerReply, then PortableArticleAnchorResolver; Swift, the authority) and Contracts/tools/quote_check.py (its port) are both tested on this table; a change to either must keep every row. expect is found, not found, ambiguous or too short (under 24 characters, dropped before the app looks).",
+  "cases": [
+    {
+      "name": "exact words, once",
+      "text": "The committee met twice. Its first report found the river was cleaner than in 1990.",
+      "quote": "Its first report found the river was cleaner",
+      "expect": "found"
+    },
+    {
+      "name": "leading and trailing spaces are trimmed",
+      "text": "The committee met twice. Its first report found the river was cleaner.",
+      "quote": "   Its first report found the river   ",
+      "expect": "found"
+    },
+    {
+      "name": "case does not matter",
+      "text": "The committee met twice. Its first report found the river was cleaner.",
+      "quote": "its FIRST report found the river",
+      "expect": "found"
+    },
+    {
+      "name": "accents do not matter",
+      "text": "We stopped at the Café Müller before the long walk over the bridge.",
+      "quote": "we stopped at the cafe muller before",
+      "expect": "found"
+    },
+    {
+      "name": "curly apostrophe in the text, straight in the quote",
+      "text": "She said it plainly: we don’t know yet what the samples show.",
+      "quote": "we don't know yet what the samples show",
+      "expect": "found"
+    },
+    {
+      "name": "curly double quotes in the text, straight in the quote",
+      "text": "He called it “a slow emergency” in his first speech to the council.",
+      "quote": "He called it \"a slow emergency\" in his first speech",
+      "expect": "found"
+    },
+    {
+      "name": "hyphens and dashes read as word breaks",
+      "text": "It was a state-of-the-art lab — at least on paper — when it opened.",
+      "quote": "a state of the art lab at least on paper",
+      "expect": "found"
+    },
+    {
+      "name": "a line break and double spaces inside the passage",
+      "text": "The trial ended early.\nThe drug  worked better\nthan anyone expected.",
+      "quote": "The drug worked better than anyone expected",
+      "expect": "found"
+    },
+    {
+      "name": "numbers and percent signs",
+      "text": "In 2023, 45% of the wells tested above the limit for nitrate.",
+      "quote": "in 2023 45 of the wells tested above",
+      "expect": "found"
+    },
+    {
+      "name": "the same words twice, neither copied exactly, is ambiguous",
+      "text": "The results were clear and the method held. Later chapters repeat it: the results were clear and nobody argued.",
+      "quote": "THE RESULTS WERE CLEAR AND",
+      "expect": "ambiguous"
+    },
+    {
+      "name": "the exact quote twice is ambiguous",
+      "text": "Read the passage again slowly. Read the passage again slowly. Then write down what changed.",
+      "quote": "Read the passage again slowly.",
+      "expect": "ambiguous"
+    },
+    {
+      "name": "exact once wins even where its words occur twice",
+      "text": "Hello, world, said the program. Later it prints hello world said the program again.",
+      "quote": "Hello, world, said the program.",
+      "expect": "found"
+    },
+    {
+      "name": "words out of order are not found",
+      "text": "The committee met twice and its first report found the river was cleaner.",
+      "quote": "the river was cleaner and its first report found",
+      "expect": "not found"
+    },
+    {
+      "name": "a paraphrase is not found",
+      "text": "The committee met twice and its first report found the river was cleaner.",
+      "quote": "The first report said the river had become cleaner",
+      "expect": "not found"
+    },
+    {
+      "name": "a blank quote is not found",
+      "text": "Any text at all.",
+      "quote": "   ",
+      "expect": "not found"
+    },
+    {
+      "name": "a word missing from the middle is not found",
+      "text": "Primary sources and people who know the subject come first.",
+      "quote": "Primary sources and people who the subject come first",
+      "expect": "not found"
+    },
+    {
+      "name": "a copy that lost its word spaces is found by its letters",
+      "text": "Abstract. Thepaper offers a standardtoolfordescribing soil layers in the field.",
+      "quote": "a standard tool for describing soil layers",
+      "expect": "found"
+    },
+    {
+      "name": "a copy that split words apart is found by its letters",
+      "text": "The paper offers a stan dard tool for desc ribing soil layers in the field.",
+      "quote": "a standard tool for describing soil layers",
+      "expect": "found"
+    },
+    {
+      "name": "letters lining up inside other words are not found",
+      "text": "Their metadata analysis matters most in the second half.",
+      "quote": "Data analysis matters most",
+      "expect": "not found"
+    },
+    {
+      "name": "letters that line up twice are not found",
+      "text": "First a standardtool fordescribing soil. Then a standardtoolfor describing rock.",
+      "quote": "standard tool for describing",
+      "expect": "not found"
+    },
+    {
+      "name": "under 24 characters is too short, even where it occurs once",
+      "text": "The committee met twice. Its first report found the river was cleaner.",
+      "quote": "the river was cleaner",
+      "expect": "too short"
+    },
+    {
+      "name": "a quote over 1,000 characters is looked for by its first 1,000",
+      "text": "alder0 basalt0 cedar0 delta0 ember0 fjord0 gravel0 heron0 inlet0 juniper0 kelp0 lichen0 marsh0 nettle0 oxbow0 peat0 quartz0 reed0 sedge0 tundra0 umber0 vetch0 willow0 xeric0 yarrow0 zinnia0 alder1 basalt1 cedar1 delta1 ember1 fjord1 gravel1 heron1 inlet1 juniper1 kelp1 lichen1 marsh1 nettle1 oxbow1 peat1 quartz1 reed1 sedge1 tundra1 umber1 vetch1 willow1 xeric1 yarrow1 zinnia1 alder2 basalt2 cedar2 delta2 ember2 fjord2 gravel2 heron2 inlet2 juniper2 kelp2 lichen2 marsh2 nettle2 oxbow2 peat2 quartz2 reed2 sedge2 tundra2 umber2 vetch2 willow2 xeric2 yarrow2 zinnia2 alder3 basalt3 cedar3 delta3 ember3 fjord3 gravel3 heron3 inlet3 juniper3 kelp3 lichen3 marsh3 nettle3 oxbow3 peat3 quartz3 reed3 sedge3 tundra3 umber3 vetch3 willow3 xeric3 yarrow3 zinnia3 alder4 basalt4 cedar4 delta4 ember4 fjord4 gravel4 heron4 inlet4 juniper4 kelp4 lichen4 marsh4 nettle4 oxbow4 peat4 quartz4 reed4 sedge4 tundra4 umber4 vetch4 willow4 xeric4 yarrow4 zinnia4 alder5 basalt5 cedar5 delta5 ember5 fjord5 gravel5 heron5 inlet5 juniper5 kelp5 lichen5 marsh5 nettle5 oxbow5 peat5 quartz5 reed5 sedge5 tundra5 umber5 vetch5 willow5 xeric5 yarrow5 zinnia5 alder6 basalt6 cedar6 delta6 ember6 fjord6 gravel6 heron6 inlet6 juniper6 kelp6 lichen6 marsh6 nettle6 oxbow6 peat6 quartz6 reed6 sedge6 tundra6 umber6 vetch6 willow6 xeric6 yarrow6 zinnia6 alder7 basalt7 cedar7 delta7 ember7 fjord7 gravel7 heron7 inlet7 juniper7 kelp7 lichen7 marsh7 nettle7 oxbow7 peat7 quartz7 reed7 sedge7 tundra7 umber7 vetch7 willow7 xeric7 yarrow7 zinnia7 alder8 basalt8 cedar8 delta8 ember8 fjord8 gravel8 heron8 inlet8 juniper8 kelp8 lichen8 marsh8 nettle8 oxbow8 peat8 quartz8 reed8 sedge8 tundra8 umber8 vetch8 willow8 xeric8 yarrow8 zinnia8.",
+      "quote": "alder0 basalt0 cedar0 delta0 ember0 fjord0 gravel0 heron0 inlet0 juniper0 kelp0 lichen0 marsh0 nettle0 oxbow0 peat0 quartz0 reed0 sedge0 tundra0 umber0 vetch0 willow0 xeric0 yarrow0 zinnia0 alder1 basalt1 cedar1 delta1 ember1 fjord1 gravel1 heron1 inlet1 juniper1 kelp1 lichen1 marsh1 nettle1 oxbow1 peat1 quartz1 reed1 sedge1 tundra1 umber1 vetch1 willow1 xeric1 yarrow1 zinnia1 alder2 basalt2 cedar2 delta2 ember2 fjord2 gravel2 heron2 inlet2 juniper2 kelp2 lichen2 marsh2 nettle2 oxbow2 peat2 quartz2 reed2 sedge2 tundra2 umber2 vetch2 willow2 xeric2 yarrow2 zinnia2 alder3 basalt3 cedar3 delta3 ember3 fjord3 gravel3 heron3 inlet3 juniper3 kelp3 lichen3 marsh3 nettle3 oxbow3 peat3 quartz3 reed3 sedge3 tundra3 umber3 vetch3 willow3 xeric3 yarrow3 zinnia3 alder4 basalt4 cedar4 delta4 ember4 fjord4 gravel4 heron4 inlet4 juniper4 kelp4 lichen4 marsh4 nettle4 oxbow4 peat4 quartz4 reed4 sedge4 tundra4 umber4 vetch4 willow4 xeric4 yarrow4 zinnia4 alder5 basalt5 cedar5 delta5 ember5 fjord5 gravel5 and then a long tail the article never says, which the app cuts before it looks",
+      "expect": "found"
+    },
+    {
+      "name": "23 characters is too short",
+      "text": "The committee met twice. Its first report found the river was cleaner.",
+      "quote": "found the river was cle",
+      "expect": "too short"
+    },
+    {
+      "name": "24 characters is looked for",
+      "text": "The committee met twice. Its first report found the river was cleaner.",
+      "quote": "found the river was clea",
+      "expect": "found"
+    },
+    {
+      "name": "decomposed accents in the text, composed in the quote",
+      "text": "Critics called the plan naïve and unreasonable, and the board agreed.",
+      "quote": "the plan naïve and unreasonable",
+      "expect": "found"
+    }
+  ]
+}

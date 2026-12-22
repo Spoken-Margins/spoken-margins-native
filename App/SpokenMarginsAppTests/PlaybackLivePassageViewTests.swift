@@ -177,6 +177,80 @@ final class PlaybackLivePassageViewTests: XCTestCase {
         XCTAssertEqual(NowClipCardCounter.bodies(forItem: articleModel.selectedItem.id), 0, "an article draws no card")
     }
 
+    // MARK: Play from here (#5936, #6744)
+
+    /// "Play from here, earlier" on a sentence, through the handler the strip and the VoiceOver action call, with a real
+    /// engine session behind the model: the source moves to the sentence's start and following comes back on. While a
+    /// Margin is being written the same action is refused and changes nothing.
+    func testPlayFromHereMovesTheSourceToTheSentenceAndFollowsAndIsRefusedWhileWriting() async throws {
+        let defaults = UserDefaults.standard
+        let termsVersion = defaults.object(forKey: SpokenMarginsTerms.acceptanceVersionKey)
+        let termsDate = defaults.object(forKey: SpokenMarginsTerms.acceptanceDateKey)
+        defer {
+            for (key, value) in [(SpokenMarginsTerms.acceptanceVersionKey, termsVersion), (SpokenMarginsTerms.acceptanceDateKey, termsDate)] {
+                if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+            }
+        }
+        // Accepted before the model exists, which reads it at creation, or the first read-aloud waits for a choice.
+        SpokenMarginsTerms.recordAcceptance()
+        let root = FileManager.default.temporaryDirectory.appending(path: "play-from-here-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let databaseURL = root.appending(path: "library.sqlite")
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: databaseURL)
+        model.resetAndSeed()
+        defer { model.pause() }
+        let store = try SQLiteSessionStore(path: databaseURL.path)
+        let sentence = { (number: Int) in String(format: "Sentence %02d is one small thing to hear. ", number) }
+        let text = (0..<12).map(sentence).joined()
+        try store.saveItem(Item(id: "jump-article", title: "Jump article", mediaType: "text", text: text,
+            externalReference: "local", status: "ready"))
+        model.startItem(id: "jump-article")
+        XCTAssertEqual(model.snapshot.targetType, TargetType.itemTextTTS.rawValue, "read aloud on the device")
+        let playingStart = sentence(0).count * 8
+        model.seekText(toCharOffset: playingStart)
+        model.pause()
+        XCTAssertEqual(model.snapshot.currentTextStart, playingStart)
+
+        let controller = NowSceneController()
+        let mounted = try mount(model, inScrollView: true, controller: controller)
+        defer { mounted.close() }
+        try await waitForAppearance(mounted)
+        try await pollUntil { controller.state?.litSentenceID == playingStart }
+        let state = try XCTUnwrap(controller.state)
+        // As the view finds it (`PlaybackLivePassageView.jumpPivot`).
+        let pivot = try XCTUnwrap(NowSceneJump.pivot(playingSentenceStart: state.playingSentenceID,
+                                                     shownSceneStart: state.shownScene.sentences.first?.start,
+                                                     shownIsPlaying: !state.isReadingAnotherScene), "Now lights the playing sentence")
+        XCTAssertEqual(pivot, playingStart)
+        // The listener scrolls up to read: following goes off, as it does before a jump back.
+        controller.listenerScrolled()
+        XCTAssertEqual(controller.state?.follow.isFollowing, false)
+
+        // Refused while a Margin is written: no seek, following as it was.
+        model.beginWrittenMargin()
+        XCTAssertNotNil(model.writtenMarginDraft, "a written Margin is open")
+        let earlier = sentence(0).count * 3
+        XCTAssertFalse(NowSentenceJumpAction.perform(toSentence: earlier, pivot: pivot, model: model, scene: controller, margins: []))
+        XCTAssertEqual(model.snapshot.currentTextStart, playingStart, "a refused jump leaves the source where it was")
+        XCTAssertEqual(controller.state?.follow.isFollowing, false, "and following as it was")
+        model.cancelWrittenMargin()
+        XCTAssertNil(model.writtenMarginDraft)
+
+        // Play from here, earlier.
+        XCTAssertEqual(NowSceneJump.direction(rowStart: earlier, playingSentenceStart: pivot), .behind,
+                       "the row's mark is the rewind mark")
+        XCTAssertTrue(NowSentenceJumpAction.perform(toSentence: earlier, pivot: pivot, model: model, scene: controller, margins: []))
+        XCTAssertEqual(model.snapshot.currentTextStart, earlier, "the engine's source moved to the sentence's start")
+        XCTAssertEqual(model.snapshot.status, .paused, "a jump keeps the play state")
+        XCTAssertEqual(controller.state?.follow.isFollowing, true, "following is on again")
+        try await pollUntil { controller.state?.litSentenceID == earlier }
+        XCTAssertEqual(controller.state?.litSentenceID, earlier, "the tapped sentence is lit")
+
+        // On the playing sentence itself the action does nothing.
+        XCTAssertFalse(NowSentenceJumpAction.perform(toSentence: earlier, pivot: earlier, model: model, scene: controller, margins: []))
+    }
+
     private func makeModel(target: TargetType, text: String? = nil) -> Gate1AppModel {
         let database = FileManager.default.temporaryDirectory
             .appendingPathComponent("passage-view-\(UUID().uuidString).sqlite")

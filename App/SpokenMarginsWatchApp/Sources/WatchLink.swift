@@ -21,6 +21,14 @@ final class WatchLink: NSObject, ObservableObject {
     @Published private(set) var isReachable = false
     /// The Margin recorded last, whose state shows under Record.
     @Published private(set) var lastMarginId: String?
+    /// The Mark tapped last, whose state trails the Mark row while it is news (#6527). Never `lastMarginId`, so the line
+    /// above the buttons and the status slot keep speaking of spoken Margins.
+    @Published private(set) var lastMarkId: String?
+    /// The last "Your place" set on this Watch, for the row's trailing value, while that session runs (#6527).
+    @Published private(set) var lastPlace: (sessionId: String, value: WatchPlaceValue)?
+    /// The free bytes on the Watch's volume, last read (#6527 item 1). Nil until read, or when it can't be read.
+    @Published private(set) var freeBytes: Int64?
+    private var freeBytesReadAt: Date?
 
     private var seq = 0
     /// Messages made before WatchConnectivity finished activating, sent as soon as it has.
@@ -41,9 +49,20 @@ final class WatchLink: NSObject, ObservableObject {
     private var lastHelloReplyAt: Date?
     /// When the Watch last asked a reachable phone whether its old "playing" board still holds (#6523), by the Watch's clock.
     private var lastBoardAskAt: Date?
+    /// True for a debug launch on sample data (`WatchDebugScreen`): nothing is read from or written to disk, and nothing
+    /// is sent. Always false in a release build.
+    private var isDebugSample = false
 
     private override init() {
         super.init()
+        #if DEBUG
+        // A debug launch with sample data (`WatchDebugScreen`) never reads, writes or sends the real state.
+        if WatchDebugScreen.requested != nil {
+            isDebugSample = true
+            isLoaded = true
+            return
+        }
+        #endif
         Task { [files] in
             let read = await files.loadState()
             if let saved = read?.state {
@@ -73,7 +92,7 @@ final class WatchLink: NSObject, ObservableObject {
     }
 
     private func activateNow() {
-        guard !activated, WCSession.isSupported() else { return }
+        guard !activated, !isDebugSample, WCSession.isSupported() else { return }
         activated = true
         let session = WCSession.default
         session.delegate = self
@@ -93,6 +112,8 @@ final class WatchLink: NSObject, ObservableObject {
     }
 
     private func becameActiveNow() {
+        readFreeSpace(force: true)
+        guard !isDebugSample else { return }
         sayHello()
         sendDiagnosticsIfDue()
         sendDue()
@@ -102,6 +123,7 @@ final class WatchLink: NSObject, ObservableObject {
                 try? await Task.sleep(for: .seconds(10))
                 self?.sendDue()
                 self?.recheckPlayingBoardIfDue()
+                self?.readFreeSpace() // at most every `WatchStorage.rereadAfter` (#6527)
             }
         }
     }
@@ -255,6 +277,69 @@ final class WatchLink: NSObject, ObservableObject {
         sendDue()
     }
 
+    /// A Mark: this moment, with no words, in the running session (#6527 item 3). Held and sent like a Margin, as a
+    /// message rather than a file. The wrist tap is the screen's.
+    func mark() {
+        whenLoaded { self.markNow() }
+    }
+
+    private func markNow() {
+        let now = Date()
+        guard let sessionId = model.sessionIdForMargin(now: now) else { return } // the row shows only while a session runs
+        let transfer = WatchMarginTransfer(
+            id: "mark-\(UUID().uuidString.lowercased())", wallStart: now, durationMs: 0, sessionId: sessionId,
+            clock: model.clock.flatMap { $0.isFresh(at: now) ? $0 : nil }
+        )
+        ledger.recordMark(transfer, now: now)
+        lastMarkId = transfer.id
+        saveState()
+        sendDue()
+    }
+
+    /// "Your place" (#6527 item 4): the running session's source was at `clockMs` at `at`, the first crown turn (or when
+    /// the screen opened). The Watch's own copy changes at once; the phone sets the session's clock as its Set does.
+    func setClock(clockMs: Int, at: Date) {
+        whenLoaded { self.setClockNow(clockMs: clockMs, at: at) }
+    }
+
+    private func setClockNow(clockMs: Int, at: Date) {
+        guard let id = model.setClock(clockMs: clockMs, at: at, now: Date()) else { return }
+        lastPlace = (id, WatchPlaceValue(ms: clockMs))
+        saveState()
+        send(.sessionClock(id: id, at: at, clockMs: clockMs))
+    }
+
+    /// The last place set for the session running now, for the row's trailing value.
+    func lastPlaceValue(sessionId: String) -> WatchPlaceValue? {
+        lastPlace?.sessionId == sessionId ? lastPlace?.value : nil
+    }
+
+    /// Reads the free space on the Watch's volume (#6527 item 1): at activation and after each Stop (`force`), and from
+    /// Home's once-a-second redraw at most every `WatchStorage.rereadAfter`. Read off the main thread.
+    func readFreeSpace(force: Bool = false) {
+        let now = Date()
+        if !force, let last = freeBytesReadAt, now.timeIntervalSince(last) < WatchStorage.rereadAfter { return }
+        freeBytesReadAt = now
+        #if DEBUG
+        if isDebugSample { return } // the sample's own value stays
+        #endif
+        Task { [files] in
+            let free = await files.freeBytes()
+            self.freeBytes = free
+        }
+    }
+
+    /// The free space read now, for Record's check before it starts.
+    func freeBytesNow() async -> Int64? {
+        #if DEBUG
+        if isDebugSample { return freeBytes }
+        #endif
+        let free = await files.freeBytes()
+        freeBytes = free
+        freeBytesReadAt = Date()
+        return free
+    }
+
     func retry(_ id: String) {
         guard isLoaded else { return }
         ledger.retry(id)
@@ -267,9 +352,10 @@ final class WatchLink: NSObject, ObservableObject {
         for transfer in WCSession.default.outstandingFileTransfers where transfer.file.metadata?[WatchMarginTransfer.Key.id] as? String == id {
             transfer.cancel()
         }
-        guard let fileName = ledger.delete(id) else { return }
+        guard let removed = ledger.remove(id) else { return }
         saveState()
-        files.removeRecording(named: fileName)
+        // A Mark has no recording: never a removal by its name (#6527).
+        if let fileName = removed.recordingFileName { files.removeRecording(named: fileName) }
         send(.withdraw(id: id))
     }
 
@@ -286,6 +372,12 @@ final class WatchLink: NSObject, ObservableObject {
             guard let transfer = ledger.markSent(id, now: now) else { continue }
             session.transferFile(url, metadata: transfer.metadata)
             sendFast(.marginDetails(transfer))
+            sent = true
+        }
+        // A Mark goes as a message on both lanes, never as a file (#6527).
+        for id in ledger.dueMarks(now: now) {
+            guard let transfer = ledger.markSent(id, now: now) else { continue }
+            send(.mark(transfer))
             sent = true
         }
         if sent { saveState() }
@@ -406,8 +498,8 @@ final class WatchLink: NSObject, ObservableObject {
         case .filed(let fileName):
             // No haptic: the listener is looking at the Watch after Stop, and the line above the buttons says it (#6552).
             files.removeRecording(named: fileName)
-        case .willResend, .rejected, .ignored:
-            break
+        case .filedMark, .willResend, .rejected, .ignored:
+            break // a Mark has no recording to remove (#6527)
         }
     }
 
@@ -430,15 +522,36 @@ final class WatchLink: NSObject, ObservableObject {
         }
     }
 
+    #if DEBUG
+    /// True on a debug launch with sample data: the recorder records nothing real then.
+    var isSampleLaunch: Bool { isDebugSample }
+
+    /// A debug launch's sample state (`WatchDebugScreen`): shown, never saved or sent.
+    func installSample(
+        ledger: WatchMarginLedger, model: WatchSessionModel, lastMarginId: String?, lastMarkId: String?,
+        lastPlace: (sessionId: String, value: WatchPlaceValue)?, freeBytes: Int64?
+    ) {
+        guard isDebugSample else { return }
+        self.ledger = ledger
+        self.model = model
+        self.lastMarginId = lastMarginId
+        self.lastMarkId = lastMarkId
+        self.lastPlace = lastPlace
+        self.freeBytes = freeBytes
+        freeBytesReadAt = Date()
+    }
+    #endif
+
     // MARK: Disk
 
     private func saveState() {
+        if isDebugSample { return }
         files.save(WatchLinkState(ledger: ledger, model: model, seq: seq))
     }
 
     /// Recordings the first Watch build left behind after a failed transfer: it kept them but never sent them again.
     private func adoptOrphans() async {
-        let known = Set(ledger.held.map(\.fileName))
+        let known = ledger.recordingFileNames // a Mark names no recording (#6527)
         let orphans = await files.orphanRecordings(excluding: known)
         guard !orphans.isEmpty else { return }
         // Filed or deleted, and the app ended before its recording went (#6521): a spare file, not a Margin to send again.
@@ -551,9 +664,26 @@ final class WatchLinkFiles: @unchecked Sendable {
     }
 
     func removeRecording(named name: String) {
+        // Never an empty name or a folder: "" resolves to the recordings folder itself (#6527).
+        guard WatchRecordingFolder.isRecordingName(name) else { return }
         queue.async {
             guard let url = Self.recordingURL(named: name) else { return }
             try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    /// The volume's available capacity, in bytes (#6527). `volumeAvailableCapacityForImportantUsage` is not available on
+    /// watchOS, so this reads the plain available capacity; the thresholds are the same. Nil when it can't be read.
+    func freeBytes() async -> Int64? {
+        await withCheckedContinuation { (done: CheckedContinuation<Int64?, Never>) in
+            queue.async {
+                guard let directory = Self.recordingsDirectory(),
+                      let capacity = try? directory.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity else {
+                    done.resume(returning: nil)
+                    return
+                }
+                done.resume(returning: Int64(capacity))
+            }
         }
     }
 
