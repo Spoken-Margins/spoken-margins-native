@@ -286,6 +286,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // once more after each tap on Play. `recheck` is the look-up running now; `moved` the new address, stored only once it plays.
   const recheckLeft = useRef<'auto' | 'tap' | 'spent'>('auto');
   const rechecking = useRef(false);
+  // Which load a look-up's answer is for: bumped each time the player's source changes to another episode, never by an
+  // open that stops before it loads anything, so a look-up's answer for the loaded episode is never dropped by mistake.
+  const loadSeq = useRef(0);
+  // The load was opened paused (a quote link, #6376): its failure is not the listener's Play, so nothing is looked up by
+  // itself, and a found address never starts playing on its own.
+  const openedPaused = useRef(false);
   const moved = useRef<{ episodeId: string; audioUrl: string } | undefined>(undefined);
   // The episode as it was opened: a friend's link opens it before its record is stored (Arrival's `store`), and a 404 can
   // come back before that write lands.
@@ -674,7 +680,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const episode = id === undefined ? undefined : episodeNow(id);
       const mode = recheckLeft.current;
       const source = becomesFailed && episode && mode !== 'spent' ? recheckSource(episode, dataRef.current.shows) : undefined;
-      if (!id || !source || mode === 'spent') {
+      if (!id || !source || mode === 'spent' || (mode === 'auto' && openedPaused.current)) {
         apply(event);
         return;
       }
@@ -703,6 +709,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       // The tap's own reload plays at once (Safari keeps the tap's gesture only until an await); if it fails again, the
       // episode is looked up once more, and this time our server may be asked about (#6545, step 5).
       recheckLeft.current = 'tap';
+      openedPaused.current = false;
       apply({ kind: 'retry' });
       const at = Number.isFinite(audio.currentTime) && audio.currentTime > 0 ? audio.currentTime : undefined;
       pendingSeek.current = at;
@@ -874,7 +881,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const pinLoadedCopy = useCallback(async (id: string, token: number, original: string) => {
     const pinned = await pinCopy(original, (url, init) => fetch(url, init));
     const audio = audioRef.current;
-    if (!audio || token !== openToken.current || loadedId.current !== id) return;
+    // A look-up may have moved the episode to a new address meanwhile (#6545): this pin is of the old one.
+    if (!audio || token !== openToken.current || loadedId.current !== id || (copy.current?.episodeId === id && copy.current.original !== original)) return;
     // A publisher that answered with no redirect names the original as the copy when it said the length; an answer the
     // browser wasn't allowed to read is `blocked`; nothing else says which copy plays (#6376).
     const outcome: CopyOutcome = pinned.blocked
@@ -907,9 +915,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       apply(event);
       return;
     }
-    const token = openToken.current;
+    const load = loadSeq.current;
     const failedAddress = copy.current?.episodeId === id ? copy.current.original : episode.audioUrl;
-    const at = Number.isFinite(audio.currentTime) && audio.currentTime > 0 ? audio.currentTime : pendingSeek.current;
     rechecking.current = true;
     setPlaying(false);
     setLoading(true);
@@ -923,13 +930,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     void looking
       .catch((): RecheckLook => ({ kind: 'failed' }))
       .then((look) => {
+        // The listener opened something else meanwhile: this answer is for an episode no longer loaded (whose open
+        // cleared the look-up already).
+        if (load !== loadSeq.current || loadedId.current !== id) return;
         rechecking.current = false;
-        // The listener opened something else meanwhile: this answer is for an episode no longer loaded.
-        if (token !== openToken.current || loadedId.current !== id) return;
         const step = recheckStep(look, failedAddress);
         if (step.kind === 'switch') {
           // The new address plays from where it was (as a time, Default 8), and is placed again (#6017). It is stored only
           // once it plays; if it fails too, this load has had its look-up and the failure is said.
+          // Where it is now: a scrub made while it was looked up counts (`seek` keeps it), else where it failed.
+          const at = pendingSeek.current ?? (Number.isFinite(audio.currentTime) && audio.currentTime > 0 ? audio.currentTime : undefined);
           moved.current = { episodeId: id, audioUrl: step.audioUrl };
           copy.current = { playUrl: step.audioUrl, pinned: false, episodeId: id, original: step.audioUrl, fellBack: false };
           setCopyKey((k) => k + 1);
@@ -938,8 +948,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           pendingSeek.current = at;
           setMeasuredLengthSeconds(undefined);
           swapSource(audio, step.audioUrl, dataRef.current.settings.playbackRate);
-          void audio.play().catch(onPlayRejected);
-          if (isPodcastAudio(episode)) void pinLoadedCopy(id, token, step.audioUrl);
+          // A friend's Margin sounding on its own keeps the episode held; it carries on when that ends, as after any hold.
+          if (!openedPaused.current && !clip.current && !readingHold.current) void audio.play().catch(onPlayRejected);
+          else setLoading(false);
+          if (isPodcastAudio(episode)) void pinLoadedCopy(id, openToken.current, step.audioUrl);
           return;
         }
         if (step.kind === 'not-listed') {
@@ -1051,6 +1063,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       apply({ kind: 'source-changed' });
       recheckLeft.current = 'auto';
       rechecking.current = false;
+      loadSeq.current++;
+      openedPaused.current = options.paused === true;
       moved.current = undefined;
       openedEpisode.current = target;
       setEpisodeId(id);
@@ -1235,6 +1249,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setArrived((a) => (a?.blocked ? a : undefined));
     }
     const max = Number.isFinite(audio.duration) ? audio.duration : Number.POSITIVE_INFINITY;
+    // While a failed load is looked up (#6545) the scrub is kept for the address it finds.
+    if (rechecking.current) pendingSeek.current = Math.max(0, seconds);
     audio.currentTime = Math.min(Math.max(0, seconds), max);
     setTime(audio.currentTime);
     if (resume) void audio.play().catch(() => undefined);
@@ -1460,6 +1476,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         }}
         onPlaying={(event) => {
           apply({ kind: 'playing' });
+          // It plays: a later failure (mid-listen) gets its own look-up, by itself, never the pop-up a tap may bring.
+          recheckLeft.current = 'auto';
+          openedPaused.current = false;
           // A moved address that plays is the episode's address from now on, so a reload plays it (#6545).
           const move = moved.current;
           if (move && move.episodeId === loadedId.current && copy.current?.original === move.audioUrl) {

@@ -49,7 +49,8 @@ export function matchInFeed(episodes: readonly Episode[], identity: EpisodeIdent
     if (byGuid.length > 1) return { kind: 'ambiguous' };
   }
   const key = titleKey(identity.title);
-  if (key === '' || !/[\p{L}\p{N}]/u.test(key)) return { kind: 'none' };
+  // A title with no letters or digits compares with nothing: the feed can't be said not to list it.
+  if (key === '' || !/[\p{L}\p{N}]/u.test(key)) return { kind: 'ambiguous' };
   // The title is a packet's, which a sender cuts past 500 characters (#6455): a feed item agrees with it whole, or once both
   // are cut by the same rule, as the app compares (`SharedItemTitle.agree`).
   const sameKey = (a: string, b: string): boolean => titleKey(a) === titleKey(b);

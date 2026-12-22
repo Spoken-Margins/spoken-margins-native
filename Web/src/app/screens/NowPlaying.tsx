@@ -714,13 +714,13 @@ export function NowPlaying({
                 </span>
                 {/* Back and forward beside Play/Pause, as on Now (Cole, 2026-12-04, #5801). */}
                 <span className="mc-dock-transport">
-                  <button type="button" className="icon-button transport-skip" aria-label={`Back ${skipSeconds} seconds`} onClick={() => player.skip(-skipSeconds)}>
+                  <button type="button" className={`icon-button transport-skip${goneClass}`} aria-disabled={gone || undefined} aria-label={`Back ${skipSeconds} seconds`} onClick={() => !gone && player.skip(-skipSeconds)}>
                     <BackIcon seconds={skipSeconds} />
                   </button>
-                <button ref={playRef} type="button" className="mc-dock-play" aria-label={player.playing ? 'Pause' : 'Play'} onClick={player.toggle}>
+                <button ref={playRef} type="button" className={`mc-dock-play${goneClass}`} aria-disabled={gone || undefined} aria-label={player.playing ? 'Pause' : 'Play'} onClick={() => !gone && player.toggle()}>
                   {player.playing ? <PauseIcon size={24} /> : <PlayIcon size={24} />}
                 </button>
-                  <button type="button" className="icon-button transport-skip" aria-label={`Forward ${skipSeconds} seconds`} onClick={() => player.skip(skipSeconds)}>
+                  <button type="button" className={`icon-button transport-skip${goneClass}`} aria-disabled={gone || undefined} aria-label={`Forward ${skipSeconds} seconds`} onClick={() => !gone && player.skip(skipSeconds)}>
                     <ForwardIcon seconds={skipSeconds} />
                   </button>
                 </span>
@@ -1779,7 +1779,13 @@ export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
         <span className="mini-title">{player.episode.title}</span>
         <span className="mini-time">{formatClock(player.time)}</span>
       </button>
-      <button type="button" className="icon-button" aria-label={player.playing ? 'Pause' : 'Play'} onClick={player.toggle}>
+      <button
+        type="button"
+        className={`icon-button${player.notListed ? ' is-gone' : ''}`}
+        aria-disabled={player.notListed || undefined}
+        aria-label={player.playing ? 'Pause' : 'Play'}
+        onClick={() => !player.notListed && player.toggle()}
+      >
         {player.playing ? <PauseIcon /> : <PlayIcon />}
       </button>
     </div>
