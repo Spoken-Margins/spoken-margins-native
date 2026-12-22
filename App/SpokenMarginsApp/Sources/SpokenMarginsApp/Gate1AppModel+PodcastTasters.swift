@@ -18,9 +18,11 @@ extension Gate1AppModel {
     func addPodcastTaster(_ listing: CatalogTasterListing, episode: SourceCatalogTasterEpisode) async throws -> String {
         do {
             return try await addPodcastTasterSteps(listing, episode: episode)
-        } catch let error as SourceLinkNotPlayableError {
+        } catch let error as SourceLinkNotPlayableError where error.message == Self.podcastTasterUnavailable {
+            // This file's own failures, already recorded in diagnostics.
             throw error
         } catch {
+            // Anything else, including the import's own "not a playable podcast" wording, reads as the Design's one line.
             diagnostics["lastTasterAdded"] = "\(listing.id):failed:\(type(of: error))"
             throw SourceLinkNotPlayableError(Self.podcastTasterUnavailable)
         }

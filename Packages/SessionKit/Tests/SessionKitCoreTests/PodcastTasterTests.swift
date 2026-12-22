@@ -73,6 +73,8 @@ final class PodcastTasterTests: XCTestCase {
         let rows: [(String, String, Int?)] = [
             ("as said", "Let's go back to that crucial moment when Vice Admiral Fleming stood", at),
             ("curly vs straight apostrophe", "Let’s go back to that crucial moment when Vice Admiral Fleming stood", at),
+            ("left single quote as apostrophe", "Let‘s go back to that crucial moment when Vice Admiral Fleming stood", at),
+            ("modifier letter apostrophe", "Letʼs go back to that crucial moment when Vice Admiral Fleming stood", at),
             ("case and spaces", "  LET'S GO BACK   to that crucial moment when vice admiral fleming stood ", at),
             ("accents", "Lét's gò back to that crucial moment when Vice Admiral Fleming stood", at),
             ("punctuation", "Let's go back -- to that crucial moment, when Vice Admiral... Fleming stood", at),
@@ -86,6 +88,12 @@ final class PodcastTasterTests: XCTestCase {
         ]
         for (why, quote, expected) in rows {
             XCTAssertEqual(PodcastTasterPlacement.startMs(of: quote, in: cues), expected, why)
+        }
+    }
+
+    func testEveryApostropheJoinsItsWord() {
+        for apostrophe in ["'", "\u{2019}", "\u{2018}", "\u{02BC}"] {
+            XCTAssertEqual(PodcastTasterPlacement.tokens("Vasa\(apostrophe)s don\(apostrophe)t"), ["vasas", "dont"], apostrophe)
         }
     }
 

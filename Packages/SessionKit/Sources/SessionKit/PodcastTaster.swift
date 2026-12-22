@@ -82,6 +82,9 @@ public enum PodcastTasterPlacement {
         }
     }
 
+    /// Apostrophes that join a word: ASCII, the right and left single quotes and the modifier letter apostrophe.
+    static let joiningApostrophes: Set<Unicode.Scalar> = ["'", "\u{2019}", "\u{2018}", "\u{02BC}"]
+
     /// Letters and digits, folded; an apostrophe inside a word joins it ("Vasa's", "Vasa’s" and "vasas" match).
     static func tokens(_ text: String) -> [String] {
         let folded = text.precomposedStringWithCanonicalMapping
@@ -89,10 +92,11 @@ public enum PodcastTasterPlacement {
         var words: [String] = []
         var current = ""
         for scalar in folded.unicodeScalars {
-            if CharacterSet.alphanumerics.contains(scalar) {
-                current.unicodeScalars.append(scalar)
-            } else if scalar == "'" || scalar == "\u{2019}" {
+            // Before the letter test: U+02BC is itself a letter (Lm) and would otherwise stay inside the word.
+            if Self.joiningApostrophes.contains(scalar) {
                 continue
+            } else if CharacterSet.alphanumerics.contains(scalar) {
+                current.unicodeScalars.append(scalar)
             } else if !current.isEmpty {
                 words.append(current)
                 current = ""

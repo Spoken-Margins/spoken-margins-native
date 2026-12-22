@@ -104,7 +104,7 @@ PODCAST_NS = "https://podcastindex.org/namespace/1.0"
 def tokens(text: str) -> list[str]:
     """PodcastTasterPlacement.tokens: letters and digits, case and accents folded; an apostrophe joins a word."""
     text = unicodedata.normalize("NFKD", unicodedata.normalize("NFC", text).casefold())
-    text = "".join(ch for ch in text if not unicodedata.combining(ch)).replace("'", "").replace("\u2019", "")
+    text = "".join(ch for ch in text if not unicodedata.combining(ch)).replace("'", "").replace("\u2019", "").replace("\u2018", "").replace("\u02bc", "")
     return re.findall(r"[^\W_]+", text)
 
 
