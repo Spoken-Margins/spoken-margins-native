@@ -1,5 +1,5 @@
 import SessionKit
-import Speech
+import SessionKitAudio
 import SwiftUI
 import UIKit
 
@@ -141,8 +141,12 @@ enum SpeechRecognitionFix {
     @MainActor
     static func perform(then: @escaping @Sendable @MainActor () -> Void) {
         if SpeechRecognitionAccess.state == .notDetermined {
-            SFSpeechRecognizer.requestAuthorization { _ in
-                Task { @MainActor in then() }
+            // iOS answers on a background queue (TCC). The shared nonisolated ask takes that answer; a callback formed
+            // here, in a @MainActor function, carried main-actor isolation and trapped (dispatch_assert_queue_fail) on the
+            // first Allow at the Test Desk (dd0d7eb).
+            Task { @MainActor in
+                _ = await SpeechAuthorizationAsk.requestFromSystem()
+                then()
             }
             return
         }
