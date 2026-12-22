@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { LinkNotesSection, QuoteCard, QuoteDiamonds, QuoteOpenInApp } from './QuoteLink.tsx';
 import { formatClock } from '../../shared/clock.ts';
 import type { Episode, Margin, Show } from '../../shared/model.ts';
@@ -8,8 +8,7 @@ import { downloadFile } from '../download.ts';
 import { useRestoreFocus } from '../focus.ts';
 import { BackIcon, CloseIcon, DownIcon, DownloadIcon, ForwardIcon, MicIcon, PauseIcon, PenIcon, PlayIcon, ShareIcon, StopIcon } from '../icons.tsx';
 import { withCopyLength } from '../logic/copy-length.ts';
-import { arrivedLengthNote, cueFor, friendMargins, leading, marginSenderName, possessive, readingNote, readsAloud, senderName, speakingLine } from '../logic/arrival.ts';
-import { contextTitle } from '../logic/arrival-card.ts';
+import { arrivedLengthNote, cueFor, friendMargins, leading, marginSenderName, possessive, senderName } from '../logic/arrival.ts';
 import { landingOffer, type Landing } from '../logic/import.ts';
 import { marginRows, nextMargin, opensOnMarginsTab, playQueue, startFor, unheardCount, type NextMargin, type Row } from '../logic/margins-control-center.ts';
 import { nextSpeed, timelineFraction, timelinePosts } from '../logic/library.ts';
@@ -23,7 +22,9 @@ import { isStarred } from '../logic/star.ts';
 import { answerLeft, canRunApp, offerAfter, type OfferMoment, type ShareEnd } from '../logic/app-invite.ts';
 import { answerWords, linkSender, markAnswered, shouldOffer } from '../logic/answer-prompt.ts';
 import { answerAsFile, answerFileLabel, answerFitsBox, sendAnswer, type AnswerSent, type ReadyBox } from '../answer-send.ts';
-import { AnswerCard, AnsweredCard, AppOffer, LevelWave, Pitch, SentCard } from './AnswerOffer.tsx';
+import { AnsweredCard, AppOffer, LaneAnswer, LevelWave, Pitch, SentCard, sentParts } from './AnswerOffer.tsx';
+import { ArrivedStatus, GuardedSwap, NowStatus, playingFacts } from './NowLane.tsx';
+import { keepsLane, laneItem } from '../logic/now-status.ts';
 import { AnswerFailure, AnswerNameField, WhoHears, useSendAnswer, type SendTo } from './AnswerSend.tsx';
 import { browserStorage } from '../logic/position-mirror.ts';
 import { SENDER_NAME_LIMIT, senderForPacket, senderNameHint, sendFile, sendRefusedNextStep } from '../logic/share-send.ts';
@@ -46,17 +47,16 @@ import { secondListen, type SecondListen } from '../logic/quiet-listen.ts';
 import { isPlaceholder, prefillOverPlaceholder, voiceMarginOnStop, withWords } from '../logic/voice-words.ts';
 import { TranscriptionNote, useTranscription } from '../transcription.tsx';
 import { MarginRow } from './Margins.tsx';
-import { FriendHelpLink } from './FriendHelpLink.tsx';
 
 function newId(): string {
   return crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
 /**
- * A file just opened here, and the browser wouldn't start it without a tap: one clear button to hear it from the
- * first Margin (#3039). It goes once it plays.
+ * A file just opened here, and the browser wouldn't start it without a tap: the label of the one clear button that hears
+ * it from the first Margin (#3039), drawn in the lane (#6682). It goes once it plays.
  */
-function LandingOffer({ landing }: { landing?: Landing }) {
+function useLandingLabel(landing: Landing | undefined): string | undefined {
   const player = usePlayer();
   // The landing that has played: a new file's landing offers again.
   const [playedLanding, setPlayedLanding] = useState<Landing>();
@@ -71,178 +71,7 @@ function LandingOffer({ landing }: { landing?: Landing }) {
     marginArrived: player.arrived !== undefined,
     loading: player.loading,
   });
-  if (!landing || !label) return null;
-  return (
-    <p className="landing-offer">
-      <button
-        type="button"
-        className="button button-primary"
-        onClick={() => {
-          player.seek(landing.at);
-          player.play();
-        }}
-      >
-        <PlayIcon size={18} />
-        {label}
-      </button>
-    </p>
-  );
-}
-
-/**
- * A friend's Margin that has just come up in the episode (#3058): who is speaking and which of how many, then the
- * words of a written one, the words and a note for a spoken one. A written Margin is read aloud by this browser's own
- * voice, and the card says so, so a synthetic voice never passes for the sender's. When the browser wouldn't start the
- * spoken clip, the episode waits here with a Play for it.
- */
-function ArrivedMargin({ margins }: { margins: readonly Margin[] }) {
-  const player = usePlayer();
-  const arrived = player.arrived;
-  if (!arrived) return null;
-  const { margin, blocked } = arrived;
-  const words = margin.text ?? (margin.voice ? 'A spoken Margin' : '');
-  const spoken = speakingLine(margin, margins, friendMargins(margins)[0]?.author);
-  // While the voice reads the episode's words before it (a run without the episode, #5265), the card says so.
-  const line = arrived.context ? { ...spoken, title: contextTitle(marginSenderName(margin, friendMargins(margins)[0]?.author), { noun: 'episode', namedWords: true }) } : spoken;
-  const voiced = !arrived.context && readsAloud(margin) && typeof window !== 'undefined' && 'speechSynthesis' in window;
-  // A friend's Margin only (the listener's own carry no author): the listener's copy may differ from the sender's (#4614).
-  // Outside the status region, so a screen reader doesn't repeat it with every Margin.
-  const lengthNote = arrivedLengthNote(margin, margins, player.measuredLengthSeconds);
-  const head = (
-    <p className="arrived-margin-head">
-      <strong>{line.title}</strong>
-      {line.position && <span> · {line.position}</span>}
-    </p>
-  );
-  const text = (
-    <p className="arrived-margin-text">
-      {margin.author ? <strong>{margin.author}</strong> : null} {formatClock(margin.atSeconds)}: {words}
-    </p>
-  );
-  // Playing: no card (Cole, 2026-12-04, #5801: "get rid of the massive card that says Ada is speaking 1 of 4"). The
-  // floating Next Margin pill stays, the Margins tab shows the row, and a screen reader still hears who and what. A
-  // written Margin still says the browser's voice reads it, so a synthetic voice never passes for the sender's.
-  if (!blocked) {
-    return (
-      <>
-        <div className="visually-hidden" role="status" data-testid="arrived-margin">
-          {head}
-          {text}
-        </div>
-        {/* The words of whatever plays, spoken or written, in one quiet line: no card (Cole, 2026-12-04: "when it's
-            playing the margin, it doesn't show the margin text"). */}
-        <p className="arrived-margin-note arrived-margin-quiet arrived-margin-words" data-testid="arrived-margin-shown">
-          <strong>{line.title}</strong>
-          {margin.text ? <>: {margin.text}</> : null}
-        </p>
-        {voiced && (
-          <p className="arrived-margin-note arrived-margin-quiet" data-testid="arrived-margin-voice-note">
-            {readingNote(margin)}
-          </p>
-        )}
-        {lengthNote && (
-          <p className="arrived-margin-note arrived-margin-quiet" data-testid="arrived-margin-length-note">
-            {lengthNote}
-          </p>
-        )}
-      </>
-    );
-  }
-  // The browser wouldn't start the clip: the episode waits here, with a Play for it above the words (owner, 2026-11-18).
-  return (
-    <>
-      <div className="arrived-margin" role="status" data-testid="arrived-margin">
-        {head}
-        <button type="button" className="button button-primary" onClick={player.playArrived}>
-          <PlayIcon size={18} />
-          Play {margin.author ? `${leading(possessive(senderName(margin.author)))}` : 'this'} Margin
-        </button>
-        {text}
-        {voiced && <p className="arrived-margin-note">{readingNote(margin)}</p>}
-      </div>
-      {lengthNote && (
-        <p className="arrived-margin-note" data-testid="arrived-margin-length-note">
-          {lengthNote}
-        </p>
-      )}
-    </>
-  );
-}
-
-/**
- * What the Now page says between Margins (the countdown itself is the floating Next Margin pill, #5801). Older notes:
- * clear that there's a countdown to the friend's margins" and "obvious what the user can do to skip directly to the
- * margin"). The first Skip lands 20 seconds before it, so the episode's own lead-in is heard; inside the lead-in the
- * Skip goes straight to the Margin. After the last, it points at the Margin buttons below, which are how to answer.
- */
-function MarginCue({ margins, saved }: { margins: readonly Margin[]; /** The listener just saved a Margin (2026-11-06 card). */ saved: boolean }) {
-  const player = usePlayer();
-  // The link carried a reply part (#4675): the saved card names "Send to <sender>".
-  const replyState = useReplyBox(player.episode?.id);
-  const sender = friendMargins(margins)[0]?.author;
-  const told = cueFor(margins, player.time, sender, {
-    failed: player.failed,
-    heardWithoutEpisode: player.withoutEpisode === 'done',
-    measuredLengthSeconds: player.measuredLengthSeconds,
-  });
-  // Off for this listen (#5689): no countdown and no "That was X's last Margin". An episode that can't play still says so.
-  const cue = player.quiet && told && told.kind !== 'unplayable' && told.kind !== 'unplayable-done' ? undefined : told;
-  // While this card says the episode can't play, the player shows no toast of its own for it (#3356).
-  // A Margin card on top of it hides the sentence, unless the Margins are playing without the episode (it was said first).
-  const sayingFailure = (cue?.kind === 'unplayable' || cue?.kind === 'unplayable-done') && (!player.arrived || player.withoutEpisode !== 'idle');
-  const { registerFailureCard } = player;
-  // A layout effect: the card and the player's notice are settled before the screen paints, so never both.
-  useLayoutEffect(() => (sayingFailure ? registerFailureCard() : undefined), [sayingFailure, registerFailureCard]);
-  if (player.arrived) return null;
-  // After a save on a friend's item: what Share does with it, above the countdown (so Skip stays, #4092) and in place
-  // of "That was X's last Margin", until a friend's Margin plays (2026-11-06).
-  const shown = nowCard(margins, cue, saved, replyState.kind === 'ready' ? { sender: replyState.sender } : undefined);
-  if (shown.saved !== undefined && shown.cue === undefined) {
-    return (
-      <section className="margin-cue" aria-label="Your Margin is saved" data-testid="margin-cue">
-        <p className="margin-cue-line">
-          <strong>{shown.saved}</strong>
-        </p>
-      </section>
-    );
-  }
-  if (!cue) return null;
-  if (cue.kind === 'unplayable' || cue.kind === 'unplayable-done') {
-    // The episode can't play here (#3356): one sentence, and for the first, one button. No countdown, no Skip.
-    return (
-      <section className="margin-cue" aria-label={`${leading(possessive(cue.who))} Margins`} data-testid="margin-cue">
-        <p className="margin-cue-line">
-          <strong>{cue.sentence}</strong>
-        </p>
-        {cue.kind === 'unplayable' && (
-          <button type="button" className="button button-primary margin-cue-skip" onClick={player.playWithoutEpisode}>
-            <PlayIcon size={18} />
-            {cue.button}
-          </button>
-        )}
-        <FriendHelpLink topic="cant-hear" />
-      </section>
-    );
-  }
-  // "That was X's last Margin" is the floating pill's now (#5857): a card arriving from playback pushed the rows down.
-  if (cue.kind === 'after-last') return null;
-  // The countdown itself is the floating Next Margin pill now (Cole, 2026-12-04, #5801): no card, no second Skip.
-  // What's left is the sentence after a save and the note that this copy runs differently from the sender's (#4614).
-  if (shown.saved === undefined && !cue.lengthNote) return null;
-  return (
-    <section className="margin-cue" aria-label={shown.saved !== undefined ? 'Your Margin is saved' : `${leading(possessive(senderName(sender)))} Margins`} data-testid="margin-cue">
-      {shown.saved !== undefined && (
-        <p className="margin-cue-line">
-          <strong>{shown.saved}</strong>
-        </p>
-      )}
-      {cue.lengthNote && (
-        <p className="margin-cue-note" data-testid="margin-cue-length-note">
-          {cue.lengthNote}
-        </p>
-      )}
-    </section>
-  );
+  return landing && label ? label : undefined;
 }
 
 /**
@@ -434,6 +263,16 @@ export function NowPlaying({
   // "That was X's last Margin" in the pill, hidden by a tap for this episode while the player stays open (#5857).
   const [doneHiddenFor, setDoneHiddenFor] = useState<string>();
   const playRef = useRef<HTMLButtonElement>(null);
+  const landingLabel = useLandingLabel(landing);
+  // The page's end keeps room for the dock as it is drawn (its lane, its rows and the text size), plus 16 px (#6682).
+  const [dock, setDock] = useState<HTMLDivElement | null>(null);
+  const [dockHeight, setDockHeight] = useState<number>();
+  useEffect(() => {
+    if (!dock || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => setDockHeight(dock.getBoundingClientRect().height));
+    observer.observe(dock);
+    return () => observer.disconnect();
+  }, [dock]);
 
   if (!episode) return null;
   const show = data.shows.find((s) => s.id === episode.showId);
@@ -517,26 +356,137 @@ export function NowPlaying({
         onFiled: flow.onShareAnswered,
       }
     : undefined;
-  // The answer row, or after a sent answer the Sent line, where the sender's Margin was (#5802). While the panel is open
-  // on an answer, the answered Margin's card stays there, read-only.
+  // While the panel is open on an answer, the answered Margin's card stays in the page, read-only (#5802).
   const answered = composer?.answer ? composer.parent : undefined;
-  const answerSlot = flow.sent ? (
-    <SentCard who={flow.who} audience={box?.box.audience === true} />
-  ) : answered ? (
-    <AnsweredCard key={answered.id} margin={answered} who={marginSenderName(answered, flow.sender)} />
-  ) : flow.offer && !composer ? (
-    <AnswerCard
-      key={flow.offer.seq}
-      margin={flow.offer.margin}
-      who={flow.who}
-      onSpeak={() => flow.offer && startAnswer('record', flow.offer.margin)}
-      onType={() => flow.offer && startAnswer('write', flow.offer.margin)}
-      onLeave={() => flow.setOffer(undefined)}
-    />
-  ) : null;
+  // What can stand in the lane (#6682), each in the place the pill had; the first that applies wins (logic/now-status.ts).
+  const arrived = player.arrived;
+  const cue = player.quiet && cueNow && cueNow.kind !== 'unplayable' && cueNow.kind !== 'unplayable-done' ? undefined : cueNow;
+  const unplayableCue = cue?.kind === 'unplayable' || cue?.kind === 'unplayable-done' ? cue : undefined;
+  // A Margin playing on top of the failure hides the sentence, unless the Margins are playing without the episode.
+  const sayingFailure = unplayableCue !== undefined && (!arrived || player.withoutEpisode !== 'idle');
+  const offer = flow.offer && !composer ? flow.offer : undefined;
+  const laneKind = laneItem({
+    off: player.quiet,
+    blocked: arrived?.blocked === true,
+    landing: landingLabel !== undefined,
+    unplayable: cue?.kind === 'unplayable',
+    sent: flow.sent !== undefined,
+    answer: offer !== undefined,
+    skip: arrived !== undefined && !arrived.blocked,
+    next: next !== null,
+    again: again !== null,
+    done: done !== undefined,
+  });
+  const lane = (() => {
+    switch (laneKind) {
+      case 'blocked':
+        return (
+          <button type="button" className="button button-primary lane-button" onClick={player.playArrived}>
+            <PlayIcon size={18} />
+            Play {arrived?.margin.author ? leading(possessive(senderName(arrived.margin.author))) : 'this'} Margin
+          </button>
+        );
+      case 'landing':
+        return (
+          <button
+            type="button"
+            className="button button-primary lane-button"
+            onClick={() => {
+              if (landing) player.seek(landing.at);
+              player.play();
+            }}
+          >
+            <PlayIcon size={18} />
+            {landingLabel}
+          </button>
+        );
+      case 'unplayable':
+        return cue?.kind === 'unplayable' ? (
+          <button type="button" className="button button-primary lane-button" onClick={player.playWithoutEpisode}>
+            <PlayIcon size={18} />
+            {cue.button}
+          </button>
+        ) : null;
+      case 'sent':
+        return <SentCard who={flow.who} audience={box?.box.audience === true} lane />;
+      case 'answer':
+        return offer ? (
+          <LaneAnswer
+            key={offer.seq}
+            margin={offer.margin}
+            who={flow.who}
+            withMoment={tab === 'margins'}
+            onSpeak={() => startAnswer('record', offer.margin)}
+            onType={() => startAnswer('write', offer.margin)}
+            onLeave={() => flow.setOffer(undefined)}
+          />
+        ) : null;
+      case undefined:
+        return null;
+      default:
+        return (
+          <NextMarginPill
+            next={laneKind === 'next' ? next : null}
+            quiet={laneKind === 'off'}
+            again={laneKind === 'again' ? again : null}
+            onPress={pressNext}
+            onQuiet={(on) => player.setQuiet(episode.id, on)}
+            onAgain={pressAgain}
+            onSkip={laneKind === 'skip' ? player.skipMargin : undefined}
+            done={laneKind === 'done' ? done : undefined}
+            onHideDone={() => {
+              setDoneHiddenFor(episode.id);
+              playRef.current?.focus();
+            }}
+          />
+        );
+    }
+  })();
+  const keepLane = keepsLane(margins.length, player.quiet, laneKind);
+  // The app card takes the lane's and Write/Record's room on Now while it is up; due on Margins, it waits for Now (#6682).
+  const appCardShown = flow.appCard && !composer && tab === 'now';
+  // After a save on a friend's item: what Share does with it, until a friend's Margin plays (2026-11-06).
+  const savedSentence = nowCard(margins, cue, savedCard, box ? { sender: box.sender } : undefined).saved;
+  const sent = flow.sent ? sentParts(flow.who, box?.box.audience === true) : undefined;
+  const sender = friendMargins(margins)[0]?.author;
+  const ownMargins = margins.filter((m) => !m.author).length;
+  const statusFacts = {
+    // While the Margins play without the episode, each one's words take the line (a written one not read aloud is only
+    // seen there); the sentence is back between them. The player's own toast stays off either way.
+    ...(sayingFailure && unplayableCue && !arrived && { unplayable: unplayableCue.sentence }),
+    ...(arrived && !arrived.blocked && { playing: playingFacts(margins, arrived) }),
+    ...(arrived?.blocked && {
+      waiting: {
+        whose: arrived.margin.author ? leading(possessive(marginSenderName(arrived.margin, sender))) : 'Your',
+        words: arrived.margin.text ?? 'A spoken Margin',
+      },
+    }),
+    ...(offer && {
+      answer: { who: leading(flow.who), at: formatClock(offer.margin.atSeconds), words: offer.margin.text ?? 'A spoken Margin' },
+    }),
+    ...(sent && { sent: sent.rest }),
+    ...(savedSentence !== undefined && { saved: savedSentence }),
+    loading: player.loading,
+    ...(cue?.kind === 'countdown' && cue.lengthNote !== undefined && { cueNote: cue.lengthNote }),
+    idle: {
+      friendCount: margins.length - ownMargins,
+      sender: leading(senderName(sender)),
+      ownCount: ownMargins,
+      ...(next && !player.quiet && { nextAt: formatClock(next.marginTimeMs / 1000) }),
+      unheard,
+      quiet: player.quiet,
+    },
+  };
+  const arrivedNote = arrived && !arrived.blocked ? arrivedLengthNote(arrived.margin, margins, player.measuredLengthSeconds) : undefined;
 
   return (
-    <div className={`now-playing np-on-${tab}${player.quiet ? ' np-quiet' : ''}`} role="dialog" aria-modal="true" aria-labelledby="np-title">
+    <div
+      className={`now-playing np-on-${tab}${player.quiet ? ' np-quiet' : ''}`}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="np-title"
+      style={dockHeight !== undefined ? ({ '--np-dock-h': `${Math.round(dockHeight)}px` } as CSSProperties) : undefined}
+    >
       <header className="np-header">
         <button ref={closeRef} type="button" className="icon-button" aria-label="Close Now Playing" onClick={onClose}>
           <DownIcon />
@@ -551,9 +501,8 @@ export function NowPlaying({
           <h2 id="np-title" className="np-title np-title-compact">
             {episode.title}
           </h2>
-          <LandingOffer landing={landing} />
-          <ArrivedMargin margins={margins} />
-          {answerSlot}
+          {/* What plays, what waits and the answer row are in the dock's lane (#6682); a screen reader still hears who. */}
+          <ArrivedStatus margins={margins} />
           <MarginsControlList
             context="playback"
             rows={rows}
@@ -601,7 +550,7 @@ export function NowPlaying({
                   key={post.margins[0].id}
                   type="button"
                   tabIndex={-1}
-                  className={`tick${post.margins.length > 1 ? ' tick-shared' : ''}`}
+                  className={`tick${post.margins.length > 1 ? ' tick-shared' : ''}${arrived && post.margins.some((m) => m.id === arrived.margin.id) ? ' tick-playing' : ''}`}
                   data-at={post.atSeconds}
                   style={{ left: `${post.fraction * 100}%` }}
                   title={post.margins.map((m) => `${formatClock(m.atSeconds)} ${m.text ?? 'Voice Margin'}`).join('\n')}
@@ -637,7 +586,14 @@ export function NowPlaying({
           <button type="button" className="icon-button transport-skip" aria-label={`Back ${skipSeconds} seconds`} onClick={() => player.skip(-skipSeconds)}>
             <BackIcon seconds={skipSeconds} />
           </button>
-          <button ref={playRef} type="button" className="play-button" aria-label={player.playing ? 'Pause' : 'Play'} onClick={player.toggle}>
+          <button
+            ref={playRef}
+            type="button"
+            className={`play-button${player.loading ? ' is-loading' : ''}`}
+            aria-label={player.playing ? 'Pause' : 'Play'}
+            aria-busy={player.loading || undefined}
+            onClick={player.toggle}
+          >
             {player.playing ? <PauseIcon size={30} /> : <PlayIcon size={30} />}
           </button>
           <button type="button" className="icon-button transport-skip" aria-label={`Forward ${skipSeconds} seconds`} onClick={() => player.skip(skipSeconds)}>
@@ -647,11 +603,10 @@ export function NowPlaying({
             {player.rate}×
           </button>
         </div>
-        {player.loading && <p className="muted np-status">Loading audio…</p>}
-        <LandingOffer landing={landing} />
-        <MarginCue margins={margins} saved={savedCard} />
-        <ArrivedMargin margins={margins} />
-        {answerSlot}
+        {/* One line whose room is always there (#6682): the words of whatever is happening, so nothing below moves. */}
+        <NowStatus key={episode.id} facts={statusFacts} arrivedNote={arrivedNote} sayingFailure={sayingFailure} />
+        <ArrivedStatus margins={margins} />
+        {answered && <AnsweredCard key={answered.id} margin={answered} who={marginSenderName(answered, flow.sender)} />}
 
         <LinkNotesSection episodeId={episode.id} />
         <QuoteOpenInApp episodeId={episode.id} />
@@ -664,7 +619,15 @@ export function NowPlaying({
             <>
               <ol className="margin-list">
                 {margins.map((margin) => (
-                  <MarginRow key={margin.id} margin={margin} compact parent={parentOf(margin, margins)} onReply={replyFromRow} replyDisabled={composer !== null} />
+                  <MarginRow
+                    key={margin.id}
+                    margin={margin}
+                    compact
+                    parent={parentOf(margin, margins)}
+                    onReply={replyFromRow}
+                    replyDisabled={composer !== null}
+                    playing={arrived !== undefined && !arrived.blocked && arrived.margin.id === margin.id}
+                  />
                 ))}
               </ol>
               <ShareMargins key={episode.id} episode={episode} margins={margins} show={show} onAnswered={flow.onShareAnswered} />
@@ -675,8 +638,9 @@ export function NowPlaying({
       )}
 
       {/* The dock (owner's prototype v3): on Margins, where the episode is and Play/Pause, since the transport is on Now;
-          on both, the switch between the two tabs. Next Margin floats just above the dock on both (Cole, 2026-12-04). */}
-      <div className={`np-dock${composer ? ' np-dock-composing' : ''}`}>
+          on both, the switch between the two tabs. Its first row is the lane (#6682), whose height is always there: Next
+          Margin, the answer row and the rest take turns in it, so nothing that arrives by itself moves a button. */}
+      <div ref={setDock} className={`np-dock${composer ? ' np-dock-composing' : ''}`}>
         {/* Every composer opens here, in the dock's place, so its main button is never out of view (#5802). Not modal: the
             page above stays scrollable. The tabs and the pill wait until it closes. */}
         {composer && (
@@ -707,72 +671,66 @@ export function NowPlaying({
             )}
           </div>
         )}
-        {/* The one app card (#5802): above the pill, once, never with a row or a composer. */}
-        {flow.appCard && !composer && (
-          <AppOffer
-            canGetApp={flow.canGetApp}
-            onSee={() => {
-              flow.setAppCard(false);
-              flow.setPitch(true);
-            }}
-            onDismiss={() => flow.setAppCard(false)}
-          />
-        )}
-        {/* One ask at a time: the pill hides while the answer row or the Sent line shows, and comes back after (#5802). */}
-        {!composer && !flow.offer && !flow.sent && (
-        <NextMarginPill
-          next={next}
-          quiet={player.quiet}
-          again={again}
-          onPress={pressNext}
-          onQuiet={(on) => player.setQuiet(episode.id, on)}
-          onAgain={pressAgain}
-          onSkip={player.arrived && !player.arrived.blocked ? player.skipMargin : undefined}
-          done={done}
-          onHideDone={() => {
-            setDoneHiddenFor(episode.id);
-            playRef.current?.focus();
-          }}
-        />
+        {/* The lane and the rows under it. A control that came into either by itself ignores a tap for 500 ms. */}
+        {!composer && (
+          <GuardedSwap swapKey={appCardShown ? 'app-card' : 'rows'} className="np-dock-swap">
+            {keepLane && (
+              <GuardedSwap swapKey={laneKind ?? 'empty'} className="np-lane" testId="np-lane">
+                <div key={laneKind ?? 'empty'} className="np-lane-item" data-lane={laneKind ?? 'empty'} inert={appCardShown}>
+                  {lane}
+                </div>
+              </GuardedSwap>
+            )}
+            {tab === 'now' && (
+              <div className="margin-actions np-dock-actions" inert={appCardShown}>
+                <button ref={writeRef} type="button" className="button button-margin" onClick={() => startComposer('write')}>
+                  <PenIcon />
+                  Write a Margin
+                </button>
+                <button ref={recordRef} type="button" className="button button-margin" onClick={() => startComposer('record')}>
+                  <MicIcon />
+                  Record a Margin
+                </button>
+              </div>
+            )}
+            {tab === 'margins' && (
+              <div className="mc-dock-line">
+                <span className="mc-dock-time" data-testid="elapsed">
+                  {formatClock(player.time)}
+                  {duration ? ` / ${formatClock(duration)}` : ''}
+                </span>
+                {/* Back and forward beside Play/Pause, as on Now (Cole, 2026-12-04, #5801). */}
+                <span className="mc-dock-transport">
+                  <button type="button" className="icon-button transport-skip" aria-label={`Back ${skipSeconds} seconds`} onClick={() => player.skip(-skipSeconds)}>
+                    <BackIcon seconds={skipSeconds} />
+                  </button>
+                <button ref={playRef} type="button" className="mc-dock-play" aria-label={player.playing ? 'Pause' : 'Play'} onClick={player.toggle}>
+                  {player.playing ? <PauseIcon size={24} /> : <PlayIcon size={24} />}
+                </button>
+                  <button type="button" className="icon-button transport-skip" aria-label={`Forward ${skipSeconds} seconds`} onClick={() => player.skip(skipSeconds)}>
+                    <ForwardIcon seconds={skipSeconds} />
+                  </button>
+                </span>
+              </div>
+            )}
+            {/* The one app card (#5802), in the lane's and Write/Record's room on Now, so the dock never grows. */}
+            {appCardShown && (
+              <AppOffer
+                compact
+                canGetApp={flow.canGetApp}
+                onSee={() => {
+                  flow.setAppCard(false);
+                  flow.setPitch(true);
+                }}
+                onDismiss={() => flow.setAppCard(false)}
+              />
+            )}
+          </GuardedSwap>
         )}
         {/* Said once when the status turns on: the pill's button is no live region (#5857). */}
         <div role="status" className="visually-hidden" data-testid="margins-done-said">
-          {done && !composer && !flow.offer && !flow.sent ? `That was ${done.who}’s last Margin.` : ''}
+          {laneKind === 'done' && done && !composer ? `That was ${done.who}’s last Margin.` : ''}
         </div>
-        {/* Making a Margin is one tap from anywhere on Now, as the tabs are (Cole, 2026-12-04, #5801). The composer opens
-            in the page, under the transport. */}
-        {tab === 'now' && !composer && (
-          <div className="margin-actions np-dock-actions">
-            <button ref={writeRef} type="button" className="button button-margin" onClick={() => startComposer('write')}>
-              <PenIcon />
-              Write a Margin
-            </button>
-            <button ref={recordRef} type="button" className="button button-margin" onClick={() => startComposer('record')}>
-              <MicIcon />
-              Record a Margin
-            </button>
-          </div>
-        )}
-        {tab === 'margins' && !composer && (
-          <div className="mc-dock-line">
-            <span className="mc-dock-time" data-testid="elapsed">
-              {formatClock(player.time)}
-              {duration ? ` / ${formatClock(duration)}` : ''}
-            </span>
-            {/* Back and forward beside Play/Pause, as on Now (Cole, 2026-12-04, #5801). */}
-            <span className="mc-dock-transport">
-              <button type="button" className="icon-button transport-skip" aria-label={`Back ${skipSeconds} seconds`} onClick={() => player.skip(-skipSeconds)}>
-                <BackIcon seconds={skipSeconds} />
-              </button>
-            <button ref={playRef} type="button" className="mc-dock-play" aria-label={player.playing ? 'Pause' : 'Play'} onClick={player.toggle}>
-              {player.playing ? <PauseIcon size={24} /> : <PlayIcon size={24} />}
-            </button>
-              <button type="button" className="icon-button transport-skip" aria-label={`Forward ${skipSeconds} seconds`} onClick={() => player.skip(skipSeconds)}>
-                <ForwardIcon seconds={skipSeconds} />
-              </button>
-            </span>
-          </div>
-        )}
         {!composer && (
         <div className="np-tabs" role="tablist" aria-label="Now Playing">
           <button type="button" role="tab" id="np-tab-now" aria-selected={tab === 'now'} aria-controls="np-panel" onClick={() => chooseTab('now')}>
