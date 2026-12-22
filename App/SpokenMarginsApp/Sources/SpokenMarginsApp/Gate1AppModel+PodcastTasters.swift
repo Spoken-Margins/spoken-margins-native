@@ -11,7 +11,7 @@ import SessionKitSharing
 extension Gate1AppModel {
     static let podcastTasterUnavailable = CatalogTasterFailure.episode
     /// A transcript file larger than this is not read for a taster: the stop falls back to "about here".
-    static let podcastTasterTranscriptMaxBytes = 4 * 1_024 * 1_024
+    nonisolated static let podcastTasterTranscriptMaxBytes = 4 * 1_024 * 1_024
 
     /// Adds the taster's episode (or finds it in the Library) and its one stop. Returns the item id; nothing starts.
     /// `addTaster` turns any failure into the row's one line.
