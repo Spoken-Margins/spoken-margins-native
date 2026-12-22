@@ -83,6 +83,7 @@ extension Gate1AppModel {
             )
         }
         hangTelemetry.labels.scoped("compactControls.update") {
+            gate2CompactControls.setMixesWithOtherAudio(mixesWithOtherAudio) // the card's mic opens the app while mixing (#6454)
             gate2CompactControls.update(
                 snapshot: snapshot, sharedMarginPrompt: sharedMarginPrompt, upcomingSharedMargins: liveActivitySharedMarginNavigationEntries(),
                 skimForwardDestinationMs: skimForwardDestinationMs, skimBackwardDestinationMs: skimBackwardDestinationMs // #115

@@ -196,6 +196,13 @@ public struct ListenBackHistory: Codable, Equatable, Sendable {
         /// Margins played with no lead-in: the Now pane opens on "Your Margin" for them (Design). Nil in a week made
         /// before it was kept.
         public var noLeadInMarginIds: [String]?
+        /// Margins on different items about the same thing, played together (`ListenBackPlan.similarGroups`, #6353). Nil in a
+        /// week made before they were kept.
+        public var similarGroups: [[String]]?
+        /// Margins kept on this walk before a remake left them out (it leaves sorted Margins out), so its end and its
+        /// note still hold them (`keptMarginIds`). Set only when the week it replaced wasn't heard to its end: a new
+        /// walk starts with nothing kept. Nil in a week made fresh or before it was kept.
+        public var carriedKeptMarginIds: [String]?
         /// Set while only the opening is made (#6498): how far the file reaches. The rest of the week is still being
         /// made, so its end is not the week's end. Nil for a whole week, and in a week made before it was kept.
         public var madeThroughMs: Int?
@@ -204,6 +211,7 @@ public struct ListenBackHistory: Codable, Equatable, Sendable {
             itemId: String, weekStart: Date, weekEnd: Date, madeAt: Date, marginIds: [String], fingerprints: [String: String],
             weekTotal: Int, sourceCount: Int, durationMs: Int, heardAt: Date? = nil, thoughtIds: [String] = [],
             chapterStartsMs: [Int] = [], pausedAtMs: Int? = nil, voiceStartsMs: [Int] = [], noLeadInMarginIds: [String]? = nil,
+            similarGroups: [[String]]? = nil, carriedKeptMarginIds: [String]? = nil,
             madeThroughMs: Int? = nil
         ) {
             self.itemId = itemId
@@ -221,6 +229,8 @@ public struct ListenBackHistory: Codable, Equatable, Sendable {
             self.pausedAtMs = pausedAtMs
             self.voiceStartsMs = voiceStartsMs
             self.noLeadInMarginIds = noLeadInMarginIds
+            self.similarGroups = similarGroups
+            self.carriedKeptMarginIds = carriedKeptMarginIds
             self.madeThroughMs = madeThroughMs
         }
 
@@ -287,10 +297,13 @@ public struct ListenBackHistory: Codable, Equatable, Sendable {
     public var episode: Episode?
     /// Margins heard to the end of an earlier week: they score −5 so they don't repeat.
     public var heardMarginIds: Set<String>
+    /// How the week was sorted on a walk (#6353). Nil until the first Margin is kept or goes by.
+    public var sort: ListenBackSort?
 
-    public init(episode: Episode? = nil, heardMarginIds: Set<String> = []) {
+    public init(episode: Episode? = nil, heardMarginIds: Set<String> = [], sort: ListenBackSort? = nil) {
         self.episode = episode
         self.heardMarginIds = heardMarginIds
+        self.sort = sort
     }
 
     public static let fileName = "history.json"

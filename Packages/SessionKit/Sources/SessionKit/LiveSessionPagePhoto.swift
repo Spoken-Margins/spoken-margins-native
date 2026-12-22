@@ -70,6 +70,62 @@ public enum LiveSessionPagePhoto {
         pageNumber(in: lines).flatMap { LiveSessionPlace(unit: .page, value: Double($0)) }
     }
 
+    /// The offer on the Margin's screen for a checkpoint read from its picture: a page number on a page, a player's time
+    /// on a screenshot.
+    public static func offerLine(for place: LiveSessionPlace) -> String {
+        switch place.unit {
+        case .time: "Read \u{201C}\(LiveSessionPositionMap.clock(Int(place.value)))\u{201D} on the screenshot. Keep it as a checkpoint?"
+        default: "Read \u{201C}\(Int(place.value))\u{201D} on the page. Keep it as a checkpoint?"
+        }
+    }
+
+    // MARK: A player's time on a screenshot (#5838)
+
+    /// Lines this close to the top of the picture are the phone's own status bar ("9:41"), never a player's time.
+    static let statusBarBand = 0.08
+
+    /// The elapsed time of a media player on a screenshot, in milliseconds: only an "elapsed / length" pair such as
+    /// "12:34 / 45:10" or "1:02:03 / 2:00:00", the way video players write it, with the elapsed time no later than the
+    /// length. A lone clock is not a player's time (it may be the status bar, a slide or a call's timer), and two
+    /// different pairs give nothing: the screenshot does not say which player is the one being watched.
+    public static func playerTimeMs(in lines: [TextLine]) -> Int? {
+        var found = Set<Int>()
+        for line in lines where line.confidence >= minConfidence && line.midY < 1 - statusBarBand {
+            if let ms = playerTime(line.text) { found.insert(ms) }
+        }
+        return found.count == 1 ? found.first : nil
+    }
+
+    /// Every checkpoint this picture offers, a player's time first (an "elapsed / length" pair is a stricter find than
+    /// a bare number, which on a screenshot may be a badge): the session keeps the first one it can use.
+    public static func places(in lines: [TextLine]) -> [LiveSessionPlace] {
+        [playerTimeMs(in: lines).flatMap(LiveSessionPlace.time(ms:)), place(in: lines)].compactMap { $0 }
+    }
+
+    /// "12:34 / 45:10" in one line of text: the elapsed time in milliseconds. Nil for anything else.
+    static func playerTime(_ text: String) -> Int? {
+        guard !text.contains(where: { $0.isNumber && !($0.isASCII) }), text.count <= 60 else { return nil }
+        let parts = text.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 2,
+              let elapsed = clockMs(parts[0].trimmingCharacters(in: .whitespaces)),
+              let length = clockMs(parts[1].trimmingCharacters(in: .whitespaces)),
+              length > 0, elapsed <= length else { return nil }
+        return elapsed
+    }
+
+    /// "12:34" or "1:02:03" as milliseconds: minutes and seconds (or hours, minutes and seconds) in ASCII digits, the
+    /// seconds and inner minutes always two digits under 60. Nil for anything else.
+    private static func clockMs(_ text: String) -> Int? {
+        let fields = text.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        guard fields.count == 2 || fields.count == 3,
+              fields.allSatisfy({ !$0.isEmpty && $0.count <= 2 && $0.allSatisfy { $0.isASCII && $0.isNumber } }),
+              fields.dropFirst().allSatisfy({ $0.count == 2 }) else { return nil }
+        let numbers = fields.compactMap { Int($0) }
+        guard numbers.dropFirst().allSatisfy({ $0 < 60 }) else { return nil }
+        let seconds = numbers.reduce(0) { $0 * 60 + $1 }
+        return seconds * 1_000
+    }
+
     // MARK: Where
 
     private static func isInEdgeBand(_ line: TextLine) -> Bool {

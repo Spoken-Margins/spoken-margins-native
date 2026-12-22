@@ -393,6 +393,8 @@ extension Gate1AppModel {
                 labels.scoped("nowPlayingCommand") {
                     labels.scoped("nowPlaying.sync") { self.syncPlaybackProgressForLifecycle() }
                     labels.scoped("nowPlaying.dispatch") {
+                        // On a collection's stop trail next-track is Next Stop (#5872); otherwise as before.
+                        if self.goToNextTrailStop() { return }
                         self.dispatchGate2CompactCommand(.skipForward, origin: "now_playing" + HeadphoneRemoteSignal.nextTrackOriginSuffix)
                     }
                 }

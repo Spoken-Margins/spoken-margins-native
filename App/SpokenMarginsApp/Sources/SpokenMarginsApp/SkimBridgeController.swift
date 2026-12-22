@@ -49,6 +49,9 @@ protocol SkimBridgeHost: AnyObject {
     /// finished preparing may start (#2185).
     var skimMayStartSummary: Bool { get }
     var skimMediaPlaybackRate: Double { get }
+    /// A summary that finishes may start a source that was playing before it. False once the sleep timer has ended the
+    /// listening and the source hasn't played since: the summary ends and the item stays paused.
+    var skimSourceMayReturnOnItsOwn: Bool { get }
 
     func summaryBridgeAssetID(itemId: String, proposalId: String, sceneId: String, suppliedAssetId: String?) -> String
     func resolvedApplicationSupportAssetURL(for path: String) -> URL?
@@ -88,11 +91,16 @@ protocol SkimBridgeHost: AnyObject {
     func skimRunMomentPress(_ press: SkimStopRouting.MomentPress)
     /// Goes to the stop: seeks to a chapter, or starts a Margin's lead-in through the Margin moment.
     func skimGo(to target: SkimStops.Target)
+    /// On a collection's stop trail, after a source's last stop: opens the next source at its first stop (#5872). False
+    /// off the trail, or with no stop ahead.
+    func skimGoToNextTrailStopInNextSource() -> Bool
 }
 
 extension SkimBridgeHost {
+    func skimGoToNextTrailStopInNextSource() -> Bool { false }
     var skimHiddenSenders: HiddenSenders { HiddenSenders() }
     var skimUsesTextPositions: Bool { false }
+    var skimSourceMayReturnOnItsOwn: Bool { true }
 
     // A host with no chapters or Margins keeps Skim as it was: the summary or nothing.
     func skimStopChoice(direction: SkimDirection, at position: Int, summaryDestination: Int?) -> SkimStopRouting.Choice {
@@ -423,6 +431,11 @@ final class SkimBridgeController {
             host.skimGo(to: target)
             return
         }
+        // No stop ahead in this source, on a collection's stop trail: Skim forward hops to the next source's first stop (#5872).
+        if direction == .forward, host.skimGoToNextTrailStopInNextSource() {
+            record(.wentToSilentMargin, direction)
+            return
+        }
         switch resolution {
         case .ready(let plan):
             play(plan)
@@ -617,7 +630,7 @@ final class SkimBridgeController {
             if bridge.destinationSceneId == nil {
                 try host.skimPauseEngine()
                 host.skimConfirmed("Finished the final scene summary.")
-            } else if bridge.wasSourcePlaying {
+            } else if bridge.wasSourcePlaying, host.skimSourceMayReturnOnItsOwn {
                 try host.skimResumeEngine()
             } else {
                 try host.skimPauseEngine()

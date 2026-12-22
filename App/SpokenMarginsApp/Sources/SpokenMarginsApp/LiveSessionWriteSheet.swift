@@ -21,6 +21,9 @@ struct LiveSessionWriteSheet: View {
     var endedLine: String?
     /// Save was refused because the session was saved to the Library or discarded: the draft stays, with the reason.
     var refused = false
+    /// Paste a copied picture onto this Margin (#6389). Nil unless it has no picture yet and the clipboard holds one
+    /// copied during the session.
+    var paste: (([NSItemProvider]) -> Void)?
     @State private var text = ""
     @State private var whereNote = ""
     @State private var adjustmentMs = 0
@@ -59,6 +62,10 @@ struct LiveSessionWriteSheet: View {
             statusLine: endedLine
         ) {
             VStack(alignment: .leading, spacing: 10) {
+                // Under the field, where the picture will sit: an empty slot with Paste beside it (#6389).
+                if photo == nil, let paste {
+                    LiveSessionPastedPictureSlot(onPaste: paste, onDark: false, identifier: "liveSession.write.paste")
+                }
                 if kind != .meeting {
                     LiveSessionPlaceField(
                         prompt: kind == .paper ? "Page (optional)" : "Page, chapter or percent (optional)",

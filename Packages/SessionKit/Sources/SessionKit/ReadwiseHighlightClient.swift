@@ -349,7 +349,8 @@ public enum ReadwiseHighlightGatherer {
         )
         var highlights: [ReadwiseHighlight] = []
         for session in sessions {
-            guard let item = try? repository.loadItem(id: session.itemId), item.deletedAt == nil else { continue }
+            // A paper marked as someone else's never goes to Readwise (#5603).
+            guard let item = try? repository.loadItem(id: session.itemId), item.deletedAt == nil, !item.isKeptOutOfNotes else { continue }
             for margin in try repository.loadInterjections(sessionId: session.id) where margin.status == "active" {
                 guard !sent.contains(ReadwiseHighlight.key(sessionId: session.id, marginId: margin.id)) else { continue }
                 let export = try engine.buildExport(options: ExportOptions(

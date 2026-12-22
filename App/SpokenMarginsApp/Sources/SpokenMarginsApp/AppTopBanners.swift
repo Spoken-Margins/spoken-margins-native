@@ -33,10 +33,20 @@ struct AppFeedbackPresentation: ViewModifier {
         guard let seconds = FeedbackBannerPolicy.autoDismissSeconds(
             for: event.kind,
             offersAction: event.action != nil,
-            assistiveTechnologyRunning: effects.assistiveTechnologyRunning()
+            assistiveTechnologyRunning: effects.assistiveTechnologyRunning(),
+            longerTimers: effects.longerTimers()
         ) else { return }
         do {
             try await effects.sleep(.seconds(seconds))
+            // A setting turned on while the banner was up gives it the longer time, or keeps it (#6577). One that turns off
+            // doesn't shorten it, and a banner that started as staying keeps staying until closed.
+            guard let later = FeedbackBannerPolicy.autoDismissSeconds(
+                for: event.kind,
+                offersAction: event.action != nil,
+                assistiveTechnologyRunning: effects.assistiveTechnologyRunning(),
+                longerTimers: effects.longerTimers()
+            ) else { return }
+            if later > seconds { try await effects.sleep(.seconds(later - seconds)) }
             // A listener still touching the banner, or with VoiceOver on it, keeps it (#1927).
             try await hold.waitWhileHeld(sleep: effects.sleep)
             try Task.checkCancellation()

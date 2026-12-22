@@ -33,7 +33,8 @@ enum SourceFileImportError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .pdfHasNoExtractableText:
-            return "This PDF is only pictures of pages, so there is no text to read aloud. Try a PDF you can select text in."
+            // Reached only once the page pictures were read too (#6408): a scan is read, not refused.
+            return "No words could be read on this PDF's pages, even from the page pictures."
         case .pdfImportUnavailable:
             return "PDF text extraction is unavailable in this build."
         case .remotePDFInvalidResponse:

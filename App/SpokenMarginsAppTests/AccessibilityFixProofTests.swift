@@ -60,14 +60,21 @@ final class AccessibilityFixProofTests: XCTestCase {
 
     // MARK: - #1919 catalog controls name the show
 
+    /// The drawer's one show row (#6005): + and Listen.
+    private static func showRow(_ entry: SourceCatalogEntry, followState: CatalogDrawerFollowState?) -> CatalogGuidedRow {
+        CatalogGuidedRow(
+            id: entry.id, title: entry.title, detail: entry.author, artworkURL: nil, state: nil, isWaiting: false,
+            canListen: true, followState: followState, canFollow: true) {}
+    }
+
     func testCatalogRowInProgressAndRetryControlsNameTheShow() async throws {
         let entry = Self.catalogEntry(title: "The Daily Example")
-        let following = try mount(AnyView(CatalogDrawerRow(entry: entry, state: .following, toggleFollow: {})))
+        let following = try mount(AnyView(Self.showRow(entry, followState: .following)))
         let spinner = try await following.waitForNode("the Following spinner") { $0.label == "Following The Daily Example" }
         XCTAssertNotNil(spinner)
         following.close()
 
-        let failed = try mount(AnyView(CatalogDrawerRow(entry: entry, state: .failed("Couldn’t reach the feed"), toggleFollow: {})))
+        let failed = try mount(AnyView(Self.showRow(entry, followState: .failed("Couldn’t reach the feed"))))
         defer { failed.close() }
         let retry = try await failed.waitForNode("the Retry button") {
             $0.identifier == "catalog.follow.\(entry.id)" || $0.label?.hasPrefix("Retry") == true
@@ -280,7 +287,7 @@ final class AccessibilityFixProofTests: XCTestCase {
     func testCatalogRowFollowControlSitsUnderTheTitleAtAccessibilitySizes() async throws {
         let entry = Self.catalogEntry(title: "The Daily Example")
         for (size, stacked) in [(DynamicTypeSize.large, false), (.accessibility3, true)] {
-            let mounted = try mount(AnyView(CatalogDrawerRow(entry: entry, state: nil, toggleFollow: {})), textSize: size)
+            let mounted = try mount(AnyView(Self.showRow(entry, followState: nil)), textSize: size)
             defer { mounted.close() }
             let title = try await mounted.waitForNode("the show title") { $0.label == entry.title }
             let follow = try await mounted.waitForNode("the Follow button") {

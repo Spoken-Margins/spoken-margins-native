@@ -1,6 +1,12 @@
 # Integration script
 
-`sm_integration_run.py` tests each new tip of `main` with `--plan app` from launchd, with no model session and no owner click (#1178). It replaces the scheduled "SM integration run" task once it has posted a real report.
+**Nothing here runs on the owner's Mac any more (owner, 2026-12-17, #4840).** His words: "Why are scripted runs happening on my computer? Why aren't they on the hosted machines? I've already asked for those never to run on my laptop, especially when I'm working." (He had asked on 2026-11-21, #2476.)
+
+- **Scripted journeys** run on a GitHub-hosted Mac in `.github/workflows/hosted-journeys.yml`, which runs `sm_integration_run.py --hosted --journeys --sha <sha>` and posts the same `Lane report scripted-journeys-<sha7>` on #184. It starts on each `owner-testflight/*` and `testflight/*` tag (the commit that was uploaded), and by dispatch: `scripts/phone-build` asks for it when it cuts a phone build (`--journeys-request <sha>`), and the upload step's `sm_integration_run.py --journeys --sha <sha>` asks and waits for the report (exit 0 only on PASS, 1 on FAIL or INCONCLUSIVE, 75 when no report came within 3 hours). A commit already reported PASS or FAIL is not run again unless `--again`. Streaks toward `gating` and the "new red" and "must end" lines are read from #184's reports, since a hosted Mac keeps no state file.
+- **App tests on each tip** are `main-t3.yml`'s job (#4573), on a hosted Mac, and a red tip is bisected there (#4574).
+- **The launchd tick is retired.** Its plist template is deleted, so `ops/install-launchd.py` can't install it, and `ops/test_install_launchd.py` fails if any job's plist runs `sm_integration_run`, `verify-tests`, `xcodebuild` or `simctl`. `sm_integration_run.py` with no mode logs that it is retired and exits, so a copy still loaded on a Mac tests nothing. To unload one: `launchctl bootout gui/$(id -u)/com.spokenmargins.integration-run`, then delete `~/Library/LaunchAgents/com.spokenmargins.integration-run.plist`. The tick's code below stays until the cleanup in #4841 deletes it.
+
+The rest of this file describes the retired tick, for the record.
 
 ## What a tick does
 
@@ -51,20 +57,6 @@ prints today's decision and changes nothing.
 
 The diagnosis reads a long-lived token from the login Keychain (service `claude-code-oauth`), made once with `claude setup-token`. It is passed only in the child's environment, never on a command line or in a file.
 
-## Install (owner's call)
+## Install
 
-The job runs from the `~/SpokenMarginsOps/repo` checkout, which the daily-phone-plan job keeps on `main` (the phone-build job that also did was retired on 2026-12-12, #6203). After this merges and that checkout has the folder:
-
-```zsh
-mkdir -p ~/SpokenMarginsOps/integration-run
-```
-
-```zsh
-/usr/bin/python3 ~/SpokenMarginsOps/repo/ops/install-launchd.py --install integration-run
-```
-
-The first tick runs at load. Watch `~/SpokenMarginsOps/integration-run/log.txt` and #184. Once it has posted a report, switch off the "SM integration run" scheduled task. To stop the job:
-
-```zsh
-launchctl bootout gui/$(id -u)/com.spokenmargins.integration-run
-```
+Retired (#4840): there is nothing to install. The job's plist template is gone; see the top of this file to unload a copy still loaded on a Mac.
