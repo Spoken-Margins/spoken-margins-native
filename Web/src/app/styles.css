@@ -2496,6 +2496,42 @@ body:not(:has(.mini-player)) .toasts {
   animation: mc-pill-rise 0.25s ease-out;
 }
 
+/* "That was X's last Margin" (#5857): the pill's own dark style, rising as the again pill does. A long name truncates,
+   never "last Margin". */
+.mc-pill-done {
+  max-width: calc(100% - 2 * var(--gutter));
+  animation: mc-pill-rise 0.25s ease-out;
+}
+
+.mc-pill-done .mc-pill-main {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mc-done-words {
+  display: flex;
+  min-width: 0;
+}
+
+.mc-done-fixed {
+  flex: none;
+  white-space: nowrap;
+}
+
+.mc-done-who {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 12ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-pill-done .mc-pill-main .icon:last-child {
+  width: 18px;
+  height: 18px;
+}
+
 @keyframes mc-pill-rise {
   from {
     opacity: 0;
@@ -2517,7 +2553,8 @@ body:not(:has(.mini-player)) .toasts {
     transition: none;
   }
 
-  .mc-pill-again {
+  .mc-pill-again,
+  .mc-pill-done {
     animation: none;
   }
 }

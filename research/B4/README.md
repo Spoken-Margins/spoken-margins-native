@@ -78,7 +78,10 @@ and stores both parts unread; a readable or swapped part is refused (400
 `bad_preview` or `bad_packet`). Extra or duplicate parts are rejected. The
 response is 201 with `id` (16 random bytes in lowercase hex), `path` (`/l/<id>`)
 and `expiresAt` (UTC deadline). Upload attempts are limited to 30 per client
-address per hour in memory. The sealing vector both sides test against is
+address per hour in memory. All stored links together hold at most 5 GiB
+(`links.DefaultMaxTotalBytes`, the same as clubs); past it an upload gets 503
+`full` until links expire or are taken down, and existing links are served as
+before. Held copies have their own cap, below. The sealing vector both sides test against is
 `contracts/fixtures/share-link-sealing-vector.json`.
 
 ### Sender side of the strike ladder (#2239)

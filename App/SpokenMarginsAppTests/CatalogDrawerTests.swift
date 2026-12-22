@@ -1282,7 +1282,7 @@ final class CatalogDrawerTests: XCTestCase {
         try await waitFor { drawer.toast != nil }
         XCTAssertEqual(packLog.unfollowed, [target.feedURL], "unfollowed first")
         XCTAssertEqual(packLog.hidden, [target.feedURL], "then hidden")
-        XCTAssertEqual(drawer.toast?.message, "\(target.title) won't be suggested again.")
+        XCTAssertEqual(drawer.toast?.message, "No more \(target.title).")
         XCTAssertFalse(drawer.visibleSources(of: pack).contains { $0.id == target.id }, "the row leaves the pack")
         XCTAssertEqual(drawer.hiddenCount, 1)
         XCTAssertGreaterThan(drawer.visiblePacks.count, 1)
@@ -1343,7 +1343,28 @@ final class CatalogDrawerTests: XCTestCase {
         drawer.present()
         XCTAssertFalse(drawer.visiblePacks.contains { $0.id == second.id })
         XCTAssertFalse(drawer.tasterListings.contains { $0.id == second.id })
-        XCTAssertEqual(drawer.tasterListings.count, packs.count - 2)
+
+        // The first taster's writer and the second pack's sources, now hidden, also hide any other pack's taster by one
+        // of them: a writer the listener said Not for me to is never offered, whichever pack carries them. That pack
+        // itself stays. The bundled catalog shares writers between packs (Your Local Epidemiologist is in two), so the
+        // expected list is worked out from the catalog here, not counted as "every pack but two".
+        let hiddenFeedKey = try XCTUnwrap(SourceCatalog.feedKey(source.feedURL))
+        let hiddenIds = Set(second.entryIds)
+        var sharedWriterPacks: [String] = []
+        let expected = packs.compactMap { pack -> String? in
+            guard pack.id != first.id, pack.id != second.id, let taster = pack.taster else { return nil }
+            if let writer = CatalogTasters.sourceEntry(for: taster, in: pack, catalog: catalog),
+               hiddenIds.contains(writer.id) || SourceCatalog.feedKey(writer.feedURL) == hiddenFeedKey {
+                sharedWriterPacks.append(pack.id)
+                return nil
+            }
+            return pack.id
+        }
+        XCTAssertEqual(drawer.tasterListings.map(\.id), expected)
+        for packId in sharedWriterPacks {
+            XCTAssertTrue(drawer.visiblePacks.contains { $0.id == packId }, "\(packId): its own sources still show")
+            XCTAssertNil(drawer.tasterListing(for: try XCTUnwrap(drawer.pack(id: packId))), "\(packId): its taster's writer is hidden")
+        }
     }
 
     func testATasterStartsOnceTheDrawerHasClosedAndNothingElsePlays() async throws {

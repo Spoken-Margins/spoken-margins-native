@@ -144,4 +144,54 @@ final class OutsideBookWritesTests: XCTestCase {
         XCTAssertEqual(second.record.savedMarginIds?["s1-0"], saved[0])
         XCTAssertEqual(second.record.savedMarginIds?["s1-1"], saved[1])
     }
+
+    /// #6435: Margin ids are numbered per session, so another session on the same book can hold a Margin with the
+    /// same bare id as a live session's saved one. Resume and End take off, keep and label only the live session's own.
+    func testAnotherSessionsMarginWithTheSameIdIsNeverTouched() throws {
+        let newBook = try XCTUnwrap(OutsideBook.makeItem(id: "book", kind: .audiobook, title: "T", author: nil, createdAt: day1))
+        let s1 = session("s1", at: day1, from: 0, count: 2)
+        let first = try LiveSessionWrites.appendToBook(s1, bookItemId: "book", newBook: newBook, record: nil, timeZone: utc, in: store)
+        try first.record.save(in: root)
+        let placerSession = LiveSessionMarginPlacer.sessionId(itemId: "book")
+        XCTAssertTrue(first.linked.allSatisfy { $0.saved.sessionId == placerSession })
+        // A second session on the book, holding Margins with the very same ids.
+        var other = try XCTUnwrap(store.loadSessions().first { $0.id == placerSession })
+        other.id = "session-book-other"
+        try store.saveSession(other)
+        for (_, saved) in first.linked {
+            var copy = saved
+            copy.sessionId = other.id
+            copy.transcript = "another session's words"
+            copy.cleanedTranscript = nil
+            copy.displayText = "another session's words"
+            try store.saveInterjection(copy)
+        }
+        func others() throws -> [Interjection] { try store.loadInterjections(sessionId: other.id) }
+        XCTAssertEqual(try others().count, 2)
+
+        // Labels: only the live session's own Margins get a book place.
+        let rows = try MarginRowsReading.item("book", store: store, liveSessionDirectory: root).privateRows
+        for row in rows {
+            let place = row.place?.outsidePlace ?? ""
+            if row.interjection.sessionId == other.id { XCTAssertEqual(place, "", row.interjection.id) } else { XCTAssertNotEqual(place, "") }
+        }
+        // Today's Margins dates only the live session's own Margins by their live moment.
+        let madeAt = TodaysMarginsDigest.madeAt(records: [first.record])
+        for margin in try others() { XCTAssertNil(madeAt[margin.sessionScopedId]) }
+        XCTAssertEqual(madeAt.count, 2)
+        // The export's current record keeps the other session's Margins as added later, never as the linked ones.
+        let current = try XCTUnwrap(first.record.current(
+            try store.loadInterjections(itemId: "book").compactMap(LiveSessionRecord.CurrentMargin.init)))
+        XCTAssertEqual(current.session.margins.filter { $0.text == "another session's words" }.count, 2)
+        XCTAssertEqual(current.session.margins.filter { $0.text.hasPrefix("s1 note") }.count, 2)
+
+        // End again (a second End): the other session's Margins stay as they were.
+        let again = try LiveSessionWrites.appendToBook(s1, bookItemId: "book", newBook: nil, record: first.record, timeZone: utc, in: store)
+        XCTAssertTrue(try others().allSatisfy { $0.status == "active" && $0.displayText == "another session's words" })
+        // Resume: the live session's Margins come off, and the other session's stay.
+        let off = try LiveSessionWrites.takeOffBook(sessionId: "s1", bookItemId: "book", record: again.record, in: store)
+        XCTAssertEqual(off.removedSession?.id, "s1")
+        XCTAssertTrue(try store.loadInterjections(sessionId: placerSession).allSatisfy { $0.status == "deleted" })
+        XCTAssertEqual(try others().filter { $0.status == "active" }.count, 2, "another session's Margin was deleted")
+    }
 }

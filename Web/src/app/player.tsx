@@ -28,7 +28,7 @@ import { seekOffset } from './logic/skip.ts';
 import { isPodcastAudio, pinCopy, rangeReader, savesData, swapSource, type PinnedCopy } from './logic/pinned-copy.ts';
 import { LINKED_EPISODE_TITLE, type CopyOutcome } from './logic/quote-link.ts';
 import { placedTimes, placementRequests } from './logic/landmark-place.ts';
-import { startStep, type StartAnchor } from './logic/margins-control-center.ts';
+import { startAnchor, startStep, type StartAnchor } from './logic/margins-control-center.ts';
 /** The landmark scan's heavy half, loaded only when a podcast is scanned and kept out of the offline shell (#6017). */
 const landmarkRuntime = () => import('./landmark-runtime.ts');
 
@@ -302,18 +302,17 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // The Margins the listener last asked to hear, waiting for playback to reach them (MarginStart), and where that tap
   // moved to: any other seek leaves it behind (startSurvivesSeek).
   // `anchor` is its first Margin and that Margin's moment at the tap, so the start follows placement (startStep, #6416).
-  const pendingStartRef = useRef<(MarginStart & { episodeId: string; seekTo: number; anchor?: StartAnchor }) | undefined>(undefined);
+  // A start on the sender's times (`onSenderTimes`) whose Margin wasn't stored yet at the tap finds it later (startAnchor).
+  const pendingStartRef = useRef<(MarginStart & { episodeId: string; seekTo: number; anchor?: StartAnchor; onSenderTimes?: boolean }) | undefined>(undefined);
   /**
    * The first Margin a start plays, at its moment as the start was tapped for it: the sender's for a start from the
    * arrival (`OpenOptions.start`, built on the packet's times), the moment this copy has now for one tapped in Now
    * Playing (`startMargins`, built on the Margins as placed).
    */
-  const anchorFor = useCallback((start: MarginStart, episodeId: string, onSenderTimes: boolean): StartAnchor | undefined => {
-    const id = start.queue[0];
-    const margin = id === undefined ? undefined : dataRef.current.margins.find((m) => m.id === id && m.episodeId === episodeId);
-    if (!margin) return undefined;
-    return { id: margin.id, atSeconds: onSenderTimes ? (margin.senderAtSeconds ?? margin.atSeconds) : margin.atSeconds };
-  }, []);
+  const anchorFor = useCallback(
+    (start: MarginStart, episodeId: string, onSenderTimes: boolean): StartAnchor | undefined => startAnchor(start.queue, dataRef.current.margins, episodeId, onSenderTimes),
+    [],
+  );
   const dataRef = useRef(data);
   dataRef.current = data;
   // Which episodes are quiet (#5689). Once changed here, this copy is what counts for the rest of the page: the stored
@@ -857,7 +856,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           retry(audio);
           return 'played';
         }
-        pendingStartRef.current = options.start && { ...options.start, episodeId: id, seekTo: options.at ?? audio.currentTime, anchor: anchorFor(options.start, id, true) };
+        pendingStartRef.current = options.start && { ...options.start, episodeId: id, seekTo: options.at ?? audio.currentTime, anchor: anchorFor(options.start, id, true), onSenderTimes: true };
         if (options.at !== undefined) audio.currentTime = options.at;
         // Playing it again leaves a written Margin's reading behind, so the episode is never held by a reading Pause can't reach.
         if (readingHold.current) stopReading();
@@ -891,8 +890,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         } catch (error) {
           if (error instanceof PaidPostNoVoice) return 'paid';
           // The relay pop-up's "Not now", a dead page: one message, not a second "no voice" on top of it. A
-          // storage failure has already shown its own.
-          if (!(error instanceof NotSavedError)) toast(plainError(error), 'problem');
+          // storage failure has already shown its own. A page's sentences, not a feed's (#6558).
+          if (!(error instanceof NotSavedError)) toast(plainError(error, 'page'), 'problem');
           return 'stopped';
         } finally {
           setLoading(false);
@@ -934,7 +933,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       goingBack.current.clear();
       goingBack.current.wentBack(resume, pendingSeek.current ?? 0);
       loadedId.current = id;
-      pendingStartRef.current = options.start && { ...options.start, episodeId: id, seekTo: pendingSeek.current ?? 0, anchor: anchorFor(options.start, id, true) };
+      pendingStartRef.current = options.start && { ...options.start, episodeId: id, seekTo: pendingSeek.current ?? 0, anchor: anchorFor(options.start, id, true), onSenderTimes: true };
       // Margins on the post's words are placed on the audio's own length, which only the audio can say (#4421).
       placement.current = options.placeMargins ? { id, episode: target, place: options.placeMargins } : undefined;
       apply({ kind: 'source-changed' });
@@ -1389,9 +1388,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             const asked = pendingStartRef.current;
             let started: Margin[] = [];
             if (asked && asked.episodeId === loadedId.current) {
+              // A link's first open stores the friend's Margins after the tap: the anchor is found once they are (#6416).
+              const anchor = asked.anchor ?? (asked.onSenderTimes ? startAnchor(asked.queue, episodeMargins, asked.episodeId, true) : undefined);
+              if (anchor && !asked.anchor) pendingStartRef.current = { ...asked, anchor };
               // Where placement has its first Margin now, which may not be where it was at the tap (#6416).
-              const anchorNow = asked.anchor && episodeMargins.find((m) => m.id === asked.anchor?.id)?.atSeconds;
-              const step = startStep(asked.atSeconds, asked.anchor, anchorNow, audio.currentTime);
+              const anchorNow = anchor && episodeMargins.find((m) => m.id === anchor.id)?.atSeconds;
+              const step = startStep(asked.atSeconds, anchor, anchorNow, audio.currentTime);
               if (step !== 'wait') pendingStartRef.current = undefined;
               if (step === 'play') {
                 started = asked.queue.flatMap((id) => episodeMargins.filter((m) => m.id === id));

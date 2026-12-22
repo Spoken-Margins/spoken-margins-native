@@ -49,16 +49,30 @@ final class PlaybackScrubberRowFitTests: XCTestCase {
         }
     }
 
-    func testAtAccessibility5TheTimesGoUnderTheBar() {
+    /// #5970: the times stop growing at accessibility3, the dock's cap for its small rows. At accessibility5 a 4-hour
+    /// episode's times took a line each under the bar on an iPhone SE, and the rows from play/pause down no longer fitted
+    /// the dock, so Mark complete sat under the pane switch. Now accessibility5 draws the row as accessibility3 does, and
+    /// there the 4-hour episode's two times share one line under the full-width bar. Fails without the cap: at
+    /// accessibility5 the times stack.
+    func testAtAccessibility5TheTimesStopGrowingAndShareOneLineUnderTheBar() {
         for item in Self.items {
-            let record = render(item, size: .accessibility5)
-            guard let bar = record.placements["bar"], let elapsed = record.placements["elapsed"],
-                  let left = record.placements["left"] else { return XCTFail("not placed, \(item.name)") }
-            XCTAssertEqual(bar.frame.width, Self.width, accuracy: 0.5, item.name)
-            XCTAssertGreaterThanOrEqual(elapsed.frame.minY, bar.frame.maxY, item.name)
-            XCTAssertGreaterThanOrEqual(left.frame.minY, bar.frame.maxY, item.name)
-            XCTAssertLessThanOrEqual(left.frame.maxX, Self.width + 0.5, item.name)
+            let largest = render(item, size: .accessibility5)
+            let capped = render(item, size: .accessibility3)
+            for name in ["elapsed", "bar", "left"] {
+                guard let a = largest.placements[name]?.frame, let b = capped.placements[name]?.frame else {
+                    return XCTFail("\(name) not placed, \(item.name)")
+                }
+                XCTAssertEqual(a.integral, b.integral, "\(name) at accessibility5 differs from accessibility3, \(item.name)")
+            }
         }
+        let record = render(Self.items[0], size: .accessibility5)
+        guard let bar = record.placements["bar"], let elapsed = record.placements["elapsed"],
+              let left = record.placements["left"] else { return XCTFail("not placed, 4-hour episode") }
+        XCTAssertEqual(bar.frame.width, Self.width, accuracy: 0.5, "the bar keeps the whole row")
+        XCTAssertGreaterThanOrEqual(elapsed.frame.minY, bar.frame.maxY, "the elapsed time is under the bar")
+        XCTAssertEqual(elapsed.frame.minY, left.frame.minY, accuracy: 0.5, "the two times share one line")
+        XCTAssertFalse(elapsed.frame.intersects(left.frame), "\(elapsed.frame) overlaps \(left.frame)")
+        XCTAssertLessThanOrEqual(left.frame.maxX, Self.width + 0.5)
     }
 
     /// A narrow iPad window (320 pt less the sides) at accessibility5: even under the bar one line can't hold both

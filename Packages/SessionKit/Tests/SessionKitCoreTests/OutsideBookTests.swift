@@ -311,16 +311,20 @@ final class OutsideBookTests: XCTestCase {
         let record = OutsideBookAppend.record(plan2, links: links(for: plan2))
         func thread(_ savedId: String) -> MarginsTabList.Thread {
             MarginsTabList.threads([MarginsControlCenter.Row(
-                reference: .local("session::\(savedId)"), depth: 0, senderLabel: "You", hearing: .yours,
+                reference: .local(LiveSessionMarginPlacer.savedKey(itemId: "book", savedId: savedId)), depth: 0, senderLabel: "You", hearing: .yours,
                 words: .text(savedId), leadIn: nil, timeMs: nil, isStarred: false, note: nil)])[0]
         }
-        let threads = ["saved-s2-m1", "moved", "saved-s1-m1", "saved-s1-m0", "saved-s2-m0"].map(thread)
+        // Another session's Margin with a linked Margin's bare id is moved in, not that session's (#6435).
+        let elsewhere = MarginsTabList.threads([MarginsControlCenter.Row(
+            reference: .local("session-book-other::saved-s1-m0"), depth: 0, senderLabel: "You", hearing: .yours,
+            words: .text("elsewhere"), leadIn: nil, timeMs: nil, isStarred: false, note: nil)])[0]
+        let threads = ["saved-s2-m1", "moved", "saved-s1-m1", "saved-s1-m0", "saved-s2-m0"].map(thread) + [elsewhere]
         let sections = MarginsReadingSections.outsideBook(record: record, threads: threads, timeZone: utc)
         XCTAssertEqual(sections.map(\.title), ["Tue 1 Dec", "Thu 3 Dec", "Moved in"])
         XCTAssertEqual(sections[0].range, "0:00 → 41:20")
-        XCTAssertEqual(sections.map { $0.threads.map(\.root.row.id) }.map(\.count), [2, 2, 1])
+        XCTAssertEqual(sections.map { $0.threads.map(\.root.row.id) }.map(\.count), [2, 2, 2])
         XCTAssertEqual(sections[0].threads.map { MarginsReadingSections.notebookId(for: $0.root.row) }, ["saved-s1-m0", "saved-s1-m1"])
-        XCTAssertEqual(sections[2].threads.map { MarginsReadingSections.notebookId(for: $0.root.row) }, ["moved"])
+        XCTAssertEqual(sections[2].threads.map { MarginsReadingSections.notebookId(for: $0.root.row) }, ["moved", "saved-s1-m0"])
     }
 
     func testTheEndSheetsEstimate() {
@@ -451,6 +455,6 @@ final class OutsideBookTests: XCTestCase {
         XCTAssertEqual(later.session.margins.map(\.text), ["Edited", "Moved in"])
         XCTAssertEqual(later.placed.last?.addedLater, true)
 
-        XCTAssertEqual(TodaysMarginsDigest.madeAt(records: [record])["saved-s2-m1"], second.margins[1].markedAt)
+        XCTAssertEqual(TodaysMarginsDigest.madeAt(records: [record])[LiveSessionMarginPlacer.savedKey(itemId: "book", savedId: "saved-s2-m1")], second.margins[1].markedAt)
     }
 }

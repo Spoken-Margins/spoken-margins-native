@@ -10,8 +10,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
+
+	"spokenmargins.dev/bridge/internal/sweep"
 )
 
 const (
@@ -20,6 +23,8 @@ const (
 	// MaxReplyBytes bounds a link's sealed reply part (#4675): a box id, a post proof and a sealing key.
 	MaxReplyBytes = 1 << 10
 	Lifetime      = 30 * 24 * time.Hour
+	// DefaultMaxTotalBytes is what all share links together may store, the same as clubs.DefaultMaxTotalBytes.
+	DefaultMaxTotalBytes int64 = 5 << 30
 )
 
 var (
@@ -29,6 +34,8 @@ var (
 	ErrUnsealed = errors.New("links: not a sealed part")
 	// ErrNotAudience: the link is an ordinary one, so its first report takes it down (#6012).
 	ErrNotAudience = errors.New("links: not an audience link")
+	// ErrFull is the whole links folder's cap (MaxTotalBytes), as clubs.ErrFull is for clubs.
+	ErrFull = errors.New("links: full")
 )
 
 // previewFile holds the sealed preview. Before #805 reached the server it was "preview.json", a
@@ -57,6 +64,13 @@ type Store struct {
 	mu  sync.RWMutex
 	// HoldLimits caps what Hold will keep (hold.go). Zero fields mean DefaultHoldLimits.
 	HoldLimits HoldLimits
+	// MaxTotalBytes caps the content of every stored link together. Zero means DefaultMaxTotalBytes. Held
+	// copies are in their own folder under their own cap (HoldLimits), and tombstones are not content.
+	MaxTotalBytes int64
+	// stored is the content bytes on disk: counted when the store opens, kept as links come and go, and
+	// counted again by the sweep. reserved is what uploads still being written will add, so uploads that
+	// overlap can't pass the cap together. Both are guarded by mu.
+	stored, reserved int64
 }
 type metadata struct {
 	ExpiresAt time.Time `json:"expiresAt"`
@@ -110,7 +124,67 @@ func OpenStore(dir string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	return &Store{dir: dir}, nil
+	s := &Store{dir: dir}
+	if err := s.recountLocked(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// roomLocked reports whether n more content bytes fit under the cap.
+func (s *Store) roomLocked(n int64) bool {
+	limit := s.MaxTotalBytes
+	if limit <= 0 {
+		limit = DefaultMaxTotalBytes
+	}
+	return s.stored+s.reserved+n <= limit
+}
+
+// HasRoom reports whether a link of about n bytes would fit now, so the server can answer before it reads
+// a body. Only PutWith decides: it reserves the exact size.
+func (s *Store) HasRoom(n int64) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.roomLocked(max(n, 1))
+}
+
+// Total is the content bytes stored for all links, without tombstones or held copies.
+func (s *Store) Total() int64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.stored
+}
+
+// recountLocked sets stored from the disk. It counts the files that are there, whatever meta.json says, so
+// content a failed or interrupted delete left behind still counts until it is gone. A folder it can't read
+// adds nothing, and must not keep the other links from opening.
+func (s *Store) recountLocked() error {
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return err
+	}
+	var total int64
+	for _, e := range entries {
+		if ValidID(e.Name()) {
+			total += s.contentBytes(e.Name())
+		}
+	}
+	s.stored = total
+	return nil
+}
+
+func (s *Store) contentBytes(id string) int64 {
+	files, _ := os.ReadDir(filepath.Join(s.dir, id))
+	var total int64
+	for _, f := range files {
+		if !slices.Contains(contentFiles, f.Name()) {
+			continue
+		}
+		if info, err := f.Info(); err == nil {
+			total += info.Size()
+		}
+	}
+	return total
 }
 
 func ValidID(id string) bool {
@@ -126,7 +200,7 @@ func ValidID(id string) bool {
 }
 
 // Put publishes a complete directory atomically. A failed upload leaves no link.
-// Both parts must be sealed (#805); their bytes are stored as they came.
+// Both parts must be sealed (#805); their bytes are stored as they came. Past MaxTotalBytes it is ErrFull.
 func (s *Store) Put(packet []byte, preview []byte, now time.Time) (string, time.Time, error) {
 	return s.PutWith(packet, preview, now, PutOptions{})
 }
@@ -160,6 +234,21 @@ func (s *Store) PutWith(packet []byte, preview []byte, now time.Time, opts PutOp
 	}
 	expires := now.UTC().Add(m.lifetime())
 	m.ExpiresAt = expires
+	size := int64(len(packet) + len(preview))
+	s.mu.Lock()
+	if !s.roomLocked(size) {
+		s.mu.Unlock()
+		return "", time.Time{}, ErrFull
+	}
+	s.reserved += size
+	s.mu.Unlock()
+	// Runs last, after a failed upload's files are removed. A link that was made has moved to stored by then.
+	pending := size
+	defer func() {
+		s.mu.Lock()
+		s.reserved -= pending
+		s.mu.Unlock()
+	}()
 	dir, err := os.MkdirTemp(s.dir, ".upload-")
 	if err != nil {
 		return "", time.Time{}, err
@@ -181,8 +270,14 @@ func (s *Store) PutWith(packet []byte, preview []byte, now time.Time, opts PutOp
 	if err := os.Rename(dir, filepath.Join(s.dir, id)); err != nil {
 		return "", time.Time{}, err
 	}
+	s.stored += size
+	s.reserved -= size
+	pending = 0
 	return id, expires, nil
 }
+
+// readMetaFile reads a link's meta.json. A test swaps it to make one read fail.
+var readMetaFile = os.ReadFile
 
 func (s *Store) live(id string, now time.Time) error {
 	_, err := s.liveUntil(id, now)
@@ -194,7 +289,7 @@ func (s *Store) liveUntil(id string, now time.Time) (time.Time, error) {
 	if !ValidID(id) {
 		return time.Time{}, ErrNotFound
 	}
-	data, err := os.ReadFile(filepath.Join(s.dir, id, "meta.json"))
+	data, err := readMetaFile(filepath.Join(s.dir, id, "meta.json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return time.Time{}, ErrNotFound
 	}
@@ -212,14 +307,18 @@ func (s *Store) liveUntil(id string, now time.Time) (time.Time, error) {
 }
 
 // parked reports whether a disabled link's content is still inside its original lifetime, so the sweep
-// must leave it for a hold to be made by hand.
-func (s *Store) parked(id string, now time.Time) bool {
-	data, err := os.ReadFile(filepath.Join(s.dir, id, "meta.json"))
+// must leave it for a hold to be made by hand. It fails closed: a meta.json it can't read or parse is an
+// error, which the sweep counts and skips, never "not parked", which would delete a reported link's content.
+func (s *Store) parked(id string, now time.Time) (bool, error) {
+	data, err := readMetaFile(filepath.Join(s.dir, id, "meta.json"))
 	if err != nil {
-		return false
+		return false, err
 	}
 	var meta metadata
-	return json.Unmarshal(data, &meta) == nil && meta.Disabled && now.Before(meta.ExpiresAt)
+	if err := json.Unmarshal(data, &meta); err != nil {
+		return false, err
+	}
+	return meta.Disabled && now.Before(meta.ExpiresAt), nil
 }
 
 // Live answers nil while the link can be opened, ErrNotFound or ErrGone otherwise.
@@ -292,6 +391,9 @@ func (s *Store) PutReply(id string, part []byte, now time.Time) error {
 	if _, err := os.Stat(filepath.Join(dir, "packet")); err != nil {
 		return ErrGone
 	}
+	if !s.roomLocked(int64(len(part))) {
+		return ErrFull
+	}
 	f, err := os.CreateTemp(dir, ".reply-")
 	if err != nil {
 		return err
@@ -314,6 +416,7 @@ func (s *Store) PutReply(id string, part []byte, now time.Time) error {
 		}
 		return err
 	}
+	s.stored += int64(len(part))
 	return nil
 }
 
@@ -337,7 +440,15 @@ func (s *Store) Reply(id string, now time.Time) ([]byte, error) {
 
 func (s *Store) deleteContent(id string) error {
 	for _, name := range contentFiles {
-		if err := os.Remove(filepath.Join(s.dir, id, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		path := filepath.Join(s.dir, id, name)
+		var size int64
+		if info, err := os.Lstat(path); err == nil {
+			size = info.Size()
+		}
+		// Each file stops counting as it goes, so a delete that fails half way leaves the total true.
+		if err := os.Remove(path); err == nil {
+			s.stored = max(0, s.stored-size)
+		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
 	}
@@ -346,6 +457,8 @@ func (s *Store) deleteContent(id string) error {
 
 // Sweep uses the stored deadline, not access or modification times. Tombstones
 // remain so an expired id cannot turn into a misleading 404 after the sweep.
+// A folder it can't read or clear is counted and skipped, never a reason to stop: it returns how many links
+// it cleared and, when it skipped any, a *sweep.Error.
 func (s *Store) Sweep(now time.Time) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -354,13 +467,13 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 		return 0, err
 	}
 	n := 0
+	var skips sweep.Skips
 	for _, e := range entries {
+		skips.Saw()
 		if !ValidID(e.Name()) {
 			// An interrupted upload may leave a temporary directory. Avoid active writes.
 			if info, err := e.Info(); err == nil && now.Sub(info.ModTime()) >= time.Hour {
-				if err := os.RemoveAll(filepath.Join(s.dir, e.Name())); err != nil {
-					return n, err
-				}
+				skips.Add(os.RemoveAll(filepath.Join(s.dir, e.Name())))
 			}
 			continue
 		}
@@ -371,7 +484,8 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 			_ = s.rewriteMetaLocked(e.Name(), false)
 			continue
 		} else if errors.Is(err, ErrGone) {
-			if s.parked(e.Name(), now) {
+			if parked, err := s.parked(e.Name(), now); err != nil || parked {
+				skips.Add(err)
 				continue
 			}
 			stored := false
@@ -381,7 +495,8 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 				}
 			}
 			if err := s.deleteContent(e.Name()); err != nil {
-				return n, err
+				skips.Add(err)
+				continue
 			}
 			// After the content is gone, so a mark that can't be dropped never keeps content past its life; the
 			// next sweep tries again.
@@ -389,11 +504,15 @@ func (s *Store) Sweep(now time.Time) (int, error) {
 			if stored {
 				n++
 			}
-		} else if err != nil {
-			return n, err
+		} else {
+			// One unreadable link must not keep every link that sorts after it past its 30 days.
+			skips.Add(err)
 		}
 	}
-	return n, nil
+	// A takedown or hold from the command line is another process, which this counter does not see. Count the
+	// folder again, once a day, so the cap follows the disk. If it can't be read, the running total stands.
+	_ = s.recountLocked()
+	return n, skips.Err()
 }
 
 // Takedown works from a separate CLI process too: publish the tombstone before

@@ -20,7 +20,31 @@ export const MESSAGES = Object.freeze({
   relayBusy: 'Our server is busy reading other feeds. Try again in a minute.',
   relayLimit: 'Our server has read a lot of feeds for you this hour. Try again later.',
   relayOff: 'Reading feeds through our server isn’t available right now.',
-  relayFailed: 'Our server couldn’t read that feed. Its site may be down, or the feed may not be a podcast or Substack feed.',
+  // Our server answered with an error of its own and no reason this page knows.
+  relayFailed: 'Our server couldn’t read that feed. Try again later.',
+  // One sentence per reason the relay gives (relayStatus, #6558). A refused address or port is the feed's, not the
+  // server being off, and trying again won't change it.
+  relayBadAddress: 'Our server can’t read that kind of address. Use the show’s ordinary https:// feed address.',
+  relayPortRefused: 'Our server reads feeds only at ordinary web addresses, and this one uses an unusual port (a number after a colon). Ask the show for its usual RSS address.',
+  relayAddressRefused: 'This feed is at a private or local network address, which our server doesn’t read.',
+  relayNotAllowed: 'This copy of the web app isn’t allowed to read feeds through our server.',
+  relayOwnAddress: 'That address leads back to our own server, not to a feed.',
+  relayRedirects: 'That feed’s address forwards to too many other addresses for our server to follow. Check you have the show’s current feed address.',
+  relayNotAFeed: 'That address answered with something other than a feed or a web page, so our server didn’t read it. Check it’s the show’s RSS address.',
+  // The publisher's own refusal, whatever its status (the relay doesn't pass it on): a paid show's lapsed private link
+  // is the case a fresh link fixes, as on a direct read (feedRefused).
+  relayRefused: 'The feed’s site didn’t give our server the feed. Check the address and try again later, or for a paid show, copy a fresh RSS link from the creator’s page.',
+  relaySiteUnreachable: 'Our server couldn’t reach that feed’s site. Check the address, or try again later.',
+  relayTimeout: 'That feed’s site took too long to answer our server. Try again later.',
+  // A post's page read for its voice (`plainError(error, 'page')`): the feed sentences would send the listener for a
+  // fresh RSS link or the show's feed address, which a post page has nothing to do with.
+  pageGone: 'Nothing is at that post’s address any more.',
+  pageRefused: 'The post’s site wouldn’t give the web app its page. Try again later.',
+  pageTooLarge: 'That post’s page is too large for the web app to read.',
+  // The publisher's refusal or outage, a slow site, or a reason this page doesn't know: trying again may help.
+  pageRelayFailed: 'Our server couldn’t read that post’s page. Try again later.',
+  // A refused address, port, answer type or redirect chain: it fails the same way every time, so no "try again".
+  pageRelayRefused: 'Our server doesn’t read that post’s page, so the web app can’t play its voice.',
   // The usual case is a site that answered but doesn't let browsers read it, so "check you're online" would be wrong;
   // offline gets `offline` instead (plainError).
   relayUnreachable: 'This feed needs our server, and our server couldn’t be reached. Try again later.',
@@ -52,21 +76,74 @@ function isOffline(): boolean {
   return nav?.onLine === false;
 }
 
+/**
+ * The relay's reason, from its `{"error": code}` body (research/B4/server/internal/relay/relay.go and
+ * internal/api/relay.go). Each code says what went wrong, so it decides the sentence; the status alone can't tell a
+ * refused port from a switched-off server (both were 403s and 503s).
+ */
+const RELAY_CODES: Readonly<Record<string, string>> = {
+  bad_url: MESSAGES.relayBadAddress,
+  port_refused: MESSAGES.relayPortRefused,
+  address_refused: MESSAGES.relayAddressRefused,
+  // These two never reach the page today, so their rows are for completeness, not tested paths: a refused origin is
+  // answered with no Access-Control-Allow-Origin, so the browser hides it and the page sees RelayUnreachable; and a
+  // loop is refused on the relay's own nested request, whose answer the outer read gets as upstream_status.
+  origin_refused: MESSAGES.relayNotAllowed,
+  loop_refused: MESSAGES.relayOwnAddress,
+  too_many_redirects: MESSAGES.relayRedirects,
+  type_refused: MESSAGES.relayNotAFeed,
+  too_large: MESSAGES.tooLarge,
+  upstream_status: MESSAGES.relayRefused,
+  upstream_unreachable: MESSAGES.relaySiteUnreachable,
+  timeout: MESSAGES.relayTimeout,
+  busy: MESSAGES.relayBusy,
+  disabled: MESSAGES.relayOff,
+  rate_limited: MESSAGES.relayLimit,
+};
+
 function relayStatus(status: number, code: string | undefined): string {
+  const known = code !== undefined && Object.hasOwn(RELAY_CODES, code) ? RELAY_CODES[code] : undefined;
+  if (known) return known;
+  // A reason this page doesn't know yet: our server answered, so it was reached.
+  if (code !== undefined) return MESSAGES.relayFailed;
+  // No code: something in front of the relay answered, or an older server.
   if (status === 429) return MESSAGES.relayLimit;
-  // The relay answers 503 both when it is switched off and when it is busy; its body says which.
-  if (status === 503) return code === 'disabled' ? MESSAGES.relayOff : MESSAGES.relayBusy;
+  if (status === 503) return MESSAGES.relayBusy;
   if (status === 403 || status === 404) return MESSAGES.relayOff;
+  // The proxy in front of our server answers 502 or 504 when it can't reach it: our server never tried the feed.
+  if (status === 502 || status === 504) return MESSAGES.relayUnreachable;
   return MESSAGES.relayFailed;
+}
+
+/** The relay codes about the server itself, not about what it was asked to read: the same sentence for a feed or a page. */
+const SERVER_STATE_CODES = new Set(['busy', 'disabled', 'rate_limited']);
+
+/** The relay codes where the same page may read later: the publisher's refusal or outage, or a slow site. */
+const PAGE_RETRY_CODES = new Set(['upstream_status', 'upstream_unreachable', 'timeout']);
+
+/** A post page's read failed: page sentences, except where the server's own state is the news. */
+function pageReadError(error: ReadHttpError): string {
+  if (error.via === 'direct') return error.status === 404 || error.status === 410 ? MESSAGES.pageGone : MESSAGES.pageRefused;
+  const code = error.code;
+  if (code === undefined || SERVER_STATE_CODES.has(code)) return relayStatus(error.status, code);
+  // The relay's cap (5 MiB) is above the web app's (4 MiB), so a big page can fail at either: one sentence for both.
+  if (code === 'too_large') return MESSAGES.pageTooLarge;
+  if (PAGE_RETRY_CODES.has(code)) return MESSAGES.pageRelayFailed;
+  // Every other known code is a refusal that retrying can't change; an unknown one may be anything, so it keeps
+  // the general sentence, as relayStatus does for a feed.
+  return Object.hasOwn(RELAY_CODES, code) ? MESSAGES.pageRelayRefused : MESSAGES.pageRelayFailed;
 }
 
 /**
  * One plain sentence for any error a listener can meet. `microphone` says the error came from starting or stopping
- * a recording, where the browser's DOMException names (NotAllowedError and the rest) are about the microphone.
+ * a recording, where the browser's DOMException names (NotAllowedError and the rest) are about the microphone. `page`
+ * says it came from reading a post's page for its voice, not a feed (#6558).
  */
-export function plainError(error: unknown, context?: 'microphone'): string {
+export function plainError(error: unknown, context?: 'microphone' | 'page'): string {
   if (error instanceof PacketError || error instanceof RecordingUnavailableError) return error.message;
   if (error instanceof NotAacError) return MESSAGES.notAac;
+  if (context === 'page' && error instanceof ReadHttpError) return pageReadError(error);
+  if (context === 'page' && error instanceof ReadTooLarge) return MESSAGES.pageTooLarge;
   if (error instanceof ReadHttpError) {
     if (error.via === 'relay') return relayStatus(error.status, error.code);
     if (error.status === 404 || error.status === 410) return MESSAGES.feedGone;
