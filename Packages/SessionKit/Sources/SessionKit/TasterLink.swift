@@ -43,8 +43,8 @@ public struct TasterLink: Equatable, Sendable {
     public var url: URL { URL(string: Self.canonicalPrefix + packId)! }
 
     /// Whether `url` is a taster link's address (`/t` or `/t/` on a Spoken Margins host over https), whatever its `#`
-    /// part says. The app routes these before share links (`/l/`) and club invites (`/c/`), which share the hosts, so
-    /// a broken taster link never lands on the share-link failure sheet.
+    /// part says. The app routes a taster link that names a pack (`init?(_:)`) before share links (`/l/`) and club
+    /// invites (`/c/`), which share the hosts; anything else is not a taster link (#6514's Design).
     public static func isTasterLinkAddress(_ url: URL) -> Bool {
         guard url.scheme?.lowercased() == "https", let host = url.host?.lowercased(), hosts.contains(host) else { return false }
         let path = url.path(percentEncoded: true)
@@ -80,5 +80,4 @@ public struct TasterLink: Equatable, Sendable {
     /// The words the app shows when it can't play the link's taster.
     public static let unknownWords = "Couldn't find that taster. Update Spoken Margins to open it."
     public static let hiddenWords = "That one's hidden in your Library settings."
-    public static let brokenWords = "Couldn't open this link. It doesn't name a taster."
 }

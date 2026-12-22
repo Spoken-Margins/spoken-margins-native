@@ -205,14 +205,9 @@ extension Gate1AppModel {
     /// Pack ids whose link is being opened, so a double tap adds one item.
     private static var openingTasterLinks: Set<String> = []
 
-    /// Routed from `handleIncomingURL` for any `/t` address on our hosts, so a broken taster link gets a banner and
-    /// never the share-link failure sheet. Waits behind the Terms on a first launch as `startTaster` does.
-    func openTasterLink(_ url: URL) {
-        guard let link = TasterLink(url) else {
-            diagnostics["lastTasterLink"] = "broken"
-            reportFailure(TasterLink.brokenWords)
-            return
-        }
+    /// Routed from `handleIncomingURL` for a taster link that names a pack (the Design: anything else is not a taster
+    /// link). Waits behind the Terms on a first launch as `startTaster` does.
+    func openTasterLink(_ link: TasterLink) {
         guard Self.openingTasterLinks.insert(link.packId).inserted else { return }
         Task { @MainActor [weak self] in
             defer { Self.openingTasterLinks.remove(link.packId) }
