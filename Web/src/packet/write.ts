@@ -139,7 +139,9 @@ export async function writePacket(episode: Episode, margins: readonly Margin[], 
   const show = options.show;
   const canonicalURL = httpsShareable(episode.pageUrl) ?? httpsShareable(episode.audioUrl);
   const enclosureURL = httpsShareable(episode.audioUrl);
-  const feedURL = httpsShareable(show?.feedUrl);
+  // The holder of a friend's episode has no feed of its own; the feed their packet named goes on (#6545).
+  const showFeed = httpsShareable(show?.feedUrl);
+  const feedURL = showFeed ?? (episode.audioOrigin === undefined || episode.audioOrigin === 'podcast-enclosure' ? httpsShareable(episode.sourceFeedUrl) : undefined);
   const guid = shareableEpisodeGUID(episode.guid);
   const item: ItemIdentity = {
     itemType: 'podcast',
@@ -153,7 +155,7 @@ export async function writePacket(episode: Episode, margins: readonly Margin[], 
     ...(episode.publishedAt && characterCount(episode.publishedAt) <= 100 && { publishedAt: episode.publishedAt }),
     ...(feedURL && {
       source: {
-        sourceType: show?.kind === 'substack' ? 'newsletter' : 'podcast_feed',
+        sourceType: showFeed && show?.kind === 'substack' ? 'newsletter' : 'podcast_feed',
         canonicalURL: feedURL,
         ...(show?.title && characterCount(show.title) <= 500 && { title: show.title }),
       },

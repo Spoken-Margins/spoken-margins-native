@@ -303,6 +303,7 @@ export function NowPlaying({
   // card (one ask at a time), and never in place of the saved card (Cole, 2026-11-06).
   const cueNow = cueFor(margins, player.time, friendMargins(margins)[0]?.author, {
     failed: player.failed,
+    notListed: player.notListed,
     heardWithoutEpisode: player.withoutEpisode === 'done',
     measuredLengthSeconds: player.measuredLengthSeconds,
   });
@@ -322,6 +323,10 @@ export function NowPlaying({
   const pressAgain = (chosen: SecondListen) => player.startMargins(chosen.seekToMs / 1000, { atSeconds: chosen.atMs / 1000, queue: chosen.queue });
   const unheard = unheardCount(rows);
   const duration = player.duration;
+  // The show no longer lists the episode (#6545): Play, the skips, the speed and the scrubber fade where they stand and
+  // ignore taps, since nothing can play it. Nothing moves; the lane keeps "Hear <sender>'s Margins".
+  const gone = player.notListed;
+  const goneClass = gone ? ' is-gone' : '';
   const remaining = duration ? Math.max(0, duration - player.time) : undefined;
   // A Margin begun while a friend's plays or shows, or within 20 seconds after, answers it (owner 2026-10-25, #473).
   // Record stops a playing friend clip first, so the microphone does not record it; Write lets it play on.
@@ -540,7 +545,7 @@ export function NowPlaying({
         {/* A quote link's card sits above the scrubber, where the listener looks first (#6376, screens 7 and 8). */}
         <QuoteCard episodeId={episode.id} />
 
-        <div className="timeline">
+        <div className={`timeline${goneClass}`}>
           <QuoteDiamonds episodeId={episode.id} duration={duration} />
           {/* The posts are for pointing at. They stay out of the tab order and the screen reader's path,
               because "Margins in this episode" below lists the same Margins, each one a button that plays
@@ -556,7 +561,9 @@ export function NowPlaying({
                   data-at={post.atSeconds}
                   style={{ left: `${post.fraction * 100}%` }}
                   title={post.margins.map((m) => `${formatClock(m.atSeconds)} ${m.text ?? 'Voice Margin'}`).join('\n')}
-                  onClick={() => player.seek(post.atSeconds)}
+                  onClick={() => {
+                    if (!gone) player.seek(post.atSeconds);
+                  }}
                 />
               ))}
             </div>
@@ -570,10 +577,13 @@ export function NowPlaying({
             step={1}
             value={Math.min(player.time, duration ?? player.time)}
             disabled={!duration}
+            aria-disabled={gone || undefined}
             aria-label="Position"
             aria-valuetext={`${formatClock(player.time)} of ${formatClock(duration ?? 0)}`}
             style={{ '--fill': `${timelineFraction(player.time, duration) * 100}%` } as CSSProperties}
-            onChange={(event) => player.seek(Number(event.target.value))}
+            onChange={(event) => {
+              if (!gone) player.seek(Number(event.target.value));
+            }}
           />
           <div className="timeline-times">
             <span data-testid="elapsed">{formatClock(player.time)}</span>
@@ -585,23 +595,24 @@ export function NowPlaying({
           {/* Speed sits on the right: on an iPhone the volume indicator slides in over the left edge (#3037). The
               spacer on the left keeps Play centred. */}
           <span className="speed-button-spacer" aria-hidden="true" />
-          <button type="button" className="icon-button transport-skip" aria-label={`Back ${skipSeconds} seconds`} onClick={() => player.skip(-skipSeconds)}>
+          <button type="button" className={`icon-button transport-skip${goneClass}`} aria-disabled={gone || undefined} aria-label={`Back ${skipSeconds} seconds`} onClick={() => !gone && player.skip(-skipSeconds)}>
             <BackIcon seconds={skipSeconds} />
           </button>
           <button
             ref={playRef}
             type="button"
-            className={`play-button${player.loading ? ' is-loading' : ''}`}
+            className={`play-button${player.loading ? ' is-loading' : ''}${goneClass}`}
             aria-label={player.playing ? 'Pause' : 'Play'}
             aria-busy={player.loading || undefined}
-            onClick={player.toggle}
+            aria-disabled={gone || undefined}
+            onClick={() => !gone && player.toggle()}
           >
             {player.playing ? <PauseIcon size={30} /> : <PlayIcon size={30} />}
           </button>
-          <button type="button" className="icon-button transport-skip" aria-label={`Forward ${skipSeconds} seconds`} onClick={() => player.skip(skipSeconds)}>
+          <button type="button" className={`icon-button transport-skip${goneClass}`} aria-disabled={gone || undefined} aria-label={`Forward ${skipSeconds} seconds`} onClick={() => !gone && player.skip(skipSeconds)}>
             <ForwardIcon seconds={skipSeconds} />
           </button>
-          <button type="button" className="speed-button" aria-label={`Speed ${player.rate} times. Change speed`} onClick={() => player.setRate(nextSpeed(player.rate))}>
+          <button type="button" className={`speed-button${goneClass}`} aria-disabled={gone || undefined} aria-label={`Speed ${player.rate} times. Change speed`} onClick={() => !gone && player.setRate(nextSpeed(player.rate))}>
             {player.rate}×
           </button>
         </div>

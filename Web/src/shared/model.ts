@@ -52,6 +52,12 @@ export interface Episode {
    * The holder's title is the web's, not the show's, so a reply packet carries this one instead.
    */
   showTitle?: string;
+  /**
+   * The show's feed as a friend's packet named it (`item.source`, a podcast feed), kept on an episode filed under a
+   * "Shared by …" holder, whose own `feedUrl` is empty (#6545). Read once when the episode's audio stops loading, to find
+   * the address the show gives now; a reply packet names it again. Absent on older records and on packets that name none.
+   */
+  sourceFeedUrl?: string;
 }
 
 /** A Margin, anchored by time in its episode's audio. */

@@ -228,8 +228,10 @@ test('awkward feed inputs', async (t) => {
 
   await t.test('a truncated document gives the items read so far', () => {
     const xml = wrap(item(`<title>a</title>${audio}`) + '<item><title>cut off').replace('</channel></rss>', '');
-    const { episodes } = first(xml);
+    const { episodes, truncated } = first(xml);
     assert.equal(episodes.length, 1);
+    // Cut short before </channel>: the rest is unknown, so nothing may conclude an item is missing from it (#6545).
+    assert.equal(truncated, true);
   });
 
   await t.test('a stray close tag and unclosed tags do not lose the items after them', () => {

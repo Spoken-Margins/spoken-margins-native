@@ -6,7 +6,9 @@ import type { MarginEnd } from './logic/answer-prompt.ts';
 import type { Episode, Margin, PlaybackPosition } from '../shared/model.ts';
 import { useData, type DataApi } from './data.tsx';
 import { friendMargins, readingIntro, readsAloud } from './logic/arrival.ts';
-import { clipRejection, EPISODE_FAILED, failureNoticeShown, nextFailure, type FailureEvent } from './logic/episode-failure.ts';
+import { clipRejection, EPISODE_FAILED, EPISODE_NOT_LISTED, failureNoticeShown, nextFailure, type FailureEvent } from './logic/episode-failure.ts';
+import { recheckSource, recheckStep, type RecheckLook, type RecheckSource } from './logic/episode-recheck.ts';
+import { looksPrivateFeedLink, relayOnFirstRead } from './logic/relay-consent.ts';
 import { CrossingClock, GoingBack } from './logic/margin-autoplay.ts';
 import { MarginTurns, endTurnWhenPlaying as endWhenPlaying, pauseUnderReading } from './logic/margin-turns.ts';
 import { arrival, hearingOf, pendingStart, seekLeaves } from './logic/margins-control-center.ts';
@@ -170,6 +172,11 @@ export interface PlayerApi {
   interruptForRecording(): { resume: boolean };
   /** The episode failed to load (#3356): its address answered nothing playable, or the connection broke. One state. */
   failed: boolean;
+  /**
+   * The episode failed to load and its show's whole feed, read once more, no longer lists it (#6545): nothing can play it,
+   * so Play, the skips, the speed and the scrubber take the faded look and ignore taps. Only ever with `failed`.
+   */
+  notListed: boolean;
   /** Plays the friend's Margins on their own, in order, while the episode can't play. `done`: all heard. */
   withoutEpisode: 'idle' | 'playing' | 'done';
   playWithoutEpisode(): void;
@@ -275,6 +282,18 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // How many cue cards are on screen saying the episode failed, and whether the listener closed the notice for this failure.
   const [failureCards, setFailureCards] = useState(0);
   const [noticeClosed, setNoticeClosed] = useState(false);
+  // An episode whose address failed is looked up once more before the failure is said (#6545): once per load by itself,
+  // once more after each tap on Play. `recheck` is the look-up running now; `moved` the new address, stored only once it plays.
+  const recheckLeft = useRef<'auto' | 'tap' | 'spent'>('auto');
+  const rechecking = useRef(false);
+  const moved = useRef<{ episodeId: string; audioUrl: string } | undefined>(undefined);
+  // The episode as it was opened: a friend's link opens it before its record is stored (Arrival's `store`), and a 404 can
+  // come back before that write lands.
+  const openedEpisode = useRef<Episode | undefined>(undefined);
+  const episodeNow = (id: string): Episode | undefined =>
+    dataRef.current.episodes.find((e) => e.id === id) ?? (openedEpisode.current?.id === id ? openedEpisode.current : undefined);
+  const notListedRef = useRef(false);
+  const [notListed, setNotListed] = useState(false);
   const [withoutEpisode, setWithoutEpisode] = useState<'idle' | 'playing' | 'done'>('idle');
   // Which run of the Margins-without-the-episode is current; a new one, or leaving, ends the old one.
   const runId = useRef(0);
@@ -613,7 +632,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const step = nextFailure(was, event);
       failedRef.current = step.failed;
       setFailed(step.failed);
-      if (!step.failed) setWithoutEpisode((w) => (w === 'playing' ? w : 'idle'));
+      if (!step.failed) {
+        setWithoutEpisode((w) => (w === 'playing' ? w : 'idle'));
+        notListedRef.current = false;
+        setNotListed(false);
+      }
       if (step.failed && !was) {
         setLoading(false);
         setPlaying(false);
@@ -627,13 +650,39 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // the state now, in a layout effect so the screen never paints both, and it holds no memory of when the failure came.
   const noticeShown = failureNoticeShown({ failed, cardsShowing: failureCards, closed: noticeClosed });
   useLayoutEffect(() => {
-    notice('episode-failed', noticeShown ? EPISODE_FAILED : undefined, () => setNoticeClosed(true));
-  }, [noticeShown, notice]);
+    notice('episode-failed', noticeShown ? (notListed ? EPISODE_NOT_LISTED : EPISODE_FAILED) : undefined, () => setNoticeClosed(true));
+  }, [noticeShown, notListed, notice]);
 
   const registerFailureCard = useCallback(() => {
     setFailureCards((n) => n + 1);
     return () => setFailureCards((n) => n - 1);
   }, []);
+
+  // Set below, once the look-up's helpers exist; `failLoad` needs it before then.
+  const recheckRef = useRef<(id: string, source: RecheckSource, mode: 'auto' | 'tap', event: FailureEvent) => void>(() => undefined);
+
+  /**
+   * An event that may make the loaded episode fail. The first failure of a load is held while the episode is looked up once
+   * more (#6545): Play keeps its loading ring, and nothing is said until the look-up ends. A second event of the same
+   * failure (the `error` event and the rejected `play()` both come) is the same one, while it is looked up.
+   */
+  const failLoad = useCallback(
+    (event: FailureEvent) => {
+      if (rechecking.current) return;
+      const becomesFailed = !failedRef.current && nextFailure(false, event).failed;
+      const id = loadedId.current;
+      const episode = id === undefined ? undefined : episodeNow(id);
+      const mode = recheckLeft.current;
+      const source = becomesFailed && episode && mode !== 'spent' ? recheckSource(episode, dataRef.current.shows) : undefined;
+      if (!id || !source || mode === 'spent') {
+        apply(event);
+        return;
+      }
+      recheckLeft.current = 'spent';
+      recheckRef.current(id, source, mode, event);
+    },
+    [apply],
+  );
 
   /** A `play()` that was refused or failed: a failed source is the one failure; a refused autoplay is just a wait. */
   const onPlayRejected = useCallback(
@@ -641,14 +690,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const name = error instanceof DOMException ? error.name : undefined;
       // Autoplay refused (a Margin file opened with no tap to play): it waits at its moment, paused, for Play.
       if (name === 'NotAllowedError') setLoading(false);
-      apply({ kind: 'play-rejected', name });
+      failLoad({ kind: 'play-rejected', name });
     },
-    [apply],
+    [failLoad],
   );
 
   /** Asks the element to load the failed episode again, where it was, and play. */
   const retry = useCallback(
     (audio: HTMLAudioElement) => {
+      // Nothing can play an episode its show no longer lists; and a look-up already running answers this tap (#6545).
+      if (notListedRef.current || rechecking.current) return;
+      // The tap's own reload plays at once (Safari keeps the tap's gesture only until an await); if it fails again, the
+      // episode is looked up once more, and this time our server may be asked about (#6545, step 5).
+      recheckLeft.current = 'tap';
       apply({ kind: 'retry' });
       const at = Number.isFinite(audio.currentTime) && audio.currentTime > 0 ? audio.currentTime : undefined;
       pendingSeek.current = at;
@@ -840,6 +894,62 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setCopyKey((k) => k + 1);
   }, [onPlayRejected]);
 
+  /**
+   * The look-up after a failed load (#6545, Design steps 3 to 5): the show's feed (or Apple's lookup) is asked once where
+   * the episode is now. A new address plays from where it was; the same one, or no answer, is the failure as before; a feed
+   * read whole that no longer has it is "The show no longer lists this episode." By itself our server is used only when the
+   * listener already allowed it (no pop-up); after a tap on Play the pop-up may ask, and "Not now" says nothing more.
+   */
+  recheckRef.current = (id, source, mode, event) => {
+    const audio = audioRef.current;
+    const episode = episodeNow(id);
+    if (!audio || !episode) {
+      apply(event);
+      return;
+    }
+    const token = openToken.current;
+    const failedAddress = copy.current?.episodeId === id ? copy.current.original : episode.audioUrl;
+    const at = Number.isFinite(audio.currentTime) && audio.currentTime > 0 ? audio.currentTime : pendingSeek.current;
+    rechecking.current = true;
+    setPlaying(false);
+    setLoading(true);
+    const link = source.kind === 'feed' ? source.feedUrl : undefined;
+    const ask = (relayAllowed: boolean) => services.sources.recheckEpisodeAudio(source, episode, { relayAllowed });
+    const settings = dataRef.current.settings;
+    const looking: Promise<RecheckLook> =
+      mode === 'tap'
+        ? relay(ask, link === undefined ? {} : { link })
+        : ask(relayOnFirstRead(settings, link !== undefined && looksPrivateFeedLink(link)));
+    void looking
+      .catch((): RecheckLook => ({ kind: 'failed' }))
+      .then((look) => {
+        rechecking.current = false;
+        // The listener opened something else meanwhile: this answer is for an episode no longer loaded.
+        if (token !== openToken.current || loadedId.current !== id) return;
+        const step = recheckStep(look, failedAddress);
+        if (step.kind === 'switch') {
+          // The new address plays from where it was (as a time, Default 8), and is placed again (#6017). It is stored only
+          // once it plays; if it fails too, this load has had its look-up and the failure is said.
+          moved.current = { episodeId: id, audioUrl: step.audioUrl };
+          copy.current = { playUrl: step.audioUrl, pinned: false, episodeId: id, original: step.audioUrl, fellBack: false };
+          setCopyKey((k) => k + 1);
+          setCopySettled(undefined);
+          dataRef.current.setPlacedTimes(new Map());
+          pendingSeek.current = at;
+          setMeasuredLengthSeconds(undefined);
+          swapSource(audio, step.audioUrl, dataRef.current.settings.playbackRate);
+          void audio.play().catch(onPlayRejected);
+          if (isPodcastAudio(episode)) void pinLoadedCopy(id, token, step.audioUrl);
+          return;
+        }
+        if (step.kind === 'not-listed') {
+          notListedRef.current = true;
+          setNotListed(true);
+        }
+        apply(event);
+      });
+  };
+
   /** Opens an episode and says how it went. `paid` and `no-voice` are left for the caller to tell the listener. */
   const attemptOpen = useCallback(
     async (id: string, options: OpenOptions = {}): Promise<PlayAttempt> => {
@@ -852,6 +962,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // Already loaded: its length is known (or arrives with the metadata), so the Margins are placed all the same.
         placement.current = options.placeMargins ? { id, episode: target, place: options.placeMargins } : undefined;
         placeWhenLengthKnown(audio);
+        // Looking the episode up after a failed load (#6545): Play's taps wait for the answer.
+        if (rechecking.current) return 'played';
         if (failedRef.current) {
           retry(audio);
           return 'played';
@@ -937,6 +1049,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       // Margins on the post's words are placed on the audio's own length, which only the audio can say (#4421).
       placement.current = options.placeMargins ? { id, episode: target, place: options.placeMargins } : undefined;
       apply({ kind: 'source-changed' });
+      recheckLeft.current = 'auto';
+      rechecking.current = false;
+      moved.current = undefined;
+      openedEpisode.current = target;
       setEpisodeId(id);
       setMediaDuration(undefined);
       setMeasuredLengthSeconds(undefined);
@@ -1028,6 +1144,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       void current.element.play().catch(() => undefined);
       return;
     }
+    // Looking the episode up after a failed load (#6545): Play's taps wait for the answer.
+    if (rechecking.current) return;
     if (failedRef.current) {
       // A run of the Margins without the episode, paused on a written one: its voice carries on.
       if (reading.current) {
@@ -1035,6 +1153,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         setMarginPlaying(true);
         return;
       }
+      // An episode its show no longer lists has nothing to retry (#6545): Play is faded and its tap does nothing.
+      if (notListedRef.current) return;
       // A tap on Play after the episode failed is a retry.
       stopClip();
       setArrived(undefined);
@@ -1293,8 +1413,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const api = useMemo<PlayerApi>(
-    () => ({ episode, playing, loading, time, duration, measuredLengthSeconds, rate, open, openNewestPlayable, toggle, play, pause, startMargins, quiet, setQuiet, skip, seek, skipMargin, setRate, now, arrived, playArrived, lastEnded, replyParent, interruptForRecording, failed, withoutEpisode, playWithoutEpisode, registerFailureCard, recordLandmark, copySettled, adoptCopy }),
-    [episode, playing, loading, time, duration, measuredLengthSeconds, rate, open, openNewestPlayable, toggle, play, pause, startMargins, quiet, setQuiet, skip, seek, skipMargin, setRate, now, arrived, playArrived, lastEnded, replyParent, interruptForRecording, failed, withoutEpisode, playWithoutEpisode, registerFailureCard, recordLandmark, copySettled, adoptCopy],
+    () => ({ episode, playing, loading, time, duration, measuredLengthSeconds, rate, open, openNewestPlayable, toggle, play, pause, startMargins, quiet, setQuiet, skip, seek, skipMargin, setRate, now, arrived, playArrived, lastEnded, replyParent, interruptForRecording, failed, notListed, withoutEpisode, playWithoutEpisode, registerFailureCard, recordLandmark, copySettled, adoptCopy }),
+    [episode, playing, loading, time, duration, measuredLengthSeconds, rate, open, openNewestPlayable, toggle, play, pause, startMargins, quiet, setQuiet, skip, seek, skipMargin, setRate, now, arrived, playArrived, lastEnded, replyParent, interruptForRecording, failed, notListed, withoutEpisode, playWithoutEpisode, registerFailureCard, recordLandmark, copySettled, adoptCopy],
   );
 
   return (
@@ -1340,6 +1460,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         }}
         onPlaying={(event) => {
           apply({ kind: 'playing' });
+          // A moved address that plays is the episode's address from now on, so a reload plays it (#6545).
+          const move = moved.current;
+          if (move && move.episodeId === loadedId.current && copy.current?.original === move.audioUrl) {
+            moved.current = undefined;
+            const stored = episodeNow(move.episodeId);
+            if (stored && stored.audioUrl !== move.audioUrl) void dataRef.current.updateEpisode({ ...stored, audioUrl: move.audioUrl }).catch(() => undefined);
+          }
           crossing.current.playing(event.currentTarget.currentTime);
           setPlaying(true);
           setLoading(false);
@@ -1377,7 +1504,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             return;
           }
           setLoading(false);
-          if (loadedId.current) apply({ kind: 'media-error' });
+          if (loadedId.current) failLoad({ kind: 'media-error' });
         }}
         onTimeUpdate={(event) => {
           const audio = event.currentTarget;

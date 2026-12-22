@@ -14,7 +14,7 @@ import { voiceKey } from './voice-key.ts';
 export interface PlacedImport {
   /** The episode the Margins belong to: the listener's own, or a new one from the packet. */
   episode: Episode;
-  /** True when `episode` must be stored: it is new, or the listener's copy gained the audio address the packet carries (#4783). */
+  /** True when `episode` must be stored: it is new, or the listener's copy gained the audio address (#4783) or the show's feed (#6545) the packet carries. */
   newEpisode: boolean;
   /** A new "shared with you" show to store, when the episode is new and that show doesn't exist yet. */
   show?: Show;
@@ -183,6 +183,9 @@ export function placeImport(
   // proof of the same episode where the address names its item in a query (a YouTube `watch?v=`, a `/?p=7`), and audio
   // saved on the wrong item stays there.
   const filled = own !== undefined && !own.audioUrl && read.episode.audioUrl !== undefined && sameEpisodeIdentity(own, read.episode);
+  // A copy kept before packets' feeds were kept (or from a packet that named none) learns the feed the packet names, so a
+  // moved audio address can be looked up there (#6545). Never replaces one it has.
+  const feedLearned = own !== undefined && !own.sourceFeedUrl && read.episode.sourceFeedUrl !== undefined;
   if (own) {
     episode = filled
       ? {
@@ -192,6 +195,7 @@ export function placeImport(
           ...(own.durationSeconds === undefined && read.episode.durationSeconds !== undefined && { durationSeconds: read.episode.durationSeconds }),
         }
       : own;
+    if (feedLearned) episode = { ...episode, sourceFeedUrl: read.episode.sourceFeedUrl as string };
   } else {
     const shared = sharedShowFor(read.sender, now);
     // A holder the listener unfollowed counts as missing (#4426): the fresh one is followed through `follow()`, which
@@ -236,7 +240,7 @@ export function placeImport(
   }));
   return {
     episode,
-    newEpisode: !own || filled,
+    newEpisode: !own || filled || feedLearned,
     ...(show && { show }),
     margins,
     held,

@@ -9,6 +9,7 @@ import type { AudioOrigin, Episode, Margin, PageMargin, PercentMargin, Show } fr
  */
 export { NeedsRelayConsent } from '../sources/read.ts';
 import type { ShowsAndEpisodes } from '../sources/search.ts';
+import type { RecheckLook, RecheckSource } from './logic/episode-recheck.ts';
 export type { EpisodeHit, ShowsAndEpisodes } from '../sources/search.ts';
 
 export interface FeedRead {
@@ -44,6 +45,12 @@ export interface SourcesPort {
    * the browser and `relayAllowed` is false, and another error when the lookup or the feed couldn't be asked or answered.
    */
   findAppleEpisodeAudio(pageUrl: string, options: { relayAllowed: boolean; title: string }): Promise<PostVoice | null>;
+  /**
+   * Looks an episode whose audio stopped loading up once more (#6545), in `source` (logic/episode-recheck.ts picks it), and
+   * says where it stands. Only after the listener's own Play failed. Throws `NeedsRelayConsent` when the feed can't be read
+   * by the browser and `relayAllowed` is false; every other trouble is `failed`, never thrown.
+   */
+  recheckEpisodeAudio(source: RecheckSource, episode: Pick<Episode, 'title' | 'guid' | 'publishedAt'>, options: { relayAllowed: boolean }): Promise<RecheckLook>;
 }
 
 export interface RecordedVoice {

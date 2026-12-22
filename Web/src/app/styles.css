@@ -1259,6 +1259,12 @@ button:disabled {
   animation: play-loading 0.9s linear infinite;
 }
 
+/* The show no longer lists the episode (#6545): the controls that can't do anything fade where they stand. */
+.is-gone {
+  opacity: 0.35;
+  cursor: default;
+}
+
 @keyframes play-loading {
   to {
     transform: rotate(360deg);

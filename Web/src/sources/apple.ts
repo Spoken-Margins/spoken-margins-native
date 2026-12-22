@@ -7,7 +7,7 @@
 // newest 200) is then looked for in the show's own feed, and found only when exactly one feed item has the packet's title
 // (apple-feed.ts); otherwise it is "not found", never a near match.
 import type { AudioOrigin } from '../shared/model.ts';
-import { episodeInFeed } from './apple-feed.ts';
+import { matchInFeed, type EpisodeIdentity } from './apple-feed.ts';
 import { FeedParseError } from './feed.ts';
 import { pickReadTransport } from './native-http.ts';
 import { NeedsRelayConsent, readFeed, ReadTooLarge } from './read.ts';
@@ -198,26 +198,62 @@ function showFeedUrl(results: unknown[]): string | undefined {
  */
 async function findInShowFeed(feedUrl: string, options: NonNullable<AppleLookupOptions['feed']>): Promise<AppleEpisodeAudio | null> {
   const { title, timeoutMs, ...read } = options;
+  const look = await lookInShowFeed(feedUrl, { title }, { ...read, ...(timeoutMs !== undefined && { timeoutMs }) });
+  if (look.kind === 'failed') throw new AppleLookupError('This show’s feed can’t be read right now. Try again in a minute.');
+  return look.kind === 'found' ? look.audio : null;
+}
+
+/**
+ * Where an episode stands in its show's feed (#6545), read once:
+ * - `found`: exactly one item is the episode, with an address a page can play.
+ * - `not-listed`: the whole feed was read and no item has its guid or title. Never said of a feed cut short or capped.
+ * - `unsure`: the feed was read but can't say (two items could be it, the one match has no audio, the feed was cut short,
+ *   or the document is not a feed).
+ * - `failed`: the feed couldn't be read now (offline, a refusal, too slow); it may read later.
+ * Throws `NeedsRelayConsent` when the browser can't read it and the listener hasn't agreed to the server's relay.
+ */
+export type FeedLook =
+  | { kind: 'found'; audio: AppleEpisodeAudio }
+  | { kind: 'not-listed' }
+  | { kind: 'unsure' }
+  | { kind: 'failed' };
+
+export async function lookInShowFeed(
+  feedUrl: string,
+  identity: EpisodeIdentity,
+  options: { timeoutMs?: number } & Pick<ReadOptions, 'consent' | 'relayBase' | 'transport' | 'fetch' | 'reason'> = {},
+): Promise<FeedLook> {
+  const { timeoutMs, ...read } = options;
   let parsed;
   try {
     // Items with no audio are read too: a twin of the title with nothing to play still makes the title not unique.
-    parsed = await within(timeoutMs ?? FEED_TIMEOUT_MS, () => readFeed(feedUrl, { ...read, reason: 'feed-refresh', maxItems: FEED_ITEMS_SEARCHED, keepWithoutAudio: true }));
+    parsed = await within(timeoutMs ?? FEED_TIMEOUT_MS, () => readFeed(feedUrl, { reason: 'feed-refresh', ...read, maxItems: FEED_ITEMS_SEARCHED, keepWithoutAudio: true }));
   } catch (error) {
     if (error instanceof NeedsRelayConsent) throw error;
     // A page that is not a feed, or one too large to read, will not read any better tomorrow: no audio to find.
-    if (error instanceof FeedParseError || error instanceof ReadTooLarge) return null;
-    throw new AppleLookupError('This show’s feed can’t be read right now. Try again in a minute.');
+    if (error instanceof FeedParseError || error instanceof ReadTooLarge) return { kind: 'unsure' };
+    return { kind: 'failed' };
   }
-  // A feed with more items than were read may hold a twin of the title beyond them: not certain, so not played.
-  if (parsed.truncated) return null;
-  const match = episodeInFeed(parsed.episodes, title);
-  const audioUrl = playableAudioAddress(match?.audioUrl);
-  if (!match || !audioUrl) return null;
+  const match = matchInFeed(parsed.episodes, identity);
+  // A feed with more items than were read (or cut short) may hold the episode, or a twin of its title, beyond them.
+  if (parsed.truncated) {
+    if (match.kind !== 'found') return { kind: 'unsure' };
+    // A guid is the episode's own; a title found in part of a feed may have a twin in the rest.
+    const byGuid = identity.guid?.trim() !== undefined && identity.guid.trim() !== '' && match.episode.guid?.trim() === identity.guid.trim();
+    if (!byGuid) return { kind: 'unsure' };
+  }
+  if (match.kind === 'none') return { kind: 'not-listed' };
+  if (match.kind === 'ambiguous') return { kind: 'unsure' };
+  const audioUrl = playableAudioAddress(match.episode.audioUrl);
+  if (!audioUrl) return { kind: 'unsure' };
   return {
-    audioUrl,
-    audioOrigin: 'podcast-enclosure',
-    ...(match.durationSeconds !== undefined && { durationSeconds: match.durationSeconds }),
-    ...(match.guid && { guid: match.guid }),
+    kind: 'found',
+    audio: {
+      audioUrl,
+      audioOrigin: 'podcast-enclosure',
+      ...(match.episode.durationSeconds !== undefined && { durationSeconds: match.episode.durationSeconds }),
+      ...(match.episode.guid && { guid: match.episode.guid }),
+    },
   };
 }
 

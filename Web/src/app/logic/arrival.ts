@@ -13,6 +13,7 @@ import { senderNameOrNone } from './reply-words.ts';
 import { firesByItself } from './margin-autoplay.ts';
 import { copyLengthNote } from './copy-length.ts';
 import { isPlaced } from './landmark-place.ts';
+import { EPISODE_NOT_LISTED } from './episode-failure.ts';
 
 /** How far before a Margin the first Skip lands, so the friend hears the episode's own lead-in (2026-10-31 call). */
 export const LEAD_IN_SECONDS = 20;
@@ -247,6 +248,8 @@ export interface EpisodeState {
   failed: boolean;
   /** The sender's Margins have all been heard without the episode. */
   heardWithoutEpisode: boolean;
+  /** The show's feed no longer lists the episode (#6545): the sentence says so, before and after the Margins are heard. */
+  notListed?: boolean;
   /** The first length the audio reported for this load, in seconds; undefined until it reports one (`PlayerApi.measuredLengthSeconds`). */
   measuredLengthSeconds?: number;
 }
@@ -266,6 +269,11 @@ export function cueFor(margins: readonly Margin[], time: number, sender: string 
   if (friends.length === 0) return undefined;
   if (episode?.failed) {
     const who = senderName(namedAuthor(friends[0].author, sender));
+    if (episode.notListed) {
+      return episode.heardWithoutEpisode
+        ? { kind: 'unplayable-done', who, sentence: EPISODE_NOT_LISTED }
+        : { kind: 'unplayable', who, sentence: EPISODE_NOT_LISTED, button: ARRIVAL_WORDS.hearMargins(who) };
+    }
     return episode.heardWithoutEpisode
       ? { kind: 'unplayable-done', who, sentence: ARRIVAL_WORDS.episodeCantPlayDone(who) }
       : { kind: 'unplayable', who, sentence: ARRIVAL_WORDS.episodeCantPlay(who), button: ARRIVAL_WORDS.hearMargins(who) };

@@ -16,6 +16,7 @@
 //                  page and no audio address and no GUID (#4767, #4783). Two timed Margins, as vectorvoice01's
 //   vectorapple02  the same page-only shape as the owner's 2026-11-22 share of a 2019 episode: Apple's lookup of the show does not
 //                  list it, so its audio is found only in the show's feed (#4783)
+//   vectorapplemv  vectorapple01's Apple page with an audio address too, as the app writes it: the address moves (#6545)
 //   vectorpdf001   a PDF's Margins (#5265): web-voice's Margins moved onto the PDF's words, no address (recipient supplied)
 //   vectorbook01   a book's (EPUB) Margins, from web-written, the same way
 //   vectortext01   a pasted text's Margins, from web-written, the same way
@@ -245,6 +246,27 @@ const applePacketOutsideLookup = await withLayer(
 links.set('vectorapple02', {
   preview: await sealPart(b64(vector.preview.plaintextBase64), PART.preview, vectorKey),
   packet: await sealPart(applePacketOutsideLookup, PART.packet, vectorKey),
+});
+
+// An Apple Podcasts episode whose packet names its audio address too, as the iPhone app writes one (no feed): when that
+// address stops answering, the page asks Apple's lookup where the episode is now (#6545).
+links.set('vectorapplemv', {
+  preview: await sealPart(b64(vector.preview.plaintextBase64), PART.preview, vectorKey),
+  packet: await sealPart(
+    await withLayer(voicePacket, () => {}, (manifest) => {
+      manifest.item = {
+        canonicalURL: APPLE_EPISODE,
+        originalURL: APPLE_EPISODE,
+        enclosureURL: 'https://example.com/podcast/apple-old-address.mp3',
+        itemType: 'podcast',
+        title: 'People, Parks, and Policy with RFF’s Margaret Walls',
+        showTitle: 'Resources Radio',
+        durationMs: SERVED_EPISODE_MS,
+      };
+    }),
+    PART.packet,
+    vectorKey,
+  ),
 });
 
 // Reply boxes (#4675). The vector's post proof and seal key; a box id per link.

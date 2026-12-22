@@ -6,6 +6,7 @@ import { writePacket } from '../packet/write.ts';
 import { packetShowFor } from './logic/import.ts';
 import { downloadSizeLabel } from '../transcribe/catalog.ts';
 import { createTranscriber } from '../transcribe/client.ts';
+import { NeedsRelayConsent } from './ports.ts';
 import type { PacketPort, RecorderPort, Services, SourcesPort, TranscriberPort } from './ports.ts';
 
 /**
@@ -45,7 +46,28 @@ const sources: SourcesPort = {
       ...(found.title !== undefined && { title: found.title }),
     };
   },
+  async recheckEpisodeAudio(source, episode, { relayAllowed }) {
+    const live = await online();
+    if (source.kind === 'feed') {
+      const identity = { title: episode.title, ...(episode.guid && { guid: episode.guid }), ...(episode.publishedAt && { publishedAt: episode.publishedAt }) };
+      const look = await live.lookInShowFeed(source.feedUrl, identity, { consent: relayAllowed, ...relayBase(), reason: 'listener-tap', timeoutMs: RECHECK_TIMEOUT_MS });
+      return look.kind === 'found'
+        ? { kind: 'found', audioUrl: look.audio.audioUrl, ...(look.audio.durationSeconds !== undefined && { durationSeconds: look.audio.durationSeconds }) }
+        : look;
+    }
+    try {
+      const found = await live.findAppleEpisodeAudio(source.pageUrl, { feed: { title: episode.title, consent: relayAllowed, ...relayBase(), timeoutMs: RECHECK_TIMEOUT_MS } });
+      // Apple's answer and its feed fallback never say "not listed": Apple lists only a show's newest 200.
+      return found ? { kind: 'found', audioUrl: found.audioUrl, ...(found.durationSeconds !== undefined && { durationSeconds: found.durationSeconds }) } : { kind: 'unsure' };
+    } catch (error) {
+      if (error instanceof NeedsRelayConsent) throw error;
+      return { kind: 'failed' };
+    }
+  },
 };
+
+/** How long the look-up after a failed load may take (#6545 Design, 10 s): Play's ring waits on it. */
+const RECHECK_TIMEOUT_MS = 10_000;
 
 const recorder: RecorderPort = {
   start: () => recordVoiceMargin(),

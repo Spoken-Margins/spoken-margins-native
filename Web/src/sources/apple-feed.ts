@@ -25,17 +25,57 @@ export function titleKey(title: string): string {
     .trim();
 }
 
+/** What the packet knows of the episode, to find it again in its show's feed (#6545). */
+export interface EpisodeIdentity {
+  title: string;
+  /** The feed item's guid. Compared trimmed, case kept: a guid is case-sensitive. */
+  guid?: string;
+  /** When it was published (ISO). Two items with one title are told apart by the day (UTC), never by a guess. */
+  publishedAt?: string;
+}
+
+/**
+ * Where the episode stands in a feed's items: `found` (exactly one item is it), `ambiguous` (more than one could be, so
+ * none is), or `none` (no item has its guid or its title). The guid wins when exactly one item carries it; otherwise the
+ * title must name exactly one item, of the same day when the packet says one.
+ */
+export type FeedMatch = { kind: 'found'; episode: Episode } | { kind: 'ambiguous' } | { kind: 'none' };
+
+export function matchInFeed(episodes: readonly Episode[], identity: EpisodeIdentity): FeedMatch {
+  const guid = identity.guid?.trim();
+  if (guid) {
+    const byGuid = episodes.filter((episode) => episode.guid?.trim() === guid);
+    if (byGuid.length === 1 && byGuid[0]) return { kind: 'found', episode: byGuid[0] };
+    if (byGuid.length > 1) return { kind: 'ambiguous' };
+  }
+  const key = titleKey(identity.title);
+  if (key === '' || !/[\p{L}\p{N}]/u.test(key)) return { kind: 'none' };
+  // The title is a packet's, which a sender cuts past 500 characters (#6455): a feed item agrees with it whole, or once both
+  // are cut by the same rule, as the app compares (`SharedItemTitle.agree`).
+  const sameKey = (a: string, b: string): boolean => titleKey(a) === titleKey(b);
+  let same = episodes.filter((episode) => titlesAgree(episode.title, identity.title, sameKey));
+  const day = utcDay(identity.publishedAt);
+  if (day !== undefined && same.length > 1) same = same.filter((episode) => utcDay(episode.publishedAt) === day);
+  if (same.length === 0) return { kind: 'none' };
+  if (same.length > 1 || !same[0]) return { kind: 'ambiguous' };
+  // One title on another day is a lookalike (a rerun, next week's part two), not this episode.
+  if (day !== undefined && utcDay(same[0].publishedAt) !== undefined && utcDay(same[0].publishedAt) !== day) return { kind: 'none' };
+  return { kind: 'found', episode: same[0] };
+}
+
+/** The UTC date of an ISO or RFC 822 time ("2026-12-22"), or undefined when it can't be read. */
+function utcDay(when: string | undefined): string | undefined {
+  if (!when) return undefined;
+  const ms = Date.parse(when);
+  return Number.isNaN(ms) ? undefined : new Date(ms).toISOString().slice(0, 10);
+}
+
 /**
  * The feed item whose title is `title`, or undefined when none is, or when more than one is (never a guess between them).
  * An item with no audio address can't be the answer, but it still counts toward "more than one": a twin with no audio makes
  * the title ambiguous all the same. The caller must pass items with no audio too (`keepWithoutAudio`), or a twin is not seen.
  */
 export function episodeInFeed(episodes: readonly Episode[], title: string): Episode | undefined {
-  const key = titleKey(title);
-  if (key === '' || !/[\p{L}\p{N}]/u.test(key)) return undefined;
-  // The title is a packet's, which a sender cuts past 500 characters (#6455): a feed item agrees with it whole, or once both
-  // are cut by the same rule, as the app compares (`SharedItemTitle.agree`).
-  const sameKey = (a: string, b: string): boolean => titleKey(a) === titleKey(b);
-  const same = episodes.filter((episode) => titlesAgree(episode.title, title, sameKey));
-  return same.length === 1 && same[0]?.audioUrl ? same[0] : undefined;
+  const match = matchInFeed(episodes, { title });
+  return match.kind === 'found' && match.episode.audioUrl ? match.episode : undefined;
 }

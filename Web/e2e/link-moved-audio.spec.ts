@@ -1,0 +1,202 @@
+// An episode whose audio address moved inside the 30 days a share link lives (#6545, Design on the issue 2026-12-22). The
+// friend taps Start, the old address answers 404, and the page reads the show's feed once (the one the packet names) or
+// asks Apple's lookup (a link from the iPhone app with an Apple Podcasts page): a new address plays from where it was; a
+// feed read whole without the episode says "The show no longer lists this episode." with Play and the scrubber faded where
+// they stand; anything else is today's "can't play here". Links come from the local stub (e2e/link-stub-server.ts).
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { serveFixtures, shot, startFromBeginning } from './fixtures.ts';
+
+const STUB = 'http://127.0.0.1:4174';
+const vector = JSON.parse(
+  readFileSync(fileURLToPath(new URL('../../research/B4/contracts/fixtures/share-link-sealing-vector.json', import.meta.url)), 'utf8'),
+);
+const KEY: string = vector.keyFragment;
+// vectorvoice01's packet names its audio at https://example.com/podcast/episode-1.mp3 and its show's feed at FEED.
+const LINK = `${STUB}/l/vectorvoice01#${KEY}`;
+const APPLE_LINK = `${STUB}/l/vectorapplemv#${KEY}`;
+const EPISODE = 'Episode 1 (example episode)';
+const APPLE_TITLE = 'People, Parks, and Policy with RFF’s Margaret Walls';
+const FEED = 'https://example.com/podcast/feed.xml';
+const MOVED = 'https://media.example.com/moved/episode-1.mp3';
+const CANT_PLAY = 'This episode can’t play here, but you can still hear Web fixture’s Margins.';
+const NOT_LISTED = 'The show no longer lists this episode.';
+const HEAR = 'Hear Web fixture’s Margins';
+
+test.beforeEach(async ({}, info) => {
+  test.skip(info.project.name !== 'phone', 'The link stub is one server; this runs once, at a phone size.');
+});
+
+const rss = (items: string, closed = true) =>
+  `<?xml version="1.0"?><rss version="2.0"><channel><title>Example Show</title>${items}${closed ? '</channel></rss>' : ''}`;
+const thisEpisode = (url: string) =>
+  `<item><title>${EPISODE}</title><guid isPermaLink="false">example-episode-guid-1</guid><pubDate>Thu, 20 Aug 2026 12:00:00 GMT</pubDate><enclosure url="${url}" type="audio/mpeg" length="1"/></item>`;
+const anotherEpisode = `<item><title>Episode 2 (example episode)</title><guid>example-episode-guid-2</guid><enclosure url="https://media.example.com/2.mp3" type="audio/mpeg" length="1"/></item>`;
+
+type Feed = string | 'refused-by-browsers' | 'missing';
+
+/** The old address answers 404; the show's feed answers `feed`. Records the feed reads and anything sent to our server. */
+async function movedPage(page: Page, feed: Feed) {
+  const asked = { feed: 0, relay: 0 };
+  await serveFixtures(page);
+  await page.route('https://example.com/podcast/**', (route) => route.fulfill({ status: 404, body: 'Not found', headers: { 'content-type': 'text/html' } }));
+  // Registered after the 404, so it answers the feed's address.
+  await page.route(FEED, (route) => {
+    asked.feed++;
+    if (feed === 'refused-by-browsers') return route.abort('failed');
+    if (feed === 'missing') return route.fulfill({ status: 404, body: 'Not found', headers: { 'access-control-allow-origin': '*' } });
+    return route.fulfill({ status: 200, body: feed, headers: { 'content-type': 'application/rss+xml', 'access-control-allow-origin': '*' } });
+  });
+  await page.route(`${STUB}/api/v1/relay**`, (route) => {
+    asked.relay++;
+    return route.fulfill({ status: 503, body: '{}' });
+  });
+  return asked;
+}
+
+const audio = (page: Page) => page.getByTestId('audio').evaluate((a: HTMLAudioElement) => ({ src: a.currentSrc, time: a.currentTime, error: a.error !== null }));
+
+/** The stored episode's audio address, read from the page's own database. */
+const storedAddress = (page: Page, title: string) =>
+  page.evaluate(
+    (wanted) =>
+      new Promise<string | undefined>((resolve, reject) => {
+        const open = indexedDB.open('spoken-margins');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const all = open.result.transaction('episodes').objectStore('episodes').getAll();
+          all.onsuccess = () => resolve((all.result as { title: string; audioUrl?: string }[]).find((e) => e.title === wanted)?.audioUrl);
+          all.onerror = () => reject(all.error);
+        };
+      }),
+    title,
+  );
+
+test('the old address answers 404 and the show’s feed names a new one: it plays, with no failure said, and is kept', async ({ page }, info) => {
+  const asked = await movedPage(page, rss(anotherEpisode + thisEpisode(MOVED)));
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await expect.poll(async () => (await audio(page)).time, { timeout: 15_000 }).toBeGreaterThan(0.3);
+  expect((await audio(page)).src).toBe(MOVED);
+  await expect(playing.getByTestId('now-status')).not.toContainText('can’t play');
+  await expect(page.getByText('couldn’t be loaded')).toHaveCount(0);
+  await expect(page.locator('.toast-problem')).toHaveCount(0);
+  expect(asked.feed).toBe(1);
+  expect(asked.relay).toBe(0);
+  // Once it plays, the new address is the episode's, so a reload plays it.
+  await expect.poll(() => storedAddress(page, EPISODE)).toBe(MOVED);
+  await shot(page, info, 'moved-audio-plays');
+});
+
+test('an Apple Podcasts link from the app: Apple’s lookup names the new address, and it plays', async ({ page }) => {
+  await serveFixtures(page);
+  await page.route('https://example.com/podcast/**', (route) => route.fulfill({ status: 404, body: 'Not found' }));
+  const lookups: string[] = [];
+  await page.route('https://itunes.apple.com/lookup**', (route) => {
+    lookups.push(route.request().url());
+    return route.fulfill({
+      status: 200,
+      body: JSON.stringify({
+        resultCount: 2,
+        results: [
+          { wrapperType: 'track', kind: 'podcast', collectionId: 1445582279 },
+          { wrapperType: 'podcastEpisode', kind: 'podcast-episode', trackId: 1000427709574, trackName: APPLE_TITLE, episodeUrl: 'https://media.example.com/apple/new-address.mp3' },
+        ],
+      }),
+      headers: { 'access-control-allow-origin': '*', 'content-type': 'text/javascript; charset=utf-8' },
+    });
+  });
+  await page.goto(APPLE_LINK);
+  await startFromBeginning(page);
+  await expect.poll(async () => (await audio(page)).time, { timeout: 15_000 }).toBeGreaterThan(0.3);
+  expect((await audio(page)).src).toBe('https://media.example.com/apple/new-address.mp3');
+  expect(lookups).toEqual(['https://itunes.apple.com/lookup?id=1445582279&entity=podcastEpisode&limit=200']);
+  await expect(page.locator('.toast-problem')).toHaveCount(0);
+});
+
+/** Opens the link in a fresh phone-sized page with `feed`, and waits for the status line to settle on `sentence`. */
+async function failedPage(browser: Browser, size: { width: number; height: number }, feed: Feed, sentence: string) {
+  const context = await browser.newContext({ viewport: size, serviceWorkers: 'block', hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  const asked = await movedPage(page, feed);
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await expect(playing.getByTestId('now-status')).toContainText(sentence, { timeout: 15_000 });
+  return { context, page, playing, asked };
+}
+
+const CONTROLS = ['Play', 'Back 15 seconds', 'Forward 15 seconds'];
+async function frames(playing: ReturnType<Page['getByRole']>) {
+  const boxes: Record<string, unknown> = {};
+  for (const name of CONTROLS) boxes[name] = await playing.locator('.transport').getByRole('button', { name, exact: true }).boundingBox();
+  boxes.speed = await playing.locator('.speed-button').boundingBox();
+  boxes.scrubber = await playing.getByRole('slider', { name: 'Position' }).boundingBox();
+  boxes.status = await playing.getByTestId('now-status').boundingBox();
+  boxes.lane = await playing.getByTestId('np-lane').getByRole('button', { name: HEAR }).boundingBox();
+  return boxes;
+}
+
+test('the show’s whole feed no longer lists it: the line says so, Play and the scrubber fade where they stand, the Margins still play', async ({ browser, page }, info) => {
+  const size = page.viewportSize() ?? { width: 390, height: 844 };
+  // Today's failure (the feed itself can't be read) is the frame every control must keep.
+  const before = await failedPage(browser, size, 'missing', CANT_PLAY);
+  const unplayable = await frames(before.playing);
+  await expect(before.playing.getByRole('button', { name: 'Play', exact: true })).not.toHaveAttribute('aria-disabled', 'true');
+  await before.context.close();
+
+  const after = await failedPage(browser, size, rss(anotherEpisode), NOT_LISTED);
+  const { playing } = after;
+  await expect(playing.getByTestId('now-status')).toHaveText(`${NOT_LISTED}Get help`);
+  await expect(playing.getByTestId('now-status').getByRole('link', { name: 'Get help' })).toHaveAttribute('href', 'https://spokenmargins.com/friends/#cant-hear');
+  const play = playing.locator('.transport').getByRole('button', { name: 'Play', exact: true });
+  await expect(play).toHaveAttribute('aria-disabled', 'true');
+  for (const name of ['Back 15 seconds', 'Forward 15 seconds']) await expect(playing.locator('.transport').getByRole('button', { name, exact: true })).toHaveAttribute('aria-disabled', 'true');
+  await expect(playing.locator('.speed-button')).toHaveAttribute('aria-disabled', 'true');
+  await expect(playing.getByRole('slider', { name: 'Position' })).toHaveAttribute('aria-disabled', 'true');
+  await expect(playing.locator('.timeline')).toHaveCSS('opacity', '0.35');
+  await expect(play).toHaveCSS('opacity', '0.35');
+  expect(await frames(playing)).toEqual(unplayable);
+  await expect(page.locator('.toast-problem')).toHaveCount(0);
+  expect(after.asked.feed).toBe(1);
+  await shot(after.page, info, 'moved-audio-not-listed');
+
+  // A tap on the faded Play does nothing: no second read, no reload.
+  const requests: string[] = [];
+  after.page.on('request', (r) => requests.push(r.url()));
+  // Playwright waits for an aria-disabled button to be enabled: the tap is forced, as a finger would land.
+  await play.click({ force: true });
+  await after.page.waitForTimeout(500);
+  expect(requests.filter((u) => u.startsWith('https://example.com/'))).toEqual([]);
+  await expect(playing.getByTestId('now-status')).toContainText(NOT_LISTED);
+
+  // The Margins still play without the episode, and the sentence stays after them.
+  await playing.getByTestId('np-lane').getByRole('button', { name: HEAR }).click();
+  await expect(playing.getByTestId('arrived-margin')).toContainText('1 of 2');
+  await after.context.close();
+});
+
+test('a feed cut short, or one the browser can’t read with our server not allowed, is today’s failure; Play then asks about the server', async ({ browser, page }) => {
+  const size = page.viewportSize() ?? { width: 390, height: 844 };
+  const cut = await failedPage(browser, size, rss(anotherEpisode, false), CANT_PLAY);
+  await expect(cut.playing.getByTestId('now-status')).not.toContainText(NOT_LISTED);
+  await cut.context.close();
+
+  const refused = await failedPage(browser, size, 'refused-by-browsers', CANT_PLAY);
+  const ask = refused.page.getByRole('dialog', { name: 'Read this feed through our server?' });
+  // By itself the page never asks.
+  await refused.page.waitForTimeout(500);
+  await expect(ask).toHaveCount(0);
+  expect(refused.asked.relay).toBe(0);
+  // The friend's Play retries, and the read that needs our server asks first.
+  await refused.playing.locator('.transport').getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(ask).toBeVisible();
+  await ask.getByRole('button', { name: 'Not now' }).click();
+  await expect(refused.playing.getByTestId('now-status')).toContainText(CANT_PLAY);
+  await refused.page.waitForTimeout(500);
+  await expect(refused.page.locator('.toast-problem')).toHaveCount(0);
+  expect(refused.asked.relay).toBe(0);
+  await refused.context.close();
+});
