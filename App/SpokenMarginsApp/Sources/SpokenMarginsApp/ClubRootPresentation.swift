@@ -36,7 +36,9 @@ enum ClubSheetRequest: Identifiable, Equatable {
     /// The sheet closed: clear what asked for it.
     @MainActor func dismissed(in clubs: ClubCoordinator) {
         switch self {
-        case .start: clubs.isStartSheetPresented = false
+        case .start:
+            clubs.isStartSheetPresented = false
+            clubs.marginDestinationAwaitsStart = false // closed without a club: the answer stays as it was (#6339)
         case .agreeAgain: clubs.isAgreeAgainPresented = false
         case .invite(let invite): if clubs.inviteToShare == invite { clubs.inviteToShare = nil }
         case .join(let invite): if clubs.pendingInvite == invite { clubs.pendingInvite = nil }
