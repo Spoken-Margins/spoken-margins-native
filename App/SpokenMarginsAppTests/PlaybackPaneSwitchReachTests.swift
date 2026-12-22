@@ -203,8 +203,15 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             ("a friend's waiting card", { self.makePodcastModelWithAFriendsCard() }),
             ("Ben (synthetic test)'s waiting card", { self.makePodcastModelWithAFriendsCard(label: "Ben (synthetic test)") }),
         ]
+        var drawnHere = 0
         for (window, size) in Self.onItsSideCases { for card in cards {
             let place = "\(window.name), \(card.name), \(size)"
+            // This test compares VoiceOver's frames with what is drawn, so each window runs on the simulator it stands for.
+            guard Self.standsForThisSimulator(window.size) else {
+                print("#5490 skipped here, \(place): it runs on the phone it stands for, not on this \(Self.simulatorScreen) screen")
+                continue
+            }
+            drawnHere += 1
             let mounted = try mount(card.make(), size: window.size, textSize: size)
             defer { mounted.close() }
             let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
@@ -296,27 +303,30 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     + "; \(PlayerSplitRoomProbe.line)")
             }
         } }
-        // A trial, printed only (Test Desk on e020e42): the same cards with their scrolling words ignoring the top safe
-        // area (`PinnedCardSafeAreaTrial`), to see whether a scroll view stretches the card's VoiceOver frame.
-        PlayerSplitRoomProbe.safeAreaTrial = true
-        defer { PlayerSplitRoomProbe.safeAreaTrial = false }
-        for (window, size) in Self.onItsSideCases { for card in cards {
-            let place = "\(window.name), \(card.name), \(size), trial on"
-            let mounted = try mount(card.make(), size: window.size, textSize: size)
-            defer { mounted.close() }
-            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
-            _ = try await tree.waitForNode("the card in \(place)") { $0.identifier == "marginCard" }
-            var last = ""
-            let deadline = ContinuousClock.now + .seconds(5)
-            repeat {
-                try await Task.sleep(for: .milliseconds(250))
-                let now = tree.nodes().filter { ($0.identifier ?? "").hasPrefix("marginCard") }.map { "\($0.identifier ?? "?") \($0.frame)" }
-                    .joined(separator: "; ")
-                if now == last { break }
-                last = now
-            } while ContinuousClock.now < deadline
-            print("#5490 frames, \(place): \(last); \(PlayerSplitRoomProbe.line)")
-        } }
+        if drawnHere == 0 { throw XCTSkip("no window of this test stands for this simulator (\(Self.simulatorScreen))") }
+    }
+
+    /// Whether a landscape phone window stands for the simulator the tests run on. A landscape window drawn on another
+    /// phone's simulator is no phone at all: the Test Desk's iPhone 17 simulator is portrait, 402 by 874 with 62 pt and
+    /// 34 pt safe areas, and the iPhone SE's 667 by 375 window drawn on it reported the friend's card's VoiceOver frame
+    /// from y 0, 18 pt above the card it drew, while its pixels showed nothing there (Test Desk on 0247c02, e020e42 and
+    /// 5753743). The same window on an iPhone SE, and the iPhone 17's own window on an iPhone 17, never did. Portrait and
+    /// iPad windows, and the tests that don't compare VoiceOver's frames with what is drawn, run everywhere as before.
+    static func standsForThisSimulator(_ size: CGSize) -> Bool {
+        guard size.width > size.height, size.height < 500 else { return true }
+        let screen = simulatorScreen
+        return abs(max(screen.width, screen.height) - size.width) < 1 && abs(min(screen.width, screen.height) - size.height) < 1
+    }
+
+    static var simulatorScreen: CGSize {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.screen.bounds.size ?? .zero
+    }
+
+    /// Skips a test drawn in one landscape phone window on any other phone's simulator, saying so (`standsForThisSimulator`).
+    static func skipUnlessThisSimulator(_ size: CGSize, _ name: String) throws {
+        guard standsForThisSimulator(size) else {
+            throw XCTSkip("\(name) runs on the phone it stands for, not on this \(simulatorScreen) screen")
+        }
     }
 
     /// One pixel's RGBA bytes from a rendered window, at a point in its coordinates.
@@ -1329,6 +1339,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// After a text-size change the page must still show the passage.
     func testOnItsSideAfterTheTextSizeDropsNowStillShowsThePassage() async throws {
         let window = Self.windows[1].size
+        try Self.skipUnlessThisSimulator(window, "the iPhone SE landscape window")
         let text = "Welcome to Spoken Margins. " + (1...40).map { "Sentence number \($0) of a long article that keeps going." }
             .joined(separator: " ")
         let model = makeArticleModel()

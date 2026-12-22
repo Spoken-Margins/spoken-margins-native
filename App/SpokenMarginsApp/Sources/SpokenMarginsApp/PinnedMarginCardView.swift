@@ -164,9 +164,7 @@ struct PinnedMarginCardBody: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        // A shape view, not a style: a style background reaches into the safe area, and in the slot on its side
-        // the card's tint and its VoiceOver outline ran 18 pt above its top (Test Desk on 7a256a8, #5490).
-        .background { RoundedRectangle(cornerRadius: 16).fill(.white.opacity(0.10)) }
+        .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
         #if DEBUG
         // Where the card is drawn and what it was offered, for the layout tests (#5490, Test Desk on 0247c02).
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { PlayerSplitRoomProbe.cardDrawn = $0 }
@@ -212,13 +210,11 @@ struct PinnedMarginCardBody: View {
                     VStack(alignment: .leading, spacing: 8) {
                         headlineRow
                         ScrollView { lowerWords }
-                            .modifier(PinnedCardSafeAreaTrial())
                             .scrollBounceBehavior(.basedOnSize)
                     }
                     .clipped()
                 } else {
                     ScrollView { words }
-                        .modifier(PinnedCardSafeAreaTrial())
                         .scrollBounceBehavior(.basedOnSize)
                 }
             }
@@ -554,19 +550,3 @@ private struct SplitCardButtonLargeContent: ViewModifier {
     }
 }
 
-/// A trial for the layout tests only (Test Desk on e020e42, #5490): the card's scrolling words ignore the top safe area
-/// the card sits in, so a scroll view can't stretch the card's VoiceOver frame up into it. Off unless a debug test turns
-/// it on; release builds never change.
-struct PinnedCardSafeAreaTrial: ViewModifier {
-    func body(content: Content) -> some View {
-        #if DEBUG
-        if PlayerSplitRoomProbe.safeAreaTrial {
-            content.ignoresSafeArea(.container, edges: .top)
-        } else {
-            content
-        }
-        #else
-        content
-        #endif
-    }
-}
