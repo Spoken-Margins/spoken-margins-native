@@ -379,7 +379,7 @@ final class ListenBackWeek: ObservableObject {
     /// Called with every snapshot (`PlayerRunController`): keeps the paused place, marks the week heard at its end, and
     /// moves the card's line along.
     func observe(snapshot: SessionSnapshot) {
-        guard let episode, isWeek(itemId: snapshot.itemId) else {
+        guard var episode, isWeek(itemId: snapshot.itemId) else {
             wasActive = false
             return
         }
@@ -399,11 +399,15 @@ final class ListenBackWeek: ObservableObject {
             }
             return
         }
-        // A week left in its opening's silence never resumes past its cap, from any control (#6498): a resume that
-        // starts past it (a session not pulled back: a failed move, a relaunch, the Library or Now Playing) goes back to
-        // it. The cap is only for that moment: once the whole week plays on, its place is the listener's own.
-        if let cap = episode.resumeCap, opening == nil, !episode.isOpeningOnly, active {
-            if resumed, let seek = cap.seekMs(resumingAtMs: snapshot.currentMediaTimeMs) {
+        // A week left in its opening's silence never comes back past its cap, from any control (#6498): the first time
+        // the whole week is in the player, playing or paused, a place past the cap (a session not pulled back: a failed
+        // move, a relaunch, the Library or Now Playing) goes back to it. The cap is done at that first look, so any
+        // later move (Next, a seek while paused) is the listener's own (audit on 1567d9e).
+        if episode.resumeCap != nil, opening == nil, !episode.isOpeningOnly, snapshot.currentMediaTimeMs != nil {
+            let seek = episode.settleResumeCap(placeMs: snapshot.currentMediaTimeMs)
+            history.episode?.resumeCap = nil
+            saveHistory()
+            if let seek {
                 let weekId = episode.itemId
                 Task { @MainActor [weak model] in
                     guard let model, model.snapshot.itemId == weekId else { return }
@@ -411,8 +415,6 @@ final class ListenBackWeek: ObservableObject {
                 }
                 return
             }
-            history.episode?.resumeCap = nil
-            saveHistory()
         }
         // The listener played on by their own hand while it was held: it is no longer held (#6498).
         if heldForRest, active { heldForRest = false }
@@ -1171,6 +1173,11 @@ final class ListenBackWeek: ObservableObject {
             } catch {
                 moveFailed(model: model, at: landing ?? model.snapshot.currentMediaTimeMs, resume: resume)
             }
+        }
+        // In the player at the landing (the cap's place): the cap is done, and a later move is the listener's own.
+        if moved, movePlayer, history.episode?.resumeCap != nil {
+            history.episode?.resumeCap = nil
+            saveHistory()
         }
         if moved, resume { model.resumePlayback() }
         if let state = history.episode.map({ state(for: $0, model: model) }) { card = state }

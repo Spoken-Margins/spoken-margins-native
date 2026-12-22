@@ -238,6 +238,16 @@ public struct ListenBackHistory: Codable, Equatable, Sendable {
             self.resumeCap = resumeCap
         }
 
+        /// The first look at the whole week in the player after its opening's silence (#6498): where to move a place past
+        /// the cap (`ListenBackOpening.ResumeCap`), or nil to leave it. The cap is done either way, so a later move by the
+        /// listener (Next, a seek while paused) is never undone (audit on 1567d9e). Nil, with the cap kept, while the place
+        /// isn't known.
+        public mutating func settleResumeCap(placeMs: Int?) -> Int? {
+            guard let cap = resumeCap, let placeMs else { return nil }
+            resumeCap = nil
+            return cap.seekMs(resumingAtMs: placeMs)
+        }
+
         /// Only the opening is made: the rest is being made, or was cut off (a quit) and is made again on ▶.
         public var isOpeningOnly: Bool { madeThroughMs != nil }
 

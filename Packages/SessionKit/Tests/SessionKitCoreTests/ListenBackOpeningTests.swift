@@ -391,6 +391,34 @@ final class ListenBackOpeningTests: XCTestCase {
         XCTAssertEqual(ListenBackHistory.load(from: folder).episode?.marginIds, ["a", "b"])
     }
 
+    /// Audit on 1567d9e: paused at 70 s in the silence, the paused player is moved onto the whole week at the cap; the
+    /// listener taps Next (Margin 3 at 80 s) while still paused, then play. The cap must not send it back to Margin 2.
+    func testAPausedHandoverThenNextIsTheListenersOwnMove() {
+        var episode = ListenBackHistory.Episode(
+            itemId: "w", weekStart: now, weekEnd: now, madeAt: now, marginIds: ["a", "b", "c"], fingerprints: [:], weekTotal: 3,
+            sourceCount: 1, durationMs: 300_000, chapterStartsMs: [1_000, 41_000, 80_000],
+            resumeCap: ListenBackOpening.ResumeCap(sessionId: "s", ms: 40_500))
+        // First look at the whole week in the player: at the landing, nothing to move, and the cap is done.
+        XCTAssertNil(episode.settleResumeCap(placeMs: 40_500))
+        XCTAssertNil(episode.resumeCap)
+        // Next while paused, then play: the place is the listener's.
+        XCTAssertNil(episode.settleResumeCap(placeMs: 80_000))
+    }
+
+    func testAFirstLookPastTheCapMovesOnceAndALaterMoveStays() {
+        var episode = ListenBackHistory.Episode(
+            itemId: "w", weekStart: now, weekEnd: now, madeAt: now, marginIds: ["a", "b", "c"], fingerprints: [:], weekTotal: 3,
+            sourceCount: 1, durationMs: 300_000, chapterStartsMs: [1_000, 41_000, 80_000],
+            resumeCap: ListenBackOpening.ResumeCap(sessionId: "s", ms: 40_500))
+        // A place not known yet keeps the cap for the next look.
+        XCTAssertNil(episode.settleResumeCap(placeMs: nil))
+        XCTAssertNotNil(episode.resumeCap)
+        // Restored paused (or resumed) at 70 s in the silence's span: moved back once.
+        XCTAssertEqual(episode.settleResumeCap(placeMs: 70_000), 40_500)
+        XCTAssertNil(episode.resumeCap)
+        XCTAssertNil(episode.settleResumeCap(placeMs: 80_000))
+    }
+
     /// Paused in the silence, the rest is made, the move onto it fails: the player is dismissed with its place in the
     /// silence, and ▶ (which pulls the session back to the cap first) starts at the cap.
     func testAFailedMoveThenPlayResumesAtTheCap() throws {
