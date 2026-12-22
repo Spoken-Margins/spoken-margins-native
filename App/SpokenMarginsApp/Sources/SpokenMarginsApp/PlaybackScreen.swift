@@ -116,8 +116,10 @@ struct PlaybackScreen: View {
     @StateObject private var nowScene: NowSceneController
 
     /// `nowScene` lets a layout test mount the real screen with a scene it can scroll away (#5457). The app passes nothing.
-    init(nowScene: @autoclosure @escaping () -> NowSceneController = NowSceneController()) {
+    /// `podcastTranscriptOpen` lets a test mount it with a podcast's transcript open (#6800).
+    init(nowScene: @autoclosure @escaping () -> NowSceneController = NowSceneController(), podcastTranscriptOpen: Bool = false) {
         _nowScene = StateObject(wrappedValue: nowScene())
+        _podcastTranscriptOpen = State(initialValue: podcastTranscriptOpen)
     }
 
     /// A spoken note's own words for Now, read off the main actor (#4780).
@@ -189,6 +191,26 @@ struct PlaybackScreen: View {
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity)
             .background(AppColors.listeningBackground)
+    }
+
+    /// The open transcript's scroll view, new for each item and each open, so it starts at its own top and its passage
+    /// scrolls it to the lit sentence once its scene is built (#6800).
+    private var podcastTranscriptScrollView: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: Self.nowStackSpacing) {
+                    podcastTranscriptPane(proxy: proxy)
+                }
+                .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 22)
+                .padding(.vertical, 18)
+                .padding(.bottom, CGFloat(NextMarginPillClearance.pageEnd(dockHidden: timelineDock.hidesDock, onNow: true)))
+                .frame(maxWidth: 620)
+                .frame(maxWidth: .infinity, alignment: .top)
+            }
+            .scrollBounceBehavior(.always)
+            .accessibilityIdentifier("playback.now.transcriptScroll")
+        }
+        .id("podcast-transcript-\(model.selectedItem.id)")
     }
 
     /// The transcript on Now (#6800): the words, lit and followed once they have times; its top row is pinned above.
@@ -344,7 +366,12 @@ struct PlaybackScreen: View {
         // the scroll view, as the dock is: its coming and going changes the content's insets and never the scroll
         // view's frame. With the band standing under the scroll view instead, in a stack
         // or in a layout of our own, the app or its layout test hung while the scene's lazy list placed rows.
-        nowScrollView(proxy: proxy)
+        // A podcast's open transcript is its own scroll view, in the page's place (#6800 desk): inside the page's, it
+        // took the page's scroll offset (the transcript opened past its scene's end) and left its own behind on Done (Now
+        // blank above the controls). Each comes up at its own start and neither moves the other.
+        Group {
+            if showsPodcastTranscript { podcastTranscriptScrollView } else { nowScrollView(proxy: proxy) }
+        }
             // The first-Margin prompt in a text scene: above the page, where following the text can't move it (#5694).
             .safeAreaInset(edge: .top, spacing: 0) { pinnedFirstMarginPrompt }
             // A podcast's open transcript keeps its status and Done above the page, so a scroll to the lit sentence never
@@ -376,8 +403,6 @@ struct PlaybackScreen: View {
                 // The week's Listen Back (#5630) draws its own Now: the Margin being heard, not the text and Nearby Margins.
                 if ListenBackItem.isListenBack(itemId: model.selectedItem.id) {
                     ListenBackNowView()
-                } else if showsPodcastTranscript {
-                    podcastTranscriptPane(proxy: proxy)
                 } else {
                 if model.snapshot.phase == .finished {
                     ArrivalFollowCard() // draws the "Finished" line too: its watchers hang on it (#6255)

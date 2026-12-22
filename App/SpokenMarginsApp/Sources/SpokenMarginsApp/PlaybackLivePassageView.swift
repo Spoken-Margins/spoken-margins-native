@@ -208,6 +208,13 @@ struct PlaybackLivePassageView: View {
     @State private var podcastStarts: PodcastTranscriptFollow.SegmentStarts?
     /// The podcast transcript's chapters, placed by time once its starts are read (`PodcastTranscriptFollow.textChapters`).
     @State private var podcastChapters: [Chapter] = []
+    /// For which item the podcast transcript's starts (and so its chapters) were read. A transcript with times is built
+    /// only once they are, so its scene is built once, split as it will stay (#6800 desk: a scene built whole and then
+    /// split by chapters shrank under the scroll, which ended past its end, "End of this scene").
+    @State private var podcastStartsReadFor: String?
+    private var waitsForPodcastStarts: Bool {
+        podcastKind?.follows == true && podcastStartsReadFor != model.selectedItem.id
+    }
     @State private var sourceIndex = PlaybackLivePassage.SourceIndex(TimelineSourceContent(text: ""))
     @State private var sourceVersion = 0
     /// The item's footnote markers as shown (#5109), scanned once per text.
@@ -361,13 +368,13 @@ struct PlaybackLivePassageView: View {
             }
             .onAppear {
                 // Back from the picture viewer: the scene, the cards and the listener's place are as they were left.
-                guard builtInput != input || scene.state == nil else { return }
+                guard builtInput != input || scene.state == nil, !waitsForPodcastStarts else { return }
                 rebuild()
                 // Opening Now always starts with following on, at the lit sentence, without a scroll animation, once
                 // its rows are laid out.
                 Task { @MainActor in scrollToLit(animated: false) }
             }
-            .onChange(of: input) { _, _ in rebuild() }
+            .onChange(of: input) { _, _ in if !waitsForPodcastStarts { rebuild() } }
             .onChange(of: model.selectedItem.timelineSource) { _, value in
                 guard noteWords == nil else { return } // a note's rows are its own words
                 sourceIndex = PlaybackLivePassage.SourceIndex(value, footnotes: footnotes)
@@ -427,8 +434,8 @@ struct PlaybackLivePassageView: View {
         sourceIndex = PlaybackLivePassage.SourceIndex(model.selectedItem.timelineSource, footnotes: footnotes)
         sourceVersion &+= 1
         updateMargins()
-        // A podcast's transcript is built again when its chapters by time arrive, after the open's own scroll: it goes
-        // to the lit sentence again, without animation, so it never opens at the foot of a scene (#6800 desk, 13:12).
+        // A podcast's transcript is built once its starts are read, after the view appeared: it opens at the lit
+        // sentence, without animation, in its own scroll view (#6800).
         if podcastKind != nil { Task { @MainActor in scrollToLit(animated: false) } }
     }
 
@@ -529,7 +536,7 @@ struct PlaybackLivePassageView: View {
         let textLength: Int
     }
     private var podcastStartsInput: PodcastStartsInput {
-        PodcastStartsInput(itemID: model.selectedItem.id, kind: podcastKind, textLength: scene.state?.characterCount ?? 0)
+        PodcastStartsInput(itemID: model.selectedItem.id, kind: podcastKind, textLength: model.selectedItem.text.utf16.count)
     }
 
     /// Where a podcast transcript's segments start, for play-from and its Margins (#6800). Two integer lists cut out by
@@ -538,6 +545,8 @@ struct PlaybackLivePassageView: View {
         let store = model.store
         guard let podcastKind, podcastKind.follows, store != nil || podcastStartsSource != nil else {
             if podcastStarts != nil { podcastStarts = nil }
+            // A transcript with times but no store to read them from (a test's model) is built as it is, unsplit.
+            if podcastKind?.follows == true { startsWereRead(for: model.selectedItem.id) }
             return
         }
         let itemID = model.selectedItem.id
@@ -551,10 +560,21 @@ struct PlaybackLivePassageView: View {
         }
         guard !Task.isCancelled, model.selectedItem.id == itemID else { return }
         podcastStarts = starts
+        // Character offsets, as the scene counts them: read once per load, not per draw.
         let chapters = PodcastTranscriptFollow.textChapters(
-            mediaChapters: model.selectedItem.mediaChapters, starts: starts, textLength: scene.state?.characterCount ?? 0)
-        if chapters != podcastChapters { podcastChapters = chapters } // a new input: the scene is split by them again
-        updateMargins()
+            mediaChapters: model.selectedItem.mediaChapters, starts: starts, textLength: model.selectedItem.text.count)
+        if chapters != podcastChapters { podcastChapters = chapters }
+        startsWereRead(for: itemID)
+    }
+
+    /// The transcript's starts and chapters are known: its scene is built now, once, or its Margins placed again.
+    private func startsWereRead(for itemID: String) {
+        podcastStartsReadFor = itemID
+        if builtInput != input || scene.state == nil {
+            rebuild()
+        } else {
+            updateMargins()
+        }
     }
 
     private func updateMargins() {

@@ -88,11 +88,12 @@ final class PlaybackLivePassageViewTests: XCTestCase {
         XCTAssertGreaterThan(height, 130, "the transcript's sentences must show in the opened transcript")
     }
 
-    /// #6800 (Test Desk at 9e1f56a9): the transcript opened at the foot of a scene ("End of this scene"), its lit sentence
-    /// out of view. The open scrolled to the lit sentence in the whole transcript; then its chapters by time arrived and
-    /// split it, the scene was rebuilt smaller, and the scroll stayed where it was, past the new scene's end. Here the
-    /// starts arrive after the open, as they do from the store; the lit sentence's row must be drawn once they have.
-    func testAPodcastTranscriptStaysAtItsLitSentenceWhenItsChaptersArriveAfterTheOpen() async throws {
+    /// #6800 desk, rounds 2 and 3: a transcript with times opened at "End of this scene" (paused near a scene's end,
+    /// back through the mini player). Its scene was built twice, whole and then split by chapters once the times were
+    /// read, and the scroll made in the whole transcript ended past the end of the smaller scene. Now the scene waits
+    /// for the times and is built once. The test holds the times back with a gate it controls: without the fix the
+    /// whole transcript is built while the gate is shut, every time.
+    func testAPodcastTranscriptIsBuiltOnceItsChaptersAreKnownAndOpensAtItsLitSentence() async throws {
         let sentences = (0..<2_000).map { "Sentence number \($0) of the transcript." }
         let text = sentences.joined(separator: " ")
         var starts: [Int] = []
@@ -103,26 +104,32 @@ final class PlaybackLivePassageViewTests: XCTestCase {
             MediaTimelineChapter(id: "one", title: "One", startMs: 0, transcriptSegmentId: ""),
             MediaTimelineChapter(id: "two", title: "Two", startMs: 1_000_000, transcriptSegmentId: ""),
         ]
-        let lit = starts[1_100]
-        model.snapshot.currentTextStart = lit // paused at sentence 1,100, in the second chapter
+        let lit = starts[995] // paused five sentences before the first chapter's end
+        model.snapshot.currentTextStart = lit
         let segmentStarts = PodcastTranscriptFollow.SegmentStarts(characters: starts, milliseconds: starts.indices.map { $0 * 1_000 })
-        let release = Appearance(), arrived = Appearance()
+        let release = Appearance(), asked = Appearance(), arrived = Appearance()
+        let controller = NowSceneController()
         NowSceneRowCounter.reset()
-        let mounted = try mount(model, inScrollView: true, podcastKind: .spotChecked, podcastStarts: { _ in
-            // The starts arrive after the open has drawn and scrolled, as a store read finishing: a gate the test opens.
+        let mounted = try mount(model, inScrollView: true, controller: controller, podcastKind: .spotChecked, podcastStarts: { _ in
+            // The times arrive after the open has drawn, as a store read finishing: a gate the test opens.
+            asked.value = true
             while !release.value { try? await Task.sleep(for: .milliseconds(20)) }
             arrived.value = true
             return segmentStarts
         })
         defer { mounted.close() }
         try await waitForAppearance(mounted)
-        await poll { NowSceneRowCounter.sentences.contains(lit) } // the open's own scroll, in the whole transcript
+        await poll { asked.value }
+        XCTAssertTrue(asked.value, "the passage asks for the transcript's times")
+        XCTAssertNil(controller.state, "no scene is built before its chapters are known")
+        XCTAssertTrue(NowSceneRowCounter.sentences.isEmpty, "no row is drawn before its chapters are known")
         release.value = true
-        await poll { arrived.value }
-        NowSceneRowCounter.reset()
-        await poll { NowSceneRowCounter.sentences.contains(lit) }
+        await poll { arrived.value && NowSceneRowCounter.sentences.contains(lit) }
+        XCTAssertNotNil(controller.state, "the scene is built once the times arrive")
         XCTAssertTrue(NowSceneRowCounter.sentences.contains(lit),
                       "the lit sentence's row is drawn (rows drawn at \(NowSceneRowCounter.sentences.min() ?? -1) to \(NowSceneRowCounter.sentences.max() ?? -1))")
+        XCTAssertLessThan(NowSceneRowCounter.sentences.max() ?? Int.max, starts[1_000],
+                          "only the first chapter's scene is drawn, built once and split as it stays")
     }
 
     /// #4453: a scene of 9,000 sentences (a 1.1 MB book with no chapters) draws only the rows near the screen, and a
