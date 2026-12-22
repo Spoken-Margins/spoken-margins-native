@@ -151,9 +151,9 @@ public struct PublisherAudioPlayback: Equatable, Sendable {
         return PreparedNarrationFallback.textOffset(mediaTimeMs: time, timeline: timeline)
     }
 
-    /// How far before the asked-for time the player's navigation seek may land (`AVPlayer.seek` tolerance in
-    /// `SessionKitAudio`'s media player, 0.25 s).
-    static let seekToleranceMs = 250
+    /// How far either side of the asked-for time the player's navigation seek may land (`AVPlayer.seek` tolerance in
+    /// `SessionKitAudio`'s media player, 0.25 s). `SessionEngine` holds a text seek's place for this long (#6744).
+    public static let seekToleranceMs = 250
 
     /// The segments with a text place, in recording order.
     private var placedSegments: [MediaTimelineSegment] {
@@ -182,20 +182,14 @@ public struct PublisherAudioPlayback: Equatable, Sendable {
 
         func mediaTimeMs(textOffset: Int) -> Int {
             let into = max(0, min(textOffset - startChar, chars - 1))
-            // Rounded up: the time is at or after the place's share of the stretch. At least `seekToleranceMs` in, so a
-            // seek that lands early still lands in the stretch and not in the placed sentence before it; the stretch
-            // starts with the pause after that sentence, so little or nothing of the left-out text is skipped.
-            let share = (into * ms + chars - 1) / chars
-            return startMs + min(max(share, PublisherAudioPlayback.seekToleranceMs), ms - 1)
+            // Rounded up: the time is at or after the place's share of the stretch.
+            return startMs + min((into * ms + chars - 1) / chars, ms - 1)
         }
 
         func textOffset(mediaTimeMs: Int) -> Int {
-            // Read a little ahead: a navigation seek may land up to `seekToleranceMs` before the time asked for, and a
-            // jump to a left-out sentence's start must still read back as that sentence, never the one before. Inside
-            // the stretch the recording is speaking left-out text or the pause before it, so reading ahead lights a
-            // left-out sentence at most a quarter second early; it never reaches the next placed sentence.
-            let into = max(0, min(mediaTimeMs - startMs + PublisherAudioPlayback.seekToleranceMs, ms - 1))
-            // Rounded down: at or after the inverse of the rounding up above, so a place's own time maps back to it.
+            let into = max(0, min(mediaTimeMs - startMs, ms - 1))
+            // Rounded down: the inverse of the rounding up above, so a place's own time maps back to it, and a stored
+            // place's time is never later than the time it was read at (nothing is skipped on a resume).
             return startChar + min(into * chars / ms, chars - 1)
         }
     }

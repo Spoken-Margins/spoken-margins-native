@@ -56,6 +56,9 @@ public final class SessionEngine {
     /// Articles playing their publisher's recording right now, by item id (#547). The Library keeps
     /// the plain article; the engine plays a copy whose audio is the recording.
     private var publisherPlayback: [String: PublisherAudioPlayback] = [:]
+    /// The text place a seek into a publisher's recording asked for, held while the player's landing is within its seek
+    /// tolerance (#6744). Cleared by any other seek.
+    private var publisherTextSeekPin: (itemId: String, charOffset: Int, mediaTimeMs: Int)?
     /// Recordings that failed to play, by item id: the address and when. The article keeps its on-device
     /// voice for a while instead of waiting out the same failure at every start, and tries again after
     /// `publisherAudioRetryInterval` (the network may be back) or when the record names another recording.
@@ -1006,6 +1009,7 @@ public final class SessionEngine {
         try requireNavigationAllowed("seekMedia")
         try requirePlayback("seekMedia")
         forgetBackTapLanding()
+        publisherTextSeekPin = nil
         guard let session = currentSession,
               session.currentTargetType == .transcriptBackedMedia || session.currentTargetType == .browserOwnedMedia else {
             throw SessionKitError.invalidCommandForState("seekMedia")
@@ -1048,6 +1052,7 @@ public final class SessionEngine {
         try requireNavigationAllowed("stagePausedMediaPosition")
         try requirePlayback("stagePausedMediaPosition")
         forgetBackTapLanding()
+        publisherTextSeekPin = nil
         guard snapshot.status == .paused,
               let session = currentSession,
               session.currentTargetType == .transcriptBackedMedia || session.currentTargetType == .browserOwnedMedia else {
@@ -1126,12 +1131,17 @@ public final class SessionEngine {
            let timeline = sourceTranscriptTimeline(itemId: item.id),
            let mediaTimeMs = publisherPlayback[item.id]?.mediaTimeMs(textOffset: charOffset)
                ?? PreparedNarrationFallback.mediaTimeMs(textOffset: charOffset, timeline: timeline) {
+            let pin = publisherPlayback[item.id] == nil ? nil : (itemId: item.id, charOffset: charOffset, mediaTimeMs: mediaTimeMs)
             do {
-                return try seekMedia(toMediaTimeMs: mediaTimeMs)
+                let moved = try seekMedia(toMediaTimeMs: mediaTimeMs)
+                publisherTextSeekPin = pin
+                return moved
             } catch SessionKitError.invalidCommandForState(let reason)
                 where reason == "media_seek_player_unavailable" && snapshot.status == .paused {
                 // A restored, paused session has no player yet: the next start opens the narration there.
-                return try stagePausedMediaPosition(toMediaTimeMs: mediaTimeMs)
+                let staged = try stagePausedMediaPosition(toMediaTimeMs: mediaTimeMs)
+                publisherTextSeekPin = pin
+                return staged
             }
         }
         // The recording doesn't reach this place (a sentence the map couldn't place), so the article reads on
@@ -4831,7 +4841,19 @@ public final class SessionEngine {
     /// held, `sourceTranscriptTimeline` gives the plan's own timeline, so the two never disagree.
     private func generatedTextOffset(mediaTimeMs: Int, timeline: TranscriptTimeline, session: Session) -> Int {
         if let publisher = publisherPlayback[session.itemId] {
-            return publisher.textOffset(mediaTimeMs: mediaTimeMs)
+            let offset = publisher.textOffset(mediaTimeMs: mediaTimeMs)
+            // A seek to a text place may land a little before the time asked for, in the sentence before (a left-out
+            // sentence's start is only a few characters' share past its neighbour's end). Until the recording is past
+            // the seek's reach, the place reads as the one asked for, so "Play from here" lights the tapped sentence.
+            // Only the place shown and kept here is held; the map itself stays exact both ways (#6744).
+            if let pin = publisherTextSeekPin, pin.itemId == session.itemId {
+                if mediaTimeMs > pin.mediaTimeMs + PublisherAudioPlayback.seekToleranceMs || offset >= pin.charOffset {
+                    publisherTextSeekPin = nil
+                } else if mediaTimeMs >= pin.mediaTimeMs - PublisherAudioPlayback.seekToleranceMs {
+                    return pin.charOffset
+                }
+            }
+            return offset
         }
         return PreparedNarrationFallback.textOffset(mediaTimeMs: mediaTimeMs, timeline: timeline)
     }

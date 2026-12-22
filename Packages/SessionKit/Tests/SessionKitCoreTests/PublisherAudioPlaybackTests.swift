@@ -551,18 +551,42 @@ final class PublisherAudioPlaybackTests: XCTestCase {
         XCTAssertEqual(scene.litSentenceID, second, "the tapped sentence is lit, not the one before")
     }
 
-    /// A navigation seek may land up to a quarter second before the time asked for (the player's tolerance). A jump to a
-    /// missing sentence's start that lands that early still lights the missing sentence, not the one before.
+    /// A navigation seek may land up to a quarter second either side of the time asked for (the player's tolerance). A
+    /// jump to a missing sentence's start that lands that early, inside the sentence before, still lights the missing
+    /// sentence; once the recording is past the seek's reach the place follows the map again.
     func testAJumpThatLandsEarlyStillLightsTheMissingSentence() throws {
-        let playback = try XCTUnwrap(PublisherAudioPlayback.plan(for: article(), record: record(map: mapWithoutTheMiddleSentence())))
+        let repository = repository(map: mapWithoutTheMiddleSentence())
+        let audio = FakePublisherAudioClient()
+        let engine = SessionEngine(profile: profile(), repository: repository, audio: audio)
+        _ = try engine.startSession(itemId: "item-post")
         let second = sentences[0].count + 1
-        let asked = try XCTUnwrap(playback.mediaTimeMs(textOffset: second))
-        var scene = PlaybackNowSceneState(text: text)
-        for landed in [asked - PublisherAudioPlayback.seekToleranceMs, asked, asked + PublisherAudioPlayback.seekToleranceMs] {
-            scene.move(offset: playback.textOffset(mediaTimeMs: landed), byListenerControl: true)
+        _ = try engine.seekText(toCharOffset: second)
+        let asked = try XCTUnwrap(engine.currentSession?.position.mediaTimeMs)
+        let tolerance = PublisherAudioPlayback.seekToleranceMs
+
+        for landed in [asked - tolerance, asked, asked + tolerance] {
+            audio.mediaTimeMs = landed
+            var scene = PlaybackNowSceneState(text: text)
+            scene.move(offset: try XCTUnwrap(try engine.syncPlaybackProgress().currentTextStart), byListenerControl: true)
             XCTAssertEqual(scene.litSentenceID, second, "landed at \(landed) ms for \(asked) ms")
         }
-        XCTAssertLessThan(playback.textOffset(mediaTimeMs: 3_500), sentences[0].count, "inside the first sentence, as before")
+        audio.mediaTimeMs = 3_000 // a scrub back into the first sentence: the map again
+        _ = try engine.seekMedia(toMediaTimeMs: 3_000)
+        XCTAssertLessThan(try XCTUnwrap(try engine.syncPlaybackProgress().currentTextStart), sentences[0].count)
+    }
+
+    /// A place read from the recording and kept (a pause, a relaunch, a switch of item) plays again no later than where it
+    /// was read inside a missing stretch: nothing is skipped on a resume (the 67192b1 audit).
+    func testAStoredPlaceInAMissingStretchResumesNoLaterThanItWasHeard() throws {
+        let playback = try XCTUnwrap(PublisherAudioPlayback.plan(for: article(), record: record(map: mapWithoutTheMiddleSentence())))
+        // The stretch from 4 s to 9 s, where the second sentence is spoken. (Inside a placed sentence both directions
+        // round to the nearest character, as for generated narration, so a resume there can be a character's share either
+        // way; this PR does not change that.)
+        for heardAt in stride(from: 4_000, to: 9_000, by: 11) {
+            let resumesAt = try XCTUnwrap(playback.mediaTimeMs(textOffset: playback.textOffset(mediaTimeMs: heardAt)))
+            XCTAssertLessThanOrEqual(resumesAt, heardAt)
+            XCTAssertGreaterThan(resumesAt, heardAt - 200, "and close to it")
+        }
     }
 
     /// The app's voice, chosen while the recording speaks a missing sentence, reads on from that sentence, not from the
@@ -637,8 +661,7 @@ final class PublisherAudioPlaybackTests: XCTestCase {
         let midSentence = try XCTUnwrap(playback.mediaTimeMs(textOffset: second + 5))
         XCTAssertGreaterThan(midSentence, 4_000, "inside the sentence, not from the end of the one before")
         XCTAssertLessThan(midSentence, 9_000, "not the third sentence's start")
-        XCTAssertEqual(playback.mediaTimeMs(textOffset: second - 1), 4_000 + PublisherAudioPlayback.seekToleranceMs,
-                       "the space after the first sentence, a seek tolerance into the stretch")
+        XCTAssertEqual(playback.mediaTimeMs(textOffset: second - 1), 4_000, "the space after the first sentence")
         XCTAssertEqual(playback.mediaTimeMs(textOffset: 0), 1_000)
         XCTAssertEqual(playback.mediaTimeMs(textOffset: sentences[0].count + sentences[1].count + 2), 9_000)
         XCTAssertNil(playback.mediaTimeMs(textOffset: text.count + 5), "past the last placed sentence")
