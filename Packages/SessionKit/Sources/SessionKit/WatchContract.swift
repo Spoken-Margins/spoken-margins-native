@@ -855,6 +855,14 @@ public enum WatchStatusSlot: Equatable, Sendable {
     case lastFiled
     case nothing
 
+    /// The one call both slots make, under Record and under the player, so they can't rank a refusal differently: a
+    /// refused last Margin (`.couldNotFile`) outranks the storage warning wherever it stands, as do news and the last
+    /// filed sentence in their turn. A start failure or a notice is the recorder's state and is drawn before this.
+    public static func pick(display: WatchMarginLedger.Display?, news: Bool, storageLow: Bool) -> WatchStatusSlot {
+        if case .couldNotFile = display { return .problem }
+        return pick(problem: false, news: news && display != nil, storageLow: storageLow, lastFiled: display != nil)
+    }
+
     public static func pick(problem: Bool, news: Bool, storageLow: Bool, lastFiled: Bool) -> WatchStatusSlot {
         if problem { return .problem }
         if news { return .news }

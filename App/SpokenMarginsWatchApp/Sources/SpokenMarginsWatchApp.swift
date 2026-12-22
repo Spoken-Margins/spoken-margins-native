@@ -274,11 +274,8 @@ struct WatchHomeView: View {
         // A refusal's reason has no room on the one line above, so it stands here at once; the room is already kept,
         // so nothing moves. Otherwise the sentence waits until the line above has gone back to the title, and the
         // storage warning stands before it (#6527).
-        let refused = if case .couldNotFile = display { true } else { false }
         let warning = idle ? WatchStorage.warning(freeBytes: link.freeBytes) : nil
-        switch WatchStatusSlot.pick(
-            problem: refused, news: lastMarginIsNews(now: now), storageLow: warning != nil, lastFiled: display != nil
-        ) {
+        switch WatchStatusSlot.pick(display: display, news: lastMarginIsNews(now: now), storageLow: warning != nil) {
         case .problem, .lastFiled:
             reservedLines(display?.words, symbol: display?.symbol ?? "")
         case .storage:
@@ -485,9 +482,9 @@ struct WatchHomeView: View {
             let id = link.lastMarginId
             let display = id.flatMap { link.ledger.display($0, now: now) }
             let warning = WatchStorage.warning(freeBytes: link.freeBytes)
+            // The same call as under the player: a refusal outranks the storage warning here too (#6551's Design).
             switch WatchStatusSlot.pick(
-                problem: false, news: id.map { link.ledger.isNews($0, now: now) } ?? false, storageLow: warning != nil,
-                lastFiled: display != nil
+                display: display, news: id.map { link.ledger.isNews($0, now: now) } ?? false, storageLow: warning != nil
             ) {
             case .storage:
                 storageLines(warning)

@@ -328,6 +328,40 @@ final class WatchRecordingScreenTests: XCTestCase {
         XCTAssertEqual(WatchStatusSlot.pick(problem: false, news: false, storageLow: false, lastFiled: false), .nothing)
     }
 
+    /// A refused Margin outranks the low-storage warning in both slots (#6551's Design, step 5): a refusal is read from
+    /// the display itself, never from a flag one slot might leave false. News that is still held, a filed sentence and
+    /// nothing at all each keep their place around the warning.
+    func testARefusalOutranksTheStorageWarningInBothSlots() {
+        var ledger = WatchMarginLedger()
+        ledger.record(WatchMarginTransfer(id: "m1", wallStart: t0, durationMs: 1_000), fileName: "m1.m4a", now: t0)
+        _ = ledger.apply(answer("m1", .rejected), now: t0)
+        // Long after the refusal, and with "news" read false as a slot could: the refusal still shows.
+        let later = t0.addingTimeInterval(3_600)
+        for news in [true, false] {
+            XCTAssertEqual(WatchStatusSlot.pick(display: ledger.display("m1", now: later), news: news, storageLow: true), .problem)
+        }
+        var filed = WatchMarginLedger()
+        filed.record(WatchMarginTransfer(id: "m2", wallStart: t0, durationMs: 1_000), fileName: "m2.m4a", now: t0)
+        XCTAssertEqual(WatchStatusSlot.pick(display: filed.display("m2", now: t0), news: true, storageLow: true), .news)
+        _ = filed.apply(answer("m2", .filed, sessionId: "live-w"), now: t0)
+        XCTAssertEqual(WatchStatusSlot.pick(display: filed.display("m2", now: later), news: false, storageLow: true), .storage)
+        XCTAssertEqual(WatchStatusSlot.pick(display: filed.display("m2", now: later), news: false, storageLow: false), .lastFiled)
+        XCTAssertEqual(WatchStatusSlot.pick(display: nil, news: false, storageLow: true), .storage)
+        XCTAssertEqual(WatchStatusSlot.pick(display: nil, news: true, storageLow: false), .nothing, "news with nothing to say says nothing")
+    }
+
+    /// Both slots on Home rank through the one call; neither passes a refusal flag of its own (#6551's Design, step 5).
+    func testBothSlotsUseTheOneRanking() throws {
+        let source = try String(contentsOf: Self.watchAppSource, encoding: .utf8)
+        let calls = source.components(separatedBy: "WatchStatusSlot.pick(").dropFirst()
+        XCTAssertEqual(calls.count, 2)
+        for call in calls {
+            let arguments = String(call.prefix { $0 != ")" })
+            XCTAssertTrue(arguments.contains("display:"), "ranks by the display: \(arguments)")
+            XCTAssertFalse(arguments.contains("problem:"), "no slot ranks with its own problem flag: \(arguments)")
+        }
+    }
+
     // MARK: #6525: Delete asks first
 
     func testTheDeleteSheetNamesWhatItDeletesAndClosesOnceThePhoneFilesIt() throws {
