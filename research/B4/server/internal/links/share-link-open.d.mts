@@ -4,6 +4,7 @@
 export declare const PART: Readonly<{ preview: 1; packet: 2 }>;
 export declare const DAMAGED_MESSAGE: string;
 export declare class DamagedLinkError extends Error {}
+export declare class PreviewUnreadableError extends DamagedLinkError {}
 export declare function keyFromFragment(hash: unknown): Uint8Array | null;
 export declare function openPart(sealed: Uint8Array | ArrayBuffer, part: number, keyBytes: Uint8Array | null, subtle?: SubtleCrypto): Promise<Uint8Array>;
 export declare function openPreview(sealed: Uint8Array | ArrayBuffer, hash: string, subtle?: SubtleCrypto): Promise<unknown>;

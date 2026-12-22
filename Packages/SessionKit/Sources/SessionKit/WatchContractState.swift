@@ -236,6 +236,12 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
     /// The ids the Watch still holds, for "hello".
     public var holdingIds: [String] { held.map(\.id) }
 
+    /// The phone filed it, or the listener deleted it here, and the Watch holds it no more: a recording left on disk
+    /// with this id is spare. One the app ended before removing is cleared at the next launch (#6521).
+    public func isSettled(_ id: String) -> Bool {
+        held(id) == nil && (filed.contains { $0.id == id } || deleted.contains(id))
+    }
+
     /// Margins not yet filed: the "1 waiting" count on Home. Marks count too (#6527).
     public var waitingCount: Int { held.count }
 

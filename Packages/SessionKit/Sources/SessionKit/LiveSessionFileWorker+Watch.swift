@@ -129,10 +129,30 @@ extension LiveSessionFileWorker {
         }
     }
 
+    /// True when the phone filed this Watch recording onto an item rather than a session: the inbox records it as
+    /// written onto the item (`completePlacement`, `placedOnItem`, #6552), no session holds it, and the listener hasn't
+    /// deleted it here. A capture dealt with but refused carries no such mark, so a Watch Delete of it still records
+    /// the deletion.
+    public func isFiledOnItem(watchMarginId id: String) -> Bool {
+        isFiledOnItem(WatchMarginTransfer(id: id, wallStart: Date(timeIntervalSince1970: 1), durationMs: 0))
+    }
+
+    private func isFiledOnItem(_ transfer: WatchMarginTransfer) -> Bool {
+        let all = sessions() // loads the deletions too
+        guard let entry = openWatchInbox()?.entry(transfer.captureId), entry.state == .incorporated, entry.placedOnItem == true,
+              !deletions.marginIds.contains(transfer.marginId) else { return false }
+        return !all.values.contains { $0.margins.contains { $0.id == transfer.marginId } }
+    }
+
     /// The listener deleted a waiting Margin on the Watch: a copy that arrives later is refused, and one the phone
     /// already filed into a session not yet saved is taken out again.
     func withdraw(watchMarginId id: String) {
-        let marginId = WatchMarginTransfer(id: id, wallStart: Date(timeIntervalSince1970: 1), durationMs: 0).marginId
+        let transfer = WatchMarginTransfer(id: id, wallStart: Date(timeIntervalSince1970: 1), durationMs: 0)
+        let marginId = transfer.marginId
+        // One the phone already put on an item stays: the Watch's Delete lets go of a copy it showed as still waiting,
+        // never a Margin the listener can already hear on the item (#6521). It records no deletion either, so a later
+        // move of that Margin is not refused.
+        guard !isFiledOnItem(transfer) else { return }
         let all = sessions()
         deletions.marginIds.insert(marginId)
         try? collection?.saveDeletions(deletions)

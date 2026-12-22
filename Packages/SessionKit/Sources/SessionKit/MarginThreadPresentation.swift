@@ -50,7 +50,8 @@ public enum MarginThreadPresentation {
     }
 
     /// Every active Margin of the item in thread order: threads by the time of their first Margin
-    /// (unplaced last), then creation time; replies directly under their parent, oldest first.
+    /// (unplaced last), then, among Margins with no time, those on the listener's text by their passage there (#6752),
+    /// then creation time; replies directly under their parent, oldest first.
     public static func rows(
         itemId: String,
         localMargins: [Interjection],
@@ -93,6 +94,15 @@ public enum MarginThreadPresentation {
         func before(_ a: MarginReference, _ b: MarginReference) -> Bool {
             guard let x = nodes[a], let y = nodes[b] else { return false }
             switch (x.timeMs, y.timeMs) {
+            case let (l?, r?) where l != r: return l < r
+            case (.some, nil): return true
+            case (nil, .some): return false
+            default: break
+            }
+            // No clock times a Margin on an article's text with no narration yet: it sits at its passage, so untimed
+            // Margins follow the text, ahead of any with no passage (#6752). Without this, Margins
+            // sharing a `createdAt` (a sender's packet, or the sharing kit's) fell to the random `imported-<UUID>` key.
+            switch (x.textOffset, y.textOffset) {
             case let (l?, r?) where l != r: return l < r
             case (.some, nil): return true
             case (nil, .some): return false
@@ -176,6 +186,9 @@ public enum MarginThreadPresentation {
         let createdAt: Date
         let timeMs: Int?
         let place: ParentContext.Place?
+        /// Where an untimed Margin starts in the listener's text, in characters: a friend's matched there, or your own
+        /// on the text. Nil for a timed Margin, so it only orders Margins with no time (#6752).
+        var textOffset: Int? = nil
         var sortKey: String {
             switch reference {
             case .local(let id): return "local-\(id)"
@@ -199,26 +212,32 @@ public enum MarginThreadPresentation {
         var result: [MarginReference: Node] = [:]
         for margin in localMargins where margin.itemId == itemId && margin.status == "active" {
             let reference = MarginReference.local(MarginsControlCenter.localReferenceId(margin))
+            // A Margin with no place (#4233) stores a 0 that is not a time: it follows the timed ones, by creation.
+            let timeMs = margin.hasPlace ? margin.anchor.mediaTimeMs.flatMap { $0 >= 0 ? $0 : nil } : nil
             result[reference] = Node(
                 reference: reference,
                 senderLabel: MarginLayerSynthesis.ownSenderLabel,
                 text: margin.displayText ?? margin.cleanedTranscript ?? margin.transcript ?? "",
                 createdAt: margin.createdAt,
-                // A Margin with no place (#4233) stores a 0 that is not a time: it follows the timed ones, by creation.
-                timeMs: margin.hasPlace ? margin.anchor.mediaTimeMs.flatMap { $0 >= 0 ? $0 : nil } : nil,
-                place: localPlace(of: margin, row: localPlaces[margin.sessionScopedId])
+                timeMs: timeMs,
+                place: localPlace(of: margin, row: localPlaces[margin.sessionScopedId]),
+                // Your own Margin on the text, untimed, sits at its passage among a friend's (#6752).
+                textOffset: timeMs == nil && margin.hasPlace && margin.anchor.anchorType == .text && margin.anchor.startChar >= 0
+                    ? margin.anchor.startChar : nil
             )
         }
         for margin in importedMargins {
             guard let layer = liveLayers[margin.layerId] else { continue }
             let reference = MarginReference.imported(margin.id)
+            let timeMs = playsAtMs(margin, in: layer, clock: sharedClock)
             result[reference] = Node(
                 reference: reference,
                 senderLabel: MarginLayerSynthesis.label(layer.displayLabel),
                 text: margin.shownTranscript, // a friend's words, or this phone's when they sent none (#6155)
                 createdAt: margin.createdAt,
-                timeMs: playsAtMs(margin, in: layer, clock: sharedClock),
-                place: importedPlace(of: margin)
+                timeMs: timeMs,
+                place: importedPlace(of: margin),
+                textOffset: timeMs == nil ? SharedMarginSessionPlace.localText(margin)?.offset : nil
             )
         }
         return result

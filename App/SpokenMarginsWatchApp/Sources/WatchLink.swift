@@ -489,14 +489,18 @@ final class WatchLink: NSObject, ObservableObject {
     }
 
     fileprivate func apply(_ answer: WatchMarginAnswer) {
-        switch ledger.apply(answer, now: Date()) {
+        let effect = ledger.apply(answer, now: Date())
+        // The ledger that no longer holds it is written before its recording goes, on the same serial queue: an app
+        // ended between the two leaves a spare file, never a held Margin with no recording, which no send and no
+        // hello could clear (#6521).
+        saveState()
+        switch effect {
         case .filed(let fileName):
             // No haptic: the listener is looking at the Watch after Stop, and the line above the buttons says it (#6552).
             files.removeRecording(named: fileName)
         case .filedMark, .willResend, .rejected, .ignored:
             break // a Mark has no recording to remove (#6527)
         }
-        saveState()
     }
 
     fileprivate func apply(board: WatchBoard) {
@@ -550,9 +554,12 @@ final class WatchLink: NSObject, ObservableObject {
         let known = ledger.recordingFileNames // a Mark names no recording (#6527)
         let orphans = await files.orphanRecordings(excluding: known)
         guard !orphans.isEmpty else { return }
+        // Filed or deleted, and the app ended before its recording went (#6521): a spare file, not a Margin to send again.
+        let spare = WatchRecordingFolder.spare(orphans, in: ledger)
         // Host-tested in SessionKit (#6526).
         WatchRecordingFolder.adopt(orphans, into: &ledger, now: Date())
         saveState()
+        for name in spare { files.removeRecording(named: name) }
         sendDue()
     }
 }

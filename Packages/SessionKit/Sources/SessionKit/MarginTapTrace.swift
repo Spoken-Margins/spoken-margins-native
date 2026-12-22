@@ -71,6 +71,9 @@ public enum MarginTapReason: String, CaseIterable, Equatable, Sendable {
     case readingNotReady = "reading_not_ready"
     /// The Margin's item did not become the open item, so there was nowhere to seek.
     case itemDidNotOpen = "item_did_not_open"
+    /// The Margin's item waits on the Terms sheet before its first James or Lily listen; the tap goes on once the
+    /// listener answers it (#6762).
+    case termsUnanswered = "terms_unanswered"
     /// Playing the Margin's position failed after the reads (the engine refused it).
     case playFailed = "play_failed"
     /// The listener went to another screen or tab while the tap's reads ran.

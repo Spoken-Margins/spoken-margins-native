@@ -83,6 +83,13 @@ extension WatchRecordingFolder {
         }
     }
 
+    /// The file names of orphans whose Margin the ledger already let go of (filed by the phone, or deleted here): the
+    /// Watch saves its ledger before it removes a recording, so an app ended between the two leaves such a file
+    /// (#6521). `adopt` never holds one again; the launch removes it, after saving the ledger.
+    public static func spare(_ orphans: [Orphan], in ledger: WatchMarginLedger) -> [String] {
+        orphans.filter { ledger.isSettled($0.id) }.map { $0.url.lastPathComponent }
+    }
+
     /// Puts each orphan in the ledger as a saved Margin with no session and no target, so it is sent like any other.
     /// An orphan whose id the ledger already holds is skipped (two files can't make two Margins), and the ledger itself
     /// refuses an id it filed or the listener deleted. Returns the ids it added.

@@ -1,0 +1,25 @@
+{
+  "note": "The relay's standing list (#6458): widely followed public feeds the server keeps warm when -relay-warm is on, so the likeliest feeds are always in memory and a cache hit on one says nothing about any listener. Chosen by hand from the iPhone app's starter catalog (Site/onboarding/catalog/v1/catalog.json) and the web listener's suggested shows (Web/src/app/logic/suggestions.ts), from several publishers. It is never derived from what listeners ask the relay for, and nothing may add to it automatically. A feed here must be public: the test refuses one ShareableLinkPolicy would call private.",
+  "feeds": [
+    "https://feeds.simplecast.com/Sl5CSM3S",
+    "https://feeds.simplecast.com/6HKOhNgS",
+    "https://feeds.simplecast.com/kEKXbjuJ",
+    "https://www.thisamericanlife.org/podcast/rss.xml",
+    "https://feeds.npr.org/510289/podcast.xml",
+    "https://feeds.npr.org/510318/podcast.xml",
+    "https://feeds.npr.org/381444908/podcast.xml",
+    "https://feeds.simplecast.com/EmVW7VGp",
+    "https://feeds.simplecast.com/Y8lFbOT4",
+    "https://feeds.simplecast.com/BqbsxVfO",
+    "https://feeds.simplecast.com/kwWc0lhf",
+    "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/a91018a4-ea4f-4130-bf55-ae270180c327/44710ecc-10bb-48d1-93c7-ae270180c33e/podcast.rss",
+    "https://podcasts.files.bbci.co.uk/p02nq0gn.rss",
+    "https://podcasts.files.bbci.co.uk/b006qykl.rss",
+    "https://feeds.megaphone.fm/GLT4787413333",
+    "https://feeds.megaphone.fm/sciencevs",
+    "https://dwarkesh.com/feed",
+    "https://lennysnewsletter.com/feed",
+    "https://heathercoxrichardson.substack.com/feed",
+    "https://newsletter.pragmaticengineer.com/feed"
+  ]
+}
