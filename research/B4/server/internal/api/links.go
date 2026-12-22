@@ -48,6 +48,11 @@ func (s *Server) uploadLink(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusTooManyRequests, "rate_limited")
 		return
 	}
+	// Full is answered before the body is read when its stated size, less the multipart framing, can't fit.
+	if !s.Links.HasRoom(r.ContentLength - (64 << 10)) {
+		fail(w, http.StatusServiceUnavailable, "full")
+		return
+	}
 	// A permit (sender.go) ties the new link to its sender for the strike ladder (#2239). A bad one is
 	// refused before the packet is read; it is spent only once the packet has passed its checks.
 	permit := r.Header.Get(HeaderLinkPermit)
@@ -155,6 +160,10 @@ func (s *Server) uploadLink(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	id, expires, err := s.Links.PutWith(packet, preview, now, opts)
+	if errors.Is(err, links.ErrFull) {
+		fail(w, http.StatusServiceUnavailable, "full")
+		return
+	}
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "internal")
 		return

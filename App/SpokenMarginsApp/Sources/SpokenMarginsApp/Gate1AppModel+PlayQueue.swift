@@ -231,6 +231,7 @@ extension Gate1AppModel {
         _ = startItem(id: next, trigger: .queueAdvance) // labelled by the pass that calls this
         if snapshot.itemId == next { // `activeItemId` is set before a start that can still be refused
             endQueueAdvance(next, outcome: .started)
+            landOnFirstTrailStop(ifOnTrailFor: next) // on a collection's stop trail, the next source opens at its first stop (#5872)
             return .started
         }
         if next.hasPrefix(SpokenNoteItem.itemId(forNoteId: "")) { return .routed }

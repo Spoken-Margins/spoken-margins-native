@@ -71,6 +71,17 @@ final class ZoteroMarginGathererTests: XCTestCase {
         XCTAssertEqual(gathering.papers["pdf"]?.authors, ["John F. Cryan", "Ted Dinan"])
     }
 
+    /// #5603: a paper the listener marked as someone else's ("Their paper") never goes to Zotero.
+    func testAPaperMarkedAsSomeoneElsesIsLeftOut() throws {
+        let f = try ZoteroLibraryFixture()
+        var paper = try f.addPDF(id: "pdf", title: "Gut feelings", doi: "10.1038/s41593-019-0001")
+        try f.addMargin(itemId: "pdf", id: "written", words: "Ask Lena.")
+        XCTAssertEqual(try f.gather().margins.map(\.key), ["session-pdf:written"])
+        paper.feedbackPaper = true
+        try f.store.saveItem(paper)
+        XCTAssertEqual(try f.gather().margins.map(\.key), [])
+    }
+
     func testPageComesFromTheDocument() throws {
         let f = try ZoteroLibraryFixture()
         let pageOne = "Gut feelings\ndoi:10.5555/paged"

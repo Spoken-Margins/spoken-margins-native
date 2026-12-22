@@ -23,6 +23,9 @@ extension LiveSession {
         guard let index = margins.firstIndex(where: { $0.id == id }),
               let offered = margins[index].heardPlace ?? photoPageOffer(forMarginId: id) else { return false }
         margins[index].place = offered
+        // A time kept on the listener's tap (a player's time read from a screenshot, #5838) is where the Margin sits:
+        // a clock session places Margins by `listenerPositionMs`, never by `place`. A paper book has no clock.
+        if offered.unit == .time, kind != .paper { margins[index].listenerPositionMs = Int(offered.value.rounded()) }
         margins[index].declinedHeardPlace = nil
         return true
     }
@@ -38,25 +41,40 @@ extension LiveSession {
 
     // MARK: A page number read from a photo (#2708)
 
-    /// The page checkpoint a photo may offer is a page, so only a session placed by pages (or not yet placed by
-    /// anything) can take it: a percent or a clock session would ignore a page checkpoint.
-    private var takesPageCheckpoint: Bool { positionUnit == nil || positionUnit == .page }
+    /// The checkpoints a photo may offer this session: a page number for a session placed by pages, a player's time
+    /// read from a screenshot (#5838) for one placed by the clock, either for one not placed yet. A paper book never
+    /// takes a time. A percent or chapter session takes neither.
+    private var photoCheckpointUnits: Set<LiveSessionPlace.Unit> {
+        switch positionUnit {
+        case nil: kind == .paper ? [.page] : [.page, .time]
+        case .page?: [.page]
+        case .time?: [.time]
+        case .percent?, .chapter?: []
+        }
+    }
 
     /// True when this Margin's photo should be read for a page number now: it has a photo that keeps the rules, it has
     /// not been read, nothing already places it, and the session could use a page.
     public func needsPageRead(forMarginId id: String) -> Bool {
         guard let margin = margins.first(where: { $0.id == id }) else { return false }
         return margin.validPhoto != nil && margin.photoRead != true && margin.place == nil
-            && margin.declinedHeardPlace != true && takesPageCheckpoint
+            && margin.declinedHeardPlace != true && !photoCheckpointUnits.isEmpty
     }
 
     /// Records what reading the photo found. A page is stored only as an offer; it is not the Margin's place until the
     /// listener keeps it. False when the Margin is gone or was already read.
     @discardableResult
     public mutating func recordPageRead(_ page: LiveSessionPlace?, forMarginId id: String) -> Bool {
+        recordPhotoRead(page.map { [$0] } ?? [], forMarginId: id)
+    }
+
+    /// Records what reading the photo found, as `LiveSessionPagePhoto.places` lists it: the first checkpoint this
+    /// session can use is kept as the offer, the rest are dropped. False when the Margin is gone or was already read.
+    @discardableResult
+    public mutating func recordPhotoRead(_ found: [LiveSessionPlace], forMarginId id: String) -> Bool {
         guard let index = margins.firstIndex(where: { $0.id == id }), margins[index].photoRead != true else { return false }
         margins[index].photoRead = true
-        margins[index].photoPlace = page?.unit == .page ? page : nil
+        margins[index].photoPlace = found.first { photoCheckpointUnits.contains($0.unit) }
         return true
     }
 
@@ -65,8 +83,8 @@ extension LiveSession {
     /// a page.
     public func photoPageOffer(forMarginId id: String) -> LiveSessionPlace? {
         guard let margin = margins.first(where: { $0.id == id }), margin.validPhoto != nil, margin.place == nil,
-              margin.declinedHeardPlace != true, margin.heardPlace == nil, takesPageCheckpoint,
-              let page = margin.photoPlace, page.unit == .page else { return nil }
+              margin.declinedHeardPlace != true, margin.heardPlace == nil,
+              let page = margin.photoPlace, photoCheckpointUnits.contains(page.unit) else { return nil }
         return page
     }
 }

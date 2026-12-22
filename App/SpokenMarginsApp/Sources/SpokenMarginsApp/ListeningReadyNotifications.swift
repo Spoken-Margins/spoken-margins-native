@@ -30,7 +30,10 @@ final class ListeningReadyNotifications: NSObject, UNUserNotificationCenterDeleg
     }
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
         let itemID = response.notification.request.content.userInfo["listeningEditionItemID"] as? String
+        // A meeting reminder (#6059): its tap starts that meeting's live session.
+        let meetingID = response.notification.request.content.userInfo[CalendarLink.meetingIdKey] as? String
         Task { @MainActor in
+            if let meetingID { CalendarLink.shared.openFromReminder(meetingId: meetingID) }
             if let itemID {
                 Self.pendingItemID = itemID
                 NotificationCenter.default.post(name: Self.opened, object: nil)

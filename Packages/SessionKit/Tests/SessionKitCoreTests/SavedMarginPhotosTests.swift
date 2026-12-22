@@ -58,14 +58,32 @@ final class SavedMarginPhotosTests: XCTestCase {
             links: ["live-a": "saved-a", "live-b": "saved-b"]
         )])
 
-        XCTAssertEqual(photos.photo(forMarginId: "saved-a")?.photo, photo(margin: "live-a"))
-        XCTAssertNil(photos.photo(forMarginId: "saved-b"), "the Margin without a photo has none")
-        XCTAssertNil(photos.photo(forMarginId: "live-a"), "the live id is not a saved Margin's id")
+        XCTAssertEqual(photos.photo(itemId: "item-1", savedId: "saved-a")?.photo, photo(margin: "live-a"))
+        XCTAssertNil(photos.photo(itemId: "item-1", savedId: "saved-b"), "the Margin without a photo has none")
+        XCTAssertNil(photos.photo(itemId: "item-1", savedId: "live-a"), "the live id is not a saved Margin's id")
+    }
+
+    /// #6435: the screens look a photo up by the Margin itself, which matches only the saved Margin the record links:
+    /// in the item's live-session session. Another Margin with the same bare id (another session, another item) has none.
+    func testTheLookupByMarginMatchesOnlyTheLinkedMargin() {
+        let photos = SavedMarginPhotos(records: [record(
+            itemId: "item-1", margins: [margin("live-a", withPhoto: true)], links: ["live-a": "saved-a"])])
+        var linked = interjection(displayText: nil, cleaned: nil, transcript: "x")
+        linked.id = "saved-a"
+        linked.sessionId = LiveSessionMarginPlacer.sessionId(itemId: "item-1")
+        XCTAssertEqual(photos.photo(for: linked)?.photo, photo(margin: "live-a"))
+        var otherSession = linked
+        otherSession.sessionId = "session-item-1-playback"
+        XCTAssertNil(photos.photo(for: otherSession), "another session's Margin with the same id")
+        var otherItem = linked
+        otherItem.itemId = "item-2"
+        otherItem.sessionId = LiveSessionMarginPlacer.sessionId(itemId: "item-2")
+        XCTAssertNil(photos.photo(for: otherItem), "another item's live-session Margin with the same id")
     }
 
     func testARecordWithoutLinksAddsNothing() {
         let photos = SavedMarginPhotos(records: [record(itemId: "item-1", margins: [margin("live-a", withPhoto: true)], links: nil)])
-        XCTAssertNil(photos.photo(forMarginId: "live-a"))
+        XCTAssertNil(photos.photo(itemId: "item-1", savedId: "live-a"))
         XCTAssertTrue(photos.byMarginId.isEmpty)
         XCTAssertTrue(photos.marginIdsByItem.isEmpty)
     }
@@ -73,13 +91,13 @@ final class SavedMarginPhotosTests: XCTestCase {
     func testARecordWhoseMarginsHaveNoPhotoAddsNothing() {
         let photos = SavedMarginPhotos(records: [record(
             itemId: "item-1", margins: [margin("live-a", withPhoto: false)], links: ["live-a": "saved-a"])])
-        XCTAssertNil(photos.photo(forMarginId: "saved-a"))
+        XCTAssertNil(photos.photo(itemId: "item-1", savedId: "saved-a"))
         XCTAssertTrue(photos.marginIdsByItem.isEmpty)
     }
 
     func testAPhotoThatBreaksTheRulesIsLeftOut() throws {
         try record(itemId: "item-1", margins: [margin("live-a", withPhoto: true)], links: ["live-a": "saved-a"]).save(in: directory)
-        XCTAssertNotNil(SavedMarginPhotos.load(from: directory).photo(forMarginId: "saved-a"), "the untampered file has the photo")
+        XCTAssertNotNil(SavedMarginPhotos.load(from: directory).photo(itemId: "item-1", savedId: "saved-a"), "the untampered file has the photo")
 
         // `path` is private(set), so the file is the only way in. JSONEncoder escapes slashes, so edit the JSON as a
         // tree rather than as a string.
@@ -96,7 +114,7 @@ final class SavedMarginPhotosTests: XCTestCase {
 
         let reread = try XCTUnwrap(LiveSessionRecord.load(itemId: "item-1", from: directory))
         XCTAssertEqual(reread.session.margins.first?.photo?.path, "../outside.jpg", "the file really holds the bad path")
-        XCTAssertNil(SavedMarginPhotos.load(from: directory).photo(forMarginId: "saved-a"))
+        XCTAssertNil(SavedMarginPhotos.load(from: directory).photo(itemId: "item-1", savedId: "saved-a"))
     }
 
     func testAnIdNotInTheLinksHasNoPhoto() {
@@ -105,8 +123,8 @@ final class SavedMarginPhotosTests: XCTestCase {
             margins: [margin("live-a", withPhoto: true), margin("live-b", withPhoto: true)],
             links: ["live-a": "saved-a"]
         )])
-        XCTAssertNotNil(photos.photo(forMarginId: "saved-a"))
-        XCTAssertNil(photos.photo(forMarginId: "friend-margin"), "a friend's Margin on the item is never in the links")
+        XCTAssertNotNil(photos.photo(itemId: "item-1", savedId: "saved-a"))
+        XCTAssertNil(photos.photo(itemId: "item-1", savedId: "friend-margin"), "a friend's Margin on the item is never in the links")
         XCTAssertEqual(photos.marginIdsByItem["item-1"], ["saved-a"], "a live Margin with no saved id is left out")
     }
 
@@ -116,7 +134,7 @@ final class SavedMarginPhotosTests: XCTestCase {
             margins: [margin("live-a", withPhoto: true), margin("live-b", withPhoto: true)],
             links: ["live-a": "saved-x", "live-b": "saved-x"]
         )])
-        XCTAssertEqual(photos.photo(forMarginId: "saved-x")?.photo, photo(margin: "live-a"))
+        XCTAssertEqual(photos.photo(itemId: "item-1", savedId: "saved-x")?.photo, photo(margin: "live-a"))
         XCTAssertEqual(photos.marginIdsByItem["item-1"], ["saved-x"])
     }
 
@@ -128,28 +146,30 @@ final class SavedMarginPhotosTests: XCTestCase {
 
         photos.remove(itemId: "item-1")
 
-        XCTAssertNil(photos.photo(forMarginId: "saved-1"))
-        XCTAssertNotNil(photos.photo(forMarginId: "saved-2"))
+        XCTAssertNil(photos.photo(itemId: "item-1", savedId: "saved-1"))
+        XCTAssertNotNil(photos.photo(itemId: "item-2", savedId: "saved-2"))
         XCTAssertNil(photos.marginIdsByItem["item-1"])
         photos.remove(itemId: "no-such-item") // harmless
-        XCTAssertNotNil(photos.photo(forMarginId: "saved-2"))
+        XCTAssertNotNil(photos.photo(itemId: "item-2", savedId: "saved-2"))
     }
 
-    func testASavedIdTwoItemsNameStaysWithTheFirstAndSurvivesTheOthersRemoval() {
-        // Saved Margin ids are unique rows, so this is damaged data; removing one item must never strip the other.
+    func testTwoItemsWithTheSameSavedIdKeepTheirOwnPhotos() {
+        // Each item's live-session placer numbers its Margins from the start, so two items' records can name the same
+        // saved id (#6435). Each keeps its own photo, and removing one never strips the other.
         var photos = SavedMarginPhotos(records: [
             record(itemId: "item-1", session: "s1", margins: [margin("a", withPhoto: true, session: "s1")], links: ["a": "saved-x"]),
             record(itemId: "item-2", session: "s2", margins: [margin("b", withPhoto: true, session: "s2")], links: ["b": "saved-x"]),
         ])
-        XCTAssertEqual(photos.photo(forMarginId: "saved-x")?.photo, photo(session: "s1", margin: "a"))
-        XCTAssertNil(photos.marginIdsByItem["item-2"])
+        XCTAssertEqual(photos.photo(itemId: "item-1", savedId: "saved-x")?.photo, photo(session: "s1", margin: "a"))
+        XCTAssertEqual(photos.photo(itemId: "item-2", savedId: "saved-x")?.photo, photo(session: "s2", margin: "b"))
 
         photos.remove(itemId: "item-2")
 
-        XCTAssertEqual(photos.photo(forMarginId: "saved-x")?.photo, photo(session: "s1", margin: "a"))
+        XCTAssertEqual(photos.photo(itemId: "item-1", savedId: "saved-x")?.photo, photo(session: "s1", margin: "a"))
+        XCTAssertNil(photos.photo(itemId: "item-2", savedId: "saved-x"))
     }
 
-    func testAMergeGivesACollidingIdToTheTouchedItem() {
+    func testAMergeKeepsBothItemsWithTheSameSavedId() {
         let loaded = SavedMarginPhotos(records: [
             record(itemId: "item-1", session: "s1", margins: [margin("a", withPhoto: true, session: "s1")], links: ["a": "saved-x"]),
         ])
@@ -158,7 +178,8 @@ final class SavedMarginPhotosTests: XCTestCase {
 
         let merged = current.merging(loaded: loaded, touchedItemIds: ["item-2"])
 
-        XCTAssertEqual(merged.photo(forMarginId: "saved-x")?.photo, photo(session: "s2", margin: "b"))
+        XCTAssertEqual(merged.photo(itemId: "item-2", savedId: "saved-x")?.photo, photo(session: "s2", margin: "b"))
+        XCTAssertEqual(merged.photo(itemId: "item-1", savedId: "saved-x")?.photo, photo(session: "s1", margin: "a"))
     }
 
     func testAddingARecordAgainReplacesItsEntries() {
@@ -168,8 +189,8 @@ final class SavedMarginPhotosTests: XCTestCase {
 
         photos.add(record(itemId: "item-1", margins: [margin("b", withPhoto: true)], links: ["b": "saved-b"]))
 
-        XCTAssertNil(photos.photo(forMarginId: "saved-a"), "the old entry does not linger")
-        XCTAssertNotNil(photos.photo(forMarginId: "saved-b"))
+        XCTAssertNil(photos.photo(itemId: "item-1", savedId: "saved-a"), "the old entry does not linger")
+        XCTAssertNotNil(photos.photo(itemId: "item-1", savedId: "saved-b"))
         XCTAssertEqual(photos.marginIdsByItem["item-1"], ["saved-b"])
     }
 
@@ -186,9 +207,9 @@ final class SavedMarginPhotosTests: XCTestCase {
 
         let merged = current.merging(loaded: loaded, touchedItemIds: ["item-3", "item-2"])
 
-        XCTAssertNotNil(merged.photo(forMarginId: "saved-1"), "an untouched item comes from the load")
-        XCTAssertNil(merged.photo(forMarginId: "saved-2"), "an item purged after the load began does not come back")
-        XCTAssertNotNil(merged.photo(forMarginId: "saved-3"), "an item saved after the load began is kept")
+        XCTAssertNotNil(merged.photo(itemId: "item-1", savedId: "saved-1"), "an untouched item comes from the load")
+        XCTAssertNil(merged.photo(itemId: "item-2", savedId: "saved-2"), "an item purged after the load began does not come back")
+        XCTAssertNotNil(merged.photo(itemId: "item-3", savedId: "saved-3"), "an item saved after the load began is kept")
         XCTAssertEqual(Set(merged.marginIdsByItem.keys), ["item-1", "item-3"])
     }
 
@@ -201,8 +222,8 @@ final class SavedMarginPhotosTests: XCTestCase {
 
         let merged = current.merging(loaded: loaded, touchedItemIds: ["item-1"])
 
-        XCTAssertNil(merged.photo(forMarginId: "saved-a"), "the stale loaded entry loses to the newer save")
-        XCTAssertNotNil(merged.photo(forMarginId: "saved-b"))
+        XCTAssertNil(merged.photo(itemId: "item-1", savedId: "saved-a"), "the stale loaded entry loses to the newer save")
+        XCTAssertNotNil(merged.photo(itemId: "item-1", savedId: "saved-b"))
     }
 
     // MARK: Loading from disk
@@ -215,8 +236,8 @@ final class SavedMarginPhotosTests: XCTestCase {
 
         let photos = SavedMarginPhotos.load(from: directory)
 
-        XCTAssertEqual(photos.photo(forMarginId: "saved-1")?.photo, photo(session: "s1", margin: "a"))
-        XCTAssertNil(photos.photo(forMarginId: "saved-2"))
+        XCTAssertEqual(photos.photo(itemId: "item-1", savedId: "saved-1")?.photo, photo(session: "s1", margin: "a"))
+        XCTAssertNil(photos.photo(itemId: "item-2", savedId: "saved-2"))
         XCTAssertEqual(Array(photos.marginIdsByItem.keys), ["item-1"])
     }
 

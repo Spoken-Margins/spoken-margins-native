@@ -201,12 +201,14 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
                 throw SessionKitError.persistenceFailed("prepare_quarantine_restore_read")
             }
             var rows: [(kind: String, id: String, payload: String, quarantinedAt: String)] = []
-            while sqlite3_step(statement) == SQLITE_ROW {
+            defer { if statement != nil { sqlite3_finalize(statement) } }
+            try forEachSQLiteRow(statement, name: "quarantine_restore_read") {
                 guard let kind = sqlite3_column_text(statement, 0), let id = sqlite3_column_text(statement, 1),
-                      let payload = sqlite3_column_text(statement, 2), let at = sqlite3_column_text(statement, 3) else { continue }
+                      let payload = sqlite3_column_text(statement, 2), let at = sqlite3_column_text(statement, 3) else { return }
                 rows.append((String(cString: kind), String(cString: id), String(cString: payload), String(cString: at)))
             }
             sqlite3_finalize(statement)
+            statement = nil
             for row in rows {
                 guard let data = row.payload.data(using: .utf8),
                       let columns = restoredColumns(kind: row.kind, from: data),
@@ -287,7 +289,7 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         for (index, value) in values.enumerated() {
             bind(statement, index: Int32(index + 1), value: value)
         }
-        return sqlite3_step(statement) == SQLITE_ROW
+        return try stepToFirstSQLiteRow(statement, name: "quarantine_restore_check")
     }
 
     private func deleteQuarantinedRow(kind: String, id: String) throws {
@@ -465,7 +467,7 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
                 throw SessionKitError.persistenceFailed("prepare_has_active_interjection")
             }
             defer { sqlite3_finalize(statement) }
-            found = sqlite3_step(statement) == SQLITE_ROW
+            found = try stepToFirstSQLiteRow(statement, name: "has_active_interjection")
             return found
         }
     }
@@ -572,6 +574,16 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
     }
 
     private static func pendingKey(sessionId: String, id: String) -> String { "\(sessionId)\u{1F}\(id)" }
+
+    /// The Listen Back thoughts that were never transcribed and now read as failed (#6410), from every session. Read only.
+    public func strandedListenBackThoughts() throws -> [Interjection] {
+        // A text match only narrows the rows to decode; the rule is `StrandedListenBackThought.isStranded`.
+        let candidates: [Interjection] = try query(
+            "SELECT kind, id, payload FROM records WHERE kind = ? AND payload LIKE ?;",
+            ["interjection", "%" + ListenBackItem.thoughtIdPrefix + "%"]
+        )
+        return candidates.filter(StrandedListenBackThought.isStranded)
+    }
 
     /// Every audio path any stored Margin names, read from the stored JSON itself: live rows, rows that no
     /// longer decode as a Margin, and rows already moved to quarantine. It is the check that no Margin
@@ -1493,7 +1505,7 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
             defer { sqlite3_finalize(statement) }
             bind(statement, index: 1, value: "item")
             bind(statement, index: 2, value: id)
-            found = sqlite3_step(statement) == SQLITE_ROW
+            found = try stepToFirstSQLiteRow(statement, name: "has_item_row")
             return found
         }
     }
@@ -2290,10 +2302,10 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
             for (index, value) in values.enumerated() {
                 bind(statement, index: Int32(index + 1), value: value)
             }
-            while sqlite3_step(statement) == SQLITE_ROW {
+            try forEachSQLiteRow(statement, name: "query") {
                 guard let rawKind = sqlite3_column_text(statement, 0),
                       let rawID = sqlite3_column_text(statement, 1),
-                      let raw = sqlite3_column_text(statement, 2) else { continue }
+                      let raw = sqlite3_column_text(statement, 2) else { return }
                 rows.append((kind: String(cString: rawKind), id: String(cString: rawID), payload: String(cString: raw)))
             }
             sqlite3_finalize(statement)
@@ -2345,14 +2357,17 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         ) == SQLITE_OK else {
             throw SessionKitError.persistenceFailed("prepare_session_timestamp_migration")
         }
+        defer { if statement != nil { sqlite3_finalize(statement) } }
         var updates: [(id: String, payload: String)] = []
-        while sqlite3_step(statement) == SQLITE_ROW {
+        // A read that fails part way throws: the schema version is set only after this, so the next open migrates
+        // every session instead of leaving the unread ones unmigrated for good.
+        try forEachSQLiteRow(statement, name: "session_timestamp_migration") {
             guard let rawID = sqlite3_column_text(statement, 0),
                   let rawPayload = sqlite3_column_text(statement, 1),
                   let rawUpdatedAt = sqlite3_column_text(statement, 2),
                   let data = String(cString: rawPayload).data(using: .utf8),
                   var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                continue
+                return
             }
             let id = String(cString: rawID)
             let timestamp = Self.iso8601Timestamp(fromSQLite: String(cString: rawUpdatedAt))
@@ -2362,7 +2377,7 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
                 object["completedAt"] = object["status"] as? String == "finished" ? timestamp : NSNull()
             }
             guard let migrated = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
-                  let payload = String(data: migrated, encoding: .utf8) else { continue }
+                  let payload = String(data: migrated, encoding: .utf8) else { return }
             updates.append((id, payload))
         }
         sqlite3_finalize(statement)
@@ -2532,7 +2547,7 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         }
         defer { sqlite3_finalize(statement) }
         bind(statement, index: 1, value: key)
-        guard sqlite3_step(statement) == SQLITE_ROW,
+        guard try stepToFirstSQLiteRow(statement, name: "metadata_read"),
               let raw = sqlite3_column_text(statement, 0) else { return nil }
         return String(cString: raw)
     }
@@ -2942,8 +2957,8 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
             }
             defer { sqlite3_finalize(statement) }
             bind(statement, index: 1, value: "item")
-            while sqlite3_step(statement) == SQLITE_ROW {
-                guard let raw = sqlite3_column_text(statement, 0) else { continue }
+            try forEachSQLiteRow(statement, name: "all_item_ids") {
+                guard let raw = sqlite3_column_text(statement, 0) else { return }
                 itemIds.append(String(cString: raw))
             }
             return itemIds
@@ -2969,8 +2984,8 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
             }
             defer { sqlite3_finalize(statement) }
             bind(statement, index: 1, value: Self.structuredDocumentKind)
-            while sqlite3_step(statement) == SQLITE_ROW {
-                guard let raw = sqlite3_column_text(statement, 0) else { continue }
+            try forEachSQLiteRow(statement, name: "structured_document_item_ids") {
+                guard let raw = sqlite3_column_text(statement, 0) else { return }
                 itemIds.insert(String(cString: raw))
             }
             return itemIds
@@ -3142,8 +3157,8 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
             for (offset, value) in bindings.enumerated() { bind(statement, index: Int32(3 + offset), value: value) }
             var counts: [String: (total: Int, new: Int)] = [:]
             var anyNewNote = false
-            while sqlite3_step(statement) == SQLITE_ROW {
-                guard let raw = sqlite3_column_text(statement, 0) else { continue }
+            try forEachSQLiteRow(statement, name: "shared_margin_tallies") {
+                guard let raw = sqlite3_column_text(statement, 0) else { return }
                 rowCount += 1
                 counts[String(cString: raw)] = (Int(sqlite3_column_int64(statement, 1)), Int(sqlite3_column_int64(statement, 2)))
                 anyNewNote = anyNewNote || sqlite3_column_int64(statement, 3) > 0
@@ -3171,8 +3186,8 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
         bind(statement, index: 2, value: "imported_commentary_layer")
         for (offset, value) in bindings.enumerated() { bind(statement, index: Int32(3 + offset), value: value) }
         var replies: [String: Int] = [:]
-        while sqlite3_step(statement) == SQLITE_ROW {
-            guard let item = sqlite3_column_text(statement, 0) else { continue }
+        try forEachSQLiteRow(statement, name: "shared_margin_replies") {
+            guard let item = sqlite3_column_text(statement, 0) else { return }
             replies[String(cString: item)] = Int(sqlite3_column_int64(statement, 1))
         }
         return replies
@@ -3190,8 +3205,8 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
         bind(statement, index: 2, value: "imported_commentary_layer")
         for (offset, value) in bindings.enumerated() { bind(statement, index: Int32(3 + offset), value: value) }
         var senders: [String: [SharedMarginTally.Sender]] = [:]
-        while sqlite3_step(statement) == SQLITE_ROW {
-            guard let item = sqlite3_column_text(statement, 0) else { continue }
+        try forEachSQLiteRow(statement, name: "shared_margin_senders") {
+            guard let item = sqlite3_column_text(statement, 0) else { return }
             let id = sqlite3_column_text(statement, 1).map { String(cString: $0) }
             let name = sqlite3_column_text(statement, 2).map { String(cString: $0) }
             senders[String(cString: item), default: []].append(
@@ -3232,9 +3247,9 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
             for (offset, value) in bindings.enumerated() { bind(statement, index: Int32(3 + offset), value: value) }
             let formatter = ISO8601DateFormatter()
             var arrivals: [String: Date] = [:]
-            while sqlite3_step(statement) == SQLITE_ROW {
+            try forEachSQLiteRow(statement, name: "friend_margins_arrivals") {
                 guard let item = sqlite3_column_text(statement, 0), let raw = sqlite3_column_text(statement, 1),
-                      let date = formatter.date(from: String(cString: raw)) else { continue }
+                      let date = formatter.date(from: String(cString: raw)) else { return }
                 rowCount += 1
                 arrivals[String(cString: item)] = date
             }
@@ -3256,8 +3271,8 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
         bind(statement, index: 2, value: "imported_commentary_layer")
         for (offset, value) in bindings.enumerated() { bind(statement, index: Int32(3 + offset), value: value) }
         var unmet: [String: Int] = [:]
-        while sqlite3_step(statement) == SQLITE_ROW {
-            guard let item = sqlite3_column_text(statement, 0) else { continue }
+        try forEachSQLiteRow(statement, name: "new_notes") {
+            guard let item = sqlite3_column_text(statement, 0) else { return }
             let words = sqlite3_column_text(statement, 1).map { String(cString: $0) } ?? ""
             if !SharedMarginHearing.noteCanBeMet(words: words, readAloudChoice: sqlite3_column_int64(statement, 2) != 0) {
                 unmet[String(cString: item), default: 0] += 1
@@ -3278,7 +3293,7 @@ extension SQLiteSessionStore: StructuredDocumentRepository {
             bind(statement, index: 1, value: "imported_commentary_interjection")
             bind(statement, index: 2, value: "imported_commentary_layer")
             var steps: [String] = []
-            while sqlite3_step(statement) == SQLITE_ROW {
+            try forEachSQLiteRow(statement, name: "shared_margin_tallies_plan") {
                 if let raw = sqlite3_column_text(statement, 3) { steps.append(String(cString: raw)) }
             }
             return steps

@@ -57,9 +57,18 @@ struct ItemStartControls: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("item.arrival.waitingLine")
         }
+        // Pinned at the bottom, the second choice sits above the main button, never under it: it comes when the audio is
+        // ready or a friend's Margins arrive, and under Play it pushed Play up as the listener reached for it (#6479).
+        // Above it, its arrival moves no button. In the scrolling content (accessibility sizes) Play isn't there.
+        if placement == .pinned { secondChoice }
         if shows(.mainButton) {
             mainButton
         }
+        if placement == .inline { secondChoice }
+    }
+
+    @ViewBuilder
+    private var secondChoice: some View {
         if shows(.secondChoice), let secondaryTitle = choices.secondaryTitle, let secondaryAction = choices.secondaryAction {
             Button(action: onSecondChoice) {
                 // Words only, as on the screens the owner reviewed (#3247): the line already says whose Margins.
@@ -73,7 +82,9 @@ struct ItemStartControls: View {
             .accessibilityLabel(choices.secondaryAccessibilityLabel ?? secondaryTitle)
             .accessibilityIdentifier(
                 secondaryAction == .reviewNewMargins(thenContinue: false) ? "item.reviewNewMargins.button"
-                    : secondaryAction == .reviewOwnMargins ? "item.reviewOwnMargins.button" : "item.listenWithout.button")
+                    : secondaryAction == .reviewOwnMargins ? "item.reviewOwnMargins.button"
+                    : secondaryAction == .hearChanges ? "item.hearChanges.button"
+                    : secondaryAction == .play ? "item.playWholeDraft.button" : "item.listenWithout.button")
         }
     }
 

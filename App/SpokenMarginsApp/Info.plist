@@ -116,6 +116,8 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Spoken Margins uses the camera only when you tap Photo, to take a picture of the page or board for your Margin. The picture stays on this device and is never sent with a shared Margin.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Spoken Margins reads your calendar on this phone to offer a live session when a meeting is about to start, filled in with its name, who is there and the invite's notes. A meeting's name, people and notes go into its session. They leave the phone when you share that session, and the name also goes with its Margins if you send Margins to Readwise or a notes folder.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Spoken Margins records your spoken Margins while you listen. Recordings stay on your phone unless you choose to share them.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

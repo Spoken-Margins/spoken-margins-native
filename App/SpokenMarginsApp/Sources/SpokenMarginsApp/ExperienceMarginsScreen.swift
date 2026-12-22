@@ -558,7 +558,7 @@ struct ExperienceMarginsScreen: View, Equatable {
         // A live-session photo sits after the text at standard sizes and under it at accessibility sizes, inside the
         // row's tap area, so the leading icon keeps its meaning (#4180). No photo, no slot. The key is the Margin's own
         // id; `row.id` is the composite "session::interjection" id.
-        let photo = photoIndex.photo(forMarginId: row.interjection.id)
+        let photo = photoIndex.photo(for: row.interjection)
         // The row plays the Margin's moment; the chevron beside it opens details (#1866).
         return Button { tapOwnRow(row) } label: {
             HStack(alignment: .top, spacing: 12) {

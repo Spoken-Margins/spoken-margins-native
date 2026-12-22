@@ -5,10 +5,12 @@ import SwiftUI
 /// voice coming and going on its own never moves the auto-play switch and Nearby Margins.
 struct NowStatusLineSlot<Content: View>: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// On its side as the one pane line, one line at every size (#5490 Design, Screen 1).
+    var singleLine = false
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        let lines = dynamicTypeSize.isAccessibilitySize ? 2 : 1
+        let lines = !singleLine && dynamicTypeSize.isAccessibilitySize ? 2 : 1
         KeepsRoom(alignment: .topLeading) {
             Text(String(repeating: "Finished\n", count: lines - 1) + "Finished")
                 .font(.subheadline.weight(.semibold))

@@ -1,0 +1,38 @@
+{
+  "schemaVersion": "spoken-margins.link-list.v1",
+  "title": "Crash course: Chips",
+  "by": "Claude",
+  "entries": [
+    {
+      "url": "https://example.org/rsi-review",
+      "title": "How Close Is Recursive Self-Improvement? A Review of the Evidence",
+      "stops": [
+        {
+          "quote": "The case for a fast takeoff rests almost entirely on one assumption",
+          "note": "The claim the whole review defends"
+        },
+        {
+          "quote": "Automated research assistants already shorten the loop from idea to result",
+          "note": "You've heard this argument before; skip if you like",
+          "heard": true
+        }
+      ]
+    },
+    {
+      "url": "https://example.org/episode-1",
+      "title": "The chip war, episode 1",
+      "stops": [
+        {
+          "quote": "Export rules changed in October and the fabs had a year to adapt",
+          "note": "Where the export rules come in",
+          "at": "0:12:34",
+          "chapter": "Export rules"
+        }
+      ]
+    },
+    {
+      "url": "https://example.org/article-2",
+      "title": "A short article"
+    }
+  ]
+}

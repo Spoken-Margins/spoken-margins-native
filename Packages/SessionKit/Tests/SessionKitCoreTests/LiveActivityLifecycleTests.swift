@@ -96,14 +96,16 @@ final class LiveActivityLifecycleTests: XCTestCase {
         var lifecycle = LiveActivityLifecycle()
         _ = lifecycle.observe(sessionId: "s1", isListening: true, isPaused: false, now: start)
         let callStarted = start.addingTimeInterval(1)
+        let callLimit = LiveActivityLifecycle.interruptedPauseLimit
+        lifecycle.audioInterruptionBegan()
         XCTAssertEqual(
             lifecycle.observe(sessionId: "s1", isListening: false, isPaused: true, now: callStarted),
-            .show(staleDate: callStarted.addingTimeInterval(limit))
+            .show(staleDate: callStarted.addingTimeInterval(callLimit))
         )
         XCTAssertNil(lifecycle.audioInterruptionEnded(.audioMayStart))
         XCTAssertEqual(
-            lifecycle.observe(sessionId: "s1", isListening: false, isPaused: true, now: callStarted.addingTimeInterval(300)),
-            .show(staleDate: callStarted.addingTimeInterval(limit)),
+            lifecycle.observe(sessionId: "s1", isListening: false, isPaused: true, now: callStarted.addingTimeInterval(600)),
+            .show(staleDate: callStarted.addingTimeInterval(callLimit)),
             "still shown after the call, ready to resume"
         )
     }
@@ -159,7 +161,7 @@ final class LiveActivityLifecycleTests: XCTestCase {
         XCTAssertNil(call.handOffIfDue(appInBackground: true, now: start.addingTimeInterval(1 + grace)))
         XCTAssertEqual(
             call.observe(sessionId: "s1", isListening: false, isPaused: true, now: start.addingTimeInterval(600)),
-            .show(staleDate: start.addingTimeInterval(1 + limit)),
+            .show(staleDate: start.addingTimeInterval(1 + LiveActivityLifecycle.interruptedPauseLimit)),
             "the card stays for the listener to resume after the call"
         )
 

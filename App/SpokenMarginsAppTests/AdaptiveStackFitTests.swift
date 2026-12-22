@@ -284,6 +284,12 @@ final class FirstRunArticleSheetFitTests: XCTestCase {
         }
     }
 
+    /// With the tasters under Paste (#6005) the sheet opens at half height, and still full height at the accessibility sizes.
+    func testTheArticleSheetOpensTallerWithTasters() {
+        XCTAssertEqual(FirstRunArticleSheet.detents(for: .large, showsTasters: true), [.medium, .large])
+        XCTAssertEqual(FirstRunArticleSheet.detents(for: .accessibility3, showsTasters: true), [.large])
+    }
+
     /// A step's circle is at least as high as its number at every size, so the number stays inside it; at the
     /// default size it is the 26 pt circle it was.
     func testAStepNumberStaysInsideItsCircle() {
@@ -333,5 +339,83 @@ final class YourAIRowLabelFitTests: XCTestCase {
         renderer.proposedSize = ProposedViewSize(width: Self.width, height: nil)
         renderer.scale = 2
         return renderer.uiImage?.size.height ?? 0
+    }
+}
+
+/// The collection screen's header buttons at the largest text size (#6404): the Desk saw "Add to Que…" at AX5, a system
+/// `Label` in a bordered button carrying a vertical `fixedSize`. Each button is offered the column's width, with and
+/// without a container's one-line limit, and must take the same height both ways, so the limit cut nothing. At the default size `WholeTitleLabel` must be exactly the height the old system `Label` was.
+@MainActor
+final class CollectionHeaderButtonsFitTests: XCTestCase {
+    /// iPhone 17 and iPhone SE widths less the screen's 16 pt padding on each side.
+    private static let widths: [CGFloat] = [370, 343]
+
+    func testEachHeaderTitleWrapsInFullAtAX5() {
+        let ax5 = DynamicTypeSize.accessibility5
+        let queue = LibraryBulkAction.addToQueue
+        for width in Self.widths {
+            let free = height(of: Button {} label: { WholeTitleLabel(queue.title, systemImage: queue.symbol) }
+                .buttonStyle(.bordered), size: ax5, width: width)
+            let limited = height(of: Button {} label: { WholeTitleLabel(queue.title, systemImage: queue.symbol) }
+                .buttonStyle(.bordered).lineLimit(1), size: ax5, width: width)
+            XCTAssertGreaterThan(free, 0, "\(queue.title) did not render")
+            XCTAssertEqual(limited, free, accuracy: 0.5,
+                           "\(width) pt: under a one-line limit \"\(queue.title)\" took \(limited) pt, not its whole \(free) pt: cut short")
+            for plan in [LibraryCollectionPlayPlan.Label.playAgain, .continue, .start] {
+                let free = height(of: Button {} label: { WholeTitleLabel(plan.rawValue, systemImage: "play.fill") }
+                    .buttonStyle(PrimaryButtonStyle()), size: ax5, width: width)
+                let limited = height(of: Button {} label: { WholeTitleLabel(plan.rawValue, systemImage: "play.fill") }
+                    .buttonStyle(PrimaryButtonStyle()).lineLimit(1), size: ax5, width: width)
+                XCTAssertGreaterThan(free, 0, "\(plan.rawValue) did not render")
+                XCTAssertEqual(limited, free, accuracy: 0.5, "\(width) pt: \"\(plan.rawValue)\" was cut under a one-line limit")
+            }
+        }
+    }
+
+    /// No word of a header title is wider than its button at AX5, so a title wraps between words and never inside one
+    /// ("Con / tinue", #1939). The title sits under its icon there, so its room is the width less the button's padding
+    /// (16 pt a side for Play All, about 12 for a bordered button).
+    func testNoHeaderWordIsWiderThanItsRoomAtAX5() {
+        let ax5 = DynamicTypeSize.accessibility5
+        let width = Self.widths.min() ?? 343
+        let playWords = [LibraryCollectionPlayPlan.Label.playAgain, .continue, .start].flatMap { $0.rawValue.split(separator: " ") }
+        let checks: [(words: [Substring], font: Font, padding: CGFloat)] = [
+            (playWords, .headline, 32),
+            (LibraryBulkAction.addToQueue.title.split(separator: " "), .body, 24),
+        ]
+        for check in checks {
+            let room = width - check.padding
+            for word in check.words {
+                let wide = size(of: Text(String(word)).font(check.font).fixedSize(), size: ax5).width
+                XCTAssertLessThanOrEqual(wide, room, "AX5, \(width) pt: \"\(word)\" is \(wide) pt, the button has \(room) pt")
+            }
+        }
+    }
+
+    func testTheDefaultSizeLooksAsBefore() {
+        for size in [DynamicTypeSize.large, .xxxLarge] {
+            let before = height(of: Button {} label: {
+                Label(LibraryBulkAction.addToQueue.title, systemImage: LibraryBulkAction.addToQueue.symbol)
+                    .fixedSize(horizontal: false, vertical: true)
+            }.buttonStyle(.bordered), size: size, width: Self.widths[0])
+            let after = height(of: Button {} label: {
+                WholeTitleLabel(LibraryBulkAction.addToQueue.title, systemImage: LibraryBulkAction.addToQueue.symbol)
+            }.buttonStyle(.bordered), size: size, width: Self.widths[0])
+            XCTAssertGreaterThan(before, 0, "\(size): the old label did not render")
+            XCTAssertEqual(after, before, accuracy: 0.5, "\(size): the header button's height changed")
+        }
+    }
+
+    private func height(of view: some View, size: DynamicTypeSize, width: CGFloat) -> CGFloat {
+        let renderer = ImageRenderer(content: view.environment(\.dynamicTypeSize, size))
+        renderer.proposedSize = ProposedViewSize(width: width, height: nil)
+        renderer.scale = 2
+        return renderer.uiImage?.size.height ?? 0
+    }
+
+    private func size(of view: some View, size: DynamicTypeSize) -> CGSize {
+        let renderer = ImageRenderer(content: view.environment(\.dynamicTypeSize, size))
+        renderer.scale = 1
+        return renderer.uiImage?.size ?? .zero
     }
 }

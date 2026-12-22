@@ -669,8 +669,8 @@ def issue_sections(body: str) -> dict[str, str]:
 
 def design_text(comments: list[dict]) -> str | None:
     """The issue's newest Design comment (design_queue.is_design_comment: trusted, headed **Design**), capped, with
-    when it was posted, then each Design update posted after it (trusted, headed **Design update**), oldest first:
-    an update replaces some of the Design's values and leaves the rest standing, so the audit needs both (#5780).
+    when it was posted, then each Design update posted after it (trusted, headed **Design update** or, #6575, **Design
+    ruling**), oldest first: an update replaces some of the Design's values and leaves the rest standing, so the audit needs both (#5780).
     None when the issue has neither. The audit holds the PR to them (#3866, Done when 4)."""
     designs = [c for c in comments or [] if design_queue.is_design_comment(c)]
     newest = max(designs, key=design_queue.comment_time) if designs else None
@@ -688,7 +688,7 @@ def design_text(comments: list[dict]) -> str | None:
                     "may be in the text not shown: say so rather than calling it missing from the Design.]")
         parts.append(f"(posted {design_queue.comment_time(c) or 'at an unknown time'})\n{body}")
     if updates:
-        parts.append("Each Design update replaces only the values it names; where it differs from the Design above, "
+        parts.append("Each Design update or ruling replaces only the values it names; where it differs from the Design above, "
                      "the update is the Design.")
     return "\n\n".join(parts)
 

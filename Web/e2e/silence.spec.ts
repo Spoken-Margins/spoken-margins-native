@@ -4,6 +4,7 @@
 // An agent cannot hear: this proves the page's volume and speech calls, not what a speaker does.
 import { expect, test, type Page } from '@playwright/test';
 import { SILENT_TAG_ID } from './silence/silence-plugin.ts';
+import { canBuild, productionBuildLeaks } from './silence/production-build.ts';
 
 declare global {
   interface Window {
@@ -158,4 +159,14 @@ test('playing without a tap gets the same answer with the script as without it',
   info.annotations.push({ type: 'autoplay', description: `${browserName}: with script ${JSON.stringify(withScript)}; without ${JSON.stringify(withoutScript)}` });
   console.log(`autoplay without a tap, ${info.project.name}: with script ${JSON.stringify(withScript)}; without ${JSON.stringify(withoutScript)}`);
   expect(withScript.audible).toBe(withoutScript.audible);
+});
+
+// #6542: the build the deploy runs carries no silence code. A Node check, not a page: it needs Web/node_modules, which
+// only this suite's hosted job installs (Web/src/e2e-guard/silence-guard.test.ts skips without it), so it runs here,
+// once, in the laptop project.
+test('a normal production build has no silence code', async ({}, info) => {
+  test.skip(info.project.name !== 'laptop', 'a build check, not a browser one: once is enough');
+  test.setTimeout(180_000);
+  expect(canBuild(), 'Web/node_modules is not installed').toBe(true);
+  expect(productionBuildLeaks()).toEqual([]);
 });
