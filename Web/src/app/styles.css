@@ -2361,6 +2361,11 @@ body:not(:has(.mini-player)) .toasts {
 .lane-button {
   min-height: 44px;
   max-width: 100%;
+  min-width: 0;
+}
+
+.lane-button > span {
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3693,7 +3698,7 @@ body:not(:has(.mini-player)) .toasts {
   padding-right: 8px;
 }
 
-.np-dock-swap > [inert] {
+.np-dock-swap [inert] {
   visibility: hidden;
 }
 

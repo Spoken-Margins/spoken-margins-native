@@ -79,7 +79,7 @@ function useLandingLabel(landing: Landing | undefined): string | undefined {
  * a sender's Margin heard to its end may get the row (logic/answer-prompt.ts), and their last one brings the app card,
  * which waits until no row, composer, Sent line or Margin is on screen (logic/app-invite.ts).
  */
-function useAnswerFlow(composerOpen: boolean) {
+function useAnswerFlow(composerOpen: boolean, onMargins = false) {
   const player = usePlayer();
   const data = useData();
   const episode = player.episode;
@@ -146,10 +146,10 @@ function useAnswerFlow(composerOpen: boolean) {
 
   // One ask at a time: the card waits for the row, a composer, the Sent line and any Margin sounding.
   useEffect(() => {
-    if (!appDue || shownOffer || composerOpen || sent || arrivedId !== undefined) return;
+    if (!appDue || shownOffer || composerOpen || sent || arrivedId !== undefined || onMargins) return;
     if (offerAfter(browserStorage(), { moment: appDue, inApp })) setAppCard(true);
     setAppDue(undefined);
-  }, [appDue, shownOffer, composerOpen, sent, arrivedId, inApp]);
+  }, [appDue, shownOffer, composerOpen, sent, arrivedId, inApp, onMargins]);
 
   const onSent = (margin: Margin) => {
     markAnswered(browserStorage());
@@ -247,7 +247,12 @@ export function NowPlaying({
     setComposer(null);
     setClosedKind(kind);
   };
-  const flow = useAnswerFlow(composer !== null);
+  // Which of the two tabs shows, per episode (part of #3216): an episode with a friend's Margin still unheard opens on
+  // Margins, any other on Now. It is settled once, early, so hearing the last
+  // unheard Margin doesn't move the listener off the tab they are on; after that only their own tap changes it.
+  const [pinnedTab, setPinnedTab] = useState<{ episodeId: string; tab: PlaybackTab }>();
+  // The app card waits while the listener is on Margins: it takes Now's dock room (#6682).
+  const flow = useAnswerFlow(composer !== null, pinnedTab?.episodeId === player.episode?.id && pinnedTab?.tab === 'margins');
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !composer && !flow.pitch) onClose();
@@ -256,10 +261,6 @@ export function NowPlaying({
     return () => window.removeEventListener('keydown', onKey);
   }, [composer, onClose, flow.pitch]);
 
-  // Which of the two tabs shows, per episode (part of #3216): an episode with a friend's Margin still unheard opens on
-  // Margins, any other on Now. It is settled once, early, so hearing the last
-  // unheard Margin doesn't move the listener off the tab they are on; after that only their own tap changes it.
-  const [pinnedTab, setPinnedTab] = useState<{ episodeId: string; tab: PlaybackTab }>();
   // "That was X's last Margin" in the pill, hidden by a tap for this episode while the player stays open (#5857).
   const [doneHiddenFor, setDoneHiddenFor] = useState<string>();
   const playRef = useRef<HTMLButtonElement>(null);
@@ -369,7 +370,8 @@ export function NowPlaying({
     off: player.quiet,
     blocked: arrived?.blocked === true,
     landing: landingLabel !== undefined,
-    unplayable: cue?.kind === 'unplayable',
+    // While a Margin plays without the episode its Skip is the lane's, as the old card hid itself then.
+    unplayable: cue?.kind === 'unplayable' && !arrived,
     sent: flow.sent !== undefined,
     answer: offer !== undefined,
     skip: arrived !== undefined && !arrived.blocked,
@@ -383,7 +385,7 @@ export function NowPlaying({
         return (
           <button type="button" className="button button-primary lane-button" onClick={player.playArrived}>
             <PlayIcon size={18} />
-            Play {arrived?.margin.author ? leading(possessive(senderName(arrived.margin.author))) : 'this'} Margin
+            <span>Play {arrived?.margin.author ? leading(possessive(senderName(arrived.margin.author))) : 'this'} Margin</span>
           </button>
         );
       case 'landing':
@@ -397,14 +399,14 @@ export function NowPlaying({
             }}
           >
             <PlayIcon size={18} />
-            {landingLabel}
+            <span>{landingLabel}</span>
           </button>
         );
       case 'unplayable':
         return cue?.kind === 'unplayable' ? (
           <button type="button" className="button button-primary lane-button" onClick={player.playWithoutEpisode}>
             <PlayIcon size={18} />
-            {cue.button}
+            <span>{cue.button}</span>
           </button>
         ) : null;
       case 'sent':
@@ -470,7 +472,7 @@ export function NowPlaying({
     ...(cue?.kind === 'countdown' && cue.lengthNote !== undefined && { cueNote: cue.lengthNote }),
     idle: {
       friendCount: margins.length - ownMargins,
-      sender: leading(senderName(sender)),
+      sender: senderName(sender),
       ownCount: ownMargins,
       ...(next && !player.quiet && { nextAt: formatClock(next.marginTimeMs / 1000) }),
       unheard,
@@ -673,10 +675,10 @@ export function NowPlaying({
         )}
         {/* The lane and the rows under it. A control that came into either by itself ignores a tap for 500 ms. */}
         {!composer && (
-          <GuardedSwap swapKey={appCardShown ? 'app-card' : 'rows'} className="np-dock-swap">
+          <GuardedSwap swapKey={flow.appCard ? 'app-card' : 'rows'} className="np-dock-swap">
             {keepLane && (
               <GuardedSwap swapKey={laneKind ?? 'empty'} className="np-lane" testId="np-lane">
-                <div key={laneKind ?? 'empty'} className="np-lane-item" data-lane={laneKind ?? 'empty'} inert={appCardShown}>
+                <div className="np-lane-item" data-lane={laneKind ?? 'empty'} inert={appCardShown}>
                   {lane}
                 </div>
               </GuardedSwap>
