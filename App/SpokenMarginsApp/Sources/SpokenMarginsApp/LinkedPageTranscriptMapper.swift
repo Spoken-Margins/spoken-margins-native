@@ -157,8 +157,9 @@ enum LinkedPageTranscriptMapper {
             }.value
             guard anyPageHeard else {
                 // Every window failed to transcribe (the simulator's recogniser, #6800): not a verdict on the text.
-                if let failure = SpotCheckAligner.recognitionFailure(in: probe) {
-                    return Outcome(status: "\(PodcastTranscriptFollow.recognitionFailedPrefix)\(failure)", isVerdict: false)
+                // Only the error's domain and code (`SpotCheckAligner.failureName`), never its text.
+                if let domainAndCode = SpotCheckAligner.recognitionFailure(in: probe) {
+                    return Outcome(status: "\(PodcastTranscriptFollow.recognitionFailedPrefix)\(domainAndCode)", isVerdict: false)
                 }
                 let unheard = probe.filter { !$0.heardWords }.count
                 return noMatch(
@@ -183,8 +184,8 @@ enum LinkedPageTranscriptMapper {
             return (entry.0.text, entry.1, anchored)
         }.max { $0.anchored < $1.anchored }
         guard var chosen = best else {
-            if let failure = SpotCheckAligner.recognitionFailure(in: firstPass) {
-                return Outcome(status: "\(PodcastTranscriptFollow.recognitionFailedPrefix)\(failure)", isVerdict: false)
+            if let domainAndCode = SpotCheckAligner.recognitionFailure(in: firstPass) {
+                return Outcome(status: "\(PodcastTranscriptFollow.recognitionFailedPrefix)\(domainAndCode)", isVerdict: false)
             }
             let statuses = ranked.map(\.1.alignment.status).joined(separator: "; ")
             let heard = firstPass.filter(\.heardWords).count

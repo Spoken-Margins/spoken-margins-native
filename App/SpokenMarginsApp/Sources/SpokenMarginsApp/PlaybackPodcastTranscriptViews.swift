@@ -13,7 +13,7 @@ struct PodcastTranscriptStatusLine: View {
         if let words = state.words {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 if state == .liningUp, !reduceMotion {
-                    ProgressView().controlSize(.small).tint(AppColors.watchSecondary)
+                    ProgressView().controlSize(.small).tint(AppColors.listeningAccent)
                 } else if let symbol = state.symbol {
                     Image(systemName: symbol).accessibilityHidden(true)
                 }
@@ -64,7 +64,7 @@ struct PodcastTranscriptCard: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+            .background(AppColors.watchControl.opacity(0.72), in: RoundedRectangle(cornerRadius: 14))
             .contentShape(RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
@@ -204,7 +204,7 @@ struct PodcastTranscriptFixButton: View {
         Button { fix(action) } label: {
             Text(action.title)
                 .font(.body.weight(.semibold))
-                .foregroundStyle(AppColors.listeningBackground)
+                .foregroundStyle(AppColors.interjectText) // the "playback primary action" pair
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 6)

@@ -1128,11 +1128,12 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         var text: String?
         try readTexts(
             """
-            SELECT CASE WHEN json_valid(payload)
-                AND json_type(payload, '$.timeline.segments') = 'array'
-                AND json_array_length(payload, '$.timeline.segments') = 1
-                AND json_extract(payload, '$.timeline.segments[0].id') LIKE '%' || ?
-                THEN json_extract(payload, '$.timeline.segments[0].text') END \(Self.newestTranscriptTimelineRecord)
+            SELECT CASE WHEN json_valid(payload) THEN
+                CASE WHEN json_type(payload, '$.timeline.segments') = 'array'
+                    AND json_array_length(payload, '$.timeline.segments') = 1
+                    AND json_extract(payload, '$.timeline.segments[0].id') LIKE '%' || ?
+                    THEN json_extract(payload, '$.timeline.segments[0].text') END
+                END \(Self.newestTranscriptTimelineRecord)
             """,
             [SourceTranscriptParsing.untimedSegmentIdSuffix, itemId],
             name: "untimed_published_transcript"
@@ -1147,8 +1148,10 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         var answer: String?
         try readTexts(
             """
-            SELECT CASE WHEN json_valid(payload) AND json_type(payload, '$.timeline.segments') = 'array'
-                THEN json_array_length(payload, '$.timeline.segments') || '|' || ifnull(json_extract(payload, '$.timeline.segments[0].id'), '')
+            SELECT CASE WHEN json_valid(payload) THEN
+                CASE WHEN json_type(payload, '$.timeline.segments') = 'array'
+                    THEN json_array_length(payload, '$.timeline.segments') || '|' || ifnull(json_extract(payload, '$.timeline.segments[0].id'), '')
+                    END
                 END \(Self.newestTranscriptTimelineRecord)
             """, [itemId], name: "transcript_follow_kind"
         ) { answer = $0 }
@@ -1164,8 +1167,9 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         try readTexts(
             """
             SELECT json_group_array(json_array(json_extract(segment.value, '$.startChar'), json_extract(segment.value, '$.startMs')))
-            FROM records, json_each(records.payload, '$.timeline.segments') AS segment
-            WHERE records.kind = 'source_transcript_timeline' AND json_valid(records.payload)
+            FROM records,
+                json_each(CASE WHEN json_valid(records.payload) THEN records.payload ELSE '{}' END, '$.timeline.segments') AS segment
+            WHERE records.kind = 'source_transcript_timeline'
               AND records.item_id = ?
               AND records.id = (SELECT id FROM records WHERE kind = 'source_transcript_timeline' AND item_id = ?
                                 ORDER BY updated_at DESC, id DESC LIMIT 1);
