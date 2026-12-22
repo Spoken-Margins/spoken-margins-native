@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import SessionKitTestInputs
 @testable import SessionKit
 
 /// The Watch recording screen (#6527) and the Waiting row's Delete (#6525): the meeting hint lines and the voices note,
@@ -352,7 +353,7 @@ final class WatchRecordingScreenTests: XCTestCase {
 
     /// Both slots on Home rank through the one call; neither passes a refusal flag of its own (#6551's Design, step 5).
     func testBothSlotsUseTheOneRanking() throws {
-        let source = try String(contentsOf: Self.watchAppSource, encoding: .utf8)
+        let source = try TestInputs.text(.appWatchApp, "Sources/SpokenMarginsWatchApp.swift")
         let calls = source.components(separatedBy: "WatchStatusSlot.pick(").dropFirst()
         XCTAssertEqual(calls.count, 2)
         for call in calls {
@@ -387,7 +388,7 @@ final class WatchRecordingScreenTests: XCTestCase {
 
     /// The Waiting row never deletes on a tap: only the sheet's Delete calls `link.delete` (#6525).
     func testTheWaitingRowDeletesOnlyThroughTheSheet() throws {
-        let source = try String(contentsOf: Self.watchAppSource, encoding: .utf8)
+        let source = try TestInputs.text(.appWatchApp, "Sources/SpokenMarginsWatchApp.swift")
         let row = try XCTUnwrap(Self.body(of: "struct WatchWaitingRow", in: source))
         XCTAssertFalse(row.contains("link.delete("), "the row's Delete opens the sheet")
         let sheet = try XCTUnwrap(Self.body(of: "struct WatchDeleteSheet", in: source))
@@ -397,7 +398,7 @@ final class WatchRecordingScreenTests: XCTestCase {
 
     /// The sample-data launch is debug only: every file that names it sits inside `#if DEBUG`.
     func testTheDebugScreensAreLeftOutOfReleaseBuilds() throws {
-        let folder = Self.watchAppSource.deletingLastPathComponent()
+        let folder = try TestInputs.url(.appWatchApp, "Sources")
         let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter { $0.pathExtension == "swift" }
         for file in files {
             let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
@@ -420,13 +421,6 @@ final class WatchRecordingScreenTests: XCTestCase {
                 }
             }
         }
-    }
-
-    private static var watchAppSource: URL {
-        URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .appending(path: "App/SpokenMarginsWatchApp/Sources/SpokenMarginsWatchApp.swift")
     }
 
     /// The text from `header` to the next top-level declaration.
