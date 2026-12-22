@@ -316,6 +316,15 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
         }
     }
 
+    /// A recording found at launch that can't be played (#6434): held with the reason, waiting for Retry or Delete like
+    /// a Margin the phone refused, so the listener sees it and it is never sent on its own. Retry sends it as it is.
+    public mutating func holdUnplayable(_ transfer: WatchMarginTransfer, fileName: String, reason: String, now: Date) {
+        guard held(transfer.id) == nil else { return } // never a Margin already held
+        record(transfer, fileName: fileName, now: now)
+        guard let index = held.firstIndex(where: { $0.id == transfer.id }) else { return }
+        refuse(index, reason: reason)
+    }
+
     // MARK: The phone's answers
 
     /// Applies one answer. Safe to repeat, and safe in any order.
