@@ -46,18 +46,23 @@ public enum ShareLinkPacketPreview {
     /// doubt keeps the file in the message, never takes it out.
     public static func needsCompanionFile(of package: VerifiedSpokenMarginsPackage, preview: ShareLinkPreview) -> Bool {
         if preview.source.url != nil { return false }
-        return !isPublicAudioAddress(package.manifest.item.enclosureURL)
+        // Only an episode's page plays its audio address; any other item keeps the file (a doubt keeps it).
+        let item = package.manifest.item
+        guard item.itemType == .podcast else { return true }
+        return !isPublicAudioAddress(item.enclosureURL)
     }
 
     /// A public `https` audio address the link's page can play: no access secret by the shared link check, no user,
-    /// password or port.
+    /// password or port, and a host anyone on the internet can look up (not `localhost`, a bare name, an IP address
+    /// or a `.local` or home-network name, which a friend elsewhere can't reach).
     static func isPublicAudioAddress(_ value: String?) -> Bool {
         guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty,
               ShareableLinkPolicy.shareableLink(value) != nil,
               let components = URLComponents(string: value),
               components.scheme?.lowercased() == "https",
               let host = components.host, !host.isEmpty,
-              components.user == nil, components.password == nil, components.port == nil else { return false }
+              components.user == nil, components.password == nil, components.port == nil,
+              MapTextDisclosure.isPublicInternetHost(host) else { return false }
         return true
     }
 

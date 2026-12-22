@@ -31,6 +31,9 @@ final class ShareLinkCompanionFileTests: XCTestCase {
             ("episode with a page", SharedItemIdentity(
                 itemType: .podcast, canonicalURL: "https://example.com/episode-12", title: "Episode 12",
                 enclosureURL: "https://traffic.megaphone.fm/ABC1234567890.mp3"), false),
+            // Only an episode's page plays from the audio address: an article with a voiceover and no page keeps the file.
+            ("article with audio and no page", SharedItemIdentity(
+                itemType: .text, title: "Read aloud", enclosureURL: "https://cdn.example.com/voiceover.mp3"), true),
             ("article with a page", SharedItemIdentity(itemType: .text, canonicalURL: "https://example.com/article", title: "An Article"), false),
             ("episode with neither", SharedItemIdentity(itemType: .podcast, title: "Bundled"), true),
             ("episode whose only address is its feed", SharedItemIdentity(
@@ -61,6 +64,12 @@ final class ShareLinkCompanionFileTests: XCTestCase {
             ("https://cdn.example.com/ep.mp3?token=abc123", false),
             ("https://c10.patreonusercontent.com/4/patreon-media/p/post/98765/a1/episode.mp3?token-time=1790000000&token-hash=pAtReOnSeCrEt7f3a9c2e41b8d6", false),
             ("file:///private/episode.mp3", false),
+            // A friend elsewhere can't reach a home-network or local address.
+            ("https://nas.local/ep.mp3", false),
+            ("https://192.168.1.10/ep.mp3", false),
+            ("https://localhost/ep.mp3", false),
+            ("https://nas/ep.mp3", false),
+            ("https://router.home/ep.mp3", false),
             ("episode.mp3", false)
         ]
         for (address, expected) in rows {
