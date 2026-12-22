@@ -9,7 +9,7 @@ import SessionKit
 ///
 /// It runs after the share drain at launch and foreground. One batch at a time: the pick import holds `sourceImportTask`,
 /// so a batch waits while another import runs, and a second batch shared meanwhile, at the next drain.
-/// Nothing here navigates.
+/// Nothing here navigates. Two or more documents saved from one share offer "Keep these together?" (#6007).
 extension Gate1AppModel {
     func resolvedSharedFileBatchFolder() throws -> SharedFileBatchFolder {
         SharedFileBatchFolder(baseDirectory: try resolvedSourceLinkHandoffStore().rootDirectory)
@@ -52,6 +52,12 @@ extension Gate1AppModel {
                 self.hangTelemetry.labels.scoped("sharedFileBatch.finished") {
                     self.diagnostics["lastSharedFileBatch"] = "\(batch.fileURLs.count):\(outcome.itemIds.count)"
                     imports.inFlight = nil
+                }
+                // Files shared together may be an assignment and its readings, as a several-file pick may: the same
+                // "Keep these together?" offer (#6007). It reads only the file names, which outlive the batch's bytes,
+                // and plays nothing, as the Library's pick plays nothing.
+                if batch.fileURLs.count >= 2 {
+                    AssignmentKeepTogetherState.shared.offer(itemIds: outcome.itemIds, urls: batch.fileURLs, model: self)
                 }
             }
         }
