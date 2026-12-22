@@ -27,8 +27,12 @@ package relay
 //     anyone can send the parameter: at most one conditional request per feed
 //     a minute. A fresh ask that can't reach the publisher (an error, or the
 //     host under Retry-After) answers the error, never the stored copy, so
-//     the page never calls a feed "checked just now" when it wasn't. A fresh
-//     answer looks like any other: no Age, the same hold.
+//     the page never calls a feed "checked just now" when it wasn't; within
+//     a minute of such a failure a fresh ask gets the same answer without
+//     asking again, so the floor holds for a publisher that refuses us too.
+//     A Retry-After also blocks the feed that was asked for, not only the
+//     host that answered, so a redirect can't lead around it. A fresh answer
+//     looks like any other: no Age, the same hold.
 //   - Never kept past half an hour (MaxAge), however often it is asked for:
 //     a 304 extends freshness, not the age of the copy, so the next request
 //     after that downloads the feed whole. The standing list is the one
@@ -140,7 +144,15 @@ type entry struct {
 	// confirmedAt is when the publisher last gave or confirmed this copy
 	// (a download or a 304), for a fresh ask.
 	confirmedAt time.Time
-	size        int64
+	// failedAt and failedErr are this feed's last ask that the publisher
+	// didn't answer with the feed (an error, or a 429/503), so a fresh ask
+	// within FreshFloor of it gets the same answer without asking again.
+	failedAt  time.Time
+	failedErr error
+	// blockedUntil is a Retry-After that answered this feed, whichever host
+	// it came from: a redirect's final host is not the host asked for.
+	blockedUntil time.Time
+	size         int64
 }
 
 type call struct {
@@ -376,8 +388,17 @@ func (c *Cache) fetch(ctx context.Context, r *Relay, u *url.URL) (*Result, error
 			c.mu.Unlock()
 			return c.held(ctx, start, took, res, nil)
 		}
+		if fresh && e.failedErr != nil && start.Sub(e.failedAt) < FreshFloor {
+			err, took := e.failedErr, e.took
+			c.mu.Unlock()
+			return c.held(ctx, start, took, nil, err)
+		}
 	}
-	if until, ok := c.backoff[strings.ToLower(u.Hostname())]; ok && start.Before(until) {
+	until, blocked := c.backoff[strings.ToLower(u.Hostname())]
+	if e != nil && e.blockedUntil.After(until) {
+		until, blocked = e.blockedUntil, true
+	}
+	if blocked && start.Before(until) {
 		if fresh {
 			took := c.typicalTook()
 			if e != nil {
@@ -454,6 +475,7 @@ func (c *Cache) refresh(ctx context.Context, r *Relay, u *url.URL, key string, c
 			now := c.Now()
 			e.freshUntil = now.Add(c.Fresh)
 			e.confirmedAt = now
+			e.failedErr = nil
 			res, took := e.result(), e.took
 			c.mu.Unlock()
 			return res, nil, took, took, false
@@ -463,12 +485,15 @@ func (c *Cache) refresh(ctx context.Context, r *Relay, u *url.URL, key string, c
 		up, err = r.upstream(ctx, u, nil)
 	}
 	now := c.Now()
-	if err != nil {
-		return nil, err, 0, 0, false
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	e := c.entries[key]
+	if err != nil {
+		if e != nil {
+			e.failedAt, e.failedErr = now, err
+		}
+		return nil, err, 0, 0, false
+	}
 	switch up.status {
 	case http.StatusNotModified:
 		return nil, ErrUpstreamStatus, 0, 0, false
@@ -484,6 +509,10 @@ func (c *Cache) refresh(ctx context.Context, r *Relay, u *url.URL, key string, c
 			c.backoff[strings.ToLower(up.host)] = now.Add(wait)
 		}
 		if e != nil {
+			e.failedAt, e.failedErr = now, ErrBusy
+			if wait > 0 {
+				e.blockedUntil = now.Add(wait)
+			}
 			return e.result(), nil, e.took, e.took, true
 		}
 		return nil, ErrUpstreamStatus, 0, 0, false
@@ -579,6 +608,10 @@ func (c *Cache) warm(ctx context.Context, r *Relay, u *url.URL) {
 	c.standing[key] = true
 	c.sweep(now)
 	if until, ok := c.backoff[strings.ToLower(u.Hostname())]; ok && now.Before(until) {
+		c.mu.Unlock()
+		return
+	}
+	if e := c.entries[key]; e != nil && now.Before(e.blockedUntil) {
 		c.mu.Unlock()
 		return
 	}

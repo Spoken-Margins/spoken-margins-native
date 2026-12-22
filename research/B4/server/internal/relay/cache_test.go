@@ -1005,3 +1005,82 @@ func TestFreshParameterReachesTheCache(t *testing.T) {
 		t.Fatalf("fresh=1 did not ask the publisher (%d)", got)
 	}
 }
+
+// The one-request-a-minute floor holds when the publisher refuses us too: a
+// fresh ask within a minute of a failed one gets the same error without
+// asking again (a publisher blocking us with 403s is the owner's #6458 worry).
+func TestFreshAskFloorHoldsAfterAFailure(t *testing.T) {
+	var asked atomic.Int32
+	var failing atomic.Bool
+	r, c, base := cachedRelay(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		asked.Add(1)
+		if failing.Load() {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "application/rss+xml")
+		w.Write([]byte("<rss/>"))
+	}))
+	fresh := relay.WithFresh(context.Background())
+	fetchBody(t, r, base+"/f.rss")
+	failing.Store(true)
+	c.Advance(2 * time.Minute)
+	for i := range 3 {
+		if _, err := r.Fetch(fresh, base+"/f.rss"); err != relay.ErrUpstreamStatus {
+			t.Fatalf("fresh ask %d on a refusing publisher: %v, want upstream_status", i, err)
+		}
+		c.Advance(10 * time.Second)
+	}
+	if asked.Load() != 2 {
+		t.Fatalf("three fresh asks within a minute of a refusal asked the publisher %d times, want 1", asked.Load()-1)
+	}
+	if got := fetchBody(t, r, base+"/f.rss"); got != "<rss/>" {
+		t.Fatalf("an automatic read lost the stored copy: %q", got)
+	}
+	failing.Store(false)
+	c.Advance(time.Minute)
+	if _, err := r.Fetch(fresh, base+"/f.rss"); err != nil || asked.Load() != 3 {
+		t.Fatalf("a minute later a fresh ask did not ask again: err=%v asked=%d", err, asked.Load())
+	}
+}
+
+// A feed whose address redirects to a host that says Retry-After: the block
+// is kept on the feed asked for too, so a fresh tap can't go around it.
+func TestFreshAskHonoursRetryAfterBehindARedirect(t *testing.T) {
+	var limitedHits atomic.Int32
+	var limited atomic.Bool
+	var port int
+	r, c, base := cachedRelay(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/vanity.rss" {
+			http.Redirect(w, req, "http://other.test:"+strconv.Itoa(port)+"/real.rss", http.StatusFound)
+			return
+		}
+		if limited.Load() {
+			limitedHits.Add(1)
+			w.Header().Set("Retry-After", "600")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		w.Header().Set("Content-Type", "application/rss+xml")
+		w.Write([]byte("<rss/>"))
+	}))
+	u, _ := url.Parse(base)
+	port, _ = strconv.Atoi(u.Port())
+	r.Lookup = fakeDNS(map[string][]string{"feed.test": {"127.0.0.1"}, "other.test": {"127.0.0.1"}})
+	fresh := relay.WithFresh(context.Background())
+	fetchBody(t, r, base+"/vanity.rss")
+	limited.Store(true)
+	c.Advance(2 * time.Minute)
+	if _, err := r.Fetch(fresh, base+"/vanity.rss"); err != relay.ErrBusy {
+		t.Fatalf("fresh ask answered by a 429 behind a redirect: %v, want busy", err)
+	}
+	for range 3 {
+		c.Advance(2 * time.Minute)
+		if _, err := r.Fetch(fresh, base+"/vanity.rss"); err != relay.ErrBusy {
+			t.Fatalf("fresh ask during the redirect target's Retry-After: %v, want busy", err)
+		}
+	}
+	if limitedHits.Load() != 1 {
+		t.Fatalf("the host that said Retry-After was asked %d times, want 1", limitedHits.Load())
+	}
+}
