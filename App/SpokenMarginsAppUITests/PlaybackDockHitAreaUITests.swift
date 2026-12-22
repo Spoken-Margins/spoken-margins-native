@@ -59,6 +59,8 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
                 for point in edgePoints(of: pane) {
                     if id != "playback.now.button" { app.buttons["playback.now.button"].tap() }
                     else { app.buttons["playback.timeline.button"].firstMatch.tap() }
+                    // The pane must be off before the edge tap, or a missed tap would find it still selected.
+                    XCTAssertTrue(waitFor(pane, "selected == false"), "\(id) stayed selected after another pane's tap")
                     tap(point)
                     XCTAssertTrue(waitFor(pane, "selected == true"), "A tap at \(point) did not select \(id)")
                 }
@@ -106,9 +108,10 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
             for point in edgePoints(of: more, minimum: 0) { // a top-bar item: the system sizes it (#6336)
                 tap(point)
                 let options = app.buttons["playback.paneMenu.options"]
-                XCTAssertTrue(options.waitForExistence(timeout: 5), "A tap at \(point) did not open the ⋯")
+                XCTAssertTrue(options.waitForExistence(timeout: Self.tapResultCeiling), "A tap at \(point) did not open the ⋯")
                 options.tap()
-                XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5), "Listening options did not open")
+                XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: Self.tapResultCeiling),
+                              "Listening options did not open")
                 app.buttons["Done"].tap()
                 XCTAssertTrue(waitFor(app.buttons["Done"], "exists == false"), "More did not close")
             }
@@ -124,9 +127,10 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
                 XCTAssertTrue(waitFor(element("playback.screen"), "exists == false") && element("home.screen").exists,
                               "A tap at \(point) did not open the Library")
                 let open = app.buttons["miniPlayer.open.button"]
-                XCTAssertTrue(open.waitForExistence(timeout: 5), "The mini player is missing")
+                XCTAssertTrue(open.waitForExistence(timeout: Self.tapResultCeiling), "The mini player is missing")
                 open.tap()
-                XCTAssertTrue(element("playback.screen").waitForExistence(timeout: 5), "Now Playing did not reopen")
+                XCTAssertTrue(element("playback.screen").waitForExistence(timeout: Self.tapResultCeiling),
+                              "Now Playing did not reopen")
             }
         }
     }
@@ -218,9 +222,13 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
                     ["playback.skim.forward.button", "playback.nextChapter.button"])).firstMatch
                 XCTAssertTrue(next.waitForExistence(timeout: 5), "Neither Skim forward nor Next chapter is showing")
                 XCTAssertTrue(waitFor(next, "enabled == true"), "The chapter row's forward control is dimmed")
-                let before = chapter.label
                 // The dock can move after the first chapter change, so the position is worked out at tap time (#3152).
                 let edge = ["leading", "trailing", "top", "bottom"][index]
+                // A chapter jump starts playback, and a playing article reaches the next chapter by itself, so pause
+                // first: then only the tap can change the chapter.
+                pausePlaybackIfPlaying()
+                XCTAssertTrue(waitFor(playPause, "label == %@", "Play"), "The article did not pause before the tap")
+                let before = chapter.label
                 tapEdge(of: next, index)
                 XCTAssertTrue(waitFor(chapter, "label != %@", before),
                               "A tap at the \(edge) edge of \(next.identifier) did not move to the next chapter")
@@ -233,7 +241,7 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
             // and before the tap, so a tap at the frame read earlier hit empty space (#2884, #3152). The coordinate
             // is relative to the button, so it is worked out when the tap is made, not before.
             tapTrailingEnd(of: chapter)
-            XCTAssertTrue(element("item.screen").waitForExistence(timeout: 5)
+            XCTAssertTrue(element("item.screen").waitForExistence(timeout: Self.tapResultCeiling)
                           && waitFor(element("playback.screen"), "exists == false"),
                           "A tap at the end of the chapter row, past a short title, did not open the item")
         }
@@ -306,7 +314,16 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y)).tap()
     }
 
-    private func waitFor(_ element: XCUIElement, _ format: String, _ args: Any..., timeout: TimeInterval = 5) -> Bool {
+    /// How long a check waits for what a tap does. A ceiling, never a pause: a tap that missed never changes what is
+    /// checked, however long the wait, and each check returns as soon as the change shows. Each check is made where
+    /// nothing else can satisfy it: playback is paused before skips, speed, scrubber and chapter taps; a pane is seen
+    /// off before its tap; Play/Pause accepts only Play or Pause, and an article that runs out reads Replay. 5 s was too close to how long the work takes on a busy hosted Mac (#6336, hosted run 50957066005): there a
+    /// pane switch and a podcast skip that did land showed on screen about 5 to 6 s after the tap, and one read of
+    /// the screen took up to 7 s, so the 5 s wait ran out on taps the screen recording shows working.
+    static let tapResultCeiling: TimeInterval = 20
+
+    private func waitFor(_ element: XCUIElement, _ format: String, _ args: Any...,
+                         timeout: TimeInterval = PlaybackDockHitAreaUITests.tapResultCeiling) -> Bool {
         let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: format, argumentArray: args),
                                                     object: element)
         return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
