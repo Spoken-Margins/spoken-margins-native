@@ -214,6 +214,7 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
         XCTContext.runActivity(named: "The chapter row's forward control moves on from its leading and top edges") { _ in
             let chapter = app.buttons["playback.dock.chapter.button"]
             XCTAssertTrue(chapter.waitForExistence(timeout: 5), "The chapter title is missing")
+            let firstChapter = chapter.label
             // Three chapters: two moves from chapter one. Leading and top are the edges a glyph-only target misses.
             for index in [0, 2] {
                 // Since #460 the next chapter is a Skim stop, so the slot right of the title shows Skim forward even
@@ -224,10 +225,20 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
                 XCTAssertTrue(waitFor(next, "enabled == true"), "The chapter row's forward control is dimmed")
                 // The dock can move after the first chapter change, so the position is worked out at tap time (#3152).
                 let edge = ["leading", "trailing", "top", "bottom"][index]
-                // A chapter jump starts playback, and a playing article reaches the next chapter by itself, so pause
-                // first: then only the tap can change the chapter.
+                // Each tap starts paused in chapter one, so only the tap can change the chapter. A chapter jump starts
+                // playback, and the fixture's second chapter is about 6 s of speech: on a slow hosted Mac the pause
+                // landed after the article had read into chapter three, which has no next chapter (#6336, run
+                // 50981460599). A tap on the scrubber's leading end seeks back to chapter one and leaves it paused.
                 pausePlaybackIfPlaying()
                 XCTAssertTrue(waitFor(playPause, "label == %@", "Play"), "The article did not pause before the tap")
+                if chapter.label != firstChapter {
+                    let scrubber = element("playback.scrubber")
+                    let track = settledFrame(of: scrubber)
+                    tap(CGPoint(x: track.minX + track.width * 0.03, y: track.midY))
+                    XCTAssertTrue(waitFor(chapter, "label == %@", firstChapter),
+                                  "A tap at the scrubber's start did not go back to \(firstChapter)")
+                    XCTAssertEqual(playPause.label, "Play", "The seek back to chapter one started playback")
+                }
                 let before = chapter.label
                 tapEdge(of: next, index)
                 XCTAssertTrue(waitFor(chapter, "label != %@", before),
