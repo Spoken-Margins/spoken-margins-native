@@ -494,9 +494,14 @@ struct PlaybackScreen: View {
     private var pinnedCardCap: CGFloat? {
         guard paneAreaHeight > 0 else { return nil }
         if activeSplit != nil {
-            return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(
-                paneContent: Double(paneAreaHeight - splitSwitchRowHeight) - PlayerSplitLayout.switchTop(barBottom: 0),
-                pillRoom: splitCardPillRoom))
+            let paneContent = Double(paneAreaHeight - splitSwitchRowHeight) - PlayerSplitLayout.switchTop(barBottom: 0)
+            // A resting card, with the page showing under it, leaves Next Margin's room and one whole row of the page,
+            // so the auto-play switch can rest clear of the pill (#5490 Design ruling, third amendment, 2026-12-22).
+            if model.pinnedMarginCard != nil, !cardHoldsThePane {
+                return CGFloat(PlayerSplitLayout.restingCardMaxContentHeight(
+                    paneContent: paneContent, pillRoom: NextMarginPillClearance.points))
+            }
+            return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: paneContent, pillRoom: splitCardPillRoom))
         }
         let dock = timelineDock.hidesDock ? 0 : dockHeight
         return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: Double(paneAreaHeight - dock)))
@@ -1702,12 +1707,16 @@ struct PlaybackScreen: View {
             .foregroundStyle(.white)
             .tint(AppColors.accent)
             .padding(.horizontal, 4)
+            // On its side the row's words stop at xxxLarge, as the Margin rows do, so the room a resting card leaves
+            // for it (`PlayerSplitLayout.pageRowUnderCard`) holds at every size (#5490 Design ruling, third amendment).
+            .dynamicTypeSize(DynamicTypeSize.paneRange(onItsSide: activeSplit != nil))
             .accessibilityIdentifier("importedCommentary.autoPlay")
             Text(FriendArrivalWords.autoPlayCaption(isOn: model.importedCommentaryAutoPlayEnabled))
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.72))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 4)
+                .dynamicTypeSize(DynamicTypeSize.paneRange(onItsSide: activeSplit != nil))
                 .accessibilityIdentifier("importedCommentary.autoPlayCaption")
         }
     }

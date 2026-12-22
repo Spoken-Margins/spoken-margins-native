@@ -172,6 +172,20 @@ public enum PlayerSplitLayout {
         return max(share, paneContent - pillRoom - pinnedCardPadding)
     }
 
+    /// One whole row of the Now page under a resting card on its side: the friend auto-play row (its label, switch and
+    /// caption) at xxxLarge in an iPhone SE's 302 pt pane, never under one passage line at accessibility5 (66 pt)
+    /// (#5490 Design ruling, third amendment, 2026-12-22; `PlaybackPaneSwitchReachTests` measures the row against it).
+    public static let pageRowUnderCard: Double = 76
+
+    /// The tallest a resting card's words and buttons may be on its side, with the Now page showing under it: Next
+    /// Margin's room (`pillRoom`) and one whole row of the page (`pageRowUnderCard`) stay clear below the card, never
+    /// looser than the 75% rule and never under the floor (#5490 Design ruling, third amendment). An iPhone SE's 293 pt
+    /// pane gives the 120 pt floor; an iPhone 17's 311 pt, 135.
+    public static func restingCardMaxContentHeight(paneContent: Double, pillRoom: Double) -> Double {
+        let share = pinnedCardMaxContentHeight(paneContent: paneContent)
+        return max(pinnedCardFloor, min(share, paneContent - pillRoom - pageRowUnderCard - pinnedCardPadding))
+    }
+
     /// The least height of the card's words and buttons: a headline line and a stacked pair of 44 pt buttons.
     public static let pinnedCardFloor: Double = 120
 

@@ -252,11 +252,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         } }
     }
 
-    /// #5490 Design ruling, second amendment (2026-12-22): a resting card (the countdown to a friend's next Margin, the
-    /// card after their last) holds the slot for the rest of a listen, so on its side at accessibility sizes the page shows
-    /// under it, header left out, with the card at the 75% cap. Hiding the page then left a text item with no passage.
-    func testOnItsSideARestingCardLeavesThePageShowingUnderIt() async throws {
-        let cards: [(name: String, make: () -> Gate1AppModel)] = [
+    /// Ben's resting cards on a podcast: the countdown to his next Margin, and the card after his last.
+    private func restingCardModels() -> [(name: String, make: () -> Gate1AppModel)] {
+        [
             ("the countdown to Ben's next Margin", {
                 self.makePodcastModelWithMargins(friendLabel: "Ben (synthetic test)", friendRecorded: true)
             }),
@@ -274,6 +272,52 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 return model
             }),
         ]
+    }
+
+    /// #5490 Design ruling, third amendment (2026-12-22): under a resting card the page keeps one whole row clear of Next
+    /// Margin, so the auto-play switch rests clear of the pill (the desk saw the pill over it on b056643, iPhone 17 at
+    /// accessibility2), at every size on both phones. The row itself fits the room kept for it (`pageRowUnderCard`).
+    func testOnItsSideUnderARestingCardTheAutoPlayRowIsClearOfNextMargin() async throws {
+        let windows: [(name: String, size: CGSize)] = [Self.windows[1], ("iPhone 17 landscape", CGSize(width: 874, height: 402))]
+        for window in windows { for size in [DynamicTypeSize.large, .accessibility2, .accessibility5] { for card in restingCardModels() {
+            let place = "\(window.name), \(card.name), \(size)"
+            let model = card.make()
+            let mounted = try mount(model, size: window.size, textSize: size)
+            defer { mounted.close() }
+            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            _ = try await tree.waitForNode("the auto-play row in \(place)") { $0.identifier == "importedCommentary.autoPlay" }
+            var problems: [String] = []
+            let pollDeadline = ContinuousClock.now + .seconds(10)
+            repeat {
+                problems = []
+                let nodes = tree.nodes()
+                func frame(_ id: String) -> CGRect? { nodes.first { $0.identifier == id }?.frame }
+                guard let row = frame("importedCommentary.autoPlay"), let cardFrame = frame("marginCard"),
+                      let switchTop = nodes.filter({ Self.slots.contains($0.identifier ?? "") }).map(\.frame.minY).min() else {
+                    problems.append("the row, the card or the switch is not in the accessibility tree")
+                    try await Task.sleep(for: .milliseconds(50))
+                    continue
+                }
+                if row.minY < cardFrame.maxY - 0.5 { problems.append("the auto-play row at \(row) starts above the card's end at \(cardFrame.maxY)") }
+                if row.maxY > switchTop + 0.5 { problems.append("the auto-play row at \(row) runs under the switch at \(switchTop)") }
+                if let pill = frame("playback.nextMargin.pill"), pill.intersects(row) {
+                    problems.append("Next Margin at \(pill) covers the auto-play row at \(row)")
+                }
+                if let caption = frame("importedCommentary.autoPlayCaption"), caption.maxY - row.minY > CGFloat(PlayerSplitLayout.pageRowUnderCard) + 0.5 {
+                    problems.append("the auto-play row and caption take \(caption.maxY - row.minY) pt, over the \(PlayerSplitLayout.pageRowUnderCard) pt kept for them")
+                }
+                if problems.isEmpty { break }
+                try await Task.sleep(for: .milliseconds(50))
+            } while ContinuousClock.now < pollDeadline
+            for problem in problems { XCTFail("\(place): \(problem)") }
+        } } }
+    }
+
+    /// #5490 Design ruling, second amendment (2026-12-22): a resting card (the countdown to a friend's next Margin, the
+    /// card after their last) holds the slot for the rest of a listen, so on its side at accessibility sizes the page shows
+    /// under it, header left out, with the card at the 75% cap. Hiding the page then left a text item with no passage.
+    func testOnItsSideARestingCardLeavesThePageShowingUnderIt() async throws {
+        let cards = restingCardModels()
         for (window, size) in Self.onItsSideCases { for card in cards {
             let place = "\(window.name), \(card.name), \(size)"
             let model = card.make()

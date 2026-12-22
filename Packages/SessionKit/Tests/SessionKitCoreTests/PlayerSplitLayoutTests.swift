@@ -280,4 +280,19 @@ final class PlayerSplitLayoutTests: XCTestCase {
         for stage in holds { XCTAssertTrue(stage.holdsThePane, "\(stage) sounds, so it holds the pane") }
         for stage in rests { XCTAssertFalse(stage.holdsThePane, "\(stage) rests, so the page shows under it") }
     }
+
+    /// #5490 Design ruling, third amendment (2026-12-22): a resting card leaves Next Margin's room and one whole page row.
+    func testARestingCardLeavesNextMarginsRoomAndOneRowOfThePage() {
+        XCTAssertGreaterThanOrEqual(PlayerSplitLayout.pageRowUnderCard, 66, "never under one passage line at accessibility5")
+        XCTAssertEqual(PlayerSplitLayout.restingCardMaxContentHeight(paneContent: 293, pillRoom: 60), 120, accuracy: 0.001, "iPhone SE")
+        XCTAssertEqual(PlayerSplitLayout.restingCardMaxContentHeight(paneContent: 311, pillRoom: 60), 135, accuracy: 0.001, "iPhone 17")
+        for pane in stride(from: 200.0, through: 700, by: 7) {
+            let cap = PlayerSplitLayout.restingCardMaxContentHeight(paneContent: pane, pillRoom: 60)
+            XCTAssertGreaterThanOrEqual(cap, PlayerSplitLayout.pinnedCardFloor, "\(pane): under the floor")
+            XCTAssertLessThanOrEqual(cap, PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: pane) + 0.001, "\(pane): looser than 75%")
+            if cap > PlayerSplitLayout.pinnedCardFloor {
+                XCTAssertLessThanOrEqual(cap + 40 + 60 + PlayerSplitLayout.pageRowUnderCard, pane + 0.001, "\(pane): no room for a page row")
+            }
+        }
+    }
 }

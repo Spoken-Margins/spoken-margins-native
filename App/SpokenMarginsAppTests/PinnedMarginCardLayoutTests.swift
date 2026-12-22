@@ -281,13 +281,14 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
     /// "Skip to just before Ben": the words scrolled inside the card's cap and only "Margin / from Ben" showed, because "3 of
     /// 3" beside the headline left it 120 pt and three lines. The count now starts the detail line (2026-12-22 ruling). The card is
     /// drawn here as the player draws it on its side: the SE pane's width, the pane's cap with Next Margin's room
-    /// (`PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent:pillRoom:)`), and `playerSplitPane` on. The headline must
-    /// be whole above the first button, and the words must not need to scroll. A failure reports the measured heights.
+    /// (`PlayerSplitLayout.restingCardMaxContentHeight(paneContent:pillRoom:)`: a countdown card rests, so it leaves Next
+    /// Margin's room and one page row, third amendment), and `playerSplitPane` on. The headline must be whole (as tall as
+    /// with no cap) above the first button; the count and detail may scroll (room order). A failure reports the heights.
     func testOnItsSideOnAnIPhoneSEAFriendsCountdownCardShowsItsWholeHeadline() async throws {
         // The SE on its side: the pane beside the column is 302 pt wide and 293 pt tall under the switch (#5490 Design).
         let paneWidth: CGFloat = 302
         let paneContent = 293.0
-        let cap = CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: paneContent, pillRoom: NextMarginPillClearance.points))
+        let cap = CGFloat(PlayerSplitLayout.restingCardMaxContentHeight(paneContent: paneContent, pillRoom: NextMarginPillClearance.points))
         // Ben's card as the desk saw it, and the ruling's longer case: a long name and a two-digit count (2026-12-22).
         let cards = [("Ben (synthetic test)", 173_000, "3 of 3"), ("Christopher Alexander", 773_000, "12 of 14")].map { name, ms, count in
             (name: name, card: PinnedMarginCard(
@@ -300,16 +301,22 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
             let words = UIHostingController(rootView: body.environment(\.dynamicTypeSize, size).environment(\.playerSplitPane, true))
                 .sizeThatFits(in: CGSize(width: paneWidth, height: .greatestFiniteMagnitude)).height
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-            let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
-            let host = UIHostingController(rootView: AnyView(
-                body.environment(\.dynamicTypeSize, size).environment(\.playerSplitPane, true).environment(\.pinnedCardCap, cap)
-                    .frame(maxHeight: .infinity, alignment: .top)))
-            host.safeAreaRegions = []
-            let window = UIWindow(windowScene: scene)
-            window.frame = CGRect(x: 0, y: 0, width: paneWidth, height: CGFloat(paneContent))
-            window.rootViewController = host
-            window.makeKeyAndVisible()
-            let mounted = MountedTree(window: window, previousKeyWindow: previousKeyWindow)
+            func mount(cap: CGFloat?) -> MountedTree {
+                let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+                let host = UIHostingController(rootView: AnyView(
+                    body.environment(\.dynamicTypeSize, size).environment(\.playerSplitPane, true).environment(\.pinnedCardCap, cap)
+                        .frame(maxHeight: .infinity, alignment: .top)))
+                host.safeAreaRegions = []
+                let window = UIWindow(windowScene: scene)
+                window.frame = CGRect(x: 0, y: 0, width: paneWidth, height: cap == nil ? 2_000 : CGFloat(paneContent))
+                window.rootViewController = host
+                window.makeKeyAndVisible()
+                return MountedTree(window: window, previousKeyWindow: previousKeyWindow)
+            }
+            let whole = mount(cap: nil)
+            let wholeHeadline = try await whole.waitForNode("\(context): the uncapped headline") { $0.identifier == "marginCard.headline" }.frame
+            whole.close()
+            let mounted = mount(cap: cap)
             defer { mounted.close() }
             let headline = try await mounted.waitForNode("\(context): the headline") { $0.identifier == "marginCard.headline" }.frame
             let nodes = mounted.nodes()
@@ -320,8 +327,11 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
                 + "buttons \(buttons.map { "\($0)" }.joined(separator: ", "))"
             XCTAssertLessThanOrEqual(headline.maxY, buttonTop + 0.5,
                                      "\(context): the headline at \(headline) runs under the first button at y \(buttonTop); \(measured)")
-            XCTAssertLessThanOrEqual(words, cap + 2 * 12 + 2 * 8 + 0.5,
-                                     "\(context): the card's words and buttons need more than its cap, so the words scroll; \(measured)")
+            XCTAssertGreaterThanOrEqual(headline.height, wholeHeadline.height - 0.5,
+                                        "\(context): the headline is \(headline.height) pt under the cap, \(wholeHeadline.height) pt whole; \(measured)")
+            if let card = nodes.first(where: { $0.identifier == "marginCard" })?.frame, card.height > 0 {
+                XCTAssertLessThanOrEqual(card.height, cap + 2 * 12 + 2 * 8 + 1, "\(context): the card is over its cap; \(measured)")
+            }
             // The count starts the line under the headline, not beside it, so the headline has the card's width (#5490 ruling).
             let position = nodes.first { $0.identifier == "marginCard.position" }?.frame
             XCTAssertNotNil(position, "\(context): the count is not drawn; \(measured)")
