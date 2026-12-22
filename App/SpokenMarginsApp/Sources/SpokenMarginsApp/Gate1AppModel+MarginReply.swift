@@ -32,7 +32,9 @@ extension Gate1AppModel {
         }
         endMarginMoment()
         if playingImportedCommentary != nil { stopImportedCommentaryPlayback(resumeSource: false) }
-        if snapshot.itemId != itemID || !hasActiveSession { startItem(id: itemID) }
+        if snapshot.itemId != itemID || !hasActiveSession, startItemOrHoldForTerms(id: itemID, thenAtPlace: { model, _ in
+            model.replyToSharedMargin(margin, in: layer, inWriting: inWriting)
+        }).heldForTerms { return } // the Terms sheet keeps the tap (#6762)
         guard snapshot.itemId == itemID else { return }
         switch place {
         case .media(let timeMs): guard seekMedia(toMediaTimeMs: timeMs) else { return }

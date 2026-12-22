@@ -26,9 +26,21 @@ extension Gate1AppModel {
     /// Starts the session a catch-up run plays in (`PlayRule.catchUpStart`): a new one, even when the item is loaded, or a
     /// re-listen the listener left short of the end. A finished session, or one at 99% or more, is never moved. Nil when no
     /// session started (offline with the episode not downloaded, the Terms not answered, a recording): the replies stay new.
-    func startCatchUpSession(itemId: String) -> CatchUpStart? {
+    /// When the Terms sheet holds the start, nil now, and `afterTerms` gets the start once the listener has answered (#6762).
+    func startCatchUpSession(
+        itemId: String, afterTerms: @escaping @MainActor (Gate1AppModel, CatchUpStart) -> Void
+    ) -> CatchUpStart? {
         let before = snapshot.sessionId
-        switch startItem(id: itemId, catchUp: true) { // `startItem`'s own read of the sessions, no second one
+        let start = startItemOrHoldForTerms(id: itemId, catchUp: true, thenAtPlace: { model, action in
+            if let started = model.catchUpStart(after: action, itemId: itemId, before: before) { afterTerms(model, started) }
+        }) // `startItem`'s own read of the sessions, no second one
+        guard !start.heldForTerms else { return nil }
+        return catchUpStart(after: start.action, itemId: itemId, before: before)
+    }
+
+    /// The session `action` started for a catch-up run, or nil when it didn't start.
+    private func catchUpStart(after action: PlayRule.StartAction?, itemId: String, before: String?) -> CatchUpStart? {
+        switch action {
         case .resume(let session)?:
             guard snapshot.itemId == itemId, snapshot.sessionId == session.id else { return nil }
             return CatchUpStart(returnToMediaTimeMs: reviewSourcePositionMs) // on the review's clock (#5409)

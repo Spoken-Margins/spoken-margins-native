@@ -149,11 +149,12 @@ extension Gate1AppModel {
                 try self.hangTelemetry.labels.scoped("welcomeFromStart") {
                     if seeded { try self.refreshLibraryRows(store: store) }
                     if self.engine == nil { self.installEngine(try self.makeEngine(store: store)) }
-                    self.startItem(id: itemId)
-                    // From 0:00 even when it was left part-way: this is a fresh try, not a resume.
-                    if self.snapshot.itemId == itemId, self.snapshot.currentPlaybackProgressPercent > 0 {
-                        self.playSourceFromBeginning()
+                    // From 0:00 even when it was left part-way: this is a fresh try, not a resume. Behind the Terms
+                    // sheet, once it is answered (#6762).
+                    let fromStart: @MainActor (Gate1AppModel) -> Void = { model in
+                        if model.snapshot.itemId == itemId, model.snapshot.currentPlaybackProgressPercent > 0 { model.playSourceFromBeginning() }
                     }
+                    if !self.startItemOrHoldForTerms(id: itemId, thenAtPlace: { model, _ in fromStart(model) }).heldForTerms { fromStart(self) }
                 }
             } catch {
                 self?.reportFailure(error, context: "Welcome setup failed")
