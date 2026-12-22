@@ -32,6 +32,8 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
         var audioURL: String
         var transcriptLinks: [SourceTranscriptLink]
         var chapterLinks: [SourceChapterLink]
+        /// The page's picture for the episode: its play metadata's `image` or `artwork`, else `og:image` (#6025).
+        var imageURL: String?
     }
 
     private var fetch: Fetch
@@ -409,7 +411,8 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
             publishedAt: publishedAt,
             episodeGUID: episode["episodeGuid"] as? String,
             audioURL: audioURL,
-            confidence: score
+            confidence: score,
+            showImageURL: appleArtwork(episode, in: [])
         )
         return ScoredAppleCandidate(
             candidate: candidate,
@@ -659,14 +662,16 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
                     feedURL,
                     request: request,
                     expectedTitle: appleEpisodeTitleHint(in: url),
-                    expectedURL: url.absoluteString
+                    expectedURL: url.absoluteString,
+                    fallbackShowImageURL: appleArtwork(nil, in: results)
                 )
             }
             return nil
         }
         let title = episode["trackName"] as? String ?? episode["collectionName"] as? String
         if let feedURL = (episode["feedUrl"] as? String).flatMap(URL.init(string:)) ?? appleFeedURL(in: results),
-           let result = try? resolveRSSFeed(feedURL, request: request, expectedTitle: title, expectedURL: url.absoluteString),
+           let result = try? resolveRSSFeed(feedURL, request: request, expectedTitle: title, expectedURL: url.absoluteString,
+                                            fallbackShowImageURL: appleArtwork(episode, in: results)),
            result.status == .playable {
             return result
         }
@@ -682,7 +687,8 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
                 episodeGUID: episode["episodeGuid"] as? String,
                 audioURL: episodeURL,
                 publisherChapterCollections: appleDescriptionChapters(episode),
-                confidence: 0.95
+                confidence: 0.95,
+                showImageURL: appleArtwork(episode, in: results)
             )
             return playable(request: request, provider: "apple_podcasts", candidate: candidate)
         }
@@ -711,6 +717,7 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
                     request: request,
                     expectedTitle: appleEpisodeTitleHint(in: url),
                     expectedURL: url.absoluteString,
+                    fallbackShowImageURL: appleArtwork(nil, in: results),
                     requestTimeoutSeconds: requestTimeoutSeconds
                 )
             }
@@ -723,6 +730,7 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
                 request: request,
                 expectedTitle: title,
                 expectedURL: url.absoluteString,
+                fallbackShowImageURL: appleArtwork(episode, in: results),
                 requestTimeoutSeconds: requestTimeoutSeconds
            ), result.status == .playable {
             return result
@@ -739,7 +747,8 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
                 episodeGUID: episode["episodeGuid"] as? String,
                 audioURL: episodeURL,
                 publisherChapterCollections: appleDescriptionChapters(episode),
-                confidence: 0.95
+                confidence: 0.95,
+                showImageURL: appleArtwork(episode, in: results)
             )
             return playable(request: request, provider: "apple_podcasts", candidate: candidate)
         }
@@ -763,7 +772,7 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
            // A show's page (no `?i=`) adds its newest episode (#5876): its title names the show, never an episode.
            let result = try resolveRSSFeed(
                 feedURL, request: request, expectedTitle: ShowLinkRule.isAppleShowPage(url) ? nil : pageTitle,
-                expectedURL: url.absoluteString),
+                expectedURL: url.absoluteString, fallbackShowImageURL: metaContent(named: "og:image", in: html)),
            result.status == .playable {
             return result
         }
@@ -776,7 +785,8 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
                 showTitle: jsonStringValue(named: "collectionName", in: html) ?? jsonStringValue(named: "showTitle", in: html),
                 durationMs: jsonNumberValue(named: "duration", in: html).map { max(0, $0 * 1000) },
                 audioURL: streamURL,
-                confidence: 0.78
+                confidence: 0.78,
+                showImageURL: metaContent(named: "og:image", in: html)
             )
             return playable(request: request, provider: "apple_podcasts", candidate: candidate)
         }
@@ -800,6 +810,7 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
                 request: request,
                 expectedTitle: ShowLinkRule.isAppleShowPage(url) ? nil : pageTitle, // a show's page adds its newest episode (#5876)
                 expectedURL: url.absoluteString,
+                fallbackShowImageURL: metaContent(named: "og:image", in: html),
                 requestTimeoutSeconds: requestTimeoutSeconds
            ), result.status == .playable {
             return result
@@ -813,14 +824,16 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
                 showTitle: jsonStringValue(named: "collectionName", in: html) ?? jsonStringValue(named: "showTitle", in: html),
                 durationMs: jsonNumberValue(named: "duration", in: html).map { max(0, $0 * 1000) },
                 audioURL: streamURL,
-                confidence: 0.78
+                confidence: 0.78,
+                showImageURL: metaContent(named: "og:image", in: html)
             )
             return playable(request: request, provider: "apple_podcasts", candidate: candidate)
         }
         return needsReview(request: request, provider: "apple_podcasts", title: pageTitle, reason: "apple_audio_enclosure_not_found")
     }
 
-    private func resolveRSSFeed(_ url: URL, request: LinkResolutionRequest, expectedTitle: String?, expectedURL: String?) throws -> LinkResolutionResult? {
+    private func resolveRSSFeed(_ url: URL, request: LinkResolutionRequest, expectedTitle: String?, expectedURL: String?,
+                                fallbackShowImageURL: String? = nil) throws -> LinkResolutionResult? {
         let data = try fetch(url)
         guard (try? FeedParser().parse(data: data)) != nil else { return nil }
         let parser = RSSFeedParser()
@@ -847,7 +860,9 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
             chapterLinks: selected.chapterLinks,
             publisherChapterCollections: chapterCollections,
             confidence: selected.isExactMatch ? 0.96 : 0.82,
-            publisherBlocked: selected.publisherBlocked ? true : nil
+            publisherBlocked: selected.publisherBlocked ? true : nil,
+            itemImageURL: selected.images(fallbackShow: fallbackShowImageURL).item,
+            showImageURL: selected.images(fallbackShow: fallbackShowImageURL).show
         )
         return playable(request: request, provider: "rss", candidate: candidate)
     }
@@ -857,6 +872,7 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
         request: LinkResolutionRequest,
         expectedTitle: String?,
         expectedURL: String?,
+        fallbackShowImageURL: String? = nil,
         requestTimeoutSeconds: TimeInterval
     ) async throws -> LinkResolutionResult? {
         let data = try await fetchAsync(url, timeout: requestTimeoutSeconds)
@@ -888,7 +904,9 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
             chapterLinks: selected.chapterLinks,
             publisherChapterCollections: chapterCollections,
             confidence: selected.isExactMatch ? 0.96 : 0.82,
-            publisherBlocked: selected.publisherBlocked ? true : nil
+            publisherBlocked: selected.publisherBlocked ? true : nil,
+            itemImageURL: selected.images(fallbackShow: fallbackShowImageURL).item,
+            showImageURL: selected.images(fallbackShow: fallbackShowImageURL).show
         )
         return playable(request: request, provider: "rss", candidate: candidate)
     }
@@ -1062,7 +1080,9 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
             publisherChapterCollections: collections,
             confidence: 0.96,
             publisherBlocked: item.publisherBlocked ? true : nil,
-            episodeLinks: EpisodeLinkedTextPage.episodeLinks(pageLink: item.link, descriptionHTML: item.description) ?? []
+            episodeLinks: EpisodeLinkedTextPage.episodeLinks(pageLink: item.link, descriptionHTML: item.description) ?? [],
+            itemImageURL: item.images().item,
+            showImageURL: item.images().show
         )
     }
 
@@ -1086,7 +1106,8 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
             transcriptLinks: metadata.transcriptLinks,
             chapterLinks: metadata.chapterLinks,
             publisherChapterCollections: collections,
-            confidence: 0.9
+            confidence: 0.9,
+            itemImageURL: metadata.imageURL
         )
     }
 
@@ -1138,7 +1159,10 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
             publishedAt: object["publishedAt"] as? String,
             audioURL: audioURL.absoluteString,
             transcriptLinks: transcriptLinks,
-            chapterLinks: chapterLinks
+            chapterLinks: chapterLinks,
+            imageURL: [object["image"] as? String, object["artwork"] as? String, metaContent(named: "og:image", in: html)]
+                .lazy.compactMap { $0.flatMap { URL(string: $0, relativeTo: pageURL)?.absoluteURL.absoluteString } }
+                .compactMap(LinkResolutionCandidate.httpsLink).first
         )
     }
 
@@ -1394,6 +1418,17 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
         }
     }
 
+    /// Apple's picture for the show (#6025): the episode's `artworkUrl600`, else `artworkUrl100`, else the show result's.
+    /// Used only when the feed names no show picture of its own: the feed's is the publisher's, Apple's a copy.
+    private func appleArtwork(_ episode: [String: Any]?, in results: [[String: Any]]) -> String? {
+        for result in [episode].compactMap({ $0 }) + results {
+            for key in ["artworkUrl600", "artworkUrl100"] {
+                if let link = LinkResolutionCandidate.httpsLink(result[key] as? String) { return link }
+            }
+        }
+        return nil
+    }
+
     private func appleFeedURL(in results: [[String: Any]]) -> URL? {
         results.lazy.compactMap { result in
             guard let value = result["feedUrl"] as? String else { return nil }
@@ -1548,6 +1583,18 @@ private struct RSSFeedItem {
     var isExactMatch = false
     /// `<itunes:block>Yes</itunes:block>` on the episode or its show (#5340).
     var publisherBlocked = false
+    /// The entry's own picture: `itunes:image`, else `media:thumbnail` (#6025, `FeedParser`'s order).
+    var imageURL: String?
+    var itunesImage: String?
+    var mediaThumbnail: String?
+    /// The show's picture: the channel's `itunes:image`, else `<image><url>` (#6025).
+    var showImageURL: String?
+
+    /// The same two links as a candidate takes them; `fallbackShow` (Apple's artwork) only when the feed names none.
+    func images(fallbackShow: String? = nil) -> (item: String?, show: String?) {
+        (LinkResolutionCandidate.httpsLink(imageURL),
+         LinkResolutionCandidate.httpsLink(showImageURL) ?? LinkResolutionCandidate.httpsLink(fallbackShow))
+    }
 }
 
 private final class RSSFeedParser: NSObject, XMLParserDelegate {
@@ -1559,6 +1606,9 @@ private final class RSSFeedParser: NSObject, XMLParserDelegate {
     private var isInItem = false
     private var isInPodloveChapters = false
     private var channelBlocked = false
+    private var channelItunesImage: String?
+    private var channelImageURL: String?
+    private var isInChannelImage = false
 
     /// Substack lists each text post's cover image as an `image/jpeg` enclosure, so a shared text post looked like an
     /// episode whose audio was a picture (#223). An enclosure without a type stays: some podcast feeds omit it.
@@ -1572,8 +1622,14 @@ private final class RSSFeedParser: NSObject, XMLParserDelegate {
         parser.shouldProcessNamespaces = true
         parser.delegate = self
         _ = parser.parse()
-        // The show's block may come after its items in the file.
-        return channelBlocked ? items.map { var item = $0; item.publisherBlocked = true; return item } : items
+        // The show's block and picture may come after its items in the file.
+        let showImage = [channelItunesImage, channelImageURL].lazy.compactMap(LinkResolutionCandidate.httpsLink).first
+        return items.map { item in
+            var item = item
+            if channelBlocked { item.publisherBlocked = true }
+            item.showImageURL = showImage
+            return item
+        }
     }
 
     func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
@@ -1584,6 +1640,17 @@ private final class RSSFeedParser: NSObject, XMLParserDelegate {
         if element == "item" || element == "entry" {
             isInItem = true
             currentItem = RSSFeedItem(feedTitle: feedTitle)
+        } else if isInItem, element == "image", let href = attributeDict["href"], currentItem?.itunesImage == nil {
+            currentItem?.itunesImage = href
+        } else if isInItem, element == "thumbnail", let url = attributeDict["url"], currentItem?.mediaThumbnail == nil {
+            currentItem?.mediaThumbnail = url
+        } else if !isInItem, element == "image" {
+            // `<itunes:image href>` carries the link; RSS `<image>` holds a `<url>` child.
+            if let href = attributeDict["href"] {
+                if channelItunesImage == nil { channelItunesImage = href }
+            } else {
+                isInChannelImage = true
+            }
         } else if isInItem, element == "enclosure", Self.mayBePlayable(enclosureType: attributeDict["type"]) {
             currentItem?.enclosureURL = attributeDict["url"]
         } else if isInItem, element == "link", let href = attributeDict["href"], currentItem?.link == nil {
@@ -1653,6 +1720,7 @@ private final class RSSFeedParser: NSObject, XMLParserDelegate {
             case "item", "entry":
                 if var item = currentItem {
                     item.feedTitle = item.feedTitle ?? feedTitle
+                    item.imageURL = [item.itunesImage, item.mediaThumbnail].lazy.compactMap(LinkResolutionCandidate.httpsLink).first
                     if !item.podloveChapters.isEmpty {
                         item.publisherChapterCollections.append(PublisherChapterCollection(
                             source: .podloveSimpleChapters,
@@ -1670,6 +1738,9 @@ private final class RSSFeedParser: NSObject, XMLParserDelegate {
             default:
                 break
             }
+        } else if isInChannelImage {
+            if element == "url", channelImageURL == nil, !text.isEmpty { channelImageURL = text }
+            if element == "image" { isInChannelImage = false }
         } else if element == "title", feedTitle == nil {
             feedTitle = text
         }

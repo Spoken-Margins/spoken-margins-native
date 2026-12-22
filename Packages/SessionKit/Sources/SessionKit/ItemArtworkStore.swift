@@ -11,8 +11,9 @@ import Foundation
 /// 1. the item's own image: one recorded for the item (an article page's `og:image`), else its feed entry's own image;
 /// 2. the source's image: one recorded for the item, else the show image of the followed feed that lists it, else the
 ///    show image of the one followed feed whose site the item's page is on;
-/// 3. the site's icon (`/favicon.ico` on the item's page host);
-/// 4. nil, which draws today's icon.
+/// 3. the site's icon (`/favicon.ico` on the item's page host), never for an audio item (#6025: a podcast added by an
+///    Apple Podcasts link drew the Apple Podcasts logo, the icon of podcasts.apple.com);
+/// 4. nil, which draws the app's own tile.
 ///
 /// An item finds its feed entry by its page address (`Item.externalReference`, where every import keeps it) or by
 /// `Item.sourceURL`. Before #5651 only `sourceURL` was read, which holds the followed feed's own address, never a
@@ -101,19 +102,27 @@ public struct ItemArtworkStore: Codable, Equatable, Sendable {
         /// The web page the item came from (`Item.externalReference` when it is a web link): an article's own address,
         /// or an episode's page. Nil for a file.
         public var pageURL: String?
+        /// `Item.mediaType`. An audio item (`transcript_backed_media`: podcast episodes and other audio links) never takes
+        /// its page's site icon (#6025). Nil when unknown, which keeps the site icon as before.
+        public var mediaType: String?
 
-        public init(id: String, episodeGUID: String? = nil, sourceURL: String? = nil, showTitle: String? = nil, pageURL: String? = nil) {
+        public init(id: String, episodeGUID: String? = nil, sourceURL: String? = nil, showTitle: String? = nil, pageURL: String? = nil,
+                    mediaType: String? = nil) {
             self.id = id
             self.episodeGUID = episodeGUID
             self.sourceURL = sourceURL
             self.showTitle = showTitle
             self.pageURL = pageURL
+            self.mediaType = mediaType
         }
 
         public init(_ item: Item) {
             self.init(id: item.id, episodeGUID: item.episodeGUID, sourceURL: item.sourceURL, showTitle: item.showTitle,
-                      pageURL: Self.webPage(item.externalReference, type: item.externalReferenceType))
+                      pageURL: Self.webPage(item.externalReference, type: item.externalReferenceType), mediaType: item.mediaType)
         }
+
+        /// Whether the item is audio, whose last picture is never a site's icon (#6025).
+        public var isAudio: Bool { mediaType == TargetType.transcriptBackedMedia.rawValue }
 
         /// An https or http address, unless the reference names a file the listener picked.
         static func webPage(_ reference: String?, type: String?) -> String? {
@@ -166,7 +175,8 @@ public struct ItemArtworkStore: Codable, Equatable, Sendable {
         let own = [recorded?.itemImageURL, entry?.imageURL, recorded?.feedItemImageURL]
         let source = [recorded?.sourceImageURL, entry.flatMap { following.artworkURL(for: $0.subscriptionId)?.absoluteString },
                       recorded?.feedSourceImageURL]
-        return (own + source + [recorded?.siteIconURL]).lazy.compactMap { $0.flatMap(Self.httpsURL) }.first
+        let icon = item.isAudio ? nil : recorded?.siteIconURL
+        return (own + source + [icon]).lazy.compactMap { $0.flatMap(Self.httpsURL) }.first
     }
 
     /// The link recorded for an item id: its own image, else its source's. A Library row reads this at every draw, so it
@@ -203,6 +213,24 @@ public struct ItemArtworkStore: Codable, Equatable, Sendable {
         if let url = sourceImageURL.flatMap(Self.httpsURL) { art.sourceImageURL = url.absoluteString }
         guard art.itemImageURL != nil || art.sourceImageURL != nil else { return }
         items[id] = art
+    }
+
+    /// A podcast import's pictures for its new item (#6025): the episode's own and the show's, from the resolved
+    /// candidate. Recorded with `recordItem`, so the item has them whether or not its show is followed.
+    public struct ImportedArt: Equatable, Sendable {
+        public var itemImageURL: String?
+        public var showImageURL: String?
+
+        public init(itemImageURL: String?, showImageURL: String?) {
+            self.itemImageURL = itemImageURL
+            self.showImageURL = showImageURL
+        }
+
+        /// The candidate's two links, or nil when it names neither.
+        public init?(_ candidate: LinkResolutionCandidate?) {
+            guard let candidate, candidate.itemImageURL != nil || candidate.showImageURL != nil else { return nil }
+            self.init(itemImageURL: candidate.itemImageURL, showImageURL: candidate.showImageURL)
+        }
     }
 
     /// An article page read for import named its own picture (`og:image`, on the listener's action). The next `reconcile`
@@ -254,8 +282,17 @@ public struct ItemArtworkStore: Codable, Equatable, Sendable {
                       let url = following.artworkURL(for: subscription).flatMap({ Self.httpsURL($0.absoluteString) }) {
                 art.feedSourceImageURL = url.absoluteString
             }
-            if let icon = Self.siteIconURL(forPage: item.pageURL) { art.siteIconURL = icon.absoluteString }
-            guard art.orderedLinks.contains(where: { $0 != nil }) else { continue }
+            if item.isAudio {
+                // An audio link's page is a directory's or a host's, so its icon is never the show's picture (#6025).
+                art.siteIconURL = nil
+            } else if let icon = Self.siteIconURL(forPage: item.pageURL) {
+                art.siteIconURL = icon.absoluteString
+            }
+            guard art.orderedLinks.contains(where: { $0 != nil }) else {
+                // An audio item whose only record was a site icon now has none: drop it, so the row draws the tile.
+                if item.isAudio { items[item.id] = nil }
+                continue
+            }
             if items[item.id] != art { items[item.id] = art }
         }
         pages = pages.filter { now.timeIntervalSince($0.value.recordedAt) < Self.pageImageLifetime }

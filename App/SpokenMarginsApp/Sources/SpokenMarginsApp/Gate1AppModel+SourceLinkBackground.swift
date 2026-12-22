@@ -62,11 +62,20 @@ extension Gate1AppModel {
         diagnostics["lastBackgroundSourceLinkImport"] = item.id
         markOnboardingSteps([.addedOwnSource, .addedPodcast])
         schedulePodcastDownloadIfNeeded(itemId: item.id)
+        recordImportedArtwork(itemId: item.id, candidate: result.selectedCandidate)
         scheduleSourceTranscriptImportIfAvailable(
             result.selectedCandidate?.transcriptLinks ?? result.candidates.flatMap(\.transcriptLinks),
             itemId: item.id
         )
         return item
+    }
+
+    /// The episode's and the show's pictures the resolved link named go to the new item (#6025), so its row shows them
+    /// whatever the import route and whether or not the show is followed. Nothing is fetched; it runs after the save.
+    func recordImportedArtwork(itemId: String?, candidate: LinkResolutionCandidate?) {
+        guard ItemArtworkStore.ImportedArt(candidate) != nil else { return }
+        let coordinator = followedSourceCoordinator
+        Task { await ItemArtworkModel.shared.recordImported(itemId: itemId, candidate: candidate, using: coordinator) }
     }
 
     @discardableResult
@@ -174,6 +183,7 @@ extension Gate1AppModel {
         diagnostics["lastBackgroundSourceLinkImport"] = item.id
         markOnboardingSteps([.addedOwnSource, .addedPodcast])
         schedulePodcastDownloadIfNeeded(itemId: item.id)
+        recordImportedArtwork(itemId: item.id, candidate: engineResult.selectedCandidate) // a friend's packet too (#6025)
         // `engineResult`: a followed entry's feed transcript links ride on it, not on the bare audio's result (#6159).
         if item.media?.url == engineResult.selectedCandidate?.audioURL, item.transcriptId == nil {
             scheduleSourceTranscriptImportIfAvailable(

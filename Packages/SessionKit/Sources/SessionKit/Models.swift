@@ -232,6 +232,10 @@ public struct LinkResolutionCandidate: Codable, Equatable, Sendable {
     public var publisherBlocked: Bool?
     /// The episode's own web page, then its description's links (#5712, `EpisodeLinkedTextPage.episodeLinks`).
     public var episodeLinks: [String]
+    /// The episode's own picture (`itunes:image` / `media:thumbnail` on its feed entry), https only (#6025).
+    public var itemImageURL: String?
+    /// The show's picture (the feed's `itunes:image` or `<image><url>`, else Apple's `artworkUrl600`), https only (#6025).
+    public var showImageURL: String?
 
     public init(
         sourceLink: SourceLink,
@@ -246,7 +250,9 @@ public struct LinkResolutionCandidate: Codable, Equatable, Sendable {
         publisherChapterCollections: [PublisherChapterCollection] = [],
         confidence: Double,
         publisherBlocked: Bool? = nil,
-        episodeLinks: [String] = []
+        episodeLinks: [String] = [],
+        itemImageURL: String? = nil,
+        showImageURL: String? = nil
     ) {
         self.sourceLink = sourceLink
         self.title = title
@@ -261,6 +267,16 @@ public struct LinkResolutionCandidate: Codable, Equatable, Sendable {
         self.confidence = confidence
         self.publisherBlocked = publisherBlocked
         self.episodeLinks = episodeLinks
+        self.itemImageURL = Self.httpsLink(itemImageURL)
+        self.showImageURL = Self.httpsLink(showImageURL)
+    }
+
+    /// A picture link kept only when it is https with a host (#6025): the artwork store keeps nothing else.
+    public static func httpsLink(_ value: String?) -> String? {
+        guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty,
+              let components = URLComponents(string: value), components.scheme?.lowercased() == "https",
+              !(components.host ?? "").isEmpty else { return nil }
+        return value
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -277,6 +293,8 @@ public struct LinkResolutionCandidate: Codable, Equatable, Sendable {
         case confidence
         case publisherBlocked
         case episodeLinks
+        case itemImageURL
+        case showImageURL
     }
 
     public init(from decoder: Decoder) throws {
@@ -294,6 +312,8 @@ public struct LinkResolutionCandidate: Codable, Equatable, Sendable {
         confidence = try container.decode(Double.self, forKey: .confidence)
         publisherBlocked = try container.decodeIfPresent(Bool.self, forKey: .publisherBlocked)
         episodeLinks = try container.decodeIfPresent([String].self, forKey: .episodeLinks) ?? []
+        itemImageURL = Self.httpsLink(try container.decodeIfPresent(String.self, forKey: .itemImageURL))
+        showImageURL = Self.httpsLink(try container.decodeIfPresent(String.self, forKey: .showImageURL))
     }
 }
 

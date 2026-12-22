@@ -567,12 +567,23 @@ public actor FollowedSourceCoordinator {
     ///
     /// `pageImages` are article pages' own pictures (`og:image`), by page address, read when the listener added them;
     /// each becomes the own image of the item at that address (#5651).
-    public func itemArtwork(catalog: SourceCatalog? = nil, pageImages: [String: String] = [:]) -> ItemArtworkStore {
+    ///
+    /// `importedItems` are podcast imports' pictures by new item id, from the resolved link (#6025): recorded for the item
+    /// itself, so an episode added from Apple Podcasts or a feed link shows its picture without its show being followed.
+    public func itemArtwork(catalog: SourceCatalog? = nil, pageImages: [String: String] = [:],
+                            importedItems: [String: ItemArtworkStore.ImportedArt] = [:]) -> ItemArtworkStore {
         _ = followingArtwork(catalog: catalog)
         itemArtworkRecord.loadIfNeeded()
         if !pageImages.isEmpty {
             itemArtworkRecord.update { store in
                 for (page, image) in pageImages { store.recordPageImage(pageURL: page, imageURL: image) }
+            }
+        }
+        if !importedItems.isEmpty {
+            itemArtworkRecord.update { store in
+                for (id, art) in importedItems {
+                    store.recordItem(id: id, itemImageURL: art.itemImageURL, sourceImageURL: art.showImageURL)
+                }
             }
         }
         recordStoredEntries()

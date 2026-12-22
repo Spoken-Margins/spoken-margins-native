@@ -1,6 +1,7 @@
 import Foundation
 import SessionKit
 import SessionKitFeeds
+import SessionKitPersistence
 
 /// The picture of each Library item, as the Library rows and the Now Playing card read it (#3864).
 ///
@@ -18,6 +19,10 @@ final class ItemArtworkModel: ObservableObject {
     /// Article pages' own pictures (`og:image`) by page address, read while the listener added them and not yet
     /// handed to the coordinator. The next `refresh` (the Library gaining the item) records them (#5651).
     private var pendingPageImages: [String: String] = [:]
+    /// Podcast imports' pictures by new item id (#6025), handed to the coordinator by the next `refresh`.
+    private var pendingImportedItems: [String: ItemArtworkStore.ImportedArt] = [:]
+    /// Which older audio items were looked up this launch (#6025).
+    private let recovery = ItemArtworkRecovery()
 
     init() {}
 
@@ -38,6 +43,34 @@ final class ItemArtworkModel: ObservableObject {
     /// A page read for import named its own picture. Kept until the next refresh, which runs when the item lands.
     func notePageImage(pageURL: String, imageURL: String) {
         pendingPageImages[pageURL] = imageURL
+    }
+
+    /// A podcast link was added as item `itemId`: records the episode's and the show's pictures the resolver found, so
+    /// the row shows them whatever the import route and whether or not the show is followed (#6025). Nothing is fetched.
+    func recordImported(itemId: String?, candidate: LinkResolutionCandidate?, using coordinator: FollowedSourceCoordinator?) async {
+        guard let itemId, let art = ItemArtworkStore.ImportedArt(candidate) else { return }
+        pendingImportedItems[itemId] = art
+        await refresh(using: coordinator)
+    }
+
+    /// The listener opened or played `itemId`: an audio item with no picture recorded (added before #6025) gets one
+    /// look-up of its own page or feed this launch, and what it names is recorded. Never in the background: the caller
+    /// passes only the listener's open or play. `resolve` nil (a test's injected resolver) looks nothing up.
+    func recoverIfNeeded(
+        itemId: String, store: SQLiteSessionStore, coordinator: FollowedSourceCoordinator?,
+        resolve: (@Sendable (LinkResolutionRequest) async throws -> LinkResolutionResult)?
+    ) {
+        guard let coordinator, let resolve, !recovery.wasTried(itemId: itemId) else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            await self.loadIfNeeded()
+            guard let item = try? await StoreReader(store).read({ try $0.loadItem(id: itemId) }) else { return }
+            let episode = ItemArtworkRecovery.Episode(item)
+            guard self.recovery.claim(episode, store: self.store) else { return }
+            guard let art = await ItemArtworkRecovery.lookUp(episode, resolve: resolve) else { return }
+            self.pendingImportedItems[itemId] = art
+            await self.refresh(using: coordinator)
+        }
     }
 
     /// Reads the file the first time, off the main thread, so a first draw before it lands shows the icon. A second
@@ -62,8 +95,10 @@ final class ItemArtworkModel: ObservableObject {
         while let running = refreshTask { await running.value }
         let pageImages = pendingPageImages
         pendingPageImages = [:]
+        let importedItems = pendingImportedItems
+        pendingImportedItems = [:]
         let task = Task { [weak self] in
-            let updated = await coordinator.itemArtwork(pageImages: pageImages)
+            let updated = await coordinator.itemArtwork(pageImages: pageImages, importedItems: importedItems)
             if let self {
                 if updated != self.store { self.store = updated }
                 self.refreshTask = nil
