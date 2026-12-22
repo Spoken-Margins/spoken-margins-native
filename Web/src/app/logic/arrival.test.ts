@@ -27,7 +27,7 @@ import {
 } from './arrival.ts';
 
 const voice = (seconds: number) => ({ blob: new Blob(['x']), mimeType: 'audio/mp4', durationSeconds: seconds });
-const margin = (id: string, atSeconds: number, opts: { spoken?: boolean; author?: string | null; copyLengthSeconds?: number } = {}): Margin => ({
+const margin = (id: string, atSeconds: number, opts: { spoken?: boolean; author?: string | null; copyLengthSeconds?: number; heard?: true } = {}): Margin => ({
   id,
   episodeId: 'e',
   atSeconds,
@@ -36,7 +36,10 @@ const margin = (id: string, atSeconds: number, opts: { spoken?: boolean; author?
   ...(opts.spoken && { voice: voice(40) }),
   ...(opts.author !== null && { author: opts.author ?? 'Cole' }),
   ...(opts.copyLengthSeconds !== undefined && { copyLengthSeconds: opts.copyLengthSeconds }),
+  ...(opts.heard && { heard: true as const }),
 });
+/** The same Margins, every one heard on this copy (#5857: "That was X's last Margin" needs them all heard). */
+const heardAll = (list: Margin[]): Margin[] => list.map((m) => ({ ...m, heard: true as const }));
 
 test('the sender leads; no name reads "your friend"; the initial is a letter, never the markup of a hostile name', () => {
   assert.equal(senderName('Cole'), 'Cole');
@@ -114,7 +117,7 @@ test('the pair of Skips is reachable from the start: the first lands inside the 
 });
 
 test('first, next, last, then a pointer at the player’s own Margin buttons', () => {
-  const m = [margin('a', 100), margin('b', 400), margin('c', 800)];
+  const m = heardAll([margin('a', 100), margin('b', 400), margin('c', 800)]);
   const label = (t: number) => {
     const cue = cueFor(m, t, 'Cole');
     return cue?.kind === 'countdown' ? cue.label : cue?.kind;
@@ -217,7 +220,7 @@ test('the countdown and its Skip pass a Margin that is not read aloud (#3445)', 
   assert.equal(cue.skip.to, 600 - LEAD_IN_SECONDS);
   assert.match(cue.label, /^Cole’s Margin in$/, 'one Margin to wait for, so no "first"');
   // Past the voice Margin, only the silent one is behind: nothing is left to count down to.
-  assert.equal(cueFor([silent, spoken], 700, 'Cole')?.kind, 'after-last');
+  assert.equal(cueFor([silent, ...heardAll([spoken])], 700, 'Cole')?.kind, 'after-last', 'the silent one unheard holds nothing back');
   // Only silent Margins: nothing to wait for, no card.
   assert.equal(cueFor([silent], 0, 'Cole'), undefined);
   assert.equal(cueFor([silent], 0, 'Cole', { failed: true, heardWithoutEpisode: false }), undefined);
@@ -401,11 +404,37 @@ test('a name that stands in for a missing one reads "your friend’s" in the not
 });
 
 test('the after-last and unplayable cards carry no note', () => {
-  const m = [margin('a', 300, { copyLengthSeconds: 1946.018 })];
+  const m = [margin('a', 300, { copyLengthSeconds: 1946.018, heard: true })];
   const episode = { ...notEpisodeFailed, measuredLengthSeconds: 1913 };
   assert.equal(cueFor(m, 400, 'Cole', episode)?.kind, 'after-last');
   assert.equal('lengthNote' in (cueFor(m, 400, 'Cole', episode) ?? {}), false);
   const failed = cueFor(m, 0, 'Cole', { failed: true, heardWithoutEpisode: false, measuredLengthSeconds: 1913 });
   assert.equal(failed?.kind, 'unplayable');
   assert.equal('lengthNote' in (failed ?? {}), false);
+});
+
+// #5857: after a "Margins later" listen the end said "That was Ada's last Margin" for Margins never heard.
+test('#5857 past the last Margin: "after-last" only once every Margin that stops playback was heard', () => {
+  const silent: Margin = { ...margin('s', 50), readAloud: false };
+  const rows: { name: string; margins: Margin[]; who?: string; kind: string | undefined }[] = [
+    { name: 'none heard (a quiet listen)', margins: [margin('a', 100), margin('b', 400)], kind: undefined },
+    { name: 'first heard, last unheard (scrubbed past)', margins: [margin('a', 100, { heard: true }), margin('b', 400)], kind: undefined },
+    { name: 'last heard, first unheard (tones ignored, then one tapped)', margins: [margin('a', 100), margin('b', 400, { heard: true })], kind: undefined },
+    { name: 'all heard', margins: heardAll([margin('a', 100), margin('b', 400)]), kind: 'after-last', who: 'Cole' },
+    { name: 'a silent written one unheard, the others heard', margins: [silent, ...heardAll([margin('a', 100), margin('b', 400, { spoken: true })])], kind: 'after-last', who: 'Cole' },
+    {
+      name: 'two senders, all heard: names the last one’s sender',
+      margins: heardAll([margin('a', 100, { author: 'Cole' }), margin('b', 400, { author: 'Ada' })]),
+      kind: 'after-last',
+      who: 'Ada',
+    },
+    { name: 'two senders, the other sender’s unheard', margins: [margin('a', 100, { author: 'Cole' }), margin('b', 400, { author: 'Ada', heard: true })], kind: undefined },
+  ];
+  for (const row of rows) {
+    const cue = cueFor(row.margins, 900, 'Cole');
+    assert.equal(cue?.kind, row.kind, row.name);
+    if (row.who && cue?.kind === 'after-last') assert.equal(cue.who, row.who, row.name);
+  }
+  // Before the last Margin nothing changes: unheard or heard, the countdown counts.
+  assert.equal(cueFor([margin('a', 100), margin('b', 400)], 200, 'Cole')?.kind, 'countdown');
 });

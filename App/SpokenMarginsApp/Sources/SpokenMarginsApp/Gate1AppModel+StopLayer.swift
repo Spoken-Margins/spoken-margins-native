@@ -145,6 +145,11 @@ extension Gate1AppModel {
             self.goodParts.isAdding = false
             guard result != nil else { return self.reportFailure("Couldn't add the stops.", itemId: itemId) }
             GoodPartsAsk.clear(itemId: itemId)
+            // A pasted list's reply: Your AI's paste row and Last list now say what the list added (#6373).
+            if sheet.fromListArrival {
+                self.goodParts.storedArrivalSheetID = sheet.id
+                LinkListArrivalRecord(title: nil, date: Date(), summary: preview.addedSummary(itemTitle: sheet.title)).save()
+            }
             self.goodParts.close()
             Self.announceGoodParts(preview.addedAnnouncement)
             self.refreshAfterStopChange(itemId: itemId)
@@ -153,6 +158,7 @@ extension Gate1AppModel {
 
     /// Not now: closes and writes nothing. The ask is forgotten only for a reply that was read (the listener declined it).
     func goodPartsNotNow() {
+        // A pasted list's Preview writes "Not added" to Your AI's Last list as it closes (`GoodPartsModel.sheet`, #6373).
         if let sheet = goodParts.sheet, case .preview = sheet.phase { GoodPartsAsk.clear(itemId: sheet.itemId) }
         goodParts.close()
     }
@@ -216,7 +222,15 @@ extension Gate1AppModel {
     /// sheet opens on Preview for its item. False when the reply names no item in the Library, so the caller carries on.
     @discardableResult
     func openGoodPartsPreview(reply: StopLayerReply, preferredItemId: String?) async -> Bool {
-        guard let store, let first = reply.entries.first(where: { !$0.stops.isEmpty }) else { return false }
+        await presentGoodPartsPreview(reply: reply, preferredItemId: preferredItemId, fromListArrival: false) != nil
+    }
+
+    /// Opens Preview as `openGoodPartsPreview` does and returns what it shows and the item's title, nil when the reply
+    /// names no item in the Library. `fromListArrival` makes Add write Your AI's Last list (#6373).
+    func presentGoodPartsPreview(
+        reply: StopLayerReply, preferredItemId: String?, fromListArrival: Bool
+    ) async -> (preview: StopLayerPlan.Preview, itemTitle: String)? {
+        guard let store, let first = reply.entries.first(where: { !$0.stops.isEmpty }) else { return nil }
         let opened: (detail: StopLayerPlan.ItemText, preview: StopLayerPlan.Preview, urls: [String])? = try? await StoreReader(store).read(priority: .userInitiated) { store in
             let library = StopLayerPlan.candidates(from: try store.listItemSummaries())
             // For the playing item (the Conversation paste), the sheet's own rule: its link's entry, or a single entry
@@ -234,7 +248,7 @@ extension Gate1AppModel {
             let existing = try StopLayerPlan.existingSets(itemId: item.id, store: store)
             return (text, StopLayerPlan.preview(reply: reply, entry: entry, item: text, existing: existing), item.urls)
         }
-        guard let opened else { return false }
+        guard let opened else { return nil }
         let source: GoodPartsPrompt.Source = opened.urls.first.map { .link($0) } ?? .attachedText(noun: "text")
         // A sheet still up at the root (the Conversation paste's closing, the Add sheet around the Files route) would
         // swallow this one: it waits for the root to clear, and this returns now so the route can close its own.
@@ -243,8 +257,9 @@ extension Gate1AppModel {
             kindLine: GoodPartsSheetWords.kindLine(source: source, textCharacterCount: opened.detail.text.utf16.count),
             sourceLine: GoodPartsSheetWords.sourceLine(source: source), source: source,
             strip: GoodPartsStripModel.make(chapters: opened.detail.chapters, textLength: opened.detail.text.utf16.count),
-            phase: .preview(opened.preview)), whenClear: { ShareFilePresenter.rootHasPresentation() })
-        return true
+            phase: .preview(opened.preview), fromListArrival: fromListArrival),
+            whenClear: { ShareFilePresenter.rootHasPresentation() })
+        return (opened.preview, opened.detail.title)
     }
 
     /// After a link list's own arrival: each entry's stops go on the item its link names, placed now when its text is on

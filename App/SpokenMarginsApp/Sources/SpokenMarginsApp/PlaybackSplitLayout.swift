@@ -229,6 +229,12 @@ struct PlaybackScrubberRow<Leading: View, Bar: View, Trailing: View>: View {
                 Text(widestLeading).hidden().accessibilityHidden(true)
                 Text(widestTrailing).hidden().accessibilityHidden(true)
             }
+            // The times stop growing at accessibility3, where the dock's other small rows stop (#5970). At accessibility5
+            // a 4-hour episode's two times took a line each under the bar on an iPhone SE, and with them the rows from
+            // play/pause down no longer fitted, so Mark complete sat under the pane switch. At accessibility3 both fit
+            // one line under the bar. The fit measure and the drawn labels sit under the same cap, so they agree; the
+            // stacked form stays the fallback for narrower rows.
+            .dynamicTypeSize(...PlaybackSecondaryControlsRow<EmptyView>.largestTypeSize)
         }
     }
 }

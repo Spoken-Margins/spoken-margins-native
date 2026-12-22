@@ -58,7 +58,7 @@ public enum ListeningMapPacketBuilder {
             itemType: itemType,
             canonicalURL: link,
             originalURL: link,
-            title: title,
+            title: SharedItemTitle.packetTitle(title),
             author: author,
             normalizedContentSHA256: PortableArticleAnchorResolver.normalizedContentSHA256(text),
             exactEditionSHA256: PortableArticleAnchorResolver.exactEditionSHA256(text),

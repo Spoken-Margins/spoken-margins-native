@@ -371,6 +371,16 @@ def closing_issues(pull: dict) -> list[int]:
     return list(dict.fromkeys(int(n) for n in CLOSING.findall(text)))
 
 
+PART_OF = re.compile(r'\bpart\s+of\s+#(\d+)', re.I)
+
+
+def built_issues(pull: dict) -> list[int]:
+    """The issues the PR's body names as its work: a closing word or "Part of #n" (#6616). Narrower than
+    linked_issues: a branch, a title "(#n)" or "refs/see/for #n" can mention an issue the PR doesn't build."""
+    body = pull.get('body') or ''
+    return list(dict.fromkeys(int(n) for n in CLOSING.findall(body) + PART_OF.findall(body)))
+
+
 def check_summary(check_runs: list[dict]) -> dict:
     """Failing and still-running checks on the head. Per check name only the newest run that gave a verdict counts,
     so a later green run of a check clears its earlier failure; skipped and cancelled runs say nothing."""
@@ -562,7 +572,7 @@ def analyse(bundle: dict, classify=None) -> dict:
             'tapped': 'owner-tap' in labels, 'tap_listed': 'needs-owner-tap' in labels,
             'created_at': pull.get('created_at') or '',
             'labels': [label for label in SHOWN_LABELS if label in labels], 'issue': linked_issue(pull),
-            'issues': linked_issues(pull), 'closes': closing_issues(pull),
+            'issues': linked_issues(pull), 'closes': closing_issues(pull), 'builds': built_issues(pull),
             'lane': short(lane), 't3': short(t3),
             'lane_elsewhere': short(reports[-1]) if reports and not on_head else None,
             'audit': ({'verdict': 'clean' if audit['clean'] else 'blocking', 'who': audit['who'], 'at': audit['at']}

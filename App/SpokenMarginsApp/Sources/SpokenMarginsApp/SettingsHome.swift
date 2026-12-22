@@ -21,11 +21,8 @@ struct SettingsNotesFlowCard: View {
             guard status.hasFolder else { return nil }
             return SettingsNotesFlow.Folder(name: status.displayName, location: status.settingsLocationLine)
         }
-        var outgoing = marginOutput.rows.map { row in
-            SettingsNotesFlow.Folder(
-                name: row.folderName,
-                location: row.destination.name == row.folderName ? nil : row.destination.name)
-        }
+        // Old folders and grown ones (#6004) alike; the card read only the old ones and said "No folder yet" (#5550).
+        var outgoing = marginOutput.outgoingFolders
         let zoteroSnapshot = zotero.snapshot
         if zoteroSnapshot.isOn { outgoing.append(.zotero) }
         if readwise.enabled { outgoing.append(.readwise) }

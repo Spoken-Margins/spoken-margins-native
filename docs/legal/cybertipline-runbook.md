@@ -84,6 +84,15 @@ A club is a box of sealed packets, not a link, and it works the same way with di
 - **Turning every club off at once:** `smserver switch -public /var/www/smserver clubs off`.
 - **Ending a hold early** (a law-enforcement request): `smserver club release-hold -state /var/lib/smserver -reason "law-enforcement request, their reference" CLUBID`.
 
+## Audience links (#6012)
+
+An audience link is one the owner made with `scripts/make-share-link --audience` for a creator to send to many listeners. The server accepts one only when the upload is signed by the owner key built into it (`research/B4/server/internal/audience/owner.pub`); with no key there, it refuses every audience upload.
+
+- **Abuse material and intimate images still take it down at once.** An abuse-material report holds it first, exactly as for any link above.
+- **Every other category is counted.** The link comes down on the Nth report from N different reporters (N is on its page; 3 unless the owner chose otherwise, 2 to 10). Reporters on the same /16 (IPv4) or /48 (IPv6) count once. The server tells them apart by a keyed hash kept in memory only, for that link, so a restart forgets who reported (the count itself is kept).
+- **Reading the reports:** `smserver reports` shows such a link as `served, audience link, C of N reports` until it comes down. That is not a miss. You still read every report within 3 business days, and if one is real, `smserver takedown -state /var/lib/smserver LINKID` takes it down now.
+- **Answers** come into the link's reply box like any link's: 20 answers, up to 10 MB each, readable for 7 days after the link ends. The owner fetches them on the Mac with `scripts/make-share-link answers <link> --out <folder>` and passes the files to the creator. A taken-down link's box takes no more answers; those already in it can still be fetched until the box ends. An abusive answer is the owner's to report on the issue; nothing on the server reads answers.
+
 ## Renewal and checks
 
 - The year runs from the day you ran `hold`. `hold.json` in the held folder has the exact date; read only that file if you must check it.

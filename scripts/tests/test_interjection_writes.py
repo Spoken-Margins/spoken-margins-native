@@ -22,6 +22,7 @@ ALLOWED = {
     'Packages/SessionKit/Sources/SessionKit/NewMarginId.swift': 'stores a new Margin under a fresh id; only a repository without saveNewInterjection (the in-memory one) takes this save (#6182)',
     'Packages/SessionKit/Sources/SessionKit/RecordingDraftJournal.swift': 'stores a recovered recording once, new: a thought on the week\'s source under the unique id the redirect gave it (#5630)',
     'Packages/SessionKit/Sources/SessionKit/LiveMarginMove.swift': 'writes each moved Margin once, new, in the move transaction (#4233)',
+    'Packages/SessionKit/Sources/SessionKit/LiveSessionItemLineUp.swift': 'moves a saved session item\'s Margins (anchor and percent only), each read and saved inside the one line-up transaction (#6301)',
     'Packages/SessionKit/Sources/SessionKit/LiveSessionMarginPlacer.swift': 'saves a Margin right after it creates it, before any capture can finish',
     'Packages/SessionKit/Sources/SessionKitSharing/SharingFoundation.swift': 'imports new Margins; recordExport runs in one transaction',
     'Packages/SessionKit/Sources/SessionKitPersistence/SQLiteSessionStore.swift': 'the store itself',

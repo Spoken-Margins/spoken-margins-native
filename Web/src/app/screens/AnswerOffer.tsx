@@ -190,8 +190,8 @@ export function LevelWave({ level }: { level: (() => number) | undefined }) {
 }
 
 /** After a sent answer: the same card reads "Sent to Maya" for 4 s, in a polite live region. */
-export function SentCard({ who }: { who: string }) {
-  const line = sentLine(who.startsWith('your friend') ? undefined : who);
+export function SentCard({ who, audience = false }: { who: string; audience?: boolean }) {
+  const line = sentLine(who.startsWith('your friend') ? undefined : who, audience);
   const [first, ...rest] = line.split('. ');
   return (
     <section className="answer-card answer-card-sent" aria-label={`Sent to ${who}`} data-testid="answer-sent">

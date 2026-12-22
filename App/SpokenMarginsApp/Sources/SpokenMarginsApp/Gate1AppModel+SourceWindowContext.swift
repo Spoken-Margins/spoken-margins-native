@@ -19,12 +19,6 @@ import PDFKit
 
 /// A Margin's source-window context and its voice transcription (#966).
 extension Gate1AppModel {
-    func latestInterjectionNeedingTranscription() -> Interjection? {
-        guard let sessionId = snapshot.sessionId,
-              let interjections = try? store?.loadInterjections(sessionId: sessionId) else { return nil }
-        return interjections.last { $0.transcriptionStatus == "pending" && $0.audioPath != nil }
-    }
-
     /// The tap hands over what was heard around a Margin: write it to temporary files, then transcribe if the
     /// Margin's own note transcription has finished (otherwise that completion schedules this). The files, up to two
     /// minutes of audio, are written and removed off the main thread (#2510).

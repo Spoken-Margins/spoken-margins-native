@@ -190,10 +190,12 @@ extension Gate1AppModel {
             return true
         case Gate2CompactApplicationCommand.dismissSharedMargin:
             guard pendingImportedCommentary != nil else { return false }
+            sleepTimerFade.sourceHold.note(.listener(.dismissedCard)) // (#6391)
             dismissPendingImportedCommentary()
             return true
         case Gate2CompactApplicationCommand.jumpToSharedMargin:
             guard let targetID, !targetID.isEmpty else { return false }
+            sleepTimerFade.sourceHold.note(.listener(.startedMargin)) // (#6391)
             return jumpToImportedCommentary(interjectionID: targetID)
         case Gate2CompactApplicationCommand.openPlayback:
             return openPlaybackFromLiveActivity()

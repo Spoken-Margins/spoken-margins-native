@@ -51,14 +51,14 @@ public struct RuleSuggestionShow: Sendable {
 
 /// Why a suggestion is offered, in the words the card shows (#4046).
 public enum RuleSuggestionReason: Equatable, Sendable {
-    /// The listener marked this many episodes about the word Show less.
+    /// The listener passed on this many episodes about the word (Not this episode, or an older Show less mark).
     case marked(Int)
     /// The listener left this many episodes about the word without a Margin: finished, put down half way, or never played.
     case quiet(Int)
 
     public var line: String {
         switch self {
-        case .marked(let count): "You marked \(count) like this Show less."
+        case .marked(let count): "You passed on \(count) like this."
         case .quiet(let count): "You didn’t leave a Margin on \(count) like this."
         }
     }
