@@ -23,6 +23,9 @@ final class HearItLandAppTests: XCTestCase {
     private var speechDefaultsSuite: String!
     /// Every model a test built, so `tearDown` can wait for the work each one left running (#6144).
     private var models: [Gate1AppModel] = []
+    /// The newest model's recorder, for a test that changes what the save gets back.
+    private var recorder: FileRecordingClient!
+    private let savedNews = "Margin saved. Transcription is continuing in the background."
 
     private final class SilentOutcomeCue: MarginOutcomeCuePlaying {
         func play(_ cue: MarginOutcomeCue) -> String { "skipped:test" }
@@ -35,10 +38,12 @@ final class HearItLandAppTests: XCTestCase {
 
     /// Takes in audio and hands back a file that exists, so the saved Margin's voice resolves.
     private final class FileRecordingClient: RecordingClient {
-        let fileURL: URL
+        var fileURL: URL
+        var integrity: FinalizedRecordingIntegrity?
         init(fileURL: URL) { self.fileURL = fileURL }
         func beginRecording() throws {}
         func finishRecording(audioRef: String?) throws -> String { fileURL.path }
+        func finalizedRecordingIntegrity() -> FinalizedRecordingIntegrity? { integrity }
         func cancelRecording() throws {}
         func captureReading() -> RecordingCaptureReading? { RecordingCaptureReading(recorderRunning: true, capturedMs: 5_000) }
     }
@@ -97,7 +102,8 @@ final class HearItLandAppTests: XCTestCase {
     /// source first, as a listener who taps Add a Margin while paused does.
     private func recordingModel(sourcePaused: Bool = false, heardFirstMargin: Bool = false) throws -> Gate1AppModel {
         let voice = try silentVoice()
-        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), recordingClient: FileRecordingClient(fileURL: voice))
+        recorder = FileRecordingClient(fileURL: voice)
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), recordingClient: recorder)
         models.append(model)
         model.captureWatcher = MarginCaptureWatcher(autoPoll: false, readyCue: SilentReadyCue())
         model.resetAndSeed()
@@ -197,6 +203,67 @@ final class HearItLandAppTests: XCTestCase {
         XCTAssertTrue(model.hearItLandWillPlayBack(hadSavedMarginBefore: false, heldVoice: false, saved: nil), "the same save without a held voice does; skipped for: \(skipped(model))")
         model.hearItLandAfterSpokenSave(willPlayBack: false, saved: nil)
         XCTAssertNil(model.marginMoment, "no playback starts over a held voice")
+    }
+
+    // MARK: the save banner (#6812)
+
+    /// The playback and its card say the Margin was saved, so no banner covers them, before or after the voice starts.
+    func testAPlaybackShowsNoSuccessBanner() async throws {
+        let model = try recordingModel()
+        defer { model.endMarginMoment(); model.pause() }
+        await finish(model)
+        let moment = try XCTUnwrap(model.marginMoment, "skipped for: \(skipped(model))")
+
+        XCTAssertNotEqual(model.feedbackEvent?.message, savedNews)
+        XCTAssertEqual(model.statusMessage, savedNews, "the status line and Diagnostics keep it")
+
+        model.hearItLandVoiceStarted(moment.target.marginId)
+        model.endMarginMoment()
+
+        XCTAssertNotEqual(model.feedbackEvent?.message, savedNews, "the listener heard it, so leaving says nothing")
+    }
+
+    func testALaterSaveKeepsTheBanner() async throws {
+        let model = try recordingModel(heardFirstMargin: true)
+        defer { model.endMarginMoment(); model.pause() }
+        await finish(model)
+
+        XCTAssertEqual(model.feedbackEvent?.message, savedNews)
+    }
+
+    func testASaveWarningStillShowsWithAPlayback() async throws {
+        let model = try recordingModel()
+        recorder.integrity = FinalizedRecordingIntegrity(reportedMs: 5_000, fileMs: nil)
+        defer { model.endMarginMoment(); model.pause() }
+        await finish(model)
+
+        XCTAssertNotNil(model.marginMoment, "skipped for: \(skipped(model))")
+        XCTAssertEqual(model.feedbackEvent?.kind, .warning)
+        XCTAssertEqual(model.feedbackEvent?.message, "Margin saved, but its recording could not be checked. Please play it back.")
+    }
+
+    /// The save expects a playback, then finds no recording to play.
+    func testAPlaybackThatCannotStartSaysTheMarginWasSaved() async throws {
+        let model = try recordingModel()
+        recorder.fileURL = root.appending(path: "not-written.wav")
+        defer { model.endMarginMoment(); model.pause() }
+        await finish(model)
+
+        XCTAssertNil(model.marginMoment)
+        XCTAssertEqual(model.diagnostics["hearItLand"], "playBackFailedToStart")
+        XCTAssertEqual(model.feedbackEvent?.message, savedNews)
+    }
+
+    /// Cut during the lead-in, before the voice: the listener has not heard the Margin, so the banner says it was saved.
+    func testAPlaybackCutBeforeItsVoiceSaysTheMarginWasSaved() async throws {
+        let model = try recordingModel()
+        defer { model.endMarginMoment(); model.pause() }
+        await finish(model)
+        _ = try XCTUnwrap(model.marginMoment, "skipped for: \(skipped(model))")
+
+        model.endMarginMoment()
+
+        XCTAssertEqual(model.feedbackEvent?.message, savedNews)
     }
 
     // MARK: the playback, then the ask

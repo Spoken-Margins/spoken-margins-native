@@ -12,17 +12,21 @@ final class HearItLandState {
     var aftermath = HearItLandAftermath()
     /// The save's playback start, which reads the Margins off the main thread first. Tests wait on it.
     var pendingStart: Task<Void, Never>?
+    /// The save's banner was held back for a playback whose voice has not started yet (#6812).
+    var savedNewsIsHeld = false
     /// The guided start's quiet end (#5873 Screen 6), set by the app: the first Margin was saved but won't be heard.
     var onFirstMarginLeftUnheard: (@MainActor () -> Void)?
 
     /// Back to nothing, for tests that share `shared`.
-    func reset() { aftermath = HearItLandAftermath(); pendingStart?.cancel(); pendingStart = nil }
+    func reset() { aftermath = HearItLandAftermath(); pendingStart?.cancel(); pendingStart = nil; savedNewsIsHeld = false }
 }
 
 /// Hear it land: right after a new listener saves a Margin, the app plays it back in place (spoken) or shows its card
 /// (written). Whether is `HearItLand.order`; the playback is the ordinary Margin moment through `startMarginMoment`, so
 /// nothing here is a player or a "should the source resume" flag. It sits in its own file so `Gate1AppModel` does not grow.
 extension Gate1AppModel {
+    static let marginSavedNews = "Margin saved. Transcription is continuing in the background."
+
     /// What else holds the screen or the microphone as the save finishes.
     private var hearItLandSurroundings: HearItLand.Surroundings {
         HearItLand.Surroundings(
@@ -102,6 +106,7 @@ extension Gate1AppModel {
     /// that one's end, which tells the speech ask itself.
     private func hearItLandPlaybackDidNotStart() {
         diagnostics["hearItLand"] = "playBackFailedToStart"
+        sayHeldSavedNews()
         guard !HearItLandState.shared.aftermath.isPlaying else { return }
         SpeechAskController.shared.hearItLandEnded()
         firstMarginLeftUnheard()
@@ -119,6 +124,27 @@ extension Gate1AppModel {
         objectWillChange.send()
     }
 
+    /// Hear it land's voice is sounding: the listener hears that the Margin was saved, so the held banner is dropped.
+    func hearItLandVoiceStarted(_ identity: String) {
+        guard hearItLandRun(forMomentTarget: identity) == .hearItLand else { return }
+        HearItLandState.shared.savedNewsIsHeld = false
+    }
+
+    /// Hear it land's voice couldn't play. Returns the warning that also says the Margin was saved, or nil when the voice
+    /// wasn't hear it land's.
+    func hearItLandVoiceUnavailableWarning(_ identity: String) -> String? {
+        guard hearItLandRun(forMomentTarget: identity) == .hearItLand else { return nil }
+        HearItLandState.shared.savedNewsIsHeld = false
+        return "Margin saved, but its recording couldn't play, so listening continues."
+    }
+
+    /// The banner the save held back, once, for a playback that did not start (#6812).
+    private func sayHeldSavedNews() {
+        guard HearItLandState.shared.savedNewsIsHeld else { return }
+        HearItLandState.shared.savedNewsIsHeld = false
+        reportConfirmation(Self.marginSavedNews, savesMargin: true)
+    }
+
     /// A moment's voice stopped. The friend's answer-saved window counts from here when it was hear it land's, and the
     /// speech card that waited for the playback may show (#4715).
     func hearItLandVoiceEnded(_ identity: String) {
@@ -130,6 +156,7 @@ extension Gate1AppModel {
     /// "Play this moment" of the Margin keeps the ordinary card, and lets the speech card show.
     func hearItLandPlaybackCancelled() {
         guard HearItLandState.shared.aftermath.cancelled() else { return }
+        sayHeldSavedNews()
         SpeechAskController.shared.hearItLandEnded()
         firstMarginLeftUnheard()
     }

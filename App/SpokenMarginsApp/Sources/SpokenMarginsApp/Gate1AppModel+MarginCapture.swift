@@ -181,7 +181,9 @@ extension Gate1AppModel {
     /// Reports interrupted, unexpectedly short or unverified saved audio without claiming a capture cause.
     /// `finalizedRecordingIntegrity()` only hands back what the recorder measured when it stopped, so the verdict
     /// is known here with no file read; the labels name which step a stall is in.
-    func reportMarginSaved(_ verdict: MarginCaptureSupervisor.SaveVerdict) {
+    /// `playsBack` is hear it land's answer: its card and the Margin's own voice say it was saved, so a success banner
+    /// would only cover the card (#6812). It is held back, and said if the playback doesn't start. A warning always shows.
+    func reportMarginSaved(_ verdict: MarginCaptureSupervisor.SaveVerdict, playsBack: Bool = false) {
         let labels = hangTelemetry.labels
         let integrity = labels.scoped("marginSave.integrity") { () -> FinalizedRecordingIntegrity? in
             let integrity = engine?.finalizedRecordingIntegrity()
@@ -197,12 +199,15 @@ extension Gate1AppModel {
             message = "Margin saved, but part of it may be missing."
         } else {
             (haptic, cue, isWarning) = (.saved, MarginOutcomeCue(verdict: .save), false)
-            message = "Margin saved. Transcription is continuing in the background."
+            message = Self.marginSavedNews
         }
         labels.scoped("marginSave.haptic") { AppHaptics.play(haptic) }
         labels.scoped("marginSave.cue") { startOutcomeCue(cue) }
         labels.scoped("marginSave.status") {
-            if isWarning { reportWarning(message, savesMargin: true) } else { reportConfirmation(message, savesMargin: true) }
+            HearItLandState.shared.savedNewsIsHeld = playsBack && !isWarning
+            if isWarning { reportWarning(message, savesMargin: true) }
+            else if playsBack { reportSuccess(message) } // the status line and Diagnostics, no banner
+            else { reportConfirmation(message, savesMargin: true) }
         }
     }
 
@@ -450,7 +455,7 @@ extension Gate1AppModel {
             refreshSelectedItemInBackground()
             labels.scoped("marginSave.onboarding") { recordSavedInterjectionForOnboarding() }
             labels.scoped("marginSave.transcription") { transcribeAndRecordSavedSpokenMargin(endedByPhrase: endedByPhrase, hearItLandWillRun: willPlayBack) }
-            labels.scoped("marginSave.report") { reportMarginSaved(verdict) }
+            labels.scoped("marginSave.report") { reportMarginSaved(verdict, playsBack: willPlayBack) }
             recordLandmarkClipsForNewestMargin() // #6017
         }
         if !snapshot.isRecording {
