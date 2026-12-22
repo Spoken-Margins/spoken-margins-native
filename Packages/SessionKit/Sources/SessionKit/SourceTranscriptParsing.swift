@@ -1,6 +1,19 @@
 import Foundation
 
 public enum SourceTranscriptParsing {
+    /// The end of the one segment's id that a published transcript with no times becomes (a `text/plain` or HTML
+    /// `podcast:transcript`, such as 80,000 Hours' Transistor `transcript.txt`). That segment spans the whole episode,
+    /// so the player can't say which words are playing until the text is lined up with the audio (#5712).
+    public static let untimedSegmentIdSuffix = "-plain-0001"
+
+    /// The text of a timeline that is one untimed published transcript, nil for any timeline with real times: one cue
+    /// file, a JSON transcript, a recognised transcript or a lined-up one has more than one segment or another id.
+    public static func untimedPublishedText(_ timeline: TranscriptTimeline) -> String? {
+        guard timeline.segments.count == 1, let only = timeline.segments.first,
+              only.id.hasSuffix(untimedSegmentIdSuffix) else { return nil }
+        let text = only.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
     public static func prioritizedTranscriptLinks(_ links: [SourceTranscriptLink]) -> [SourceTranscriptLink] {
         links.enumerated()
             .sorted { lhs, rhs in
@@ -44,7 +57,7 @@ public enum SourceTranscriptParsing {
         return TranscriptTimeline(
             segments: [
                 MediaTimelineSegment(
-                    id: "transcript-\(itemId)-plain-0001",
+                    id: "transcript-\(itemId)\(untimedSegmentIdSuffix)",
                     startMs: 0,
                     endMs: endMs,
                     text: normalized

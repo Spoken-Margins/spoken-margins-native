@@ -10,7 +10,8 @@ import SessionKitPersistence
 /// reads (ForeCast's "[Article]" episodes) or a post that holds the episode's text (a Substack voiceover).
 ///
 /// It runs when the listener opens an episode that has no transcript yet and links a page that could hold its words
-/// (`EpisodeLinkedTextPage`). It reads up to three such pages with the app's readable-page extractor, transcribes
+/// (`EpisodeLinkedTextPage`), or whose transcript is a published one with no times (`text/plain`, as 80,000 Hours
+/// publishes on Transistor), which is then lined up instead of any page. It reads up to three such pages with the app's readable-page extractor, transcribes
 /// 30-second windows of the episode on the device (`SpotCheckAligner.firstPassStarts`, then more where the pace is
 /// off), and keeps the page whose sentences line up. The result is saved as the item's transcript, so the Timeline,
 /// Skim and the Listening Map read the page's real sentences. When no page lines up, nothing changes.
@@ -61,12 +62,21 @@ enum LinkedPageTranscriptMapper {
         guard let item = try? await reader.read({ try $0.loadItem(id: itemId) }) else {
             return Outcome(status: "skipped: not in the library", isVerdict: true)
         }
-        guard item.transcriptId == nil else { return Outcome(status: "skipped: has transcript", isVerdict: true) }
+        // A published transcript with no times (80,000 Hours' `transcript.txt`) is the episode's own words in one block
+        // that spans the whole episode, so nothing can follow it while it plays. It is lined up like a page, and wins
+        // over every page: it is the publisher's transcript, with no show notes around it, and costs no page read.
+        var publishedText: String?
+        if item.transcriptId != nil {
+            guard let untimed = (try? await reader.read({ try $0.untimedPublishedTranscriptText(itemId: itemId) })) ?? nil else {
+                return Outcome(status: "skipped: has transcript", isVerdict: true)
+            }
+            publishedText = untimed
+        }
         guard let media = item.media, media.sourceType == .remoteStream || media.sourceType == .nativeMediaFile,
               let audioAddress = media.url, let audioURL = URL(string: audioAddress) else {
             return Outcome(status: "skipped: not an episode", isVerdict: true)
         }
-        let pages = EpisodeLinkedTextPage.candidates(for: item)
+        let pages = publishedText == nil ? EpisodeLinkedTextPage.candidates(for: item) : [PublishedTranscript.verdictKey]
         guard !pages.isEmpty else { return Outcome(status: "skipped: no linked page", isVerdict: true) }
         // A launch before already found that none of these pages is the episode's text: hear nothing again.
         if NoMatchVerdicts.holds(itemId: itemId, pages: pages) {
@@ -87,8 +97,8 @@ enum LinkedPageTranscriptMapper {
         }
 
         // The pages first: a page that can't be read costs no transcription.
-        var texts: [(page: URL, text: String)] = []
-        for page in pages {
+        var texts: [(page: URL, text: String)] = publishedText.map { [(PublishedTranscript.verdictKey, $0)] } ?? []
+        for page in pages where publishedText == nil {
             if let transcript = await services.pageTranscriptText(page) {
                 texts.append((page, transcript))
                 continue
@@ -183,12 +193,17 @@ enum LinkedPageTranscriptMapper {
             return Outcome(status: result.alignment.status, isVerdict: true)
         }
 
-        // A feed transcript or a full transcription may have landed meanwhile; it wins.
+        // A feed transcript or a full transcription may have landed meanwhile; it wins. A published transcript lined up
+        // here is replaced only while it is still the untimed one this run read.
         if let latest = try? await reader.read({ try $0.loadItem(id: itemId) }), latest.transcriptId != nil {
-            return Outcome(status: "skipped: transcript arrived meanwhile", isVerdict: true)
+            let stillUntimed = (try? await reader.read({ try $0.untimedPublishedTranscriptText(itemId: itemId) })) ?? nil
+            guard let publishedText, stillUntimed == publishedText else {
+                return Outcome(status: "skipped: transcript arrived meanwhile", isVerdict: true)
+            }
         }
         await services.attach(timeline, itemId)
-        return Outcome(status: "attached: \(result.alignment.status)", isVerdict: true)
+        let source = publishedText == nil ? "" : "published transcript "
+        return Outcome(status: "attached: \(source)\(result.alignment.status)", isVerdict: true)
     }
 
     /// No page lined up. That settles the item for this launch whatever the windows heard, so music or a failed read
@@ -201,6 +216,11 @@ enum LinkedPageTranscriptMapper {
         case .thisLaunch:
             return Outcome(status: "\(status); this launch only", isVerdict: true)
         }
+    }
+
+    /// The episode's own untimed published transcript, standing where a page would in a no-match verdict.
+    enum PublishedTranscript {
+        static let verdictKey = URL(string: "spokenmargins-published-transcript:untimed")!
     }
 
     /// Items whose linked pages were heard and none lined up, kept across launches with the pages tried, so the same

@@ -1121,6 +1121,26 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
         return stamp
     }
 
+    /// The text of the item's newest timeline when it is one untimed published transcript
+    /// (`SourceTranscriptParsing.untimedPublishedText`), nil otherwise. SQLite checks the segment count and id, so a
+    /// mapped episode's several-megabyte timeline is never decoded to find out it has times (#2073).
+    public func untimedPublishedTranscriptText(itemId: String) throws -> String? {
+        var text: String?
+        try readTexts(
+            """
+            SELECT CASE WHEN json_valid(payload)
+                AND json_type(payload, '$.timeline.segments') = 'array'
+                AND json_array_length(payload, '$.timeline.segments') = 1
+                AND json_extract(payload, '$.timeline.segments[0].id') LIKE '%' || ?
+                THEN json_extract(payload, '$.timeline.segments[0].text') END \(Self.newestTranscriptTimelineRecord)
+            """,
+            [SourceTranscriptParsing.untimedSegmentIdSuffix, itemId],
+            name: "untimed_published_transcript"
+        ) { text = $0 }
+        let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed?.isEmpty == false ? trimmed : nil
+    }
+
     /// Only the chapters and duration of an item's source transcript timeline (#777, #2073). A two-hour episode's
     /// timeline holds thousands of segments and several megabytes of JSON, so the Item screen and the Margins tab read
     /// just this slice: SQLite cuts it out and only the small list is decoded. Even the cut has to parse the whole
