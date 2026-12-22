@@ -689,7 +689,7 @@ struct PlaybackScreen: View {
         }
         .onChange(of: model.pinnedMarginCard?.phase, initial: true) { chooseCountedPill() }
         #if DEBUG
-        .onChange(of: splitRoomProbe, initial: true) { _, line in PlayerSplitRoomProbe.line = line }
+        .onChange(of: splitRoomProbe, initial: true) { _, line in PlayerSplitRoomProbe.room = line }
         #endif
         // Pinned above every pane, not inside the Now pane's scrolling header: a failure about this
         // listen hides the top banner, so the tag must stay in sight on Timeline and Margins too (#430).
@@ -702,13 +702,35 @@ struct PlaybackScreen: View {
                 PinnedSlotHeightCap(maxHeight: pinnedSlotCap) {
                     ViewThatFits(in: .vertical) {
                         AnyView(pinnedSlotCards)
+                            #if DEBUG
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                                PlayerSplitRoomProbe.slot = "slot plain at \($0)"
+                            }
+                            #endif
                         ScrollView {
                             // Behind its own `AnyView`, like the pane's other deep subtrees (#5993).
                             AnyView(pinnedSlotCards)
                         }
                         .scrollBounceBehavior(.basedOnSize)
+                        #if DEBUG
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                            PlayerSplitRoomProbe.slot = "slot SCROLLING at \($0)"
+                        }
+                        #endif
                     }
+                    #if DEBUG
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                        PlayerSplitRoomProbe.offered = "slot laid out at \($0), cap \(pinnedSlotCap.map { "\($0)" } ?? "nil"), "
+                            + "cards' own height \(pinnedCardsHeight)"
+                    }
+                    #endif
                 }
+                #if DEBUG
+                // The safe area the slot is laid out in: the card's backgrounds may reach into it.
+                .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: {
+                    PlayerSplitRoomProbe.slotInsets = "slot safe area \($0)"
+                }
+                #endif
                 // The cards alone, without the feedback tag under them: whether a row of the page fits under the card is
                 // decided from this, so a tag coming and going on its own never offers or withdraws the fold (#6478).
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedCardsHeight = $0 }
@@ -3636,6 +3658,11 @@ private final class TimelinePullHolder {
 /// The last room the player on its side counted, written for the app-hosted layout tests to print (#5490).
 @MainActor
 enum PlayerSplitRoomProbe {
-    static var line = ""
+    static var room = ""
+    static var offered = ""
+    static var slot = ""
+    static var slotInsets = ""
+    static var card = ""
+    static var line: String { [room, offered, slot, slotInsets, card].joined(separator: "; ") }
 }
 #endif

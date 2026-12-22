@@ -165,6 +165,12 @@ struct PinnedMarginCardBody: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
+        #if DEBUG
+        // Where the card is drawn and what it was offered, for the layout tests (#5490, Test Desk on 0247c02).
+        .onGeometryChange(for: String.self) { "card drawn \($0.frame(in: .global)), safe area \($0.safeAreaInsets)" } action: {
+            PlayerSplitRoomProbe.card = $0 + ", content cap \(min(Self.maxContentHeight, playerCap ?? Self.maxContentHeight))"
+        }
+        #endif
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("marginCard")
         .simultaneousGesture(
