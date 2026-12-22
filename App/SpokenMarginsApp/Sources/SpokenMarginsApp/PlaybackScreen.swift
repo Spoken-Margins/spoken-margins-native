@@ -710,6 +710,10 @@ struct PlaybackScreen: View {
             // Whether anything is pinned here: in a short window the dock then gives way to it, so a
             // friend's card keeps its Listen and Dismiss in view (#5483).
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedTopHeight = $0 }
+            // The fold lasts until that card leaves or its next Margin comes up; then the card opens whole (#5490 Design
+            // ruling, sixth amendment). Here, on the pinned stack that is always laid out, and not in the playback body's
+            // long chain, which the compiler could no longer type-check in time (Test Desk build of b16e010).
+            .onChange(of: cardFoldKey) { (_: CardFoldKey, _: CardFoldKey) in cardFolded = false }
         }
     }
 
@@ -812,9 +816,6 @@ struct PlaybackScreen: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("playback.screen")
                 .announcesScreenChange()
-                // The fold lasts until that card leaves or its next Margin comes up; then the card opens whole (#5490
-                // Design ruling, sixth amendment). One plain key, so this long chain stays easy to type-check.
-                .onChange(of: cardFoldKey) { (_: CardFoldKey, _: CardFoldKey) in cardFolded = false }
                 .onChange(of: model.marginMoment?.target.marginId) { _, target in
                     // A jump from the Margins tab stays there, where its row shows it playing (prototype v3, #3216).
                     if target != nil, selectedPane != .margins { selectedPane = .now }
