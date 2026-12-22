@@ -538,6 +538,16 @@ struct PlaybackScreen: View {
         return splitPaneContent - PlayerSplitLayout.splitPillRoom
     }
 
+    #if DEBUG
+    /// What the room on its side was counted from, for the layout tests' measure lines (`PlayerSplitRoomProbe`).
+    private var splitRoomProbe: String {
+        func n(_ v: CGFloat?) -> String { v.map { "\($0)" } ?? "nil" }
+        return "room \(splitRoomAbovePill) (one-line top \(n(pillTops.oneLine)), tall top \(n(pillTops.tall)), slot top \(pinnedSlotTop), "
+            + "counted \(heldCountedPill.map { "\($0)" } ?? "nil"), held for \(countedPill.map { $0.card.stage } ?? "nil")), "
+            + "card cap \(n(pinnedCardCap)), slot cap \(n(pinnedSlotCap)), pane content \(splitPaneContent)"
+    }
+    #endif
+
     /// The counted pill, only while it was chosen for the card now in the slot.
     private var heldCountedPill: PlayerSplitLayout.CountedPill? {
         guard let held = countedPill, held.card == model.pinnedMarginCard?.phase else { return nil }
@@ -674,6 +684,9 @@ struct PlaybackScreen: View {
             }
         }
         .onChange(of: model.pinnedMarginCard?.phase, initial: true) { chooseCountedPill() }
+        #if DEBUG
+        .onChange(of: splitRoomProbe, initial: true) { _, line in PlayerSplitRoomProbe.line = line }
+        #endif
         // Pinned above every pane, not inside the Now pane's scrolling header: a failure about this
         // listen hides the top banner, so the tag must stay in sight on Timeline and Margins too (#430).
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -3614,3 +3627,11 @@ private struct WatchSecondaryButtonStyle: ButtonStyle {
 private final class TimelinePullHolder {
     var tracker = TimelinePullTracker()
 }
+
+#if DEBUG
+/// The last room the player on its side counted, written for the app-hosted layout tests to print (#5490).
+@MainActor
+enum PlayerSplitRoomProbe {
+    static var line = ""
+}
+#endif
