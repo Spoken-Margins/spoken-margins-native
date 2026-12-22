@@ -155,6 +155,7 @@ struct PinnedMarginCardBody: View {
                     words
                     ScrollView { words }
                         .scrollBounceBehavior(.basedOnSize)
+                        .scrollOverflowCue() // the edge with more words fades; the scroll bar flashes (#5707)
                 }
                 buttons
                     .fixedSize(horizontal: false, vertical: true)
