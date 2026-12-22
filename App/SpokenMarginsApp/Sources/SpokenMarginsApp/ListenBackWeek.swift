@@ -1035,9 +1035,11 @@ final class ListenBackWeek: ObservableObject {
         guard model.snapshot.itemId == episode.itemId else {
             // Not in the player: nothing to move. Once the whole week is saved, the next start plays it.
             guard madeRest != nil else {
-                guard restFailure == nil else {
-                    // Failed with the week out of the player: nothing is held. ▶ makes it again from its next Margin.
+                if let failure = restFailure {
+                    // Failed with the week out of the player: nothing is held. The card says why (`observe` no longer
+                    // runs for this week, audit on 68531f0), and ▶ makes it again from its next Margin.
                     stopRest(model: model)
+                    card = .failed(reason: failure)
                     return nil
                 }
                 return 500
