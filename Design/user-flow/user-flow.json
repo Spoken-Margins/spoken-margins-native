@@ -1769,7 +1769,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "The tile's help line tells a new listener about 'A Listening Edition collection (.json) or a Margins packet (.spokenmargins)' (ExperienceAddSourceFlow.swift:401), expert-only formats on a first-day screen.",
+   "notes": "The tile's help line tells a new listener about 'A Listening Edition collection (.json) or a Margins packet (.spokenmargins)' (ExperienceAddSourceFlow.swift:401), expert-only formats on a first-day screen. A picked folder names what it left out (#6518): its collection ends with a Not added group, each file to fix with its fix (LibraryFolderSkip), pictures and other files named in folded lines, and Choose the folder again.",
    "role": "step",
    "distinct_because": "starts from a file in Files, not a link"
   },
