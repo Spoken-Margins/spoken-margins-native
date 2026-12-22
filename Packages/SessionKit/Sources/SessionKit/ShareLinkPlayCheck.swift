@@ -117,6 +117,20 @@ public enum ShareLinkPlayCheck {
         public let kind: LineKind
         public let heading: String
         public let remedy: String?
+        /// The problem the line is about, so the screen can name its cause and repair (#6109).
+        public var reason: Reason? = nil
+
+        public init(kind: LineKind, heading: String, remedy: String?, reason: Reason? = nil) {
+            self.kind = kind
+            self.heading = heading
+            self.remedy = remedy
+            self.reason = reason
+        }
+
+        /// The same problem, its remedy replaced by the cause the app knows from its own item (#6109).
+        public func naming(cause: String) -> Line {
+            Line(kind: kind, heading: heading, remedy: cause, reason: reason)
+        }
 
         /// What VoiceOver reads: the whole line is one element, and a problem says "Warning." first.
         public var accessibilityLabel: String {
@@ -140,7 +154,8 @@ public enum ShareLinkPlayCheck {
              "Each one plays after the words just before it. To hear them in place, they need Spoken Margins on iPhone.")
         case .noEpisodeAudio:
             ("Your friend's browser plays your Margins without the episode.",
-             "It has no public audio link. If the show has a public feed, add the episode from there and share again.")
+             // The screen names the cause from its own item (#6109); this is what's said when it can't look.
+             "It has no public audio link. Friends with Spoken Margins hear it in their own copy.")
         case .paidPost:
             ("Your friend's browser can't play this paid post.",
              "Only paid subscribers can hear it.")
@@ -179,7 +194,7 @@ public enum ShareLinkPlayCheck {
         case .plays:
             Line(kind: .checked, heading: playsHeading, remedy: nil)
         case .problem(let reason):
-            Line(kind: .warning, heading: words(for: reason).heading, remedy: words(for: reason).remedy)
+            Line(kind: .warning, heading: words(for: reason).heading, remedy: words(for: reason).remedy, reason: reason)
         case .notChecked(let reason):
             Line(kind: .notChecked, heading: notCheckedHeading(reason), remedy: nil)
         case .gone:

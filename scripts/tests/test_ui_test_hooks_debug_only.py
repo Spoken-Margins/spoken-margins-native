@@ -19,8 +19,8 @@ SOURCES = [
 # The two source folders held about 600 Swift files when this floor was set (2026-10-17).
 MIN_SOURCE_FILES = 300
 # `ui-test-share-link` is the host J10 hands its share link over on (#1842). `-SMFailPauseAnalysis` fails the Share
-# Margins long-pause check (#5462).
-HOOK = re.compile(r'--ui-testing|SPOKEN_MARGINS_UI_TEST|ui-test-share-link|-SMFailPauseAnalysis')
+# Margins long-pause check (#5462). `-SMSeedBlockedShareLink` makes an offline link with a feed-blocked play check (#6109).
+HOOK = re.compile(r'--ui-testing|SPOKEN_MARGINS_UI_TEST|ui-test-share-link|-SMFailPauseAnalysis|-SMSeedBlockedShareLink')
 
 
 def hook_lines_outside_debug(text: str) -> list[int]:
