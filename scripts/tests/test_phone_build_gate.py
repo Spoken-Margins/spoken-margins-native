@@ -90,6 +90,22 @@ class PhoneBuildGateTests(unittest.TestCase):
         self.assertEqual(hosted, ([XCCONFIG], set()), 'the hosted archive must pass only -xcconfig ' + XCCONFIG)
         self.assertEqual(mac, hosted, 'the Mac and hosted phone builds pass different phone settings')
 
+    def test_the_siri_test_is_on_only_when_the_mac_build_is_asked_for_it(self):
+        """#4814: with it on, Siri stops taking every App Shortcut phrase, so no ordinary or uploaded build may carry it."""
+        self.assertRegex(self.project, r'(?m)^    SM_SIRI_TOOLS: NO$')
+        self.assertNotIn('SM_SIRI_TOOLS', (ROOT / XCCONFIG).read_text())
+        pbxproj = (ROOT / 'SpokenMarginsNative.xcodeproj/project.pbxproj').read_text()
+        self.assertEqual(set(re.findall(r'\bSM_SIRI_TOOLS = (\w+);', pbxproj)), {'NO'})
+        turned_on = set()
+        for folder in ('scripts', '.github', 'ops', 'Config'):
+            for path in (ROOT / folder).rglob('*'):
+                relative = path.relative_to(ROOT).as_posix()
+                if path.is_file() and not relative.startswith('scripts/tests/') and \
+                        re.search(rb'SM_SIRI_TOOLS\s*[=:]\s*YES', path.read_bytes()):
+                    turned_on.add(relative)
+        self.assertEqual(turned_on, {'scripts/phone-build'})
+        self.assertIn('*(SIRI_TEST if siri_test else []),', (ROOT / 'scripts/phone-build').read_text())
+
     def test_the_drift_this_guards_against_is_caught(self):
         """The hosted archive as it was at 26f30d4a2, without the file, and a Mac build with an extra setting."""
         workflow = (ROOT / '.github/workflows/phone-build.yml').read_text()
