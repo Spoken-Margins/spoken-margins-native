@@ -883,6 +883,56 @@ final class SourceLinkImportTests: XCTestCase {
         XCTAssertNil(walkedShare([.nothing, .nothing]), "nothing yielded means nothing is handed off")
     }
 
+    /// #6562: a file that couldn't be copied doesn't end the share. Another attempt that succeeds still wins, and when
+    /// every attempt fails the card says why, never the generic "could not read this share".
+    func testAFailedCopyIsKeptAndTheWalkGoesOn() {
+        let noSpace = ShareAttemptFailure(kind: .audio, reason: .noSpace, fileName: "Book.m4b")
+        let copyFailed = ShareAttemptFailure(kind: .pdf, reason: .copyFailed, fileName: "Paper.pdf")
+
+        let failThenFile = sharedWithFailures([.failed(noSpace), .content("file")])
+        XCTAssertEqual(failThenFile.handedOff, "file", "a later attempt that copies still wins")
+
+        let failThenLink = sharedWithFailures([.failed(copyFailed), .link("link")])
+        XCTAssertEqual(failThenLink.handedOff, "link", "a link elsewhere in the share still wins")
+
+        let allFail = sharedWithFailures([.failed(copyFailed), .nothing, .failed(noSpace)])
+        XCTAssertNil(allFail.handedOff)
+        XCTAssertEqual(allFail.said, noSpace.errorDescription, "the full disk is said")
+
+        let wrongKindOnly = sharedWithFailures([.nothing, .nothing])
+        XCTAssertNil(wrongKindOnly.said, "nothing kept leaves the generic line")
+
+        let ended = sharedWithFailures([.failed(CocoaError(.fileReadUnknown)), .content("file")])
+        XCTAssertNil(ended.handedOff, "a failure the log doesn't keep still ends the share")
+
+        // A friend's packet that can't be copied ends the share with its sentence: the link beside it is never sent in
+        // its place while the packet is silently dropped.
+        let packet = ShareAttemptFailure(kind: .packet, reason: .noSpace, fileName: "Trip.spokenmargins")
+        let packetThenLink = sharedWithFailures([.failed(packet), .link("link")])
+        XCTAssertNil(packetThenLink.handedOff, "the link is not handed off in the packet's place")
+        XCTAssertEqual(packetThenLink.said, packet.errorDescription, "the packet's full-disk sentence is said")
+    }
+
+    /// The walk with the share extension's keep step and `ShareFailureLog`: what it handed off, or the sentence it says.
+    private func sharedWithFailures(_ outcomes: [ShareSheetCandidateOutcome<String>]) -> (handedOff: String?, said: String?) {
+        let handedOff = WalkedShare()
+        let ended = WalkedShare()
+        let failures = ShareFailureLog()
+        ShareSheetCandidateWalk.run(
+            Array(outcomes.indices),
+            identifier: { outcomes[$0].isLinkOutcome ? ShareSheetRepresentationOrder.urlIdentifier : "public.data" },
+            load: { index, report in report(outcomes[index].keepingFailure(failures.carriesOn(after:))) },
+            completion: { result in
+                switch result {
+                case .success(let value)?: handedOff.value = value
+                case .failure(let error)?: ended.value = ListenerErrorText.message(for: error)
+                case nil: ended.value = failures.refusal.map(ListenerErrorText.message(for:))
+                }
+            }
+        )
+        return (handedOff.value, ended.value)
+    }
+
     /// Runs the share walk over canned outcomes, one per candidate, and returns what it handed off.
     private func walkedShare(_ outcomes: [ShareSheetCandidateOutcome<String>]) -> String? {
         let handedOff = WalkedShare()
