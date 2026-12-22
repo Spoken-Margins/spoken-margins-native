@@ -188,7 +188,7 @@ struct OutsideBookPageContent: View {
                 }
                 Spacer(minLength: 0)
                 if let photo {
-                    LiveSessionPhotoThumbnail(source: .kept(photo.photo), surface: .page)
+                    LiveSessionPhotoThumbnail(source: .kept(photo.photo), surface: .captureCard)
                         .frame(width: 64, height: 44)
                         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
