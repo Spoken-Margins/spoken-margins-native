@@ -551,6 +551,40 @@ final class PublisherAudioPlaybackTests: XCTestCase {
         XCTAssertEqual(scene.litSentenceID, second, "the tapped sentence is lit, not the one before")
     }
 
+    /// A navigation seek may land up to a quarter second before the time asked for (the player's tolerance). A jump to a
+    /// missing sentence's start that lands that early still lights the missing sentence, not the one before.
+    func testAJumpThatLandsEarlyStillLightsTheMissingSentence() throws {
+        let playback = try XCTUnwrap(PublisherAudioPlayback.plan(for: article(), record: record(map: mapWithoutTheMiddleSentence())))
+        let second = sentences[0].count + 1
+        let asked = try XCTUnwrap(playback.mediaTimeMs(textOffset: second))
+        var scene = PlaybackNowSceneState(text: text)
+        for landed in [asked - PublisherAudioPlayback.seekToleranceMs, asked, asked + PublisherAudioPlayback.seekToleranceMs] {
+            scene.move(offset: playback.textOffset(mediaTimeMs: landed), byListenerControl: true)
+            XCTAssertEqual(scene.litSentenceID, second, "landed at \(landed) ms for \(asked) ms")
+        }
+        XCTAssertLessThan(playback.textOffset(mediaTimeMs: 3_500), sentences[0].count, "inside the first sentence, as before")
+    }
+
+    /// The app's voice, chosen while the recording speaks a missing sentence, reads on from that sentence, not from the
+    /// end of the sentence before.
+    func testTheAppsVoiceChosenInAMissingSentenceReadsOnFromIt() throws {
+        let repository = repository(map: mapWithoutTheMiddleSentence())
+        let audio = FakePublisherAudioClient()
+        let engine = SessionEngine(profile: profile(), repository: repository, audio: audio)
+        _ = try engine.startSession(itemId: "item-post")
+        audio.mediaTimeMs = 6_500 // the recording speaks the missing second sentence
+        _ = try engine.syncPlaybackProgress()
+        let second = sentences[0].count + 1
+
+        try repository.savePublisherAudioChoice(appVoice())
+        let reading = try engine.replanVoice(itemId: "item-post", retryNow: false)
+
+        XCTAssertEqual(reading.targetType, TargetType.itemTextTTS.rawValue)
+        let offset = try XCTUnwrap(engine.currentSession?.position.charOffset)
+        XCTAssertGreaterThanOrEqual(offset, second, "reads on from the missing sentence")
+        XCTAssertLessThan(offset, second + sentences[1].count)
+    }
+
     /// Every start of a run of missing sentences, each the same length or not, maps to a time that reads back inside that
     /// sentence, and the recording's place moves on through the run as it plays.
     func testEveryMissingSentenceInARunReadsBackAsItself() throws {
@@ -603,7 +637,8 @@ final class PublisherAudioPlaybackTests: XCTestCase {
         let midSentence = try XCTUnwrap(playback.mediaTimeMs(textOffset: second + 5))
         XCTAssertGreaterThan(midSentence, 4_000, "inside the sentence, not from the end of the one before")
         XCTAssertLessThan(midSentence, 9_000, "not the third sentence's start")
-        XCTAssertEqual(playback.mediaTimeMs(textOffset: second - 1), 4_000, "the space after the first sentence")
+        XCTAssertEqual(playback.mediaTimeMs(textOffset: second - 1), 4_000 + PublisherAudioPlayback.seekToleranceMs,
+                       "the space after the first sentence, a seek tolerance into the stretch")
         XCTAssertEqual(playback.mediaTimeMs(textOffset: 0), 1_000)
         XCTAssertEqual(playback.mediaTimeMs(textOffset: sentences[0].count + sentences[1].count + 2), 9_000)
         XCTAssertNil(playback.mediaTimeMs(textOffset: text.count + 5), "past the last placed sentence")

@@ -5285,7 +5285,6 @@ public final class SessionEngine {
         if let publisher, recordFailure {
             publisherAudioUnavailable[item.id] = (publisher.recording.audioURL, now())
         }
-        let publisherTimeline = publisher?.timeline
         if publisher != nil {
             publisherPlayback[item.id] = nil
         }
@@ -5300,9 +5299,15 @@ public final class SessionEngine {
         }
         currentItem = detached
         let timelineDescribesTarget = targetIsCurrentRender
+        // A publisher's recording reads its place through the plan, which places the sentences its map left out, so the
+        // app's voice reads on from the sentence that was lit, not from the start of a run of left-out ones (#6744).
+        var from = session
+        if let publisher, let mediaTimeMs = session.position.mediaTimeMs {
+            from.position.charOffset = publisher.textOffset(mediaTimeMs: mediaTimeMs)
+        }
         var reading = PreparedNarrationFallback.liveSpeechSession(
-            from: session, item: detached,
-            timeline: publisherTimeline ?? (timelineDescribesTarget ? sourceTranscriptTimeline(for: session) : nil)
+            from: from, item: detached,
+            timeline: publisher != nil ? nil : (timelineDescribesTarget ? sourceTranscriptTimeline(for: session) : nil)
         )
         reading.position.chapterId = chapterId(for: reading.position.charOffset)
         currentSession = reading
