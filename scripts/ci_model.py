@@ -180,7 +180,8 @@ ASSUMPTIONS = {
         'basis': 'inferred',
         'text': 'Which job fails for which defect (DEFECT_CATCHERS): app Swift compiles only in hosted-app-macos.yml '
                 'and main-t3.yml; Mac rest builds SessionKit (verify-tests.py fast-mac-rest) but not the app '
-                '(PLANS["app"] is a separate plan, verify-tests.py:40-41).',
+                '(PLANS["app"] is a separate plan, verify-tests.py:40-41). In a merge group both run in one Mac job, '
+                '`mac-group`, and the two checks report its parts (#6486).',
         'source': 'read from the workflows and verify-tests.py, not run'},
 }
 
@@ -584,6 +585,9 @@ DEFECT_CATCHERS = {  # (workflow, job) -> defects that make it fail (A15)
     ('hosted-portable.yml', 'mac-rest'): {'sessionkit_compile_error', 'sessionkit_test_failure'},
     ('hosted-portable.yml', 'sessionkit'): {'sessionkit_compile_error', 'sessionkit_test_failure'},
     ('hosted-portable.yml', 'app-compile'): {'app_compile_error'},
+    # #6486: in a merge group the one Mac job does both parts; the two checks above then report its outputs
+    # (b_mac_part), and agree with it.
+    ('hosted-portable.yml', 'mac-group'): {'app_compile_error', 'sessionkit_compile_error', 'sessionkit_test_failure'},
     ('hosted-web.yml', 'web-shard'): {'web_failure'},  # a half of the suite; the gate `web` follows it (#6080)
     ('hosted-app-macos.yml', 'app'): {'app_compile_error', 'sessionkit_compile_error'},
     ('main-t3.yml', 't3'): {'app_compile_error', 'sessionkit_compile_error', 'app_test_failure'},
@@ -1133,6 +1137,44 @@ def b_web_gate(world, run, job, ctx, cause):
     return 'failure', {}
 
 
+def _need(run, ctx, name):
+    """A needed job's result and outputs: from the run's finished jobs when the timed harness keeps them there (its
+    shared `needs` context is the last readied job's), else from the context."""
+    return (run.get('jobs') or {}).get(name) or (ctx.get('needs') or {}).get(name) or {}
+
+
+def b_mac_group(world, run, job, ctx, cause):
+    """The merge group's one Mac job (#6486): the app build's and the guard steps' outcomes, for the two checks that
+    report them. A part out of scope did not run."""
+    scope = _need(run, ctx, 'scope')
+    outputs = scope.get('outputs') or {}
+    app_part = scope.get('result') == 'success' and outputs.get('app') != 'false'
+    mac_part = scope.get('result') != 'skipped' and outputs.get('mac') != 'false'
+    sessionkit = {'sessionkit_compile_error', 'sessionkit_test_failure'}
+    return 'success', {
+        'app': ('failure' if 'app_compile_error' in world.defects else 'success') if app_part else 'skipped',
+        'guards': ('failure' if world.defects & sessionkit else 'success') if mac_part else 'skipped'}
+
+
+def b_mac_part(world, run, job, ctx, cause):
+    """`hosted app: build (no tests)` and `hosted fast: Mac rest` in a merge group (#6486): each reads its part of
+    `mac-group` with the tree's scripts/merge_group_mac.py. A red names the gate step the notifier reads
+    (merge_queue_dequeued GATE_STEPS). On any other event, or a tree without `mac-group`, the job is its own Mac job."""
+    if ctx['github']['event_name'] != 'merge_group' or 'mac-group' not in job['needs']:
+        return 'success', {}
+    part = 'app' if job['id'] == 'app-compile' else 'guards'
+    module = world.tree.module('merge_group_mac', 'scripts/merge_group_mac.py')
+    mac = _need(run, ctx, 'mac-group')
+    passed, _ = module.verdict(part, mac.get('result'), (mac.get('outputs') or {}).get(part, ''),
+                               (mac.get('outputs') or {}).get('app', ''))
+    if passed:
+        return 'success', {}
+    row = (run.get('rows') or {}).get(job['id'])
+    if row is not None:
+        row['failed_step'] = 'Read the merge-group Mac job'
+    return 'failure', {}
+
+
 class FakePolicyGitHub:
     """merge_policy.GitHub against the simulated world: the PR's labels and its trusted comments."""
 
@@ -1243,12 +1285,18 @@ class FakeDequeueGitHub:
         w = self.w
         runs_jobs = re.match(r'actions/runs/(\d+)/jobs', path)
         if runs_jobs:  # a run's jobs, as merge_queue_dequeued.gate_was_cancelled reads them (#6080)
+            # Each with its id and steps, as the real listing has them: the notifier reads a cancelled job's failed
+            # steps, and a job whose steps it can't read is the PR's (#6486).
             run_id = int(runs_jobs.group(1))
             if hasattr(w, 'rows'):
-                return {'jobs': [{'name': r['name'], 'conclusion': r['conclusion']} for r in w.rows if r['run'] == run_id]}
+                return {'jobs': [{'id': r['id'], 'name': r['name'], 'conclusion': r['conclusion'],
+                                  'steps': self.get(f'actions/jobs/{r["id"]}')['steps']}
+                                 for r in w.rows if r['run'] == run_id]}
             run = w.runs[run_id - 1]
             jobs = w.tree.model['workflows'][run['workflow']]['jobs']
-            return {'jobs': [{'name': jobs[j]['check'], 'conclusion': r['result']} for j, r in run['jobs'].items()]}
+            # This world models no failed step inside a job.
+            return {'jobs': [{'name': jobs[j]['check'], 'conclusion': r['result'], 'steps': []}
+                             for j, r in run['jobs'].items()]}
         if path.startswith('actions/runs?event=merge_group'):
             return {'workflow_runs': [{'head_branch': 'gh-readonly-queue/main/pr-1-base', 'head_sha': r['sha'],
                                        'created_at': f'{r["id"]:06d}'} for r in w.runs if r['event'] == 'merge_group']}
@@ -1399,6 +1447,9 @@ BEHAVIOURS = {
     ('hosted-portable.yml', 'scope'): b_scope,
     ('hosted-web.yml', 'changes'): b_web_changes,
     ('hosted-web.yml', 'web'): b_web_gate,
+    ('hosted-portable.yml', 'mac-group'): b_mac_group,
+    ('hosted-portable.yml', 'app-compile'): b_mac_part,
+    ('hosted-portable.yml', 'mac-rest'): b_mac_part,
     ('merge-policy.yml', 'policy'): b_merge_policy,
     ('merge-queue-label-bridge.yml', 'bridge'): b_bridge,
     ('merge-queue-dequeued.yml', 'dequeued'): b_dequeued,

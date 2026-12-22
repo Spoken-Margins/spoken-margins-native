@@ -106,6 +106,7 @@ NOT_SCANS = {
     'test_lane_t3': PIPELINE,
     'test_linux_core_tests': PIPELINE,
     'test_mac_checks_scope': PIPELINE,
+    'test_merge_group_one_mac': PIPELINE,
     'test_main_t3_bisect': PIPELINE,
     'test_merge_policy': PIPELINE,
     'test_ops_checkout': PIPELINE,
