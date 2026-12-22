@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { LinkNotesSection, QuoteCard, QuoteDiamonds, QuoteOpenInApp } from './QuoteLink.tsx';
 import { formatClock } from '../../shared/clock.ts';
 import type { Episode, Margin, Show } from '../../shared/model.ts';
 import { capacitorBridge } from '../../sources/native-http.ts';
@@ -28,7 +29,7 @@ import { browserStorage } from '../logic/position-mirror.ts';
 import { SENDER_NAME_LIMIT, senderForPacket, senderNameHint, sendFile, sendRefusedNextStep } from '../logic/share-send.ts';
 import { NotSavedError } from '../logic/storage.ts';
 import { shareNativePacket } from '../logic/native-packets.ts';
-import { postAnswer, type ReplyFailure } from '../logic/reply-box.ts';
+import { answerRetryKey, postAnswer, type ReplyFailure } from '../logic/reply-box.ts';
 import {
   KEEP_COPY_LABEL, REPLY_SEND_WORDS, everythingSent, failureLine, fileInsteadLabel, forgetTicks, isSent, replyCaption, sendToLabel, sendsThroughLink, sentLine,
   splitForLink, withoutSent,
@@ -223,15 +224,8 @@ function MarginCue({ margins, saved }: { margins: readonly Margin[]; /** The lis
       </section>
     );
   }
-  if (cue.kind === 'after-last') {
-    return (
-      <section className="margin-cue" aria-label={`${cue.lead}’s Margins`} data-testid="margin-cue">
-        <p className="margin-cue-line">
-          <strong>That was {cue.who}’s last Margin.</strong>
-        </p>
-      </section>
-    );
-  }
+  // "That was X's last Margin" is the floating pill's now (#5857): a card arriving from playback pushed the rows down.
+  if (cue.kind === 'after-last') return null;
   // The countdown itself is the floating Next Margin pill now (Cole, 2026-12-04, #5801): no card, no second Skip.
   // What's left is the sentence after a save and the note that this copy runs differently from the sender's (#4614).
   if (shown.saved === undefined && !cue.lengthNote) return null;
@@ -345,7 +339,8 @@ function useAnswerFlow(composerOpen: boolean) {
     setAppDue((due) => due ?? 'answer-sent');
   };
   const who = senderName(sender);
-  return { box, sender, offer: shownOffer, setOffer, sent, onSent, onShareAnswered, appCard, setAppCard, pitch, setPitch, canGetApp, who };
+  // `appDue`: the app card is owed but not yet up, so the pill's "last Margin" status doesn't flash in before it (#5857).
+  return { box, sender, offer: shownOffer, setOffer, sent, onSent, onShareAnswered, appCard, appDue: appDue !== undefined, setAppCard, pitch, setPitch, canGetApp, who };
 }
 
 export function NowPlaying({
@@ -436,6 +431,9 @@ export function NowPlaying({
   // Margins, any other on Now. It is settled once, early, so hearing the last
   // unheard Margin doesn't move the listener off the tab they are on; after that only their own tap changes it.
   const [pinnedTab, setPinnedTab] = useState<{ episodeId: string; tab: PlaybackTab }>();
+  // "That was X's last Margin" in the pill, hidden by a tap for this episode while the player stays open (#5857).
+  const [doneHiddenFor, setDoneHiddenFor] = useState<string>();
+  const playRef = useRef<HTMLButtonElement>(null);
 
   if (!episode) return null;
   const show = data.shows.find((s) => s.id === episode.showId);
@@ -461,6 +459,26 @@ export function NowPlaying({
   // Your own and heard Margins wait for the episode's end (#5794); within a second of it counts, as the audio stops there.
   const atEnd = player.duration !== undefined && player.duration > 0 && player.duration - player.time < 1;
   const again = !player.quiet && !next ? secondListen(rows, margins, autoplay, atEnd) : null;
+  // After the sender's last Margin, once every one was heard (#5857): the pill says so, after the answer row and the app
+  // card (one ask at a time), and never in place of the saved card (Cole, 2026-11-06).
+  const cueNow = cueFor(margins, player.time, friendMargins(margins)[0]?.author, {
+    failed: player.failed,
+    heardWithoutEpisode: player.withoutEpisode === 'done',
+    measuredLengthSeconds: player.measuredLengthSeconds,
+  });
+  const done =
+    cueNow?.kind === 'after-last' &&
+    !again &&
+    !player.quiet &&
+    !player.arrived &&
+    !next &&
+    !flow.appCard &&
+    !flow.appDue &&
+    !flow.pitch &&
+    doneHiddenFor !== episode.id &&
+    nowCard(margins, cueNow, savedCard, flow.box ? { sender: flow.box.sender } : undefined).saved === undefined
+      ? { who: cueNow.who }
+      : undefined;
   const pressAgain = (chosen: SecondListen) => player.startMargins(chosen.seekToMs / 1000, { atSeconds: chosen.atMs / 1000, queue: chosen.queue });
   const unheard = unheardCount(rows);
   const duration = player.duration;
@@ -568,7 +586,11 @@ export function NowPlaying({
           {episode.title}
         </h2>
 
+        {/* A quote link's card sits above the scrubber, where the listener looks first (#6376, screens 7 and 8). */}
+        <QuoteCard episodeId={episode.id} />
+
         <div className="timeline">
+          <QuoteDiamonds episodeId={episode.id} duration={duration} />
           {/* The posts are for pointing at. They stay out of the tab order and the screen reader's path,
               because "Margins in this episode" below lists the same Margins, each one a button that plays
               from its moment; reading both would say every Margin twice. */}
@@ -615,7 +637,7 @@ export function NowPlaying({
           <button type="button" className="icon-button transport-skip" aria-label={`Back ${skipSeconds} seconds`} onClick={() => player.skip(-skipSeconds)}>
             <BackIcon seconds={skipSeconds} />
           </button>
-          <button type="button" className="play-button" aria-label={player.playing ? 'Pause' : 'Play'} onClick={player.toggle}>
+          <button ref={playRef} type="button" className="play-button" aria-label={player.playing ? 'Pause' : 'Play'} onClick={player.toggle}>
             {player.playing ? <PauseIcon size={30} /> : <PlayIcon size={30} />}
           </button>
           <button type="button" className="icon-button transport-skip" aria-label={`Forward ${skipSeconds} seconds`} onClick={() => player.skip(skipSeconds)}>
@@ -630,6 +652,9 @@ export function NowPlaying({
         <MarginCue margins={margins} saved={savedCard} />
         <ArrivedMargin margins={margins} />
         {answerSlot}
+
+        <LinkNotesSection episodeId={episode.id} />
+        <QuoteOpenInApp episodeId={episode.id} />
 
         <section className="np-margins" aria-labelledby="np-margins-title">
           <h3 id="np-margins-title">Margins in this episode</h3>
@@ -703,8 +728,17 @@ export function NowPlaying({
           onQuiet={(on) => player.setQuiet(episode.id, on)}
           onAgain={pressAgain}
           onSkip={player.arrived && !player.arrived.blocked ? player.skipMargin : undefined}
+          done={done}
+          onHideDone={() => {
+            setDoneHiddenFor(episode.id);
+            playRef.current?.focus();
+          }}
         />
         )}
+        {/* Said once when the status turns on: the pill's button is no live region (#5857). */}
+        <div role="status" className="visually-hidden" data-testid="margins-done-said">
+          {done && !composer && !flow.offer && !flow.sent ? `That was ${done.who}’s last Margin.` : ''}
+        </div>
         {/* Making a Margin is one tap from anywhere on Now, as the tabs are (Cole, 2026-12-04, #5801). The composer opens
             in the page, under the transport. */}
         {tab === 'now' && !composer && (
@@ -730,7 +764,7 @@ export function NowPlaying({
               <button type="button" className="icon-button transport-skip" aria-label={`Back ${skipSeconds} seconds`} onClick={() => player.skip(-skipSeconds)}>
                 <BackIcon seconds={skipSeconds} />
               </button>
-            <button type="button" className="mc-dock-play" aria-label={player.playing ? 'Pause' : 'Play'} onClick={player.toggle}>
+            <button ref={playRef} type="button" className="mc-dock-play" aria-label={player.playing ? 'Pause' : 'Play'} onClick={player.toggle}>
               {player.playing ? <PauseIcon size={24} /> : <PlayIcon size={24} />}
             </button>
               <button type="button" className="icon-button transport-skip" aria-label={`Forward ${skipSeconds} seconds`} onClick={() => player.skip(skipSeconds)}>
@@ -865,7 +899,8 @@ function ShareMargins({
       const through = forBox?.through ?? [];
       if (through.length === 0) return;
       const written = await services.packets.writePacket(episode, through, show, senderForPacket(name));
-      const result = await postAnswer(box.box, written.bytes);
+      // "Try again" with the same ticks and name sends the first try's sealed bytes, so it is never kept twice (#6538).
+      const result = await postAnswer(box.box, written.bytes, undefined, undefined, answerRetryKey(through, name));
       if (result.kind === 'failed') {
         setBoxFailure(result.failure);
         // Kept for a reload no longer (#5419): the next visit shows today's section. This page keeps the line below.

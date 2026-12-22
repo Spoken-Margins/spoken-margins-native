@@ -12,6 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCREEN = ROOT / "App" / "SpokenMarginsApp" / "Sources" / "SpokenMarginsApp" / "PlaybackScreen.swift"
+CARD = SCREEN.with_name("FirstMarginPromptCard.swift")
 
 
 def _source() -> str:
@@ -53,10 +54,34 @@ class FirstMarginPromptPinnedTests(unittest.TestCase):
         pane = _function(_source(), "private func nowPane(")
         self.assertRegex(pane, r"\.safeAreaInset\(edge: \.top, spacing: 0\) \{ pinnedFirstMarginPrompt \}")
         text = _source()
-        pinned = _function(text, "private var pinnedFirstMarginPrompt")
-        self.assertIn("FirstMarginPromptCard()", pinned)
+        pinned = _function(text, "private var pinnedFirstMarginPrompt: some View")
+        self.assertIn("pinnedFirstMarginPromptCard", pinned)
         self.assertIn(".pinnedAbovePage", pinned)
+        card = _function(text, "private var pinnedFirstMarginPromptCard: some View")
+        self.assertIn("FirstMarginPromptCard()", card)
         self.assertIn("FirstMarginPromptPlacement.choose(for: nowLayout)", text)
+
+    def test_the_pinned_prompt_leaves_the_page_readable_at_large_text(self):
+        # #6368: at accessibility5 the pinned card took a third of the screen, cut off "Say what you're thinking" and
+        # left a sliver of the article. It is held to SessionKit's share of the page, and drawn no larger than its cap.
+        text = _source()
+        pinned = _function(text, "private var pinnedFirstMarginPrompt: some View")
+        self.assertIn("PinnedSlotHeightCap(maxHeight: pinnedFirstMarginPromptCap)", pinned)
+        self.assertIn("ViewThatFits(in: .vertical)", pinned)
+        cap = _function(text, "private var pinnedFirstMarginPromptCap: CGFloat?")
+        self.assertIn("PlayerSplitLayout.firstMarginPromptMaxHeight(visiblePane:", cap)
+        self.assertIn("dockHeight", cap)
+        card = _function(text, "private var pinnedFirstMarginPromptCard: some View")
+        self.assertIn(".dynamicTypeSize(...FirstMarginPromptCardBody.largestPinnedTypeSize)", card)
+
+    def test_the_card_is_one_line_to_tap_at_accessibility_sizes(self):
+        # The disc and the second line squeezed the headline into a column too narrow for "thinking" (#6368).
+        card = re.sub(r"//[^\n]*", "", CARD.read_text())
+        body = card[card.index("struct FirstMarginPromptCardBody"):]
+        self.assertIn("dynamicTypeSize.isAccessibilitySize", body)
+        self.assertIn("if !isCompact {", body)
+        self.assertIn(".fixedSize(horizontal: false, vertical: true)", body)
+        self.assertNotIn("lineLimit(1)", body)
 
 
 if __name__ == "__main__":

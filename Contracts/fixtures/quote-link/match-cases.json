@@ -1,0 +1,1714 @@
+{
+ "about": "Shared table for the quote matcher (#6376, docs/quote-links.md). Read by SessionKit (QuoteLinkTests) and the server (internal/quote). startMs is where the quote's first word is heard.",
+ "heard": {
+  "main": [
+   {
+    "text": "welcome",
+    "startMs": 600000
+   },
+   {
+    "text": "back",
+    "startMs": 600340
+   },
+   {
+    "text": "to",
+    "startMs": 600680
+   },
+   {
+    "text": "the",
+    "startMs": 601020
+   },
+   {
+    "text": "show",
+    "startMs": 601360
+   },
+   {
+    "text": "today",
+    "startMs": 601700
+   },
+   {
+    "text": "we",
+    "startMs": 602040
+   },
+   {
+    "text": "are",
+    "startMs": 602380
+   },
+   {
+    "text": "talking",
+    "startMs": 602720
+   },
+   {
+    "text": "about",
+    "startMs": 603060
+   },
+   {
+    "text": "energy",
+    "startMs": 603400
+   },
+   {
+    "text": "storage",
+    "startMs": 603740
+   },
+   {
+    "text": "and",
+    "startMs": 604080
+   },
+   {
+    "text": "why",
+    "startMs": 604420
+   },
+   {
+    "text": "the",
+    "startMs": 604760
+   },
+   {
+    "text": "grid",
+    "startMs": 605100
+   },
+   {
+    "text": "keeps",
+    "startMs": 605440
+   },
+   {
+    "text": "surprising",
+    "startMs": 605780
+   },
+   {
+    "text": "people",
+    "startMs": 606120
+   },
+   {
+    "text": "who",
+    "startMs": 606460
+   },
+   {
+    "text": "study",
+    "startMs": 606800
+   },
+   {
+    "text": "it",
+    "startMs": 607140
+   },
+   {
+    "text": "for",
+    "startMs": 607480
+   },
+   {
+    "text": "a",
+    "startMs": 607820
+   },
+   {
+    "text": "living",
+    "startMs": 608160
+   },
+   {
+    "text": "the",
+    "startMs": 610500
+   },
+   {
+    "text": "case",
+    "startMs": 610840
+   },
+   {
+    "text": "for",
+    "startMs": 611180
+   },
+   {
+    "text": "a",
+    "startMs": 611520
+   },
+   {
+    "text": "fast",
+    "startMs": 611860
+   },
+   {
+    "text": "takeoff",
+    "startMs": 612200
+   },
+   {
+    "text": "rests",
+    "startMs": 612540
+   },
+   {
+    "text": "almost",
+    "startMs": 612880
+   },
+   {
+    "text": "entirely",
+    "startMs": 613220
+   },
+   {
+    "text": "on",
+    "startMs": 613560
+   },
+   {
+    "text": "one",
+    "startMs": 613900
+   },
+   {
+    "text": "assumption",
+    "startMs": 614240
+   },
+   {
+    "text": "that",
+    "startMs": 614580
+   },
+   {
+    "text": "research",
+    "startMs": 614920
+   },
+   {
+    "text": "itself",
+    "startMs": 615260
+   },
+   {
+    "text": "can",
+    "startMs": 615600
+   },
+   {
+    "text": "be",
+    "startMs": 615940
+   },
+   {
+    "text": "automated",
+    "startMs": 616280
+   },
+   {
+    "text": "um",
+    "startMs": 616620
+   },
+   {
+    "text": "before",
+    "startMs": 616960
+   },
+   {
+    "text": "anything",
+    "startMs": 617300
+   },
+   {
+    "text": "else",
+    "startMs": 617640
+   },
+   {
+    "text": "is",
+    "startMs": 617980
+   },
+   {
+    "text": "in",
+    "startMs": 619820
+   },
+   {
+    "text": "nineteen",
+    "startMs": 620160
+   },
+   {
+    "text": "ninety",
+    "startMs": 620500
+   },
+   {
+    "text": "nine",
+    "startMs": 620840
+   },
+   {
+    "text": "about",
+    "startMs": 621180
+   },
+   {
+    "text": "one",
+    "startMs": 621520
+   },
+   {
+    "text": "hundred",
+    "startMs": 621860
+   },
+   {
+    "text": "and",
+    "startMs": 622200
+   },
+   {
+    "text": "twenty",
+    "startMs": 622540
+   },
+   {
+    "text": "engineers",
+    "startMs": 622880
+   },
+   {
+    "text": "met",
+    "startMs": 623220
+   },
+   {
+    "text": "in",
+    "startMs": 623560
+   },
+   {
+    "text": "a",
+    "startMs": 623900
+   },
+   {
+    "text": "small",
+    "startMs": 624240
+   },
+   {
+    "text": "hall",
+    "startMs": 624580
+   },
+   {
+    "text": "and",
+    "startMs": 624920
+   },
+   {
+    "text": "agreed",
+    "startMs": 625260
+   },
+   {
+    "text": "that",
+    "startMs": 625600
+   },
+   {
+    "text": "forty",
+    "startMs": 625940
+   },
+   {
+    "text": "percent",
+    "startMs": 626280
+   },
+   {
+    "text": "of",
+    "startMs": 626620
+   },
+   {
+    "text": "the",
+    "startMs": 626960
+   },
+   {
+    "text": "budget",
+    "startMs": 627300
+   },
+   {
+    "text": "would",
+    "startMs": 627640
+   },
+   {
+    "text": "go",
+    "startMs": 627980
+   },
+   {
+    "text": "to",
+    "startMs": 628320
+   },
+   {
+    "text": "batteries",
+    "startMs": 628660
+   },
+   {
+    "text": "I",
+    "startMs": 630500
+   },
+   {
+    "text": "dont",
+    "startMs": 630840
+   },
+   {
+    "text": "think",
+    "startMs": 631180
+   },
+   {
+    "text": "anyones",
+    "startMs": 631520
+   },
+   {
+    "text": "model",
+    "startMs": 631860
+   },
+   {
+    "text": "of",
+    "startMs": 632200
+   },
+   {
+    "text": "the",
+    "startMs": 632540
+   },
+   {
+    "text": "market",
+    "startMs": 632880
+   },
+   {
+    "text": "survived",
+    "startMs": 633220
+   },
+   {
+    "text": "contact",
+    "startMs": 633560
+   },
+   {
+    "text": "with",
+    "startMs": 633900
+   },
+   {
+    "text": "what",
+    "startMs": 634240
+   },
+   {
+    "text": "happened",
+    "startMs": 634580
+   },
+   {
+    "text": "next",
+    "startMs": 634920
+   },
+   {
+    "text": "in",
+    "startMs": 635260
+   },
+   {
+    "text": "Texas",
+    "startMs": 635600
+   },
+   {
+    "text": "that",
+    "startMs": 635940
+   },
+   {
+    "text": "winter",
+    "startMs": 636280
+   },
+   {
+    "text": "after",
+    "startMs": 638120
+   },
+   {
+    "text": "the",
+    "startMs": 638460
+   },
+   {
+    "text": "break",
+    "startMs": 638800
+   },
+   {
+    "text": "we",
+    "startMs": 639140
+   },
+   {
+    "text": "will",
+    "startMs": 639480
+   },
+   {
+    "text": "hear",
+    "startMs": 639820
+   },
+   {
+    "text": "from",
+    "startMs": 640160
+   },
+   {
+    "text": "a",
+    "startMs": 640500
+   },
+   {
+    "text": "listener",
+    "startMs": 640840
+   },
+   {
+    "text": "who",
+    "startMs": 641180
+   },
+   {
+    "text": "built",
+    "startMs": 641520
+   },
+   {
+    "text": "her",
+    "startMs": 641860
+   },
+   {
+    "text": "own",
+    "startMs": 642200
+   },
+   {
+    "text": "battery",
+    "startMs": 642540
+   },
+   {
+    "text": "wall",
+    "startMs": 642880
+   },
+   {
+    "text": "out",
+    "startMs": 643220
+   },
+   {
+    "text": "of",
+    "startMs": 643560
+   },
+   {
+    "text": "salvaged",
+    "startMs": 643900
+   },
+   {
+    "text": "laptop",
+    "startMs": 644240
+   },
+   {
+    "text": "cells",
+    "startMs": 644580
+   }
+  ],
+  "misheard": [
+   {
+    "text": "welcome",
+    "startMs": 600000
+   },
+   {
+    "text": "back",
+    "startMs": 600340
+   },
+   {
+    "text": "to",
+    "startMs": 600680
+   },
+   {
+    "text": "the",
+    "startMs": 601020
+   },
+   {
+    "text": "show",
+    "startMs": 601360
+   },
+   {
+    "text": "today",
+    "startMs": 601700
+   },
+   {
+    "text": "we",
+    "startMs": 602040
+   },
+   {
+    "text": "are",
+    "startMs": 602380
+   },
+   {
+    "text": "talking",
+    "startMs": 602720
+   },
+   {
+    "text": "about",
+    "startMs": 603060
+   },
+   {
+    "text": "energy",
+    "startMs": 603400
+   },
+   {
+    "text": "storage",
+    "startMs": 603740
+   },
+   {
+    "text": "and",
+    "startMs": 604080
+   },
+   {
+    "text": "why",
+    "startMs": 604420
+   },
+   {
+    "text": "the",
+    "startMs": 604760
+   },
+   {
+    "text": "grid",
+    "startMs": 605100
+   },
+   {
+    "text": "keeps",
+    "startMs": 605440
+   },
+   {
+    "text": "surprising",
+    "startMs": 605780
+   },
+   {
+    "text": "people",
+    "startMs": 606120
+   },
+   {
+    "text": "who",
+    "startMs": 606460
+   },
+   {
+    "text": "study",
+    "startMs": 606800
+   },
+   {
+    "text": "it",
+    "startMs": 607140
+   },
+   {
+    "text": "for",
+    "startMs": 607480
+   },
+   {
+    "text": "a",
+    "startMs": 607820
+   },
+   {
+    "text": "living",
+    "startMs": 608160
+   },
+   {
+    "text": "the",
+    "startMs": 610500
+   },
+   {
+    "text": "case",
+    "startMs": 610840
+   },
+   {
+    "text": "for",
+    "startMs": 611180
+   },
+   {
+    "text": "a",
+    "startMs": 611520
+   },
+   {
+    "text": "fast",
+    "startMs": 611860
+   },
+   {
+    "text": "take off",
+    "startMs": 612200
+   },
+   {
+    "text": "rests",
+    "startMs": 612540
+   },
+   {
+    "text": "almost",
+    "startMs": 612880
+   },
+   {
+    "text": "entirely",
+    "startMs": 613220
+   },
+   {
+    "text": "on",
+    "startMs": 613560
+   },
+   {
+    "text": "one",
+    "startMs": 613900
+   },
+   {
+    "text": "assumption",
+    "startMs": 614240
+   },
+   {
+    "text": "that",
+    "startMs": 614580
+   },
+   {
+    "text": "research",
+    "startMs": 614920
+   },
+   {
+    "text": "itself",
+    "startMs": 615260
+   },
+   {
+    "text": "can",
+    "startMs": 615600
+   },
+   {
+    "text": "be",
+    "startMs": 615940
+   },
+   {
+    "text": "automatic",
+    "startMs": 616280
+   },
+   {
+    "text": "um",
+    "startMs": 616620
+   },
+   {
+    "text": "before",
+    "startMs": 616960
+   },
+   {
+    "text": "anything",
+    "startMs": 617300
+   },
+   {
+    "text": "else",
+    "startMs": 617640
+   },
+   {
+    "text": "is",
+    "startMs": 617980
+   },
+   {
+    "text": "in",
+    "startMs": 619820
+   },
+   {
+    "text": "nineteen",
+    "startMs": 620160
+   },
+   {
+    "text": "ninety",
+    "startMs": 620500
+   },
+   {
+    "text": "nine",
+    "startMs": 620840
+   },
+   {
+    "text": "about",
+    "startMs": 621180
+   },
+   {
+    "text": "one",
+    "startMs": 621520
+   },
+   {
+    "text": "hundred",
+    "startMs": 621860
+   },
+   {
+    "text": "and",
+    "startMs": 622200
+   },
+   {
+    "text": "twenty",
+    "startMs": 622540
+   },
+   {
+    "text": "engineers",
+    "startMs": 622880
+   },
+   {
+    "text": "met",
+    "startMs": 623220
+   },
+   {
+    "text": "in",
+    "startMs": 623560
+   },
+   {
+    "text": "a",
+    "startMs": 623900
+   },
+   {
+    "text": "small",
+    "startMs": 624240
+   },
+   {
+    "text": "hall",
+    "startMs": 624580
+   },
+   {
+    "text": "and",
+    "startMs": 624920
+   },
+   {
+    "text": "agreed",
+    "startMs": 625260
+   },
+   {
+    "text": "that",
+    "startMs": 625600
+   },
+   {
+    "text": "forty",
+    "startMs": 625940
+   },
+   {
+    "text": "percent",
+    "startMs": 626280
+   },
+   {
+    "text": "of",
+    "startMs": 626620
+   },
+   {
+    "text": "the",
+    "startMs": 626960
+   },
+   {
+    "text": "budget",
+    "startMs": 627300
+   },
+   {
+    "text": "would",
+    "startMs": 627640
+   },
+   {
+    "text": "go",
+    "startMs": 627980
+   },
+   {
+    "text": "to",
+    "startMs": 628320
+   },
+   {
+    "text": "batteries",
+    "startMs": 628660
+   },
+   {
+    "text": "I",
+    "startMs": 630500
+   },
+   {
+    "text": "dont",
+    "startMs": 630840
+   },
+   {
+    "text": "think",
+    "startMs": 631180
+   },
+   {
+    "text": "anyones",
+    "startMs": 631520
+   },
+   {
+    "text": "model",
+    "startMs": 631860
+   },
+   {
+    "text": "of",
+    "startMs": 632200
+   },
+   {
+    "text": "the",
+    "startMs": 632540
+   },
+   {
+    "text": "market",
+    "startMs": 632880
+   },
+   {
+    "text": "survived",
+    "startMs": 633220
+   },
+   {
+    "text": "contact",
+    "startMs": 633560
+   },
+   {
+    "text": "with",
+    "startMs": 633900
+   },
+   {
+    "text": "what",
+    "startMs": 634240
+   },
+   {
+    "text": "happened",
+    "startMs": 634580
+   },
+   {
+    "text": "next",
+    "startMs": 634920
+   },
+   {
+    "text": "in",
+    "startMs": 635260
+   },
+   {
+    "text": "Texas",
+    "startMs": 635600
+   },
+   {
+    "text": "that",
+    "startMs": 635940
+   },
+   {
+    "text": "winter",
+    "startMs": 636280
+   },
+   {
+    "text": "after",
+    "startMs": 638120
+   },
+   {
+    "text": "the",
+    "startMs": 638460
+   },
+   {
+    "text": "break",
+    "startMs": 638800
+   },
+   {
+    "text": "we",
+    "startMs": 639140
+   },
+   {
+    "text": "will",
+    "startMs": 639480
+   },
+   {
+    "text": "hear",
+    "startMs": 639820
+   },
+   {
+    "text": "from",
+    "startMs": 640160
+   },
+   {
+    "text": "a",
+    "startMs": 640500
+   },
+   {
+    "text": "listener",
+    "startMs": 640840
+   },
+   {
+    "text": "who",
+    "startMs": 641180
+   },
+   {
+    "text": "built",
+    "startMs": 641520
+   },
+   {
+    "text": "her",
+    "startMs": 641860
+   },
+   {
+    "text": "own",
+    "startMs": 642200
+   },
+   {
+    "text": "battery",
+    "startMs": 642540
+   },
+   {
+    "text": "wall",
+    "startMs": 642880
+   },
+   {
+    "text": "out",
+    "startMs": 643220
+   },
+   {
+    "text": "of",
+    "startMs": 643560
+   },
+   {
+    "text": "salvaged",
+    "startMs": 643900
+   },
+   {
+    "text": "laptop",
+    "startMs": 644240
+   },
+   {
+    "text": "cells",
+    "startMs": 644580
+   }
+  ],
+  "twice": [
+   {
+    "text": "the",
+    "startMs": 30000
+   },
+   {
+    "text": "one",
+    "startMs": 30340
+   },
+   {
+    "text": "thing",
+    "startMs": 30680
+   },
+   {
+    "text": "nobody",
+    "startMs": 31020
+   },
+   {
+    "text": "tells",
+    "startMs": 31360
+   },
+   {
+    "text": "you",
+    "startMs": 31700
+   },
+   {
+    "text": "about",
+    "startMs": 32040
+   },
+   {
+    "text": "batteries",
+    "startMs": 32380
+   },
+   {
+    "text": "is",
+    "startMs": 32720
+   },
+   {
+    "text": "that",
+    "startMs": 33060
+   },
+   {
+    "text": "they",
+    "startMs": 33400
+   },
+   {
+    "text": "age",
+    "startMs": 33740
+   },
+   {
+    "text": "in",
+    "startMs": 34080
+   },
+   {
+    "text": "the",
+    "startMs": 34420
+   },
+   {
+    "text": "cupboard",
+    "startMs": 34760
+   },
+   {
+    "text": "as",
+    "startMs": 35100
+   },
+   {
+    "text": "fast",
+    "startMs": 35440
+   },
+   {
+    "text": "as",
+    "startMs": 35780
+   },
+   {
+    "text": "in",
+    "startMs": 36120
+   },
+   {
+    "text": "the",
+    "startMs": 36460
+   },
+   {
+    "text": "car",
+    "startMs": 36800
+   },
+   {
+    "text": "welcome",
+    "startMs": 45000
+   },
+   {
+    "text": "back",
+    "startMs": 45340
+   },
+   {
+    "text": "to",
+    "startMs": 45680
+   },
+   {
+    "text": "the",
+    "startMs": 46020
+   },
+   {
+    "text": "show",
+    "startMs": 46360
+   },
+   {
+    "text": "today",
+    "startMs": 46700
+   },
+   {
+    "text": "we",
+    "startMs": 47040
+   },
+   {
+    "text": "are",
+    "startMs": 47380
+   },
+   {
+    "text": "talking",
+    "startMs": 47720
+   },
+   {
+    "text": "about",
+    "startMs": 48060
+   },
+   {
+    "text": "energy",
+    "startMs": 48400
+   },
+   {
+    "text": "storage",
+    "startMs": 48740
+   },
+   {
+    "text": "and",
+    "startMs": 49080
+   },
+   {
+    "text": "why",
+    "startMs": 49420
+   },
+   {
+    "text": "the",
+    "startMs": 49760
+   },
+   {
+    "text": "grid",
+    "startMs": 50100
+   },
+   {
+    "text": "keeps",
+    "startMs": 50440
+   },
+   {
+    "text": "surprising",
+    "startMs": 50780
+   },
+   {
+    "text": "people",
+    "startMs": 51120
+   },
+   {
+    "text": "who",
+    "startMs": 51460
+   },
+   {
+    "text": "study",
+    "startMs": 51800
+   },
+   {
+    "text": "it",
+    "startMs": 52140
+   },
+   {
+    "text": "for",
+    "startMs": 52480
+   },
+   {
+    "text": "a",
+    "startMs": 52820
+   },
+   {
+    "text": "living",
+    "startMs": 53160
+   },
+   {
+    "text": "the",
+    "startMs": 900000
+   },
+   {
+    "text": "one",
+    "startMs": 900340
+   },
+   {
+    "text": "thing",
+    "startMs": 900680
+   },
+   {
+    "text": "nobody",
+    "startMs": 901020
+   },
+   {
+    "text": "tells",
+    "startMs": 901360
+   },
+   {
+    "text": "you",
+    "startMs": 901700
+   },
+   {
+    "text": "about",
+    "startMs": 902040
+   },
+   {
+    "text": "batteries",
+    "startMs": 902380
+   },
+   {
+    "text": "is",
+    "startMs": 902720
+   },
+   {
+    "text": "that",
+    "startMs": 903060
+   },
+   {
+    "text": "they",
+    "startMs": 903400
+   },
+   {
+    "text": "age",
+    "startMs": 903740
+   },
+   {
+    "text": "in",
+    "startMs": 904080
+   },
+   {
+    "text": "the",
+    "startMs": 904420
+   },
+   {
+    "text": "cupboard",
+    "startMs": 904760
+   },
+   {
+    "text": "as",
+    "startMs": 905100
+   },
+   {
+    "text": "fast",
+    "startMs": 905440
+   },
+   {
+    "text": "as",
+    "startMs": 905780
+   },
+   {
+    "text": "in",
+    "startMs": 906120
+   },
+   {
+    "text": "the",
+    "startMs": 906460
+   },
+   {
+    "text": "car",
+    "startMs": 906800
+   }
+  ],
+  "dropped": [
+   {
+    "text": "welcome",
+    "startMs": 600000
+   },
+   {
+    "text": "back",
+    "startMs": 600340
+   },
+   {
+    "text": "to",
+    "startMs": 600680
+   },
+   {
+    "text": "the",
+    "startMs": 601020
+   },
+   {
+    "text": "show",
+    "startMs": 601360
+   },
+   {
+    "text": "today",
+    "startMs": 601700
+   },
+   {
+    "text": "we",
+    "startMs": 602040
+   },
+   {
+    "text": "are",
+    "startMs": 602380
+   },
+   {
+    "text": "talking",
+    "startMs": 602720
+   },
+   {
+    "text": "about",
+    "startMs": 603060
+   },
+   {
+    "text": "energy",
+    "startMs": 603400
+   },
+   {
+    "text": "storage",
+    "startMs": 603740
+   },
+   {
+    "text": "and",
+    "startMs": 604080
+   },
+   {
+    "text": "why",
+    "startMs": 604420
+   },
+   {
+    "text": "the",
+    "startMs": 604760
+   },
+   {
+    "text": "grid",
+    "startMs": 605100
+   },
+   {
+    "text": "keeps",
+    "startMs": 605440
+   },
+   {
+    "text": "surprising",
+    "startMs": 605780
+   },
+   {
+    "text": "people",
+    "startMs": 606120
+   },
+   {
+    "text": "who",
+    "startMs": 606460
+   },
+   {
+    "text": "study",
+    "startMs": 606800
+   },
+   {
+    "text": "it",
+    "startMs": 607140
+   },
+   {
+    "text": "for",
+    "startMs": 607480
+   },
+   {
+    "text": "a",
+    "startMs": 607820
+   },
+   {
+    "text": "living",
+    "startMs": 608160
+   },
+   {
+    "text": "a",
+    "startMs": 611520
+   },
+   {
+    "text": "fast",
+    "startMs": 611860
+   },
+   {
+    "text": "takeoff",
+    "startMs": 612200
+   },
+   {
+    "text": "rests",
+    "startMs": 612540
+   },
+   {
+    "text": "almost",
+    "startMs": 612880
+   },
+   {
+    "text": "entirely",
+    "startMs": 613220
+   },
+   {
+    "text": "on",
+    "startMs": 613560
+   },
+   {
+    "text": "one",
+    "startMs": 613900
+   },
+   {
+    "text": "assumption",
+    "startMs": 614240
+   },
+   {
+    "text": "that",
+    "startMs": 614580
+   },
+   {
+    "text": "research",
+    "startMs": 614920
+   },
+   {
+    "text": "itself",
+    "startMs": 615260
+   },
+   {
+    "text": "can",
+    "startMs": 615600
+   },
+   {
+    "text": "be",
+    "startMs": 615940
+   },
+   {
+    "text": "automated",
+    "startMs": 616280
+   },
+   {
+    "text": "um",
+    "startMs": 616620
+   },
+   {
+    "text": "before",
+    "startMs": 616960
+   },
+   {
+    "text": "anything",
+    "startMs": 617300
+   },
+   {
+    "text": "else",
+    "startMs": 617640
+   },
+   {
+    "text": "is",
+    "startMs": 617980
+   },
+   {
+    "text": "in",
+    "startMs": 619820
+   },
+   {
+    "text": "nineteen",
+    "startMs": 620160
+   },
+   {
+    "text": "ninety",
+    "startMs": 620500
+   },
+   {
+    "text": "nine",
+    "startMs": 620840
+   },
+   {
+    "text": "about",
+    "startMs": 621180
+   },
+   {
+    "text": "one",
+    "startMs": 621520
+   },
+   {
+    "text": "hundred",
+    "startMs": 621860
+   },
+   {
+    "text": "and",
+    "startMs": 622200
+   },
+   {
+    "text": "twenty",
+    "startMs": 622540
+   },
+   {
+    "text": "engineers",
+    "startMs": 622880
+   },
+   {
+    "text": "met",
+    "startMs": 623220
+   },
+   {
+    "text": "in",
+    "startMs": 623560
+   },
+   {
+    "text": "a",
+    "startMs": 623900
+   },
+   {
+    "text": "small",
+    "startMs": 624240
+   },
+   {
+    "text": "hall",
+    "startMs": 624580
+   },
+   {
+    "text": "and",
+    "startMs": 624920
+   },
+   {
+    "text": "agreed",
+    "startMs": 625260
+   },
+   {
+    "text": "that",
+    "startMs": 625600
+   },
+   {
+    "text": "forty",
+    "startMs": 625940
+   },
+   {
+    "text": "percent",
+    "startMs": 626280
+   },
+   {
+    "text": "of",
+    "startMs": 626620
+   },
+   {
+    "text": "the",
+    "startMs": 626960
+   },
+   {
+    "text": "budget",
+    "startMs": 627300
+   },
+   {
+    "text": "would",
+    "startMs": 627640
+   },
+   {
+    "text": "go",
+    "startMs": 627980
+   },
+   {
+    "text": "to",
+    "startMs": 628320
+   },
+   {
+    "text": "batteries",
+    "startMs": 628660
+   },
+   {
+    "text": "I",
+    "startMs": 630500
+   },
+   {
+    "text": "dont",
+    "startMs": 630840
+   },
+   {
+    "text": "think",
+    "startMs": 631180
+   },
+   {
+    "text": "anyones",
+    "startMs": 631520
+   },
+   {
+    "text": "model",
+    "startMs": 631860
+   },
+   {
+    "text": "of",
+    "startMs": 632200
+   },
+   {
+    "text": "the",
+    "startMs": 632540
+   },
+   {
+    "text": "market",
+    "startMs": 632880
+   },
+   {
+    "text": "survived",
+    "startMs": 633220
+   },
+   {
+    "text": "contact",
+    "startMs": 633560
+   },
+   {
+    "text": "with",
+    "startMs": 633900
+   },
+   {
+    "text": "what",
+    "startMs": 634240
+   },
+   {
+    "text": "happened",
+    "startMs": 634580
+   },
+   {
+    "text": "next",
+    "startMs": 634920
+   },
+   {
+    "text": "in",
+    "startMs": 635260
+   },
+   {
+    "text": "Texas",
+    "startMs": 635600
+   },
+   {
+    "text": "that",
+    "startMs": 635940
+   },
+   {
+    "text": "winter",
+    "startMs": 636280
+   },
+   {
+    "text": "after",
+    "startMs": 638120
+   },
+   {
+    "text": "the",
+    "startMs": 638460
+   },
+   {
+    "text": "break",
+    "startMs": 638800
+   },
+   {
+    "text": "we",
+    "startMs": 639140
+   },
+   {
+    "text": "will",
+    "startMs": 639480
+   },
+   {
+    "text": "hear",
+    "startMs": 639820
+   },
+   {
+    "text": "from",
+    "startMs": 640160
+   },
+   {
+    "text": "a",
+    "startMs": 640500
+   },
+   {
+    "text": "listener",
+    "startMs": 640840
+   },
+   {
+    "text": "who",
+    "startMs": 641180
+   },
+   {
+    "text": "built",
+    "startMs": 641520
+   },
+   {
+    "text": "her",
+    "startMs": 641860
+   },
+   {
+    "text": "own",
+    "startMs": 642200
+   },
+   {
+    "text": "battery",
+    "startMs": 642540
+   },
+   {
+    "text": "wall",
+    "startMs": 642880
+   },
+   {
+    "text": "out",
+    "startMs": 643220
+   },
+   {
+    "text": "of",
+    "startMs": 643560
+   },
+   {
+    "text": "salvaged",
+    "startMs": 643900
+   },
+   {
+    "text": "laptop",
+    "startMs": 644240
+   },
+   {
+    "text": "cells",
+    "startMs": 644580
+   }
+  ],
+  "empty": []
+ },
+ "cases": [
+  {
+   "name": "exact words",
+   "heard": "main",
+   "quote": "The case for a fast takeoff rests almost entirely on one assumption: that research itself can be automated.",
+   "expect": "found",
+   "startMs": 610500,
+   "toleranceMs": 400
+  },
+  {
+   "name": "misheard words",
+   "heard": "misheard",
+   "quote": "The case for a fast takeoff rests almost entirely on one assumption, that research itself can be automated",
+   "expect": "found",
+   "startMs": 610500,
+   "toleranceMs": 400
+  },
+  {
+   "name": "numbers written as digits",
+   "heard": "main",
+   "quote": "In 1999, about 120 engineers met in a small hall and agreed that 40% of the budget would go to batteries.",
+   "expect": "found",
+   "startMs": 619820,
+   "toleranceMs": 400
+  },
+  {
+   "name": "smart quotes and apostrophes",
+   "heard": "main",
+   "quote": "\u201cI don\u2019t think anyone\u2019s model of the market survived contact with what happened next in Texas\u201d",
+   "expect": "found",
+   "startMs": 630500,
+   "toleranceMs": 400
+  },
+  {
+   "name": "case, punctuation and accents",
+   "heard": "main",
+   "quote": "WELCOME BACK to the show \u2014 today we are talking about \u00e9nergy storage, and why the grid keeps surprising people",
+   "expect": "found",
+   "startMs": 600000,
+   "toleranceMs": 400
+  },
+  {
+   "name": "plural said singular",
+   "heard": "main",
+   "quote": "after the break we will hear from a listener who built her own battery walls out of salvaged laptop cells",
+   "expect": "found",
+   "startMs": 638120,
+   "toleranceMs": 400
+  },
+  {
+   "name": "first words not heard",
+   "heard": "dropped",
+   "quote": "The case for a fast takeoff rests almost entirely on one assumption that research itself can be automated",
+   "expect": "found",
+   "startMs": 610500,
+   "toleranceMs": 1200
+  },
+  {
+   "name": "a line said twice",
+   "heard": "twice",
+   "quote": "The one thing nobody tells you about batteries is that they age in the cupboard as fast as in the car",
+   "expect": "ambiguous"
+  },
+  {
+   "name": "an invented quote",
+   "heard": "main",
+   "quote": "Nuclear fusion will power every home in Europe within the next decade according to our guest",
+   "expect": "notHeard"
+  },
+  {
+   "name": "a near miss that shares only small words",
+   "heard": "main",
+   "quote": "the case for a slow landing rests on what the pilots in the tower can see",
+   "expect": "notHeard"
+  },
+  {
+   "name": "too short to look for",
+   "heard": "main",
+   "quote": "fast takeoff",
+   "expect": "tooShort"
+  },
+  {
+   "name": "nothing heard",
+   "heard": "empty",
+   "quote": "The case for a fast takeoff rests almost entirely on one assumption",
+   "expect": "notHeard"
+  }
+ ]
+}

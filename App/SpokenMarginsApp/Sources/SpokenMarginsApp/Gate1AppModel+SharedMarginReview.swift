@@ -180,6 +180,7 @@ extension Gate1AppModel {
     func prepareToStartItem(id: String, trigger: VoiceoverLookupDecision.Trigger = .play) -> Bool {
         guard !rejectNavigationOrSessionMutationWhileRecording("start_item") else { return false }
         prepareImportedLocalAudioBridges(itemId: id); listenerStartedItem(itemId: id, trigger: trigger)
+        noteItemStartForStopTrail(id: id, trigger: trigger) // every start the trail didn't make ends it (#5872)
         if [.waiting, .preparing].contains(libraryItems.first(where: { $0.id == id })?.startupAudioState) {
             scheduleStartupAudioPreparationIfNeeded(itemId: id)
             diagnostics["startupAudioPlayback:\(id)"] = "started_without_waiting_for_opening_buffer"
@@ -209,6 +210,7 @@ extension Gate1AppModel {
         startingEarlier: StartEarlier.Plan? = nil, catchUp: Bool = false
     ) {
         guard !rejectNavigationOrSessionMutationWhileRecording("review_new_margins") else { return }
+        noteItemStartForStopTrail(id: itemId, trigger: .play) // a friend's Margins review is not a trail start (#5872)
         if catchUp, catchUpRunIsPlaying(itemId: itemId) { return } // a second tap starts one run, not two
         let offeredEntries = offered ?? newSharedMargins(itemId: itemId)
         guard !offeredEntries.isEmpty else {

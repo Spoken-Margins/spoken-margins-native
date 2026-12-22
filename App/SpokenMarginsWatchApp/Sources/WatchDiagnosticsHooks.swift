@@ -42,6 +42,12 @@ enum WatchDiagnostics {
         recorder.update { $0.failed(what, detail: detail, at: Date()) }
     }
 
+    /// A step that is worth counting but did not fail (#6707): `what` in plain words, `detail` a number or a code,
+    /// never anything the listener said. Recorded the way a failure is, so the phone reads it with no change.
+    static func noted(_ what: String, detail: String) {
+        recorder.update { $0.failed(what, detail: detail, at: Date()) }
+    }
+
     /// The report to hand to the phone, or nil when it holds nothing new. Call `didSend(_:)` with it once handed over.
     /// Not main-actor and async, so the file read runs off the main thread (the main-thread reads guard).
     static func reportIfDue() async -> WatchDiagnosticsReport? {

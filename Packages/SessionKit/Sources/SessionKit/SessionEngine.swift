@@ -117,6 +117,10 @@ public final class SessionEngine {
     /// read from (#1696). A long episode's timeline is several MB of JSON, and the progress tick, `publish` and
     /// Add a Margin each read it a handful of times; decoding it every time kept the main actor busy.
     private var transcriptTimelineCache: (itemId: String, stamp: String, timeline: TranscriptTimeline)?
+    /// The stored timeline the engine read last for an item, kept whatever the store's stamp support (#6459).
+    /// `publish` reads the playing item's timeline on every tick, so this is held while its narration plays, and
+    /// `sharedMarginClock`, which views call on the main thread as they draw, reads it instead of the store.
+    private var heldStoredTimeline: (itemId: String, timeline: TranscriptTimeline?)?
     private var streamingBuffers: [String: String] = [:]
     private var spokenPrefixes: [String: Int] = [:]
     private var externallyStreamedTurnId: String?
@@ -264,6 +268,29 @@ public final class SessionEngine {
         try labels.scoped("start.play") { try playCurrentTarget(session) }
         labels.scoped("start.publish") { publishPlaybackStart(for: session, phase: .itemPlayback) }
         return snapshot
+    }
+
+    /// A new session of an item with its own audio, paused at `atMediaTimeMs`, as a value to save (#6376): a quote link
+    /// cues an episode and never plays it. The app saves it off the main thread and opens it with `inspectSession`, as a
+    /// launch restores a session, so no audio starts and the first Play opens the source at this place. Nil for an item
+    /// with no audio of its own. The fields are `startSession`'s.
+    public static func pausedMediaSession(for item: Item, atMediaTimeMs startMs: Int, now: Date) -> Session? {
+        let type = Self.targetType(of: item)
+        guard type == .transcriptBackedMedia || type == .browserOwnedMedia else { return nil }
+        return Session(
+            id: "session-\(item.id)-\(UUID().uuidString)",
+            itemId: item.id,
+            createdAt: now,
+            updatedAt: now,
+            completedAt: nil,
+            status: "in_progress",
+            phase: .itemPlayback,
+            currentTargetType: type,
+            currentTargetId: Self.targetId(of: item, targetType: type),
+            position: Position(charOffset: 0, mediaTimeMs: max(0, startMs), chapterId: nil),
+            completionPercent: 0,
+            playbackRate: 1
+        )
     }
 
     /// A spoken note moving to its other version (#4779). The two files run on different clocks, so the open session is
@@ -554,7 +581,7 @@ public final class SessionEngine {
     /// position at 0 is a fresh start, whatever the length.
     private func startsInTheLastInstantOfMedia(_ session: Session) -> Bool {
         guard session.currentTargetType == .transcriptBackedMedia || session.currentTargetType == .browserOwnedMedia,
-              !isPartialGeneratedTextPlayback(session),
+              !playsAPartialRender(session),
               let mediaTimeMs = session.position.mediaTimeMs, mediaTimeMs > 0,
               let durationMs = durableMediaDurationMs(for: session), durationMs > 0 else { return false }
         // A place past the stored length means the stored length is short of the real file (corrections under 1 s
@@ -615,18 +642,20 @@ public final class SessionEngine {
         currentSession.flatMap { audio.playbackTransportState(targetId: $0.currentTargetId) }
     }
 
-    /// `atMediaTimeMs`: where the session continues on the new file; nil keeps the live place.
     public func updatePlaybackTransport(
         itemId: String,
         playbackURL: String?,
-        replaceActivePlayback: Bool = true,
-        atMediaTimeMs: Int? = nil
+        replaceActivePlayback: Bool = true
     ) throws -> SessionSnapshot {
         if let playbackURL {
             playbackURLOverrides[itemId] = playbackURL
         } else {
             playbackURLOverrides[itemId] = nil
         }
+        return try replaceTransport(itemId: itemId, replaceActivePlayback: replaceActivePlayback, movingToMediaTimeMs: nil)
+    }
+
+    private func replaceTransport(itemId: String, replaceActivePlayback: Bool, movingToMediaTimeMs: Int?) throws -> SessionSnapshot {
         guard var session = currentSession,
               session.itemId == itemId,
               session.currentTargetType == .transcriptBackedMedia || session.currentTargetType == .browserOwnedMedia else {
@@ -640,7 +669,7 @@ public final class SessionEngine {
         }
         pinnedMediaTransport = nil
         session = try syncCurrentPositionFromAudio(session)
-        if let atMediaTimeMs { session.position.mediaTimeMs = max(0, atMediaTimeMs) }
+        if let movingToMediaTimeMs { session = mediaSession(session, movedTo: movingToMediaTimeMs) }
         currentSession = session
         try persistSession(session)
         if snapshot.status.isPlaybackActive {
@@ -655,18 +684,27 @@ public final class SessionEngine {
     /// A generated item made longer while it is open (the weekly Listen Back's rest, #6498): the same id and target, a
     /// longer file whose start is the same sound at the same times. Takes the new record, so its duration and file are
     /// what the player and the Lock Screen use, and moves the session onto the file at the live place, as a finished
-    /// download does (`updatePlaybackTransport`), or at `atMediaTimeMs` when given. A paused session plays the new file at
-    /// its next play. Any other item, or a record with no file, is left alone.
+    /// download does (`updatePlaybackTransport`). A paused session plays the new file at its next play. Any other item,
+    /// or a record with no file, is left alone.
+    ///
+    /// `atMediaTimeMs` sends the player there instead of the live place: the middle of a silence, so its landing (within
+    /// its seek tolerance, 250 ms either side) stays in that silence (`ListenBackOpening.landingMs`). A move that throws
+    /// leaves the session on the record it had, so the file it still plays is read as what it is.
     @discardableResult
     public func extendGeneratedMedia(item: Item, atMediaTimeMs: Int? = nil) throws -> SessionSnapshot {
         guard ListenBackItem.isListenBack(mediaType: item.mediaType), let url = item.media?.url else { return snapshot }
+        let previous = currentItem
         if currentItem?.id == item.id { currentItem = item }
-        let moved = try updatePlaybackTransport(itemId: item.id, playbackURL: url, replaceActivePlayback: true,
-                                                atMediaTimeMs: atMediaTimeMs)
+        playbackURLOverrides[item.id] = url
         // This session is pinned to the file now; a later session plays whatever file the item names then (a remake the
         // same day deletes this one), so no override is left behind.
-        playbackURLOverrides[item.id] = nil
-        return moved
+        defer { playbackURLOverrides[item.id] = nil }
+        do {
+            return try replaceTransport(itemId: item.id, replaceActivePlayback: true, movingToMediaTimeMs: atMediaTimeMs)
+        } catch {
+            currentItem = previous
+            throw error
+        }
     }
 
     /// Whether the media session on `itemId` streams: it plays the item's own address, or another address that is not a
@@ -1056,6 +1094,33 @@ public final class SessionEngine {
         return snapshot
     }
 
+    /// The clock a friend's Margin on `itemId` is placed on in the current session (`SharedMarginSessionPlace`, #6459), or
+    /// nil when the session isn't playing that item's source. An article's narration (prepared, or the publisher's
+    /// recording) gives the map `seekText` uses, so Skim, Now and the Margins list find a text-matched Margin at the time
+    /// its passage is heard. Views ask it on the main thread as they draw, so it never reads storage: it takes the item
+    /// and timeline this engine already holds (`publish` reads the playing item's timeline on every tick), and until
+    /// those are held it answers nil, which leaves a friend's Margin at its item-wide place for that draw.
+    public func sharedMarginClock(itemId: String) -> SharedMarginClock? {
+        guard let session = currentSession, session.itemId == itemId else { return nil }
+        switch session.currentTargetType {
+        case .itemTextTTS:
+            return .text
+        case .transcriptBackedMedia:
+            // The item the session plays; `seekText` reads storage only when none is held, which a playing session has.
+            guard let item = currentItem, item.id == itemId else { return nil }
+            guard isTextBackedMedia(item) else { return .media }
+            if let publisher = publisherPlayback[itemId] { // as `seekText` asks it
+                return .narration(SharedMarginNarrationMap(publisher: publisher))
+            }
+            guard let held = heldStoredTimeline, held.itemId == itemId, let timeline = held.timeline else { return nil }
+            return .narration(SharedMarginNarrationMap(timeline: timeline))
+        case .browserOwnedMedia:
+            return .media
+        default:
+            return nil
+        }
+    }
+
     @discardableResult
     public func seekText(toCharOffset charOffset: Int) throws -> SessionSnapshot {
         try requireNavigationAllowed("seekText")
@@ -1294,6 +1359,35 @@ public final class SessionEngine {
         guard currentItem?.id == item.id else { return }
         currentItem?.addedAgainAt = item.addedAgainAt
         currentItem?.sourceCompletedAt = item.sourceCompletedAt
+    }
+
+    /// "Their paper" on the first-run sheet or the item's ⋯ menu (#5603): marks the item as someone else's paper, or
+    /// takes the mark off. The held copy changes with it, so no later save of the playing item takes the mark back off.
+    @discardableResult
+    public func setFeedbackPaper(itemId: String, _ on: Bool) throws -> Item? {
+        try changeItemKeepingHeldCopy(itemId: itemId) { $0.feedbackPaper = on ? true : nil }
+    }
+
+    /// The share sheet reported the copy with comments sent (#5603): "Send the paper back" waits for a newer Margin.
+    @discardableResult
+    public func markPaperSentBack(itemId: String, at date: Date? = nil) throws -> Item? {
+        let sentAt = date ?? now()
+        return try changeItemKeepingHeldCopy(itemId: itemId) { $0.paperSentBackAt = sentAt }
+    }
+
+    private func changeItemKeepingHeldCopy(itemId: String, _ change: (inout Item) -> Void) throws -> Item? {
+        var changed: Item?
+        try inRepositoryTransaction {
+            guard var item = try? repository.loadItem(id: itemId) else { return }
+            change(&item)
+            try saveItem(item)
+            changed = item
+        }
+        if let changed, currentItem?.id == itemId {
+            currentItem?.feedbackPaper = changed.feedbackPaper
+            currentItem?.paperSentBackAt = changed.paperSentBackAt
+        }
+        return changed
     }
 
     private var importGateBusy = false
@@ -3588,6 +3682,32 @@ public final class SessionEngine {
         return snapshot
     }
 
+    /// "Fix the words" (#5603): the listener corrected a misheard word before sending a paper back. The text becomes what
+    /// the Margin shows and exports (`cleanedTranscript`, shown as `displayText`, as a tidy version is stored), and the
+    /// answer is recorded as a used tidy version with no source, so no tidy proposal is laid over their own fix; the
+    /// transcript and recording are kept, so "Use my original words" undoes it. Nothing is written unless the Margin still shows exactly `basedOn`, or
+    /// when `text` is empty. Returns whether the words were written.
+    @discardableResult
+    public func fixMarginWords(interjectionId: String, sessionId: String? = nil, text: String, basedOn: String) throws -> Bool {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty, !transcriptWasDeleted(interjectionId, sessionId) else { return false }
+        let decidedAt = now()
+        var written = false
+        try updateInterjection(interjectionId, sessionId: sessionId) { interjection in
+            guard MarginCommentPlan.commentWords(of: interjection) == basedOn.trimmingCharacters(in: .whitespacesAndNewlines)
+            else { return }
+            interjection.cleanedTranscript = words
+            interjection.displayText = words
+            // A spoken Margin records the fix as a used tidy version with no source, so its Tidy card says "Showing your
+            // fixed words" with "Use my original words" to undo it. A written Margin has no card and no other words.
+            if interjection.captureKind != .written {
+                interjection.tidyDecision = MarginTidyDecision(choice: .usedTidy, source: nil, decidedAt: decidedAt)
+            }
+            written = true
+        }
+        return written
+    }
+
     /// "Keep mine": the Margin stays as spoken and is not offered a tidy version again, until its transcript changes.
     /// A Margin showing a tidy version is left alone (use `useOriginalWords` to go back).
     @discardableResult
@@ -3732,6 +3852,7 @@ public final class SessionEngine {
         currentSession = nil
         publisherPlayback.removeAll()
         transcriptTimelineCache = nil
+        heldStoredTimeline = nil
         currentItem = nil
         currentMap = nil
         recordingAnchor = nil
@@ -4360,7 +4481,9 @@ public final class SessionEngine {
         ]
     }
 
-    private func playbackTargetType(for item: Item) -> TargetType {
+    private func playbackTargetType(for item: Item) -> TargetType { Self.targetType(of: item) }
+
+    private static func targetType(of item: Item) -> TargetType {
         if item.mediaType == TargetType.transcriptBackedMedia.rawValue || item.media?.url != nil {
             return .transcriptBackedMedia
         }
@@ -4450,6 +4573,10 @@ public final class SessionEngine {
     }
 
     private func itemPlaybackTargetId(for item: Item, targetType: TargetType) -> String {
+        Self.targetId(of: item, targetType: targetType)
+    }
+
+    private static func targetId(of item: Item, targetType: TargetType) -> String {
         guard targetType == .transcriptBackedMedia || targetType == .browserOwnedMedia else {
             return item.id
         }
@@ -4463,6 +4590,12 @@ public final class SessionEngine {
 
     /// The item's stored transcript timeline, decoded again only when its stamp moves.
     private func storedTranscriptTimeline(itemId: String) -> TranscriptTimeline? {
+        let timeline = readStoredTranscriptTimeline(itemId: itemId)
+        heldStoredTimeline = (itemId: itemId, timeline: timeline)
+        return timeline
+    }
+
+    private func readStoredTranscriptTimeline(itemId: String) -> TranscriptTimeline? {
         // The stamp is read first: a save between the two reads leaves a newer timeline under an older stamp, which
         // the next call reads again; it can never leave an older timeline under a newer stamp.
         guard let stamp = (try? repository.transcriptTimelineStamp(itemId: itemId)) ?? nil else {
@@ -4691,6 +4824,16 @@ public final class SessionEngine {
         return isPartialGeneratedTextMedia(item: item(for: session), timeline: sourceTranscriptTimeline(for: session))
     }
 
+    /// The session plays a file that is only the start of a longer one still being made: a starter narration, or the
+    /// weekly Listen Back's opening (#6498). Its end is where the rest goes on, so reaching it, or resuming in its last
+    /// instant, holds the place there instead of finishing the item.
+    private func playsAPartialRender(_ session: Session) -> Bool {
+        if isPartialGeneratedTextPlayback(session) { return true }
+        guard session.currentTargetType == .transcriptBackedMedia || session.currentTargetType == .browserOwnedMedia,
+              let item = item(for: session) else { return false }
+        return ListenBackItem.isOpening(item)
+    }
+
     private func generatedTextSourcePercent(for session: Session, textStart: Int?) -> Int {
         let text = item(for: session)?.text ?? ""
         return percent(for: max(0, min(textStart ?? session.position.charOffset, text.count)), text: text)
@@ -4866,7 +5009,11 @@ public final class SessionEngine {
             if let guid, let storedGUID, storedGUID != guid { return false }
             let sameAddress = audio != nil && item.media?.url == audio
             let sameGUID = guid != nil && storedGUID == guid && show != nil && Self.foldedShowTitle(item.showTitle) == show
-            let sameTitle = title != nil && Self.foldedEpisodeTitle(item.title) == title
+            // Whole folded titles, or both cut as a packet cuts them (an item added from a packet holds the cut one).
+            let sameTitle = title != nil && SharedItemTitle.agree(item.title, candidate.title) { first, second in
+                let folded = Self.foldedEpisodeTitle(first)
+                return folded != nil && folded == Self.foldedEpisodeTitle(second)
+            }
             guard sameAddress || sameGUID else { return false }
             return sameTitle || (sameAddress && sameGUID)
         }
@@ -4962,7 +5109,7 @@ public final class SessionEngine {
         let position = playbackPosition(for: session)
         snapshot.sourceProgressPercent = progress.sourcePercent
         let completedFullTarget = playbackIsComplete(for: session)
-            && !isPartialGeneratedTextPlayback(session)
+            && !playsAPartialRender(session)
         snapshot.currentPlaybackProgressPercent = completedFullTarget ? 100 : progress.currentPercent
         snapshot.currentMediaTimeMs = position.mediaTimeMs
         snapshot.currentPlaybackDurationMs = position.durationMs
@@ -6679,7 +6826,7 @@ public final class SessionEngine {
             updated.phase = .finished
             updated.status = "finished"
         case .transcriptBackedMedia, .browserOwnedMedia:
-            if isPartialGeneratedTextPlayback(session) {
+            if playsAPartialRender(session) {
                 let duration = mediaDurationMs(for: session)
                 updated = mediaSession(session, movedTo: duration ?? session.position.mediaTimeMs ?? 0)
                 updated.phase = .itemPlayback
@@ -7164,6 +7311,9 @@ public final class SessionEngine {
         if unsavedProgressSessionId == stamped.id { unsavedProgressSessionId = nil }
         if stamped.completionPercent >= ItemFinishedRule.listenedPercent,
            completionPercentIsMeasured(stamped),
+           // The end of a partial render (the week's opening, #6498) is not the item heard, and reloading the stored
+           // record here would swap in a longer one the player isn't on yet (audit on db41e25).
+           !playsAPartialRender(stamped),
            var item = try? repository.loadItem(id: stamped.itemId),
            item.sourceCompletedAt == nil,
            // A session finished before the item was added again, saved once more as it closes, isn't new listening.

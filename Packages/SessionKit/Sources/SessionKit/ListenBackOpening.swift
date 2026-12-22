@@ -4,70 +4,92 @@ import Foundation
 ///
 /// ▶ on Your week used to wait while the whole week was rendered ("Getting it ready…"). Now the opening line and the
 /// first Margin are rendered alone, and that short file plays at once while the rest is made. The rest is rendered
-/// after the opening's own audio (the opening's sound goes in first, unchanged), so the longer file has the same sound
-/// at the same times.
+/// after the opening's own audio (the opening file goes in first, unchanged), so the longer file has the same sound at
+/// the same times; the player moves onto it in the middle of the one-second pause that ends the opening, where a move
+/// can't be heard.
 ///
-/// The opening ends in a one-second pause (twice the planner's gap) and then plain silence (`paddingMs`), so the player
-/// never reaches an end, never pauses and keeps the app awake while the rest is made. It moves onto the whole week in
-/// the middle of that pause; reached later, in the silence after it, it moves back to the pause's middle, so the
-/// listener hears a longer pause, never a skip or a repeat of words.
+/// The week never pauses while the rest is made (Design update on #6498, 2026-12-19). The opening's file goes on after
+/// that pause with up to two minutes of silence (`trailingSilenceMs`), which the whole week leaves out: when the rest is
+/// late, the listener hears a longer pause and the week plays on from the pause's middle, never a repeat or a skip.
 public enum ListenBackOpening {
-    /// The pause that ends the opening, where the player moves: wide enough that the player's seek tolerance
-    /// (`seekToleranceMs` either side) keeps the landing in silence.
-    public static let handoverGapMs = 1_000
-    /// Silence after the opening's last pause, in its file only: what plays while the rest is late.
-    public static let paddingMs = 120_000
-    /// How far either side of where it is sent the player may land (`AVPlayer` seeks with ±0.25 s).
-    public static let seekToleranceMs = 250
-
-    /// The plan the week is made from in two goes, and where its rest begins in `parts`: the first part of the Margin
-    /// after stop `throughStop` (0-based). The opening is the first Margin, or, for a paused week remade to pick up at
-    /// Margin k, every Margin through k, so the place it starts at is in the file that plays first. The opening's last
-    /// gap is widened to `handoverGapMs`. Nil when no Margin comes after it: the week is made whole, as before.
-    public static func split(_ plan: ListenBackPlan, throughStop: Int = 0) -> (plan: ListenBackPlan, restStart: Int)? {
+    /// Where the rest of the week begins in `plan.parts`: the first part of the Margin after stop `throughStop` (0-based).
+    /// The opening is the first Margin, or, for a paused week remade to pick up at Margin k, every Margin through k, so
+    /// the place it starts at is in the file that plays first. Nil when no Margin comes after it: the week is made whole.
+    public static func splitIndex(of plan: ListenBackPlan, throughStop: Int = 0) -> Int? {
         let next = max(0, throughStop) + 1
         guard next < plan.stops.count else { return nil }
-        let following = plan.stops[next].candidate.marginId
-        guard let index = plan.parts.firstIndex(where: { $0.marginId == following }), index > 0 else { return nil }
-        var widened = plan
-        if case .gap = widened.parts[index - 1].segment {
-            widened.parts[index - 1].segment = .gap(ms: handoverGapMs)
-            return (widened, index)
-        }
-        widened.parts.insert(.init(marginId: widened.parts[index - 1].marginId, segment: .gap(ms: handoverGapMs)), at: index)
-        return (widened, index + 1)
+        let second = plan.stops[next].candidate.marginId
+        guard let index = plan.parts.firstIndex(where: { $0.marginId == second }), index > 0 else { return nil }
+        return index
     }
 
-    /// Where the player lands when it moves late: the middle of the opening's last pause.
-    public static func landingMs(contentMs: Int) -> Int {
-        max(0, contentMs - handoverGapMs / 2)
+    /// The pause that ends the opening: twice the planner's half second, so its middle is a safe place to move at.
+    public static let endingPauseMs = 1_000
+    /// The silence after that pause in the opening's own file, so the player keeps playing while a late rest is made.
+    public static let trailingSilenceMs = 120_000
+
+    /// The player is sent to the middle of a silence (`landingMs`): it may land up to `seekToleranceMs` either side of
+    /// where it is sent, so the landing stays inside the planner's 500 ms gap. A playing player moves only while it is
+    /// within `aimSlackMs` of that point, so the old file is still in the same silence when the new one takes over;
+    /// past the middle of the opening's last pause it moves at once, since only silence follows it.
+    public static let aimSlackMs = 100
+    /// The player's seek tolerance either side of a place it is sent to (`AVPlayer.seek(to:toleranceBefore:toleranceAfter:)`).
+    public static let seekToleranceMs = 250
+
+    /// Where a move sends the player: the middle of the silence it is in (or, past the opening's last silence at its
+    /// end, of that one), never the live place there, which may be up to `aimSlackMs` off the middle and, with the
+    /// seek tolerance, land in a word (audit on db41e25). Nil out of every silence: a paused player the listener left
+    /// mid-Margin resumes from where it is, as any resume does.
+    public static func landingMs(playheadMs: Int?, quietRangesMs: [Range<Int>]) -> Int? {
+        guard let playheadMs else { return nil }
+        let sorted = quietRangesMs.sorted { $0.lowerBound < $1.lowerBound }
+        if let range = sorted.first(where: { $0.lowerBound <= playheadMs && playheadMs <= $0.upperBound }) {
+            return aimPoint(in: range)
+        }
+        if let last = sorted.last, playheadMs > last.upperBound { return aimPoint(in: last) }
+        return nil
     }
 
     public enum Handover: Equatable, Sendable {
-        /// Move onto the whole week now: at the live place (nil), or at this place, in silence.
-        case now(atMs: Int?)
-        /// Look again after this many milliseconds of real time: the pause is ahead.
+        /// Move onto the whole week now.
+        case now
+        /// Look again after this many milliseconds of real time: the next safe point is ahead.
         case wait(ms: Int)
+        /// No silence to move in (an opening with no gaps): the opening plays out, and the rest plays on from its end
+        /// once it is made.
+        case noneLeft
     }
 
-    /// When and where to move from the opening file to the whole week, given where the player is.
+    /// When to move from the opening file to the whole week, given where the player is.
     ///
     /// - Parameters:
     ///   - playheadMs: where the player is now; nil when it hasn't said.
     ///   - isPlaying: false when it is paused or stopped: the move is silent then, so it happens at once.
     ///   - rate: the playback rate, to turn media time into real time.
-    ///   - contentMs: where the opening's sound ends (after its last pause, before its padding).
-    public static func handover(playheadMs: Int?, isPlaying: Bool, rate: Double, contentMs: Int) -> Handover {
-        let landing = landingMs(contentMs: contentMs)
-        guard let playheadMs else { return isPlaying ? .wait(ms: 200) : .now(atMs: nil) }
-        // In the padding: nothing but silence was heard since the pause; play on from the pause's middle.
-        if playheadMs >= contentMs { return .now(atMs: landing) }
-        guard isPlaying else { return .now(atMs: nil) }
-        let slack = handoverGapMs / 2 - seekToleranceMs
-        if abs(playheadMs - landing) <= slack { return .now(atMs: nil) }
-        // The rest of the pause is silence: back to its middle costs a moment's more silence, no words.
-        if playheadMs > landing { return .now(atMs: landing) }
+    ///   - quietRangesMs: the silences in the opening file (the planner's gaps, the last one its ending pause), in media
+    ///     time. Only silence follows the last one (`trailingSilenceMs`).
+    public static func handover(playheadMs: Int?, isPlaying: Bool, rate: Double, quietRangesMs: [Range<Int>]) -> Handover {
+        guard isPlaying else { return .now }
+        guard let playheadMs else { return .wait(ms: 200) }
         let speed = rate > 0 ? rate : 1
-        return .wait(ms: max(1, Int((Double(landing - playheadMs) / speed).rounded())))
+        let sorted = quietRangesMs.sorted(by: { $0.lowerBound < $1.lowerBound })
+        for (index, range) in sorted.enumerated() {
+            let aim = aimPoint(in: range)
+            if abs(playheadMs - aim) <= slack(in: range) { return .now }
+            // In the second half of the ending pause, or the silence after it: the move lands at the pause's middle.
+            if index == sorted.count - 1, playheadMs > aim { return .now }
+            if playheadMs < aim {
+                return .wait(ms: max(1, Int((Double(aim - playheadMs) / speed).rounded())))
+            }
+        }
+        return .noneLeft
+    }
+
+    static func aimPoint(in range: Range<Int>) -> Int {
+        range.lowerBound + range.count / 2
+    }
+
+    static func slack(in range: Range<Int>) -> Int {
+        min(aimSlackMs, range.count / 2)
     }
 }

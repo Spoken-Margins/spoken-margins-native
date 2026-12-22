@@ -1,7 +1,7 @@
 {
  "schemaVersion": "source-catalog.v1",
  "catalogId": "onboarding-top-podcasts",
- "contentVersion": 4,
+ "contentVersion": 5,
  "title": "Popular podcasts",
  "generatedAt": "2026-11-23T21:13:46Z",
  "locale": "en-US",
@@ -4471,7 +4471,16 @@
     "cautionary-tales",
     "substack-experimental-history",
     "substack-astralcodexten"
-   ]
+   ],
+   "taster": {
+    "url": "https://www.experimental-history.com/p/incentives-are-for-losers",
+    "title": "Incentives are for losers",
+    "source": "Experimental History",
+    "quote": "So how does anyone ever develop a value system that’s more than a few bullet points? I think, in short, that they look at a fish and they go insane.",
+    "note": "Why most people's values stay thin, and the odd experience that makes some go deep.",
+    "minutes": 20,
+    "startPercent": 49
+   }
   },
   {
    "id": "science-no-dumbing",
@@ -4486,7 +4495,16 @@
     "unexplainable",
     "substack-yourlocalepidemiologist",
     "the-intrinsic-perspective"
-   ]
+   ],
+   "taster": {
+    "url": "https://www.theintrinsicperspective.com/p/culture-becomes-a-dark-forest",
+    "title": "Culture Becomes a Dark Forest",
+    "source": "The Intrinsic Perspective",
+    "quote": "But why stop at math? All subjects are subject to the rules of the dark forest. It used to be possible to, say, go to a scientific conference",
+    "note": "What happens to creative work when AI can copy half-finished ideas faster than you can finish them.",
+    "minutes": 11,
+    "startPercent": 59
+   }
   },
   {
    "id": "other-side",
@@ -4500,7 +4518,16 @@
     "the-good-fight",
     "substack-noahpinion",
     "slow-boring"
-   ]
+   ],
+   "taster": {
+    "url": "https://www.noahpinion.blog/p/humanity-was-hitting-a-wall-before",
+    "title": "Humanity was hitting a wall before AI came",
+    "source": "Noahpinion",
+    "quote": "But even more ominously, the physical dwindling of humanity promised to sap the power of our most powerful tool: science.",
+    "note": "A story of how falling birth rates and slowing science boxed us in, and the risky bet that followed.",
+    "minutes": 15,
+    "startPercent": 42
+   }
   },
   {
    "id": "tech-skeptic",
@@ -4513,7 +4540,16 @@
     "the-vergecast",
     "pluralistic",
     "substack-oneusefulthing"
-   ]
+   ],
+   "taster": {
+    "url": "https://pluralistic.net/2026/11/27/taylor-made/",
+    "title": "Taylorism and AI’s shared sales-pitch",
+    "source": "Pluralistic",
+    "quote": "Bosses are such easy marks for AI pitchmen for the same reason their predecessors were easy marks for Taylor's salesforce.",
+    "note": "Why bosses fall for AI pitches the way they once fell for efficiency expert Frederick Taylor.",
+    "minutes": 14,
+    "startPercent": 49
+   }
   },
   {
    "id": "history-argues",
@@ -4526,7 +4562,16 @@
     "you-re-dead-to-me",
     "a-collection-of-unmitigated-pedantry",
     "res-obscura"
-   ]
+   ],
+   "taster": {
+    "url": "https://acoup.blog/2026/12/11/fireside-friday-december-11-2026-on-western-civilization/",
+    "title": "On ‘Western Civilization’",
+    "source": "A Collection of Unmitigated Pedantry",
+    "quote": "When we talk about civilization, we are (supposed to be) talking about the emergence of agriculture, cities",
+    "note": "A historian asks what 'Western civilization' can honestly mean, and why the usual answer falls apart.",
+    "minutes": 16,
+    "startPercent": 26
+   }
   },
   {
    "id": "money-works",
@@ -4540,7 +4585,16 @@
     "the-economics-show-with-soumaya-keynes",
     "substack-construction-physics",
     "apricitas-economics"
-   ]
+   ],
+   "taster": {
+    "url": "https://www.construction-physics.com/p/how-do-building-codes-affect-the",
+    "title": "How Do Building Codes Affect the Price of Housing?",
+    "source": "Construction Physics",
+    "quote": "One drawback with these examinations is that they’re all only looking at one side of the ledger: the costs of code requirements.",
+    "note": "Building rules add to the price of a home, but the cost side is only half the ledger.",
+    "minutes": 15,
+    "startPercent": 67
+   }
   },
   {
    "id": "big-questions",
@@ -4554,7 +4608,16 @@
     "sean-carroll-s-mindscape-science-society-philosophy-culture",
     "the-marginalian",
     "aeon-essays"
-   ]
+   ],
+   "taster": {
+    "url": "https://www.themarginalian.org/2026/12/16/wollstonecraft-godwin-semmelweis/",
+    "title": "The Madman Who Saved Mothers",
+    "source": "The Marginalian",
+    "quote": "The young doctor realized that the men’s hands transferred some particle of death to the vulnerable living.",
+    "note": "The moment a Vienna doctor worked out why new mothers kept dying, and why nobody believed him.",
+    "minutes": 16,
+    "startPercent": 64
+   }
   },
   {
    "id": "health-argued",
@@ -4568,7 +4631,16 @@
     "apple-1051557000",
     "apple-1028908750",
     "substack-yourlocalepidemiologist"
-   ]
+   ],
+   "taster": {
+    "url": "https://yourlocalepidemiologist.substack.com/p/the-viral-78-stat-we-wanted-to-believe",
+    "title": "The viral 78% stat we wanted to believe",
+    "source": "Your Local Epidemiologist",
+    "quote": "A single statistic can make the internet look like it has a ton of falsehoods, or not very much at all.",
+    "note": "Why one scary statistic about online health claims can mislead, and how to read numbers like it.",
+    "minutes": 8,
+    "startPercent": 49
+   }
   }
  ]
 }

@@ -121,6 +121,26 @@ final class LinkedMarginNotesTests: XCTestCase {
 
     // MARK: - The folder
 
+    /// #5603: someone else's paper never reaches the folder on a linked pass either: no Margin note, no source hub,
+    /// and its Margins name nobody.
+    func testAMarkedPaperIsLeftOutOfLinkedNotes() async throws {
+        try addItem("own", title: "Rates and the Fed")
+        try addMargin("m1", item: "own", text: "The Federal Reserve moved first.")
+        try addItem("paper", title: "Student draft on markets", at: 10)
+        try addMargin("m2", item: "paper", text: "Ezra Klein would disagree here.")
+        var paper = try store.loadItem(id: "paper")
+        paper.feedbackPaper = true
+        try store.saveItem(paper)
+
+        try await deliver(content(people: true))
+        let all = try files()
+        XCTAssertFalse(all.isEmpty, "the own item still gets its notes")
+        for (name, text) in all {
+            XCTAssertFalse(name.contains("Student draft") || text.contains("Student draft"), "\(name) carries the marked paper")
+            XCTAssertFalse(text.contains("Ezra Klein would disagree"), "\(name) carries the marked paper's Margin")
+        }
+    }
+
     func testMarginsLinkToTheirSourceAndSourcesToTheirPublisher() async throws {
         try addItem("a", title: "Why rates stay high", show: "Hard Fork")
         try addItem("b", title: "A PDF from Files", at: 5)

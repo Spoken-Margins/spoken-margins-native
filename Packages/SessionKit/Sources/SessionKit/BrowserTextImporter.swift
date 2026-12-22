@@ -112,6 +112,9 @@ struct BrowserTextImporter: Sendable {
             throw SessionKitError.invalidCommandForState("importBrowserText")
         }
         var itemId = handoff.itemId ?? browserTextItemId(title: idTitle, url: handoff.source.url)
+        // The same PDF file again, given an edition of its own (the reader holds it, or its Margins couldn't move): the same
+        // bytes are the same PDF (#6014), never a question about a new draft of itself (audit on #6483).
+        var isEditionOfSameFile = false
         // A shared Markdown or text file is never written over (#5523). Its id ends with its text's digest, so the same
         // file shared twice is one item and a revised one is a new item; the draft rules then say which it is.
         // Only a file shared from the share sheet: a web address, or a PDF first read without its document, keeps the
@@ -166,6 +169,7 @@ struct BrowserTextImporter: Sendable {
                 let heldReader = openItemIds.contains(existing.id)
                 if existing.text != text || heldReader || !samePDF {
                     itemId = try editionId(of: itemId, text: text, document: document, isWebAddress: isWebAddress)
+                    isEditionOfSameFile = samePDF
                 }
             }
             if var existing = try existingItem(id: itemId) {
@@ -203,7 +207,11 @@ struct BrowserTextImporter: Sendable {
             createdAt: Date(),
             documentStructure: handoff.documentStructure
         )
-        if isSharedFile {
+        // Shared plain text (#6006) is matched like a shared file: its id is new each time, so only its words can say it
+        // is a draft. A file PDF is matched too, and only ever asked about (`DraftMatch`).
+        let isSharedText = handoff.captureMode == .plainTextFile && handoff.source.url.hasPrefix(SharedTextIntake.sourceURL)
+        let isFilePDF = DraftMatch.takesPart(item) && item.mediaType == "pdf" && !isEditionOfSameFile
+        if isSharedFile || isSharedText || isFilePDF {
             switch try DraftImportPlanner.plan(item, fileNameStem: DraftMatch.fileNameStem(handoff.source.url), repository: repository) {
             case .alreadyHere(var existing):
                 // The same words as an item already here: it is reopened, brought back from Recently Deleted and marked

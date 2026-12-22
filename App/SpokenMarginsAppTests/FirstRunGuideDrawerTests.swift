@@ -3,11 +3,18 @@ import XCTest
 @testable import SpokenMarginsApp
 
 /// #5602: with the guided start, a fresh install opens on the pick screen instead of the drawer; the podcast tile opens the
-/// drawer guided, whose Listen follows a show and plays it, or says it has nothing to play and undoes the follow.
+/// drawer guided. #6005: its Listen plays a show's newest episode and follows nothing, or says it has nothing to play;
+/// its + follows and plays nothing.
 @MainActor
 final class FirstRunGuideDrawerTests: XCTestCase {
     private var followed: [String] = []
     private var unfollowed: [String] = []
+    /// Feeds whose newest episode an unfollowed Listen added, and the items started once the drawer closed.
+    private var addedNewest: [String] = []
+    private var played: [String] = []
+    /// Source ids a Listen played through the followed path.
+    private var followedListens: [String] = []
+    private var subscriptions: [FeedSubscription] = []
 
     private func freshDefaults() throws -> UserDefaults {
         let name = "FirstRunGuideDrawerTests-\(UUID().uuidString)"
@@ -15,7 +22,9 @@ final class FirstRunGuideDrawerTests: XCTestCase {
         return try XCTUnwrap(UserDefaults(suiteName: name))
     }
 
-    private func makeDrawer(defaults: UserDefaults, guide: FirstRunGuideModel, plays: Bool) throws -> CatalogDrawerModel {
+    private func makeDrawer(
+        defaults: UserDefaults, guide: FirstRunGuideModel, plays: Bool, newestEpisode: String? = "episode-item"
+    ) throws -> CatalogDrawerModel {
         let bundled = try XCTUnwrap(Bundle.main.url(forResource: "catalog", withExtension: "json"))
         let cache = FileManager.default.temporaryDirectory.appending(path: "first-run-guide-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: cache) }
@@ -25,7 +34,7 @@ final class FirstRunGuideDrawerTests: XCTestCase {
         return CatalogDrawerModel(
             store: store,
             defaults: defaults,
-            subscriptions: { [] },
+            subscriptions: { [unowned self] in self.subscriptions },
             follow: { [unowned self] feedURL in
                 self.followed.append(feedURL)
                 return "source-\(self.followed.count)"
@@ -41,8 +50,20 @@ final class FirstRunGuideDrawerTests: XCTestCase {
                 showAgain: { _ in },
                 unfollow: { [unowned self] feedURL, _ in self.unfollowed.append(feedURL); return true }
             ),
+            episodes: CatalogDrawerEpisodeActions(
+                add: { _ in .failed("unused") },
+                play: { [unowned self] itemId in self.played.append(itemId) },
+                reportAdded: { _, _ in }
+            ),
             guide: guide,
-            guidedListen: { _ in plays }
+            guidedListen: { [unowned self] sourceId in self.followedListens.append(sourceId); return plays },
+            taste: CatalogDrawerTasteActions(
+                addNewestEpisode: { [unowned self] feedURL, _ in self.addedNewest.append(feedURL); return newestEpisode },
+                addTaster: { _ in "taster-item" },
+                playTaster: { [unowned self] itemId, _ in self.played.append(itemId) },
+                isOffline: { false },
+                libraryHasOwnItems: { false }
+            )
         )
     }
 
@@ -111,7 +132,7 @@ final class FirstRunGuideDrawerTests: XCTestCase {
         XCTAssertFalse(guide.showsPick, "the pick doesn't come back once the friend's item opened")
     }
 
-    func testGuidedListenPlaysAndClosesWithoutMarkingTheDrawerSeen() async throws {
+    func testListenPlaysTheNewestEpisodeFollowsNothingAndClosesWithoutMarkingTheDrawerSeen() async throws {
         let defaults = try freshDefaults()
         let guide = FirstRunGuideModel(defaults: defaults)
         let drawer = try makeDrawer(defaults: defaults, guide: guide, plays: true)
@@ -122,22 +143,60 @@ final class FirstRunGuideDrawerTests: XCTestCase {
         let entry = try XCTUnwrap(drawer.entries.first)
         drawer.listen(to: entry)
         await pollUntil { !drawer.isPresented }
+        XCTAssertEqual(played, [], "it starts once the sheet has closed, as a search episode does")
         drawer.didDismiss()
-        XCTAssertEqual(followed, [entry.feedURL])
+        XCTAssertEqual(addedNewest, [entry.feedURL])
+        XCTAssertEqual(played, ["episode-item"])
+        XCTAssertEqual(followed, [], "Listen follows nothing")
+        XCTAssertEqual(followedListens, [], "an unfollowed show doesn't go through the followed path")
         XCTAssertFalse(defaults.bool(forKey: CatalogDrawerModel.seenKey), "the guided drawer is the pick's, not the first-run drawer")
     }
 
-    func testAShowWithNothingToPlaySaysSoAndIsUnfollowed() async throws {
+    func testAShowWithNothingToPlaySaysSoAndFollowsNothing() async throws {
         let defaults = try freshDefaults()
         let guide = FirstRunGuideModel(defaults: defaults)
-        let drawer = try makeDrawer(defaults: defaults, guide: guide, plays: false)
+        let drawer = try makeDrawer(defaults: defaults, guide: guide, plays: false, newestEpisode: nil)
         await drawer.load()
         drawer.presentGuided()
         let entry = try XCTUnwrap(drawer.entries.first)
         drawer.listen(to: entry)
         await pollUntil { drawer.guidedListens[entry.id] == .noEpisodes }
         XCTAssertTrue(drawer.isPresented, "the drawer stays")
-        XCTAssertEqual(unfollowed, [entry.feedURL])
+        XCTAssertEqual(followed, [])
+        XCTAssertEqual(unfollowed, [], "nothing was followed, so nothing is undone")
         XCTAssertNil(drawer.followStates[entry.id])
+    }
+
+    func testThePlusFollowsWithoutPlayingAndTheDrawerStays() async throws {
+        let defaults = try freshDefaults()
+        let guide = FirstRunGuideModel(defaults: defaults)
+        let drawer = try makeDrawer(defaults: defaults, guide: guide, plays: true)
+        await drawer.load()
+        drawer.presentGuided()
+        let entry = try XCTUnwrap(drawer.entries.first)
+        drawer.toggleRowFollow(entry)
+        await pollUntil { drawer.followStates[entry.id] == .followed }
+        XCTAssertEqual(followed, [entry.feedURL])
+        XCTAssertTrue(drawer.isPresented, "+ plays nothing, so the drawer stays")
+        XCTAssertEqual(addedNewest, [])
+        XCTAssertEqual(followedListens, [])
+        XCTAssertEqual(played, [])
+    }
+
+    func testListenOnAShowAlreadyFollowedPlaysThroughTheFollowedPath() async throws {
+        let defaults = try freshDefaults()
+        let guide = FirstRunGuideModel(defaults: defaults)
+        let drawer = try makeDrawer(defaults: defaults, guide: guide, plays: true)
+        await drawer.load()
+        drawer.presentGuided()
+        let entry = try XCTUnwrap(drawer.entries.first)
+        subscriptions = [FeedSubscription(id: "subscription-known", source: SourceIdentity(
+            id: "source-known", kind: .podcastFeed, canonicalURL: entry.feedURL, host: "feeds.example", title: entry.title))]
+        drawer.listen(to: entry)
+        await pollUntil { !drawer.isPresented }
+        drawer.didDismiss()
+        XCTAssertEqual(followedListens, ["source-known"])
+        XCTAssertEqual(addedNewest, [], "no unfollowed copy of a followed show's episode")
+        XCTAssertEqual(followed, [])
     }
 }

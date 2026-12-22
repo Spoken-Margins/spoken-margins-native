@@ -9,6 +9,7 @@ extension Gate1AppModel {
     /// stops first, and so does an offer to play one, so nothing hidden is still heard.
     func hideSender(_ senderId: String?, label: String?) {
         guard SenderID.valid(senderId) != nil else { return }
+        sleepTimerFade.sourceHold.note(.listener(.stoppedVoice)) // a voice it stops gives the source back, as before the timer (#6391)
         if pendingImportedCommentary?.layer.senderId == senderId { dismissPendingImportedCommentary() }
         if playingImportedCommentary?.layer.senderId == senderId { stopImportedCommentaryPlayback(resumeSource: true) }
         guard hiddenSenders.hide(senderId, displayLabel: label) else { return }
@@ -23,6 +24,7 @@ extension Gate1AppModel {
     /// Hides one received Margin on this phone only. The Margin, if it is on its way to the listener's ears, stops first:
     /// an offer to play it, a reading of it, and any moment or review that has it sounding or still ahead.
     func hideMargin(layer: ImportedCommentaryLayer, margin: ImportedCommentaryInterjection) {
+        sleepTimerFade.sourceHold.note(.listener(.stoppedVoice)) // (#6391)
         if pendingImportedCommentary?.interjection.id == margin.id { dismissPendingImportedCommentary() }
         if playingImportedCommentary?.interjection.id == margin.id { stopImportedCommentaryPlayback(resumeSource: true) }
         // A moment or review that has this Margin sounding, as its next lead-in, or still ahead of it ends, so it can't

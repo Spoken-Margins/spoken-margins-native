@@ -174,4 +174,25 @@ final class AssistantSetupPromptTests: XCTestCase {
         XCTAssertTrue(AssistantSetupPrompt.isPrompt(text), "Paste & go still recognises the prompt by its first sentence")
         XCTAssertEqual(LinkListArrivalPlan.classifyPaste(text), .assistantPrompt)
     }
+
+    /// #6376: a build that opens quote links teaches them in one paragraph; any other build's prompt is unchanged.
+    func testQuoteLinksAreTaughtOnlyWhenTheBuildOpensThem() {
+        let off = prompt()
+        XCTAssertFalse(off.contains("spokenmargins.com/q#"))
+        let on = AssistantSetupPrompt.make(date: noon, locale: english, timeZone: utc, teachesQuoteLinks: true)
+        XCTAssertEqual(on.components(separatedBy: AssistantSetupPrompt.quoteLinkParagraph).count, 2, "once")
+        XCTAssertEqual(on.replacingOccurrences(of: AssistantSetupPrompt.quoteLinkParagraph + "\n\n", with: ""), off)
+        guard case .linkList(let list) = LinkListText.find(in: on) else { return XCTFail("the example is still a list") }
+        XCTAssertEqual(list.entries.count, 3)
+        XCTAssertEqual(LinkListArrivalPlan.classifyPaste(on), .assistantPrompt)
+        // The numbers it teaches are the format's.
+        let paragraph = AssistantSetupPrompt.quoteLinkParagraph
+        XCTAssertTrue(paragraph.contains("\(QuoteLink.minQuoteWords) to \(QuoteLink.maxQuoteWords) words"))
+        XCTAssertTrue(paragraph.contains("under \(QuoteLink.maxNoteCharacters) characters"))
+        XCTAssertTrue(paragraph.contains("up to \(QuoteLink.maxStops - 1) more"))
+        XCTAssertTrue(paragraph.contains("under 2,000 characters"))
+        let daily = AssistantSetupPrompt.make(job: .dailyBrief(notes: nil, quickFolderName: nil), date: noon, locale: english,
+                                              timeZone: utc, teachesQuoteLinks: true)
+        XCTAssertTrue(daily.contains(paragraph))
+    }
 }

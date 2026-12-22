@@ -338,6 +338,11 @@ final class AppColorContrastCoverageTests: XCTestCase {
         // The week's Listen Back draws the player's Now pane on the same always-dark surface (#5630; light-mode FAIL on
         // be6922b when it used the app's ink).
         "ListenBackNowView.swift",
+        // The Library's meeting card is drawn on the Live session's always-dark listening background (#6059).
+        "MeetingSuggestionCard.swift",
+        // "Without the screen" draws its first landing place, the live session, on the always-dark listening
+        // background, with the listening secondary note (#5877).
+        "MarginsAwayHelp.swift",
     ]
 
     func testWatchColoursStayOnTheAlwaysDarkPlaybackSurface() throws {
