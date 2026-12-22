@@ -222,3 +222,49 @@ test('a long sender name: "Skip to … Margins" stays one line inside the screen
   await expect(pill).toContainText('’s Margins · 1 min');
   await context.close();
 });
+
+test('the episode can’t play: the line under Play shows its whole first line of words, "Get help" beside them (#6682)', async ({ browser }) => {
+  for (const viewport of [{ width: 375, height: 667 }, { width: 390, height: 844 }]) {
+    const context = await browser.newContext({ viewport, hasTouch: true, serviceWorkers: 'block' });
+    const page = await context.newPage();
+    await serveFixtures(page);
+    await page.route('https://example.com/podcast/**', (route) => route.fulfill({ status: 404, body: 'Not found', headers: { 'content-type': 'text/html' } }));
+    await page.goto(LINK);
+    await startFromBeginning(page);
+    await nowTab(page);
+    const line = page.getByTestId('now-status');
+    await expect(line).toHaveAttribute('data-kind', 'unplayable', { timeout: 20_000 });
+    const boxes = await line.evaluate((el) => {
+      const box = (q: Element | null) => {
+        if (!q) return null;
+        const r = q.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, height: r.height };
+      };
+      return { line: box(el), words: box(el.querySelector('.now-status-words')), help: box(el.querySelector('.help-link')) };
+    });
+    const { line: l, words: w, help: h } = boxes;
+    expect(l && w && h, `${viewport.width}×${viewport.height}`).toBeTruthy();
+    if (!l || !w || !h) return;
+    // The words sit inside the one-line room, not dropped below its clip.
+    expect(w.top, `words top, ${viewport.width}×${viewport.height}`).toBeGreaterThanOrEqual(l.top - 1);
+    expect(w.bottom, `words bottom, ${viewport.width}×${viewport.height}`).toBeLessThanOrEqual(l.bottom + 1);
+    // "Get help" keeps a 44 pt target, centred on the line.
+    expect(h.height).toBeGreaterThanOrEqual(44);
+    expect(Math.abs((h.top + h.bottom) / 2 - (l.top + l.bottom) / 2)).toBeLessThanOrEqual(1);
+    // Its taller target covers no other control.
+    const covered = await line.evaluate((el) => {
+      const help = el.querySelector('.help-link');
+      if (!help) return ['no help link'];
+      const h = help.getBoundingClientRect();
+      return [...document.querySelectorAll('button, a, input, [role="slider"]')]
+        .filter((c) => c !== help && !help.contains(c) && !c.contains(help))
+        .filter((c) => {
+          const r = c.getBoundingClientRect();
+          return r.width > 0 && r.left < h.right && r.right > h.left && r.top < h.bottom && r.bottom > h.top;
+        })
+        .map((c) => c.getAttribute('aria-label') || c.textContent?.trim() || c.tagName);
+    });
+    expect(covered, `controls under "Get help", ${viewport.width}×${viewport.height}`).toEqual([]);
+    await context.close();
+  }
+});

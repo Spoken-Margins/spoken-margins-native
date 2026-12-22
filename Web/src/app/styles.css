@@ -1277,14 +1277,16 @@ button:disabled {
    never pushes what is below. Names, then words, give way with "…". */
 .now-status {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 0.4em;
   height: 1.4em;
   margin: 0;
   font-size: 0.9375rem;
   line-height: 1.4;
   color: var(--muted);
-  overflow: hidden;
+  /* Not wider than the column: long words give way with "…" rather than widening the page (overflow stays visible so
+     "Get help"'s target can reach past the line). */
+  min-width: 0;
 }
 
 .now-status-words {
@@ -1312,8 +1314,11 @@ button:disabled {
   height: 1em;
 }
 
+/* "Get help" keeps its 44 px target, centred on the line and reaching past it, so it never drops the words below the
+   line's room (the words clip and ellipsize themselves). */
 .now-status .help-link {
   flex: none;
+  margin-block: calc((1.4em - 44px) / 2);
 }
 
 .speed-button {
