@@ -48,6 +48,8 @@ import (
 	"spokenmargins.dev/bridge/internal/reports"
 	"spokenmargins.dev/bridge/internal/senders"
 	"spokenmargins.dev/bridge/internal/store"
+	"spokenmargins.dev/bridge/internal/storekit"
+	"spokenmargins.dev/bridge/internal/stories"
 	"spokenmargins.dev/bridge/internal/sweep"
 	"spokenmargins.dev/bridge/internal/tokens"
 	"spokenmargins.dev/bridge/internal/weborigin"
@@ -152,6 +154,8 @@ func serve(args []string) error {
 	stateDir := fs.String("state", "state", "directory for install records and the block list")
 	public := fs.String("public", "public", "web root holding api/v1/config.json and bridge/v1/manifest.json")
 	appID := fs.String("app-id", defaultAppID, "TeamID.bundleID the attestations must name")
+	storyEnvironment := fs.String("story-storekit-environment", "Production", "the only App Store environment whose purchases unlock story seats (Production or Sandbox)")
+	storyBundle := fs.String("story-storekit-bundle", "", "bundle id whose App Store purchases unlock story seats; empty turns unlocks off and lets a story be made without an app transaction (#851)")
 	rootPath := fs.String("attest-root", "", "PEM root to trust instead of Apple's (local testing only)")
 	allowDev := fs.Bool("allow-development", false, "accept App Attest development-environment keys (debug builds)")
 	behindProxy := fs.Bool("behind-proxy", false, "take the client address from X-Forwarded-For when the peer is loopback")
@@ -225,6 +229,16 @@ func serve(args []string) error {
 	if err != nil {
 		log.Print("clubs: unavailable")
 		clubStore = nil
+	}
+	// Private stories (#851). Optional like clubs; the stories switch governs the routes.
+	storyStore, err := stories.OpenStore(filepath.Join(*stateDir, "stories"))
+	if err != nil {
+		log.Print("stories: unavailable")
+		storyStore = nil
+	}
+	var storyKit *storekit.Verifier
+	if *storyBundle != "" {
+		storyKit = &storekit.Verifier{Roots: storekit.AppleRoots(), BundleID: *storyBundle, Environment: *storyEnvironment}
 	}
 	rootPEM := appattest.AppleRootPEM()
 	if *rootPath != "" {
@@ -301,6 +315,8 @@ func serve(args []string) error {
 		Tokens:            issuer,
 		Links:             linkStore,
 		Clubs:             clubStore,
+		Stories:           storyStore,
+		StoreKit:          storyKit,
 		Reports:           reportStore,
 		Senders:           senderStore,
 		RequireLinkPermit: *requirePermit,
@@ -345,6 +361,23 @@ func serve(args []string) error {
 		sweepLog("maps: swept %d old transcripts", "maps: transcript sweep")(mapStore.Sweep(time.Now(), maps.TranscriptMaxAge))
 	}
 	sweepTranscripts()
+	if storyStore != nil {
+		// Story items last 24 hours (story-protocol.md section 5): sweep every hour, not with the daily purge.
+		go func() {
+			ticker := time.NewTicker(time.Hour)
+			defer ticker.Stop()
+			for {
+				if err := storyStore.Sweep(); err != nil {
+					log.Print("stories: hourly sweep failed")
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
+	}
 	if mapService != nil {
 		go mapService.Run(ctx)
 	}
