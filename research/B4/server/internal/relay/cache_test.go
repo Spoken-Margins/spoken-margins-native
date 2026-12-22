@@ -753,3 +753,34 @@ func TestLongValidatorsAreNotKeptAndBytesCountEverything(t *testing.T) {
 		t.Fatal("a 2 KB ETag was kept and sent back")
 	}
 }
+
+// Listeners are told a public feed is kept for up to half an hour. A feed
+// asked for again inside every idle window must not stay for as long as 304s
+// keep coming: the copy goes within half an hour of being downloaded.
+func TestOftenAskedFeedIsNotKeptPastHalfAnHour(t *testing.T) {
+	var full atomic.Int32
+	r, c, base := cachedRelay(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Header.Get("If-None-Match") != "" {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		full.Add(1)
+		w.Header().Set("Content-Type", "application/rss+xml")
+		w.Header().Set("ETag", `"v1"`)
+		w.Write([]byte("<rss/>"))
+	}))
+	start := c.Now()
+	fetchBody(t, r, base+"/a.rss")
+	for c.Now().Sub(start) < 20*time.Minute {
+		c.Advance(10 * time.Minute)
+		fetchBody(t, r, base+"/a.rss")
+	}
+	if got := full.Load(); got != 1 {
+		t.Fatalf("%d downloads in the first 20 minutes, want 1", got)
+	}
+	c.Advance(10 * time.Minute)
+	fetchBody(t, r, base+"/a.rss")
+	if got := full.Load(); got != 2 {
+		t.Fatalf("%d downloads after half an hour, want 2: the old copy was still held", got)
+	}
+}

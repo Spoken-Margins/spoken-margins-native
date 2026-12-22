@@ -18,8 +18,11 @@ package relay
 //     another 15 minutes.
 //   - Dropped 15 minutes after the last ask (Idle), by a sweep that runs
 //     every minute whether or not anyone asks (Run), so a feed nobody asks
-//     for again is gone within about half an hour of being fetched. A 304
-//     only follows an ask, so it never keeps an entry past that on its own.
+//     for again is gone within about half an hour of being fetched.
+//   - Never kept past half an hour (MaxAge), however often it is asked for:
+//     a 304 extends freshness, not the age of the copy, so the next request
+//     after that downloads the feed whole. The standing list is the one
+//     exception: its copies are the warmer's to keep.
 //   - Never a private-looking link (Shareable, the same test that keeps a
 //     link out of a packet), a link reached through a redirect from or to
 //     one, an answer with Set-Cookie, Cache-Control private, no-store or
@@ -58,8 +61,11 @@ import (
 )
 
 const (
-	DefaultFresh          = 15 * time.Minute
-	DefaultIdle           = 15 * time.Minute
+	DefaultFresh = 15 * time.Minute
+	DefaultIdle  = 15 * time.Minute
+	// DefaultMaxAge is a SweepEvery short of the half hour listeners are
+	// told, so a copy is gone by then even if the sweep has just run.
+	DefaultMaxAge         = 30*time.Minute - SweepEvery
 	DefaultCacheEntries   = 256
 	DefaultCacheBytes     = 96 << 20
 	SweepEvery            = time.Minute
@@ -86,6 +92,7 @@ var feedTypes = map[string]bool{
 type Cache struct {
 	Fresh      time.Duration
 	Idle       time.Duration
+	MaxAge     time.Duration
 	MaxEntries int
 	MaxBytes   int64
 
@@ -114,7 +121,9 @@ type entry struct {
 	took         time.Duration
 	freshUntil   time.Time
 	lastAsked    time.Time
-	size         int64
+	// storedAt is when the body was downloaded; a 304 leaves it alone.
+	storedAt time.Time
+	size     int64
 }
 
 type call struct {
@@ -133,6 +142,9 @@ func (c *Cache) init() {
 		}
 		if c.Idle == 0 {
 			c.Idle = DefaultIdle
+		}
+		if c.MaxAge == 0 {
+			c.MaxAge = DefaultMaxAge
 		}
 		if c.MaxEntries == 0 {
 			c.MaxEntries = DefaultCacheEntries
@@ -227,11 +239,12 @@ func (e *entry) result() *Result {
 	return &r
 }
 
-// sweep drops entries nobody asked for within Idle (standing-list entries
-// are the warmer's to keep) and Retry-After holds that have passed.
+// sweep drops entries nobody asked for within Idle or downloaded MaxAge ago
+// (standing-list entries are the warmer's to keep) and Retry-After holds that
+// have passed.
 func (c *Cache) sweep(now time.Time) {
 	for k, e := range c.entries {
-		if !c.standing[k] && now.Sub(e.lastAsked) > c.Idle {
+		if !c.standing[k] && (now.Sub(e.lastAsked) > c.Idle || now.Sub(e.storedAt) >= c.MaxAge) {
 			c.remove(k)
 		}
 	}
@@ -445,6 +458,7 @@ func (c *Cache) refresh(ctx context.Context, r *Relay, u *url.URL, key string, c
 			took:         took,
 			freshUntil:   now.Add(c.Fresh),
 			lastAsked:    lastAsked,
+			storedAt:     now,
 		})
 	} else {
 		c.remove(key)

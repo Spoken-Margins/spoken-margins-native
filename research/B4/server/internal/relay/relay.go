@@ -8,9 +8,9 @@
 //   - Nothing is logged here, and the URL is never written anywhere. The
 //     request log names the route only (api.logRoute), never the query.
 //   - Nothing on disk. The only memory past the request is cache.go's:
-//     public feeds (not pages) for up to about half an hour, dropped 15
-//     minutes after the last ask by a sweep that runs every minute, never a
-//     private-looking link, plus, for a host that answered 429 or 503 with
+//     public feeds (not pages) for up to half an hour, dropped 15 minutes
+//     after the last ask by a sweep that runs every minute (the standing
+//     list's are the warmer's to keep), never a private-looking link, plus, for a host that answered 429 or 503 with
 //     Retry-After, the time it may be asked again (at most an hour). No cookie jar, and no header from the
 //     listener's request reaches the publisher: the outgoing request carries
 //     only a fixed User-Agent and Accept (and, from the cache, the
