@@ -215,7 +215,7 @@ struct MarginFilingBarContent: View {
                 Text(MarginFilingWords.fileAll)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
-                    .foregroundStyle(surface == .listening ? AppColors.captureText : .white)
+                    .foregroundStyle(surface == .listening ? AppColors.interjectText : .white)
                     .padding(.horizontal, 14)
                     .frame(minHeight: 36)
                     .background(Capsule().fill(surface == .listening ? AppColors.listeningAccent : AppColors.primaryAction))
