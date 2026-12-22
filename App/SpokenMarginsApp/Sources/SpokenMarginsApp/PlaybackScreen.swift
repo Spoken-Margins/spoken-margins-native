@@ -513,9 +513,11 @@ struct PlaybackScreen: View {
         activeSplit != nil && dynamicTypeSize.isAccessibilitySize && model.pinnedMarginCard != nil
     }
 
-    /// The Now page leaves its header out under a card in that state (#5490 Design ruling, 2026-12-21, restored by the
-    /// 22nd's second amendment).
-    private var nowHeaderGivesWayToCard: Bool { friendCardOnItsSideAtLargeText }
+    /// On its side the Now page leaves its header out while a card holds the slot, at every text size: at accessibility
+    /// sizes by the #5490 Design ruling (2026-12-21, restored by the 22nd's second amendment), at standard sizes by
+    /// #6097's Design (2026-12-22), where the header pushed the friend auto-play row under Next Margin (Test Desk on
+    /// 0947c07, iPhone SE at the default size). Upright and on an iPad nothing changes.
+    private var nowHeaderGivesWayToCard: Bool { activeSplit != nil && model.pinnedMarginCard != nil }
 
     /// The card's Margin is sounding or about to sound (`PinnedMarginCard.Stage.holdsThePane`), in that state: only then
     /// may the card take the pane down to Next Margin's room, with the Now page hidden under it (#5490 Design ruling,
@@ -1694,15 +1696,32 @@ struct PlaybackScreen: View {
     private var importedCommentaryControl: some View {
         // The playing and waiting Margin is on the pinned card (#3220); only the auto-play switch is left here.
         if model.hasEnabledImportedCommentary {
-            Toggle(
-                FriendArrivalWords.autoPlayLabel,
-                isOn: Binding(
-                    get: { model.importedCommentaryAutoPlayEnabled },
-                    set: { enabled in
-                        model.setImportedCommentaryAutoPlayEnabled(enabled)
-                    }
-                )
+            let isOn = Binding(
+                get: { model.importedCommentaryAutoPlayEnabled },
+                set: { enabled in
+                    model.setImportedCommentaryAutoPlayEnabled(enabled)
+                }
             )
+            Group {
+                if activeSplit != nil {
+                    // On its side the switch sits level with the label's first line, not centred on it, so under a
+                    // resting card it stays in the band above Next Margin even when the label wraps (Test Desk on
+                    // 0947c07: centred on three lines at accessibility5 it ran 3 pt under the pill). The words beside it
+                    // are drawn only; the switch carries the label for VoiceOver and Voice Control, so the row is still
+                    // one control, and its accessibility frame is the switch's.
+                    HStack(alignment: .top, spacing: 12) {
+                        Text(FriendArrivalWords.autoPlayLabel)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityHidden(true)
+                        Toggle(FriendArrivalWords.autoPlayLabel, isOn: isOn)
+                            .labelsHidden()
+                            .accessibilityIdentifier("importedCommentary.autoPlay")
+                    }
+                } else {
+                    Toggle(FriendArrivalWords.autoPlayLabel, isOn: isOn)
+                        .accessibilityIdentifier("importedCommentary.autoPlay")
+                }
+            }
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(.white)
             .tint(AppColors.accent)
@@ -1710,7 +1729,6 @@ struct PlaybackScreen: View {
             // On its side the row's words stop at xxxLarge, as the Margin rows do, so the room a resting card leaves
             // for it (`PlayerSplitLayout.pageRowUnderCard`) holds at every size (#5490 Design ruling, third amendment).
             .dynamicTypeSize(DynamicTypeSize.paneRange(onItsSide: activeSplit != nil))
-            .accessibilityIdentifier("importedCommentary.autoPlay")
             Text(FriendArrivalWords.autoPlayCaption(isOn: model.importedCommentaryAutoPlayEnabled))
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.72))

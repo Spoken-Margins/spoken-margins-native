@@ -276,7 +276,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
 
     /// #5490 Design ruling, third amendment (2026-12-22): under a resting card the page keeps one whole row clear of Next
     /// Margin, so the auto-play switch rests clear of the pill (the desk saw the pill over it on b056643, iPhone 17 at
-    /// accessibility2), at every size on both phones. The row itself fits the room kept for it (`pageRowUnderCard`).
+    /// accessibility2; on 0947c07 the SE at the default size, with the header pushing the row down, and 3 pt at
+    /// accessibility5), at every size on both phones, with a few points of air. The header is left out under the card at
+    /// every size (#6097 Design). The measured heights are printed for `pageRowUnderCard`.
     func testOnItsSideUnderARestingCardTheAutoPlayRowIsClearOfNextMargin() async throws {
         let windows: [(name: String, size: CGSize)] = [Self.windows[1], ("iPhone 17 landscape", CGSize(width: 874, height: 402))]
         for window in windows { for size in [DynamicTypeSize.large, .accessibility2, .accessibility5] { for card in restingCardModels() {
@@ -285,26 +287,39 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             let mounted = try mount(model, size: window.size, textSize: size)
             defer { mounted.close() }
             let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
-            _ = try await tree.waitForNode("the auto-play row in \(place)") { $0.identifier == "importedCommentary.autoPlay" }
+            _ = try await tree.waitForNode("the auto-play switch in \(place)") { $0.identifier == "importedCommentary.autoPlay" }
             var problems: [String] = []
             let pollDeadline = ContinuousClock.now + .seconds(10)
             repeat {
                 problems = []
                 let nodes = tree.nodes()
                 func frame(_ id: String) -> CGRect? { nodes.first { $0.identifier == id }?.frame }
-                guard let row = frame("importedCommentary.autoPlay"), let cardFrame = frame("marginCard"),
+                guard let toggle = frame("importedCommentary.autoPlay"), let cardFrame = frame("marginCard"),
                       let switchTop = nodes.filter({ Self.slots.contains($0.identifier ?? "") }).map(\.frame.minY).min() else {
-                    problems.append("the row, the card or the switch is not in the accessibility tree")
+                    problems.append("the auto-play switch, the card or the pane switch is not in the accessibility tree")
                     try await Task.sleep(for: .milliseconds(50))
                     continue
                 }
-                if row.minY < cardFrame.maxY - 0.5 { problems.append("the auto-play row at \(row) starts above the card's end at \(cardFrame.maxY)") }
-                if row.maxY > switchTop + 0.5 { problems.append("the auto-play row at \(row) runs under the switch at \(switchTop)") }
-                if let pill = frame("playback.nextMargin.pill"), pill.intersects(row) {
-                    problems.append("Next Margin at \(pill) covers the auto-play row at \(row)")
+                // On its side the auto-play control's accessibility frame is the switch alone (its words are drawn beside
+                // it); a frame much wider than a switch means the whole row came back.
+                if toggle.width > 80 { problems.append("the auto-play frame \(toggle) is the whole row, not the switch") }
+                if toggle.minY < cardFrame.maxY - 0.5 { problems.append("the auto-play switch at \(toggle) starts above the card's end at \(cardFrame.maxY)") }
+                if toggle.maxY > switchTop + 0.5 { problems.append("the auto-play switch at \(toggle) runs under the pane switch at \(switchTop)") }
+                // A few points of air between the switch and Next Margin, not only no overlap (desk on 0947c07: 3 pt under
+                // the pill at accessibility5, wholly under it at the default size).
+                if let pill = frame("playback.nextMargin.pill"), pill.insetBy(dx: 0, dy: -4).intersects(toggle) {
+                    problems.append("Next Margin at \(pill) is within 4 pt of the auto-play switch at \(toggle)")
                 }
-                if let caption = frame("importedCommentary.autoPlayCaption"), caption.maxY - row.minY > CGFloat(PlayerSplitLayout.pageRowUnderCard) + 0.5 {
-                    problems.append("the auto-play row and caption take \(caption.maxY - row.minY) pt, over the \(PlayerSplitLayout.pageRowUnderCard) pt kept for them")
+                // #6097 Design: the header gives way to the card at every size on its side.
+                for id in ["playback.title", "playback.showTitle", "playback.splitChapter.button"] {
+                    if let header = frame(id), header.height > 0, header.intersects(CGRect(origin: .zero, size: window.size)) {
+                        problems.append("\(id) is drawn on the page at \(header) under the card")
+                    }
+                }
+                if problems.isEmpty {
+                    let caption = frame("importedCommentary.autoPlayCaption")
+                    print("#5490 measure, \(place): card ends \(cardFrame.maxY), switch \(toggle), caption \(String(describing: caption)), "
+                        + "pill \(String(describing: frame("playback.nextMargin.pill"))), row \((caption?.maxY ?? toggle.maxY) - cardFrame.maxY) pt")
                 }
                 if problems.isEmpty { break }
                 try await Task.sleep(for: .milliseconds(50))
@@ -382,6 +397,11 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// #6478 (audit on c1e4462, #5490 Design ruling): on its side at accessibility sizes a friend's card leaving on its own
     /// moves neither the switch nor Next Margin, which floats in one place with or without the card.
     func testOnItsSideACardLeavingMovesNeitherTheSwitchNorThePill() async throws {
+        // At the default size too: there the header comes back when the card leaves (#6097 Design).
+        for size in [DynamicTypeSize.large, .accessibility3] { try await assertACardLeavingMovesNeitherTheSwitchNorThePill(at: size) }
+    }
+
+    private func assertACardLeavingMovesNeitherTheSwitchNorThePill(at size: DynamicTypeSize) async throws {
         let model = makePodcastModelWithAFriendsCard()
         // One of the listener's own Margins after the friend's, so Next Margin still has somewhere to go once the
         // friend's Margins are gone and the pill stays to be measured.
@@ -392,7 +412,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             anchor: Anchor(anchorType: .media, startChar: 0, endChar: 0, anchorBefore: "", anchorAfter: "", mediaTimeMs: 1_400_000),
             audioPath: nil, audioStatus: "none", transcriptionStatus: "transcribed", transcript: "Good point.",
             cleanedTranscript: nil, displayText: nil, status: "active", captureKind: .written)]
-        try await assertSwitchAndPillStay(model: model, change: "the card leaving", cardLeaves: true) {
+        try await assertSwitchAndPillStay(model: model, change: "the card leaving at \(size)", textSize: size, cardLeaves: true) {
             // The card leaves on its own: the friend's Margins are gone (heard, or the packet removed). Clearing only the
             // waiting Margin left the friend's next Margin's countdown card in the slot.
             model.pendingImportedCommentary = nil
@@ -401,12 +421,12 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
     }
 
-    /// Mounts `model` on an iPhone SE on its side at accessibility3, makes `change`, and checks the switch's slots and Next
+    /// Mounts `model` on an iPhone SE on its side at `textSize` (accessibility3 by default), makes `change`, and checks the switch's slots and Next
     /// Margin are where they were once both have settled (#6478).
-    private func assertSwitchAndPillStay(model: Gate1AppModel, change: String, cardLeaves: Bool = false,
-                                         _ make: () -> Void) async throws {
+    private func assertSwitchAndPillStay(model: Gate1AppModel, change: String, textSize: DynamicTypeSize = .accessibility3,
+                                         cardLeaves: Bool = false, _ make: () -> Void) async throws {
         let window = Self.windows[1]
-        let mounted = try mount(model, size: window.size, textSize: .accessibility3)
+        let mounted = try mount(model, size: window.size, textSize: textSize)
         defer { mounted.close() }
         let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
         _ = try await tree.waitForNode("the card") { $0.identifier == "marginCard" }
