@@ -87,6 +87,31 @@ class BundleTests(unittest.TestCase):
     def test_an_undiscoverable_intent_fails(self):
         self.assertTrue(any("not discoverable" in line for line in self.check(discoverable=False)))
 
+    def test_intent_text_saying_siri_fails(self):
+        # Build 39.1 was refused for this description (ITMS-90626, #6701); the path mirrors the 3f77a30c phone build's.
+        with tempfile.TemporaryDirectory() as root:
+            app = make_app(root)
+            path = app / "Metadata.appintents" / "extract.actionsdata"
+            data = json.loads(path.read_text())
+            data["actions"]["IsSpokenMarginsPlayingIntent"] = {"descriptionMetadata": {"descriptionText": {
+                "key": "Run by voice, Siri may pause playback first."}}}
+            path.write_text(json.dumps(data))
+            lines = asb.problems(app, EXPECTED)
+        self.assertEqual(len(lines), 1)
+        self.assertIn("IsSpokenMarginsPlayingIntent/descriptionMetadata/descriptionText/key", lines[0])
+        self.assertIn("ITMS-90626", lines[0])
+
+    def test_an_extension_saying_siri_fails_and_keys_are_not_text(self):
+        with tempfile.TemporaryDirectory() as root:
+            app = make_app(root)
+            meta = app / "PlugIns" / "Widget.appex" / "Metadata.appintents"
+            meta.mkdir(parents=True)
+            (meta / "extract.actionsdata").write_text(json.dumps({"SiriKey": [{"title": "Ask SIRI"}]}))
+            lines = asb.problems(app, EXPECTED)
+        self.assertEqual(len(lines), 1)
+        self.assertIn("PlugIns/Widget.appex", lines[0])
+        self.assertIn("/SiriKey/0/title", lines[0])
+
     def test_the_cli_exits_nonzero_on_a_bad_bundle(self):
         with tempfile.TemporaryDirectory() as root:
             app = make_app(root, nlu=False)

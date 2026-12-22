@@ -29,8 +29,12 @@
               "properties": {
                 "quote": { "type": "string", "minLength": 24, "maxLength": 1000 },
                 "note": { "type": "string" },
+                "heard": { "type": "boolean" },
+                "at": { "type": ["number", "string"] },
+                "chapter": { "type": "string" },
+                "end": { "type": "boolean", "description": "Where the source's useful part ends: the rest repeats (#6468). Not a place to go to; its card offers Skip the Rest." },
                 "decision": {
-                  "description": "Optional (#6345): the stop asks the listener something, and its note is the question. A build that predates it reads a plain stop.",
+                  "description": "Optional (#6345): the stop asks the listener something, and its note is the question. A build that predates it reads a plain stop. Ignored on an end mark (`end`).",
                   "type": "object",
                   "properties": {
                     "id": { "type": "string", "maxLength": 40, "pattern": "^[A-Za-z0-9._-]+$" },

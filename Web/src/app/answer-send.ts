@@ -7,7 +7,7 @@ import type { DataApi } from './data.tsx';
 import { downloadFile } from './download.ts';
 import type { ShareEnd } from './logic/app-invite.ts';
 import { shareNativePacket } from './logic/native-packets.ts';
-import { postAnswer, type ReplyFailure } from './logic/reply-box.ts';
+import { answerRetryKey, postAnswer, type ReplyFailure } from './logic/reply-box.ts';
 import { fileInsteadLabel, sendsThroughLink, type FileFallback } from './logic/reply-send.ts';
 import { senderForPacket, sendFile } from './logic/share-send.ts';
 import { forgetReplyBox, type ReplyBoxState } from './reply-boxes.ts';
@@ -32,7 +32,8 @@ export async function sendAnswer(
   name: string | undefined,
 ): Promise<AnswerSent> {
   const written = await services.packets.writePacket(episode, [margin], show, senderForPacket(name ?? ''));
-  const result = await postAnswer(box.box, written.bytes);
+  // A "Try again" of this same answer sends the first try's sealed bytes, so it is never kept twice (#6538).
+  const result = await postAnswer(box.box, written.bytes, undefined, undefined, answerRetryKey([margin], name ?? ''));
   if (result.kind === 'failed') {
     // The box can't take answers any more: a reload shows today's Share section (#5419).
     if (result.failure === 'ended') forgetReplyBox(episode.id, box.box.linkId);

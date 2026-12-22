@@ -22,10 +22,12 @@ final class GoodPartsModel: ObservableObject {
         let source: GoodPartsPrompt.Source
         let strip: GoodPartsStripModel
         var phase: Phase
+        /// Opened by a pasted list's reply for one item (#6373): Add writes Your AI's Last list ("3 stops added to …").
+        var fromListArrival = false
 
         init(
             itemId: String, title: String, kindLine: String, sourceLine: String, source: GoodPartsPrompt.Source,
-            strip: GoodPartsStripModel, phase: Phase
+            strip: GoodPartsStripModel, phase: Phase, fromListArrival: Bool = false
         ) {
             id = UUID()
             self.itemId = itemId
@@ -35,6 +37,7 @@ final class GoodPartsModel: ObservableObject {
             self.source = source
             self.strip = strip
             self.phase = phase
+            self.fromListArrival = fromListArrival
         }
 
         /// The same sheet in another phase.
@@ -66,7 +69,20 @@ final class GoodPartsModel: ObservableObject {
         }
     }
 
-    @Published var sheet: Sheet?
+    @Published var sheet: Sheet? {
+        didSet { if let left = oldValue, left.id != sheet?.id { arrivalPreviewLeft(left) } }
+    }
+
+    /// The sheet whose stops Add stored, so its closing doesn't write "Not added" over the Last list (#6373).
+    var storedArrivalSheetID: UUID?
+
+    /// A pasted list's Preview left without Add, by Not now, ✕, a swipe down or a newer sheet, or dropped while it waited
+    /// and never shown: Your AI's Last list stops saying "ready to add" for stops that were never stored (#6373).
+    private func arrivalPreviewLeft(_ left: Sheet) {
+        guard left.fromListArrival, case .preview(let preview) = left.phase, preview.hasStopsToAdd else { return }
+        guard storedArrivalSheetID != left.id else { storedArrivalSheetID = nil; return }
+        LinkListArrivalRecord(title: nil, date: Date(), summary: preview.declinedSummary(itemTitle: left.title)).save()
+    }
     /// A tap on Add is under way, so a second tap stores nothing more.
     @Published var isAdding = false
     /// The open set's decisions and what was answered (#6345), read after the sheet opens on Manage. Nil with none.
@@ -90,11 +106,20 @@ final class GoodPartsModel: ObservableObject {
         sheet = nil
         answers = nil
         isAdding = false
-        waitingSheetID = nil
+        waitingSheet = nil
     }
 
     /// The sheet `present(_:whenClear:)` holds until nothing covers the root.
-    private(set) var waitingSheetID: UUID?
+    var waitingSheetID: UUID? { waitingSheet?.id }
+
+    /// Every way a waiting sheet goes without being shown (a newer one, one opened meanwhile, `close()`, ten minutes) passes
+    /// here, so a pasted list's Preview dropped unseen is recorded as not added (#6373 audit). Set `sheet` before clearing
+    /// this when the waiting sheet is the one shown.
+    private var waitingSheet: Sheet? {
+        didSet {
+            if let dropped = oldValue, dropped.id != waitingSheet?.id, dropped.id != sheet?.id { arrivalPreviewLeft(dropped) }
+        }
+    }
 
     /// Presents `sheet` now, or once `isCovered` says nothing covers the root that presents it: a sheet still up there (the
     /// Conversation paste's closing, the Add sheet the Files route runs in until it returns, Settings around Your AI's
@@ -103,23 +128,23 @@ final class GoodPartsModel: ObservableObject {
     /// waiting after ten minutes is dropped.
     func present(_ sheet: Sheet, whenClear isCovered: @escaping @MainActor () -> Bool) {
         guard isCovered() else {
-            waitingSheetID = nil
+            waitingSheet = nil
             self.sheet = sheet
             return
         }
-        waitingSheetID = sheet.id
+        waitingSheet = sheet
         Task { @MainActor [weak self] in
             for _ in 0..<6_000 {
                 try? await Task.sleep(for: .milliseconds(100))
                 guard let self, self.waitingSheetID == sheet.id else { return }
-                guard self.sheet == nil else { self.waitingSheetID = nil; return }
+                guard self.sheet == nil else { self.waitingSheet = nil; return }
                 if !isCovered() {
-                    self.waitingSheetID = nil
                     self.sheet = sheet
+                    self.waitingSheet = nil
                     return
                 }
             }
-            self?.waitingSheetID = nil
+            if self?.waitingSheetID == sheet.id { self?.waitingSheet = nil }
         }
     }
 }

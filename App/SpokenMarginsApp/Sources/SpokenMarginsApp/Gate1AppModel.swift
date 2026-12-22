@@ -300,6 +300,7 @@ final class Gate1AppModel: ObservableObject {
     var playbackOpening = PlaybackOpeningPane()
     @Published var silentMarginLanding: SilentMarginLanding? // a friend's silent Margin the listener went to; the pinned card shows it (#4934)
     @Published var catchUp: ActiveCatchUp? // a catch-up run on a finished item and its caught-up card (#4785, `Gate1AppModel+CatchUp.swift`)
+    @Published var draftChanges: ActiveDraftChanges? // a "Hear what changed" run and its Now card (#6006, `Gate1AppModel+DraftChanges.swift`)
     @Published private(set) var marginMomentVoiceIsPaused = false
     /// Whose Margin the moment is for ("Your Margin", "Cole's Margin"), and whether its position is only a guess.
     @Published private(set) var marginMomentTitle = "Your Margin"
@@ -322,6 +323,7 @@ final class Gate1AppModel: ObservableObject {
     let linkListArrival = LinkListArrivalState() // Paste & go's wait on a pasted link list and the Quick Folder's retries (#4683)
     let aiFollowSuggestionsModel = AIFollowSuggestionsModel() // shows the listener's AI suggested following (#4683)
     let goodParts = GoodPartsModel() // the "Find the good parts" sheet, observed by the sheet alone (#5475)
+    let quoteLink = QuoteLinkArrival() // a quote link's card on the player, observed by the card alone (#6376)
     let aiFollowListsModel = AIFollowListsModel() // named collections the listener's AI made, waiting on Following (#5474)
     let notForMe = NotForMeHolder() // what the listener said Not for me to, kept on the phone (#4285)
     lazy var spokenNoteClean: SpokenNoteCleanCoordinator = { let made = SpokenNoteCleanCoordinator(); made.attach(self); return made }() // Shorter pauses for spoken notes (#4779)
@@ -940,7 +942,7 @@ final class Gate1AppModel: ObservableObject {
             }
             self.reconcileImportedCommentary(previous: previousSnapshot, current: updated)
             self.endQuietListenIfReachedEnd(updated) // after the gate above, so nothing sounds as it ends (#5689)
-            self.observeMarginMoment(updated); self.observeFootnoteMediaChime(updated) // a prepared file's footnote chime (#3777)
+            self.observeMarginMoment(updated); self.observeFootnoteMediaChime(updated); self.observeDraftChanges(updated) // footnote chime (#3777); a changes run's hop (#6006)
             let playedPendingTurn = self.playPendingTurnIfReady(completedCurrentAudio: completedCurrentAudio)
             if completedCurrentAudio && !playedPendingTurn {
                 self.closeCompletedSessionIfReady()
@@ -1153,7 +1155,7 @@ final class Gate1AppModel: ObservableObject {
         listening: Bool = false,
         clock: MarginMomentClock = .media
     ) {
-        marginMomentClock = clock
+        marginMomentClock = clock; endDraftChanges("margin_moment") // a moment ends a "Hear what changed" run (#6006)
         silentMarginLanding = nil // a moment takes the silent Margin's card (#4934)
         let conductor = MarginMomentConductor(
             sequence: sequence,
@@ -1271,7 +1273,6 @@ final class Gate1AppModel: ObservableObject {
         }
         return engine
     }
-
 
     @discardableResult
     func importBrowserText(_ handoff: BrowserTextHandoff) -> Bool {
@@ -1557,6 +1558,7 @@ final class Gate1AppModel: ObservableObject {
             case .resume(let continuation): resumeSession(continuation)
             case .startNew: startNewSession(id: id)
             }
+            applyHeldQuoteLinkCue(itemId: id) // #6376: a quote link that came in during a recording
             return action
         } catch {
             reportFailure(error, context: "Continue listening failed")
@@ -1903,6 +1905,7 @@ final class Gate1AppModel: ObservableObject {
         // it sees the restored session and the Library as it did before that read moved (#3752).
         if launchLibraryRead.isReading { bootstrapLibraryIfNeeded() }
         if let marginLink = MarginDeepLink(url: url) { openMargin(marginLink); return }
+        if QuoteLink.isQuoteLinkAddress(url) { openQuoteLink(url); return } // `/q`, before clubs and share links: same hosts (#6376)
         if clubs.open(url) { return } // a book club invite, before share links: `/c/` is on the share hosts too (#1799)
         if ShareLinkURL.isOnShareHost(url) { openShareLink(url); return }
         if handleOpenedMarginsBackup(url) { return } // the web's "Back up all Margins" .zip: every packet in one step (#4719)

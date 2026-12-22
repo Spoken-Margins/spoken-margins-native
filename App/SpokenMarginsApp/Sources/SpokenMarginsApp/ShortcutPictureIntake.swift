@@ -100,6 +100,9 @@ enum ShortcutPictureIntake {
 struct ShortcutMarginFiled: Equatable {
     let name: String
     let picture: SiriMarginRoute.PictureOutcome
+    /// The Margin that kept the picture, in a live or quick session; nil when no picture was kept. A Shortcut that asked
+    /// to "Check the Picture Later" lists it here for the next app open (#5838).
+    var keptPictureOn: ScreenshotPictureChecks.Check?
 
     var dialogLine: String { SiriMarginRoute.confirmation(named: name, picture: picture) }
 }

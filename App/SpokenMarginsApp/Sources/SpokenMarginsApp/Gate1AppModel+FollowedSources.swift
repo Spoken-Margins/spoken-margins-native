@@ -42,16 +42,6 @@ extension Gate1AppModel {
         _ = try? await publishFeedSubscriptions(store: store)
     }
 
-    func toggleMuteSource(id: String) {
-        guard let coordinator = followedSourceCoordinator,
-              let subscription = feedSubscriptions.first(where: { $0.id == id }) else { return }
-        Task { [weak self] in
-            try? await coordinator.setMuted(subscriptionId: id, muted: subscription.state != .muted)
-            await self?.publishFeedSubscriptionsAfterChange()
-            self?.refreshFollowedSources(force: false, trigger: .localChange)
-        }
-    }
-
     /// "Let me pick" or "Add every new item" for one feed (#466). It applies from the next refresh,
     /// to items the feed publishes after that; items already waiting in Following stay there.
     func setFeedNewItemPolicy(id: String, policy: FeedNewItemPolicy) {

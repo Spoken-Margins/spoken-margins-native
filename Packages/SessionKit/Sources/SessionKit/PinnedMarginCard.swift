@@ -182,6 +182,10 @@ public struct PinnedMarginCard: Equatable, Sendable {
     /// (`MarginMomentSequence.startEarlierPlan`, or `StartEarlier.plan` for a Margin playing by itself). The card adds the
     /// button only in the stages the Design names, and never for the listener's own Margin or a can't-play listening.
     public let canStartEarlier: Bool
+    /// The stop card's Next Stop title while the listener is on a collection's stop trail ("Next Stop", "Skip to Next
+    /// Stop"), nil off the trail and on its last stop (#5872).
+    public let stopTrailNext: String?
+
     /// The question when the card is about one of an assistant's decisions (#6345): its choices become the card's
     /// buttons, and the headline says the assistant asks. Nil for every other card.
     public var decision: Decision?
@@ -233,8 +237,10 @@ public struct PinnedMarginCard: Equatable, Sendable {
     public init(
         subject: Subject, stage: Stage, position: String? = nil, voiceTime: String? = nil,
         noun: SourceNoun = .episode, nextPress: NextMarginPress = .unavailable, run: Run = .none,
-        chainsWithoutLeadIn: Bool = false, targetLeadInMs: Int? = nil, canStartEarlier: Bool = false, decision: Decision? = nil
+        chainsWithoutLeadIn: Bool = false, targetLeadInMs: Int? = nil, canStartEarlier: Bool = false,
+        stopTrailNext: String? = nil, decision: Decision? = nil
     ) {
+        self.stopTrailNext = stopTrailNext
         self.decision = decision
         self.targetLeadInMs = targetLeadInMs.map(SenderLeadIn.clamped)
         self.canStartEarlier = canStartEarlier

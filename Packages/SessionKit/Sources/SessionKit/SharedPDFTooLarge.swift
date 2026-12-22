@@ -35,3 +35,42 @@ public struct SharedPDFTooLarge: Error, LocalizedError, Equatable, Sendable {
         return "\(name) is larger than 50 MB, so it can't be shared to Spoken Margins. Open Spoken Margins and add it with Add, then Files."
     }
 }
+
+/// The refusals of a shared file that a share's walk keeps while it tries the share's other attachments, and the one it
+/// says when nothing else in the share was usable (#6446, #6477).
+///
+/// A file Spoken Margins refuses with its own sentence (a PDF over 50 MB, a text file over the share's limit or in an
+/// encoding it can't read) doesn't end the share: a link or a readable attachment elsewhere in it still wins. When the
+/// walk finds nothing, the first kept refusal is said instead of the generic "could not read this share", which would
+/// tell the listener that kind of file is accepted. Before #6477 a text file reached by its address (`public.file-url`)
+/// was dropped silently, and one reached by name ended the share even when a link was beside it.
+///
+/// Kept in this file because the share extension compiles it itself (project.yml), with `PlainTextFileDecoding.swift`.
+public final class SharedFileRefusals: @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept: Error?
+
+    public init() {}
+
+    /// Whether the walk keeps `error` and goes on, rather than ending the share with it.
+    public static func isKept(_ error: Error) -> Bool {
+        error is SharedPDFTooLarge || error is PlainTextFileRefusal
+    }
+
+    /// Keeps `error` when it is one the walk goes on past, and says so. The first one kept is the one said.
+    @discardableResult
+    public func keep(_ error: Error) -> Bool {
+        guard Self.isKept(error) else { return false }
+        lock.lock()
+        defer { lock.unlock() }
+        if kept == nil { kept = error }
+        return true
+    }
+
+    /// The refusal to say for a share that handed off nothing, or nil for the generic line.
+    public var first: Error? {
+        lock.lock()
+        defer { lock.unlock() }
+        return kept
+    }
+}

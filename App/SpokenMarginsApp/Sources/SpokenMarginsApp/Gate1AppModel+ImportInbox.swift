@@ -124,6 +124,12 @@ extension Gate1AppModel {
     /// A `spokenmargins://source-link?payloadId=` open: checks the payload is still there off the main thread (the
     /// share extension wrote it into the shared folder), then lets the drain import it (#2510).
     func queueSourceLinkPayload(url: URL, payloadID: String) {
+        // An id no hand-off writer makes names no file: quiet, like one already consumed, so a page can't raise a
+        // failure banner with a crafted link (#6536).
+        guard HandoffPayloadID.validated(payloadID) != nil else {
+            diagnostics["lastSourceLinkPayloadCleanup"] = "refused_id"
+            return
+        }
         Task { @MainActor in
             do {
                 let handoffStore = try resolvedSourceLinkHandoffStore()
@@ -143,6 +149,11 @@ extension Gate1AppModel {
     func importBrowserTextPayload(payloadID: String) {
         // Claimed now, before the first suspension, so a drain that starts at the same foreground skips it and
         // the share still opens its item (#1437).
+        // An id no hand-off writer makes names no file: quiet, like one already consumed (#6536).
+        guard HandoffPayloadID.validated(payloadID) != nil else {
+            diagnostics["lastBrowserTextPayloadCleanup"] = "refused_id"
+            return
+        }
         guard browserTextPayloadsInFlight.insert(payloadID).inserted else { return }
         Task { @MainActor in
             defer { browserTextPayloadsInFlight.remove(payloadID) }
@@ -203,6 +214,21 @@ extension Gate1AppModel {
         // Link lists the Shortcuts action saved (#4683). After the share pass has released its gate, so a long list never
         // holds up a Safari share.
         await drainLinkListHandoffs()
+        // Several files shared at once (#6406), imported as a several-file pick from Files, once the link lists have let
+        // go of the import slot.
+        await importSharedFileBatches()
+    }
+
+    /// PDFs no hand-off names and half-copied packets an interrupted share left in the App Group (#6530), swept off the
+    /// main thread before the pass reads the records. The rule, and what it never touches, is `ShareHandoffLeftovers`.
+    private func sweepShareHandoffLeftovers() async {
+        guard let links = try? resolvedSourceLinkHandoffStore() else { return }
+        let packets = try? SpokenMarginsPackageHandoffStore.appGroup().packageDirectoryURL
+        let swept = try? await Self.offMain {
+            ShareHandoffLeftovers.sweepUnnamedPDFFolders(in: links.pdfHandoffsDirectory, namedIn: links.handoffRecordDirectories)
+                + (packets.map { ShareHandoffLeftovers.sweepStagedPackets(in: $0) } ?? 0)
+        }
+        if let swept, swept > 0 { diagnostics["shareHandoffLeftoversSwept"] = "\(swept)" }
     }
 
     private func drainPendingHandoffsOnce() async {
@@ -213,6 +239,7 @@ extension Gate1AppModel {
         } catch {
             diagnostics["pendingSpokenMarginsPackageImport"] = "unavailable:\(SafeErrorText.describe(error))"
         }
+        await sweepShareHandoffLeftovers()
         var addedItemIds: [String] = []
         // What each shared Markdown or text file was to the drafts already here (#5523), for its banner.
         var importOutcomes: [String: ImportOutcome] = [:]
@@ -258,7 +285,15 @@ extension Gate1AppModel {
             let root = handoffStore.rootDirectory
             let lastShare = try await Self.offMain { ShareExtensionShareRecord.load(fromAppGroupRoot: root) }
             if let lastShare { diagnostics["lastShareExtension"] = lastShare.diagnosticValue }
-            let listing = try await Self.offMain { try handoffStore.pendingPayloads() }
+            let allListed = try await Self.offMain { try handoffStore.pendingPayloads() }
+            // A Google Doc link the share card may still swap for its Word file waits, so the Doc is added once (#6529).
+            let now = Date()
+            let held = try await Self.offMain { GoogleDocShareHoldTimer.held(allListed, store: handoffStore, now: now) }
+            let listing = allListed.filter { held[$0.id] == nil }
+            if let soonest = held.values.min() {
+                diagnostics["pendingSourceLinkPayloadsHeldForGoogleDoc"] = "\(held.count)"
+                GoogleDocShareHoldTimer.shared.drain(at: soonest) { [weak self] in self?.importPendingSourceLinkHandoffs() }
+            }
             let payloadIDs = listing.map(\.id)
             diagnostics["pendingSourceLinkPayloads"] = "\(payloadIDs.count)"
             let linkIds = payloadIDs.map { "link:" + $0 }

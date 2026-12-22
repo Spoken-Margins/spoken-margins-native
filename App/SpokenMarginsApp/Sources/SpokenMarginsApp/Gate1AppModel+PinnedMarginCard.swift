@@ -37,6 +37,12 @@ extension Gate1AppModel {
         prompt.layer.isStopLayer ? SilentMarginLanding.subject(for: prompt.layer) : .friend(SharedPacketArrival.senderName(prompt.senderLabel))
     }
 
+    /// A crossed Margin's count, "3 of 5"; an end mark of a stop set says "Good part ends here" instead (#6468).
+    private static func cardPosition(_ prompt: ImportedCommentaryPrompt) -> String? {
+        prompt.layer.isStopLayer && prompt.interjection.isEndStop
+            ? CollectionStopTrail.endTag : PinnedMarginCard.position(prompt.index, of: prompt.count)
+    }
+
     var pinnedMarginCard: PinnedMarginCard? {
         if let playing = playingImportedCommentary {
             let stage: PinnedMarginCard.Stage
@@ -46,17 +52,20 @@ extension Gate1AppModel {
             case .paused: stage = .voicePaused
             case .failed: stage = .failed
             }
+            let trailCard = crossedTrailCard(for: playing.interjection.id)
             return PinnedMarginCard(
                 subject: Self.cardSubject(playing), stage: stage,
-                position: PinnedMarginCard.position(playing.index, of: playing.count), voiceTime: playingVoiceTime,
+                position: trailCard?.position ?? Self.cardPosition(playing), voiceTime: playingVoiceTime,
                 noun: sourceNoun, nextPress: nextMarginPress, canStartEarlier: stage == .speaking && startEarlierPlanForPlayingSharedMargin != nil,
                 decision: cardDecision(playing.interjection, in: playing.layer))
         }
         if let pending = pendingImportedCommentary {
+            // A stop crossed on a collection's stop trail counts the trail and offers Next Stop (#5872).
+            let trailCard = crossedTrailCard(for: pending.interjection.id)
             return PinnedMarginCard(
                 subject: Self.cardSubject(pending), stage: .waitingForTap,
-                position: PinnedMarginCard.position(pending.index, of: pending.count), noun: sourceNoun,
-                decision: cardDecision(pending.interjection, in: pending.layer))
+                position: trailCard?.position ?? Self.cardPosition(pending), noun: sourceNoun,
+                stopTrailNext: trailCard?.next, decision: cardDecision(pending.interjection, in: pending.layer))
         }
         // A choice just tapped: the card that asked stays 5 s with what was answered and Undo (#6345).
         if let answered = decisionAnsweredCard { return answered }

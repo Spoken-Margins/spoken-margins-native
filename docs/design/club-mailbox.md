@@ -79,7 +79,7 @@ Nothing new in kind. It follows B4 section 5 line for line, and each row below b
 Read and post work like this:
 
 1. **Create:** `POST /api/v1/clubs` with the club id, the two proof hashes and the sealed header. `201`. A repeat with the same id and the same hashes answers `200`, so a retry after a lost answer works; the same id with other hashes is `409`. The id is 128 bits, so a `409` tells a stranger nothing they could not already guess.
-2. **Post:** `POST /api/v1/clubs/<id>/posts` with the post proof as a bearer value and the sealed packet as the body. `201` with the sequence number.
+2. **Post:** `POST /api/v1/clubs/<id>/posts` with the post proof as a bearer value and the sealed packet as the body. `201` with the sequence number. A post whose bytes equal a post the box already holds (live, or disabled by a report) is a retry after a lost answer: `201` with that post's number, before any cap, and nothing is stored (#6538). Every seal has a fresh nonce, so only a retry is byte-equal; a client that wants this keeps its sealed bytes for "Try again" instead of sealing again.
 3. **Fetch:** `GET /api/v1/clubs/<id>/posts?after=<n>` with the read proof returns the list `[{seq, size}]`; `GET /api/v1/clubs/<id>/posts/<seq>` returns the bytes. A phone remembers the last number it merged. It also remembers which posts it applied, because a re-send is harmless but pointless: the importer is idempotent by digest.
 4. **No delete by members** in the first version. A poster who regrets a post asks the owner or leaves it. (Follow-up if wanted: a per-post delete key returned at post time.)
 

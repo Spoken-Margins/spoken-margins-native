@@ -121,16 +121,39 @@ enum NativePDFDocumentExtractor {
     /// counting once more than half the pages have a text layer, so a long PDF of text pays for only half its pages.
     static func pagesToReadFromPictures(in document: PDFDocument) -> [Int] {
         var texts: [String?] = []
+        var pictures: [Bool] = []
         var textPages = 0
         for pageIndex in 0..<document.pageCount {
-            let text = document.page(at: pageIndex)?.string
+            let page = document.page(at: pageIndex)
+            let text = page?.string
             texts.append(text)
-            if ScannedPDFText.textLayerCharacterCount(text) >= ScannedPDFText.minimumTextLayerCharacters {
+            let count = ScannedPDFText.textLayerCharacterCount(text)
+            // Only a short page with some text needs the picture check: it tells a stamp over a scan from a short page
+            // of words (#6603). An empty page is read anyway, and a long one never.
+            pictures.append(count > 0 && count < ScannedPDFText.minimumTextLayerCharacters && page.map(drawsPicture) == true)
+            if count >= ScannedPDFText.minimumTextLayerCharacters {
                 textPages += 1
                 if textPages * 2 > document.pageCount { return [] }
             }
         }
-        return ScannedPDFText.pagesToRecognize(textLayerByPage: texts)
+        return ScannedPDFText.pagesToRecognize(textLayerByPage: texts, drawsPictureByPage: pictures)
+    }
+
+    /// Whether a page draws an image: an image XObject in its resources (inherited from its page tree too), or in a
+    /// form it draws, a few forms deep. A scan is one picture per page; a page of typed words has none.
+    static func drawsPicture(_ page: PDFPage) -> Bool {
+        guard var owner = page.pageRef?.dictionary else { return false }
+        // Resources a page doesn't carry itself come from its parent in the page tree.
+        for _ in 0..<8 {
+            var resources: CGPDFDictionaryRef?
+            if CGPDFDictionaryGetDictionary(owner, "Resources", &resources), resources != nil {
+                return resourcesDrawPicture(owner, depth: 0)
+            }
+            var parent: CGPDFDictionaryRef?
+            guard CGPDFDictionaryGetDictionary(owner, "Parent", &parent), let parent else { return false }
+            owner = parent
+        }
+        return false
     }
 
     /// A scanned PDF (#6408): each picture page is drawn and read on the device, one at a time so memory stays flat on
@@ -524,4 +547,29 @@ enum NativePDFDocumentExtractor {
             .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
+}
+
+/// Whether a page's or form's resources hold an image XObject, looking into forms up to three deep.
+private func resourcesDrawPicture(_ owner: CGPDFDictionaryRef, depth: Int) -> Bool {
+    var resources: CGPDFDictionaryRef?
+    var xObjects: CGPDFDictionaryRef?
+    guard CGPDFDictionaryGetDictionary(owner, "Resources", &resources), let resources,
+          CGPDFDictionaryGetDictionary(resources, "XObject", &xObjects), let xObjects
+    else { return false }
+    var found = false
+    CGPDFDictionaryApplyBlock(xObjects, { _, object, _ in
+        var stream: CGPDFStreamRef?
+        guard CGPDFObjectGetValue(object, .stream, &stream), let stream,
+              let streamDictionary = CGPDFStreamGetDictionary(stream)
+        else { return true }
+        var subtype: UnsafePointer<CChar>?
+        guard CGPDFDictionaryGetName(streamDictionary, "Subtype", &subtype), let subtype else { return true }
+        switch String(cString: subtype) {
+        case "Image": found = true
+        case "Form" where depth < 3: found = resourcesDrawPicture(streamDictionary, depth: depth + 1)
+        default: break
+        }
+        return !found
+    }, nil)
+    return found
 }

@@ -41,7 +41,10 @@ struct ListenBackNowView: View {
         let number = episode.marginNumber(atMs: at)
         let id = episode.marginIds.indices.contains(number - 1) ? episode.marginIds[number - 1] : nil
         let row = id.flatMap { ListenBackWeek.row($0, in: model) }
-        eyebrow("LISTEN BACK · \(number) OF \(episode.marginIds.count)")
+        let kept = week.keptRows(model: model).count
+        eyebrow("LISTEN BACK · \(number) OF \(episode.marginIds.count)" + (kept > 0 ? " · \(kept) KEPT" : ""))
+            .contentTransition(.numericText())
+            .motionAnimation(.easeOut(duration: 0.3), value: kept)
         Text(row?.itemTitle ?? model.selectedItem.title)
             .font(.system(.largeTitle, design: .serif).weight(.bold))
             .foregroundStyle(.white)
@@ -53,24 +56,41 @@ struct ListenBackNowView: View {
                 .font(.subheadline)
                 .foregroundStyle(AppColors.watchSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if let mate = similarMate(of: row, episode: episode) {
+                Label("Goes with your Margin on \(mate)", systemImage: "arrow.left.and.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(AppColors.listeningAccent)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("listenBack.thread")
+            }
+            // Keep and Next are pinned above the player's dock (`ListenBackSortBand`), so they never scroll out of reach.
             marginCard(row, episode: episode, number: number, at: at)
             ForEach(ListenBackWeek.replies(to: row.interjection, in: model.sharedMarginRows), id: \.id) { reply in
                 replyCard(name: reply.layer.displayLabel ?? "A friend", words: reply.interjection.approvedTranscript)
             }
             if canKeepListening(row) {
+                // "Play from here", not "Keep listening here": Keep now sorts the Margin (#6353), and two "Keep"s
+                // side by side would be read as one.
                 Button { MarginMomentTap.start(row, model: model, fromLeadIn: true) } label: {
-                    Text("Keep listening here")
-                        .font(.headline)
+                    Label("Play from here", systemImage: "play.circle")
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(AppColors.listeningAccent)
-                        .padding(.horizontal, 18)
                         .frame(minHeight: 44)
-                        .overlay(Capsule().stroke(AppColors.listeningAccent, lineWidth: 1.5))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Keep listening to \(row.itemTitle) from just before this Margin")
                 .accessibilityIdentifier("listenBack.keepListening")
             }
         }
+    }
+
+    /// The source of the first other Margin in this one's thread, for "Goes with your Margin on Hard Fork".
+    private func similarMate(of row: MarginRow, episode: ListenBackHistory.Episode) -> String? {
+        guard let mate = episode.similarMates(of: ListenBackItem.marginKey(row.interjection)).first,
+              let mateRow = ListenBackWeek.row(mate, in: model) else { return nil }
+        let source = model.libraryItems.first { $0.id == mateRow.interjection.itemId }?.sourceTitle?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (source?.isEmpty == false ? source : nil) ?? mateRow.itemTitle
     }
 
     private func marginCard(_ row: MarginRow, episode: ListenBackHistory.Episode, number: Int, at: Int) -> some View {
@@ -164,17 +184,13 @@ struct ListenBackNowView: View {
 
     @ViewBuilder private func end(_ episode: ListenBackHistory.Episode) -> some View {
         let thoughts = week.thoughts(model: model)
-        eyebrow("LISTEN BACK · \(ListenBackItem.dateRange(weekStart: episode.weekStart, weekEnd: episode.weekEnd).uppercased())")
-        Text("That's your week")
-            .font(.system(.largeTitle, design: .serif).weight(.bold))
-            .foregroundStyle(.white)
-            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-            .accessibilityAddTraits(.isHeader)
-        Text(thoughts.isEmpty
-             ? "\(episode.marginIds.count) Margins heard"
-             : "\(episode.marginIds.count) Margins heard · \(thoughts.count) \(thoughts.count == 1 ? "thought" : "thoughts") added")
-            .font(.subheadline)
-            .foregroundStyle(AppColors.watchSecondary)
+        let kept = week.keptRows(model: model)
+        ListenBackEndHeading(
+            eyebrowText: "LISTEN BACK · \(ListenBackItem.dateRange(weekStart: episode.weekStart, weekEnd: episode.weekEnd).uppercased())",
+            line: [ListenBackSort.endLine(heard: episode.marginIds.count, kept: kept.count),
+                   thoughts.isEmpty ? nil : "\(thoughts.count) \(thoughts.count == 1 ? "thought" : "thoughts") added"]
+                .compactMap { $0 }.joined(separator: " · "))
+        keptSection(kept, episode: episode)
         ForEach(thoughts) { row in
             Button { notebook = MarginsReadingTarget(itemId: row.interjection.itemId, itemTitle: row.itemTitle) } label: {
                 HStack(alignment: .top, spacing: 12) {
@@ -197,16 +213,112 @@ struct ListenBackNowView: View {
         }
     }
 
-    private func eyebrow(_ text: String) -> some View {
-        Text(text)
-            .font(.caption.weight(.bold))
-            .tracking(1.15)
-            .foregroundStyle(AppColors.listeningAccent)
-            .accessibilityLabel(text.capitalized)
+    /// The kept Margins, the ones that go together first (#6353); "Make a note" is pinned in `ListenBackSortBand`. Nothing
+    /// when none was kept.
+    @ViewBuilder private func keptSection(_ kept: [MarginRow], episode: ListenBackHistory.Episode) -> some View {
+        if !kept.isEmpty {
+            let entries = kept.map {
+                WeekKeptNote.Entry(marginId: ListenBackItem.marginKey($0.interjection), sourceTitle: $0.itemTitle,
+                                   placeLine: nil, words: $0.fullText, createdAt: $0.interjection.createdAt)
+            }
+            let groups = WeekKeptNote.groups(kept: entries, similarGroups: episode.similarGroups ?? [])
+            let byKey = Dictionary(kept.map { (ListenBackItem.marginKey($0.interjection), $0) }, uniquingKeysWith: { a, _ in a })
+            ForEach(Array(groups.together.enumerated()), id: \.offset) { _, group in
+                eyebrow("GOES TOGETHER")
+                VStack(spacing: 6) {
+                    ForEach(Array(group.enumerated()), id: \.element.marginId) { index, entry in
+                        if index > 0 {
+                            Image(systemName: "arrow.left.and.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(AppColors.listeningAccent)
+                                .accessibilityHidden(true)
+                        }
+                        if let row = byKey[entry.marginId] { keptCard(row) }
+                    }
+                }
+            }
+            if !groups.alone.isEmpty {
+                if !groups.together.isEmpty { eyebrow("KEPT") }
+                ForEach(groups.alone, id: \.marginId) { entry in
+                    if let row = byKey[entry.marginId] { keptCard(row) }
+                }
+            }
+        }
     }
+
+    /// A kept Margin at the end of the week: its source and words; a tap opens its Margins.
+    private func keptCard(_ row: MarginRow) -> some View {
+        Button { notebook = MarginsReadingTarget(itemId: row.interjection.itemId, itemTitle: row.itemTitle) } label: {
+            HStack(alignment: .top, spacing: 12) {
+                RoundedRectangle(cornerRadius: 2).fill(AppColors.ochre).frame(width: 4).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text([row.itemTitle, row.interjection.hasPlace ? row.placeDescription() : ""]
+                            .filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.footnote.weight(.semibold)).foregroundStyle(AppColors.ochreText)
+                    Text(row.fullText.isEmpty ? MarginsReadingView.wordsComing : row.fullText)
+                        .font(.system(.body, design: .serif)).foregroundStyle(AppColors.interjectText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(AppColors.captureBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens its Margins")
+        .accessibilityIdentifier("listenBack.kept")
+    }
+
+    private func eyebrow(_ text: String) -> some View { ListenBackEndHeading.eyebrow(text) }
 
     static func clock(_ ms: Int) -> String {
         let seconds = max(0, ms) / 1_000
         return "\(seconds / 60):\(String(format: "%02d", seconds % 60))"
+    }
+}
+
+/// The top of the week's end screen: the eyebrow, "That's your week" and the "5 heard · 1 kept" line (#6501). At AX5 the
+/// Now pane above the pinned "Make a note" band is short, and the eyebrow (three lines of caption capitals) and the line
+/// (two lines of subheadline) pushed the count under the band (Test Desk look on 6ebb5d4). The eyebrow and the line are
+/// capped at AX1, as the band is, so the three fit in the room the eyebrow and title alone took before. Below the accessibility
+/// sizes nothing changes.
+struct ListenBackEndHeading: View {
+    let eyebrowText: String
+    let line: String
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// 16 pt as before below the accessibility sizes. At them the longest heading (a week across two months, with
+    /// thoughts) stood 1 pt taller than the room the eyebrow and title took before (main-t3, #6644), so the gaps close to
+    /// 10 pt there.
+    private var spacing: CGFloat { dynamicTypeSize.isAccessibilitySize ? 10 : 16 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: spacing) {
+            Self.eyebrow(eyebrowText)
+            Text("That's your week")
+                .font(.system(.largeTitle, design: .serif).weight(.bold))
+                .foregroundStyle(.white)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                .accessibilityAddTraits(.isHeader)
+            Text(line)
+                .font(.subheadline)
+                .foregroundStyle(AppColors.watchSecondary)
+                .dynamicTypeSize(...Self.lineCap)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("listenBack.endLine")
+        }
+    }
+
+    static let eyebrowCap = DynamicTypeSize.accessibility1
+    static let lineCap = DynamicTypeSize.accessibility1
+
+    /// The small capitals above a week's Margin and its end. Capped at AX1: past it, the date range alone took three lines.
+    static func eyebrow(_ text: String) -> some View {
+        Text(text)
+            .font(.caption.weight(.bold))
+            .tracking(1.15)
+            .foregroundStyle(AppColors.listeningAccent)
+            .dynamicTypeSize(...eyebrowCap)
+            .accessibilityLabel(text.capitalized)
     }
 }

@@ -191,6 +191,8 @@ public struct ItemDetailLoader {
             ? ChapterFollowingMap.summaries(proposal: localProposal, publisherChapters: mediaChapters) : [:]
         detail.startsOnMedia = startsOnMedia(LibraryItemSummary(item), store: store)
         detail.drafts = DraftDetailLoader.load(item: item, ownMargins: itemOwnMargins, store: store) // #5523
+        detail.feedbackPaper = item.feedbackPaper == true // #5603
+        detail.paperSentBackAt = item.paperSentBackAt
         return detail
     }
 

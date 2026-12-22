@@ -107,6 +107,7 @@ struct PinnedMarginCardView: View {
         case .dismiss: model.skipPendingImportedCommentary()
         case .dismissSilentMargin:
             if model.decisionAnsweredCard != nil { model.dismissDecisionAnsweredCard() } else { model.dismissSilentMarginLanding() }
+        case .nextStop: model.goToNextTrailStop()
         case .startEarlier: model.startMarginEarlier()
         case .letFriendKnow:
             if case .caughtUp(_, _, let text, _) = model.pinnedMarginCard?.stage { caughtUpShare = PlainTextShare(text: text) }
@@ -377,6 +378,7 @@ struct PinnedMarginCardBody: View {
         case .listen: "importedCommentary.listen"
         case .dismiss: "importedCommentary.dismiss"
         case .dismissSilentMargin: "marginCard.silent.dismiss"
+        case .nextStop: "stopCard.nextStop"
         case .startEarlier: "marginCard.startEarlier"
         case .letFriendKnow: "pinnedCard.letFriendKnow"
         case .dismissCaughtUp: "pinnedCard.dismissCaughtUp"
@@ -399,6 +401,7 @@ struct PinnedMarginCardBody: View {
         case .changeMarginDestination: "tray.full"
         case .answer: "checkmark"
         case .undoAnswer: "arrow.uturn.backward"
+        case .nextStop: "forward.end.fill"
         }
     }
 }

@@ -85,7 +85,10 @@ extension Gate1AppModel {
         else { return }
         let unit: SkimStops.PositionUnit = source.usesTextPositions
             ? .characters(perSecond: ListeningTimeEstimator.defaultCharactersPerSecond) : .milliseconds
-        guard let landing = SilentMarginLanding(skipping: stop, margin: row.interjection, in: row.layer, itemId: itemId, unit: unit)
+        // The clock `skimStopList` placed the stop on, so the card's "approximate" follows that place (#6459).
+        guard let landing = SilentMarginLanding(
+            skipping: stop, margin: row.interjection, in: row.layer, itemId: itemId, unit: unit,
+            sharedClock: engine?.sharedMarginClock(itemId: itemId))
         else { return }
         if land(on: landing, friend: row) { showNowRequests += 1 } // a screen already showing switches to Now, where the card is
     }
@@ -116,7 +119,9 @@ extension Gate1AppModel {
 
     /// "3 of 5": the stop's place among its layer's placed stops, in article order.
     private func stopPosition(of row: SharedMarginRow) -> String? {
-        let placed = sharedMarginRows.filter { $0.layer.id == row.layer.id }
+        // An end mark (#6468) says where the good part ends; it isn't counted among the set's stops.
+        if row.interjection.isEndStop { return CollectionStopTrail.endTag }
+        let placed = sharedMarginRows.filter { $0.layer.id == row.layer.id && !$0.interjection.isEndStop }
             .compactMap { other in SharedMarginReplyPlace(other.interjection).flatMap { place -> (String, Int)? in
                 if case .text(let offset) = place { return (other.interjection.id, offset) }
                 return nil
@@ -141,7 +146,14 @@ extension Gate1AppModel {
         if !snapshot.status.isPlaybackActive { resumePlayback() }
         var landing = landing
         // A stop from a stop layer says where it is in its set: "3 of 5" (#5475).
-        if let row, row.layer.isStopLayer { landing.stopPosition = stopPosition(of: row) }
+        if let row, row.layer.isStopLayer {
+            landing.stopPosition = stopPosition(of: row)
+            // On a collection's stop trail the card counts the trail's stops and offers Next Stop (#5872).
+            if let trail = stopTrailCard(forStop: row.interjection.id) {
+                landing.stopPosition = trail.position
+                landing.stopTrailNext = trail.next
+            }
+        }
         silentMarginLanding = landing
         guard let margin = row?.interjection else { return true }
         if row?.layer.isStopLayer == true { markDecisionReached(margin) } // Skim landed on an assistant's question (#6345)

@@ -248,13 +248,17 @@ extension MarginsReadingSections {
         for (partIndex, part) in parts.enumerated() {
             let ordered = part.session.margins.sorted { $0.markedAt < $1.markedAt }
             for (order, live) in ordered.enumerated() {
-                if let savedId = part.savedMarginIds?[live.id], place[savedId] == nil { place[savedId] = (partIndex, order) }
+                guard let savedId = part.savedMarginIds?[live.id] else { continue }
+                // Keyed by the saved Margin's session-scoped id: a Margin in another session of the book can share
+                // the bare id (#6435).
+                let key = LiveSessionMarginPlacer.savedKey(itemId: record.itemId, savedId: savedId)
+                if place[key] == nil { place[key] = (partIndex, order) }
             }
         }
         var byPart: [Int: [(order: Int, index: Int, thread: MarginsTabList.Thread)]] = [:]
         var movedIn: [MarginsTabList.Thread] = []
         for (index, thread) in threads.enumerated() {
-            if let at = place[notebookId(for: thread.root.row)] {
+            if case .local(let scoped) = thread.root.row.reference, let at = place[scoped] {
                 byPart[at.part, default: []].append((at.order, index, thread))
             } else {
                 movedIn.append(thread)
