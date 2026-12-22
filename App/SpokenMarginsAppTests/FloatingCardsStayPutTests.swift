@@ -1,0 +1,292 @@
+@testable import SessionKit
+import SwiftUI
+import UIKit
+import XCTest
+@testable import SpokenMarginsApp
+
+/// #6512, audit on a3656c9: the cards that float over the Now pane's bottom move nothing under the listener's finger, and
+/// stay inside the pane. Each test mounts the real playback screen with a friend's Margin card absent and present:
+/// 1. The title, the auto-play switch and the first Nearby Margins row hold their place as the card comes and goes.
+/// 2. Scrolled to the page's end, the card leaving on its own (the Margin ends) moves no Nearby Margins row. The page's
+///    end room followed the card's live height, so the page got shorter and the scroll view pulled every row down.
+/// 3. In a short window at accessibility5 the card starts inside the pane, under no bar, and its Listen and Dismiss are
+///    whole above the dock. The dock left the pane 116 pt while the stack's floor and its lift above Next Margin are
+///    220 pt.
+/// The footnote card, the speech ask and the "what changed" card float in the same slot; the follow card, the feedback
+/// tag and the Library's copied-link card share the end room and the stack's cap (`FloatingEndRoomProbeTests`).
+@MainActor
+final class FloatingCardsStayPutTests: XCTestCase {
+    private static var automationWasEnabled: Int32?
+
+    override class func setUp() {
+        super.setUp()
+        automationWasEnabled = AccessibilityAutomation.enable()
+    }
+
+    override class func tearDown() {
+        if let automationWasEnabled { AccessibilityAutomation.set(automationWasEnabled) }
+        super.tearDown()
+    }
+
+    private static let iPhone17 = CGSize(width: 402, height: 874)
+    private static let rowPrefix = "playback.now.margin."
+
+    // MARK: - 1. The card coming and going
+
+    func testAFriendsCardComingAndGoingMovesNoControlOnNow() async throws {
+        for size in [DynamicTypeSize.large, .accessibility3] {
+            let place = "iPhone 17 upright, \(size)"
+            let model = makePodcastModelWithNearbyMargins(count: 3)
+            let mounted = try mount(model, size: Self.iPhone17, textSize: size)
+            defer { mounted.close() }
+            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            _ = try await tree.waitForNode("the auto-play switch, \(place)") { $0.identifier == "importedCommentary.autoPlay" }
+            let firstRow = try await tree.waitForNode("a Nearby Margins row, \(place)") {
+                $0.identifier?.hasPrefix(Self.rowPrefix) == true
+            }
+            let rowId = try XCTUnwrap(firstRow.identifier)
+            let ids = ["playback.title", "importedCommentary.autoPlay", rowId]
+            let before = try await steadyFrames(of: ids, in: tree, place: place)
+
+            model.pendingImportedCommentary = friendsPrompt(model)
+            _ = try await tree.waitForNode("the friend's card, \(place)") { $0.identifier == "marginCard" }
+            let withCard = try await steadyFrames(of: ids + ["marginCard"], in: tree, place: place)
+            assertSamePlace(before, withCard, "when a friend's card came", place)
+
+            model.pendingImportedCommentary = nil
+            try await pollUntil(timeout: .seconds(10)) { !tree.nodes().contains { $0.identifier == "marginCard" } }
+            let after = try await steadyFrames(of: ids, in: tree, place: place)
+            assertSamePlace(before, after, "when the friend's card left", place)
+        }
+    }
+
+    // MARK: - 2. The card leaving with the page at its end
+
+    func testAFriendsCardLeavingOnItsOwnMovesNoRowWhenNowIsScrolledToItsEnd() async throws {
+        for size in [DynamicTypeSize.large, .accessibility3] {
+            let place = "iPhone 17 upright, \(size), scrolled to the end"
+            let model = makePodcastModelWithNearbyMargins(count: 12)
+            model.pendingImportedCommentary = friendsPrompt(model)
+            let mounted = try mount(model, size: Self.iPhone17, textSize: size)
+            defer { mounted.close() }
+            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            let title = try await tree.waitForNode("the title, \(place)") { $0.identifier == "playback.title" }
+            _ = try await tree.waitForNode("the friend's card, \(place)") { $0.identifier == "marginCard" }
+            let card = try await steadyFrames(of: ["marginCard"], in: tree, place: place)["marginCard"]
+            let scroll = try XCTUnwrap(Self.scrollView(containing: CGPoint(x: title.frame.midX, y: title.frame.midY),
+                                                       in: mounted.window), "Now's scroll view, \(place)")
+            let end = max(scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height,
+                          -scroll.adjustedContentInset.top)
+            XCTAssertGreaterThan(end, 0, "\(place): the page must scroll, or this proves nothing")
+            scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: end), animated: false)
+            mounted.window.layoutIfNeeded()
+
+            let rows = try await steadyRowFrames(in: tree, window: mounted.window.bounds, place: place)
+            XCTAssertFalse(rows.isEmpty, "\(place): no Nearby Margins row on screen at the page's end")
+            print("Floating end: \(place): card \(card.map { "\($0)" } ?? "?"), offset \(end), rows \(rows.count)")
+
+            model.pendingImportedCommentary = nil
+            try await pollUntil(timeout: .seconds(10)) { !tree.nodes().contains { $0.identifier == "marginCard" } }
+            let after = try await steadyFrames(of: Array(rows.keys), in: tree, place: place)
+            assertSamePlace(rows, after, "when the friend's card left on its own", place)
+        }
+    }
+
+    // MARK: - 3. A short window
+
+    func testInAShortWindowAtAccessibility5TheFriendsCardStaysInsideThePaneAboveTheDock() async throws {
+        let windows: [(name: String, size: CGSize)] = [
+            ("iPhone SE upright", CGSize(width: 375, height: 667)), ("a short upright window", CGSize(width: 375, height: 560)),
+        ]
+        for window in windows {
+            let place = "\(window.name), accessibility5"
+            let model = makePodcastModelWithNearbyMargins(count: 3)
+            model.pendingImportedCommentary = friendsPrompt(model)
+            let mounted = try mount(model, size: window.size, textSize: .accessibility5)
+            defer { mounted.close() }
+            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            _ = try await tree.waitForNode("the friend's card, \(place)") { $0.identifier == "marginCard" }
+            var problems: [String] = []
+            var seen = ""
+            let pollDeadline = ContinuousClock.now + .seconds(10)
+            repeat {
+                let nodes = tree.nodes()
+                let paneTop = Self.navigationBarBottom(in: mounted.window)
+                problems = []
+                guard let card = nodes.first(where: { $0.identifier == "marginCard" })?.frame,
+                      let dock = nodes.first(where: { $0.identifier == "playback.controls" })?.frame else {
+                    problems = ["the card or the dock is not in the accessibility tree"]
+                    try await Task.sleep(for: .milliseconds(50))
+                    continue
+                }
+                seen = "card \(card), dock \(dock), pane top \(paneTop)"
+                if card.minY < paneTop - 0.5 {
+                    problems.append("the card starts at y \(card.minY), \(paneTop - card.minY) pt above the pane's top at \(paneTop)")
+                }
+                if card.maxY > dock.minY + 0.5 {
+                    problems.append("the card ends at y \(card.maxY), under the dock's top at \(dock.minY)")
+                }
+                for id in ["importedCommentary.listen", "importedCommentary.dismiss"] {
+                    guard let button = nodes.first(where: { $0.identifier == id && card.insetBy(dx: -1, dy: -1).intersects($0.frame) })?.frame else {
+                        problems.append("\(id) is not in the card")
+                        continue
+                    }
+                    if button.minY < paneTop - 0.5 || button.maxY > dock.minY + 0.5 {
+                        problems.append("\(id) at \(button) is not whole between the pane's top at \(paneTop) and the dock at \(dock.minY)")
+                    }
+                }
+                if problems.isEmpty { break }
+                try await Task.sleep(for: .milliseconds(50))
+            } while ContinuousClock.now < pollDeadline
+            print("Floating short window: \(place): \(seen)")
+            for problem in problems { XCTFail("\(place): \(problem)") }
+        }
+    }
+
+    // MARK: - Reading frames
+
+    private struct ControlMissing: Error {}
+
+    private func assertSamePlace(_ before: [String: CGRect], _ after: [String: CGRect], _ when: String, _ place: String,
+                                 file: StaticString = #filePath, line: UInt = #line) {
+        for (id, frame) in before.sorted(by: { $0.key < $1.key }) where id != "marginCard" {
+            guard let moved = after[id] else {
+                XCTFail("\(place): \(id) went away \(when)", file: file, line: line)
+                continue
+            }
+            XCTAssertEqual(frame.minY, moved.minY, accuracy: 0.5,
+                           "\(place): \(id) moved from y \(frame.minY) to \(moved.minY) \(when)", file: file, line: line)
+        }
+    }
+
+    /// The controls' frames once they hold still for three polls.
+    private func steadyFrames(of ids: [String], in tree: MountedTree, place: String) async throws -> [String: CGRect] {
+        var last: [String: CGRect] = [:]
+        var steady = 0
+        try await pollUntil(timeout: .seconds(20), pollEvery: .milliseconds(50)) {
+            let nodes = tree.nodes()
+            var found: [String: CGRect] = [:]
+            for id in ids {
+                if let frame = nodes.first(where: { $0.identifier == id })?.frame { found[id] = frame }
+            }
+            guard found.count == ids.count else { steady = 0; last = [:]; return false }
+            steady = found == last ? steady + 1 : 0
+            last = found
+            return steady >= 3
+        }
+        guard last.count == ids.count else {
+            XCTFail("\(place): never found all of \(ids) holding still")
+            throw ControlMissing()
+        }
+        return last
+    }
+
+    /// Every Nearby Margins row whole in the window, once they hold still.
+    private func steadyRowFrames(in tree: MountedTree, window: CGRect, place: String) async throws -> [String: CGRect] {
+        var last: [String: CGRect] = [:]
+        var steady = 0
+        try await pollUntil(timeout: .seconds(20), pollEvery: .milliseconds(50)) {
+            var found: [String: CGRect] = [:]
+            for node in tree.nodes() {
+                guard let id = node.identifier, id.hasPrefix(Self.rowPrefix), window.contains(node.frame) else { continue }
+                found[id] = node.frame
+            }
+            guard !found.isEmpty else { steady = 0; last = [:]; return false }
+            steady = found == last ? steady + 1 : 0
+            last = found
+            return steady >= 3
+        }
+        return last
+    }
+
+    /// The largest scroll view under `point`: Now's page, not the dock's rows or the floating cards.
+    private static func scrollView(containing point: CGPoint, in window: UIWindow) -> UIScrollView? {
+        var best: UIScrollView?
+        var stack: [UIView] = [window]
+        while let view = stack.popLast() {
+            if let scroll = view as? UIScrollView, !scroll.isHidden {
+                let frame = scroll.convert(scroll.bounds, to: window)
+                if frame.contains(point), frame.height > (best.map { $0.bounds.height } ?? 0) { best = scroll }
+            }
+            stack.append(contentsOf: view.subviews)
+        }
+        return best
+    }
+
+    /// The bottom of the playback screen's navigation bar in window points, or 0 when it has none.
+    private static func navigationBarBottom(in window: UIWindow) -> CGFloat {
+        func find(_ view: UIView) -> UINavigationBar? {
+            if let bar = view as? UINavigationBar, !bar.isHidden { return bar }
+            for sub in view.subviews { if let bar = find(sub) { return bar } }
+            return nil
+        }
+        guard let bar = find(window) else { return 0 }
+        return bar.convert(bar.bounds, to: window).maxY
+    }
+
+    // MARK: - Models
+
+    /// A podcast paused at 20:00 with `count` of a friend's Margins a few seconds apart around the playhead, so Now lists
+    /// them under Nearby Margins and draws the auto-play switch.
+    private func makePodcastModelWithNearbyMargins(count: Int) -> Gate1AppModel {
+        let database = FileManager.default.temporaryDirectory
+            .appendingPathComponent("floating-cards-\(UUID().uuidString).sqlite")
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: database)
+        var item = ItemDetailState(id: "floating-podcast", title: "An episode about the harbour", text: "")
+        item.isNativeAudio = true
+        item.mediaDurationMs = 3_600_000
+        model.selectedItem = item.includingTimelineSource(nil)
+        var snapshot = SessionSnapshot()
+        snapshot.itemId = model.selectedItem.id
+        snapshot.targetType = TargetType.transcriptBackedMedia.rawValue
+        snapshot.status = .paused
+        snapshot.currentMediaTimeMs = 1_200_000
+        snapshot.currentPlaybackDurationMs = 3_600_000
+        model.snapshot = snapshot
+        let layer = ImportedCommentaryLayer(id: "floating-friend", itemId: model.selectedItem.id,
+            packageDigest: "digest-\(UUID().uuidString)", packageId: "package",
+            itemIdentity: SharedItemIdentity(itemType: .podcast, title: "An episode about the harbour"),
+            displayLabel: "Samantha", importedAt: Date(), sourceResolutionStatus: .resolved,
+            isEnabled: true, isMuted: false, revealMode: .companion)
+        let records = (0..<count).map { index in
+            ImportedCommentaryInterjection(id: "floating-friend-\(index)", layerId: layer.id,
+                packageScopedId: "floating-friend-\(index)", createdAt: Date(),
+                anchorEvidence: PortableAnchorEvidence(anchorType: .media),
+                approvedTranscript: "Margin \(index + 1): the harbour trust paid for this survey.", audioPath: nil,
+                audioDurationMs: 2_000,
+                resolution: ImportedAnchorResolution(evidenceClass: .acousticVerified,
+                                                     localMediaTimeMs: 1_170_000 + index * 10_000, confidence: 1))
+        }
+        model.selectedItem.importedCommentaryLayers = [layer]
+        model.selectedItem.importedCommentaryInterjections = [layer.id: records]
+        return model
+    }
+
+    /// The friend's Margin waiting for a tap: its card, with Listen and Dismiss, floats over Now.
+    private func friendsPrompt(_ model: Gate1AppModel) -> ImportedCommentaryPrompt? {
+        guard let layer = model.selectedItem.importedCommentaryLayers.first,
+              let records = model.selectedItem.importedCommentaryInterjections[layer.id],
+              let record = records.last else { return nil }
+        return ImportedCommentaryPrompt(layer: layer, interjection: record, index: records.count, count: records.count)
+    }
+
+    // MARK: - Mounting
+
+    private func mount(_ model: Gate1AppModel, size: CGSize, textSize: DynamicTypeSize) throws -> MountedTree {
+        // The host app holds its main thread to an iPhone's 1 MB stack (#5995), as `PlaybackPaneSwitchReachTests` does.
+        _ = try XCTUnwrap(IPhoneStackLimit.installedMainThreadGuard, "the iPhone stack limit is not installed in the test host (#5995)")
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+        let host = UIHostingController(rootView: AnyView(
+            PlaybackScreen().environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))
+                .environment(\.dynamicTypeSize, textSize)
+                .environment(\.verticalSizeClass, .regular)))
+        host.traitOverrides.verticalSizeClass = .regular
+        host.safeAreaRegions = []
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(origin: .zero, size: size)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        return MountedTree(window: window, previousKeyWindow: previousKeyWindow)
+    }
+}
