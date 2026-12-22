@@ -69,10 +69,10 @@ struct PodcastTranscriptCard: View {
         }
         .buttonStyle(.plain)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .accessibilityElement(children: .ignore)
+        // The button stays the element, so VoiceOver's and Switch Control's activate runs `open` (#6800): an element of
+        // its own (`children: .ignore`) carried no action, and its activate was refused in the reopen test.
         .accessibilityLabel("Transcript, \(lineText)")
         .accessibilityHint("Opens the transcript")
-        .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("playback.now.transcriptCard")
     }
 
