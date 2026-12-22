@@ -396,6 +396,9 @@ extension Gate1AppModel {
         // The request is over now, not at the `defer`: the card a failed start held is settled below, and a settle while
         // the request still reads as open leaves it up with no timer until the end (#6350 audit, finding 1).
         marginCapture.releaseStart()
+        // Nothing was recorded, so it answered nothing: the card keeps its place and gets its timer back, whatever reply
+        // was suggested. Settled here, before the clear below would settle it with that suggestion (desk, 9f330f6).
+        settleCardHeldByCapture(answering: nil)
         clearRecordingPresentation()
         resumeHeldMarginVoice(heldMarginVoice) // no recording came of it: the Margin it paused plays on (#1672)
         streamingSpeechQueue.resumeAfterInterjection() // the recorder wouldn't start and the engine put the source back (#1034)
