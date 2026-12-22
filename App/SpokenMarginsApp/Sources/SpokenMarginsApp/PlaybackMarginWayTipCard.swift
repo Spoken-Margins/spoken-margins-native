@@ -20,6 +20,7 @@ final class MarginWayTipController: ObservableObject {
 
     private let defaults: UserDefaults
     private let day: () -> String
+    private var announced = false
 
     init(defaults: UserDefaults = .standard,
          day: @escaping () -> String = { Date().formatted(.iso8601.year().month().day().dateSeparator(.dash)) }) {
@@ -48,6 +49,13 @@ final class MarginWayTipController: ObservableObject {
         guard let tip = history.next(in: context, day: today) else { return }
         history.shown(tip, day: today)
         current = tip
+        announced = false
+    }
+
+    /// Once per tip: VoiceOver's focus doesn't move, and the card comes and goes as other things take its space.
+    func shouldAnnounce() -> Bool {
+        defer { announced = true }
+        return !announced
     }
 
     /// Its ✕ or its link: never again.
@@ -93,10 +101,14 @@ struct MarginWayTipSlot: View {
 
     var body: some View {
         let _ = playbackTick
-        let calm = isCalm
+        // With no tip waiting or showing, nothing is read: building the pinned card on every tick is not free.
+        let calm = (controller.isArmed || controller.current != nil) && isCalm
         VStack(spacing: 0) {
             if calm, let tip = controller.current {
                 MarginWayTipCard(tip: tip, open: { sheet = tip; controller.dismiss() }, dismiss: controller.dismiss)
+                    .onAppear {
+                        if controller.shouldAnnounce() { AccessibilityNotification.Announcement(tip.words).post() }
+                    }
                     .padding(.horizontal, 20)
                     .padding(.bottom, 8)
                     .frame(maxWidth: 620)
@@ -210,7 +222,6 @@ struct MarginWayTipCard: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("marginTip.card")
         .onAppear {
-            AccessibilityNotification.Announcement(tip.words).post()
             if !reduceMotion { moves = true }
         }
     }

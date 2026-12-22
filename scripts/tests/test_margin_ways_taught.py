@@ -15,7 +15,8 @@ PAGE = APP / "SpokenMarginsApp" / "Sources" / "SpokenMarginsApp" / "MarginsAwayH
 # an intent whose name says Margin or Mark. The live session's Photo and Paste buttons are one kind, "picture".
 START = re.compile(
     r"\bbeginInterjection\(|\bbeginWrittenMargin\(|\.beginInterjection\b|command: \"beginInterjection\"|"
-    r"struct \w*(?:Margin|Mark)\w*Intent\b|handGestureShortcut\(\.primaryAction\)"
+    r"struct \w*(?:Margin|Mark)\w*Intent\b|handGestureShortcut\(\.primaryAction\)|"
+    r"[Cc]apture\.start\(sessionId:"
 )
 
 # File name -> the way or kind the page names (a `Way` or `Kind` case), or None for a file that only routes a start
@@ -35,6 +36,7 @@ WAYS = {
     "Gate2LiveActivityIntents.swift": None,         # plays or skips a friend's Margin; starts none
     "LiveSessionActivity.swift": "mark",
     "SpokenMarginsWatchApp.swift": "watch",
+    "LiveSessionController.swift": "say",
     "TodaysMarginsShortcutIntent.swift": None,      # reads Margins; starts none
     # Routing between the ways above.
     "Gate1AppModel.swift": None,

@@ -2169,6 +2169,9 @@ final class Gate1AppModel: ObservableObject {
             }
             if command == .finishInterjection { refreshSelectedItemInBackground() } else { refreshSelectedItemAfterTransport() } // a saved Margin shows a moment later, when the reload lands
             if command == .finishInterjection {
+                // A finish from the Lock Screen or headphones earns a tip too (#6809); read before this save marks it.
+                MarginWayTipController.shared.marginSaved(
+                    hadSavedBefore: isOnboardingStepComplete(.firstInterjection) && !snapshot.isRecording)
                 recordSavedInterjectionForOnboarding()
             }
             if command == .finishInterjection, result.delegatedToCanonicalRuntime { transcribeAndRecordSavedSpokenMargin() }
