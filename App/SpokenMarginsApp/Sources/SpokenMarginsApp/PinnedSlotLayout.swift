@@ -10,7 +10,11 @@ struct PinnedCardHeightCap: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let maxHeight else { return subviews.first?.sizeThatFits(proposal) ?? .zero }
         let capped = ProposedViewSize(width: proposal.width, height: min(proposal.height ?? maxHeight, maxHeight))
-        return subviews.first?.sizeThatFits(capped) ?? .zero
+        guard let size = subviews.first?.sizeThatFits(capped) else { return .zero }
+        // Never taller than the cap, even if the content answers taller: it is placed in the capped height, where its
+        // scrolling words give way (Test Desk app tests on 9be627b: cards answered their whole height under a smaller cap
+        // and drew past the slot, under Next Margin).
+        return CGSize(width: size.width, height: min(size.height, maxHeight))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {

@@ -456,6 +456,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 let tall = ["playback.secondListen.pill", "playback.endShare.pill"]
                 var problems: [String] = []
                 var before: (card: CGRect, pageShows: Bool, folds: Bool)?
+                var lastSample: CGRect?
                 var deadline = ContinuousClock.now + .seconds(10)
                 repeat {
                     let nodes = tree.nodes()
@@ -470,6 +471,14 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                         try await Task.sleep(for: .milliseconds(50))
                         continue
                     }
+                    // Settled: the same frame two samples running, not mid-way through the card's arrival (9be627b drew
+                    // it at fractional frames while it moved in).
+                    if card != lastSample {
+                        lastSample = card
+                        problems = ["the card is still moving: \(card)"]
+                        try await Task.sleep(for: .milliseconds(100))
+                        continue
+                    }
                     before = (card, frame("importedCommentary.autoPlay") != nil, frame("marginCard.fold") != nil)
                     print("#5490 measure, \(place), mid-item: card \(card), page \(before!.pageShows ? "shows" : "hidden"); "
                         + PlayerSplitRoomProbe.line)
@@ -480,6 +489,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
 
                 model.snapshot.currentPlaybackProgressPercent = 100
                 problems = []
+                var lastPill: CGRect?
                 deadline = ContinuousClock.now + .seconds(10)
                 repeat {
                     let nodes = tree.nodes()
@@ -488,6 +498,14 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     guard let pill = tall.compactMap(frame).first else {
                         problems = ["no tall pill rose at the item's end: this proves nothing without one"]
                         try await Task.sleep(for: .milliseconds(50))
+                        continue
+                    }
+                    // Risen: the same frame two samples running, not mid-way through its rise (9be627b measured it at
+                    // y 303 while it moved in).
+                    if pill != lastPill {
+                        lastPill = pill
+                        problems = ["the pill is still rising: \(pill)"]
+                        try await Task.sleep(for: .milliseconds(100))
                         continue
                     }
                     guard case .lastMargin = model.pinnedMarginCard?.stage, let card = frame("marginCard") else {
@@ -516,7 +534,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// #5490 Design ruling, eighth amendment, and the audit on dbf8d25: on someone else's paper a pause turns the pill into
     /// "Send the paper back", three lines tall, so a countdown card there counts that pill from the start, and the pause
     /// moves nothing. On an iPhone SE on its side at accessibility2, before and after the pause: the headline's first line
-    /// and both buttons are whole, and the card's bottom is 8 pt above the pill drawn then.
+    /// and its button are whole, and the card's bottom is 8 pt above the pill drawn then.
     /// The fixture is the podcast with a Word file's name on its Library row, which is all `offersPaperBack` reads of the
     /// source (`PaperBack.isDocument`); the listener's own Margin on it is what is unsent.
     func testOnItsSideACountdownCardOnASendBackPaperCountsTheTallPillAndAPauseMovesNothing() async throws {
@@ -554,8 +572,10 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     if let headline = frame("marginCard.headline"), headline.minY < card.minY - 0.5 {
                         problems.append("the headline's first line at \(headline) starts above the card at \(card)")
                     }
+                    // The countdown card offers one button, not two (`PinnedMarginCardActions`,
+                    // `.upNext`); each one it offers is whole, which `restingCardProblems` checks.
                     let buttons = nodes.filter { Self.cardButtons.contains($0.identifier ?? "") }
-                    if buttons.count < 2 { problems.append("the card shows \(buttons.count) of its two buttons") }
+                    if buttons.isEmpty { problems.append("the card shows none of its buttons") }
                     if let before, abs(card.minY - before.minY) > 0.5 || abs(card.maxY - before.maxY) > 0.5 {
                         problems.append("the card moved from \(before) to \(card) with the pause")
                     }

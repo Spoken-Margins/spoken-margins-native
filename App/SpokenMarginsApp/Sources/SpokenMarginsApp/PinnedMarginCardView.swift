@@ -133,6 +133,10 @@ struct PinnedMarginCardBody: View {
     @Environment(\.pinnedCardCap) private var playerCap
     @Environment(\.pinnedCardFold) private var fold
     @AccessibilityFocusState private var focusedPart: Part?
+    /// The headline row's whole height and the buttons' at this width and text size, from a hidden copy and the drawn
+    /// buttons (`headlineStaysPut`).
+    @State private var headlineHeight: CGFloat = 0
+    @State private var buttonsHeight: CGFloat = 0
 
     /// The parts VoiceOver or Switch Control can focus, so the tone-only card's timer waits while one has focus (#3720).
     private enum Part: Hashable {
@@ -195,7 +199,7 @@ struct PinnedMarginCardBody: View {
             // never draw behind a button (#5490 Design ruling, 2026-12-22).
             ViewThatFits(in: .vertical) {
                 words
-                if countUnderHeadline {
+                if countUnderHeadline, headlineStaysPut {
                     VStack(alignment: .leading, spacing: 8) {
                         headlineRow
                         ScrollView { lowerWords }
@@ -210,8 +214,31 @@ struct PinnedMarginCardBody: View {
             buttons
                 .fixedSize(horizontal: false, vertical: true)
                 .layoutPriority(1)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { buttonsHeight = $0 }
         }
         .dynamicTypeSize(DynamicTypeSize.paneRange(onItsSide: onItsSide))
+        // The headline's whole height, measured from a hidden copy so it never depends on which variant is drawn.
+        .background(alignment: .topLeading) {
+            headlineRow
+                .dynamicTypeSize(DynamicTypeSize.paneRange(onItsSide: onItsSide))
+                .hidden()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headlineHeight = $0 }
+        }
+    }
+
+    /// The headline stays put above the scrolling count and detail only while it is whole in the card's cap with the
+    /// buttons under it. Where the headline alone is taller than that (the last-Margin card on an iPhone SE on its side,
+    /// held to the room above the tall pill: Test Desk app tests on 9be627b), all the words scroll together from the
+    /// top, the headline first (#5490 Design rulings, seventh amendment rule 3 and eighth amendment). Before it is
+    /// measured, it stays put, as before.
+    private var headlineStaysPut: Bool {
+        guard headlineHeight > 0 else { return true }
+        let cap = min(Self.maxContentHeight, playerCap ?? Self.maxContentHeight)
+        let buttonsRoom = buttonsHeight > 0 ? buttonsHeight + 8 : 0
+        // The headline and at least the scroll's gap under it.
+        return headlineHeight + 8 + buttonsRoom <= cap + 0.5
     }
 
     /// The folded card on its side: the headline on one line and the chevron that opens it again (#5490 Design ruling,
