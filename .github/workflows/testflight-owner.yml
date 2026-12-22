@@ -4,9 +4,10 @@
 # signed and sent to only that internal group that just is me, so I get my new updates from that", and on the
 # Approve tap: "what I really want is that it doesn't push anything to external testers without an approve." So this
 # run needs no tap. Giving a build to the other internal testers or to the friends beta still waits for his Approve
-# (testflight-upload.yml, testflight-testers.yml), and these builds can't go there at all: they are exported
-# internal-only (scripts/TestFlightOwnerUploadOptions.plist), which App Store Connect refuses to send to external
-# testing or review.
+# (testflight-upload.yml, testflight-testers.yml). These builds are NOT exported internal-only (changed 2026-12-18):
+# his standing call is that every upload stays eligible for external release, and Apple starts a beta review only when
+# a build is added to an external group. Plan refuses while any other group gets every build automatically, which is
+# what would otherwise send an owner build to testers with no tap.
 #
 # What it replaces: the Mac's phone build installed over Wi-Fi or a cable (scripts/phone-build), which needs the Mac
 # awake and near the phone. The Desktop install stays as the fallback.
@@ -20,7 +21,7 @@
 #      account holder only). It never edits a group that exists.
 #   3. `upload` (environment `phone-build`): the phone build's archive (Config/PhoneBuild.xcconfig: the same app the
 #      Desktop install gives him, share links and clubs on), numbered as planned, cloud-signed and uploaded
-#      internal-only, as testflight-upload.yml does it.
+#      the way testflight-upload.yml does it (not internal-only).
 #   4. `wait` (environment `phone-build`): until App Store Connect has processed it; adds it to the group of one if
 #      automatic distribution did not, and fails if it is in any other group.
 #   4b. `notes`, the wait job's last step: the build's What to Test (#6250), from the PRs merged since the last owner
@@ -230,8 +231,8 @@ jobs:
             echo 'SM_TAG_MESSAGE_END'
           } >> "$GITHUB_OUTPUT"
 
-      # testflight-upload's export, with the internal-only options (plan's export-check keeps them otherwise alike).
-      - name: Export internal-only and upload, cloud-signed
+      # testflight-upload's export options (plan's export-check keeps them alike and refuses internal-only).
+      - name: Export and upload, cloud-signed
         env:
           P8: ${{ secrets.ASC_KEY_P8 }}
           KEY_ID: ${{ secrets.ASC_KEY_ID }}

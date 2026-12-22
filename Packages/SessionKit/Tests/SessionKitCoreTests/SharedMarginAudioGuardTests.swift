@@ -30,6 +30,8 @@ final class SharedMarginAudioGuardTests: XCTestCase {
                    reason: "a Margin the listener moved from their own live session onto an item (#4233): their own recording"),
             Excuse(file: app + "Gate1AppModel+CatchUp.swift", line: "margin.audioPath.flatMap(resolvedInterjectionAudioURL(for:)) != nil",
                    reason: "the minutes on a catch-up button count the listener's own parent Margins (`ownMargins`) whose recording is on this phone (#4785)"),
+            Excuse(file: app + "Gate1AppModel+DraftChanges.swift", line: "asking.isSpoken, let url = asking.margin.audioPath.flatMap(resolvedInterjectionAudioURL(for:)),",
+                   reason: "Hear what changed (#6006) plays the listener's own spoken Margin on the earlier draft (`DraftChangesPlan.askingMargins`, their active interjections) before the passage it asked for, only when its recording is on this phone"),
             Excuse(file: app + "Gate1AppModel+MarginEndTail.swift", line: "let audioExists = margin.audioPath.flatMap(resolvedInterjectionAudioURL(for:)) != nil",
                    reason: "missed tries on the listener's own Margin sheet (#5593): the question needs their own recording on this phone; the sheet shows only `marginRows`, the private rows"),
             Excuse(file: app + "Gate1AppModel+MarginEndTail.swift", line: "guard let path = margin.audioPath, let audioURL = resolvedInterjectionAudioURL(for: path) else { return done(nil) }",
@@ -124,6 +126,7 @@ final class SharedMarginAudioGuardTests: XCTestCase {
         ("SpokenMarginsApp", .appSources), ("SharedSources", .appSharedSources), ("Gate2Shared", .appGate2Shared),
         ("GoogleDocSteps", .appGoogleDocSteps),
         ("SpokenMarginsBrowserTextExtension", .appBrowserTextExtension), ("SpokenMarginsShareExtension", .appShareExtension),
+        ("ShareRouting", .appShareRouting),
         ("SpokenMarginsGate2Widget", .appGate2Widget), ("SpokenMarginsWatch", .appWatch), ("SpokenMarginsWatchApp", .appWatchApp),
         ("SpokenMarginsWatchWidget", .appWatchWidget),
     ]

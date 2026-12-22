@@ -48,6 +48,9 @@ import (
 	"spokenmargins.dev/bridge/internal/reports"
 	"spokenmargins.dev/bridge/internal/senders"
 	"spokenmargins.dev/bridge/internal/store"
+	"spokenmargins.dev/bridge/internal/storekit"
+	"spokenmargins.dev/bridge/internal/stories"
+	"spokenmargins.dev/bridge/internal/sweep"
 	"spokenmargins.dev/bridge/internal/tokens"
 	"spokenmargins.dev/bridge/internal/weborigin"
 )
@@ -128,18 +131,39 @@ func configPath(public string) string {
 	return filepath.Join(public, filepath.FromSlash(strings.TrimPrefix(api.PathConfig, "/")))
 }
 
+// sweepLog logs what one cleanup did. When it failed or skipped entries, the line says how many and what kind
+// of failure, from sweep.Describe: never a path, a link or club id, an install or an address.
+func sweepLog(did, name string) func(int, error) {
+	return func(n int, err error) {
+		if n > 0 {
+			log.Printf(did, n)
+		}
+		var some *sweep.Error
+		if errors.As(err, &some) && !some.All() {
+			// Some entries are stuck; the rest were done.
+			log.Printf("%s: %s", name, sweep.Describe(err))
+		} else if err != nil {
+			log.Printf("%s failed: %s", name, sweep.Describe(err))
+		}
+	}
+}
+
 func serve(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	listen := fs.String("listen", "127.0.0.1:8795", "address to listen on (keep it loopback behind Caddy)")
 	stateDir := fs.String("state", "state", "directory for install records and the block list")
 	public := fs.String("public", "public", "web root holding api/v1/config.json and bridge/v1/manifest.json")
 	appID := fs.String("app-id", defaultAppID, "TeamID.bundleID the attestations must name")
+	storyEnvironment := fs.String("story-storekit-environment", "Production", "the only App Store environment whose purchases unlock story seats (Production or Sandbox)")
+	storyBundle := fs.String("story-storekit-bundle", "", "bundle id whose App Store purchases unlock story seats; empty turns unlocks off and lets a story be made without an app transaction (#851)")
 	rootPath := fs.String("attest-root", "", "PEM root to trust instead of Apple's (local testing only)")
 	allowDev := fs.Bool("allow-development", false, "accept App Attest development-environment keys (debug builds)")
 	behindProxy := fs.Bool("behind-proxy", false, "take the client address from X-Forwarded-For when the peer is loopback")
 	idleDays := fs.Int("idle-days", 90, "delete install records unused for this many days")
 	installURL := fs.String("links-install-url", "", "join guide path such as /join/, App Store listing or TestFlight invitation (required for links)")
 	relayOrigins := fs.String("relay-origins", "", "comma-separated web app origins that may use the feed relay (required for relay)")
+	relayWarm := fs.Bool("relay-warm", false, "keep the relay's standing list of public feeds (internal/relay/standing_feeds.json) warm in memory, so a cached feed says nothing about who asked (#6458); off by default")
+	relayWarmEvery := fs.Duration("relay-warm-every", relay.DefaultWarmInterval, "with -relay-warm, how often each standing feed is asked again (conditionally, jittered by up to 10%)")
 	linkOrigins := fs.String("link-origins", "", "comma-separated web app origins that may read sealed link packets and previews (CORS); empty sends no CORS headers")
 	requirePermit := fs.Bool("links-require-permit", false, "refuse a link upload that carries no sender permit (#2239). Do not turn on yet: builds before the permit, phones without App Attest, and any phone whose sender check fails send none. Order (#4134, README \"Turning on link permits\"): ship the build with refuse mode and the App Attest entitlement, then 'switch -minimum-build N links on', and only then this flag; undo in reverse")
 	dcKey := fs.String("devicecheck-key", "", "path to the DeviceCheck .p8 key (#1728); with -devicecheck-key-id, a reinstall keeps a sender's strikes")
@@ -147,6 +171,8 @@ func serve(args []string) error {
 	dcDev := fs.Bool("devicecheck-development", false, "use Apple's development DeviceCheck servers (debug builds)")
 	audienceKeys := fs.String("audience-keys", "", "file of owner public keys for audience links (#6012), for local testing; empty uses the keys built in from internal/audience/owner.pub")
 	linkWebURL := fs.String("links-web-url", "", "origin of the web app whose page plays a share link (https://app.example.com); empty keeps the share page text only")
+	var qf quoteFlags
+	qf.register(fs)
 	var mf mapsFlags
 	mf.register(fs)
 	fs.Parse(args)
@@ -163,7 +189,15 @@ func serve(args []string) error {
 		if err != nil {
 			return err
 		}
-		feedRelay = &relay.Relay{Origins: origins}
+		// The 15-minute memory of public feeds is always on with the relay
+		// (#6458); it makes no request of its own.
+		feedRelay = &relay.Relay{Origins: origins, Cache: &relay.Cache{}}
+	}
+	if *relayWarm && feedRelay == nil {
+		return errors.New("relay: -relay-warm needs -relay-origins")
+	}
+	if *relayWarmEvery < time.Hour {
+		return errors.New("relay: -relay-warm-every must be at least 1h")
 	}
 	// A bad entry stops the server rather than being skipped, so a typo
 	// can't quietly open the links to other origins than the owner meant.
@@ -205,6 +239,16 @@ func serve(args []string) error {
 	if err != nil {
 		log.Print("clubs: unavailable")
 		clubStore = nil
+	}
+	// Private stories (#851). Optional like clubs; the stories switch governs the routes.
+	storyStore, err := stories.OpenStore(filepath.Join(*stateDir, "stories"))
+	if err != nil {
+		log.Print("stories: unavailable")
+		storyStore = nil
+	}
+	var storyKit *storekit.Verifier
+	if *storyBundle != "" {
+		storyKit = &storekit.Verifier{Roots: storekit.AppleRoots(), BundleID: *storyBundle, Environment: *storyEnvironment}
 	}
 	rootPEM := appattest.AppleRootPEM()
 	if *rootPath != "" {
@@ -262,6 +306,12 @@ func serve(args []string) error {
 	if len(ownerKeys) == 0 {
 		log.Print("audience: no owner key, audience links are off")
 	}
+	// Packet uploads arrive into files here, unlinked as they are made (#6537); in the state directory so
+	// they go to disk, not to a memory-backed /tmp counted against the service's memory limit.
+	spoolDir := filepath.Join(*stateDir, "spool")
+	if err := os.MkdirAll(spoolDir, 0o700); err != nil {
+		return err
+	}
 	srv := &api.Server{
 		Verifier:          &appattest.Verifier{Roots: pool, AppID: *appID, AllowDevelopment: *allowDev},
 		Store:             st,
@@ -275,6 +325,8 @@ func serve(args []string) error {
 		Tokens:            issuer,
 		Links:             linkStore,
 		Clubs:             clubStore,
+		Stories:           storyStore,
+		StoreKit:          storyKit,
 		Reports:           reportStore,
 		Senders:           senderStore,
 		RequireLinkPermit: *requirePermit,
@@ -284,7 +336,17 @@ func serve(args []string) error {
 		Relay:             feedRelay,
 		LinkOrigins:       webOrigins,
 		Audience:          audience.NewVerifier(ownerKeys),
+		SpoolDir:          spoolDir,
 	}
+	quoteTranscriber, err := qf.transcriber()
+	if err != nil {
+		return err
+	}
+	srv.QuoteTranscriber = quoteTranscriber
+	srv.QuotePerIPPerHour = qf.perIP
+	srv.QuotePerAddressPerHour = qf.perAddress
+	srv.QuoteAudioMinutesPerDay = qf.minutesPerDay
+	srv.QuoteConcurrent = qf.inFlight
 	httpServer := &http.Server{
 		Addr:              *listen,
 		Handler:           srv.Handler(),
@@ -306,68 +368,61 @@ func serve(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	sweepTranscripts := func() {
-		if n, err := mapStore.Sweep(time.Now(), maps.TranscriptMaxAge); err != nil {
-			log.Printf("maps: transcript sweep failed: %v", err)
-		} else if n > 0 {
-			log.Printf("maps: swept %d old transcripts", n)
-		}
+		sweepLog("maps: swept %d old transcripts", "maps: transcript sweep")(mapStore.Sweep(time.Now(), maps.TranscriptMaxAge))
 	}
 	sweepTranscripts()
+	if storyStore != nil {
+		// Story items last 24 hours (story-protocol.md section 5): sweep every hour, not with the daily purge.
+		go func() {
+			ticker := time.NewTicker(time.Hour)
+			defer ticker.Stop()
+			for {
+				if err := storyStore.Sweep(); err != nil {
+					log.Print("stories: hourly sweep failed")
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
+	}
 	if mapService != nil {
 		go mapService.Run(ctx)
+	}
+	if feedRelay != nil {
+		// Forgets idle feeds on time even when nobody asks again (#6458).
+		go feedRelay.Cache.Run(ctx)
+	}
+	if *relayWarm {
+		_, standing := relay.StandingFeeds()
+		warmer := &relay.Warmer{Relay: feedRelay, Feeds: standing, Interval: *relayWarmEvery, Enabled: func() bool {
+			doc, err := srv.Config.Current()
+			return err == nil && doc.Enabled(config.ServiceRelay)
+		}}
+		go warmer.Run(ctx)
 	}
 	go func() {
 		purgeOnce := func() {
 			if linkStore != nil {
-				if n, err := linkStore.Sweep(time.Now()); err != nil {
-					log.Print("links: daily sweep failed")
-				} else if n > 0 {
-					log.Printf("links: swept %d expired packets", n)
-				}
-				if n, err := linkStore.SweepHeld(time.Now()); err != nil {
-					log.Print("links: held-link sweep failed")
-				} else if n > 0 {
-					log.Printf("links: deleted %d held links at one year", n)
-				}
+				sweepLog("links: swept %d expired packets", "links: daily sweep")(linkStore.Sweep(time.Now()))
+				sweepLog("links: deleted %d held links at one year", "links: held-link sweep")(linkStore.SweepHeld(time.Now()))
 			}
 			if clubStore != nil {
-				if n, err := clubStore.Sweep(time.Now()); err != nil {
-					log.Print("clubs: daily sweep failed")
-				} else if n > 0 {
-					log.Printf("clubs: ended %d expired clubs", n)
-				}
-				if n, err := clubStore.SweepHeld(time.Now()); err != nil {
-					log.Print("clubs: held-club sweep failed")
-				} else if n > 0 {
-					log.Printf("clubs: deleted %d held clubs at one year", n)
-				}
+				sweepLog("clubs: ended %d expired clubs", "clubs: daily sweep")(clubStore.Sweep(time.Now()))
+				sweepLog("clubs: deleted %d held clubs at one year", "clubs: held-club sweep")(clubStore.SweepHeld(time.Now()))
 			}
 			if reportStore != nil {
 				cfg := reportrules.DefaultConfig()
-				if n, err := reportStore.Sweep(time.Now(), cfg.ReasonWindow, cfg.StrikeWindow); err != nil {
-					log.Print("reports: daily sweep failed")
-				} else if n > 0 {
-					log.Printf("reports: deleted %d records past 90 days", n)
-				}
+				sweepLog("reports: deleted %d records past 90 days", "reports: daily sweep")(reportStore.Sweep(time.Now(), cfg.ReasonWindow, cfg.StrikeWindow))
 			}
 			if senderStore != nil {
-				if n, err := senderStore.Sweep(reportrules.DefaultConfig(), time.Now()); err != nil {
-					log.Print("senders: daily sweep failed")
-				} else if n > 0 {
-					log.Printf("senders: deleted %d expired ties and settled senders", n)
-				}
+				sweepLog("senders: deleted %d expired ties and settled senders", "senders: daily sweep")(senderStore.Sweep(reportrules.DefaultConfig(), time.Now()))
 			}
-			if n, err := st.Purge(time.Now(), *idleDays); err != nil {
-				log.Printf("purge failed: %v", err)
-			} else if n > 0 {
-				log.Printf("purged %d idle install records", n)
-			}
+			sweepLog("purged %d idle install records", "purge")(st.Purge(time.Now(), *idleDays))
 			if issuer != nil {
-				if n, err := issuer.Prune(time.Now()); err != nil {
-					log.Printf("tokens: prune failed: %v", err)
-				} else if n > 0 {
-					log.Printf("tokens: pruned %d expired key months", n)
-				}
+				sweepLog("tokens: pruned %d expired key months", "tokens: prune")(issuer.Prune(time.Now()))
 			}
 			if _, err := store.PruneHourLog(filepath.Join(*stateDir, "abuse.log"), time.Now(), abuseLogDays); err != nil {
 				log.Printf("abuse log prune failed: %v", err)

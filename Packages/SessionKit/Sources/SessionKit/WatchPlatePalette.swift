@@ -73,6 +73,18 @@ public enum WatchPlatePalette {
         }
     }
 
+    /// Secondary words on the Watch's black (#6527): hints, "Your place", the Waiting row's state, the Delete page's
+    /// detail. The dark system grey, fixed, so the audit can measure it (about 7:1 on black, and on the icon circle).
+    public static let secondaryText = WatchPlateColor(red: 0.6, green: 0.6, blue: 0.62)
+    /// The Delete icon on the Waiting row (#6525): `AppSemanticColorRGB.watchDanger`, a coral the red-green colour-blind
+    /// tell by its trash shape too.
+    public static let danger = WatchPlateColor(red: 1, green: 0.55, blue: 0.48)
+    /// The circle behind the Waiting row's Retry and Delete icons, drawn at `iconCircleAlpha` over black.
+    public static let iconCircle = WatchPlateColor(red: 0.557, green: 0.557, blue: 0.576)
+    public static let iconCircleAlpha = 0.3
+    /// The ring round the "Your place" field the crown turns, and the Delete page's picture outline.
+    public static let focusRing = white
+
     /// The plate Stop is drawn on: the recording's target, and the session plate when no target was shown.
     public static func stopPlate(for target: WatchPlate?) -> WatchPlate {
         target == .episode ? .episode : .session

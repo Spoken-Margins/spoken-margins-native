@@ -618,6 +618,22 @@
       }
     },
     {
+      "id": "ten-simple-rules-sample-paper",
+      "name": "Sample paper: \"Ten simple rules for reading a scientific paper\"",
+      "license": "CC-BY-4.0",
+      "distribution": "bundled",
+      "by": "Maureen A. Carey, Kevin L. Steiner and William A. Petri Jr, PLOS Computational Biology 16(7): e1008032, 2020",
+      "source": "https://doi.org/10.1371/journal.pcbi.1008032",
+      "paths": [
+        "App/SpokenMarginsApp/Resources/SamplePaper"
+      ],
+      "licenseFiles": [
+        "App/SpokenMarginsApp/Resources/SamplePaper/SAMPLE_PAPER_LICENSE.txt"
+      ],
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "note": "The publisher's PDF, unchanged, offered as \"Try a sample paper\" on the first-run document sheet (#5603)."
+    },
+    {
       "id": "kokoro-82m",
       "name": "Kokoro-82M voice (Core ML build) and its 28 English voices",
       "version": "HF mattmireles/kokoro-coreml@0c1d78b47d19f39be6bc0cf0d07316822ae879d4",

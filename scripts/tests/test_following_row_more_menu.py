@@ -30,7 +30,7 @@ class FollowingRowMoreMenuTests(unittest.TestCase):
         row = _row()
         self.assertIn(".contextMenu { rowActions }", row)
         actions = row[row.index("private var rowActions"):row.index("private var moreMenu")]
-        for title in ("Add to Library", "Play now", "dismissTitle", "FollowingRowActions.muteTitle", "FollowingRowActions.unfollowTitle"):
+        for title in ("Add to Library", "Play now", "dismissTitle", "HearLessWords.menuTitle", "FollowingRowActions.unfollowTitle"):
             self.assertIn(title, actions)
 
     def test_a_followed_episode_says_not_for_me_and_a_file_says_dismiss(self):

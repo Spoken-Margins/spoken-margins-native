@@ -1,0 +1,127 @@
+{
+  "_comment": "Story sealing test vector (#851, docs/design/story-protocol.md). Made once with Go's standard library from fixed inputs. Checked by StorySealingTests (Swift), internal/stories/vector_test.go (Go) and internal/stories/story-open.test.mjs (Node WebCrypto). Every value is deterministic except keyCopy: HPKE picks a fresh ephemeral key, so implementations check it by opening it with followerPrivateKeyHex. Not a real story: never reuse these keys.",
+  "accountToken": "ce7a0dff-efeb-6f96-a4a5-9564b53d00f2",
+  "epoch": 7,
+  "expiryHour": 492000,
+  "follower": {
+    "privateKeyHex": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f",
+    "publicKeyHex": "675dd574ed7789310b3d2e7681f3790b466c773b1521fecf36577958371ea52f"
+  },
+  "invite": {
+    "fragment": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+    "idHex": "493489f2906c1673d759246e0e4d2355",
+    "joinKeyHex": "3404dc4068ec234c6203effdff92c5ec48a7e1959e87d7c128a025e2ad67d939",
+    "link": "https://spokenmargins.proximitytoprogress.com/s/ce7a0dffefeb6f96a4a59564b53d00f2#QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+    "proofHashHex": "99512884f0050c383eec095aa615dba77db22360239be15303fa2a2381b7e7b5",
+    "proofHex": "bc758c5fc57dd541c377cd1ee047e94ffa3ce83a8daf762d3e7055c46a2d80c4",
+    "secretHex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f"
+  },
+  "item": {
+    "bodyBase64": "U01MSU5LAQXg4eLj5OXm5+jp6uv+Pp03aMsHFTxjfOjvlyFGYpXN78uCCn1ptJ2fDeNP4ZokKuY3Vp8mBDhlKLu6PqYkr1H77cZGjBApjh0j+Q==",
+    "bodyNonceHex": "e0e1e2e3e4e5e6e7e8e9eaeb",
+    "itemIDHex": "909192939495969798999a9b9c9d9e9f",
+    "itemKeyHex": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+    "packetBase64": "UEsDBCBhIHN0YW5kLWluIHBhY2tldCwgbm90IGEgcmVhbCBhcmNoaXZlIAABAg==",
+    "wrapKeyHex": "da0e3fbb45b9ec1f3ce5f3c724ef2a7b7046ece1d1414dbaf76b02bcf38a0ab4",
+    "wrapNonceHex": "f0f1f2f3f4f5f6f7f8f9fafb",
+    "wrappedKeyBase64": "U01MSU5LAQbw8fLz9PX29/j5+vu4S+aGPoNscs4oSJT5TjHTzpg6i/WKvtpaT8nfX0P+E0McisXZRzsXAoMxzMEQx0Y="
+  },
+  "joinNote": {
+    "nonceHex": "d0d1d2d3d4d5d6d7d8d9dadb",
+    "plaintext": "{\"browser\":false,\"name\":\"Ben\",\"schema\":\"spokenmargins.story-join.v1\"}",
+    "sealedBase64": "U01MSU5LAQfQ0dLT1NXW19jZ2tsMdV8NI3zA5boZJ32tGkbx/aVoznxUa0IlFeT6onQfhq7h//ELO4a7GACiq8q5hNF0az+Sj88YsH6RK6Mj2PWOgz/CjuvLX4oC+hXbb+cOPNYXzuSF"
+  },
+  "keyCopy": {
+    "infoHex": "736d2d73746f72792d6b65792d7631ce7a0dffefeb6f96a4a59564b53d00f2808182838485868788898a8b8c8d8e8f0000000000000007",
+    "sealedBase64": "PFqPvLL2xVUme68uvhf8/BrpGdfNXdUsstzJj54zgWnXGruYLrY137p9/wREGZdwZhWfcHx1WjI4wcIkGLrcV88hfA9fPT7ceE62rWhvr58="
+  },
+  "posterPublicKeyHex": "7776e870b93354f2a0b24c23f2a36cc4e80e223218c1b97926fdd018396a2b9b",
+  "posterSeedHex": "101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f",
+  "seatIDHex": "808182838485868788898a8b8c8d8e8f",
+  "statements": [
+    {
+      "label": "sm-story-create-v1",
+      "fieldsHex": [
+        "ce7a0dffefeb6f96a4a59564b53d00f2",
+        "7776e870b93354f2a0b24c23f2a36cc4e80e223218c1b97926fdd018396a2b9b"
+      ],
+      "bytesHex": "736d2d73746f72792d6372656174652d76310000000010ce7a0dffefeb6f96a4a59564b53d00f2000000207776e870b93354f2a0b24c23f2a36cc4e80e223218c1b97926fdd018396a2b9b",
+      "signatureHex": "c624d40a99c0d1b71656600df1efc2372ced0e23922e85a5357da83323dc5b16c6b95bbb6ae506603e48aa8e9059c31866ae893bac746639ebd9af1c053e8605"
+    },
+    {
+      "label": "sm-story-invite-v1",
+      "fieldsHex": [
+        "ce7a0dffefeb6f96a4a59564b53d00f2",
+        "493489f2906c1673d759246e0e4d2355",
+        "99512884f0050c383eec095aa615dba77db22360239be15303fa2a2381b7e7b5",
+        "00000000000781e0"
+      ],
+      "bytesHex": "736d2d73746f72792d696e766974652d76310000000010ce7a0dffefeb6f96a4a59564b53d00f200000010493489f2906c1673d759246e0e4d23550000002099512884f0050c383eec095aa615dba77db22360239be15303fa2a2381b7e7b50000000800000000000781e0",
+      "signatureHex": "78f5706ce9cef7442ca5a4c1e66b1af30c86cf125d5da58c3b2869d3515957ce040854d99199849345643e32877f3e8a867c3c87889d717a027b49b2e6778905"
+    },
+    {
+      "label": "sm-story-seat-v1",
+      "fieldsHex": [
+        "ce7a0dffefeb6f96a4a59564b53d00f2",
+        "808182838485868788898a8b8c8d8e8f",
+        "493489f2906c1673d759246e0e4d2355",
+        "675dd574ed7789310b3d2e7681f3790b466c773b1521fecf36577958371ea52f"
+      ],
+      "bytesHex": "736d2d73746f72792d736561742d76310000000010ce7a0dffefeb6f96a4a59564b53d00f200000010808182838485868788898a8b8c8d8e8f00000010493489f2906c1673d759246e0e4d235500000020675dd574ed7789310b3d2e7681f3790b466c773b1521fecf36577958371ea52f",
+      "signatureHex": "fd1aa6df3d2ed93c971e2e68e332d61434f1c151ef90106339dc77dab224e0f25b52cf3af24aa067912bc708673e582cadf4d14abf0c4ec48d6a46523a6e4102"
+    },
+    {
+      "label": "sm-story-decline-v1",
+      "fieldsHex": [
+        "ce7a0dffefeb6f96a4a59564b53d00f2",
+        "493489f2906c1673d759246e0e4d2355"
+      ],
+      "bytesHex": "736d2d73746f72792d6465636c696e652d76310000000010ce7a0dffefeb6f96a4a59564b53d00f200000010493489f2906c1673d759246e0e4d2355",
+      "signatureHex": "44b59d3ace78b3ea61147cd5f8d6efb299835795df6d9c8b1e5dc969b36a5abf55e46c115f3f1267ef3dcda90cb1a0d287057dc52e0b33148c4033eef784cf00"
+    },
+    {
+      "label": "sm-story-keys-v1",
+      "fieldsHex": [
+        "ce7a0dffefeb6f96a4a59564b53d00f2",
+        "0000000000000007",
+        "808182838485868788898a8b8c8d8e8f",
+        "3c5a8fbcb2f6c555267baf2ebe17fcfc1ae919d7cd5dd52cb2dcc98f9e338169d71abb982eb635dfba7dff044419977066159f707c755a3238c1c22418badc57cf217c0f5f3d3edc784eb6ad686faf9f"
+      ],
+      "bytesHex": "736d2d73746f72792d6b6579732d76310000000010ce7a0dffefeb6f96a4a59564b53d00f200000008000000000000000700000010808182838485868788898a8b8c8d8e8f000000503c5a8fbcb2f6c555267baf2ebe17fcfc1ae919d7cd5dd52cb2dcc98f9e338169d71abb982eb635dfba7dff044419977066159f707c755a3238c1c22418badc57cf217c0f5f3d3edc784eb6ad686faf9f",
+      "signatureHex": "3654cd0c9cfea16afa51d2e5b4d20d59f967615801676a6c90694617b769aa5906ca1d600a5f744498272e248127930202b932e6505424b50b4c9feeef5ecd04"
+    },
+    {
+      "label": "sm-story-item-v1",
+      "fieldsHex": [
+        "ce7a0dffefeb6f96a4a59564b53d00f2",
+        "909192939495969798999a9b9c9d9e9f",
+        "0000000000000007",
+        "b2d85b484741a904f04a9b7f579ca20a19fcb8fcfa9f765f10c3e4a6573bb110",
+        "03823f95b232a5c2c591bd0666e820556a34fda4790b62f824c41656f3e1117a"
+      ],
+      "bytesHex": "736d2d73746f72792d6974656d2d76310000000010ce7a0dffefeb6f96a4a59564b53d00f200000010909192939495969798999a9b9c9d9e9f00000008000000000000000700000020b2d85b484741a904f04a9b7f579ca20a19fcb8fcfa9f765f10c3e4a6573bb1100000002003823f95b232a5c2c591bd0666e820556a34fda4790b62f824c41656f3e1117a",
+      "signatureHex": "0815b9f220a2779a00e45d1c98a35e523a916aea53c1e17833c60c6fdf167df3b1a034d1f8e9ad4c6d52de42f62708d90d00c9e0614dea7e9d346c9119c2c20c"
+    },
+    {
+      "label": "sm-story-remove-v1",
+      "fieldsHex": [
+        "ce7a0dffefeb6f96a4a59564b53d00f2",
+        "808182838485868788898a8b8c8d8e8f"
+      ],
+      "bytesHex": "736d2d73746f72792d72656d6f76652d76310000000010ce7a0dffefeb6f96a4a59564b53d00f200000010808182838485868788898a8b8c8d8e8f",
+      "signatureHex": "4b1ba0ce55971a21b03d990373f550e73a2e627c21593366b7aff40c13444c4cbe704701ee7fb25be2b780d447b12d57b6370a7cf12547fb46d6bdab9330ee07"
+    },
+    {
+      "label": "sm-story-read-v1",
+      "fieldsHex": [
+        "ce7a0dffefeb6f96a4a59564b53d00f2",
+        "0000000001c27080"
+      ],
+      "bytesHex": "736d2d73746f72792d726561642d76310000000010ce7a0dffefeb6f96a4a59564b53d00f2000000080000000001c27080",
+      "signatureHex": "072c12bbdf9764840b1d69f49a85a3822cc5e42bb72dd50d82af0ac60de25b3321ece4a4a0f2b70bad36cd2da94e8f9ba48360b27077da4044f59964ff29360c"
+    }
+  ],
+  "storyIDHex": "ce7a0dffefeb6f96a4a59564b53d00f2",
+  "storyKeyHex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+  "unixMinute": 29520000
+}

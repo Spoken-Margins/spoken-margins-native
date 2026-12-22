@@ -13,7 +13,7 @@ export interface RelaySettings {
 }
 
 /** The extra line the consent pop-up shows for a private-looking link (#4176 Design, option B). */
-export const RELAY_PRIVATE_LINE = 'This link looks private. Reading it through our server sends the link to us; we keep nothing.';
+export const RELAY_PRIVATE_LINE = 'This link looks private. Reading it through our server sends the link to us. We never keep a link that looks private, and we keep no record of who asked.';
 
 /**
  * True for an http(s) link that may hold an access secret: the same test that keeps a link out of a packet

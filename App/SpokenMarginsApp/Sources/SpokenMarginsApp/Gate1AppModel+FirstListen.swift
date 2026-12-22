@@ -32,8 +32,9 @@ extension Gate1AppModel {
         startItem(id: Self.welcomeSampleItemId)
     }
 
-    /// The guided drawer's Listen (#5602): the newest episode of one show the listener just followed, through the same
-    /// path as ▶ on a Following row. False when the show has nothing to play, so the drawer can say so and stay.
+    /// Listen on a show the listener follows (#5602, #6005), and the drawer import's ending: the newest episode of one
+    /// followed show, through the same path as ▶ on a Following row. False when the show has nothing to play, so the
+    /// drawer can say so and stay. A show nobody follows plays through `addNewestUnfollowedEpisode` instead.
     func startGuidedListen(sourceId: String) async -> Bool {
         var entry = await firstListenEntry(pickedSourceIds: [sourceId])
         if entry == nil {

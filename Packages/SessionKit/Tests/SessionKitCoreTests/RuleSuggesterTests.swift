@@ -220,7 +220,7 @@ final class RuleSuggesterTests: XCTestCase {
     func testTheReasonLineSaysMarkedWhenAnyMarkExistsAndQuietOtherwise() {
         let withMarks = suggest([marked("1", "Crypto crash"), marked("2", "Why crypto wins"), quiet("3", "Crypto again")])
         XCTAssertEqual(withMarks.first?.reason, .marked(2))
-        XCTAssertEqual(withMarks.first?.reasonLine, "You marked 2 like this Show less.")
+        XCTAssertEqual(withMarks.first?.reasonLine, "You passed on 2 like this.")
         let quietOnly = suggest(fourQuiet)
         XCTAssertEqual(quietOnly.first?.reason, .quiet(4))
         XCTAssertEqual(quietOnly.first?.reasonLine, "You didn’t leave a Margin on 4 like this.")

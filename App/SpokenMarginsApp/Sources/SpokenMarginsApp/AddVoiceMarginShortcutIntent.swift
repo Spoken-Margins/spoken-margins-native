@@ -103,7 +103,9 @@ enum AddVoiceMarginAction {
                 )
             }
             let session = try await fileInSession(marginId: marginId, filed)
-            return ShortcutMarginFiled(name: SiriMarginRoute.filedName(session), picture: outcome)
+            return ShortcutMarginFiled(
+                name: SiriMarginRoute.filedName(session), picture: outcome,
+                keptPictureOn: outcome == .kept ? .init(sessionId: session.id, marginId: marginId, addedAt: now) : nil)
         }
         switch route {
         case .chosenItem:
@@ -146,8 +148,10 @@ enum AddVoiceMarginAction {
                     durationMs: prepared.durationMs, spokenOn: "phone"
                 )
             }
-            _ = try await fileInSession(marginId: marginId, filed)
-            return ShortcutMarginFiled(name: name, picture: outcome)
+            let session = try await fileInSession(marginId: marginId, filed)
+            return ShortcutMarginFiled(
+                name: name, picture: outcome,
+                keptPictureOn: outcome == .kept ? .init(sessionId: session.id, marginId: marginId, addedAt: now) : nil)
         case .quickSession:
             return try await fileAsQuick()
         }
@@ -232,8 +236,16 @@ struct AddVoiceMarginToSpokenMarginsIntent: AppIntent {
     )
     var picture: IntentFile?
 
+    /// For a shortcut that runs on every screenshot (#5838): the picture is listed, and the next time the app comes
+    /// forward it asks once whether to keep it. Off by default, so a picture added on purpose is never questioned.
+    @Parameter(
+        title: "Check the Picture Later",
+        description: "Ask about the picture the next time Spoken Margins opens, with Keep and Remove. For a shortcut that runs on every screenshot."
+    )
+    var checkLater: Bool?
+
     static var parameterSummary: some ParameterSummary {
-        Summary("Add Voice Margin \(\.$audio) to what's playing") { \.$item; \.$picture }
+        Summary("Add Voice Margin \(\.$audio) to what's playing") { \.$item; \.$picture; \.$checkLater }
     }
 
     @MainActor
@@ -248,6 +260,7 @@ struct AddVoiceMarginToSpokenMarginsIntent: AppIntent {
         let filed = try await AddVoiceMarginAction.perform(
             audio: staged.url, toItemId: itemId, picture: picture.map(ShortcutPicture.init(file:)), in: model
         )
+        if checkLater == true, let check = filed.keptPictureOn { await ScreenshotChecksFile.add(check) }
         return .result(dialog: IntentDialog(stringLiteral: filed.dialogLine))
     }
 }

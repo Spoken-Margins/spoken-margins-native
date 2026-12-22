@@ -34,12 +34,15 @@ extension MarginNoteComposer {
         sessions: [Session], fullPass: Bool, shape: MarginNotesShape, completedSince: Date?,
         content: MarginNoteContent, link: LinkInput, store: SQLiteSessionStore, engine: SessionEngine
     ) throws -> Composed {
+        // Someone else's paper (#5603) never reaches the notes folder: not its Margins, its source hub, or its names.
+        let libraryItems = try store.listItems()
+        let keptOut = Set(libraryItems.filter(\.isKeptOutOfNotes).map(\.id))
         // 1. People across the whole Library: on a full pass, or when nothing was kept from one.
         var people = link.people
         var foundPeople: VaultPeople?
         if fullPass || people == nil {
             var mentions: [[VaultName]] = []
-            for session in try store.loadSessions() {
+            for session in try store.loadSessions() where !keptOut.contains(session.itemId) {
                 try Task.checkCancellation()
                 // Only Margins this destination writes count toward a person note.
                 for margin in try store.loadInterjections(sessionId: session.id) where margin.status == "active" {
@@ -59,7 +62,9 @@ extension MarginNoteComposer {
 
         // 2. Names for every source that has a Margin, decided Library-wide.
         let itemIdsWithMargins = Set(try store.loadActiveMarginCountsByItem().filter { $0.value > 0 }.keys)
-        let items = try store.listItems().filter { itemIdsWithMargins.contains($0.id) && $0.deletedAt == nil }
+        let items = libraryItems.filter {
+            itemIdsWithMargins.contains($0.id) && $0.deletedAt == nil && !keptOut.contains($0.id)
+        }
         let itemsById = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         func publisher(_ item: Item) -> String? {
             VaultNoteNames.publisher(showTitle: item.showTitle, sourceTitle: item.sourceTitle, externalReference: item.externalReference)

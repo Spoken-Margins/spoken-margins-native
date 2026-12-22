@@ -26,6 +26,9 @@ struct LiveSessionView: View, Equatable {
     private let offersPractice: Bool
     /// Opened by a book's Start Session (the book page or its Library row, #1989): the Pick up sheet for that book opens.
     private let pickUpBookId: String?
+    /// Opened from a calendar meeting (#6059: the Library card, or a reminder): starts that meeting's session once the
+    /// store has loaded, unless one already runs, which then shows as it would.
+    private let meeting: CalendarMeeting?
     /// The presentation's dismiss, held rather than read from the environment: SwiftUI hands the screen a new one when its
     /// presenter redraws, which ran this whole body on each model publish (#5918). `keepsDismiss` below keeps it current.
     @State private var dismiss = PresentationDismiss()
@@ -39,12 +42,16 @@ struct LiveSessionView: View, Equatable {
     @ObservedObject private var shelf = OutsideBookShelf.shared
 
     /// `sessionId` opens that session (from the Library's Live row); nil opens the running one, or the setup card.
-    init(model: Gate1AppModel, sessionId: String? = nil, openedByLink: Bool = false, offersPractice: Bool = false, pickUpBookId: String? = nil) {
+    init(
+        model: Gate1AppModel, sessionId: String? = nil, openedByLink: Bool = false, offersPractice: Bool = false,
+        pickUpBookId: String? = nil, meeting: CalendarMeeting? = nil
+    ) {
         self.model = model
         self.sessionId = sessionId
         self.openedByLink = openedByLink
         self.offersPractice = offersPractice
         self.pickUpBookId = pickUpBookId
+        self.meeting = meeting
         _controller = StateObject(wrappedValue: LiveSessionController(sessionId: sessionId))
         _feed = StateObject(wrappedValue: ScreenInputsFeed(model: model, read: ModelInputs.init))
     }
@@ -55,6 +62,7 @@ struct LiveSessionView: View, Equatable {
         #endif
         return lhs.model === rhs.model && lhs.sessionId == rhs.sessionId && lhs.openedByLink == rhs.openedByLink
             && lhs.offersPractice == rhs.offersPractice && lhs.pickUpBookId == rhs.pickUpBookId
+            && lhs.meeting == rhs.meeting
     }
 
     /// Everything this screen's body shows from the model. Buttons still read the model when they run.
@@ -141,6 +149,7 @@ struct LiveSessionView: View, Equatable {
     /// End It and Start: the book to pick up once the running session has ended.
     @State private var pendingPickUp: OutsideBookIndex.Entry?
     @State private var askedPickUp = false
+    @State private var startedMeeting = false
     @State private var asksFileNewBook = false
     @State private var fileNewBookTitle = ""
     // Ending
@@ -155,7 +164,10 @@ struct LiveSessionView: View, Equatable {
     private var isRunningScreen: Bool { controller.session != nil || !finish.showsSetup }
 
     private var linkLanding: LiveSessionLinkLanding {
-        LiveSessionLinkLanding.landing(openedByLink: openedByLink, didLoad: controller.didLoad, hasSession: controller.session != nil)
+        // A meeting's screen (#6059) waits like a link's until the store has loaded, so the start screen never flashes
+        // before the meeting's session starts.
+        if meeting != nil, !controller.didLoad, controller.session == nil { return .waiting }
+        return LiveSessionLinkLanding.landing(openedByLink: openedByLink, didLoad: controller.didLoad, hasSession: controller.session != nil)
     }
 
     /// The screen and its own sheets, split from `body` so the compiler type-checks each chain in reasonable time.
@@ -204,6 +216,7 @@ struct LiveSessionView: View, Equatable {
             }
         }
         .environment(\.miniPlayerClearance, 0)
+        .screenshotChecksSheet(on: .liveSession, isFree: screenshotChecksMayShow)
         // A copy made in another app posts no notification here: look again when the app comes forward (#6389).
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { pasteboard.refresh() }
@@ -214,8 +227,11 @@ struct LiveSessionView: View, Equatable {
         .onAppear {
             pasteboard.refresh()
             if let id = controller.session?.id { pasteboard.noteBaseline(forSession: id) }
+            // In front of the root's sheets: the screenshot check is asked from here while this screen is up (#5838).
+            ScreenshotChecksController.shared.host = .liveSession
+            ScreenshotChecksController.shared.openSession = controller
             finish.screenAppeared()
-            if openedByLink { links.linkScreenAppeared() }
+            if openedByLink || meeting != nil { links.linkScreenAppeared() }
             // Coming back from under a cover (the writing screen, the camera) must not re-read the store: with no
             // requested id that reads only the running session, which an ended one is not (#3847).
             if controller.didLoad {
@@ -229,7 +245,13 @@ struct LiveSessionView: View, Equatable {
             unregisterRunningScreen()
             // The disk observer is how a Watch End reaches this screen, so it stays while this screen is only under
             // one of its own covers. Every path that dismisses the whole screen runs with `cover == nil`.
-            if cover == nil { controller.stopPolling() }
+            if cover == nil {
+                controller.stopPolling()
+                ScreenshotChecksController.shared.host = .root // the screen itself is gone, not under its own cover
+                if ScreenshotChecksController.shared.openSession === controller {
+                    ScreenshotChecksController.shared.openSession = nil
+                }
+            }
             finish.screenGone(announce: announceSaved)
         }
         .onChange(of: links.pendingAction) { _, _ in applyLink() }
@@ -237,6 +259,7 @@ struct LiveSessionView: View, Equatable {
             applyLink()
             closeIfTheLinkFoundNoSession()
             askPickUpIfAsked()
+            startMeetingIfAsked()
         }
         .onChange(of: controller.session?.id) { _, _ in
             showsEndCard = false
@@ -333,6 +356,7 @@ struct LiveSessionView: View, Equatable {
         // Outside books (#1989): the Pick up list, a book's start sheet, and a book picked up while another session runs.
         .onChange(of: shelf.index) { _, _ in askPickUpIfAsked() }
         .task { model.loadOutsideBookShelf() }
+
         .trackedSheet(item: $startSheet) { sheet in startSheetView(sheet) }
         .confirmationDialog(
             stillRunningTitle,
@@ -451,9 +475,22 @@ struct LiveSessionView: View, Equatable {
         Binding(get: { pickUpOverRunning != nil }, set: { if !$0 { pickUpOverRunning = nil } })
     }
 
+    /// The meeting this screen was opened for (#6059), started once the store has loaded and nothing runs.
+    private func startMeetingIfAsked() {
+        guard let meeting, !startedMeeting, controller.didLoad else { return }
+        startedMeeting = true
+        guard links.claimMeeting(meeting) else { return }
+        isPractice = false
+        controller.start(meeting: meeting)
+    }
+
     private var startScreen: some View {
-        LiveSessionStartScreen(
+        LiveSessionCalendarStartScreen(
             pickUp: shelf.pickUp,
+            onMeeting: { chosen in
+                isPractice = false
+                controller.start(meeting: chosen)
+            },
             onPickUp: { startSheet = .book(.pickUp($0)) },
             onNew: { chosen in
                 if OutsideBook.isBookKind(chosen) {
@@ -833,6 +870,12 @@ struct LiveSessionView: View, Equatable {
             addIsDisabled: addIsDisabled,
             photoIsDisabled: photoIsDisabled,
             paste: dockPaste(in: session, addIsDisabled: addIsDisabled))
+    }
+
+    /// "Keep these screenshots?" (#5838) waits while a Margin is being made here. Out of `body`, which the compiler
+    /// type-checks as one expression.
+    private var screenshotChecksMayShow: Bool {
+        cover == nil && !controller.isRecordingSpoken && !isTakingPhoto
     }
 
     // MARK: Pasted pictures (#6389)

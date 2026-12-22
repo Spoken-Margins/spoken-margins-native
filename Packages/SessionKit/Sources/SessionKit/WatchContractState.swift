@@ -12,7 +12,7 @@ import Foundation
 /// - Answers can be lost, repeated, or arrive out of order: "filed" is final, a later rejection of the same id never
 ///   undoes it, and an answer for a Margin the Watch no longer holds (filed, or deleted here) changes nothing.
 /// - A rejection whose bytes arrived (the listener deleted it on the iPhone) waits with Retry and Delete. A damaged
-///   transfer is sent again on its own.
+///   transfer is sent again on its own. After a rejection, only a filing that names its session lets go (#6532).
 public struct WatchMarginLedger: Codable, Equatable, Sendable {
     public enum Status: Codable, Equatable, Sendable {
         /// Closed and safe on the Watch; not handed to WatchConnectivity yet, or the last try failed.
@@ -24,23 +24,137 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
     }
 
     public struct Held: Codable, Equatable, Sendable, Identifiable {
+        /// What the Watch holds (#6527): a spoken Margin with its recording, or a Mark, which has none.
+        public enum Kind: String, Codable, Equatable, Sendable {
+            case margin
+            case mark
+        }
+
         public var transfer: WatchMarginTransfer
-        /// The recording's file name in the Watch's recordings folder.
+        /// The recording's file name in the Watch's recordings folder. A Mark's names no file that exists
+        /// (`<id>.mark`), never an empty name, which resolves to the recordings folder itself: a build that doesn't know
+        /// Marks then finds no file to send or remove, and every file operation here asks `recordingFileName` instead.
         public var fileName: String
         public var status: Status
         /// When it was saved, by the Watch's clock.
         public var savedAt: Date
         public var lastError: String?
+        /// The phone's last refusal, kept through Retry (#6532). After one, an "already filed" that names no session is
+        /// what a phone before #6532 said for a recording it had thrown away at the refusal, so it is no proof the phone
+        /// holds it. Absent in state saved by an earlier build.
+        public var refusedFor: String?
+        /// Absent in every row saved before #6527, and for a spoken Margin: those read as a Margin.
+        public var kind: Kind?
 
         public var id: String { transfer.id }
+
+        public var isMark: Bool { kind == .mark }
+
+        /// The recording to send or remove, or nil for a Mark, which has none. Every file operation reads this.
+        public var recordingFileName: String? { isMark ? nil : fileName }
     }
 
     /// A Margin the phone filed: kept, without audio, so the Watch can say where it went.
     public struct Filed: Codable, Equatable, Sendable, Identifiable {
+        /// Where the phone put it, for the one line above the Watch's buttons (#6552).
+        public enum Place: String, Codable, Equatable, Sendable {
+            /// On the item the phone was playing: "On this episode".
+            case item
+            /// In a named session: "On the session".
+            case session
+            /// In a quick session.
+            case quick
+            /// The phone named no place ("Filed in your iPhone").
+            case unknown
+
+            /// Read from the phone's answer. Phones before #6552 said "what was playing" for the item too.
+            public init(answer: WatchMarginAnswer) {
+                self.init(sessionId: answer.sessionId, filedIn: answer.filedIn)
+            }
+
+            init(sessionId: String?, filedIn: String?) {
+                let place = filedIn?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+                if place == WatchMarginAnswer.quickSession {
+                    self = .quick
+                } else if sessionId != nil {
+                    self = .session
+                } else if place == WatchMarginAnswer.thisEpisode || place == "what was playing" {
+                    self = .item
+                } else {
+                    self = .unknown
+                }
+            }
+        }
+
         public var id: String
+        /// The full sentence: "Filed in this episode, about 12:30".
         public var words: String
         public var sessionId: String?
         public var filedAt: Date
+        /// Absent in a record saved by a build before #6552: `resolvedPlace` reads it from the words then.
+        public var place: Place?
+        public var positionMs: Int?
+
+        public init(
+            id: String, words: String, sessionId: String?, filedAt: Date, place: Place? = nil, positionMs: Int? = nil
+        ) {
+            self.id = id
+            self.words = words
+            self.sessionId = sessionId
+            self.filedAt = filedAt
+            self.place = place
+            self.positionMs = positionMs
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case id, words, sessionId, filedAt, place, positionMs
+        }
+
+        /// The new fields are read leniently: a place a later build adds reads as unknown, never costs the row.
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            id = try container.decode(String.self, forKey: .id)
+            words = try container.decode(String.self, forKey: .words)
+            sessionId = try container.decodeIfPresent(String.self, forKey: .sessionId)
+            filedAt = try container.decode(Date.self, forKey: .filedAt)
+            if let raw = try? container.decodeIfPresent(String.self, forKey: .place) {
+                place = Place(rawValue: raw) ?? .unknown
+            } else {
+                place = nil
+            }
+            positionMs = try? container.decodeIfPresent(Int.self, forKey: .positionMs)
+        }
+
+        /// Where it went, for a record of any age: the saved place, else read from the sentence an older build kept.
+        public var resolvedPlace: Place {
+            if let place { return place }
+            let prefix = "Filed in "
+            var named = words.hasPrefix(prefix) ? String(words.dropFirst(prefix.count)) : words
+            if let comma = named.range(of: ", about ") { named = String(named[..<comma.lowerBound]) }
+            return Place(sessionId: sessionId, filedIn: named)
+        }
+    }
+
+    /// The one line above the Watch's buttons while the last Margin is news (#6552): short words that echo the button
+    /// it landed on, a time pinned to the right, a symbol whose shape carries the state, and the tint of that button's
+    /// plate for the symbol only (the words carry the meaning; the owner is red-green colour-blind). VoiceOver reads
+    /// `spoken`, the full sentence.
+    public struct Headline: Equatable, Sendable {
+        public enum Tint: Equatable, Sendable {
+            /// The "On this episode" plate's header colour.
+            case episode
+            /// The "On the session" plate's header colour.
+            case session
+            /// The ordinary text colour.
+            case plain
+        }
+
+        public var words: String
+        /// "12:30", or nil when the phone gave no position (or for a quick session).
+        public var time: String?
+        public var symbol: String
+        public var tint: Tint
+        public var spoken: String
     }
 
     /// What the Watch shows for one Margin, in words and an icon shape (never colour alone).
@@ -76,6 +190,8 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
         case ignored
         /// The phone filed it: delete this recording file.
         case filed(fileName: String)
+        /// The phone filed a Mark (#6527): there is no file to delete.
+        case filedMark
         /// The transfer was damaged: it is sent again on the next turn.
         case willResend
         /// The phone refused it: it waits with Retry and Delete.
@@ -97,17 +213,22 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
 
     /// Reads the saved ledger and drops what the Watch can't show: a Margin with no id, a second record of an id, a
     /// filed record that repeats an id or one the Watch still holds. A list row needs a unique id, and a saved record
-    /// the Watch can't use must cost one row, not the app (#2964). A missing list reads as empty.
+    /// the Watch can't use must cost one row, not the app (#2964). A missing list reads as empty. A row that doesn't
+    /// decode costs that row only, never the list (#6549): a held recording whose row is lost comes back as an orphan.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         var seen = Set<String>()
-        held = (try container.decodeIfPresent([Held].self, forKey: .held) ?? []).filter { item in
+        held = WatchStateDecoding.rows(Held.self, in: container, forKey: .held, decoder: decoder).filter { item in
             !item.id.isEmpty && seen.insert(item.id).inserted
         }
-        filed = (try container.decodeIfPresent([Filed].self, forKey: .filed) ?? []).filter { item in
+        // A build before #6532 kept a refusal only as the status: keep it through the next Retry too.
+        for index in held.indices where held[index].refusedFor == nil {
+            if case let .rejected(reason) = held[index].status { held[index].refusedFor = reason }
+        }
+        filed = WatchStateDecoding.rows(Filed.self, in: container, forKey: .filed, decoder: decoder).filter { item in
             !item.id.isEmpty && seen.insert(item.id).inserted
         }
-        deleted = Array((try container.decodeIfPresent([String].self, forKey: .deleted) ?? []).suffix(500))
+        deleted = Array(WatchStateDecoding.rows(String.self, in: container, forKey: .deleted, decoder: decoder).suffix(500))
     }
 
     public func held(_ id: String) -> Held? { held.first { $0.id == id } }
@@ -115,8 +236,17 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
     /// The ids the Watch still holds, for "hello".
     public var holdingIds: [String] { held.map(\.id) }
 
-    /// Margins not yet filed: the "1 waiting" count on Home.
+    /// The phone filed it, or the listener deleted it here, and the Watch holds it no more: a recording left on disk
+    /// with this id is spare. One the app ended before removing is cleared at the next launch (#6521).
+    public func isSettled(_ id: String) -> Bool {
+        held(id) == nil && (filed.contains { $0.id == id } || deleted.contains(id))
+    }
+
+    /// Margins not yet filed: the "1 waiting" count on Home. Marks count too (#6527).
     public var waitingCount: Int { held.count }
+
+    /// The recording file names the Watch still holds, for the launch's orphan check. A Mark names none.
+    public var recordingFileNames: Set<String> { Set(held.compactMap(\.recordingFileName)) }
 
     // MARK: Recording and sending
 
@@ -124,6 +254,17 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
     public mutating func record(_ transfer: WatchMarginTransfer, fileName: String, now: Date) {
         guard held(transfer.id) == nil, !deleted.contains(transfer.id), !filed.contains(where: { $0.id == transfer.id }) else { return }
         held.append(Held(transfer: transfer, fileName: fileName, status: .saved, savedAt: now))
+    }
+
+    /// A Mark tapped on the Watch (#6527): held like a Margin, sent as a message, never as a file.
+    public mutating func recordMark(_ transfer: WatchMarginTransfer, now: Date) {
+        guard held(transfer.id) == nil, !deleted.contains(transfer.id), !filed.contains(where: { $0.id == transfer.id }) else { return }
+        var mark = transfer
+        mark.durationMs = 0
+        mark.sha256 = ""
+        held.append(Held(
+            transfer: mark, fileName: "\(WatchMarginTransfer.safeFileStem(mark.id)).mark", status: .saved, savedAt: now, kind: .mark
+        ))
     }
 
     /// The ids to hand to WatchConnectivity now, oldest first: never sent, failed, or sent `retryAfter` ago with no
@@ -186,21 +327,37 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
             // The phone must hold these exact bytes. An empty checksum is a Margin filed before the phone kept one.
             let sameBytes = answer.receipt.sha256.isEmpty || item.transfer.sha256.isEmpty || answer.receipt.sha256 == item.transfer.sha256
             guard sameBytes else {
-                held[index].status = .rejected(reason: "Your iPhone has a different copy of this Margin.")
+                refuse(index, reason: WatchMarginAnswer.differentCopyWords)
+                return .rejected
+            }
+            // An "already filed" naming "this episode" is proof: only a phone from #6552 on sends it, and only with these
+            // bytes in place on the item. Older phones never name a place on a repeat, so they stay guarded.
+            if let refusal = item.refusedFor, answer.outcome == .alreadyFiled, answer.sessionId == nil,
+               answer.filedIn != WatchMarginAnswer.thisEpisode {
+                refuse(index, reason: refusal) // the Watch's copy may be the only one (#6532)
                 return .rejected
             }
             held.remove(at: index)
-            filed.append(Filed(id: item.id, words: answer.filedWords ?? "Filed", sessionId: answer.sessionId, filedAt: now))
+            filed.append(Filed(
+                id: item.id, words: answer.filedWords ?? "Filed", sessionId: answer.sessionId, filedAt: now,
+                place: Filed.Place(answer: answer), positionMs: answer.positionMs
+            ))
             filed = Array(filed.suffix(Self.filedKept))
-            return .filed(fileName: item.fileName)
+            guard let fileName = item.recordingFileName else { return .filedMark }
+            return .filed(fileName: fileName)
         }
         if !answer.receipt.confirmsDelivery {
             held[index].status = .saved
             held[index].lastError = "phone_\(answer.receipt.status.rawValue)"
             return .willResend
         }
-        held[index].status = .rejected(reason: answer.reason ?? "Your iPhone couldn't file it.")
+        refuse(index, reason: answer.reason ?? "Your iPhone couldn't file it.")
         return .rejected
+    }
+
+    private mutating func refuse(_ index: Int, reason: String) {
+        held[index].status = .rejected(reason: reason)
+        held[index].refusedFor = reason
     }
 
     // MARK: The listener's Retry and Delete
@@ -212,13 +369,18 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
         held[index].lastError = "retried by the listener"
     }
 
-    /// Delete: the Watch lets go of it. Returns the recording's file name to remove.
+    /// Delete: the Watch lets go of it. Returns the recording's file name to remove (nil for a Mark, or when not held).
     public mutating func delete(_ id: String) -> String? {
+        remove(id)?.recordingFileName
+    }
+
+    /// Delete, returning what was held, so the caller removes a recording only when there is one (#6527).
+    public mutating func remove(_ id: String) -> Held? {
         guard let index = held.firstIndex(where: { $0.id == id }) else { return nil }
         let item = held.remove(at: index)
         deleted.append(item.id)
         deleted = Array(deleted.suffix(500))
-        return item.fileName
+        return item
     }
 
     // MARK: Showing it
@@ -243,6 +405,119 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
         if let done = filed.last(where: { $0.id == id }) { return .filed(done.words) }
         return nil
     }
+
+    /// The one line above the buttons for this Margin (#6552), or nil when the Watch knows nothing of it.
+    public func headline(_ id: String, now: Date) -> Headline? {
+        if let item = held(id) {
+            switch item.status {
+            case .rejected(let reason):
+                return Headline(words: "Not filed", time: nil, symbol: "exclamationmark.triangle", tint: .plain, spoken: "Not filed: \(reason)")
+            case .saved, .sent:
+                let display: Display = now.timeIntervalSince(item.savedAt) >= WatchContract.waitingAfter ? .waitingForIPhone : .savedOnWatch
+                return Headline(words: display.words, time: nil, symbol: display.symbol, tint: .plain, spoken: display.words)
+            }
+        }
+        guard let done = filed.last(where: { $0.id == id }) else { return nil }
+        let place = done.resolvedPlace
+        let words: String
+        let tint: Headline.Tint
+        switch place {
+        case .item:
+            (words, tint) = (WatchRecordingTarget.episode.words, .episode)
+        case .session:
+            (words, tint) = (WatchRecordingTarget.session.words, .session)
+        case .quick:
+            (words, tint) = ("In a quick session", .plain)
+        case .unknown:
+            (words, tint) = ("Filed on your iPhone", .plain)
+        }
+        let positionMs = place == .quick || place == .unknown ? nil : done.positionMs ?? Self.position(in: done.words)
+        let spoken = positionMs.map { done.words.replacingOccurrences(of: WatchContractFormat.clock(ms: $0), with: WatchContractFormat.spokenClock(ms: $0)) }
+        return Headline(
+            words: words, time: positionMs.map(WatchContractFormat.clock(ms:)), symbol: "checkmark", tint: tint,
+            spoken: spoken ?? done.words
+        )
+    }
+
+    /// The "12:30" at the end of a sentence an older build kept, in milliseconds.
+    private static func position(in words: String) -> Int? {
+        guard let about = words.range(of: ", about ", options: .backwards) else { return nil }
+        let parts = words[about.upperBound...].split(separator: ":").map { Int($0) }
+        guard (2...3).contains(parts.count), parts.allSatisfy({ $0 != nil }) else { return nil }
+        let seconds = parts.compactMap { $0 }.reduce(0) { $0 * 60 + $1 }
+        return seconds * 1_000
+    }
+}
+
+// MARK: Marks and the Waiting row (#6527, #6525)
+
+extension WatchMarginLedger {
+    /// The ids of held Marks to send now, by the same rule as recordings (`due`). They go as messages, never files.
+    public func dueMarks(now: Date, inFlight: Set<String> = []) -> [String] {
+        due(now: now, inFlight: inFlight).filter { held($0)?.isMark == true }
+    }
+
+    /// The one-line state trailing the Mark row while the last Mark is news (#6527 item 3): a symbol whose shape carries
+    /// the state, and for a filed Mark where it landed ("at 1:10"). Nil once it is no longer news, so the row reads
+    /// plain "Mark" again. Its height never changes.
+    public struct MarkState: Equatable, Sendable {
+        public var symbol: String
+        /// "at 1:10", or nil.
+        public var words: String?
+        /// For VoiceOver: "Marked, filed in Budget meeting, about 1:10".
+        public var spoken: String
+    }
+
+    public func markState(_ id: String, now: Date) -> MarkState? {
+        guard isNews(id, now: now) else { return nil }
+        if let item = held(id) {
+            switch item.status {
+            case .rejected(let reason):
+                return MarkState(symbol: "exclamationmark.triangle", words: nil, spoken: "Mark not filed: \(reason)")
+            case .saved, .sent:
+                let display: Display = now.timeIntervalSince(item.savedAt) >= WatchContract.waitingAfter ? .waitingForIPhone : .savedOnWatch
+                return MarkState(symbol: display.symbol, words: nil, spoken: "Marked, \(display.words.lowercased())")
+            }
+        }
+        guard let done = filed.last(where: { $0.id == id }) else { return nil }
+        let place = done.resolvedPlace
+        let positionMs = place == .quick || place == .unknown ? nil : done.positionMs
+        let sentence = done.words.prefix(1).lowercased() + done.words.dropFirst()
+        return MarkState(
+            symbol: "checkmark", words: positionMs.map { "at \(WatchContractFormat.clock(ms: $0))" }, spoken: "Marked, \(sentence)"
+        )
+    }
+}
+
+/// The sheet Delete opens on a Waiting row (#6525): every held Margin is one the phone has not confirmed (filed ones
+/// leave the ledger at once), so Delete always asks first.
+public struct WatchDeleteAsk: Equatable, Sendable {
+    /// "Delete this Margin?", or "Delete this Mark?".
+    public var title: String
+    /// "Not on iPhone yet · 0:18"; a Mark has no length.
+    public var detail: String
+    /// What VoiceOver says for the row's two buttons: "Retry the 10:42 Margin", "Delete the 10:42 Margin".
+    public var retryLabel: String
+    public var deleteLabel: String
+
+    public static let notOnIPhone = "Not on iPhone yet"
+
+    public init(_ item: WatchMarginLedger.Held, timeZone: TimeZone = .current) {
+        let noun = item.isMark ? "Mark" : "Margin"
+        title = "Delete this \(noun)?"
+        detail = item.isMark
+            ? Self.notOnIPhone
+            : "\(Self.notOnIPhone) · \(WatchContractFormat.clock(ms: item.transfer.durationMs))"
+        let time = WatchContractFormat.timeOfDay(item.transfer.wallStart, timeZone: timeZone)
+        retryLabel = "Retry the \(time) \(noun)"
+        deleteLabel = "Delete the \(time) \(noun)"
+    }
+
+    /// Whether the sheet for `id` still has something to ask about. The phone may file the Margin while the sheet is
+    /// open: then it leaves the ledger, and the sheet closes itself with nothing deleted.
+    public static func stillAsks(_ id: String, in ledger: WatchMarginLedger) -> Bool {
+        ledger.held(id) != nil
+    }
 }
 
 /// The session as the Watch knows it (DESIGN section 3; WATCH.md 2.2, 2.4, 2.13): the phone's board, a session
@@ -265,6 +540,24 @@ public struct WatchSessionModel: Codable, Equatable, Sendable {
     public var clock: WatchClockStamp?
 
     public init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case board, boardReceivedAt, local, endedHere, lastEnded, endNote, clock
+    }
+
+    /// Reads the saved model part by part (#6549). A part that doesn't decode (a field a later build made required, a
+    /// board from a phone build this Watch doesn't know) reads as empty and is noted, never failing the whole model: the
+    /// phone sends a fresh board at the next activation, and the rest of the state stays.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        board = WatchStateDecoding.part(WatchBoard.self, in: container, forKey: .board, decoder: decoder)
+        boardReceivedAt = WatchStateDecoding.part(Date.self, in: container, forKey: .boardReceivedAt, decoder: decoder)
+        local = WatchStateDecoding.part(WatchSessionInfo.self, in: container, forKey: .local, decoder: decoder)
+        endedHere = WatchStateDecoding.part([String: Date].self, in: container, forKey: .endedHere, decoder: decoder) ?? [:]
+        lastEnded = WatchStateDecoding.part(WatchSessionInfo.self, in: container, forKey: .lastEnded, decoder: decoder)
+        endNote = WatchStateDecoding.part(String.self, in: container, forKey: .endNote, decoder: decoder)
+        clock = WatchStateDecoding.part(WatchClockStamp.self, in: container, forKey: .clock, decoder: decoder)
+    }
 
     /// Home's state.
     public struct Home: Equatable, Sendable {
@@ -352,16 +645,52 @@ public struct WatchSessionModel: Codable, Equatable, Sendable {
     /// its last board is less than `WatchContract.nowPlayingStaleAfter` old by when the phone made it (`boardMadeAt`), not
     /// when the Watch applied it: an old board re-applied at launch would otherwise offer "On this episode" and aim the
     /// Margin hours past where the phone stopped, at the episode's end (#6426). Nil when the board names no item, or is
-    /// stale and the phone can't be asked, so Home stays the single Record.
+    /// stale and the phone can't be asked, so Home stays the single Record. A paused item goes after
+    /// `WatchContract.pausedItemShownFor` from when it was paused (#6708).
     public func nowPlaying(now: Date, phoneReachable: Bool) -> WatchNowPlaying? {
         guard let playing = board?.nowPlaying, let made = boardMadeAt else { return nil }
+        if Self.pausedTooLong(playing, phoneNow: phoneTime(of: now)) { return nil }
         if phoneReachable { return playing }
         return now.timeIntervalSince(made) <= WatchContract.nowPlayingStaleAfter ? playing : nil
+    }
+
+    /// A paused item's `positionAt` is when the phone paused it, or the Watch did (`noteTransport`): the phone sends a
+    /// paused item again only when it changes (`WatchNowPlayingFeed.shouldPublish`), so the time is not refreshed while it
+    /// sits paused (#6708).
+    static func pausedTooLong(_ playing: WatchNowPlaying, phoneNow: Date) -> Bool {
+        !playing.isPlaying && phoneNow.timeIntervalSince(playing.positionAt) > WatchContract.pausedItemShownFor
     }
 
     /// The item the phone has loaded, for the complication's one tap (#5621): the same rule as Home's.
     public func nowPlayingForOneTap(now: Date, phoneReachable: Bool) -> WatchNowPlaying? {
         nowPlaying(now: now, phoneReachable: phoneReachable)
+    }
+
+    /// Whether a reachable phone's "playing" board is too old to trust without asking again (#6523). The phone sends a
+    /// board only when something changes, so one made long ago may come from a phone app that crashed or was ended while
+    /// playing, and Home would keep "On this episode" with a clock running on. Judged by when the phone made the board
+    /// (`boardMadeAt`), since an old context re-applied at activation is applied "now" (#6426). False out of reach, where
+    /// `nowPlaying` already ages the board, and for a paused board, whose position does not move on. `lastAskedAt` (the
+    /// Watch's clock) keeps the Watch from asking more often than once per `WatchContract.playingBoardRecheckAfter`.
+    public func playingBoardNeedsRecheck(now: Date, phoneReachable: Bool, lastAskedAt: Date? = nil) -> Bool {
+        guard isPlayingBoardUnconfirmed(now: now, phoneReachable: phoneReachable) else { return false }
+        guard let lastAskedAt else { return true }
+        return now.timeIntervalSince(lastAskedAt) >= WatchContract.playingBoardRecheckAfter
+    }
+
+    /// The item Record aims a Margin at, and pauses (#6523): Home's item, except that a reachable phone's "playing" board
+    /// older than `WatchContract.playingBoardRecheckAfter` counts as unknown. The Watch asks the phone first and waits up
+    /// to `WatchContract.playingBoardRecheckWait`; an answer brings a fresh board, so only a phone that didn't answer in
+    /// time leaves the Margin unaimed, with no pause sent and so no Play sent later to an item nobody was hearing.
+    public func nowPlayingForRecord(now: Date, phoneReachable: Bool) -> WatchNowPlaying? {
+        if isPlayingBoardUnconfirmed(now: now, phoneReachable: phoneReachable) { return nil }
+        return nowPlaying(now: now, phoneReachable: phoneReachable)
+    }
+
+    private func isPlayingBoardUnconfirmed(now: Date, phoneReachable: Bool) -> Bool {
+        guard phoneReachable, board?.nowPlaying?.isPlaying == true else { return false }
+        guard let made = boardMadeAt else { return true }
+        return now.timeIntervalSince(made) > WatchContract.playingBoardRecheckAfter
     }
 
     /// Where the item is now, by the phone's clock as the Watch works it out. Nil when the board names no item.
@@ -454,6 +783,18 @@ public struct WatchSessionModel: Codable, Equatable, Sendable {
         local = session // shown running until the phone's board agrees
         lastEnded = nil
         endNote = nil
+        return session.id
+    }
+
+    /// "Your place" set on the Watch (#6527 item 4): the running session's source was at `clockMs` at `at`. Updates the
+    /// Watch's own copy at once, so the state line reads "about 1:23" before the phone answers; the phone's next board
+    /// carries what it set. Returns the session's id, to send, or nil when no session runs.
+    public mutating func setClock(clockMs: Int, at: Date, now: Date) -> String? {
+        guard let (session, _) = running(now: now) else { return nil }
+        let sinceStart = WatchContract.milliseconds(seconds: max(0, at.timeIntervalSince(session.startedAt)))
+        let start = clockMs - sinceStart
+        if local?.id == session.id { local?.startPositionMs = start }
+        if board?.running?.id == session.id { board?.running?.startPositionMs = start }
         return session.id
     }
 
@@ -576,6 +917,14 @@ public struct WatchRecordingPlan: Equatable, Sendable {
         return .play
     }
 
+    /// The item to mark on a Margin saved with Done, so the phone plays it again (#6695): the item the Watch paused, unless
+    /// the board now names another (the listener moved on). Nil when the Watch paused nothing. Lives here, not beside
+    /// `WatchMarginResumeHold`, because the Watch target compiles this file and not that one.
+    public func resumeItemOnDone(nowPlaying current: WatchNowPlaying?) -> String? {
+        guard resumeOnEnd(nowPlaying: current) != nil, let pausedItemId, !pausedItemId.isEmpty else { return nil }
+        return pausedItemId
+    }
+
     public init(target: WatchRecordingTarget, itemTarget: WatchItemTarget? = nil, pausedPhone: Bool = false, pausedItemId: String? = nil) {
         self.target = target
         self.itemTarget = itemTarget
@@ -685,5 +1034,150 @@ public enum WatchLevelMeter {
         guard barProportions.indices.contains(index) else { return 0 }
         let clamped = min(1, max(0, fraction))
         return barProportions[index] * (restingHeight + (1 - restingHeight) * clamped)
+    }
+}
+
+// MARK: - The Watch's saved state (#6549)
+
+/// What the Watch keeps across launches, in `WatchLinkState.json`.
+///
+/// Each part decodes on its own, with defaults for what is missing, so a later build that adds a field to one part
+/// doesn't cost the ledger of held Margins. A part that doesn't decode is noted in the decoder's
+/// `WatchStateDecoding.reportKey`, and `WatchLinkStateFile.read` keeps the file aside before the app writes over it.
+public struct WatchLinkState: Codable, Equatable, Sendable {
+    public var ledger: WatchMarginLedger
+    public var model: WatchSessionModel
+    public var seq: Int
+
+    public init(ledger: WatchMarginLedger, model: WatchSessionModel, seq: Int) {
+        self.ledger = ledger
+        self.model = model
+        self.seq = seq
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case ledger, model, seq
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        ledger = WatchStateDecoding.part(WatchMarginLedger.self, in: container, forKey: .ledger, decoder: decoder) ?? WatchMarginLedger()
+        model = WatchStateDecoding.part(WatchSessionModel.self, in: container, forKey: .model, decoder: decoder) ?? WatchSessionModel()
+        seq = WatchStateDecoding.part(Int.self, in: container, forKey: .seq, decoder: decoder) ?? 0
+    }
+}
+
+/// Tolerant decoding for the Watch's saved state: a part or a row that fails is left out and noted, never thrown.
+public enum WatchStateDecoding {
+    /// What a decode left out, by coding path, such as `ledger.held[2]` or `model.board`.
+    public final class Report: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _lost: [String] = []
+
+        public init() {}
+
+        public var lost: [String] {
+            lock.lock()
+            defer { lock.unlock() }
+            return _lost
+        }
+
+        func note(_ path: [CodingKey], _ key: CodingKey, index: Int? = nil) {
+            var name = (path + [key]).map(\.stringValue).joined(separator: ".")
+            if let index { name += "[\(index)]" }
+            lock.lock()
+            _lost.append(name)
+            lock.unlock()
+        }
+    }
+
+    /// Put a `Report` under this key in a decoder's `userInfo` to learn what was left out.
+    public static let reportKey = CodingUserInfoKey(rawValue: "com.spokenmargins.watch.stateDecodeReport")!
+
+    private static func report(_ decoder: Decoder) -> Report? { decoder.userInfo[reportKey] as? Report }
+
+    /// One part: nil when absent, nil and noted when present but unreadable.
+    static func part<T: Decodable, K: CodingKey>(
+        _ type: T.Type, in container: KeyedDecodingContainer<K>, forKey key: K, decoder: Decoder
+    ) -> T? {
+        do {
+            return try container.decodeIfPresent(type, forKey: key)
+        } catch {
+            report(decoder)?.note(container.codingPath, key)
+            return nil
+        }
+    }
+
+    /// A list whose rows decode one by one: an unreadable row is left out and noted; an absent or unreadable list reads
+    /// as empty.
+    static func rows<T: Decodable, K: CodingKey>(
+        _ type: T.Type, in container: KeyedDecodingContainer<K>, forKey key: K, decoder: Decoder
+    ) -> [T] {
+        guard container.contains(key) else { return [] }
+        guard var list = try? container.nestedUnkeyedContainer(forKey: key) else {
+            if (try? container.decodeNil(forKey: key)) != true { report(decoder)?.note(container.codingPath, key) }
+            return []
+        }
+        var rows: [T] = []
+        while !list.isAtEnd {
+            let index = list.currentIndex
+            if let row = try? list.decode(type) {
+                rows.append(row)
+            } else {
+                report(decoder)?.note(container.codingPath, key, index: index)
+                // Step past the unreadable row.
+                guard (try? list.decode(Skipped.self)) != nil else { break }
+            }
+        }
+        return rows
+    }
+
+    private struct Skipped: Decodable {
+        init(from decoder: Decoder) throws {}
+    }
+}
+
+/// Reads `WatchLinkState.json` without ever losing it (#6549). When a part was left out, or the file doesn't read at
+/// all, a copy is kept beside it as `WatchLinkState.unreadable-<seconds>.json` before the app's next save writes over
+/// the original, so a later build can still recover what this one couldn't read. The newest three copies are kept.
+public enum WatchLinkStateFile {
+    public struct Read: Sendable {
+        /// Nil when there is no file, or nothing in it could be read.
+        public var state: WatchLinkState?
+        /// What was left out, by coding path; `["file"]` when the file didn't read at all.
+        public var lost: [String]
+        /// The copy kept aside, when anything was lost and the copy was written.
+        public var keptAside: URL?
+    }
+
+    public static let keptAsideLimit = 3
+    static let asidePrefix = "WatchLinkState.unreadable-"
+
+    public static func read(_ url: URL, now: Date = Date(), fileManager: FileManager = .default) -> Read {
+        guard let data = try? Data(contentsOf: url) else { return Read(state: nil, lost: [], keptAside: nil) }
+        let report = WatchStateDecoding.Report()
+        let decoder = WatchContractCoding.decoder
+        decoder.userInfo[WatchStateDecoding.reportKey] = report
+        let state = try? decoder.decode(WatchLinkState.self, from: data)
+        let lost = state == nil ? ["file"] : report.lost
+        guard !lost.isEmpty else { return Read(state: state, lost: [], keptAside: nil) }
+        return Read(state: state, lost: lost, keptAside: keepAside(data, beside: url, now: now, fileManager: fileManager))
+    }
+
+    private static func keepAside(_ data: Data, beside url: URL, now: Date, fileManager: FileManager) -> URL? {
+        let directory = url.deletingLastPathComponent()
+        let aside = directory.appendingPathComponent("\(asidePrefix)\(Int(now.timeIntervalSince1970)).json")
+        guard (try? data.write(to: aside, options: .atomic)) != nil else { return nil }
+        let copies = ((try? fileManager.contentsOfDirectory(atPath: directory.path)) ?? [])
+            .filter { $0.hasPrefix(asidePrefix) && $0.hasSuffix(".json") }
+            .sorted { seconds($0) > seconds($1) }
+        for name in copies.dropFirst(keptAsideLimit) {
+            try? fileManager.removeItem(at: directory.appendingPathComponent(name))
+        }
+        return aside
+    }
+
+    private static func seconds(_ name: String) -> Int {
+        Int(name.dropFirst(asidePrefix.count).dropLast(".json".count)) ?? 0
     }
 }

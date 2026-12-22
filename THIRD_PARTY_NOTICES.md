@@ -192,6 +192,16 @@ Audio only, no model file: scripts/render-welcome-piece.sh speaks our own script
 
 Runs the downloadable Kokoro voice's Core ML stages on the Neural Engine and CPU (#2705). Only the KokoroPipeline product is linked; the text front end reads misaki's gold and silver dictionaries first (hexgrad, Apache-2.0, downloaded with the voice) and falls back to the bundled Kitten voice's, respelled with misaki's espeak table.
 
+### Sample paper: "Ten simple rules for reading a scientific paper"
+
+- Licence: CC-BY-4.0
+- From: Maureen A. Carey, Kevin L. Steiner and William A. Petri Jr, PLOS Computational Biology 16(7): e1008032, 2020
+- Source: <https://doi.org/10.1371/journal.pcbi.1008032>
+- Where: `App/SpokenMarginsApp/Resources/SamplePaper`
+- Licence text: [SAMPLE_PAPER_LICENSE.txt](App/SpokenMarginsApp/Resources/SamplePaper/SAMPLE_PAPER_LICENSE.txt), <https://creativecommons.org/licenses/by/4.0/>
+
+The publisher's PDF, unchanged, offered as "Try a sample paper" on the first-run document sheet (#5603).
+
 ## Downloaded, not distributed here
 
 Fetched on request. They are not in this repository or in the app. Where the voice catalog (#1818) publishes the current address and licence text, it is the reference.

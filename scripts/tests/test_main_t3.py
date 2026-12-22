@@ -177,8 +177,19 @@ class IssueTests(unittest.TestCase):
         nodes = [{'oid': SHA, 'status': {'context': {'state': 'SUCCESS'}}}, {'oid': 'c' * 40, 'status': None},
                  {'oid': 'd' * 40, 'status': {'context': {'state': 'FAILURE'}}},
                  {'oid': GREEN, 'status': {'context': {'state': 'SUCCESS'}}}]
+        for here, parent in zip(nodes, nodes[1:] + [None]):
+            here['parents'] = {'nodes': [{'oid': parent['oid']}] if parent else []}
         self.assertEqual(M.last_green(nodes, exclude=SHA), GREEN)
         self.assertIsNone(M.last_green(nodes[1:3]))
+
+    def test_last_green_follows_ancestry_not_commit_date(self):
+        """#6721: GitHub lists a history by commit date, so a parent whose clock ran ahead is listed before its child."""
+        child, parent = 'e' * 40, 'f' * 40
+        at = lambda oid, up, state: {'oid': oid, 'parents': {'nodes': [{'oid': up}] if up else []},
+                                     'status': {'context': {'state': state}}}
+        nodes = [at(SHA, child, 'FAILURE'), at(parent, None, 'SUCCESS'), at(child, parent, 'SUCCESS')]
+        self.assertEqual(M.last_green(nodes, exclude=SHA), child)
+        self.assertIn('parents(first: 1)', M.HISTORY_QUERY)
 
     def test_body_names_tests_messages_green_and_merges_and_round_trips_its_state(self):
         body = M.issue_body(SHA, 'https://run', self.results, [], GREEN, ['abc1234 Merge pull request #1'])

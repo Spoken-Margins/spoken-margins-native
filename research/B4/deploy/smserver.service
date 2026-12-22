@@ -30,6 +30,21 @@
 # -links-web-url is the web app a share page hands a browser to, so the link plays the
 # Margins with the episode (#2168). The page's script sends only a browser that holds the
 # key, with the key in the # part, and only to this one origin.
+#
+# The quote finder (#6376, POST /api/v1/quote) is OFF: no -quote-* flags are set, so it
+# answers 503 "unconfigured", and the "quote" switch is off by default ("disabled").
+# Leave it off until a session has measured how fast whisper.cpp transcribes a minute of
+# audio on this box. Then add to ExecStart, with real paths:
+#   -quote-ffmpeg /usr/bin/ffmpeg -quote-whisper /usr/local/bin/whisper-cli
+#   -quote-model /usr/local/share/whisper/ggml-base.bin
+#   -quote-per-ip-per-hour 20 -quote-per-address-per-hour 30
+#   -quote-minutes-per-day 300 -quote-concurrent 1
+# and optionally -quote-ffmpeg-args / -quote-whisper-args (whisper-cli reading WAV on
+# stdin with "-f -" is not yet checked on the box's build). Both programs run as children
+# of this service and share its limits below: MemoryMax=128M is too small for a whisper
+# model (raise it, e.g. to 512M for base), CPUQuota=50% slows transcription, and
+# MemoryDenyWriteExecute=yes must be checked against the installed binaries. Then
+#   runuser -u smserver -- smserver switch -public @SERVER_ROOT@ quote on
 [Unit]
 Description=Spoken Margins server (bridge and attestation)
 After=network-online.target

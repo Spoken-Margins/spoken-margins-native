@@ -37,7 +37,16 @@
     "pack-fixture-02",
     "pack-fixture-03",
     "pack-fixture-05"
-   ]
+   ],
+   "taster": {
+    "url": "https://writer.example.com/p/a-good-part",
+    "title": "A good part",
+    "source": "The Weekly Essay",
+    "quote": "This is the passage the taster opens at, long enough to find.",
+    "note": "Why this passage is the one to hear first.",
+    "minutes": 20,
+    "startPercent": 49
+   }
   },
   {
    "id": "science-fixture",

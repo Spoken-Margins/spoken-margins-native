@@ -193,7 +193,8 @@ final class AddMarginPictureAppTests: XCTestCase {
             guard let label = child.label, label.hasPrefix("_") else { return nil }
             return (label, String(describing: type(of: child.value)).contains("Optional"))
         }
-        XCTAssertEqual(Set(parameters.map(\.name)), ["_text", "_item", "_picture"])
+        // "Check the Picture Later" (#5838) is optional too: `text` stays the only one Siri must ask for.
+        XCTAssertEqual(Set(parameters.map(\.name)), ["_text", "_item", "_picture", "_checkLater"])
         XCTAssertEqual(parameters.filter { !$0.optional }.map(\.name), ["_text"])
     }
 

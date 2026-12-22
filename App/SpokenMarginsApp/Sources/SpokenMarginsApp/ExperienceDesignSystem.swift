@@ -507,6 +507,11 @@ extension AppColors {
     static let ochreText = dynamicColor(AppSemanticColorRGB.ochreText)
     /// Warning copy and its icon, in place of the system orange (#1920).
     static let warningText = dynamicColor(AppSemanticColorRGB.warningText)
+    /// Text and icons on a `captureBackground` card, which is pale yellow in both appearances (#6739): `ochreText`,
+    /// `secondaryText` and `evergreen` turn light in dark mode, so a capture card uses these fixed ones instead.
+    static let captureOchreText = dynamicColor(AppSemanticColorRGB.captureOchreText)
+    static let captureSecondaryText = dynamicColor(AppSemanticColorRGB.captureSecondaryText)
+    static let captureEvergreen = dynamicColor(AppSemanticColorRGB.captureEvergreen)
 }
 
 extension AppColors {

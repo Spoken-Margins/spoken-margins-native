@@ -15,12 +15,12 @@ final class StoreReaderTodaysMarginsTests: XCTestCase {
         return try SQLiteSessionStore(path: path)
     }
 
-    private func seed(_ store: SQLiteSessionStore, itemId: String, title: String, deleted: Bool = false, margins: [(String, Date, String)]) throws {
+    private func seed(_ store: SQLiteSessionStore, itemId: String, title: String, deleted: Bool = false, sessionId: String? = nil, margins: [(String, Date, String)]) throws {
         try store.saveItem(Item(
             id: itemId, title: title, mediaType: "text", text: "Body text that must not be needed.", externalReference: nil,
             status: "ready", deletedAt: deleted ? Date(timeIntervalSince1970: 1_000) : nil))
         let session = Session(
-            id: "s-\(itemId)", itemId: itemId, status: "in_progress", phase: .itemPlayback, currentTargetType: .itemTextTTS,
+            id: sessionId ?? "s-\(itemId)", itemId: itemId, status: "in_progress", phase: .itemPlayback, currentTargetType: .itemTextTTS,
             currentTargetId: itemId, position: Position(), completionPercent: 10, playbackRate: 1)
         try store.saveSession(session)
         for (id, created, words) in margins {
@@ -54,8 +54,10 @@ final class StoreReaderTodaysMarginsTests: XCTestCase {
         let store = try makeStore()
         let noon = Date(timeIntervalSince1970: 1_794_484_800) // 2026-11-12 12:00 UTC
         let nextMorning = noon.addingTimeInterval(21 * 3_600)
-        try seed(store, itemId: "m", title: "Meeting", margins: [("saved-1", nextMorning, "made yesterday, saved today")])
-        let madeAt = ["saved-1": noon.addingTimeInterval(-7_200)]
+        // The live-session placer saves a session's Margins in the item's live-session session (#6435).
+        try seed(store, itemId: "m", title: "Meeting", sessionId: LiveSessionMarginPlacer.sessionId(itemId: "m"),
+                 margins: [("saved-1", nextMorning, "made yesterday, saved today")])
+        let madeAt = [LiveSessionMarginPlacer.savedKey(itemId: "m", savedId: "saved-1"): noon.addingTimeInterval(-7_200)]
         let reader = StoreReader(store)
 
         let onTheDayMade = try await reader.todaysMargins(on: noon, calendar: calendar, madeAt: madeAt)

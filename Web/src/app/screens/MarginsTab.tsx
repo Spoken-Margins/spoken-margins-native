@@ -9,7 +9,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { formatClock } from '../../shared/clock.ts';
 import type { Margin } from '../../shared/model.ts';
 import { useData } from '../data.tsx';
-import { BubbleIcon, BubbleOffIcon, CheckIcon, DownIcon, PlayIcon, SkipBackIcon, SkipIcon, StarIcon } from '../icons.tsx';
+import { BubbleIcon, BubbleOffIcon, CheckIcon, CloseIcon, DownIcon, PlayIcon, SkipBackIcon, SkipIcon, StarIcon } from '../icons.tsx';
 import {
   AUTOPLAY_CHOICES, CONSTANTS, LABELS, autoplayTitle, threads, type Autoplay, type NextMargin, type Row,
 } from '../logic/margins-control-center.ts';
@@ -17,6 +17,7 @@ import { plainError } from '../logic/messages.ts';
 import { AFTER_OTHERS_START, AFTER_OTHERS_WORDS, firesByItself } from '../logic/margin-autoplay.ts';
 import { replyMarginName } from '../logic/reply-words.ts';
 import type { SecondListen } from '../logic/quiet-listen.ts';
+import { againParts } from '../logic/now-status.ts';
 import { shownStar, starTapWrites } from '../logic/star.ts';
 import { NotSavedError } from '../logic/storage.ts';
 import { useUi } from '../ui.tsx';
@@ -196,9 +197,16 @@ function MarginRowView({ row, parent, props }: { row: Row; parent: Row | undefin
             Reply
           </button>
         )}
-        {/* A Margin with no time (after the others) plays where the listener is when tapped, as in the app. */}
-        {!playing && (row.startHereMs !== null || row.timeMs === null) && (
-          <button type="button" className="mc-start" onClick={() => props.onStart(row)}>
+        {/* A Margin with no time (after the others) plays where the listener is when tapped, as in the app. While its
+            Margin plays, the start keeps its room, hidden and out of reach, so Reply beside it never moves (#6682). */}
+        {(row.startHereMs !== null || row.timeMs === null) && (
+          <button
+            type="button"
+            className="mc-start"
+            // Hidden this way, it can't be tapped, focused or read, and its room stays.
+            style={playing ? { visibility: 'hidden' } : undefined}
+            onClick={() => props.onStart(row)}
+          >
             {props.context === 'arrival' || row.timeMs === null ? <PlayIcon size={18} /> : ahead ? <SkipIcon /> : <SkipBackIcon />}
             {row.timeMs === null ? AFTER_OTHERS_START : LABELS.rowStart[props.context]}
           </button>
@@ -261,8 +269,13 @@ export function NextMarginPill({
   onQuiet = () => undefined,
   onAgain = () => undefined,
   onSkip,
+  done,
+  onHideDone = () => undefined,
 }: {
   next: NextMargin | null;
+  /** Every one of the sender's Margins was heard and the last is behind (#5857): "That was X's last Margin", tap to hide. */
+  done?: { who: string };
+  onHideDone?: () => void;
   quiet?: boolean;
   /** A friend's Margin is playing: the pill is how to be done with it and carry on from here (#4473, #5801). */
   onSkip?: () => void;
@@ -303,12 +316,35 @@ export function NextMarginPill({
       </div>
     );
   }
+  if (done && !again) {
+    return (
+      <div className="mc-pill mc-pill-done" data-testid="margins-pill">
+        {/* One button, like "Margins off": a label beside a separate ✕ was the two-part shape Cole called unclear (#5801). */}
+        <button type="button" className="mc-pill-main" aria-label={`That was ${done.who}’s last Margin. Tap to hide.`} onClick={onHideDone} data-testid="margins-done">
+          <BubbleIcon size={20} />
+          {/* A long name gives way, never "last Margin": the name alone shrinks and ends in "…". */}
+          <span className="mc-done-words">
+            <span className="mc-done-fixed">That was{'\u00a0'}</span>
+            <span className="mc-done-who">{done.who}</span>
+            <span className="mc-done-fixed">’s last Margin</span>
+          </span>
+          <CloseIcon />
+        </button>
+      </div>
+    );
+  }
   if (again) {
+    const parts = againParts(again.whose, again.minutes);
     return (
       <div className="mc-pill mc-pill-again" data-testid="margins-pill">
-        <button type="button" className="mc-pill-main" onClick={() => onAgain(again)} data-testid="skip-to-margins">
+        <button type="button" className="mc-pill-main" aria-label={again.label} onClick={() => onAgain(again)} data-testid="skip-to-margins">
           <BubbleIcon size={20} />
-          {again.label}
+          {/* One line: a long name alone gives way with "…", in one span with "’s Margins" (#6682). */}
+          <span className="mc-done-words">
+            <span className="mc-done-fixed">{parts.before.replace(/ $/, '\u00a0')}</span>
+            {parts.name !== undefined && <span className="mc-done-who">{parts.name}</span>}
+            <span className="mc-done-fixed">{parts.after}</span>
+          </span>
         </button>
       </div>
     );

@@ -41,6 +41,13 @@ extension SavedFolderSetting {
         return values.name
     }
 
+    /// The folder's path from a bookmark, without resolving it: how a folder the app has lost access to is recognised
+    /// when the listener picks it again (#5641).
+    static func folderPath(inBookmark data: Data) -> String? {
+        guard let values = try? URL.resourceValues(forKeys: [.pathKey], fromBookmarkData: data) else { return nil }
+        return values.path
+    }
+
     #if os(macOS)
     private static var creationOptions: URL.BookmarkCreationOptions { [.withSecurityScope] }
     private static var resolutionOptions: URL.BookmarkResolutionOptions { [.withSecurityScope] }

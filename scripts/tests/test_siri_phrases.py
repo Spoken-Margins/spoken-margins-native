@@ -23,7 +23,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 APP = ROOT / "App"
 PROVIDER = APP / "SpokenMarginsApp" / "Sources" / "SpokenMarginsApp" / "SpokenMarginsAppShortcuts.swift"
-HELP = APP / "SpokenMarginsApp" / "Sources" / "SpokenMarginsApp" / "HelpScreen.swift"
+# Help's Siri lines moved to the "Without the screen" page, reached from Help › Margins (#5877).
+HELP = APP / "SpokenMarginsApp" / "Sources" / "SpokenMarginsApp" / "MarginsAwayHelp.swift"
 TOKEN = r"\(.applicationName)"
 # The "<verb> a Margin to/with/for/on <app>" shape is the one Siri gave to Reminders (#3893). The "Add a Margin to/with
 # <app>" forms are registered anyway (#4814); every other verb, and "for"/"on", stay out until a phone check clears them.
@@ -130,9 +131,9 @@ class SiriPhraseTests(unittest.TestCase):
         self.assertEqual(required, ["text"])
 
     def test_the_phrases_help_teaches_are_registered(self):
-        line = next((l for l in HELP.read_text().splitlines() if "Hands-free: say" in l), None)
-        self.assertIsNotNone(line, "Help must keep a 'Hands-free: say ...' line that teaches the phrases")
-        taught = re.findall(r'\\"(.*?)\\"', line)
+        line = next((l for l in HELP.read_text().splitlines() if "static let siriPhrases" in l), None)
+        self.assertIsNotNone(line, "The Without the screen page must keep the siriPhrases it teaches")
+        taught = re.findall(r'"(.*?)"', line.split("=", 1)[1])
         self.assertGreaterEqual(len(taught), 2, "Help lists more than one phrase that works")
         registered = {p.replace(TOKEN, "Spoken Margins").lower() for p in _phrases()}
         for phrase in taught:

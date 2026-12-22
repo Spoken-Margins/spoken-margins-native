@@ -59,6 +59,9 @@ struct ExperienceItemDetailScreen: View {
     @State private var showsDrafts = false
     @State private var earlierDraftMargins: DraftDetail.EarlierMargins?
     @State private var makesDraftOf = false
+    /// Hear less (#5875) for an item from a followed show, and a rule-guard refusal it hands back once closed.
+    @State private var hearLessTarget: ShowLessTarget?
+    @State private var hearLessRefusal: ListeningRuleScreens.Refusal?
     /// The friend help, from a friend's episode whose download failed (#5268).
     @State private var helpTopic: FriendHelpTopic?
     /// "Report this answer" or "Stop answers through this link" picked in the ⋯ menu (#5818).
@@ -71,6 +74,10 @@ struct ExperienceItemDetailScreen: View {
     /// The kept copy of this item's Word document, when it was added as one and this iPhone holds its file: the only
     /// case the menu offers "Export Word document with Margins" (#4595).
     @State private var keptWordOriginal: URL?
+    /// Line Up on a saved live session's item (#6301): what it offers, the sheet, and a count that reads it again.
+    @State private var lineUpOffer: Gate1AppModel.SavedSessionLineUpOffer?
+    @State private var lineUpSheet: Gate1AppModel.SavedSessionLineUpOffer?
+    @State private var lineUpReads = 0
     @State private var pdfExport: PDFCommentExportModel?
     /// A tap on Play or "Skip to …" made before its start is possible, kept until it can run (#3788).
     @StateObject private var arrival = FriendArrivalPresenter()
@@ -105,6 +112,37 @@ struct ExperienceItemDetailScreen: View {
         keptPDFOriginal = isPDF && kept?.kind == .pdf ? kept?.url : nil
         // The kept file's own kind is authoritative for Word: a file named "x.pdf.docx" reads as a PDF row by its name.
         keptWordOriginal = kept?.kind == .docx ? kept?.url : nil
+    }
+
+    /// Line Up with a Transcript on a saved live session's item, and once lined up, Line Up Again and Undo Line Up
+    /// (#6301 Design).
+    @ViewBuilder
+    private func lineUpMenuItems(_ offer: Gate1AppModel.SavedSessionLineUpOffer) -> some View {
+        Button(offer.canUndo ? "Line Up Again" : "Line Up with a Transcript", systemImage: "text.line.first.and.arrowtriangle.forward") {
+            lineUpSheet = offer
+        }
+        .accessibilityIdentifier("item.menu.lineUp")
+        if offer.canUndo {
+            Button("Undo Line Up", systemImage: "arrow.uturn.backward") { undoLineUp(itemId: offer.itemId) }
+                .accessibilityIdentifier("item.menu.lineUp.undo")
+        }
+    }
+
+    private func undoLineUp(itemId: String) {
+        // The player lets go of the item before its Margins move back, as for Line Up.
+        model.hangTelemetry.labels.scoped("savedSessionLineUpRelease") { model.releaseSavedSessionFromPlayer(itemId: itemId) }
+        Task {
+            do {
+                try await model.undoSavedSessionLineUp(itemId: itemId)
+                // Labelled, so a hang here reports its operation (#2255).
+                model.hangTelemetry.labels.scoped("savedSessionLineUpUndone") {
+                    model.reportConfirmation(Gate1AppModel.savedSessionLineUpUndoneLine)
+                }
+            } catch {
+                model.reportFailure(error, context: "Couldn't undo the line-up")
+            }
+            lineUpReads += 1
+        }
     }
 
     private func openPDFExport() {
@@ -232,6 +270,10 @@ struct ExperienceItemDetailScreen: View {
           // "Draft 2 of 2 ›" sits at the top of the scroll, right above the title (#5523).
           DraftLine(drafts: model.selectedItem.drafts) { showsDrafts = true }
           AnyView(hero)
+          // Where this draft changed, and where the draft before it had Margins on revised passages (#6006).
+          if let changes = model.selectedItem.drafts.offeredChanges, model.draftChangesCanPlay(itemId: model.selectedItem.id) {
+              DraftChangeStrip(plan: changes) // only with the run it maps (Design: the strip shows only when the run is offered)
+          }
           if let question = model.selectedItem.drafts.question {
               DraftQuestionPanel(
                   itemId: model.selectedItem.id, question: question,
@@ -325,6 +367,7 @@ struct ExperienceItemDetailScreen: View {
                 model.openExport(sessionId: model.selectedItem.sessions.first?.id)
             }
             .disabled(model.selectedItem.sessions.isEmpty)
+            if let lineUpOffer { lineUpMenuItems(lineUpOffer) }
             // A copy of the PDF with the listener's own Margins as comments (#4338). For every PDF item: with no
             // copy on this iPhone the sheet asks for the file. Off while the item has no Margin of the listener's own.
             if isPDFItem {
@@ -338,6 +381,18 @@ struct ExperienceItemDetailScreen: View {
                     .disabled(model.ownMargins(itemId: model.selectedItem.id).isEmpty)
                     .accessibilityIdentifier("item.menu.exportWord.button")
             }
+            // Someone else's paper (#5603): kept out of notes, Readwise and Zotero, and "Send the paper back" when the
+            // listener stops. Only on a PDF or Word document.
+            if isPDFItem || keptWordOriginal != nil {
+                Toggle(isOn: Binding(
+                    get: { model.selectedItem.feedbackPaper },
+                    set: { model.setFeedbackPaper(itemId: model.selectedItem.id, $0) }
+                )) {
+                    Label(PaperBack.markTitle, systemImage: "person.text.rectangle")
+                }
+                .accessibilityIdentifier("item.menu.theirPaper.toggle")
+                .accessibilityHint("Someone else's paper you're giving feedback on: kept out of your notes, Readwise and Zotero, with Send the paper back when you stop")
+            }
             quickActionButtons
             // Find the good parts (#5475): Labs on, a long text item.
             if GoodPartsLabs.offers(labsOn: goodPartsLabsOn, item: model.selectedItem) {
@@ -349,19 +404,12 @@ struct ExperienceItemDetailScreen: View {
                 Button("Make it a draft of…", systemImage: "doc.on.doc") { makesDraftOf = true }
                     .accessibilityIdentifier("item.menu.makeDraftOf.button")
             }
-            // An episode or post from a followed show (#4046 PR 12): the same mark the Show screen writes.
+            // An episode or post from a followed show: Hear less… (#5875, was Show less like this, #4046 PR 12). An item
+            // from an unfollowed show, a friend or a file gets none.
             if let target = showLessTarget {
-                let marked = model.showLessMark(entryId: target.entryId, itemId: target.item.id) != nil
-                Button(ShowLessWords.menuTitle(isMarked: marked), systemImage: ShowLessWords.symbol) {
-                    Task {
-                        if marked {
-                            await model.unmarkShowLess(entryId: target.entryId, itemId: target.item.id)
-                        } else {
-                            await model.markShowLess(target.mark)
-                        }
-                    }
-                }
-                .accessibilityIdentifier("item.menu.showLess.button")
+                Button(HearLessWords.menuTitle, systemImage: HearLessWords.menuSymbol) { hearLessTarget = target }
+                    .accessibilityHint(HearLessWords.menuHint)
+                    .accessibilityIdentifier("item.menu.hearLess.button")
             }
             if episodeLinkStatus.canLink && !episodeLinkStatus.canChange {
                 Button("Episode can't change: friends' Margins are on it", systemImage: "link") {}
@@ -425,6 +473,11 @@ struct ExperienceItemDetailScreen: View {
             .task(id: "\(model.selectedItem.id)|\(model.libraryItems.contains { $0.id == model.selectedItem.id })") {
                 await refreshKeptOriginal()
             }
+            .task(id: "\(model.selectedItem.id)|\(lineUpReads)") {
+                let id = model.selectedItem.id
+                let offer = await model.savedSessionLineUpOffer(itemId: id)
+                if id == model.selectedItem.id { lineUpOffer = offer }
+            }
             .task(id: WrittenMarginReadings.waitingKey(model.selectedItem)) { WrittenMarginReadings.prepare(newSharedMargins) } // readings ready before "Skip to the Margins" (#3365)
             .task {
                 await sentLinks.load() // the listener's own links, so opening one never signals it (#5275)
@@ -452,6 +505,20 @@ struct ExperienceItemDetailScreen: View {
                 }
                 .environmentObject(model) // the Tidy version card it opens acts through the model (#4339)
             }
+            .trackedSheet(item: $lineUpSheet) { offer in
+                LiveSessionLineUpView(offer: offer) { count, name in
+                    lineUpSheet = nil
+                    lineUpReads += 1
+                    model.reportConfirmation(
+                        Gate1AppModel.savedSessionLinedUpLine(count: count, transcriptName: name),
+                        action: UserFeedbackEvent.Action(
+                            title: "Undo", accessibilityLabel: "Undo Line Up", identifier: "item.lineUp.undo.banner",
+                            perform: { undoLineUp(itemId: offer.itemId) }
+                        )
+                    )
+                }
+                .environmentObject(model)
+            }
             .trackedSheet(item: $collectionItem) { item in
                 ItemCollectionSheet(item: item).environmentObject(model)
             }
@@ -466,6 +533,18 @@ struct ExperienceItemDetailScreen: View {
             }
             .trackedSheet(isPresented: $showsReadingView) {
                 MarginsReadingView(itemId: model.selectedItem.id, itemTitle: model.selectedItem.title).environmentObject(model)
+            }
+            .trackedSheet(item: $hearLessTarget) { target in
+                HearLessSheet(model: model, subject: .item(target)) { refusal in hearLessRefusal = refusal }
+                    .environmentObject(model)
+            }
+            .alert(
+                hearLessRefusal?.title ?? "",
+                isPresented: Binding(get: { hearLessRefusal != nil }, set: { if !$0 { hearLessRefusal = nil } })
+            ) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(hearLessRefusal?.message ?? "")
             }
             .trackedSheet(isPresented: $showsDrafts) {
                 DraftsSheet(drafts: model.selectedItem.drafts, currentItemId: model.selectedItem.id).environmentObject(model)
@@ -514,7 +593,10 @@ struct ExperienceItemDetailScreen: View {
                 Text("\(model.selectedItem.title) can be restored from Settings.")
             }
             .confirmationDialog("Start a separate listening session?", isPresented: $confirmsNewSession) {
-                Button("Start New Session") { model.startNewSession(id: model.selectedItem.id) }
+                Button("Start New Session") {
+                    model.noteItemStartForStopTrail(id: model.selectedItem.id, trigger: .play) // ends Play the Stops (#5872)
+                    model.startNewSession(id: model.selectedItem.id)
+                }
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("Your existing listening position and Margins remain in their current session.")
@@ -865,6 +947,9 @@ struct ExperienceItemDetailScreen: View {
             if hasFinishedSession { model.endQuietListen(itemId: itemId, reason: .replay) }
             // Friend Margins ahead of the place play in place as the episode reaches them (#3219).
             model.continueListening(itemId: itemId, surface: .itemScreen) { pendingNewMarginsOffer = $0 }
+        case .hearChanges:
+            // A later draft's changed passages only, each after the Margin that asked for it (#6006).
+            if let plan = model.selectedItem.drafts.offeredChanges { model.hearDraftChanges(itemId: itemId, plan: plan) }
         case .reviewOwnMargins:
             // The first of the listener's own Margins Play would still reach, from its lead-in; Next Margin or Skim goes
             // on from there (#5637). Part way through, never one behind the saved place (#5794).
@@ -897,7 +982,11 @@ struct ExperienceItemDetailScreen: View {
             catchUp: catchUp,
             resumesShortOfEnd: catchUp != nil && model.selectedItemCatchUpResumesARelisten(),
             ownParentDurationsMs: catchUp.map { model.catchUpOwnParentLengthsMs($0) } ?? [],
-            ownMargins: MarginsTabSource(model: model).ownRowsAhead(model: model).map(MarginsTabSource.ownWaiting)
+            ownMargins: MarginsTabSource(model: model).ownRowsAhead(model: model).map(MarginsTabSource.ownWaiting),
+            // Only a draft read aloud on the device: a prepared narration's playhead isn't a place in the text (#6006).
+            draftChanges: model.draftChangesCanPlay(itemId: model.selectedItem.id) ? model.selectedItem.drafts.offeredChanges.map {
+                ItemListeningChoices.DraftChangesChoice($0, playbackSpeed: model.speechPlaybackRateMultiplier)
+            } : nil
         )
     }
 
@@ -1197,15 +1286,16 @@ struct ExperienceItemDetailScreen: View {
 
     /// "Make it a draft of…" is for text the listener imported from a file (#5523).
     private var offersMakeDraftOf: Bool {
-        guard !model.selectedItem.id.isEmpty, model.selectedItem.externalReferenceType == "file" else { return false }
-        return model.libraryItems.first { $0.id == model.selectedItem.id }?.mediaType == "text"
+        // File text and PDFs, and pasted text (#6006): the items the draft rules take.
+        guard !model.selectedItem.id.isEmpty else { return false }
+        return model.libraryItems.first { $0.id == model.selectedItem.id }.map(Gate1AppModel.takesPartInDrafts) ?? false
     }
 
     /// One of the listener's own Margins: tap opens it in the Timeline at its place, or its details with no place.
     private func ownMarginRow(_ row: MarginRow) -> some View {
         // A live-session photo sits on the right at standard sizes and under the words at accessibility sizes, so the
         // words keep the row's width (#4180). No photo, no slot.
-        let photo = photoIndex.photo(forMarginId: row.interjection.id)
+        let photo = photoIndex.photo(for: row.interjection)
         let drafts = model.selectedItem.drafts
         let revisedIn = drafts.revisedInByMarginId[row.interjection.id]
         return Button { openRecentMargin(row) } label: {
@@ -1311,7 +1401,10 @@ struct ExperienceItemDetailScreen: View {
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityIdentifier("session.inspect.\(row.session.id)")
-                                Button { model.resumeSession(row.session) } label: {
+                                Button {
+                                    model.noteItemStartForStopTrail(id: row.session.itemId, trigger: .play) // #5872
+                                    model.resumeSession(row.session)
+                                } label: {
                                     Image(systemName: "play.fill").frame(width: 44, height: 44)
                                 }
                                 .buttonStyle(.bordered)

@@ -30,10 +30,12 @@ class VoiceOverLabelNitTests(unittest.TestCase):
         self.assertIn('.accessibilityLabel("Next Margin")', text)
 
     def test_catalog_retry_and_spinner_name_the_show(self):
-        text = _read("CatalogDrawer.swift")
-        for subject in ("entry", "show"):
-            self.assertIn(f'.accessibilityLabel("Retry following \\({subject}.title)")', text)
-            self.assertIn(f'.accessibilityLabel("Following \\({subject}.title)")', text)
+        # The drawer's one show row (catalog rows and search's Shows, #6005) names the show by its `title`; the Pack
+        # screen's rows by `entry.title`.
+        for name, subject in (("CatalogDrawer.swift", "title"), ("CatalogPackScreen.swift", "entry.title")):
+            text = _read(name)
+            self.assertIn(f'.accessibilityLabel("Retry following \\({subject})")', text, name)
+            self.assertIn(f'.accessibilityLabel("Following \\({subject})")', text, name)
 
     def test_decorative_symbols_in_combined_buttons_are_hidden(self):
         for name in ("ExperienceAddSourceFlow.swift", "ExperienceCanonicalNavigationTree.swift",

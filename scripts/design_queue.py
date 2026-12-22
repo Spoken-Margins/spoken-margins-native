@@ -72,8 +72,10 @@ CLOUD_AFTER = dt.timedelta(hours=4)             # a label this old that the Mac 
 DESIGN_HEAD = re.compile(r'^\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*Design\s*(?:\*\*|__)?\s*(?:$|[(:—–-]|\*\*|__)')
 # A Design update replaces some values of the Design above it and leaves the rest standing: "**Design update
 # (2026-12-04): …**". It is not a Design on its own, so it never answers `needs-design` (#5780's audit missed one).
+# A design pass answering an audit has headed the same kind of amendment "**Design ruling**" (#5603, #5873), so both
+# headings are read (#6575); the audit sees either.
 DESIGN_UPDATE_HEAD = re.compile(
-    r'^\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*Design\s+update\s*(?:\*\*|__)?\s*(?:$|[(:—–-]|\*\*|__)', re.I)
+    r'^\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*Design\s+(?:update|ruling)\s*(?:\*\*|__)?\s*(?:$|[(:—–-]|\*\*|__)', re.I)
 # The Mac worker's note or a cloud design thread's (2026-11-29), so both pace a batch the same way.
 STOP_NOTE = re.compile(r'Thread "[^"\n]+" stopping: design pass, (\d+) of (\d+) designed')
 FAULT_NOTE = re.compile(r'Thread "Claude Mac worker \d+" stopping: design pass not run\b')   # never reached the model
@@ -109,7 +111,7 @@ def is_design_comment(comment: dict) -> bool:
 
 
 def is_design_update(comment: dict) -> bool:
-    """A trusted comment whose heading is **Design update**."""
+    """A trusted comment whose heading is **Design update** or **Design ruling**: an amendment to the Design."""
     return comment_trust.trusted(comment) and bool(DESIGN_UPDATE_HEAD.match(first_line(comment.get('body') or '')))
 
 

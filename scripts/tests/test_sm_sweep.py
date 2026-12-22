@@ -133,6 +133,7 @@ def world(comments=(), ready=(), in_progress=(), events=None, refs=None, tick=TI
     router.on(r'^events', [])
     router.on(r'^pulls\?state=open', [])
     router.on(r'^pulls\?state=closed', [])
+    router.on(r'^pulls/\d+/files', [{'filename': 'Packages/SessionKit/Sources/SessionKit/Work.swift'}])
     router.gql['issues'] = {'repository': {'issues': {'pageInfo': {'hasNextPage': False, 'endCursor': None},
                                                       'nodes': list(open_issues)}}}
     router.gql['lookup'] = lambda query, variables: {'repository': {
@@ -195,7 +196,8 @@ class ClaimState(unittest.TestCase):
 
 class GatheringEvidence(unittest.TestCase):
     def ctx(self, **over):
-        base = {'last_comment': {}, 'comments_complete': True, 'pr_for_issue': {}, 'thread_for_issue': {}}
+        base = {'last_comment': {}, 'comments_complete': True, 'pr_for_issue': {}, 'prs_for_issue': {},
+                'thread_for_issue': {}}
         return dict(base, **over)
 
     def test_a_recent_comment_stops_the_search_before_any_extra_call(self):
@@ -505,6 +507,79 @@ class OpenPrProtection(unittest.TestCase):
         self.assertNotIn('stale-claim', rules(actions))
 
 
+class StalledPrsReleaseClaims(unittest.TestCase):
+    """#5699: an open PR kept its issue `in-progress` for as long as it stayed open, so throwaway and dropped PRs held
+    #3713 (draft #4695, since 11-19) and #4438 (#4441, since 11-17) for two weeks. Now only an armed PR, one waiting on
+    the owner's tap or one with the Mac finisher holds a claim on its own; any other counts only by a fresh commit or
+    comment."""
+
+    def claim_of(self, row, comments=(), dates=None):
+        row = dict({'head': 'feed1234', 'draft': False, 'labels': [], 'flags': [], 'issues': [3713]}, **row)
+        router = world(in_progress=[issue(3713, ['in-progress'])], events={3713: [label_event(at(days=14))]},
+                       comments=list(comments), refs={'dates': dates or {'feed1234': at(days=10)}})
+        facts = facts_of(router, [row])
+        return next(c for c in facts['in_progress'] if c['number'] == 3713)
+
+    def test_a_quiet_unarmed_draft_no_longer_holds_the_claim(self):
+        found = self.claim_of(dict(pr(4695, 3713, armed=False), draft=True))
+        self.assertEqual(found['state'], 'stale')
+        self.assertIn('#4695', found['why'])
+        self.assertIn('neither armed nor moving', found['why'])
+
+    def test_a_quiet_unarmed_pr_into_main_no_longer_holds_the_claim(self):
+        self.assertEqual(self.claim_of(pr(4441, 3713, armed=False))['state'], 'stale')
+
+    def test_an_armed_pr_holds_it_however_old(self):
+        found = self.claim_of(pr(4695, 3713, armed=True))
+        self.assertEqual(found['state'], 'active')
+        self.assertIn('is armed', found['why'])
+
+    def test_a_pr_labelled_for_the_owners_tap_holds_it(self):
+        # The labels rule 16 calls unarmed on purpose (UNARMED_ON_PURPOSE): such a PR is never one of its stalled kinds.
+        for row in (dict(pr(4897, 3713, armed=False), tap_listed=True), dict(pr(4897, 3713, armed=False), tapped=True)):
+            with self.subTest(row=row):
+                found = self.claim_of(row)
+                self.assertEqual(found['state'], 'active')
+                self.assertIn("owner's tap", found['why'])
+
+    def test_the_owner_tap_scope_flag_alone_does_not_hold_it(self):
+        # Audit on 9bed581, findings 1 and 2: rule 16 calls an unlabelled `.github/` PR stalled after a quiet week, and
+        # the flag is only set when the diff was readable, so one failed diff read flipped the claim to stale. Now the
+        # flag never counts and whether the scope was read changes nothing: both rows are judged by activity alone.
+        tap = {'code': 'owner-tap', 'severity': 'look', 'detail': 'x'}
+        unknown = {'code': 'scope-unknown', 'severity': 'look', 'detail': 'x'}
+        for flags in ([tap], [unknown]):
+            with self.subTest(flags=flags):
+                self.assertEqual(self.claim_of(dict(pr(4897, 3713, armed=False), flags=flags))['state'], 'stale')
+                self.assertEqual(self.claim_of(dict(pr(4897, 3713, armed=False), flags=flags),
+                                               dates={'feed1234': at(hours=2)})['state'], 'active')
+
+    def test_a_quiet_pr_with_the_mac_finisher_no_longer_holds_it(self):
+        # Audit on 9bed581, finding 1: an unarmed `needs-mac` PR the finisher never touched held the claim for weeks.
+        row = dict(pr(4897, 3713, armed=False), labels=['needs-mac'], mac={'since': at(days=9), 'finisher_active_at': None})
+        found = self.claim_of(row)
+        self.assertEqual(found['state'], 'stale')
+        self.assertIn('#4897', found['why'])
+
+    def test_the_mac_finisher_acting_inside_the_window_holds_it(self):
+        for mac in ({'since': at(days=3), 'finisher_active_at': at(hours=1)}, {'since': at(hours=2), 'finisher_active_at': None}):
+            with self.subTest(mac=mac):
+                row = dict(pr(4897, 3713, armed=False), labels=['needs-mac'], mac=mac)
+                self.assertEqual(self.claim_of(row)['state'], 'active')
+
+    def test_an_unarmed_pr_with_a_fresh_commit_or_comment_holds_it(self):
+        self.assertEqual(self.claim_of(pr(4695, 3713, armed=False), dates={'feed1234': at(hours=2)})['state'], 'active')
+        self.assertEqual(self.claim_of(pr(4695, 3713, armed=False), comments=[note(4695, 'pushed a fix', at(hours=1))])
+                         ['state'], 'active')
+
+    def test_an_unreadable_head_commit_never_releases(self):
+        row = dict(pr(4695, 3713, armed=False), head='feed1234', draft=False, labels=[], flags=[], issues=[3713])
+        router = world(in_progress=[issue(3713, ['in-progress'])], events={3713: [label_event(at(days=14))]})
+        router.on(r'^commits/feed1234$', sm_status.GitHubError('HTTP 502'))
+        found = next(c for c in facts_of(router, [row])['in_progress'] if c['number'] == 3713)
+        self.assertEqual(found['state'], 'unknown')
+
+
 class ReleasingClaims(unittest.TestCase):
     """--apply: the only write, and only for claims the 6-hour rule calls stale."""
 
@@ -541,7 +616,7 @@ class ReleasingClaims(unittest.TestCase):
         self.assertIn(('DELETE', 'issues/50/labels/in-progress', None), self.router.writes)
         self.assertIn(('POST', 'issues/50/labels', {'labels': ['ready']}), self.router.writes)
         comment = next(body for method, path, body in self.router.writes if path == 'issues/50/comments')
-        self.assertIn('no commit, open PR or comment for 6 hours', comment['body'])
+        self.assertIn('no commit, armed PR or comment for 6 hours', comment['body'])
         self.assertIn('[released]', text)
 
     def test_in_progress_comes_off_last_so_a_failed_step_leaves_the_claim_in_place(self):
@@ -1346,6 +1421,46 @@ class QueueState(unittest.TestCase):
         self.assertEqual(found[0]['unblock']['blockers'][0]['at'], '2026-10-13T00:00:00Z')
         self.assertIn('only a check is still owed', found[0]['detail'])
 
+    def test_a_docs_only_part_of_pr_is_not_the_blockers_code(self):
+        # #6619: #6381 said `Part of #6376` and changed only docs/decisions.md; rule 18 then readied #6608.
+        def files(*names):
+            return lambda path: [{'filename': n} for n in names]
+        held = {7: [blocker(5, state='open', labels=['agent-verify'])]}
+        docs = merged_pull(901, 'Part of #5', '2026-10-14T00:00:00Z')
+        code = merged_pull(900, 'Part of #5', '2026-10-13T00:00:00Z')
+
+        def decide(pulls, routes):
+            router = world(open_rest=[rest_issue(7, labels=['area: x'], blocked_by=1)])
+            router.on(r'^pulls\?state=closed', pulls)
+            router.on(r'^issues/(\d+)/dependencies/blocked_by', lambda path: held.get(
+                int(re.search(r'issues/(\d+)', path).group(1)), []))
+            router.on(r'^issues/(\d+)/comments$', [])
+            for number, value in routes.items():
+                router.on(rf'^pulls/{number}/files', value)
+            return router, sweep.decide(facts_of(router))[0]
+
+        _, actions = decide([docs], {901: files('docs/decisions.md')})
+        self.assertNotIn('unblocked', rules(actions))
+        _, actions = decide([docs], {901: files('docs/decisions.md', 'Packages/SessionKit/Sources/SessionKit/A.swift')})
+        self.assertIn('unblocked', rules(actions))
+        router, actions = decide([docs, code], {901: files('docs/decisions.md', 'README.md'),
+                                                900: files('scripts/sm_sweep.py')})
+        found = [a for a in actions if a['rule'] == 'unblocked'][0]
+        self.assertIn('code merged in #900', found['detail'])
+        self.assertEqual(sum(1 for path in router.reads if path.startswith('pulls/90')), 2)
+        _, actions = decide([docs], {901: sm_status.GitHubError('files unreadable')})
+        self.assertNotIn('unblocked', rules(actions))   # unread files never count as landed code
+        self.assertIsNone(sweep.merged_work(None, router))
+
+    def test_a_claim_released_after_a_docs_only_pr_goes_back_as_plain_ready(self):
+        router = world()
+        work = sweep.merged_work([merged_pull(800, 'Part of #50', at(days=1))],
+                                 router.on(r'^pulls/800/files', [{'filename': 'docs/decisions.md'}]))
+        self.assertIsNone(work.get(50))
+        self.assertEqual(work.get(50, {}), {})
+        with self.assertRaises(KeyError):
+            work[50]
+
     def test_one_open_blocker_holds_all_of_it(self):
         _, actions = self.decide([rest_issue(7, labels=['area: x'], blocked_by=1, total=2)],
                                  blockers={7: [blocker(5), blocker(6, state='open')]})
@@ -1356,6 +1471,48 @@ class QueueState(unittest.TestCase):
             with self.subTest(label=label):
                 _, actions = self.decide([rest_issue(7, labels=['area: x', label], total=1)], blockers={7: [blocker(5)]})
                 self.assertNotIn('unblocked', rules(actions))
+
+    def test_a_claimed_issue_is_listed_not_made_ready(self):
+        # #6616: #6519 got `ready` on top of `in-progress` while PR #6592 built it
+        router, actions = self.decide([rest_issue(7, labels=['area: x', 'in-progress'], total=1)],
+                                      blockers={7: [blocker(5)]})
+        self.assertNotIn('unblocked', rules(actions))
+        held = [a for a in actions if a['rule'] == 'unblocked-held']
+        self.assertEqual(held[0]['issues'], [7])
+        self.assertIn('claimed', held[0]['detail'])
+        self.assertFalse([w for w in router.writes if 'labels' in w[1]])
+
+    def test_an_issue_an_open_pr_builds_is_listed_not_made_ready(self):
+        for body in ('Part of #7', 'Closes #7'):
+            with self.subTest(body=body):
+                router = world(open_rest=[rest_issue(7, labels=['area: x'], total=1)])
+                router.on(r'^issues/7/dependencies/blocked_by', [blocker(5)])
+                router.on(r'^issues/7/comments$', [])
+                row = dict(pr(6592), draft=False, builds=sm_status.built_issues({'body': body}))
+                actions, _ = sweep.decide(facts_of(router, rows=[row]))
+                self.assertNotIn('unblocked', rules(actions))
+                held = [a for a in actions if a['rule'] == 'unblocked-held']
+                self.assertIn('built by PR #6592', held[0]['detail'])
+
+    def test_a_draft_or_a_mention_does_not_hold_it(self):
+        for row in (dict(pr(6592), draft=True, builds=[7]),
+                    dict(pr(6592), draft=False, builds=sm_status.built_issues({'body': 'Refs #7, see #7'}))):
+            with self.subTest(row=row):
+                router = world(open_rest=[rest_issue(7, labels=['area: x'], total=1)])
+                router.on(r'^issues/7/dependencies/blocked_by', [blocker(5)])
+                router.on(r'^issues/7/comments$', [])
+                actions, _ = sweep.decide(facts_of(router, rows=[row]))
+                self.assertIn('unblocked', rules(actions))
+                self.assertNotIn('unblocked-held', rules(actions))
+
+    def test_apply_rechecks_the_claim_on_the_live_labels(self):
+        api = world().on(r'^issues/7$', {'state': 'open', 'labels': [{'name': 'in-progress'}]})
+        self.assertIn('skipped', sweep.unblock(api, {'number': 7, 'recheck': False, 'blockers': []}))
+        self.assertEqual(api.writes, [])
+        api = world().on(r'^issues/7$', {'state': 'open', 'labels': []})
+        self.assertIn('skipped', sweep.unblock(api, {'number': 7, 'recheck': False, 'blockers': [],
+                                                     'held': 'built by PR #6592'}))
+        self.assertEqual(api.writes, [])
 
     def test_an_unreadable_dependency_list_is_said_not_assumed_clean(self):
         router = world(open_rest=[rest_issue(7, labels=['area: x'], total=1)])

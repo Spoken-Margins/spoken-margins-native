@@ -25,6 +25,14 @@ public struct DraftLink: Codable, Equatable, Sendable {
         case listener
     }
 
+    /// Why an `asked` item was asked about (#6006). Nil reads as `sameTitle`, which every link before it was; an older
+    /// build ignores the field.
+    public enum AskReason: String, Codable, Sendable {
+        case sameTitle
+        /// Another name, but most of the words.
+        case similarWords
+    }
+
     public var itemId: String
     public var previousItemId: String
     public var state: State
@@ -33,10 +41,11 @@ public struct DraftLink: Codable, Equatable, Sendable {
     /// The drafts before `previousItemId`, newest first, as they were when the link was written. Only read when
     /// `previousItemId` has been deleted for good, so the chain still reaches the draft before it.
     public var earlierItemIds: [String]?
+    public var reason: AskReason?
 
     public init(
         itemId: String, previousItemId: String, state: State, decidedBy: DecidedBy, at: Date = Date(),
-        earlierItemIds: [String]? = nil
+        earlierItemIds: [String]? = nil, reason: AskReason? = nil
     ) {
         self.itemId = itemId
         self.previousItemId = previousItemId
@@ -44,6 +53,7 @@ public struct DraftLink: Codable, Equatable, Sendable {
         self.decidedBy = decidedBy
         self.at = at
         self.earlierItemIds = earlierItemIds
+        self.reason = reason
     }
 }
 

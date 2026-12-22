@@ -231,7 +231,8 @@ public enum StructuredDocumentBuilder {
         version: Int,
         pageCount: Int,
         sourceSHA256: String? = nil,
-        captionTextArea: Bool = true
+        captionTextArea: Bool = true,
+        segmentPerPage: Bool = false
     ) -> StructuredDocument {
         var text = ""
         var length = 0
@@ -251,6 +252,9 @@ public enum StructuredDocumentBuilder {
         // How many lines open a caption with each label, by segment (#4587): every line, placed or not.
         var captionLabelCounts: [String: Int] = [:]
 
+        // The page of the last line kept, for `segmentPerPage`.
+        var lastLinePage: Int?
+
         for line in lines {
             pendingOutline += line.outlineEntries
             var superscripts = line.superscripts
@@ -263,7 +267,10 @@ public enum StructuredDocumentBuilder {
             let cleaned = SpeechTextNormalizer.normalizeImportedTextWithSourceOffsets(line.text)
             guard !cleaned.text.isEmpty else { continue }
             let current = segments.last
+            // A scanned PDF has no furniture lines between its pages to split them, so each page starts its own segment
+            // there and keeps its page number (#6408). Text-layer PDFs keep their segments as before.
             let continues = current?.role == line.role && line.role != .heading
+                && !(segmentPerPage && line.pageIndex != nil && lastLinePage != nil && line.pageIndex != lastLinePage)
             if let current {
                 // A heading stands apart, as in v1 text; other lines keep their line breaks.
                 let separator = current.role == .heading || line.role == .heading || !continues ? "\n\n" : "\n"
@@ -275,6 +282,7 @@ public enum StructuredDocumentBuilder {
             pendingOutline = []
             text += cleaned.text
             length += cleaned.text.count
+            lastLinePage = line.pageIndex ?? lastLinePage
             if continues {
                 segments[segments.count - 1].range.length = length - segments[segments.count - 1].range.start
             } else {

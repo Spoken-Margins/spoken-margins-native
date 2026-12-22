@@ -91,7 +91,7 @@ public enum SharedItemIdentityBuilder {
             itemType: itemType(for: item),
             canonicalURL: external ?? enclosure,
             originalURL: external,
-            title: item.title,
+            title: SharedItemTitle.packetTitle(item.title),
             showTitle: isPodcast ? bounded(item.showTitle, 500) : nil,
             episodeGUID: episodeGUID(for: item).flatMap { AutomaticSourceAccess.sendableEpisodeGUID($0, of: item) },
             enclosureURL: enclosure,

@@ -52,6 +52,16 @@ app.spokenmargins.com {
 		file_server
 	}
 
+	# A quote link (#6376, docs/quote-links.md): /q and /q/ are the app again, as link.html, which the site's
+	# spokenmargins.com/q sends here. The link's episode, quote and notes are in its # part and never reach this server.
+	@quote path /q /q/
+	handle @quote {
+		rewrite * /link.html
+		header Cache-Control "no-cache"
+		header Referrer-Policy "no-referrer"
+		file_server
+	}
+
 	handle {
 		file_server
 	}

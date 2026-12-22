@@ -188,6 +188,61 @@ final class Build23SenderSharingExperienceTests: XCTestCase {
         XCTAssertFalse(Policy.keepsLink(stage: .recipientPreview, previewState: .building))
     }
 
+    /// Audit on #6662: "Share link" tapped while "Check the feed again" read the feed made a link from the packet made
+    /// before the lift, so the link carried no audio and named the wrong cause. The send now waits for the read.
+    func testASendTappedWhileTheFeedIsReadWaitsForTheRead() {
+        var hold = Build23FeedCheckShareHold()
+        XCTAssertFalse(hold.hold(.link, isCheckingFeed: false), "no read: the send goes now")
+        XCTAssertNil(hold.held)
+
+        XCTAssertTrue(hold.hold(.link, isCheckingFeed: true))
+        XCTAssertTrue(hold.hold(.file, isCheckingFeed: true), "a second tap waits too")
+        XCTAssertEqual(hold.held, .link, "the first send asked for is kept")
+        XCTAssertNil(hold.release(isCheckingFeed: true, stage: .recipientPreview), "still reading")
+        XCTAssertEqual(hold.held, .link)
+
+        XCTAssertEqual(hold.release(isCheckingFeed: false, stage: .recipientPreview), .link)
+        XCTAssertNil(hold.held, "sent once")
+        XCTAssertNil(hold.release(isCheckingFeed: false, stage: .recipientPreview))
+    }
+
+    func testASendHeldForTheFeedReadIsDroppedWithThePacket() {
+        for (stage, state) in [(Build23SharingStage.select, Build23SharingPreviewState.ready), (.recipientPreview, .stale), (.recipientPreview, .notBuilt), (.review, .notBuilt)] {
+            var hold = Build23FeedCheckShareHold()
+            _ = hold.hold(.link, isCheckingFeed: true)
+            hold.dropIfStale(stage: stage, previewState: state)
+            XCTAssertNil(hold.held, "\(stage) \(state)")
+            XCTAssertNil(hold.release(isCheckingFeed: false, stage: stage), "\(stage) \(state)")
+        }
+        var hold = Build23FeedCheckShareHold()
+        _ = hold.hold(.link, isCheckingFeed: true)
+        XCTAssertNil(hold.release(isCheckingFeed: false, stage: .select), "back on the selection when the read ends")
+    }
+
+    /// Audit on #6681: the sender went back to the selection during a slow read (the link's line, and its "checking"
+    /// state, cleared), came back and tapped Share link on the review step. That tap must wait for the read and then
+    /// go, not be dropped for having no packet yet.
+    func testASendTappedOnReviewDuringTheReadGoesWhenTheReadEnds() {
+        var hold = Build23FeedCheckShareHold()
+        XCTAssertTrue(hold.hold(.link, isCheckingFeed: true))
+        hold.dropIfStale(stage: .review, previewState: .building) // nothing changes the screen until the read ends
+        XCTAssertEqual(hold.held, .link)
+        XCTAssertEqual(hold.release(isCheckingFeed: false, stage: .review), .link)
+        XCTAssertEqual(hold.release(isCheckingFeed: false, stage: .review), nil)
+    }
+
+    /// Review of the #6681 audit fix: an edit to the selection on the review step discards no packet the screen
+    /// watches, so only the discard count shows it. A send held before the edit is dropped.
+    func testASendHeldBeforeAnEditIsDroppedWhenTheReadEnds() {
+        var hold = Build23FeedCheckShareHold()
+        XCTAssertTrue(hold.hold(.link, isCheckingFeed: true, packetDiscards: 3))
+        XCTAssertNil(hold.release(isCheckingFeed: false, stage: .review, packetDiscards: 4))
+        XCTAssertNil(hold.held)
+
+        XCTAssertTrue(hold.hold(.file, isCheckingFeed: true, packetDiscards: 4))
+        XCTAssertEqual(hold.release(isCheckingFeed: false, stage: .review, packetDiscards: 4), .file)
+    }
+
     /// #3751 audit: "Making link…" showed on the preview while a file or a plain preview was being made.
     func testMakingLinkShowsOnlyForALink() {
         typealias Policy = Build23ShareRequestPolicy

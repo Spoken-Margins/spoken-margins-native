@@ -197,7 +197,10 @@ final class LiveSessionPagePhotoTests: XCTestCase {
         var margin = clock.margin(id: "a", text: "x", markedAt: at(5))
         margin.photo = photo
         clock.margins = [margin]
-        XCTAssertFalse(clock.needsPageRead(forMarginId: "a"))
+        // A clock session reads a screenshot for a player's time (#5838), never for a page.
+        XCTAssertTrue(clock.needsPageRead(forMarginId: "a"))
+        XCTAssertTrue(clock.recordPhotoRead([page(118)], forMarginId: "a"))
+        XCTAssertNil(clock.photoPageOffer(forMarginId: "a"), "a page is no use to a clock session")
 
         // Not placed yet, or placed by pages: both can.
         XCTAssertTrue(sessionWithPhoto(kind: .other).needsPageRead(forMarginId: "a"))
@@ -221,6 +224,94 @@ final class LiveSessionPagePhotoTests: XCTestCase {
         var live = sessionWithPhoto()
         XCTAssertTrue(live.recordPageRead(LiveSessionPlace(unit: .percent, value: 40), forMarginId: "a"))
         XCTAssertNil(live.margins[0].photoPlace, "a photo gives a page and never another unit")
+    }
+
+    // MARK: A player's time on a screenshot (#5838)
+
+    private func line(_ text: String, y: Double = 0.2) -> Line {
+        Line(text: text, minX: 0.05, minY: y, width: 0.3, height: 0.03)
+    }
+
+    func testAPlayersElapsedOverLengthIsRead() {
+        let table: [(String, Int?)] = [
+            ("12:34 / 45:10", 754_000),
+            ("12:34/45:10", 754_000),
+            ("1:02:03 / 2:00:00", 3_723_000),
+            ("0:00 / 3:21", 0),
+            ("45:10 / 12:34", nil), // elapsed past the length
+            ("12:34", nil), // a lone clock: a slide, a call timer
+            ("12:34 / ", nil),
+            ("12:3 / 45:10", nil),
+            ("12:60 / 45:10", nil),
+            ("12:34 / 45:10 / 50:00", nil),
+            ("\u{0661}\u{0662}:\u{0663}\u{0664} / 45:10", nil), // Arabic-Indic digits are left alone
+            ("Chapter 12: 34 / 45", nil),
+            ("", nil),
+            (String(repeating: "1", count: 100), nil)
+        ]
+        for (text, expected) in table {
+            XCTAssertEqual(LiveSessionPagePhoto.playerTimeMs(in: [line(text)]), expected, text)
+        }
+    }
+
+    func testTheStatusBarClockIsNeverAPlayersTime() {
+        XCTAssertNil(LiveSessionPagePhoto.playerTimeMs(in: [line("9:41 / 10:00", y: 0.96)]), "top band")
+        XCTAssertEqual(LiveSessionPagePhoto.playerTimeMs(in: [line("9:41", y: 0.96), line("12:34 / 45:10")]), 754_000)
+    }
+
+    func testTwoDifferentPlayersGiveNothing() {
+        XCTAssertNil(LiveSessionPagePhoto.playerTimeMs(in: [line("12:34 / 45:10"), line("3:00 / 4:00", y: 0.5)]))
+        XCTAssertEqual(LiveSessionPagePhoto.playerTimeMs(in: [line("12:34 / 45:10"), line("12:34 / 45:10", y: 0.5)]), 754_000)
+    }
+
+    func testAScreenshotsTimeIsOfferedToASessionThatCanUseIt() {
+        let time = LiveSessionPlace.time(ms: 754_000)!
+        // Not placed yet ("something else"): the page comes first when both were read, else the time.
+        var open = sessionWithPhoto(kind: .other)
+        XCTAssertTrue(open.recordPhotoRead([time], forMarginId: "a"))
+        XCTAssertEqual(open.photoPageOffer(forMarginId: "a"), time)
+        XCTAssertEqual(LiveSessionPagePhoto.offerLine(for: time), "Read \u{201C}12:34\u{201D} on the screenshot. Keep it as a checkpoint?")
+        XCTAssertEqual(LiveSessionPagePhoto.offerLine(for: page(118)), "Read \u{201C}118\u{201D} on the page. Keep it as a checkpoint?")
+        XCTAssertTrue(open.keepHeardPlace(forMarginId: "a"))
+        XCTAssertEqual(open.margins[0].place, time)
+
+        // A paper book never takes a time.
+        var paper = sessionWithPhoto()
+        XCTAssertTrue(paper.recordPhotoRead([time], forMarginId: "a"))
+        XCTAssertNil(paper.photoPageOffer(forMarginId: "a"))
+
+        // A clock session takes it.
+        var clock = LiveSession(id: "c", kind: .other, startedAt: start, endedAt: at(40), startPositionMs: 60_000)
+        var margin = clock.margin(id: "a", text: "x", markedAt: at(5))
+        margin.photo = photo
+        clock.margins = [margin]
+        XCTAssertTrue(clock.recordPhotoRead([page(118), time], forMarginId: "a"))
+        XCTAssertEqual(clock.photoPageOffer(forMarginId: "a"), time, "the first one it can use")
+    }
+
+    func testPlacesListsAPlayersTimeBeforeABareNumber() {
+        // A bare number low on a screenshot may be a tab badge; an "elapsed / length" pair is the stricter find.
+        let lines = [Line(text: "118", minX: 0.45, minY: 0.03, width: 0.1, height: 0.03), line("12:34 / 45:10", y: 0.5)]
+        XCTAssertEqual(LiveSessionPagePhoto.places(in: lines), [LiveSessionPlace.time(ms: 754_000)!, page(118)])
+        var open = sessionWithPhoto(kind: .other)
+        XCTAssertTrue(open.recordPhotoRead(LiveSessionPagePhoto.places(in: lines), forMarginId: "a"))
+        XCTAssertEqual(open.photoPageOffer(forMarginId: "a"), LiveSessionPlace.time(ms: 754_000))
+        var paper = sessionWithPhoto()
+        XCTAssertTrue(paper.recordPhotoRead(LiveSessionPagePhoto.places(in: lines), forMarginId: "a"))
+        XCTAssertEqual(paper.photoPageOffer(forMarginId: "a"), page(118), "a paper book still takes the page")
+    }
+
+    func testKeepingAScreenshotsTimeMovesTheMarginInAClockSession() {
+        let time = LiveSessionPlace.time(ms: 754_000)!
+        var clock = LiveSession(id: "c", kind: .other, startedAt: start, endedAt: at(40), startPositionMs: 60_000)
+        var margin = clock.margin(id: "a", text: "x", markedAt: at(5))
+        margin.photo = photo
+        clock.margins = [margin]
+        let before = LiveSessionPositionMap.position(of: clock.margins[0], in: clock)?.ms
+        XCTAssertTrue(clock.recordPhotoRead([time], forMarginId: "a"))
+        XCTAssertEqual(LiveSessionPositionMap.position(of: clock.margins[0], in: clock)?.ms, before, "an offer alone moves nothing")
+        XCTAssertTrue(clock.keepHeardPlace(forMarginId: "a"))
+        XCTAssertEqual(LiveSessionPositionMap.position(of: clock.margins[0], in: clock)?.ms, 754_000)
     }
 
     // MARK: Saved sessions

@@ -415,8 +415,16 @@ def main(argv: list[str] | None = None) -> int:
     for pack, urls in pack_rows:
         for url in urls:
             by_feed[url]["recentPublishedAt"] = log["dates"][url]["dates"]
-        packs.append({"id": pack["id"], "title": pack["title"], "summary": pack["summary"],
-                      "entryIds": [by_feed[url]["id"] for url in urls]})
+        row = {"id": pack["id"], "title": pack["title"], "summary": pack["summary"],
+               "entryIds": [by_feed[url]["id"] for url in urls]}
+        # A taster (#6005) is copied as packs.json gives it; scripts/check_tasters.py checks its quote is on its page.
+        if pack.get("taster"):
+            row["taster"] = pack["taster"]
+        # An episode taster (#6491) too: check_tasters.py checks its episode is still in the feed and its quote in the
+        # episode's own transcript.
+        if pack.get("podcastTaster"):
+            row["podcastTaster"] = pack["podcastTaster"]
+        packs.append(row)
 
     # The "All" list is the entries in this order, so interleave the subjects (first show of each, then the
     # second of each, ...) instead of listing all of News first. Newsletters come last, as before.

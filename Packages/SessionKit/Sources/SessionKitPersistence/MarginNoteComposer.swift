@@ -102,7 +102,8 @@ public enum MarginNoteComposer {
         var notes: [Note] = []
         for itemId in itemIds {
             try Task.checkCancellation()
-            guard let item = try? store.loadItem(id: itemId), item.deletedAt == nil,
+            // A paper marked as someone else's never reaches the notes folder (#5603).
+            guard let item = try? store.loadItem(id: itemId), item.deletedAt == nil, !item.isKeptOutOfNotes,
                   let completedAt = item.sourceCompletedAt, completedSince.map({ completedAt >= $0 }) ?? true
             else { continue }
             // Oldest first, as `ItemMarginNote` expects; the id breaks a tie so the order never changes between passes.
@@ -121,7 +122,7 @@ public enum MarginNoteComposer {
         var notes: [Note] = []
         for session in sessions {
             try Task.checkCancellation()
-            guard let item = try? store.loadItem(id: session.itemId), item.deletedAt == nil else { continue }
+            guard let item = try? store.loadItem(id: session.itemId), item.deletedAt == nil, !item.isKeptOutOfNotes else { continue } // #5603
             for margin in try store.loadInterjections(sessionId: session.id) where margin.status == "active" {
                 if content.scope == .starred, margin.isStarredForSharing != true { continue }
                 // Every spoken Margin gets a note, even before or without a transcript (#171).

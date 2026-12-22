@@ -6,6 +6,17 @@ final class HeadphoneDoublePressPolicyTests: XCTestCase {
         HeadphoneDoublePressPolicy.decide(signal: s, setting: a, isRecording: r)
     }
 
+    func testTheSwitchFormRoundTripsBothValuesAndReadsAnUnknownValueAsOff() {
+        // #5877: the toggle on "Without the screen" writes the same stored value as Settings' picker.
+        XCTAssertEqual(HeadphoneDoublePressAction(addsMargin: true).rawValue, "addMargin")
+        XCTAssertEqual(HeadphoneDoublePressAction(addsMargin: false).rawValue, "skipForward")
+        for action in HeadphoneDoublePressAction.allCases {
+            XCTAssertEqual(HeadphoneDoublePressAction(addsMargin: action.addsMargin), action)
+        }
+        XCTAssertFalse(HeadphoneDoublePressAction(storedValue: "somethingElse").addsMargin)
+        XCTAssertFalse(HeadphoneDoublePressAction(storedValue: nil).addsMargin)
+    }
+
     func testNextTrackAddsMarginWhenIdleAndSettingIsAddMargin() {
         XCTAssertEqual(decide(.nextTrack, .addMargin, false), .startMargin)
     }

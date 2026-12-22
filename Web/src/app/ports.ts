@@ -20,6 +20,8 @@ export interface PostVoice {
   audioUrl: string;
   audioOrigin: AudioOrigin;
   durationSeconds?: number;
+  /** The episode's own title, when the lookup names it (Apple's does; a quote link's episode needs it, #6376). */
+  title?: string;
 }
 
 export interface SourcesPort {

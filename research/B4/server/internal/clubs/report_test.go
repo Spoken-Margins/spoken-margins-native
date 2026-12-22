@@ -2,6 +2,7 @@ package clubs
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -316,8 +317,10 @@ func TestDisabledPostsStillCountAgainstTheClubsByteCap(t *testing.T) {
 	s, c := open(t), newClub(1)
 	s.Limits.MaxClubBytes = 250
 	made(t, s, c)
+	posted := 0
 	post := func() error {
-		_, err := s.Post(c.id, c.post, sealed(links.PartPacket, 100, "p"), t0)
+		posted++
+		_, err := s.Post(c.id, c.post, sealed(links.PartPacket, 100, fmt.Sprint("p", posted)), t0)
 		return err
 	}
 	if err := post(); err != nil {

@@ -5,8 +5,16 @@ import SessionKit
 /// newest session end first, and "Something new" is four kind tiles in the Add sheet's style. A first run has no Pick
 /// up group and asks "What's it on?". Before the books index has loaded there is no Pick up group either, so the screen
 /// never flashes the first-run look at a returning listener.
+///
+/// With the calendar linked (#6059), "From your calendar" lists up to three meetings that began in the last 15 minutes
+/// or begin in the next 2 hours, above the kind tiles; a row starts its meeting at once. Not linked, one quiet row under
+/// the tiles opens the Link sheet.
 struct LiveSessionStartScreen: View {
     let pickUp: [OutsideBookIndex.Entry]
+    var meetings: [CalendarMeeting] = []
+    var offersCalendarLink = false
+    var onMeeting: (CalendarMeeting) -> Void = { _ in }
+    var onLinkCalendar: () -> Void = {}
     let onPickUp: (OutsideBookIndex.Entry) -> Void
     let onNew: (ElsewhereKind) -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -35,6 +43,18 @@ struct LiveSessionStartScreen: View {
                     .font(.system(.largeTitle, design: .serif).weight(.bold))
                     .foregroundStyle(AppColors.text)
                     .accessibilityAddTraits(.isHeader)
+                if !meetings.isEmpty {
+                    groupLabel("From your calendar")
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        VStack(spacing: 0) {
+                            ForEach(Array(meetings.enumerated()), id: \.element.id) { index, meeting in
+                                if index > 0 { Divider().padding(.leading, 70) }
+                                meetingRow(meeting, now: context.date)
+                            }
+                        }
+                    }
+                    .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
                 if !pickUp.isEmpty {
                     groupLabel("Pick up")
                     VStack(spacing: 0) {
@@ -45,7 +65,7 @@ struct LiveSessionStartScreen: View {
                     }
                     .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-                groupLabel(pickUp.isEmpty ? "What's it on?" : "Something new")
+                groupLabel(pickUp.isEmpty && meetings.isEmpty ? "What's it on?" : "Something new")
                 if dynamicTypeSize.isAccessibilitySize {
                     VStack(spacing: 12) {
                         ForEach(tiles) { tile in tileButton(tile) }
@@ -60,6 +80,7 @@ struct LiveSessionStartScreen: View {
                         }
                     }
                 }
+                if offersCalendarLink { calendarLinkRow }
             }
             .padding(20)
             .frame(maxWidth: 720)
@@ -67,6 +88,64 @@ struct LiveSessionStartScreen: View {
         }
         .background(AppColors.bone)
     }
+
+    private func meetingRow(_ meeting: CalendarMeeting, now: Date) -> some View {
+        Button { onMeeting(meeting) } label: {
+            AdaptiveStack(spacing: 12) {
+                HStack(spacing: 14) {
+                    CalendarDayTile(strip: meeting.start <= now ? "NOW" : "NEXT", line: Self.startTime(meeting.start), isNow: meeting.start <= now)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(meeting.title).font(.headline).foregroundStyle(AppColors.text).multilineTextAlignment(.leading)
+                        Text(CalendarMeetingWords.rowDetail(meeting, now: now))
+                            .font(.footnote).foregroundStyle(AppColors.secondaryText).multilineTextAlignment(.leading)
+                    }
+                    Spacer(minLength: 0)
+                }
+                Label("Start", systemImage: "record.circle")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 32)
+                    .background(AppColors.primaryAction, in: Capsule())
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Start a live session for \(meeting.title), \(CalendarMeetingWords.rowDetail(meeting, now: now))")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("liveSession.calendarMeeting")
+    }
+
+    private var calendarLinkRow: some View {
+        Button(action: onLinkCalendar) {
+            HStack(spacing: 14) {
+                CalendarDayTile(strip: Self.monthStrip(Date()), line: Self.dayNumber(Date()), isNow: true)
+                Text("Fill in meetings from my calendar")
+                    .font(.headline).foregroundStyle(AppColors.evergreen).multilineTextAlignment(.leading)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(AppColors.secondaryText)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("liveSession.linkCalendar")
+    }
+
+    private static func startTime(_ date: Date) -> String {
+        date.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
+    }
+
+    private static func monthStrip(_ date: Date) -> String { date.formatted(.dateTime.month(.abbreviated)).uppercased() }
+    private static func dayNumber(_ date: Date) -> String { date.formatted(.dateTime.day()) }
 
     private func groupLabel(_ text: String) -> some View {
         Text(text)
@@ -117,5 +196,30 @@ struct LiveSessionStartScreen: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("liveSession.kind.\(tile.kind.rawValue)")
+    }
+}
+
+/// The start screen with the calendar's meetings (#6059). Only this view observes the calendar link, so a calendar
+/// refresh redraws the start screen and never the running session's screen (#5918, #2831).
+struct LiveSessionCalendarStartScreen: View {
+    let pickUp: [OutsideBookIndex.Entry]
+    let onMeeting: (CalendarMeeting) -> Void
+    let onPickUp: (OutsideBookIndex.Entry) -> Void
+    let onNew: (ElsewhereKind) -> Void
+    @ObservedObject private var calendar = CalendarLink.shared
+    @State private var showsCalendarLink = false
+
+    var body: some View {
+        LiveSessionStartScreen(
+            pickUp: pickUp,
+            meetings: calendar.isLinked ? calendar.list : [],
+            offersCalendarLink: !calendar.isLinked,
+            onMeeting: onMeeting,
+            onLinkCalendar: { showsCalendarLink = true },
+            onPickUp: onPickUp,
+            onNew: onNew
+        )
+        .task { calendar.refresh() }
+        .trackedSheet(isPresented: $showsCalendarLink) { CalendarLinkSheet() }
     }
 }

@@ -87,7 +87,8 @@ extension Gate1AppModel {
     }
 
     /// A PDF the share sheet saved to the app group (#828 returns the new item for the pending-share message).
-    func importLocalSharedPDFInBackground(url: URL) async throws -> String {
+    /// `webAddress`: the page a Safari toolbar PDF came from (#6520), recorded as the source as the link route did.
+    func importLocalSharedPDFInBackground(url: URL, webAddress: String? = nil) async throws -> String {
         #if canImport(PDFKit)
         let (extracted, sourceSHA256) = try await Task.detached(priority: .userInitiated) {
             // The file is hashed a chunk at a time and read by PDFKit from disk; its bytes are never held (#4338).
@@ -98,11 +99,10 @@ extension Gate1AppModel {
         // Meet's long file names become short titles, as the share card says (#2998).
         let title = MeetingDocTitle.shortTitle(forFileName: url.lastPathComponent)
             ?? extracted.title ?? (fileTitle.isEmpty ? "Shared PDF" : fileTitle)
-        let encodedName = url.lastPathComponent.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "shared.pdf"
         let handoff = BrowserTextHandoff(
             captureMode: .markdownFile,
             source: BrowserTextSource(
-                url: "shared-file://share-sheet/\(encodedName)",
+                url: ToolbarPDFHandoff.recordedSourceAddress(fileURL: url, webAddress: webAddress),
                 title: title
             ),
             text: extracted.document.text,

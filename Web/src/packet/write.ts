@@ -29,6 +29,7 @@ import type {
 import { shareableEpisodeGUID, shareableLink } from './links.ts';
 import { NotAacError, normalizeM4a } from './m4a.ts';
 import { characterCount, swiftFractionalDate, swiftJSON, swiftTrim, swiftWholeSecondDate } from './swift.ts';
+import { packetTitle } from './title.ts';
 import { writeZip } from './zip.ts';
 import type { Episode, Margin, Show } from '../shared/model.ts';
 import { voicePlaceholder } from '../shared/placeholder.ts';
@@ -98,13 +99,16 @@ export function sharedWords(margin: Margin, itemTitle: string): string {
 export const TOO_MANY_MARGINS = 'Spoken Margins shares up to 50 Margins at a time. Pick fewer, then share again.';
 
 export async function writePacket(episode: Episode, margins: readonly Margin[], options: WritePacketOptions = {}): Promise<WrittenPacket> {
-  const title = swiftTrim(episode.title);
+  // The listener's whole title names the moment in a voice Margin's placeholder words; the packet carries it cut by the
+  // app's rule (#6455), so an episode whose title is over 500 characters, or blank, still shares.
+  const fullTitle = swiftTrim(episode.title);
+  const title = packetTitle(fullTitle);
   // A friend's Margin placed on this listener's copy (#6017) goes out at the sender's time, which its landmark clips and
   // the friend's own copy agree with; the placed time belongs to this listen only.
   const ordered = margins
     .map((m) => (m.senderAtSeconds === undefined ? m : { ...m, atSeconds: m.senderAtSeconds }))
     .sort((a, b) => a.atSeconds - b.atSeconds);
-  const words = new Map(ordered.map((m) => [m, sharedWords(m, title)]));
+  const words = new Map(ordered.map((m) => [m, sharedWords(m, fullTitle)]));
   const withText = ordered.filter((m) => words.get(m) !== '');
   const leftOut = ordered.filter((m) => !withText.includes(m)).map((m) => m.id);
   if (withText.length === 0) {
@@ -115,9 +119,6 @@ export async function writePacket(episode: Episode, margins: readonly Margin[], 
   }
   if (withText.length > LIMITS.margins) {
     throw new PacketError('cannotShare', `${withText.length} Margins`, TOO_MANY_MARGINS);
-  }
-  if (!title || characterCount(title) > LIMITS.titleCharacters) {
-    throw new PacketError('cannotShare', 'episode title is empty or too long');
   }
 
   // The length of the copy the listener's own Margins were made on, not the feed's stated length: a podcast with dynamic

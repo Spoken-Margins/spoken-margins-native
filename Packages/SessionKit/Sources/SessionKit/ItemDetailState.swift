@@ -81,6 +81,10 @@ public struct ItemDetailState: Equatable, Sendable {
     public var sessions: [Session] = []
     /// When the listener last added the item again (`Item.addedAgainAt`, #4178), read with the item when the detail loads.
     public var addedAgainAt: Date?
+    /// The item is marked as someone else's paper (`Item.feedbackPaper`, #5603), read with the item when the detail loads.
+    public var feedbackPaper = false
+    /// When this paper was last sent back (`Item.paperSentBackAt`, #5603).
+    public var paperSentBackAt: Date?
     /// The sessions that still decide the primary button and where Play starts (#4183): all of them, except those
     /// finished before the item was added again. `sessions` stays the whole history, listed on the screen with its Margins.
     public var continuationSessions: [Session] {

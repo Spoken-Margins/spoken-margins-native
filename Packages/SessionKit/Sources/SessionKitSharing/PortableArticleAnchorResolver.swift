@@ -526,8 +526,7 @@ public enum ImportedItemResolver {
               // A page that is itself the audio file names one edition only.
               !PodcastEnclosureIdentity.sameFile(packagePage, packageItem.enclosureURL),
               !PodcastEnclosureIdentity.sameFile(localPage, localItem.enclosureURL) else { return false }
-        let title = comparableTitle(packageItem.title)
-        return !title.isEmpty && title == comparableTitle(localItem.title)
+        return SharedItemTitle.agree(packageItem.title, localItem.title, by: titlesMatch)
             && publishDaysMatch(packageItem, localItem)
             && guidShowsAreCompatible(packageItem.showTitle, localItem.showTitle)
             && guidDurationsAreCompatible(packageItem.durationMs, localItem.durationMs)
@@ -557,8 +556,13 @@ public enum ImportedItemResolver {
     /// A packet whose podcast had no link the recipient could open, and the same non-blank title on both sides.
     private static func privateFeedTitlesAgree(_ packageItem: SharedItemIdentity, _ localItem: SharedItemIdentity) -> Bool {
         guard packageItem.itemType == .podcast, localItem.itemType == .podcast, hasNoLinks(packageItem) else { return false }
-        let title = comparableTitle(packageItem.title)
-        return !title.isEmpty && title == comparableTitle(localItem.title)
+        return SharedItemTitle.agree(packageItem.title, localItem.title, by: titlesMatch)
+    }
+
+    /// The same non-blank title once case, accents, width and punctuation are folded away.
+    private static func titlesMatch(_ first: String, _ second: String) -> Bool {
+        let title = comparableTitle(first)
+        return !title.isEmpty && title == comparableTitle(second)
     }
 
     /// Both sides name a publish day, and it is the same day.

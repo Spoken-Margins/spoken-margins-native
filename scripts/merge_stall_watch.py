@@ -5,7 +5,7 @@ On 2026-11-05 nothing merged for 11.5 hours while his Mac slept. The #337 Mac ti
 same Mac, and the hourly dispatcher only left a note on a PR. This runs on hosted Linux (.github/workflows/merge-stall.yml).
 
 It alarms when both hold:
-  * nothing has reached the trunk for STALL_AFTER;
+  * nothing has reached the trunk for STALL_AFTER (by the tip PR's merged_at, see last_merge_time);
   * an armed PR is stuck: open, not a draft, from this repository, with `automerge`, and nothing has moved on it for
     STALL_AFTER. Moved means a new commit, a trusted comment, or a check other than the merge jobs running on its head.
     The merge jobs don't count, because they may only be waiting.
@@ -176,6 +176,20 @@ def read_armed(repo: str, base: str) -> list[dict]:
     return armed
 
 
+def last_merge_time(repo: str, base: str) -> datetime.datetime:
+    """When the trunk's tip landed: its PR's merged_at, not the tip commit's committer date (#6601).
+
+    The merge queue writes the merge commit when it builds a group, and that commit lands as is once the group's checks
+    pass, which can be hours later. On 2026-12-19 #6374 landed at 13:08Z in a commit dated 06:37Z, so the watch said
+    nothing had merged for 487 minutes while PRs were landing every 20 minutes. A tip no PR names (a direct push) falls
+    back to its committer date."""
+    tip = api(f'repos/{repo}/commits/{base}')
+    for pr in api(f'repos/{repo}/commits/{tip["sha"]}/pulls') or []:
+        if pr.get('merge_commit_sha') == tip['sha'] and pr.get('merged_at'):
+            return parse_time(pr['merged_at'])
+    return parse_time(tip['commit']['committer']['date'])
+
+
 def open_alarm(repo: str) -> dict | None:
     issues = flat(api(f'repos/{repo}/issues?state=open&creator={BOT.replace("[", "%5B").replace("]", "%5D")}&per_page=100'))
     for issue in issues:
@@ -191,7 +205,7 @@ def main(argv: list[str] | None = None) -> int:
     repo = os.environ.get('GH_REPO', 'Spoken-Margins/spoken-margins-native')
     base = trunk_branch()
     now = datetime.datetime.now(datetime.timezone.utc)
-    last_merge = parse_time(api(f'repos/{repo}/commits/{base}')['commit']['committer']['date'])
+    last_merge = last_merge_time(repo, base)
     alarm = open_alarm(repo)
     if alarm and last_merge > parse_time(alarm['created_at']):  # not "within the hour": a scheduled run can come late
         print(f'Something merged {minutes(now - last_merge)} minutes ago: closing #{alarm["number"]}.')

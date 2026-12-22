@@ -7,7 +7,7 @@ public enum YourAIWords {
     // MARK: Screen (#5604: four job tiles, then one group to bring the reply back)
 
     /// Said when Share found no listening signals to send, so only the brief went.
-    public static let noSignalsYet = "No listening signals yet, so only the prompt was shared."
+    public static let noSignalsYet = "Nothing heard yet, so only the brief was shared."
 
     public static let bringBackHeader = "Bring it back"
     public static let pasteReply = "Paste your AI's reply"

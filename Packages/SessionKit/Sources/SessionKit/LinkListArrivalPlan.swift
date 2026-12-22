@@ -285,16 +285,31 @@ public struct LinkListArrivalRecord: Codable, Equatable, Sendable {
     /// The arrival's banner message, word for word, or nil (a record written by a build before #5472). Optional, so a
     /// build without the field reads the record and ignores it, and nothing is migrated.
     public var summary: String?
+    /// The line that replaces `summary` once the run of the app that wrote it has ended, or nil (#6373). A pasted reply's
+    /// "ready to add" holds only while its Preview can still be on screen; iOS can end the app with the Preview up, and no
+    /// Preview comes back after a relaunch, so a later run reads "Not added". Optional, like `summary`.
+    public var untilRunEnds: RunLine?
 
-    public init(title: String?, date: Date, summary: String? = nil) {
+    /// `summary` stands while `run` is this run of the app; after that, `afterward` does.
+    public struct RunLine: Codable, Equatable, Sendable {
+        public var run: String
+        public var afterward: String
+    }
+
+    /// This run of the app, new at each launch.
+    public static let thisRun = UUID().uuidString
+
+    public init(title: String?, date: Date, summary: String? = nil, ifThisRunEnds: String? = nil) {
         self.title = title
         self.date = date
         self.summary = summary
+        untilRunEnds = ifThisRunEnds.map { RunLine(run: Self.thisRun, afterward: $0) }
     }
 
-    /// The result line under "Last list", or nil when there is none to show.
-    public static func resultLine(_ record: LinkListArrivalRecord?) -> String? {
-        guard let summary = record?.summary?.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty else { return nil }
+    /// The result line under "Last list", or nil when there is none to show. `run` is this run of the app outside tests.
+    public static func resultLine(_ record: LinkListArrivalRecord?, run: String = thisRun) -> String? {
+        let line = record?.untilRunEnds.flatMap { $0.run == run ? nil : $0.afterward } ?? record?.summary
+        guard let summary = line?.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty else { return nil }
         return summary
     }
 
