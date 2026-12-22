@@ -13,6 +13,13 @@ public enum WatchRecordingFolder {
     /// Recordings are AAC in an `.m4a`, named by the recording's id.
     public static let recordingExtension = "m4a"
 
+    /// True only for a plain `<name>.m4a` inside the folder. Every removal checks it first: an empty name resolves to the
+    /// recordings folder itself, and removing that would delete every held recording (#6527).
+    public static func isRecordingName(_ name: String) -> Bool {
+        !name.isEmpty && !name.contains("/") && name != "." && name != ".."
+            && (name as NSString).pathExtension == recordingExtension && (name as NSString).deletingPathExtension.isEmpty == false
+    }
+
     /// Called at Stop with the closed file's SHA-256, or nil when it couldn't be read. Returns the checksum when the
     /// recording is kept. On nil the file is removed, so a recording the Watch reported as not saved is never adopted
     /// and sent later.
@@ -63,13 +70,14 @@ extension WatchRecordingFolder {
     /// The due Margins (`ids`, from `WatchMarginLedger.due`) whose recordings are on disk in `directory`, in the same
     /// order, each with its file. A held Margin whose file is missing is left out and left as it is: handing
     /// WatchConnectivity a path with no file sends nothing the phone can file, and the Margin keeps its row on the Watch.
-    /// An id the ledger no longer holds is left out too.
+    /// An id the ledger no longer holds is left out too, and so is a Mark (#6527): it has no recording, and goes as a
+    /// message (`WatchMarginLedger.dueMarks`).
     public static func sendable(
         _ ids: [String], in ledger: WatchMarginLedger, directory: URL, fileManager: FileManager = .default
     ) -> [(id: String, url: URL)] {
         ids.compactMap { id in
-            guard let item = ledger.held(id) else { return nil }
-            let url = directory.appending(path: item.fileName)
+            guard let fileName = ledger.held(id)?.recordingFileName, isRecordingName(fileName) else { return nil }
+            let url = directory.appending(path: fileName)
             guard fileManager.fileExists(atPath: url.path) else { return nil }
             return (id, url)
         }

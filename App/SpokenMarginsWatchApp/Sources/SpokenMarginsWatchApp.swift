@@ -23,9 +23,18 @@ struct SpokenMarginsWatchApp: App {
                         case .end(let startedAt): WatchEndSessionView(startedAt: startedAt)
                         case .start: WatchStartSessionView()
                         case .microphoneTest: WatchMicrophoneTestView()
+                        case .place: WatchPlaceView()
                         }
                     }
             }
+            #if DEBUG
+            // A debug launch opens straight on one screen with sample data, so it can be captured with no paired phone.
+            .onAppear {
+                guard let screen = WatchDebugScreen.requested else { return }
+                screen.install(link: .shared, recorder: recorder)
+                path = screen.route.map { [$0] } ?? []
+            }
+            #endif
             .environmentObject(WatchLink.shared)
             .environmentObject(recorder)
             // The watch-face complication (#5621). Only its own link starts a recording: the phone's Live Activity
@@ -93,6 +102,8 @@ enum WatchRoute: Hashable {
     case end(startedAt: Date)
     case start
     case microphoneTest
+    /// "Your place", or "Meeting clock" (#6527 item 4).
+    case place
 }
 
 /// Home: the state line and one big Record button. Below, reached with the crown: what's waiting, Start session or
@@ -177,7 +188,18 @@ struct WatchHomeView: View {
         }
         .buttonStyle(WatchPlateButtonStyle(plate: .record))
         .handGestureShortcut(.primaryAction) // double-tap records, as a tap would (#5621)
+        // A full Watch: dimmed, still tappable, and a tap says why (#6527 item 1).
+        .opacity(watchIsFull ? 0.45 : 1)
         .accessibilityLabel("Record a spoken Margin")
+        .accessibilityHint(watchIsFull ? "The Watch is full." : "")
+    }
+
+    /// Under `WatchStorage.refuseBelowBytes`: Record and the episode buttons draw dimmed (#6527 item 1).
+    private var watchIsFull: Bool { WatchStorage.refusesRecording(freeBytes: link.freeBytes) }
+
+    /// A start failure's symbol: a full Watch's is an octagon, a different shape from the warning's triangle.
+    private func failureSymbol(_ message: String) -> String {
+        message == WatchStorage.fullWords ? WatchStorage.fullSymbol : "exclamationmark.triangle"
     }
 
     private func lastMarginIsNews(now: Date) -> Bool {
@@ -190,7 +212,7 @@ struct WatchHomeView: View {
     @ViewBuilder
     private func episodeHeader(_ playing: WatchNowPlaying, now: Date) -> some View {
         if case .failed(let message) = recorder.state {
-            Label(message, systemImage: "exclamationmark.triangle")
+            Label(message, systemImage: failureSymbol(message))
                 .font(.footnote)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else if case .notice(let message) = recorder.state {
@@ -247,28 +269,45 @@ struct WatchHomeView: View {
     /// made it pop in on a timer (#6552).
     @ViewBuilder
     private func filedSlot(now: Date) -> some View {
-        let display: WatchMarginLedger.Display? = {
-            guard case .idle = recorder.state, let id = link.lastMarginId,
-                  let display = link.ledger.display(id, now: now) else { return nil }
-            // A refusal's reason has no room on the one line above, so it stands here at once; the room is already kept,
-            // so nothing moves. Otherwise the sentence waits until the line above has gone back to the title.
-            if case .couldNotFile = display { return display }
-            return lastMarginIsNews(now: now) ? nil : display
-        }()
-        reservedLines(display?.words, symbol: display?.symbol ?? "")
+        let idle = if case .idle = recorder.state { true } else { false }
+        let display = idle ? link.lastMarginId.flatMap { link.ledger.display($0, now: now) } : nil
+        // A refusal's reason has no room on the one line above, so it stands here at once; the room is already kept,
+        // so nothing moves. Otherwise the sentence waits until the line above has gone back to the title, and the
+        // storage warning stands before it (#6527).
+        let refused = if case .couldNotFile = display { true } else { false }
+        let warning = idle ? WatchStorage.warning(freeBytes: link.freeBytes) : nil
+        switch WatchStatusSlot.pick(
+            problem: refused, news: lastMarginIsNews(now: now), storageLow: warning != nil, lastFiled: display != nil
+        ) {
+        case .problem, .lastFiled:
+            reservedLines(display?.words, symbol: display?.symbol ?? "")
+        case .storage:
+            storageLines(warning)
+        case .news, .nothing:
+            reservedLines(nil, symbol: "") // the line above says it; the room stays
+        }
+    }
+
+    /// "Watch almost full: about 3 h left." in the kept room (#6527 item 1).
+    private func storageLines(_ warning: (bold: String, rest: String)?) -> some View {
+        reservedLines(text: warning.map { Text($0.bold).bold() + Text($0.rest) }, symbol: WatchStorage.warningSymbol)
     }
 
     /// Two lines of room, always kept, so a line that arrives on its own moves nothing (#6552, #6478). A longer line
     /// (a long session name, a refusal's reason) grows downwards, away from every button above it, and is never cut.
     private func reservedLines(_ words: String?, symbol: String) -> some View {
+        reservedLines(text: words.map { Text($0) }, symbol: symbol)
+    }
+
+    private func reservedLines(text: Text?, symbol: String) -> some View {
         ZStack(alignment: .topLeading) {
             Text(" ")
                 .lineLimit(2, reservesSpace: true)
                 .accessibilityHidden(true)
-            if let words {
+            if let text {
                 // The words themselves wrap, so the line is never cut to "…" at large text sizes (#6404).
                 Label {
-                    Text(words).fixedSize(horizontal: false, vertical: true)
+                    text.fixedSize(horizontal: false, vertical: true)
                 } icon: {
                     Image(systemName: symbol)
                 }
@@ -301,6 +340,7 @@ struct WatchHomeView: View {
         // The plate fills this frame and no more, so it cannot draw over the transport row (#3674).
         .buttonStyle(WatchPlateButtonStyle(plate: plate(target)))
         .frame(height: CGFloat(size))
+        .opacity(watchIsFull ? 0.45 : 1) // a full Watch (#6527 item 1)
         .accessibilityLabel("Record a spoken Margin \(target.words.lowercased())")
     }
 
@@ -430,28 +470,71 @@ struct WatchHomeView: View {
                 }
                 .font(.footnote.monospacedDigit())
                 if recorder.plan?.target != .episode {
-                    Text((home.session?.kind ?? .other).hint)
-                        .font(.footnote)
-                        .multilineTextAlignment(.center)
+                    hint((home.session?.kind ?? .other).hintLines(firstMeetingMargin: recorder.showsVoicesNote))
                 }
             }
         case .failed(let message):
-            Label(message, systemImage: "exclamationmark.triangle")
+            Label(message, systemImage: failureSymbol(message))
                 .font(.footnote)
         case .notice(let message):
             // Below Record, where "Filed in…" stands, so Record itself never moves for it (#6707, #6478).
             reservedLines(message, symbol: "info.circle")
         case .idle:
             // Two lines of room kept whether or not there is a line to show, so an answer arriving from the phone moves
-            // nothing under Record (#6552, #6478).
-            let display = link.lastMarginId.flatMap { link.ledger.display($0, now: now) }
-            reservedLines(display?.words, symbol: display?.symbol ?? "")
+            // nothing under Record (#6552, #6478). News first, then the storage warning, then the last filed sentence (#6527).
+            let id = link.lastMarginId
+            let display = id.flatMap { link.ledger.display($0, now: now) }
+            let warning = WatchStorage.warning(freeBytes: link.freeBytes)
+            switch WatchStatusSlot.pick(
+                problem: false, news: id.map { link.ledger.isNews($0, now: now) } ?? false, storageLow: warning != nil,
+                lastFiled: display != nil
+            ) {
+            case .storage:
+                storageLines(warning)
+            case .problem, .news, .lastFiled, .nothing:
+                reservedLines(display?.words, symbol: display?.symbol ?? "")
+            }
+        }
+    }
+
+    /// The hint under the recording clock (#6527 items 5 and 6). A meeting's is two fixed lines in the room the one hint
+    /// had: "Muted in the call?" then "Who, or what about?", or once, the note about other voices. The other kinds keep
+    /// their one hint. At accessibility sizes the lines wrap and the screen scrolls, as before.
+    @ViewBuilder
+    private func hint(_ lines: (first: String, second: String?)) -> some View {
+        if let second = lines.second {
+            VStack(spacing: 0) {
+                Group {
+                    if lines.first == WatchSessionKind.mutedQuestion {
+                        Label(lines.first, systemImage: "mic.slash")
+                    } else {
+                        Text(lines.first)
+                    }
+                }
+                .fontWeight(.semibold)
+                Text(second)
+            }
+            .font(.footnote)
+            .multilineTextAlignment(.center)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            .minimumScaleFactor(0.8)
+            .accessibilityElement(children: .combine)
+        } else {
+            Text(lines.first)
+                .font(.footnote)
+                .multilineTextAlignment(.center)
         }
     }
 
     @ViewBuilder
     private func below(_ home: WatchSessionModel.Home, now: Date) -> some View {
         if let session = home.session {
+            // The first rows under the fold while a session runs (#6527 items 3 and 4). They come and go only when a
+            // session starts or ends, as End and Start session swap; no answer or status adds or removes a row (#6478).
+            markRow(now: now)
+            if session.kind.hasWatchPlaceField {
+                placeRow(session)
+            }
             // A meeting ends in one tap; the kinds that ask where you stopped also ask when (#2709).
             if session.kind == .meeting {
                 Button {
@@ -488,6 +571,177 @@ struct WatchHomeView: View {
                 Label("\(link.ledger.waitingCount) waiting", systemImage: "hourglass")
             }
         }
+    }
+}
+
+extension WatchHomeView {
+    /// Mark: this moment, with no words (#6527 item 3). A wrist tap on the tap; while the last Mark is news, its state
+    /// trails the row on one line, so the row's height never changes.
+    fileprivate func markRow(now: Date) -> some View {
+        let state = link.lastMarkId.flatMap { link.ledger.markState($0, now: now) }
+        return Button {
+            WKInterfaceDevice.current().play(.click)
+            link.mark()
+        } label: {
+            HStack(spacing: 4) {
+                Label("Mark", systemImage: "bookmark.fill")
+                    .lineLimit(1)
+                Spacer(minLength: 2)
+                if let state {
+                    HStack(spacing: 2) {
+                        Image(systemName: state.symbol)
+                        if let words = state.words {
+                            Text(words).monospacedDigit()
+                        }
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+                }
+            }
+            .frame(minHeight: CGFloat(WatchHomeLayout.minimumTapHeight))
+        }
+        .accessibilityLabel("Mark this moment")
+        .accessibilityValue(state?.spoken ?? "")
+    }
+
+    /// "Your place", or "Meeting clock" (#6527 item 4), with the last value set this session trailing it. The label is
+    /// never cut; at accessibility sizes the value goes under it.
+    fileprivate func placeRow(_ session: WatchSessionInfo) -> some View {
+        let value = link.lastPlaceValue(sessionId: session.id)
+        // An icon and a plain Text with no line limit: a system Label's title can still end in "…" at AX5 (#6404).
+        let label = HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: session.kind == .meeting ? "clock" : "book")
+            Text(session.kind.placeFieldTitle)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        return NavigationLink(value: WatchRoute.place) {
+            Group {
+                if typeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 2) {
+                        label
+                        if let value { Text(value.short).font(.footnote).foregroundStyle(.secondary) }
+                    }
+                } else {
+                    HStack(spacing: 4) {
+                        label
+                        Spacer(minLength: 2)
+                        if let value {
+                            Text(value.short)
+                                .font(.footnote.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
+                    }
+                }
+            }
+            .frame(minHeight: CGFloat(WatchHomeLayout.minimumTapHeight))
+        }
+        .accessibilityValue(value?.spoken ?? "")
+    }
+}
+
+/// "Your place" (#6527 item 4): hours and minutes in the source, turned with the crown, then Set. The moment the value
+/// describes is the first crown turn, or when the screen opened with no turn (DESIGN principle 4). It sets the session's
+/// clock as the phone's Session pane does.
+struct WatchPlaceView: View {
+    private enum Field: Hashable { case hours, minutes }
+
+    @EnvironmentObject private var link: WatchLink
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focus: Field?
+    @State private var hours = 0.0
+    @State private var minutes = 0.0
+    @State private var openedAt = Date()
+    @State private var firstTurnAt: Date?
+    /// The value the screen opened on: a change from it is the first turn.
+    @State private var initial: WatchPlaceValue?
+
+    var body: some View {
+        let session = link.home(now: openedAt).session
+        let kind = session?.kind ?? .audiobook
+        ScrollView {
+            VStack(spacing: 6) {
+                Text(kind == .meeting ? "Meeting clock" : "Time in the book")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    field(.hours, value: $hours, through: Double(WatchPlaceValue.maxHours), unit: "h")
+                    field(.minutes, value: $minutes, through: 59, unit: "m")
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(kind.placeFieldTitle)
+                .accessibilityValue(value.spoken)
+                .accessibilityAdjustableAction { direction in
+                    let step = direction == .increment ? 1.0 : -1.0
+                    noteTurn()
+                    minutes += step
+                    if minutes > 59 { minutes = 0; hours = min(Double(WatchPlaceValue.maxHours), hours + 1) }
+                    if minutes < 0 { minutes = hours > 0 ? 59 : 0; hours = max(0, hours - 1) }
+                }
+                Text("Turn the crown")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Button {
+                    link.setClock(clockMs: value.ms, at: firstTurnAt ?? openedAt)
+                    dismiss()
+                } label: {
+                    Text("Set")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .buttonStyle(WatchPlateButtonStyle(plate: .record))
+                .frame(height: CGFloat(WatchHomeLayout.minimumTapHeight) + 6)
+                .disabled(session == nil)
+            }
+            .padding(.horizontal, CGFloat(WatchHomeLayout.sidePadding))
+        }
+        .navigationTitle(kind.placeFieldTitle)
+        .onAppear {
+            guard initial == nil else { return }
+            openedAt = Date()
+            let start = WatchPlaceValue.starting(session: link.home(now: openedAt).session, now: openedAt)
+            initial = start
+            hours = Double(start.hours)
+            minutes = Double(start.minutes)
+            focus = .hours
+        }
+    }
+
+    private var value: WatchPlaceValue {
+        WatchPlaceValue(hours: Int(hours.rounded()), minutes: Int(minutes.rounded()))
+    }
+
+    private func noteTurn() {
+        if firstTurnAt == nil { firstTurnAt = Date() }
+    }
+
+    /// One number: the crown turns the one in focus (a white ring), and a tap moves the focus.
+    private func field(_ field: Field, value: Binding<Double>, through: Double, unit: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 1) {
+            Text(String(Int(value.wrappedValue.rounded())))
+                .font(.system(size: 44, weight: .semibold).monospacedDigit())
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
+            Text(unit)
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 4)
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(Color.white, lineWidth: focus == field ? 2 : 0)
+        )
+        .focusable()
+        .focused($focus, equals: field)
+        .digitalCrownRotation(value, from: 0, through: through, by: 1, sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true)
+        .onChange(of: value.wrappedValue) { _, _ in
+            if let initial, self.value != initial { noteTurn() }
+        }
+        .onTapGesture { focus = field }
     }
 }
 
@@ -532,6 +786,9 @@ struct WatchStartSessionView: View {
 /// button, not both Retry and Delete (#2964).
 struct WatchWaitingList: View {
     @EnvironmentObject private var link: WatchLink
+    /// The id of the row whose Delete was tapped, and that row as it was then: the question asks first (#6525).
+    @State private var asking: String?
+    @State private var askedItem: WatchMarginLedger.Held?
 
     var body: some View {
         List {
@@ -540,32 +797,192 @@ struct WatchWaitingList: View {
                     .font(.footnote)
             }
             ForEach(link.ledger.held) { item in
-                WatchWaitingRow(item: item)
+                WatchWaitingRow(item: item) {
+                    askedItem = item
+                    asking = item.id
+                }
             }
         }
         .navigationTitle("Waiting")
+        // The question opens over the list as its own page; its back button keeps, like the close button would. A
+        // pushed page, not a raw sheet: the scan keeps every sheet on the app's tracked wrapper, which the Watch lacks (#4337).
+        .navigationDestination(item: $asking) { id in
+            // The row as it was when Delete was tapped; else as the ledger holds it now.
+            if let item = askedItem?.id == id ? askedItem : link.ledger.held(id) {
+                WatchDeleteSheet(item: item)
+            }
+        }
+        #if DEBUG
+        .onAppear {
+            if WatchDebugScreen.requested == .deleteSheet, asking == nil, let first = link.ledger.held.first {
+                askedItem = first
+                asking = first.id
+            }
+        }
+        #endif
     }
 }
 
+/// One held Margin (#6525): the time with Retry and Delete as icon buttons on the same line, and its state words under
+/// it in three lines of room that are always kept, so a reason arriving from the phone moves no button in this row or
+/// the rows below (#6478). Delete never deletes at once: it opens `WatchDeleteSheet`, because a Margin the phone has not
+/// confirmed may exist nowhere else. The buttons stay borderless, so a tap on the row presses one, not both (#2964).
 struct WatchWaitingRow: View {
     @EnvironmentObject private var link: WatchLink
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let item: WatchMarginLedger.Held
+    /// Asks the list to open the Delete sheet for this row.
+    let asksToDelete: () -> Void
+
+    var body: some View {
+        let ask = WatchDeleteAsk(item)
+        VStack(alignment: .leading, spacing: 4) {
+            if typeSize.isAccessibilitySize {
+                time
+                HStack(spacing: 8) { buttons(ask) }
+            } else {
+                HStack(spacing: 6) {
+                    time
+                    Spacer(minLength: 2)
+                    buttons(ask)
+                }
+            }
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                ZStack(alignment: .topLeading) {
+                    Text(" ")
+                        .lineLimit(typeSize.isAccessibilitySize ? 1 : 3, reservesSpace: true)
+                        .accessibilityHidden(true)
+                    if let display = link.ledger.display(item.id, now: context.date) {
+                        Label {
+                            Text(display.words)
+                                .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
+                                .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
+                        } icon: {
+                            Image(systemName: display.symbol)
+                        }
+                    }
+                }
+                .font(.footnote)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private var time: some View {
+        Text(WatchContractFormat.timeOfDay(item.transfer.wallStart))
+            .font(.headline.monospacedDigit())
+            .lineLimit(1)
+    }
+
+    @ViewBuilder
+    private func buttons(_ ask: WatchDeleteAsk) -> some View {
+        Button {
+            link.retry(item.id)
+        } label: {
+            circle("arrow.clockwise", tint: .primary)
+        }
+        .buttonStyle(.borderless) // a tap on the row presses one button, not both (#2964)
+        .accessibilityLabel(ask.retryLabel)
+        Button(action: asksToDelete) {
+            circle("trash", tint: .red)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(ask.deleteLabel)
+    }
+
+    /// The icon in a 30 pt circle drawn inside the label, in a tap area of at least 38 x 38.
+    private func circle(_ symbol: String, tint: Color) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: 30, height: 30)
+            .background(Circle().fill(Color.gray.opacity(0.3)))
+            .frame(minWidth: CGFloat(WatchHomeLayout.minimumTapHeight), minHeight: CGFloat(WatchHomeLayout.minimumTapHeight))
+            .contentShape(Rectangle())
+    }
+}
+
+/// "Delete this Margin?" (#6525): a picture of the Margin on the Watch and not yet on the iPhone, the question, how long
+/// it is, then Delete and Keep. The back button keeps too. If the phone files the Margin while the sheet is open
+/// it leaves the ledger, and the sheet closes itself with nothing deleted (`WatchDeleteAsk.stillAsks`).
+struct WatchDeleteSheet: View {
+    @EnvironmentObject private var link: WatchLink
+    @Environment(\.dismiss) private var dismiss
     let item: WatchMarginLedger.Held
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(WatchContractFormat.timeOfDay(item.transfer.wallStart))
-                .font(.headline.monospacedDigit())
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                if let display = link.ledger.display(item.id, now: context.date) {
-                    Label(display.words, systemImage: display.symbol).font(.footnote)
+        let ask = WatchDeleteAsk(item)
+        ScrollView {
+            VStack(spacing: 6) {
+                WatchNotOnPhonePicture()
+                    .frame(height: 44)
+                    .accessibilityHidden(true)
+                Text(ask.title)
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                Text(ask.detail)
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                Button(role: .destructive) {
+                    // Deleted only if it is still held: the phone may have filed it a moment ago.
+                    if WatchDeleteAsk.stillAsks(item.id, in: link.ledger) { link.delete(item.id) }
+                    dismiss()
+                } label: {
+                    Text("Delete").frame(maxWidth: .infinity)
+                }
+                Button {
+                    dismiss()
+                } label: {
+                    Text("Keep").frame(maxWidth: .infinity)
                 }
             }
-            HStack {
-                Button("Retry") { link.retry(item.id) }
-                Button("Delete", role: .destructive) { link.delete(item.id) }
+        }
+        .onChange(of: link.ledger) { _, ledger in
+            if !WatchDeleteAsk.stillAsks(item.id, in: ledger) { dismiss() }
+        }
+    }
+}
+
+/// The Delete sheet's picture (#6525): a Watch outline with the mark's four coral bars inside, a short dashed line, and a
+/// faded iPhone outline. The bars rise and fall about once a second, and stand still under Reduce Motion.
+struct WatchNotOnPhonePicture: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.125)) { context in
+            let phase = reduceMotion ? 0.75 : 0.5 + 0.5 * sin(context.date.timeIntervalSinceReferenceDate * 2 * .pi)
+            HStack(spacing: 6) {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .stroke(Color.primary, lineWidth: 2)
+                    .frame(width: 32, height: 40)
+                    .overlay(
+                        HStack(alignment: .center, spacing: 1.5) {
+                            ForEach(0..<WatchLevelMeter.barProportions.count, id: \.self) { index in
+                                Capsule()
+                                    .fill(Color(WatchPlatePalette.markCoral))
+                                    .frame(width: 2.6, height: 18 * CGFloat(WatchLevelMeter.height(bar: index, fraction: phase)))
+                            }
+                        }
+                    )
+                Line()
+                    .stroke(style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                    .frame(width: 20, height: 1)
+                    .foregroundStyle(.secondary)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .stroke(Color.primary, lineWidth: 2)
+                    .frame(width: 22, height: 40)
+                    .opacity(0.35)
             }
-            .buttonStyle(.borderless)
-            .font(.footnote)
+        }
+    }
+
+    private struct Line: Shape {
+        func path(in rect: CGRect) -> Path {
+            var path = Path()
+            path.move(to: CGPoint(x: rect.minX, y: rect.midY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+            return path
         }
     }
 }
