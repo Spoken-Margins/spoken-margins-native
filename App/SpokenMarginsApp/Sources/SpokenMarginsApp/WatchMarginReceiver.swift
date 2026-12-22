@@ -274,7 +274,8 @@ final class WatchMarginReceiver: NSObject {
         let files = files
         let work = Task { [weak self] () -> (WatchPhoneReply, [LiveSessionFileWorker.FiledMargin]) in
             await previous?.value
-            let waiting = await self?.fileWaiting() ?? ([], [])
+            let waiting: (filed: [LiveSessionFileWorker.FiledMargin], answers: [WatchMarginAnswer]) =
+                await self?.fileWaiting() ?? (filed: [], answers: [])
             let filed = waiting.filed
             // A Margin deleted on the Watch may already be on the item it was playing (#2542).
             if case .withdraw(let id) = envelope.message { await PlayerRunController.withdrawWatchMargin(id: id) }
