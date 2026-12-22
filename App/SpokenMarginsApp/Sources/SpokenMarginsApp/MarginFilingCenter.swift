@@ -24,7 +24,7 @@ final class MarginFilingCenter: ObservableObject {
     private var canSave = false
     private var client: (any LocalFoundationModelClient)?
     private(set) weak var output: MarginOutputCoordinator?
-    private var confirm: ((String, (() -> Void)?) -> Void)?
+    private var confirm: ((String, (@MainActor () -> Void)?) -> Void)?
     var conditions: () -> MarginTidyConditions = { MarginTidyConditions.currentDevice() }
 
     /// Every one of the listener's own Margins, as the model last built them.
@@ -53,7 +53,7 @@ final class MarginFilingCenter: ObservableObject {
     /// listener's filings.
     func configure(
         client: any LocalFoundationModelClient, output: MarginOutputCoordinator, storeURL: URL? = nil,
-        confirm: @escaping (String, (() -> Void)?) -> Void
+        confirm: @escaping (String, (@MainActor () -> Void)?) -> Void
     ) {
         isConfigured = true
         let store = storeURL.map { MarginFilingStore(fileURL: $0) }
@@ -311,7 +311,6 @@ final class MarginFilingCenter: ObservableObject {
         guard client.availability().isAvailable else { return lookAgainWhileUnable() }
         retry?.cancel()
         retry = nil
-        unableLooksInARow = 0
         asking = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
             guard let end = await self?.askPass() else { return }
@@ -343,7 +342,8 @@ final class MarginFilingCenter: ObservableObject {
         }
     }
 
-    /// Looks again in a row while the phone couldn't ask, for their slowing wait. A pass starting resets it.
+    /// Looks again in a row while the phone couldn't ask, for their slowing wait. An answer resets it: a pass that starts
+    /// but can't ask (Low Power Mode, heat) leaves it, so the wait keeps slowing (audit on bc3f94d).
     private var unableLooksInARow = 0
 
     /// Whether the phone can ask the model now: the model ready, not in Low Power Mode, not hot.
@@ -413,6 +413,7 @@ final class MarginFilingCenter: ObservableObject {
                     projectID: projectID, projectsKey: due.key)
                 save()
                 failuresInARow = 0
+                unableLooksInARow = 0
             })
     }
 }
