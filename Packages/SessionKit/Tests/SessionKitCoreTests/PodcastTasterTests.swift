@@ -154,6 +154,48 @@ final class PodcastTasterTests: XCTestCase {
         XCTAssertFalse(PodcastTasterPlacement.improves(exact, on: exact))
     }
 
+    // MARK: Heard in the listener's copy (#6608)
+
+    private func storedTaster(adsShiftTimes: Bool) throws -> (store: SQLiteSessionStore, layerId: String) {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let store = try SQLiteSessionStore(path: root.appending(path: "store.sqlite").path)
+        let resolution = PodcastTasterPlacement.resolution(
+            transcriptMs: 720_000, adsShiftTimes: adsShiftTimes, durationMs: nil, startPercent: 24)
+        let made = PodcastTasterStops.records(
+            itemId: "item", identity: Self.identity, taster: Self.taster, resolution: resolution, layerId: "stops-1", now: Date(timeIntervalSince1970: 0))
+        _ = try store.importCommentaryLayer(made.layer, interjections: made.stops)
+        return (store, made.layer.id)
+    }
+
+    func testAHeardQuoteMovesAnAboutHereStopToAnExactOneOnce() throws {
+        let (store, layerId) = try storedTaster(adsShiftTimes: true)
+        XCTAssertTrue(try PodcastTasterStops.awaitsHearing(itemId: "item", taster: Self.taster, store: store))
+        XCTAssertTrue(try PodcastTasterStops.moveToHeard(startMs: 812_000, itemId: "item", taster: Self.taster, store: store))
+        let stop = try XCTUnwrap(try store.loadImportedCommentaryInterjections(layerId: layerId).first)
+        let place = try XCTUnwrap(SharedMarginPlaybackPosition(stop))
+        XCTAssertEqual(place.mediaTimeMs, 812_000)
+        XCTAssertFalse(place.isApproximate)
+        XCTAssertFalse(try PodcastTasterStops.awaitsHearing(itemId: "item", taster: Self.taster, store: store), "nothing left to listen for")
+        XCTAssertFalse(try PodcastTasterStops.moveToHeard(startMs: 900_000, itemId: "item", taster: Self.taster, store: store))
+    }
+
+    func testAnExactStopIsNeverListenedFor() throws {
+        let (store, _) = try storedTaster(adsShiftTimes: false)
+        XCTAssertFalse(try PodcastTasterStops.awaitsHearing(itemId: "item", taster: Self.taster, store: store))
+    }
+
+    func testAStopRemovedWhileThePhoneListenedStaysRemoved() throws {
+        let (store, layerId) = try storedTaster(adsShiftTimes: true)
+        var layer = try XCTUnwrap(try store.loadImportedCommentaryLayer(id: layerId))
+        layer.deletedAt = Date(timeIntervalSince1970: 1)
+        try store.saveImportedCommentaryLayer(layer)
+        XCTAssertFalse(try PodcastTasterStops.awaitsHearing(itemId: "item", taster: Self.taster, store: store))
+        XCTAssertFalse(try PodcastTasterStops.moveToHeard(startMs: 812_000, itemId: "item", taster: Self.taster, store: store))
+        XCTAssertFalse(try XCTUnwrap(try store.loadImportedCommentaryLayer(id: layerId)).isLiveStopLayer)
+    }
+
     func testTheStopIsASilentTimePlacedAIStopThePlayerCanLandOn() throws {
         for (resolution, approximate) in [
             (PodcastTasterPlacement.resolution(transcriptMs: 2_577_199, adsShiftTimes: false, durationMs: nil, startPercent: 61), false),
