@@ -193,20 +193,57 @@ def plan(args, run=git):
 OWNER_TAG_RE = re.compile(r'^owner-testflight/\d+(?:\.\d+)*-build-(\d+)(?:\.(\d+))?$')
 
 
-def newest_owner_build(run=git):
-    """(tag, commit) of the owner's newest owner-testflight build, the one on his phone, or None."""
+def owner_builds(run=git):
+    """[(tag, build, commit)] of the owner's owner-testflight builds, newest first (numeric order: 38.10 after 38.2)."""
     found = []
     for name in run('tag', '--list', 'owner-testflight/*').split():
         match = OWNER_TAG_RE.match(name)
         if match:
             found.append(((int(match.group(1)), int(match.group(2) or 0)), name))
-    if not found:
-        return None
-    name = max(found)[1]
-    return name, run('rev-parse', f'{name}^{{commit}}').strip()
+    found.sort(reverse=True)
+    return [(name, name.rsplit('-build-', 1)[1], run('rev-parse', f'{name}^{{commit}}').strip()) for _, name in found]
 
 
-def pick_commit(choice, head, run=git):
+def newest_owner_build(run=git):
+    """(tag, commit) of the owner's newest owner-testflight build, or None, whether or not it reached his phone."""
+    builds = owner_builds(run)
+    return (builds[0][0], builds[0][2]) if builds else None
+
+
+OWNER_GROUP_NAME = 'Owner builds'  # testflight_owner.GROUP_NAME; a test keeps the two the same
+
+
+def owner_build_reached(get, app, group_id, build):
+    """True when App Store Connect lists Build BUILD as processed (VALID) and in the owner's group of one: the build
+    TestFlight offered his phone. testflight-owner.yml tags a build right after the upload, before Apple processes it,
+    so a tag alone does not mean he got it (Build 39.1 was tagged, then refused, 2026-12-21, #6701; #6805 audit)."""
+    rows = asc_builds(get, app, build)
+    if not any(r.get('attributes', {}).get('processingState') == 'VALID' for r in rows):
+        return False
+    query = urllib.parse.urlencode({'filter[app]': app, 'filter[betaGroups]': group_id, 'filter[version]': str(build),
+                                    'limit': 10})
+    return any(str(r.get('attributes', {}).get('version')) == str(build)
+               for r in get(f'/v1/builds?{query}').get('data', []))
+
+
+def owner_group_id(get, app):
+    query = urllib.parse.urlencode({'filter[app]': app, 'limit': 200})  # testflight_testers.all_groups's read
+    groups = [g for g in get(f'/v1/betaGroups?{query}').get('data', [])
+              if g.get('attributes', {}).get('name') == OWNER_GROUP_NAME]
+    if len(groups) != 1:
+        raise Failure(f'expected one App Store Connect group named "{OWNER_GROUP_NAME}", found {len(groups)}')
+    return groups[0]['id']
+
+
+def asc_reached(get=None):
+    """A reached(build) function for pick_commit, reading App Store Connect (GET only)."""
+    get = get or asc_session()
+    app = app_id(get)
+    group = owner_group_id(get, app)
+    return lambda build: owner_build_reached(get, app, group, build)
+
+
+def pick_commit(choice, head, run=git, reached=None):
     """(sha, why): the commit this upload archives (2026-12-12, the owner: what goes to testers is what he tested and
     approved, "unless I say otherwise, rather than just the latest main, which might sneak in issues").
 
@@ -216,12 +253,22 @@ def pick_commit(choice, head, run=git):
     the merge that no review saw as a whole tree (#6205 audit)."""
     choice = (choice or '').strip()
     if not choice:
-        found = newest_owner_build(run)
+        if reached is None:
+            raise TypeError('the default pick needs reached(build), which reads App Store Connect')
+        found, passed = None, []
+        for tag, build, commit in owner_builds(run):
+            if reached(build):
+                found = (tag, commit)
+                break
+            passed.append(tag.split('/', 1)[1])
         if not found:
-            raise Failure('There is no owner build to take the commit from. Start the run with the commit input set to '
-                          '`main` or to a commit hash on main.')
+            raise Failure('There is no owner build that reached your phone to take the commit from'
+                          + (f' ({", ".join(passed)} never did)' if passed else '')
+                          + '. Start the run with the commit input set to `main` or to a commit hash on main.')
         tag, sha = found
         why = f'the commit of your newest owner build, {tag.split("/", 1)[1]}'
+        if passed:
+            why += f' (newer tags {", ".join(passed)} never reached your phone)'
         refuse_before_bump(tag, sha, run)
     elif choice == 'main':
         sha, why = head, 'the head of main, as you asked'
@@ -252,8 +299,10 @@ def refuse_before_bump(tag, sha, run=git):
                       'owner build, or start the run with the commit input set to `main`.')
 
 
-def pick(args, run=git):
-    sha, why = pick_commit(args.choice, args.head, run)
+def pick(args, run=git, reached=None):
+    if not (args.choice or '').strip() and reached is None:
+        reached = asc_reached()
+    sha, why = pick_commit(args.choice, args.head, run, reached)
     text = f'### Commit to upload\n\n{sha[:9]}: {why}.\n'
     summary = os.environ.get('GITHUB_STEP_SUMMARY')
     if summary:

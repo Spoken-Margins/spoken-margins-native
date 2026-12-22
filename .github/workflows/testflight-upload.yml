@@ -110,11 +110,16 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
           filter: blob:none
+      # The default is the newest owner build App Store Connect processed and gave his group of one, read with the key:
+      # a tag alone is made before Apple processes the build (#6805 audit; 39.1 was tagged, then refused, #6701).
       - name: Pick the commit to upload
         id: pick
         env:
           CHOICE: ${{ inputs.commit }}
           HEAD_SHA: ${{ github.sha }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: python3 scripts/testflight_upload.py pick --choice "$CHOICE" --head "$HEAD_SHA"
       # This job holds the key, so it stays on main's head and reads the picked commit's project files with git show.
       - name: Build number and what would ship

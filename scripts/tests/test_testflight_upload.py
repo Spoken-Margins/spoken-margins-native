@@ -387,6 +387,9 @@ class AppStoreConnect(unittest.TestCase):
                 tu.asc_session()
 
 
+ALL_REACHED = lambda build: True  # noqa: E731
+
+
 class PickCommit(unittest.TestCase):
     """2026-12-12: testers get the commit the owner tested, not whatever main is when he taps."""
 
@@ -429,7 +432,7 @@ class PickCommit(unittest.TestCase):
         # #6205 audit: owner build cut from a commit that still says the number just uploaded.
         self.repo.run('tag', 'testflight/0.1-build-41', self.head)
         with self.assertRaisesRegex(tu.Failure, r'still says Build 41.*testflight/0\.1-build-41.*`main`') as caught:
-            tu.pick_commit('', self.head, self.git)
+            tu.pick_commit('', self.head, self.git, ALL_REACHED)
         self.assertNotIn('Land a PR', str(caught.exception))
         self.assertEqual(tu.pick_commit('main', self.head, self.git)[0], self.head)  # main still goes to `plan`
 
@@ -446,11 +449,46 @@ class PickCommit(unittest.TestCase):
         self.assertIn('build=41\n', output.getvalue())
 
     def test_by_default_it_is_the_commit_of_the_newest_owner_build_not_mains_head(self):
-        sha, why = tu.pick_commit('', self.head, self.git)
+        sha, why = tu.pick_commit('', self.head, self.git, ALL_REACHED)
         self.assertEqual(sha, self.tested)
         self.assertNotEqual(sha, self.head)
         self.assertIn('owner build, 0.1-build-38.10', why)
         self.assertIn('commit(s) ahead of it', why)
+
+    def test_a_newer_owner_build_that_never_reached_the_phone_is_passed_over(self):
+        # #6805 audit: testflight-owner.yml tags a build before Apple processes it (39.1 was tagged, then refused,
+        # 2026-12-21, #6701). The default pick is the newest build App Store Connect delivered to his group.
+        older = self.repo.run('rev-parse', 'owner-testflight/0.1-build-38.1^{commit}').strip()
+        self.repo.run('tag', '-d', 'owner-testflight/0.1-build-38.10')
+        asked = []
+        reached = lambda build: asked.append(build) or build == '38.1'  # noqa: E731
+        sha, why = tu.pick_commit('', self.head, self.git, reached)
+        self.assertEqual(asked, ['38.2', '38.1'])
+        self.assertEqual(sha, older)
+        self.assertIn('newest owner build, 0.1-build-38.1 (newer tags 0.1-build-38.2 never reached your phone)', why)
+        with self.assertRaisesRegex(tu.Failure, r'no owner build that reached your phone.*0\.1-build-38\.2, 0\.1-build-38\.1'):
+            tu.pick_commit('', self.head, self.git, lambda build: False)
+        with self.assertRaises(TypeError):
+            tu.pick_commit('', self.head, self.git)
+
+    def test_reached_means_processed_and_in_the_owner_group(self):
+        def fake(valid, in_group):
+            def get(path):
+                if 'betaGroups' in path:
+                    return {'data': [{'attributes': {'version': '39.1'}}] if in_group else []}
+                return {'data': [{'attributes': {'version': '39.1', 'processingState': valid}}]}
+            return get
+        self.assertTrue(tu.owner_build_reached(fake('VALID', True), 'app', 'g', '39.1'))
+        self.assertFalse(tu.owner_build_reached(fake('INVALID', True), 'app', 'g', '39.1'))
+        self.assertFalse(tu.owner_build_reached(fake('PROCESSING', True), 'app', 'g', '39.1'))
+        self.assertFalse(tu.owner_build_reached(fake('VALID', False), 'app', 'g', '39.1'))
+        groups = lambda path: {'data': [{'id': '1', 'attributes': {'name': 'Owner builds'}},  # noqa: E731
+                                        {'id': '2', 'attributes': {'name': 'Friends'}}]}
+        self.assertEqual(tu.owner_group_id(groups, 'app'), '1')
+
+    def test_the_group_name_is_testflight_owners(self):
+        import testflight_owner
+        self.assertEqual(tu.OWNER_GROUP_NAME, testflight_owner.GROUP_NAME)
 
     def test_owner_builds_sort_by_number_not_by_text(self):
         self.assertEqual(tu.newest_owner_build(self.git)[0], 'owner-testflight/0.1-build-38.10')
@@ -479,7 +517,7 @@ class PickCommit(unittest.TestCase):
         for name in self.git('tag', '--list', 'owner-testflight/*').split():
             self.git('tag', '-d', name)
         with self.assertRaisesRegex(tu.Failure, 'no owner build'):
-            tu.pick_commit('', self.head, self.git)
+            tu.pick_commit('', self.head, self.git, ALL_REACHED)
 
     def test_the_notice_says_which_commit_and_why(self):
         body = tu.notice_body(39, '0.1', self.tested, 'on', None, ['#10 Tested change'], 1, 'https://run.example/1',
@@ -533,8 +571,10 @@ class Workflow(unittest.TestCase):
                 # Before the tap only GET requests to App Store Connect may hold the key.
                 self.assertEqual(name, 'check')
                 runs = [s.get('run', '') for s in job['steps'] if 'secrets.' in str(s)]
-                self.assertEqual(len(runs), 1)
-                self.assertIn('testflight_upload.py asc-check', runs[0])
+                # The pick (which owner build reached his phone, #6805 audit) and the number check, both GET only.
+                self.assertEqual(len(runs), 2)
+                self.assertIn('testflight_upload.py pick', runs[0])
+                self.assertIn('testflight_upload.py asc-check', runs[1])
 
     def test_the_upload_is_the_macs_upload_and_is_checked_before_and_after(self):
         steps = self.jobs['upload']['steps']
@@ -596,6 +636,8 @@ class Workflow(unittest.TestCase):
         pick = next(s for s in self.jobs['check']['steps'] if s.get('id') == 'pick')
         self.assertEqual(pick['env']['CHOICE'], '${{ inputs.commit }}')
         self.assertNotIn('${{', pick['run'], 'the input reaches the shell only through env')
+        # The default pick asks App Store Connect which owner build reached his phone (#6805 audit).
+        self.assertEqual(pick['env']['ASC_KEY_P8'], '${{ secrets.ASC_KEY_P8 }}')
 
     def test_check_holds_the_key_so_it_runs_mains_scripts_and_never_the_picked_commits(self):
         # #6205 audit: a checkout of the picked commit in `check` ran that commit's scripts with the key before the tap.
