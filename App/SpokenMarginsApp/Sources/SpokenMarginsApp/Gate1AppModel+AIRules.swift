@@ -79,8 +79,12 @@ extension Gate1AppModel {
         includeMarginWords: Bool, purpose: ListeningReviewFile.Purpose = .rules
     ) async -> ListeningReviewFile.Built? {
         guard let store else { return nil }
+        // Hear less's refusals go too (#5875): episodes passed on and hidden shows.
+        let notForMe = await hearLessNotForMeMarks()
+        let hidden = await notForMeHiddenSources()
         let built = await Task.detached(priority: .userInitiated) {
-            try? ListeningReviewLoader.build(store: store, includeMarginWords: includeMarginWords, purpose: purpose)
+            try? ListeningReviewLoader.build(
+                store: store, includeMarginWords: includeMarginWords, purpose: purpose, notForMe: notForMe, hiddenShows: hidden)
         }.value
         if let built, purpose == .rules { AIRulesState.shared.publish(summary: built.summary) }
         return built

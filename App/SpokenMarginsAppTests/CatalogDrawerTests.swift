@@ -1282,7 +1282,7 @@ final class CatalogDrawerTests: XCTestCase {
         try await waitFor { drawer.toast != nil }
         XCTAssertEqual(packLog.unfollowed, [target.feedURL], "unfollowed first")
         XCTAssertEqual(packLog.hidden, [target.feedURL], "then hidden")
-        XCTAssertEqual(drawer.toast?.message, "\(target.title) won't be suggested again.")
+        XCTAssertEqual(drawer.toast?.message, "No more \(target.title).")
         XCTAssertFalse(drawer.visibleSources(of: pack).contains { $0.id == target.id }, "the row leaves the pack")
         XCTAssertEqual(drawer.hiddenCount, 1)
         XCTAssertGreaterThan(drawer.visiblePacks.count, 1)

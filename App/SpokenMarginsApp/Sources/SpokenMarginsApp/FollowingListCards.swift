@@ -1,20 +1,19 @@
 import SessionKit
 import SwiftUI
 
-/// The cards above Following's rows (#4046): the change card for lists whose address changed (PR 7b), then the strongest
-/// rule suggestion (PR 12). At most two, change card first. Following draws this only when `hasCards` says one is due, so
-/// an empty row never shows. The words are SessionKit's (`ListChangeCard`, `ListLinkWords`, `RuleSuggestionWords`).
+/// The card above Following's rows (#4046): the change card for lists whose address changed (PR 7b). Following draws this
+/// only when `hasCards` says one is due, so an empty row never shows. The words are SessionKit's (`ListChangeCard`,
+/// `ListLinkWords`). The rule suggestion card left Following with Hear less (#5875): its question shows in the Hear less
+/// sheet, beside the episode it is about, and stays in Rules › Suggested.
 struct FollowingListCards: View {
     let model: Gate1AppModel
     let subscriptions: [FeedSubscription]
 
     @ObservedObject private var linksState = ListLinksState.shared
     @ObservedObject private var listsState = FollowListsState.shared
-    @ObservedObject private var suggestionsState = RuleSuggestionsState.shared
     /// The links already opened in this round of **Review**, so the next one opens after each sheet closes. An object,
     /// so the round goes on when the card itself has gone: the card disappears once the last change is reviewed.
     @State private var round = ReviewRound()
-    @State private var isTurningOn = false
     /// The "Changes to <list>" sheet and the refusal alert open from Following, outside its List (#5615): on this card,
     /// a List row, they closed whenever the List re-hosted it, and when the card went away with the last change.
     @Environment(\.listRowPresenter) private var presenter
@@ -23,22 +22,12 @@ struct FollowingListCards: View {
     @MainActor
     static var hasCards: Bool {
         ListChangeCard.text(links: ListLinksState.shared.links, lists: FollowListsState.shared.lists) != nil
-            || !RuleSuggestionsState.shared.suggestions.isEmpty
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let text = ListChangeCard.text(links: linksState.links, lists: listsState.lists) {
                 changeCard(text)
-            }
-            if let suggestion = suggestionsState.suggestions.first {
-                RuleSuggestionCard(suggestion: suggestion, isBusy: isTurningOn) {
-                    turnOn(suggestion)
-                } notNow: {
-                    Task { await model.putOffSuggestion(suggestion) }
-                } never: {
-                    Task { await model.refuseSuggestion(suggestion) }
-                }
             }
         }
     }
@@ -86,18 +75,6 @@ struct FollowingListCards: View {
                 subscriptions: subscriptions)
         }
     }
-
-    private func turnOn(_ suggestion: RuleSuggestion) {
-        guard !isTurningOn else { return }
-        isTurningOn = true
-        Task {
-            let change = await model.turnOnSuggestion(suggestion)
-            var refusal = change?.refusal
-            if change?.isFull == true { refusal = ListeningRuleScreens.fullRefusal }
-            if let refusal { presenter?.alert(refusal.title, message: refusal.message) }
-            isTurningOn = false
-        }
-    }
 }
 
 /// The links opened in one round of Review on Following's change card.
@@ -106,7 +83,7 @@ final class ReviewRound {
     var reviewed: Set<String> = []
 }
 
-/// One suggested rule (#4046 PR 12), on Following and in the Rules screen's Suggested section: the eyebrow, the question,
+/// One suggested rule (#4046 PR 12), in the Rules screen's Suggested section: the eyebrow, the question,
 /// why it is offered, **Turn on**, **Not now**, and **Don’t suggest this** in the `…` menu.
 struct RuleSuggestionCard: View {
     let suggestion: RuleSuggestion

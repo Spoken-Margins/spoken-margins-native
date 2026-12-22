@@ -158,12 +158,6 @@ final class WatchLink: NSObject, ObservableObject {
         return model.nowPlayingForRecord(now: Date(), phoneReachable: isReachable)
     }
 
-    /// The item the phone has loaded, for the complication's one tap: with the phone out of reach, a board older than a
-    /// minute by when the phone made it counts as nothing loaded (#5621).
-    func nowPlayingForOneTap(now: Date) -> WatchNowPlaying? {
-        model.nowPlayingForOneTap(now: now, phoneReachable: isReachable)
-    }
-
     /// Returns once the Watch knows what the phone is doing, so a cold launch from the watch face never picks a target
     /// from an empty board (#5621). At once on a warm start. On a cold one, once the saved state is loaded and activation
     /// has applied the phone's last context, plus the answer to the opening hello when the phone is in reach. At once when
@@ -405,8 +399,8 @@ final class WatchLink: NSObject, ObservableObject {
     fileprivate func apply(_ answer: WatchMarginAnswer) {
         switch ledger.apply(answer, now: Date()) {
         case .filed(let fileName):
+            // No haptic: the listener is looking at the Watch after Stop, and the line above the buttons says it (#6552).
             files.removeRecording(named: fileName)
-            if WKApplication.shared().applicationState == .active { WKInterfaceDevice.current().play(.click) }
         case .willResend, .rejected, .ignored:
             break
         }
