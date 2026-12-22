@@ -157,8 +157,21 @@ func TestLinkCreateManageHashHeader(t *testing.T) {
 			t.Fatalf("hash %q: %d %s", bad, w.Code, w.Body)
 		}
 	}
-	linkIDOf(t, postLinkWithHash(t, h, hash, "203.0.113.7"))
-	linkIDOf(t, postLinkWithHash(t, h, "", "203.0.113.7"))
+	// The app offers Withdraw only on "withdrawable": said when the hash is stored, never without one.
+	for _, c := range []struct {
+		hash string
+		says bool
+	}{{hash, true}, {"", false}} {
+		w := postLinkWithHash(t, h, c.hash, "203.0.113.7")
+		linkIDOf(t, w)
+		var out map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		if got, present := out["withdrawable"]; c.says != present || (present && got != true) {
+			t.Fatalf("hash %q: withdrawable = %v (present %v), want %v", c.hash, got, present, c.says)
+		}
+	}
 }
 
 // Withdrawals count with link creation in the per-network hour, so the route can't be used to guess secrets.

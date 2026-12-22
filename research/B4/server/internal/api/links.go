@@ -192,6 +192,12 @@ func (s *Server) uploadLink(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	out := map[string]any{"id": id, "path": "/l/" + id, "expiresAt": expires}
+	// Said only when this link's manage hash is stored (#6274): the app offers Withdraw for a link only on this
+	// word, so a server from before (which ignores the header and answers without it) never gets a Withdraw
+	// button that could only fail.
+	if opts.ManageHash != "" {
+		out["withdrawable"] = true
+	}
 	// A reply box, if the phone sent one (#4675, reply_box.go). Made only after the link stands and is bound
 	// to its sender; if it cannot be made the link still stands, answered without "replyBox".
 	if s.makeReplyBox(r, id, expires, now) {

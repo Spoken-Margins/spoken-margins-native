@@ -197,8 +197,9 @@ public struct ShareLinkMade: Equatable, Sendable {
     public let linkId: String?
     /// The box, only when the server answered `201` with `"replyBox": true`. Nil means store no record.
     public let replyBox: ReplyBox?
-    /// The manage secret whose hash rode the upload (#6274), set with `.link`. A server from before #6274 ignores the
-    /// hash and still answers `201`; its link then answers a withdrawal "can't be withdrawn", never "withdrawn".
+    /// The manage secret whose hash rode the upload (#6274), set only when the server answered `201` with
+    /// `"withdrawable": true`. A server from before #6274 ignores the hash and answers without it, so its links keep
+    /// no secret and the app offers no Withdraw for them.
     public let manageSecret: ShareLinkManageSecret?
 
     public init(result: ShareLinkResult, linkId: String? = nil, replyBox: ReplyBox? = nil, manageSecret: ShareLinkManageSecret? = nil) {
@@ -488,7 +489,9 @@ public struct ShareLinkClient: Sendable {
                 result: .link(link, expiresAt: created.expiresAt),
                 linkId: String(created.path.dropFirst(3)),
                 replyBox: made ? replyBox : nil,
-                manageSecret: manageSecret
+                // Kept only when the server said it stored the hash (#6274). A server from before ignores the
+                // header and answers without `withdrawable`, so the app never offers a Withdraw that can only fail.
+                manageSecret: created.withdrawable == true ? manageSecret : nil
             )
         case 403:
             // The permit from the sender check: spent, expired (ten minutes, or a server restart) or paused in between.
@@ -546,6 +549,8 @@ public struct ShareLinkClient: Sendable {
         var expiresAt: String?
         /// `true` only when the server made the reply box sent in the upload's headers (#4675).
         var replyBox: Bool?
+        /// `true` only when the server stored the upload's `Sm-Manage-Hash` (#6274).
+        var withdrawable: Bool?
     }
 
     /// `/l/<id>` with the id the server mints and the app opens: 32 lowercase hex characters. Anything else is

@@ -237,12 +237,16 @@ public struct SentLinksSheetRow: Equatable, Sendable, Identifiable {
         var detail = plain, tone = Tone.plain, offers = canWithdraw, icon = opened
         switch step {
         case .ready, .working:
-            if !canWithdraw { detail = "\(ends) · can't be withdrawn" }
+            // A link with no secret was made on a server that keeps no hash for it: no button, and no words
+            // about withdrawing at all, so the row reads as the line did before (#6274).
+            break
         case .done(.withdrawn):
             (detail, tone, offers, icon) = (withdrawnWords, .withdrawn, false, false)
-        case .done(.cantWithdraw), .done(.noRoute):
+        case .done(.cantWithdraw):
             (detail, offers, icon) = ("Can't be withdrawn · \(ends)", false, false)
-        case .done(.couldNotConnect):
+        case .done(.couldNotConnect), .done(.noRoute):
+            // No route: the server that stored the hash no longer knows withdrawals (rolled back). The secret is
+            // kept, so the row says try again, never a lasting "can't".
             (detail, tone, icon) = (couldNotConnectWords, .warning, false)
         case .done(.tooManyTries):
             (detail, tone, icon) = (tooManyTriesWords, .warning, false)

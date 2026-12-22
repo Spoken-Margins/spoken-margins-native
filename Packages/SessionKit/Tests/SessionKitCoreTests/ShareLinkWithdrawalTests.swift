@@ -128,19 +128,26 @@ final class ShareLinkWithdrawalTests: XCTestCase {
     func testTheHashRidesTheUploadOnlyWhenASecretIsGiven() async throws {
         let v = try vector()
         let secret = try XCTUnwrap(ShareLinkManageSecret(hex: v.secretHex))
-        final class Sent: @unchecked Sendable { var headers: [[String: String]] = [] }
+        final class Sent: @unchecked Sendable { var headers: [[String: String]] = []; var oldServer = false }
         let sent = Sent()
         let linkID = id
         let client = ShareLinkClient(server: { URL(string: "https://links.example.test\($0)")! }, consent: { true }) {
             (_: URL, _: String, headers: [String: String], _: Data) in
             sent.headers.append(headers)
-            return (201, Data(#"{"id":"\#(linkID)","path":"/l/\#(linkID)","expiresAt":"2027-01-21T12:00:00Z"}"#.utf8))
+            // A server with #6274 says `withdrawable` only when it stored the hash; one from before never does.
+            let says = !sent.oldServer && headers[ShareLinkManageSecret.header] != nil ? #","withdrawable":true"# : ""
+            return (201, Data(#"{"id":"\#(linkID)","path":"/l/\#(linkID)","expiresAt":"2027-01-21T12:00:00Z"\#(says)}"#.utf8))
         }
         let preview = try ShareLinkPreviewBuilder.make(title: "Harbour", show: nil, pageURL: nil, enclosureURL: nil, marginTexts: ["Listen."])
         let with = await client.makeLink(packet: Data("p".utf8), preview: preview, linksState: .on, replyBox: nil, manageSecret: secret)
         let without = await client.makeLink(packet: Data("p".utf8), preview: preview, linksState: .on, replyBox: nil)
+        sent.oldServer = true
+        let onOldServer = await client.makeLink(packet: Data("p".utf8), preview: preview, linksState: .on, replyBox: nil, manageSecret: secret)
+        XCTAssertNil(onOldServer.manageSecret, "a server that didn't say withdrawable stored no hash: no secret, so no Withdraw button")
+        if case .link = onOldServer.result {} else { XCTFail("the link is still made on an older server") }
+        XCTAssertEqual(sent.headers.count, 3)
         XCTAssertEqual(sent.headers.first, [ShareLinkManageSecret.header: v.hashHex])
-        XCTAssertEqual(sent.headers.last, [:], "no secret, no header: the request is today's")
+        XCTAssertEqual(sent.headers[1], [:], "no secret, no header: the request is today's")
         XCTAssertEqual(with.manageSecret, secret)
         XCTAssertNil(without.manageSecret)
         XCTAssertFalse(sent.headers.description.contains(v.secretHex), "the secret itself never rides the upload")
@@ -186,7 +193,7 @@ final class ShareLinkWithdrawalTests: XCTestCase {
         let rows = SentLinksSheetRow.rows(records: records.load(now: now), itemID: "item", withdrawable: [], steps: [:],
                                           receiptsOn: true, now: now, calendar: calendar, locale: locale)
         XCTAssertEqual(rows.map(\.offersWithdraw), [false])
-        XCTAssertEqual(rows.first?.detail, "ends Jan 20 · can't be withdrawn")
+        XCTAssertEqual(rows.first?.detail, "ends Jan 20", "no Withdraw and no words about withdrawing")
     }
 
     // MARK: The sheet's rows
@@ -208,7 +215,7 @@ final class ShareLinkWithdrawalTests: XCTestCase {
                                           receiptsOn: true, now: now, calendar: calendar, locale: locale)
         XCTAssertEqual(rows.map(\.id), [id, otherID, "cccccccccccccccccccccccccccccccc"])
         XCTAssertEqual(rows.map { plain($0.headline)! }, ["Yesterday, 9:14 PM", "Yesterday, 8:50 AM", "Dec 2, 6:05 PM"])
-        XCTAssertEqual(rows.map(\.detail), ["Opened · ends Jan 20", "ends Jan 20", "ends Jan 1 · can't be withdrawn"])
+        XCTAssertEqual(rows.map(\.detail), ["Opened · ends Jan 20", "ends Jan 20", "ends Jan 1"])
         XCTAssertEqual(rows.map(\.showsOpenedIcon), [true, false, false])
         XCTAssertEqual(rows.map(\.offersWithdraw), [true, true, false])
         XCTAssertEqual(plain(rows.first?.withdrawAccessibilityLabel), "Withdraw the link sent yesterday at 9:14 PM")
@@ -235,7 +242,7 @@ final class ShareLinkWithdrawalTests: XCTestCase {
             (.done(.tooManyTries), "Too many tries. Try again in an hour.", .warning, true, false),
             (.done(.switchedOff), "Links are switched off for now. Try again later.", .warning, true, false),
             (.done(.cantWithdraw), "Can't be withdrawn · ends Jan 20", .plain, false, false),
-            (.done(.noRoute), "Can't be withdrawn · ends Jan 20", .plain, false, false),
+            (.done(.noRoute), "Couldn't connect. Try again.", .warning, true, false),
         ]
         for (step, detail, tone, offers, working) in table {
             let r = row(step)
