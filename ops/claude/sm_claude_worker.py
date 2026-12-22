@@ -18,7 +18,7 @@ Job order (as the Codex worker's, which this replaces after 2026-10-15):
 2. A `ready` issue that carries `where:mac`. A pending hand-off first, then `priority`,
    regressions and reverts, `found-on-phone`, the focus milestone, then oldest.
 3. A design pass (#3866): one batch of `needs-design` issues that scripts/design_queue.py picks. The child
-   sends ops/claude/design-pass-brief.md to the same headless Opus session, which reads, drafts one design for
+   sends ops/claude/design-pass-brief.md to the same kind of headless session on Opus, which reads, drafts one design for
    the batch, has a fresh reviewer read it, then posts a **Design** comment on each issue and swaps the label.
    It writes no code and opens no PR. Its stop note (`stopping: design pass, K of M designed`) paces the
    picker and tells scripts/sm_sweep.py (rule 14) the pass is alive.
