@@ -615,6 +615,8 @@ struct PrimaryButtonStyle: ButtonStyle {
             .padding(.horizontal, 16)
             .frame(minHeight: 44)
             .foregroundStyle(.white)
+            // A spinner in the label draws in the tint, not the foreground, so give it the label's white (#6732).
+            .tint(.white)
             .background(AppColors.primaryAction.opacity(configuration.isPressed ? 0.78 : 1))
             .clipShape(RoundedRectangle(cornerRadius: 8))
     }

@@ -58,9 +58,11 @@ def untinted_spinners_in_filled_buttons(text: str) -> list[int]:
             continue
         if ".tint(" in " ".join(lines[index:index + 3]):
             continue
-        depth = 0
-        for offset, later in enumerate(lines[index:index + SPINNER_REACH]):
-            if offset > 0 and re.search(r"\bButton\s*[({]", later):
+        # Count only what follows the spinner on its own line, so `label: { ProgressView() }` closes its label.
+        rest = line[line.index("ProgressView()"):]
+        depth = rest.count("{") - rest.count("}")
+        for offset, later in enumerate(lines[index + 1:index + SPINNER_REACH], start=1):
+            if re.search(r"\bButton\s*[({]", later):
                 break
             if depth < 0 and FILLED.search(later):
                 found.append(index + 1)
@@ -110,6 +112,11 @@ class FilledButtonLabelTests(unittest.TestCase):
             .filledActionButton()
         """
         self.assertEqual(untinted_spinners_in_filled_buttons(one_line), [4])
+        inline = """
+            Button { retry() } label: { ProgressView() }
+                .filledActionButton()
+        """
+        self.assertEqual(untinted_spinners_in_filled_buttons(inline), [2])
         fixed = making_link.replace("ProgressView()", "FilledButtonSpinner()")
         self.assertEqual(untinted_spinners_in_filled_buttons(fixed), [])
         tinted = making_link.replace("ProgressView()", "ProgressView().tint(AppColors.onEvergreen)")
