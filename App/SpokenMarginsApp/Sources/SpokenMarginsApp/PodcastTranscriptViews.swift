@@ -185,17 +185,16 @@ extension Gate1AppModel {
         case .allowSpeechRecognition:
             SpeechRecognitionFix.perform { [weak self] in
                 self?.objectWillChange.send() // the card reads Speech Recognition when it draws
-                self?.lineUpArrivedUntimedTranscript(itemId: itemId)
+                self?.lineUpPodcastTranscriptAgain(itemId: itemId)
             }
         case .tryAgain:
-            lineUpArrivedUntimedTranscript(itemId: itemId)
+            lineUpPodcastTranscriptAgain(itemId: itemId)
         }
     }
 
     /// Back in the app, or on another network: an episode whose words wait for Speech Recognition or Wi-Fi tries again.
     /// Those waits are never settled, so this is the same check an open makes; a verdict from this launch still holds.
     func retryPodcastTranscriptIfWaiting() {
-        guard selectedItem.transcriptKind == .untimed, activeItemId == selectedItem.id, let store else { return }
-        resumeLinkedPageTranscript(itemId: selectedItem.id, store: store)
+        lineUpUntimedTranscriptIfNeeded(itemId: selectedItem.id, kind: selectedItem.transcriptKind)
     }
 }

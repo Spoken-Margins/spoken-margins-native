@@ -51,6 +51,9 @@ public enum PodcastTranscriptFollow {
     public enum State: Equatable, Sendable {
         case noTranscript
         case liningUp
+        /// An untimed transcript that no line-up is working on: none started in this launch, or one ended without a
+        /// timeline for a reason that isn't one of the others. Try again starts one.
+        case notLinedUp
         /// Speech Recognition not allowed. `fixable` is false when Screen Time restricts it: no button can change that.
         case needsSpeechRecognition(fixable: Bool)
         case waitingForWiFi
@@ -67,6 +70,7 @@ public enum PodcastTranscriptFollow {
             switch self {
             case .noTranscript: "No transcript for this episode"
             case .liningUp: "Lining up the words with the audio…"
+            case .notLinedUp: "The words aren't lined up with the audio yet"
             case .needsSpeechRecognition(let fixable):
                 fixable
                     ? "Allow Speech Recognition so the words can follow the audio"
@@ -84,6 +88,7 @@ public enum PodcastTranscriptFollow {
             switch self {
             case .noTranscript: nil
             case .liningUp: "ellipsis"
+            case .notLinedUp: "text.alignleft"
             case .needsSpeechRecognition: "mic.badge.xmark"
             case .waitingForWiFi: "wifi"
             case .noMatch: "text.badge.xmark"
@@ -96,7 +101,7 @@ public enum PodcastTranscriptFollow {
         public var fix: Fix? {
             switch self {
             case .needsSpeechRecognition(let fixable): fixable ? .allowSpeechRecognition : nil
-            case .failed, .recognitionFailed: .tryAgain
+            case .failed, .recognitionFailed, .notLinedUp: .tryAgain
             default: nil
             }
         }
@@ -125,7 +130,9 @@ public enum PodcastTranscriptFollow {
         case .restricted: return .needsSpeechRecognition(fixable: false)
         case .authorized: break
         }
-        guard let status = mapperStatus else { return .liningUp }
+        // No report means no line-up has started in this launch: "lining up" is said only while one runs (#6800 desk, a
+        // Library row's Continue started none and the card said "Lining up" for six minutes).
+        guard let status = mapperStatus else { return .notLinedUp }
         if status == "waiting_for_speech_recognition" { return .needsSpeechRecognition(fixable: true) }
         if status == "waiting_for_wifi" || status == "waiting_for_network" { return .waitingForWiFi }
         if status.hasPrefix(recognitionFailedPrefix) { return .recognitionFailed }
@@ -136,8 +143,18 @@ public enum PodcastTranscriptFollow {
             return .liningUp
         }
         // Any other verdict ended the run without a timeline ("aligned(…)" never reaches here without "attached:").
-        if status.hasPrefix("skipped:") { return .liningUp }
+        if status.hasPrefix("skipped:") { return .notLinedUp }
         return .noMatch
+    }
+
+    /// Where an opened transcript's words start on screen when this episode isn't playing its own words (#6800 desk: the
+    /// transcript opened blank after a relaunch, because its scene is drawn only once moved, and only playback moved it).
+    /// The playing sentence when there is one; else the sentence at the episode's last known time, once the words have
+    /// times; else the top of the transcript.
+    public static func openingOffset(playingOffset: Int?, starts: SegmentStarts?, mediaTimeMs: Int?) -> Int {
+        if let playingOffset { return playingOffset }
+        if let starts, let mediaTimeMs, let character = starts.character(atMediaTimeMs: mediaTimeMs) { return character }
+        return 0
     }
 
     /// The start of the line-up's report when the recogniser, not the text, failed: the error's domain and code follow.

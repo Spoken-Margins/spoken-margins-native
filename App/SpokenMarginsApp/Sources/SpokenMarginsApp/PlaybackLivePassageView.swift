@@ -556,7 +556,14 @@ struct PlaybackLivePassageView: View {
     private func follow() {
         guard let offset = sourceOffset else {
             // A Margin or summary plays: the scene stays as it was. A change of Margins still needs the last offset.
-            if let lastOffset { scene.move(offset: lastOffset, margins: margins) }
+            if let lastOffset { scene.move(offset: lastOffset, margins: margins); return }
+            // A podcast's transcript was opened to read while its words aren't playing (paused after a relaunch, another
+            // item, an untimed block): its scene is drawn only once moved, so it goes to where the episode is (#6800).
+            if podcastKind != nil {
+                let mediaTimeMs = model.snapshot.itemId == model.selectedItem.id ? model.playbackClock.position.mediaTimeMs : nil
+                let opening = PodcastTranscriptFollow.openingOffset(playingOffset: nil, starts: podcastStarts, mediaTimeMs: mediaTimeMs)
+                scene.move(offset: opening, margins: margins, byListenerControl: true)
+            }
             return
         }
         lastOffset = offset

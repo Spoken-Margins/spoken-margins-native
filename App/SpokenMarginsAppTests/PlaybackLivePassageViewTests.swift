@@ -54,6 +54,21 @@ final class PlaybackLivePassageViewTests: XCTestCase {
         XCTAssertGreaterThan(restoredHeight, 130, "Hiding the passage must not detach its next update hook")
     }
 
+    /// #6800 (Test Desk at dd0d7eb): a podcast's transcript opened while its words aren't playing (paused after a
+    /// relaunch, or another item playing) drew no sentences, only its top row. Its scene is drawn once moved, and only a
+    /// playing offset moved it. Both the lined-up words and an untimed block are readable on open.
+    func testAPodcastTranscriptOpenedWhileItsWordsArentPlayingShowsItsSentences() async throws {
+        for kind in [PodcastTranscriptFollow.Kind.spotChecked, .untimed] {
+            let model = makeModel(target: .transcriptBackedMedia)
+            model.snapshot.itemId = "another-item" // nothing of this episode plays: no source offset
+            let mounted = try mount(model, podcastKind: kind)
+            defer { mounted.close() }
+            try await waitForAppearance(mounted)
+            let height = try await waitForHeight(mounted) { $0 > 130 }
+            XCTAssertGreaterThan(height, 130, "\(kind): the transcript's sentences must show when it is opened to read")
+        }
+    }
+
     /// #4453: a scene of 9,000 sentences (a 1.1 MB book with no chapters) draws only the rows near the screen, and a
     /// tick that stays in the same sentence draws none. Structural and not timed: it counts row bodies.
     func testALongSceneRealizesFewRowsAndASameSentenceTickDrawsNone() async throws {
@@ -193,7 +208,8 @@ final class PlaybackLivePassageViewTests: XCTestCase {
         return model
     }
 
-    private func mount(_ model: Gate1AppModel, inScrollView: Bool = false, controller suppliedController: NowSceneController? = nil) throws -> MountedPassage {
+    private func mount(_ model: Gate1AppModel, inScrollView: Bool = false, controller suppliedController: NowSceneController? = nil,
+                       podcastKind: PodcastTranscriptFollow.Kind? = nil) throws -> MountedPassage {
         // Made here, not as a default argument: a default argument is evaluated outside the main actor, and the
         // controller's initializer is main-actor isolated (the hosted app build failed on it).
         let controller = suppliedController ?? NowSceneController()
@@ -204,7 +220,8 @@ final class PlaybackLivePassageViewTests: XCTestCase {
         let root = VStack(spacing: 0) {
             // As on the Now tab: the reader wraps the page scroll view, whose proxy the passage scrolls with.
             ScrollViewReader { proxy in
-                let passage = PlaybackLivePassageView(scene: controller, proxy: proxy) { _ in XCTFail("Mounting must not open the reader") }
+                let passage = PlaybackLivePassageView(scene: controller, proxy: proxy, openReader: { _ in XCTFail("Mounting must not open the reader") },
+                                                      podcastKind: podcastKind)
                 if inScrollView {
                     // The passage in a page scroll view, which is what makes its rows lazy.
                     ScrollView { passage }.frame(height: 700)

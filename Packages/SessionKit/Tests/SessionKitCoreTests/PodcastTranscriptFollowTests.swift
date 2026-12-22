@@ -21,7 +21,7 @@ final class PodcastTranscriptFollowTests: XCTestCase {
 
     func testEveryMapperStatusOnAnUntimedEpisode() {
         let rows: [(String?, Follow.State)] = [
-            (nil, .liningUp),
+            (nil, .notLinedUp), // no line-up started in this launch: never "lining up" (#6800 desk)
             ("lining_up", .liningUp),
             ("waiting_for_speech_recognition", .needsSpeechRecognition(fixable: true)),
             ("waiting_for_wifi", .waitingForWiFi),
@@ -36,8 +36,8 @@ final class PodcastTranscriptFollowTests: XCTestCase {
             ("skipped: no page could be read", .failed),
             ("attached: published transcript aligned(31 of 31 windows, 863 sentences)", .liningUp),
             ("skipped: transcript arrived meanwhile", .liningUp),
-            ("skipped: has transcript", .liningUp),
-            ("skipped: no linked page", .liningUp),
+            ("skipped: has transcript", .notLinedUp),
+            ("skipped: no linked page", .notLinedUp),
         ]
         for (status, expected) in rows {
             XCTAssertEqual(Follow.state(kind: .untimed, mapperStatus: status, speech: .authorized), expected, status ?? "nil")
@@ -128,6 +128,8 @@ final class PodcastTranscriptFollowTests: XCTestCase {
         XCTAssertNotEqual(state.words, Follow.State.noMatch.words)
         XCTAssertEqual(Follow.State.needsSpeechRecognition(fixable: true).fix, .allowSpeechRecognition)
         XCTAssertNil(Follow.State.needsSpeechRecognition(fixable: false).fix)
+        XCTAssertEqual(Follow.State.notLinedUp.fix, .tryAgain)
+        XCTAssertNil(Follow.State.liningUp.fix)
     }
 
     func testRecognitionFailureNeedsEveryWindowSilentAndOneFailed() {
@@ -156,5 +158,20 @@ final class PodcastTranscriptFollowTests: XCTestCase {
         XCTAssertEqual(near.segments.map(\.text), ["Hello", "edge"])
         XCTAssertEqual(near.segments.first?.startMs, 242_500)
         XCTAssertTrue(fixture.timeline(startMs: 600_000, lengthMs: 30_000, durationMs: 6_944_418).segments.isEmpty)
+    }
+
+    /// #6800 desk: an opened transcript's scene is empty until moved, so an open while nothing of the episode plays drew
+    /// no sentences. The opening offset moves it to the playing sentence, the episode's last time, or the top.
+    func testAnOpenedTranscriptIsMovedSomewhereReadable() {
+        let text = "Today. Thanks a lot. And goodbye."
+        let starts = PodcastTranscriptFollow.SegmentStarts(characters: [0, 7, 21], milliseconds: [1_000, 3_000, 9_000])
+        var state = PlaybackNowSceneState(text: text)
+        XCTAssertTrue(state.isEmpty, "the cause: a scene is drawn only once moved")
+        _ = state.move(offset: Follow.openingOffset(playingOffset: nil, starts: nil, mediaTimeMs: nil))
+        XCTAssertFalse(state.isEmpty)
+        XCTAssertEqual(Follow.openingOffset(playingOffset: 21, starts: starts, mediaTimeMs: 1_500), 21)
+        XCTAssertEqual(Follow.openingOffset(playingOffset: nil, starts: starts, mediaTimeMs: 4_000), 7)
+        XCTAssertEqual(Follow.openingOffset(playingOffset: nil, starts: starts, mediaTimeMs: 500), 0)
+        XCTAssertEqual(Follow.openingOffset(playingOffset: nil, starts: nil, mediaTimeMs: 4_000), 0)
     }
 }

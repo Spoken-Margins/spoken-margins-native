@@ -47,6 +47,7 @@ enum LinkedPageTranscriptMapper {
     static func resume(itemId: String, services: Services) {
         guard !running.contains(itemId), !settled.contains(itemId) else { return }
         running.insert(itemId)
+        services.report(PodcastTranscriptFollow.liningUpStatus) // a run is going from here until its outcome is reported
         Task {
             let outcome = await run(itemId: itemId, services: services)
             running.remove(itemId)
