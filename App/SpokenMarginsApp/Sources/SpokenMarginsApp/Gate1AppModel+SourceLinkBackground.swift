@@ -72,17 +72,19 @@ extension Gate1AppModel {
 
     /// The episode's and the show's pictures the resolved link named go to the new item (#6025), so its row shows them
     /// whatever the import route and whether or not the show is followed. Nothing is fetched; it runs after the save.
-    func recordImportedArtwork(itemId: String?, candidate: LinkResolutionCandidate?) {
-        guard ItemArtworkStore.ImportedArt(candidate) != nil else { return }
+    /// `fallback`: a feed entry's own pictures, read with the feed, for an import that resolved only its bare audio link.
+    func recordImportedArtwork(itemId: String?, candidate: LinkResolutionCandidate?, fallback: ItemArtworkStore.ImportedArt? = nil) {
+        guard let art = ItemArtworkStore.ImportedArt(candidate, fallback: fallback) else { return }
         let coordinator = followedSourceCoordinator
-        Task { await ItemArtworkModel.shared.recordImported(itemId: itemId, candidate: candidate, using: coordinator) }
+        Task { await ItemArtworkModel.shared.recordImported(itemId: itemId, art: art, using: coordinator) }
     }
 
     @discardableResult
     /// `listenerAdded: false` only for Following's "Add every new item" (#4178, `SessionEngine.importResolvedSourceLinkInBackground`).
     /// `episodeOnly: true` for an episode found by search (#5449): a link that doesn't resolve to audio fails rather than
     /// importing the Apple page as an article.
-    func importSourceLinkInBackground(_ handoff: SourceLinkHandoff, feedEntry: FeedEntry? = nil, subscription: FeedSubscription? = nil, declaredAudio: Bool = false, listenerAdded: Bool = true, episodeOnly: Bool = false) async throws -> String? {
+    /// `artwork`: the episode's and show's pictures from a feed the caller already read, for a bare audio link (#6025).
+    func importSourceLinkInBackground(_ handoff: SourceLinkHandoff, feedEntry: FeedEntry? = nil, subscription: FeedSubscription? = nil, declaredAudio: Bool = false, listenerAdded: Bool = true, episodeOnly: Bool = false, artwork: ItemArtworkStore.ImportedArt? = nil) async throws -> String? {
         let trimmed = handoff.inputURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if handoff.sourceSurface == "share_sheet_pdf_file",
            let fileURL = URL(string: trimmed),
@@ -183,7 +185,7 @@ extension Gate1AppModel {
         diagnostics["lastBackgroundSourceLinkImport"] = item.id
         markOnboardingSteps([.addedOwnSource, .addedPodcast])
         schedulePodcastDownloadIfNeeded(itemId: item.id)
-        recordImportedArtwork(itemId: item.id, candidate: engineResult.selectedCandidate) // a friend's packet too (#6025)
+        recordImportedArtwork(itemId: item.id, candidate: engineResult.selectedCandidate, fallback: artwork) // a friend's packet too (#6025)
         // `engineResult`: a followed entry's feed transcript links ride on it, not on the bare audio's result (#6159).
         if item.media?.url == engineResult.selectedCandidate?.audioURL, item.transcriptId == nil {
             scheduleSourceTranscriptImportIfAvailable(

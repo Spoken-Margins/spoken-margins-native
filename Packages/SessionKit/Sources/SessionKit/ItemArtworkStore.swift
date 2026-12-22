@@ -226,10 +226,13 @@ public struct ItemArtworkStore: Codable, Equatable, Sendable {
             self.showImageURL = showImageURL
         }
 
-        /// The candidate's two links, or nil when it names neither.
-        public init?(_ candidate: LinkResolutionCandidate?) {
-            guard let candidate, candidate.itemImageURL != nil || candidate.showImageURL != nil else { return nil }
-            self.init(itemImageURL: candidate.itemImageURL, showImageURL: candidate.showImageURL)
+        /// The candidate's two links, each filled from `fallback` when the candidate has none (a feed entry's pictures
+        /// read before a bare audio link was resolved), or nil when neither names any.
+        public init?(_ candidate: LinkResolutionCandidate?, fallback: ImportedArt? = nil) {
+            let item = candidate?.itemImageURL ?? LinkResolutionCandidate.httpsLink(fallback?.itemImageURL)
+            let show = candidate?.showImageURL ?? LinkResolutionCandidate.httpsLink(fallback?.showImageURL)
+            guard item != nil || show != nil else { return nil }
+            self.init(itemImageURL: item, showImageURL: show)
         }
     }
 

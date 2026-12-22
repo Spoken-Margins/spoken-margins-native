@@ -47,8 +47,8 @@ final class ItemArtworkModel: ObservableObject {
 
     /// A podcast link was added as item `itemId`: records the episode's and the show's pictures the resolver found, so
     /// the row shows them whatever the import route and whether or not the show is followed (#6025). Nothing is fetched.
-    func recordImported(itemId: String?, candidate: LinkResolutionCandidate?, using coordinator: FollowedSourceCoordinator?) async {
-        guard let itemId, let art = ItemArtworkStore.ImportedArt(candidate) else { return }
+    func recordImported(itemId: String?, art: ItemArtworkStore.ImportedArt?, using coordinator: FollowedSourceCoordinator?) async {
+        guard let itemId, let art else { return }
         pendingImportedItems[itemId] = art
         await refresh(using: coordinator)
     }
@@ -64,6 +64,9 @@ final class ItemArtworkModel: ObservableObject {
         Task { [weak self] in
             guard let self else { return }
             await self.loadIfNeeded()
+            // An item just added records its pictures through a refresh; wait for it, so this doesn't look them up again.
+            while let running = self.refreshTask { await running.value }
+            guard self.pendingImportedItems[itemId] == nil else { return }
             guard let item = try? await StoreReader(store).read({ try $0.loadItem(id: itemId) }) else { return }
             let episode = ItemArtworkRecovery.Episode(item)
             guard self.recovery.claim(episode, store: self.store) else { return }

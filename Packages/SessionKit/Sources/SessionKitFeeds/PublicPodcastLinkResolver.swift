@@ -841,7 +841,8 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
         guard !items.isEmpty else {
             return needsReview(request: request, provider: "rss", title: expectedTitle ?? title(from: url), reason: "rss_feed_empty")
         }
-        guard let selected = selectRSSItem(items, expectedTitle: expectedTitle, expectedURL: expectedURL ?? request.inputURL) else {
+        guard let selected = selectRSSItem(items, expectedTitle: expectedTitle, expectedURL: expectedURL ?? request.inputURL,
+                                           expectedEnclosure: request.preferredEnclosureURL) else {
             return needsReview(request: request, provider: "rss", title: expectedTitle ?? title(from: url), reason: "rss_episode_ambiguous")
         }
         guard let audioURL = selected.enclosureURL, !audioURL.isEmpty else {
@@ -882,7 +883,8 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
         guard !items.isEmpty else {
             return needsReview(request: request, provider: "rss", title: expectedTitle ?? title(from: url), reason: "rss_feed_empty")
         }
-        guard let selected = selectRSSItem(items, expectedTitle: expectedTitle, expectedURL: expectedURL ?? request.inputURL) else {
+        guard let selected = selectRSSItem(items, expectedTitle: expectedTitle, expectedURL: expectedURL ?? request.inputURL,
+                                           expectedEnclosure: request.preferredEnclosureURL) else {
             return needsReview(request: request, provider: "rss", title: expectedTitle ?? title(from: url), reason: "rss_episode_ambiguous")
         }
         guard let audioURL = selected.enclosureURL, !audioURL.isEmpty else {
@@ -1212,7 +1214,8 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
         return type == "application/json+chapters" || type == "application/json"
     }
 
-    private func selectRSSItem(_ items: [RSSFeedItem], expectedTitle: String?, expectedURL: String?) -> RSSFeedItem? {
+    private func selectRSSItem(_ items: [RSSFeedItem], expectedTitle: String?, expectedURL: String?,
+                               expectedEnclosure: String? = nil) -> RSSFeedItem? {
         if let expectedURL, !expectedURL.isEmpty {
             let normalized = expectedURL.lowercased()
             if let match = items.first(where: { item in
@@ -1232,6 +1235,13 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
                 exact.isExactMatch = true
                 return exact
             }
+        }
+        // The audio file a caller already knows (a friend's packet, or an older item's artwork look-up, #6025) names
+        // the episode when neither its page nor its title did.
+        if let expectedEnclosure, let match = items.first(where: { PodcastEnclosureIdentity.sameFile($0.enclosureURL, expectedEnclosure) }) {
+            var exact = match
+            exact.isExactMatch = true
+            return exact
         }
         if items.count == 1 {
             return items[0]

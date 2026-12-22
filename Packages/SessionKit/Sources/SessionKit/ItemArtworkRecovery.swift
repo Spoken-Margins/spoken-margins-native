@@ -107,8 +107,8 @@ public final class ItemArtworkRecovery: @unchecked Sendable {
     }
 
     static func isSameEpisode(_ candidate: LinkResolutionCandidate, _ episode: Episode) -> Bool {
-        if let guid = nonEmpty(episode.episodeGUID), let other = nonEmpty(candidate.episodeGUID) {
-            return guid == other
+        if let guid = nonEmpty(episode.episodeGUID), guid == nonEmpty(candidate.episodeGUID) {
+            return true
         }
         if let audio = nonEmpty(episode.audioURL), let other = nonEmpty(candidate.audioURL),
            PodcastEnclosureIdentity.sameFile(audio, other) {

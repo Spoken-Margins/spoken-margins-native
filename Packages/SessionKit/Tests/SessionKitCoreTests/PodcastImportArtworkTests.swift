@@ -50,7 +50,7 @@ final class PodcastImportArtworkTests: XCTestCase {
      "episodeGuid":"ep-2","artworkUrl600":"\(appleArt)"}]}
     """.utf8)
 
-    private static func resolve(_ link: String, feed: Data, feedFails: Bool = false) throws -> LinkResolutionResult {
+    private static func resolve(_ link: String, feed: Data, feedFails: Bool = false, enclosure: String? = nil) throws -> LinkResolutionResult {
         let fetch: @Sendable (URL) throws -> Data = { url in
             let s = url.absoluteString
             if s == Self.feedURL { if feedFails { throw URLError(.notConnectedToInternet) }; return feed }
@@ -60,7 +60,8 @@ final class PodcastImportArtworkTests: XCTestCase {
             throw URLError(.fileDoesNotExist)
         }
         let resolver = PublicPodcastLinkResolver(fetch: fetch, asynchronousFetch: { try fetch($0) })
-        return try resolver.resolve(LinkResolutionRequest(id: "r", inputURL: link, sourceSurface: "paste", createdAt: Date()))
+        return try resolver.resolve(LinkResolutionRequest(id: "r", inputURL: link, sourceSurface: "paste", createdAt: Date(),
+                                                          preferredEnclosureURL: enclosure))
     }
 
     // MARK: Resolver: every route names the pictures
@@ -239,6 +240,31 @@ final class PodcastImportArtworkTests: XCTestCase {
         XCTAssertTrue(recovery.claim(Self.episode, store: iconOnly), "a site icon is not a picture")
     }
 
+    /// An older item whose only address is its feed: the feed resolves to the item's own episode by its audio file, not
+    /// to the newest one, so it gets its episode's picture too.
+    func testRecoveryFromAFeedFindsTheEpisodeByItsAudioFile() async {
+        let feed = Self.feed(channel: .itunes, episode: .itunes)
+        var fromFeed = Self.episode
+        fromFeed.pageURL = nil
+        fromFeed.title = "Renamed by the listener"
+        fromFeed.episodeGUID = nil
+        let art = await ItemArtworkRecovery.lookUp(fromFeed) {
+            try Self.resolve($0.inputURL, feed: feed, enclosure: $0.preferredEnclosureURL)
+        }
+        XCTAssertEqual(art, .init(itemImageURL: Self.episodeArt, showImageURL: Self.showArt))
+    }
+
+    func testImportedArtFillsFromAFeedEntryWhenTheLinkNamedNone() {
+        let link = SourceLink(url: "https://cdn.example.com/ep2.mp3", provider: "direct_audio", title: nil, role: "audio_file")
+        let bare = LinkResolutionCandidate(sourceLink: link, title: "ep2", confidence: 1)
+        let entry = ItemArtworkStore.ImportedArt(itemImageURL: Self.episodeArt, showImageURL: Self.showArt)
+        XCTAssertNil(ItemArtworkStore.ImportedArt(bare))
+        XCTAssertEqual(ItemArtworkStore.ImportedArt(bare, fallback: entry), entry)
+        let named = LinkResolutionCandidate(sourceLink: link, title: "ep2", confidence: 1, showImageURL: Self.appleArt)
+        XCTAssertEqual(ItemArtworkStore.ImportedArt(named, fallback: entry),
+                       .init(itemImageURL: Self.episodeArt, showImageURL: Self.appleArt), "the resolved link's own wins")
+    }
+
     func testRecoveryTakesOnlyTheShowPictureFromAnotherEpisodeOfTheSameShow() throws {
         let link = SourceLink(url: Self.feedURL, provider: "rss", title: nil, role: "canonical_feed")
         func result(_ candidate: LinkResolutionCandidate) -> LinkResolutionResult {
@@ -259,6 +285,10 @@ final class PodcastImportArtworkTests: XCTestCase {
         sameFile.title = "Renamed"
         XCTAssertEqual(ItemArtworkRecovery.art(for: Self.episode, in: result(sameFile))?.itemImageURL,
                        "https://cdn.example.com/ep1.jpg", "same audio file is the same episode")
+        var otherGUIDSameFile = sameFile
+        otherGUIDSameFile.episodeGUID = "apple-guid-differs"
+        XCTAssertEqual(ItemArtworkRecovery.art(for: Self.episode, in: result(otherGUIDSameFile))?.itemImageURL,
+                       "https://cdn.example.com/ep1.jpg", "a GUID that differs falls through to the audio file")
     }
 }
 

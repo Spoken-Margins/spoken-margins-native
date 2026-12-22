@@ -151,7 +151,9 @@ extension Gate1AppModel {
             sourceSurface: "catalog_listen_unfollowed",
             startSession: false
         )
-        guard let itemId = try await importSourceLinkInBackground(handoff, feedEntry: entry, subscription: show, declaredAudio: entry.audioURL != nil) else {
+        guard let itemId = try await importSourceLinkInBackground(
+            handoff, feedEntry: entry, subscription: show, declaredAudio: entry.audioURL != nil,
+            artwork: .init(itemImageURL: newest.imageURL, showImageURL: feed.imageURL)) else { // the show isn't followed (#6025)
             return nil
         }
         let store = try requireStore()
