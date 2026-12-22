@@ -53,6 +53,11 @@ struct PlaybackScreen: View {
     /// The height of the cards pinned over the panes (a friend's Margin, a footnote, the speech ask, the failure tag). The
     /// dock gives way to them in a short window when it is above zero (#5483).
     @State private var pinnedTopHeight: CGFloat = 0
+    /// The listener folded the pinned card on its side (#5490 Design ruling, sixth amendment). Cleared when the card
+    /// leaves, another card takes the slot, or its next Margin comes up.
+    @State private var cardFolded = false
+    /// The pinned cards' height without the feedback tag under them (`pageRowFitsUnderCard`).
+    @State private var pinnedCardsHeight: CGFloat = 0
     /// Where the content after the Now page's header starts, from the page's top, and the listener's scrolling there:
     /// following the voice never leaves the page resting part way through the header (#5490 Design ruling, 2026-12-22).
     @State private var nowHeaderEnd: CGFloat = 0
@@ -502,14 +507,9 @@ struct PlaybackScreen: View {
     private var pinnedCardCap: CGFloat? {
         guard paneAreaHeight > 0 else { return nil }
         if activeSplit != nil {
-            let paneContent = Double(paneAreaHeight - splitSwitchRowHeight) - PlayerSplitLayout.switchTop(barBottom: 0)
-            // A resting card, with the page showing under it, leaves Next Margin's room and one whole row of the page,
-            // so the auto-play switch can rest clear of the pill (#5490 Design ruling, third amendment, 2026-12-22).
-            if model.pinnedMarginCard != nil, !cardHoldsThePane {
-                return CGFloat(PlayerSplitLayout.restingCardMaxContentHeight(
-                    paneContent: paneContent, pillRoom: NextMarginPillClearance.points))
-            }
-            return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: paneContent, pillRoom: splitCardPillRoom))
+            // A resting card keeps the 75% rule; its words scroll past it, and its headline and buttons are never cut: the
+            // slot may grow to them, up to Next Margin's room (`pinnedSlotCap`; #5490 Design ruling, fifth amendment).
+            return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: splitPaneContent, pillRoom: splitCardPillRoom))
         }
         let dock = timelineDock.hidesDock ? 0 : dockHeight
         return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: Double(paneAreaHeight - dock)))
@@ -535,10 +535,47 @@ struct PlaybackScreen: View {
         friendCardOnItsSideAtLargeText && model.pinnedMarginCard?.stage.holdsThePane == true
     }
 
-    /// The Now page is hidden under a card that holds the pane (#5490 Design ruling, 2026-12-22): anything of the page
-    /// below it could only sit under the pill or the switch (Test Desk on c1e4462 and fb442ee). It stays laid out, so it
-    /// keeps its place and comes back when the card rests or goes.
-    private var nowPageGivesWayToCard: Bool { cardHoldsThePane }
+    /// The pane's height under the switch on its side, which the card's cap and the page's room are counted from.
+    private var splitPaneContent: Double {
+        Double(paneAreaHeight - splitSwitchRowHeight) - PlayerSplitLayout.switchTop(barBottom: 0)
+    }
+
+    /// On its side, a card that doesn't hold the pane leaves one whole row of the page clear of Next Margin, measured from
+    /// the pinned slot as drawn (#5490 Design ruling, fifth amendment, 2026-12-22). Opacity only follows from it, so the
+    /// page never feeds back into the card's height.
+    private var pageRowFitsUnderCard: Bool {
+        PlayerSplitLayout.pageShowsUnderCard(paneContent: splitPaneContent, slotHeight: Double(pinnedCardsHeight))
+    }
+
+    /// The resting card the page is hidden under, on its side, offers to fold (#5490 Design ruling, sixth amendment). Not
+    /// while its Margin sounds or comes up, and not when a row of the page already fits.
+    private var cardOffersFold: Bool {
+        activeSplit != nil && paneAreaHeight > 0 && model.pinnedMarginCard.map { !$0.stage.holdsThePane } == true
+            && !cardFolded && !pageRowFitsUnderCard
+    }
+
+    /// The Now page is hidden under a card on its side (opacity 0, no hits, hidden from VoiceOver, no scroll):
+    /// - while it holds the pane at accessibility sizes (#5490 Design ruling, 2026-12-22): anything of the page below it
+    ///   could only sit under the pill or the switch (Test Desk on c1e4462 and fb442ee);
+    /// - under any other card when no whole row of the page fits clear of Next Margin, unless the listener folded the
+    ///   card (fifth and sixth amendments).
+    /// It stays laid out, so it keeps its place and comes back when the card folds, rests where a row fits, or goes.
+    private var nowPageGivesWayToCard: Bool {
+        guard activeSplit != nil, model.pinnedMarginCard != nil, paneAreaHeight > 0 else { return false }
+        if cardHoldsThePane { return true }
+        return !cardFolded && !pageRowFitsUnderCard
+    }
+
+    /// A stage's case without its values, so a countdown ticking is not a new card.
+    private static func stageKind(_ stage: PinnedMarginCard.Stage) -> String {
+        String(String(describing: stage).prefix { $0 != "(" })
+    }
+
+    /// The fold the pinned card reads on its side; nil upright and on an iPad.
+    private var pinnedCardFold: PinnedCardFold? {
+        guard activeSplit != nil else { return nil }
+        return PinnedCardFold(offersFold: cardOffersFold, isFolded: cardFolded) { folded in cardFolded = folded }
+    }
 
     private static let nowPageSpace = "playback.now.page"
 
@@ -566,17 +603,22 @@ struct PlaybackScreen: View {
         proxy.scrollTo(Self.nowAfterHeaderID, anchor: .top)
     }
 
-    /// Next Margin's room under a friend's card in that state (`NextMarginPillClearance.points`), else 0: the card's cap is
+    /// Next Margin's room under a friend's card in that state (`PlayerSplitLayout.splitPillRoom`), else 0: the card's cap is
     /// the pane less that room, never tighter than #6363's 75% (`PlayerSplitLayout.pinnedCardMaxContentHeight`), only while
     /// the card holds the pane. Keyed on the card's stage, never on the pill showing, recording, Back to playing or the editor.
     private var splitCardPillRoom: Double {
-        cardHoldsThePane ? NextMarginPillClearance.points : 0
+        cardHoldsThePane ? PlayerSplitLayout.splitPillRoom : 0
     }
 
     /// The tallest the whole pinned slot may be: the card cap with the card's padding (#6352). Every card in the slot then
-    /// fits whole or scrolls, so nothing pinned can make the pane taller than its room.
+    /// fits whole or scrolls, so nothing pinned can make the pane taller than its room. On its side the slot may grow past
+    /// the card's cap to its headline and buttons as drawn, never into Next Margin's room (#5490 Design ruling, fifth
+    /// amendment's addendum: the card's floor is what it draws).
     private var pinnedSlotCap: CGFloat? {
-        pinnedCardCap.map { $0 + CGFloat(PlayerSplitLayout.pinnedCardPadding) }
+        if activeSplit != nil, paneAreaHeight > 0, model.pinnedMarginCard != nil {
+            return CGFloat(splitPaneContent - PlayerSplitLayout.splitPillRoom)
+        }
+        return pinnedCardCap.map { $0 + CGFloat(PlayerSplitLayout.pinnedCardPadding) }
     }
 
     /// The Now, Timeline or Margins pane, with Next Margin over it and the cards pinned above it: the same in the stacked
@@ -634,6 +676,9 @@ struct PlaybackScreen: View {
                         .scrollBounceBehavior(.basedOnSize)
                     }
                 }
+                // The cards alone, without the feedback tag under them: whether a row of the page fits under the card is
+                // decided from this, so a tag coming and going on its own never offers or withdraws the fold (#6478).
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedCardsHeight = $0 }
                 // Under the cards and outside their cap, so a card at its cap never pushes the tag out of sight (#430).
                 if !model.recordingNavigationIsLocked, let feedback = model.playbackFeedbackTag {
                     PlaybackFeedbackTagView(event: feedback.event, tag: feedback.tag)
@@ -659,7 +704,7 @@ struct PlaybackScreen: View {
         VStack(spacing: 0) {
             // A friend's Margin or a review has one fixed place above the title, never in the
             // scrolling stack, so it can't scroll away or shove the header down (#3220, #1577).
-            if selectedPane == .now { PinnedMarginCardView() }
+            if selectedPane == .now { PinnedMarginCardView().environment(\.pinnedCardFold, pinnedCardFold) }
             // A note read where it is cited: the same slot, never beside a friend's card (#3777).
             if selectedPane == .now { FootnoteCardPinnedView() }
             // "Hear what changed" (#6006): which change of how many, and the Margin that asked for it.
@@ -751,6 +796,15 @@ struct PlaybackScreen: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("playback.screen")
                 .announcesScreenChange()
+                // The fold lasts until that card leaves or its next Margin comes up; then the card opens whole (#5490
+                // Design ruling, sixth amendment). Only the listener's tap folds it.
+                .onChange(of: model.pinnedMarginCard?.subject) { _, _ in cardFolded = false }
+                // Another card for the same friend (the countdown giving way to the last-Margin card), or another item.
+                .onChange(of: model.pinnedMarginCard.map { Self.stageKind($0.stage) }) { _, _ in cardFolded = false }
+                .onChange(of: model.selectedItem.id) { _, _ in cardFolded = false }
+                .onChange(of: model.pinnedMarginCard?.stage.holdsThePane ?? true) { _, holds in
+                    if holds { cardFolded = false }
+                }
                 .onChange(of: model.marginMoment?.target.marginId) { _, target in
                     // A jump from the Margins tab stays there, where its row shows it playing (prototype v3, #3216).
                     if target != nil, selectedPane != .margins { selectedPane = .now }

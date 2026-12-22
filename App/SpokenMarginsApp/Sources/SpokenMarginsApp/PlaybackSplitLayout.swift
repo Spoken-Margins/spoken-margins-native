@@ -67,6 +67,9 @@ extension EnvironmentValues {
     /// True in the landscape split's pane (#5490): the Margin rows and a friend's card stop growing at
     /// `DynamicTypeSize.splitPaneTextCap` there. False upright and on an iPad.
     @Entry var playerSplitPane = false
+    /// On its side, the pinned card's fold (#5490 Design ruling, sixth amendment, 2026-12-22): whether the card offers to
+    /// fold so the page shows under it, whether the listener folded it, and how a chevron changes that. Nil elsewhere.
+    @Entry var pinnedCardFold: PinnedCardFold?
     /// On its side, Now's waiting text ("Preparing voice…", or why a start gave up, #5905) while it lasts: the scrubber
     /// row draws it in the times' place, under the bar, as the compact dock does (#5623 Design §5). Nil elsewhere.
     @Entry var playbackScrubberStatus: PlaybackScrubberStatus?
@@ -360,4 +363,14 @@ struct PlaybackScrubberRowLayout: Layout {
                           proposal: ProposedViewSize(width: barWidth, height: nil))
         subviews[2].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: ProposedViewSize(parts.trailing))
     }
+}
+
+/// The pinned card's fold on its side (#5490 Design ruling, sixth amendment, 2026-12-22). Only the listener's tap folds a
+/// card; the player opens it again when the card leaves or its next Margin comes up.
+struct PinnedCardFold {
+    /// The page is hidden under this resting card because no row fits: the card offers "Show the text".
+    var offersFold: Bool
+    /// The listener folded the card to its one-line headline, and the page shows under it.
+    var isFolded: Bool
+    var setFolded: @MainActor (Bool) -> Void
 }

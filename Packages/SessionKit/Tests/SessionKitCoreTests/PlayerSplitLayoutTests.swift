@@ -281,18 +281,21 @@ final class PlayerSplitLayoutTests: XCTestCase {
         for stage in rests { XCTAssertFalse(stage.holdsThePane, "\(stage) rests, so the page shows under it") }
     }
 
-    /// #5490 Design ruling, third amendment (2026-12-22): a resting card leaves Next Margin's room and one whole page row.
-    func testARestingCardLeavesNextMarginsRoomAndOneRowOfThePage() {
+    /// #5490 Design ruling, fifth amendment (2026-12-22): the page shows under a card only where one whole row fits clear
+    /// of Next Margin's room; the card keeps the 75% rule and is never cut.
+    func testThePageShowsUnderACardOnlyWhereARowFitsClearOfNextMargin() {
         XCTAssertGreaterThanOrEqual(PlayerSplitLayout.pageRowUnderCard, 66, "never under one passage line at accessibility5")
-        XCTAssertEqual(PlayerSplitLayout.restingCardMaxContentHeight(paneContent: 293, pillRoom: 60), 120, accuracy: 0.001, "iPhone SE")
-        XCTAssertEqual(PlayerSplitLayout.restingCardMaxContentHeight(paneContent: 311, pillRoom: 60), 135, accuracy: 0.001, "iPhone 17")
-        for pane in stride(from: 200.0, through: 700, by: 7) {
-            let cap = PlayerSplitLayout.restingCardMaxContentHeight(paneContent: pane, pillRoom: 60)
-            XCTAssertGreaterThanOrEqual(cap, PlayerSplitLayout.pinnedCardFloor, "\(pane): under the floor")
-            XCTAssertLessThanOrEqual(cap, PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: pane) + 0.001, "\(pane): looser than 75%")
-            if cap > PlayerSplitLayout.pinnedCardFloor {
-                XCTAssertLessThanOrEqual(cap + 40 + 60 + PlayerSplitLayout.pageRowUnderCard, pane + 0.001, "\(pane): no room for a page row")
-            }
-        }
+        XCTAssertGreaterThanOrEqual(PlayerSplitLayout.splitPillRoom, 60, "never under NextMarginPillClearance")
+        // iPhone SE (293) and iPhone 17 (311): the last-Margin card (about 120), the countdown (about 198), the desk's 233.
+        XCTAssertTrue(PlayerSplitLayout.pageShowsUnderCard(paneContent: 293, slotHeight: 120), "SE, last-Margin card")
+        XCTAssertFalse(PlayerSplitLayout.pageShowsUnderCard(paneContent: 293, slotHeight: 198), "SE, countdown card")
+        XCTAssertFalse(PlayerSplitLayout.pageShowsUnderCard(paneContent: 293, slotHeight: 233), "SE, a 233 pt card")
+        XCTAssertTrue(PlayerSplitLayout.pageShowsUnderCard(paneContent: 311, slotHeight: 120), "iPhone 17, last-Margin card")
+        XCTAssertFalse(PlayerSplitLayout.pageShowsUnderCard(paneContent: 311, slotHeight: 198), "iPhone 17, countdown card")
+        XCTAssertFalse(PlayerSplitLayout.pageShowsUnderCard(paneContent: 311, slotHeight: 233), "iPhone 17, the desk's 233")
+        // Exactly one row of room shows it; a point less hides it.
+        let edge = 293 - PlayerSplitLayout.splitPillRoom - PlayerSplitLayout.pageRowUnderCard
+        XCTAssertTrue(PlayerSplitLayout.pageShowsUnderCard(paneContent: 293, slotHeight: edge))
+        XCTAssertFalse(PlayerSplitLayout.pageShowsUnderCard(paneContent: 293, slotHeight: edge + 1))
     }
 }
