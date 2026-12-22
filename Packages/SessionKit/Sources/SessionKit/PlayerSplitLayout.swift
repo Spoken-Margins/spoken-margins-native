@@ -155,10 +155,13 @@ public enum PlayerSplitLayout {
 
     /// One whole row of the Now page under a card on its side: the friend auto-play row (its two-line label at xLarge and
     /// the switch; no caption in that state) in an iPhone SE's 302 pt pane, never under one passage line at accessibility5
-    /// (66 pt) (#5490 Design rulings of 2026-12-22, comments 7940859516 and 7941993719). Kept at 76 until
-    /// `PlaybackPaneSwitchReachTests` prints the measured row; calculated about 48 pt plus the gap under the card. A
-    /// larger value only hides the page sooner, never leaves a row under the pill.
-    public static let pageRowUnderCard: Double = 76
+    /// (66 pt) (#5490 Design rulings of 2026-12-22, comments 7940859516 and 7941993719). The measured row:
+    /// `PlaybackPaneSwitchReachTests` measured 89.5 pt from the card's bottom to the row's on an iPhone SE (its two-line
+    /// label, 64.5 pt) and 67.5 on an iPhone 17 (Test Desk on 9be627b and 9d2f3af); the SE's, the larger, counts. At 76 the
+    /// row showed at large text with its label within 2 pt of Next Margin. Counted from the slot's bottom, 8 pt under the
+    /// card, it keeps the 4 pt of air above the pill. A larger value only hides the page sooner, never leaves a row under
+    /// the pill.
+    public static let pageRowUnderCard: Double = 89.5
 
     /// Next Margin's room at the bottom of the pane on its side, used only until the pill has been drawn at the current
     /// text size: the player measures where the pill really is and counts from that (`pageShowsUnderCard`). The Test
