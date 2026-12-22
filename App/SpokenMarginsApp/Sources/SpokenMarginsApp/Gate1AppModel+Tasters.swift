@@ -194,3 +194,70 @@ extension Gate1AppModel {
         return left == right
     }
 }
+
+/// A taster link from a friend's web arrival (#6514, `TasterLink`): `spokenmargins.com/t/#pack=<id>`. The app plays the
+/// pack's taster exactly as the catalog drawer's ▶ does (`addTaster`, then `startTaster`), so a taster heard from a
+/// friend's link and one picked in the drawer are the same item with the same stop and Follow offer.
+extension Gate1AppModel {
+    /// The catalog the drawer reads (the bundled snapshot or a newer cached copy), held for taster links. A second
+    /// `SourceCatalogStore` on the same cache file: its refresh writes atomically, like the drawer's.
+    private static let tasterLinkCatalog = CatalogDrawerModel.makeStore()
+    /// Pack ids whose link is being opened, so a double tap adds one item.
+    private static var openingTasterLinks: Set<String> = []
+
+    /// Routed from `handleIncomingURL` for any `/t` address on our hosts, so a broken taster link gets a banner and
+    /// never the share-link failure sheet. Waits behind the Terms on a first launch as `startTaster` does.
+    func openTasterLink(_ url: URL) {
+        guard let link = TasterLink(url) else {
+            diagnostics["lastTasterLink"] = "broken"
+            reportFailure(TasterLink.brokenWords)
+            return
+        }
+        guard Self.openingTasterLinks.insert(link.packId).inserted else { return }
+        Task { @MainActor [weak self] in
+            defer { Self.openingTasterLinks.remove(link.packId) }
+            guard let self else { return }
+            let resolution = await self.resolveTasterLink(link)
+            guard case .listing(let listing) = resolution else {
+                // Each look on the main actor is labelled for the hang probe (#2255).
+                self.hangTelemetry.labels.scoped("tasterLink.refused") {
+                    let hidden = resolution == .hidden
+                    self.diagnostics["lastTasterLink"] = (hidden ? "hidden:" : "unknown:") + link.packId
+                    self.reportFailure(hidden ? TasterLink.hiddenWords : TasterLink.unknownWords)
+                }
+                return
+            }
+            do {
+                let itemId = try await self.addTaster(listing)
+                self.hangTelemetry.labels.scoped("tasterLink.start") {
+                    self.diagnostics["lastTasterLink"] = "opened:\(link.packId)"
+                    self.startTaster(itemId: itemId, listing: listing)
+                }
+            } catch {
+                self.hangTelemetry.labels.scoped("tasterLink.failed") {
+                    self.diagnostics["lastTasterLink"] = "failed:\(link.packId)"
+                    self.reportFailure(ListenerErrorText.message(for: error))
+                }
+            }
+        }
+    }
+
+    /// The pack's taster in the drawer's catalog; when the pack isn't there, one refresh first (a newer catalog may
+    /// carry it). Not for me is read first, so a hidden taster never plays.
+    private func resolveTasterLink(_ link: TasterLink) async -> TasterLink.Resolution {
+        guard let store = Self.tasterLinkCatalog else { return .unknown }
+        await loadNotForMe()
+        let hidden = notForMeSnapshot
+        // The drawer's own catalog first when it has loaded one: this store keeps the copy it first read, and the
+        // drawer's may be newer.
+        var catalogs: [SourceCatalog] = []
+        if let drawer = notForMe.catalog?() { catalogs.append(drawer) }
+        if let held = try? await store.current() { catalogs.append(held) }
+        for catalog in catalogs {
+            let found = TasterLink.resolve(packId: link.packId, in: catalog, notForMe: hidden)
+            if found != .unknown { return found }
+        }
+        guard case .updated = await store.refresh(), let refreshed = try? await store.current() else { return .unknown }
+        return TasterLink.resolve(packId: link.packId, in: refreshed, notForMe: hidden)
+    }
+}

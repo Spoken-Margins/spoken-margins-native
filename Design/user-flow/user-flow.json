@@ -5966,6 +5966,49 @@
    "notes": "One tap on a link the AI wrote in the chat (https://spokenmargins.com/q#episode=...&quote=...), docs/quote-links.md. A fifth door for this job (F4), with its reason: the other four (Your AI's Paste row, rules-paste-reply, pasted-assistant-response, the Library's AI reply card) carry whole lists that need a copy step; this one is one tap in the chat for one episode at one second, which no paste can match on a phone. Not a new format: a one-entry link list with stops (QuoteLink.linkListJSON). Behind SM_QUOTE_LINKS (Debug on, Release off); a build without it hands the link to the web listener (Gate1AppModel+QuoteLink.swift). The card is PlaybackQuoteLinkCard.swift in the Now tab's Nearby Margins slot (PlaybackNowView.swift).",
    "role": "step",
    "distinct_because": "one tap on a link in the AI's chat, for one moment in one episode, with no copy or paste"
+  },
+  {
+   "id": "taster-app-link",
+   "name": "A friend's web taster opens in the app (taster link)",
+   "job": "hear a taster in the app",
+   "use_cases": [
+    "friends"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "fr.friend_heard"
+   ],
+   "before": "fr.friend_heard",
+   "after": "c.first_sound",
+   "entry": {
+    "screen": "OUTSIDE_APP",
+    "taps_from_launch": null,
+    "cite": "Gate1AppModel.swift:1909"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "opens the app on the pack's taster at its passage (catalog drawer's landing); without the app, the writer's page at the passage through Site/t/",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "catalog-drawer"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "quote-link-arrival"
+   ],
+   "origin": {
+    "issue": "#6514",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#6514 Design 2026-12-22"
+   },
+   "status": "armed",
+   "notes": "https://spokenmargins.com/t/#pack=<pack id> (SessionKit TasterLink). The link names a catalog pack, never an address. First PR: the app route (Gate1AppModel+Tasters.swift openTasterLink) and the no-app page Site/t/; nothing points at /t/ yet. Second PR switches #6490's web 'Read from that part' href to it and adds /t/* to the association file, once testers' oldest build carries the route.",
+   "role": "step",
+   "distinct_because": "the friend at the end of a send on the web, who has the app; the drawer is a newcomer browsing in the app"
   }
  ],
  "new_listener_path": {

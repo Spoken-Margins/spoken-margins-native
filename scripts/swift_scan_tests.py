@@ -113,6 +113,7 @@ NOT_SCANS = {
     'test_portable_formats': CONTRACTS,
     'test_pr_issue_link': PIPELINE,
     'test_quiz_page': CONTRACTS,
+    'test_taster_link_page': CONTRACTS,
     'test_rank_main_thread_reads': PIPELINE,
     'test_real_use_proof': PIPELINE,
     'test_required_check_dispatch': PIPELINE,

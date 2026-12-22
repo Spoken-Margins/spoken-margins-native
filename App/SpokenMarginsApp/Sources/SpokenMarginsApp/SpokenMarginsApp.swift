@@ -249,8 +249,9 @@ struct SpokenMarginsApp: App {
         if LiveSessionLinkRouter.shared.handle(url) { return }
         // A list of shows opened from Files or Mail (#4046 PR 5): its import preview, never the Library.
         if OPMLOpenRouter.opens(url), catalogDrawer.openFileImport(url) { return }
-        // A friend's file comes before the first-run drawer (#3291).
-        if ShareLinkURL.isOnShareHost(url)
+        // A friend's file comes before the first-run drawer (#3291). A taster link is on the same hosts but is no
+        // friend's file: it never reports opening or failing to the drawer, so it must not hold the first run back (#6514).
+        if (ShareLinkURL.isOnShareHost(url) && !TasterLink.isTasterLinkAddress(url))
             || (url.isFileURL && url.pathExtension.lowercased() == SpokenMarginsPackageArchive.fileExtension) {
             catalogDrawer.friendFileArrived()
         }
