@@ -23,9 +23,14 @@ final class MarginWayTipController: ObservableObject {
     private var announced = false
 
     init(defaults: UserDefaults = .standard,
-         day: @escaping () -> String = { Date().formatted(.iso8601.year().month().day().dateSeparator(.dash)) }) {
+         day: @escaping () -> String = { MarginWayTipController.localDay(Date(), in: .current) }) {
         self.defaults = defaults
         self.day = day
+    }
+
+    /// The listener's own day, not UTC's.
+    nonisolated static func localDay(_ date: Date, in timeZone: TimeZone) -> String {
+        date.formatted(Date.ISO8601FormatStyle(timeZone: timeZone).year().month().day())
     }
 
     private var history: MarginWayTipHistory {
@@ -123,10 +128,6 @@ struct MarginWayTipSlot: View {
             guard !Task.isCancelled else { return }
             controller.present(in: Self.context())
         }
-        .onChange(of: model.recordingNavigationIsLocked) { _, locked in
-            if locked { controller.leave() }
-        }
-        .onChange(of: model.snapshot.itemId) { _, _ in controller.leave() }
         .trackedSheet(isPresented: Binding(get: { sheet != nil }, set: { if !$0 { sheet = nil } })) {
             NavigationStack {
                 Group {
@@ -164,6 +165,20 @@ struct MarginWayTipSlot: View {
             doublePressStillSkips: !HeadphoneDoublePressAction(storedValue: stored).addsMargin,
             isPhone: UIDevice.current.userInterfaceIdiom == .phone,
             watchAppReady: watchAppReady)
+    }
+}
+
+/// The next recording or another item takes the card away. On the root view, not the slot: a recording screen replaces
+/// the player before the slot could hear of it (audit on 678d241).
+struct MarginWayTipLeaves: ViewModifier {
+    @ObservedObject var model: Gate1AppModel
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: model.recordingNavigationIsLocked) { _, locked in
+                if locked { MarginWayTipController.shared.leave() }
+            }
+            .onChange(of: model.snapshot.itemId) { _, _ in MarginWayTipController.shared.leave() }
     }
 }
 

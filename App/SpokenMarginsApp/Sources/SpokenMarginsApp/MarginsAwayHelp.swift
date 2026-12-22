@@ -22,7 +22,7 @@ struct MarginsAwayHelp: View {
 
     /// One row per way to make a Margin away from the screen, in the page's order.
     enum Way: String, CaseIterable, Equatable {
-        case siri, actionButton, headphones, lockScreen, watch, screenshots, ownShortcut
+        case lockScreen, headphones, actionButton, watch, siri, screenshots, ownShortcut
     }
 
     /// The rows the page shows. The Watch row needs a paired Watch: `WatchMarginReceiver.watchSupported` is true on
@@ -251,7 +251,7 @@ struct MarginsButtonSetupHelp: View {
                                detail: "Settings › Accessibility › Touch › Back Tap")
             }
             Section {
-                MarginsAwayRow(symbol: "stop.fill", title: "\u{201C}Stop margin\u{201D}", detail: "Say it to end")
+                MarginsAwayRow(symbol: "stop.fill", title: "End it by saying \u{201C}stop margin\u{201D}.", detail: nil)
             }
         }
         .scrollContentBackground(.hidden)
