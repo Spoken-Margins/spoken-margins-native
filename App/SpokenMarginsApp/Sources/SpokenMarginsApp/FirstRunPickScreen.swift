@@ -921,6 +921,9 @@ private struct FirstRunPickHost: ViewModifier {
             // tree still listed the Library with it (#5602's proof). The root's sheets (Terms, the podcast drawer)
             // hang off the view this returns, not off `content`, and a sheet is its own tree either way.
             .accessibilityHidden(guide.showsPick)
+            // The flag above stops at the tab view, which UIKit hosts: the Library and the tab bar stayed in the tree
+            // (the Test Desk's proof, 2026-12-18). The curtain hides the tab controller itself.
+            .background { TabsAccessibilityCurtain(hidesTabs: guide.showsPick).frame(width: 0, height: 0) }
             .overlay { FirstRunPickOverlay() }
             .onChange(of: model.screen == .playback && model.hasActiveSession) { _, playing in
                 if playing { guide.soundStarted() }
