@@ -171,12 +171,12 @@ struct OutsideBookPageContent: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         if let place {
-                            Text(place).font(.system(size: 13, weight: .semibold)).foregroundStyle(AppColors.ochreText)
+                            Text(place).font(.system(size: 13, weight: .semibold)).foregroundStyle(AppColors.captureOchreText)
                         }
                         if live.isSpoken {
-                            Image(systemName: "waveform").font(.system(size: 12, weight: .semibold)).foregroundStyle(AppColors.ochreText)
+                            Image(systemName: "waveform").font(.system(size: 12, weight: .semibold)).foregroundStyle(AppColors.captureOchreText)
                             if let duration = live.durationMs {
-                                Text("· " + LiveSessionPositionMap.clock(duration)).font(.system(size: 13)).foregroundStyle(AppColors.ochreText)
+                                Text("· " + LiveSessionPositionMap.clock(duration)).font(.system(size: 13)).foregroundStyle(AppColors.captureOchreText)
                             }
                         }
                     }
