@@ -100,7 +100,7 @@ class PhoneBuildGateTests(unittest.TestCase):
         for folder in ('scripts', '.github', 'ops', 'Config'):
             for path in (ROOT / folder).rglob('*'):
                 relative = path.relative_to(ROOT).as_posix()
-                if path.is_file() and not relative.startswith('scripts/tests/') and \
+                if path.is_file() and '__pycache__' not in path.parts and not relative.startswith('scripts/tests/') and \
                         re.search(rb'SM_SIRI_TOOLS\s*[=:]\s*YES', path.read_bytes()):
                     turned_on.add(relative)
         self.assertEqual(turned_on, {'scripts/phone-build'})
@@ -129,7 +129,7 @@ class PhoneBuildGateTests(unittest.TestCase):
         for folder in ('scripts', '.github', 'ops', 'Config'):
             for path in (ROOT / folder).rglob('*'):
                 relative = path.relative_to(ROOT).as_posix()
-                if not path.is_file() or relative.startswith('scripts/tests/') or relative == XCCONFIG:
+                if not path.is_file() or '__pycache__' in path.parts or relative.startswith('scripts/tests/') or relative == XCCONFIG:
                     continue
                 try:
                     text = path.read_text()
