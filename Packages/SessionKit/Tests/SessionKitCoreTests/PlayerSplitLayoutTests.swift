@@ -269,4 +269,13 @@ final class PlayerSplitLayoutTests: XCTestCase {
         XCTAssertTrue(PlayerSplitLayout.pageShowsUnderCard(roomAbovePill: 221, slotHeight: edge))
         XCTAssertFalse(PlayerSplitLayout.pageShowsUnderCard(roomAbovePill: 221, slotHeight: edge + 1))
     }
+
+    /// #5490 Design ruling on the last-Margin card (2026-12-22, comment 7947395514): the second-listen and share pills'
+    /// room, measured by the Test Desk on an iPhone SE on its side.
+    func testTheTallPillsRoomIsTheRuledMeasure() {
+        XCTAssertEqual(PlayerSplitLayout.tallPillRoom(aboveAccessibility2: false), 99.5)
+        XCTAssertEqual(PlayerSplitLayout.tallPillRoom(aboveAccessibility2: true), 114.5)
+        // The last-Margin card's content cap on the SE: the room above the pill less the card's padding.
+        XCTAssertEqual(193.5 - PlayerSplitLayout.pinnedCardPadding, 153.5)
+    }
 }

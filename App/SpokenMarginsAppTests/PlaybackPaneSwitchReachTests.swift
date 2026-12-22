@@ -281,7 +281,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// `playback.viewSwitch` as page showing under the card).
     private static func floatsOverThePage(_ identifier: String?) -> Bool {
         guard let identifier else { return false }
-        return ["playback.nextMargin", "playback.marginsOff", "playback.secondListen", "playback.viewSwitch"].contains { identifier.hasPrefix($0) }
+        return ["playback.nextMargin", "playback.marginsOff", "playback.secondListen", "playback.endShare", "playback.viewSwitch"].contains { identifier.hasPrefix($0) }
             || slots.contains(identifier)
     }
 
@@ -345,9 +345,14 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 problems = restingCardProblems(nodes: nodes, window: window.size, place: place, needsNextMargin: !isLast)
                 let pageShows = nodes.contains { $0.identifier == "importedCommentary.autoPlay" }
                 let folds = nodes.contains { $0.identifier == "marginCard.fold" }
-                if isLast {
+                // Under the second-listen or share pill the last-Margin card's room is that pill's (ruling 7947395514): on an
+                // SE at xxxLarge and up no row fits, so the page is hidden and the card folds. Elsewhere either pairing.
+                let tallPill = nodes.contains { ["playback.secondListen.pill", "playback.endShare.pill"].contains($0.identifier ?? "") }
+                if isLast, !tallPill {
                     if !pageShows { problems.append("the page is hidden under the last-Margin card, where a row fits") }
                     if folds { problems.append("the last-Margin card offers a fold, though the page already fits") }
+                } else if isLast, window.size.width < 700, size >= .xxxLarge, pageShows || !folds {
+                    problems.append("under the tall pill on the SE the page shows or the card offers no fold")
                 } else if !pageShows, !folds {
                     problems.append("the page is hidden under the countdown card and the card offers no fold")
                 } else if pageShows, folds {
@@ -360,54 +365,51 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         } } }
     }
 
-    /// Audit on 088884e: the room under a card was read from Next Margin's top as drawn, so at the item's end, when the pill
-    /// turns into the second-listen or share pill and wraps to three lines, the room shrank by itself: the page went hidden
-    /// under the last-Margin card and a fold chevron appeared, though nothing the listener did changed (#5490 Design ruling,
-    /// call 4; #6478). On an iPhone SE on its side at xxxLarge and accessibility5, the last-Margin card keeps the page
-    /// showing, with no fold, before and after playback reaches the end.
-    func testOnItsSideTheLastMarginCardKeepsThePageWhenNextMarginChangesShapeAtTheEnd() async throws {
+    /// #5490 Design ruling on the last-Margin card (2026-12-22, comment 7947395514), after the Test Desk's app tests on
+    /// edcb358: once a friend's last Margin has played, the model already offers the second-listen pill, three lines tall,
+    /// and the last-Margin card ran under it (it ended at y 222 over a pill at y 203.5 at accessibility2). The room under a
+    /// resting card is counted for the pill the model offers, from the state, never the pill's frame. On an iPhone SE on
+    /// its side at xxxLarge, accessibility2 and accessibility5:
+    /// - the tall pill takes the room the ruling measured, from the pane's bottom (`PlayerSplitLayout.tallPillRoom`);
+    /// - the last-Margin card ends above it, its words scrolling inside the card;
+    /// - the page is hidden under it and the card offers its fold (the ruling withdraws "no chevron" for the SE).
+    func testOnItsSideTheLastMarginCardEndsAboveTheSecondListenPill() async throws {
         let window = Self.restingWindows[0]
-        for size in [DynamicTypeSize.xxxLarge, .accessibility5] {
-            guard let last = restingCardModels().first(where: { $0.name.contains("last") }) else { return XCTFail("no last-Margin model") }
+        guard let last = restingCardModels().first(where: { $0.name.contains("last") }) else { return XCTFail("no last-Margin model") }
+        for size in [DynamicTypeSize.xxxLarge, .accessibility2, .accessibility5] {
             let place = "\(window.name), the card after Ben's last Margin, \(size)"
             let model = last.make()
             let mounted = try mount(model, size: window.size, textSize: size)
             defer { mounted.close() }
             let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
             try await showNow(tree, place)
-            func check(_ when: String) async throws {
-                var problems: [String] = []
-                let deadline = ContinuousClock.now + .seconds(10)
-                repeat {
-                    let nodes = tree.nodes()
-                    problems = []
-                    if !nodes.contains(where: { $0.identifier == "importedCommentary.autoPlay" }) {
-                        problems.append("the page is hidden under the last-Margin card")
-                    }
-                    if nodes.contains(where: { $0.identifier == "marginCard.fold" }) {
-                        problems.append("the last-Margin card offers a fold")
-                    }
-                    if problems.isEmpty { break }
+            var problems: [String] = []
+            let deadline = ContinuousClock.now + .seconds(10)
+            repeat {
+                let nodes = tree.nodes()
+                func frame(_ id: String) -> CGRect? { nodes.first { $0.identifier == id }?.frame }
+                problems = []
+                guard let pill = frame("playback.secondListen.pill") ?? frame("playback.endShare.pill") else {
+                    problems = ["no second-listen or share pill is showing: this proves nothing without one"]
                     try await Task.sleep(for: .milliseconds(50))
-                } while ContinuousClock.now < deadline
-                let pill = tree.nodes().first { ($0.identifier ?? "").hasSuffix(".pill") }
-                for problem in problems {
-                    XCTFail("\(place), \(when): \(problem); pill \(pill?.identifier ?? "none") at \(pill?.frame ?? .null)")
+                    continue
                 }
-            }
-            try await check("before the end")
-            func pill() -> String {
-                tree.nodes().filter { ($0.identifier ?? "").hasSuffix(".pill") }.map { "\($0.identifier ?? "") \($0.frame)" }
-                    .joined(separator: ", ")
-            }
-            let before = pill()
-            // The end: the pill becomes the share callout or the second listen, whichever the item offers. Wait for it to
-            // change, the state this case is about, with the deadline only a ceiling.
-            model.snapshot.currentPlaybackProgressPercent = 100
-            let changed = ContinuousClock.now + .seconds(10)
-            while pill() == before, ContinuousClock.now < changed { try await Task.sleep(for: .milliseconds(50)) }
-            XCTAssertNotEqual(pill(), before, "\(place): Next Margin did not change at the end, so this proves nothing")
-            try await check("at the end")
+                guard let card = frame("marginCard"),
+                      let switchTop = nodes.filter({ Self.slots.contains($0.identifier ?? "") }).map(\.frame.minY).min() else {
+                    problems = ["the card or the pane switch is not in the accessibility tree"]
+                    try await Task.sleep(for: .milliseconds(50))
+                    continue
+                }
+                let room = switchTop - pill.minY
+                let ruled = CGFloat(PlayerSplitLayout.tallPillRoom(aboveAccessibility2: size > .accessibility2))
+                if abs(room - ruled) > 0.5 { problems.append("the tall pill takes \(room) pt from the pane's bottom, not the ruled \(ruled)") }
+                if card.maxY > pill.minY + 0.5 { problems.append("the card ends at y \(card.maxY), under the pill at \(pill)") }
+                if frame("importedCommentary.autoPlay") != nil { problems.append("the page shows under the card, where no row fits") }
+                if frame("marginCard.fold") == nil { problems.append("the card offers no fold, though the page is hidden") }
+                if problems.isEmpty { break }
+                try await Task.sleep(for: .milliseconds(50))
+            } while ContinuousClock.now < deadline
+            for problem in problems { XCTFail("\(place): \(problem)") }
         }
     }
 
@@ -488,7 +490,8 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         guard let card = frame("marginCard"), nodes.contains(where: { Self.slots.contains($0.identifier ?? "") }) else {
             return ["the card or the pane switch is not in the accessibility tree"]
         }
-        let pill = frame("playback.nextMargin.pill") ?? frame("playback.secondListen.pill") ?? frame("playback.marginsOff.pill")
+        let pill = frame("playback.nextMargin.pill") ?? frame("playback.secondListen.pill") ?? frame("playback.endShare.pill")
+            ?? frame("playback.marginsOff.pill")
         if needsNextMargin, frame("playback.nextMargin.pill") == nil {
             problems.append("no Next Margin pill is showing: this proves nothing without one")
         }

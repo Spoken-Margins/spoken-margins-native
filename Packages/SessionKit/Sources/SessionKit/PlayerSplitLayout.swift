@@ -166,6 +166,15 @@ public enum PlayerSplitLayout {
     /// the switch), where 62 had been assumed.
     public static let splitPillRoom: Double = 64
 
+    /// Room the second-listen and share pills take on its side, from the pane's bottom (the switch's top) to the pill's
+    /// top, while the model offers one of them with a resting card (#5490 Design ruling on the last-Margin card,
+    /// 2026-12-22, comment 7947395514). Chosen from the state that picks the pill, never from the pill's frame (call 4).
+    /// Measured by the Test Desk on edcb358 on an iPhone SE: 99.5 pt at xxxLarge and accessibility2, 114.5 at
+    /// accessibility5. Not measured at accessibility3 and 4: they take the larger room, which only hides the page sooner.
+    public static func tallPillRoom(aboveAccessibility2: Bool) -> Double {
+        aboveAccessibility2 ? 114.5 : 99.5
+    }
+
     /// Whether the Now page shows under a card on its side that doesn't hold the pane: only when one whole row fits
     /// between the card (the pinned slot's measured height, `slotHeight`) and Next Margin's top, `roomAbovePill` from the
     /// slot's top as drawn (#5490 Design ruling, fifth amendment, 2026-12-22). Otherwise the page is hidden, by opacity
