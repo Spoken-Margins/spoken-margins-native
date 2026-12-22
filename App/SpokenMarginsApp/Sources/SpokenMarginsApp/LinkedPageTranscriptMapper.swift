@@ -104,16 +104,19 @@ enum LinkedPageTranscriptMapper {
         }
 
         // The pages first: a page that can't be read costs no transcription.
-        var texts: [(page: URL, text: String)] = publishedText.map { [(PublishedTranscript.verdictKey, $0)] } ?? []
+        var readTexts: [(page: URL, text: String)] = []
+        if let publishedText { readTexts.append((PublishedTranscript.verdictKey, publishedText)) }
         for page in pages where publishedText == nil {
             if let transcript = await services.pageTranscriptText(page) {
-                texts.append((page, transcript))
+                readTexts.append((page, transcript))
                 continue
             }
             guard let handoff = try? await services.extractor.extract(url: page) else { continue }
             let text = handoff.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !text.isEmpty { texts.append((page, text)) }
+            if !text.isEmpty { readTexts.append((page, text)) }
         }
+        // Sent to detached work below, so a constant, not the var the reads built.
+        let texts = readTexts
         guard !texts.isEmpty else { return Outcome(status: "skipped: no page could be read", isVerdict: true) }
 
         var windows: [SpotCheckWindow] = []
@@ -229,7 +232,7 @@ enum LinkedPageTranscriptMapper {
 
     /// The episode's own untimed published transcript, standing where a page would in a no-match verdict.
     enum PublishedTranscript {
-        static let verdictKey = URL(string: "spokenmargins-published-transcript:untimed")!
+        nonisolated static let verdictKey = URL(string: "spokenmargins-published-transcript:untimed")!
     }
 
     /// Items whose linked pages were heard and none lined up, kept across launches with the pages tried, so the same
