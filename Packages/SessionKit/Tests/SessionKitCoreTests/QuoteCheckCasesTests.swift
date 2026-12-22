@@ -48,8 +48,8 @@ final class QuoteCheckCasesTests: XCTestCase {
         return entry.dropped.first?.reason == StopLayerReply.shortWordsReason ? "too short" : "not found"
     }
 
-    /// Every prompt that asks for stops carries the checker's line, once; a prompt with no stops never does. The line
-    /// names the file the table above is run against, at the address it has on `main`.
+    /// Every prompt that asks for stops carries the checker's line, once (a crash course always does); a prompt with no
+    /// stops never does. The line names the file the table above is run against, at the address it has on `main`.
     func testThePromptsThatAskForStopsNameTheChecker() throws {
         let date = Date(timeIntervalSince1970: 1_790_000_000)
         let utc = try XCTUnwrap(TimeZone(identifier: "UTC"))
@@ -63,7 +63,12 @@ final class QuoteCheckCasesTests: XCTestCase {
             let on = AssistantSetupPrompt.make(job: job, date: date, locale: english, timeZone: utc, offersStops: true)
             let off = AssistantSetupPrompt.make(job: job, date: date, locale: english, timeZone: utc, offersStops: false)
             XCTAssertEqual(on.components(separatedBy: GoodPartsPrompt.quoteCheckLine).count, 2, "\(job) with stops")
-            XCTAssertFalse(off.contains(GoodPartsPrompt.quoteCheckerURL), "\(job) without stops")
+            // A crash course asks for stops with the switch off too (#5872, Design Default 7), so it keeps the line.
+            if case .crashCourse = job {
+                XCTAssertEqual(off.components(separatedBy: GoodPartsPrompt.quoteCheckLine).count, 2, "\(job) always has stops")
+            } else {
+                XCTAssertFalse(off.contains(GoodPartsPrompt.quoteCheckerURL), "\(job) without stops")
+            }
             guard case .linkList = LinkListText.find(in: on) else { XCTFail("\(job): the example block stays readable"); continue }
             let line = try XCTUnwrap(on.range(of: GoodPartsPrompt.quoteCheckLine), "\(job)")
             let fenceEnd = try XCTUnwrap(on.range(of: "```", options: .backwards), "\(job)")
@@ -83,6 +88,9 @@ final class QuoteCheckCasesTests: XCTestCase {
     private static func word(for placement: StopLayerPlan.Placement) -> String {
         switch placement {
         case .placed: "found"
+        // Only an audio item is placed by time, and every row here is text: name it so a row that lands here fails
+        // with a readable mismatch instead of passing as "found".
+        case .placedAt: "placed by time"
         case .ambiguous: "ambiguous"
         case .notFound, .pending: "not found"
         }
