@@ -168,10 +168,25 @@ test('a tapped start waits for its Margin where placement put it in this copy, n
   assert.equal(mcc.startStep(300, anchor, 300, 300), 'play');
   assert.equal(mcc.startStep(300, anchor, undefined, 300), 'play');
   assert.equal(mcc.startStep(300, undefined, undefined, 300), 'play');
-  // Placement puts it behind the playhead already (4:30 with the playhead at 4:40): what should happen is open
-  // (#6417), so the start keeps the moment it was tapped for, as before.
-  assert.equal(mcc.startStep(300, anchor, 270, 280), 'wait');
-  assert.equal(mcc.startStep(300, anchor, 270, 300), 'play');
+});
+
+test('a tapped start whose Margin placement puts behind the playhead plays at once, never dropped (#6417)', () => {
+  // Tapped for the sender's 5:00, the start lands at 4:40; placement then finds the Margin at 4:30 (30 s fewer ads).
+  const anchor = { id: 'm', atSeconds: 300 };
+  // Still ahead: waits for its placed time (#6416, unchanged).
+  assert.equal(mcc.startStep(300, anchor, 330, 320), 'wait');
+  // Within grace of its placed time: plays.
+  assert.equal(mcc.startStep(300, anchor, 270, 271), 'play');
+  // 10 s behind (the playhead at 4:40): plays now, not 30 s later at the sender's 5:00.
+  assert.equal(mcc.startStep(300, anchor, 270, 280), 'play');
+  // Placed 3 min behind: still plays at once; a placed start has no distance limit.
+  assert.equal(mcc.startStep(300, anchor, 120, 300), 'play');
+  assert.equal(mcc.startStep(300, { id: 'r', atSeconds: 312 }, 132, 300), 'play');
+  // Unplaced and 10 s past its moment: dropped, as before (the listener moved on).
+  assert.equal(mcc.startStep(300, anchor, undefined, 310), 'drop');
+  assert.equal(mcc.startStep(300, anchor, 300, 310), 'drop');
+  assert.equal(mcc.startStep(300, undefined, undefined, 310), 'drop');
+  assert.equal(mcc.startStep(300, anchor, Number.NaN, 310), 'drop');
 });
 
 test('a tapped start is left behind by any seek but its own (audit 5 on #4505)', () => {
