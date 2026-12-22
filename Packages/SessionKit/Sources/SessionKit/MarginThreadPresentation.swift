@@ -286,6 +286,8 @@ public struct MarginReplyDraft: Equatable, Sendable {
     public let answersDecision: Bool
     /// The decision's place among its set's decisions, in reading order ("2 of 3"); nil for a reply, or a set of one.
     public let decisionPlace: DecisionAnswers.Place?
+    /// Who asks the decision, as its card names them: the set's `by`, or "your AI" (`stopContributorName`). Nil for a reply.
+    public let decisionAsker: String?
 
     /// Nil for a plain stop (#5475): it came from no one's packet, so nothing answers it, from any route (the reply button,
     /// a moment's or the shared player's 20 s window, a reopened draft). A decision is the one stop that takes an answer
@@ -295,6 +297,7 @@ public struct MarginReplyDraft: Equatable, Sendable {
         guard !layer.isStopLayer || parent.decision != nil else { return nil }
         answersDecision = layer.isStopLayer
         decisionPlace = layer.isStopLayer ? DecisionAnswers.place(of: parent, among: siblings) : nil
+        decisionAsker = layer.isStopLayer ? layer.stopContributorName : nil
         link = parent.replyLink(in: layer)
         parentSenderLabel = MarginLayerSynthesis.label(layer.displayLabel)
         parentText = parent.approvedTranscript
@@ -304,7 +307,7 @@ public struct MarginReplyDraft: Equatable, Sendable {
     /// One line for the recording and writing screens (`MarginReplyWords.replyingCaption`); for a decision, the Design's
     /// caption "✦ Answering Claude · 2 of 3", with the question on a line of its own.
     public var caption: String {
-        if answersDecision { return MarginReplyWords.answeringCaption(by: parentSenderLabel, place: decisionPlace) }
+        if answersDecision, let decisionAsker { return MarginReplyWords.answeringCaption(asker: decisionAsker, place: decisionPlace) }
         return MarginReplyWords.replyingCaption(senderLabel: parentSenderLabel, parentText: parentText, parentTimeMs: parentTimeMs)
     }
 }

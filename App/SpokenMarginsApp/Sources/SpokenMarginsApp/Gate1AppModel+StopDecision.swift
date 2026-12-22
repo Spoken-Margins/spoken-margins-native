@@ -157,7 +157,7 @@ extension Gate1AppModel {
         guard let store, layer.isStopLayer else { return }
         let margins = decisionAnswerMargins
         let subject = SilentMarginLanding.subject(for: layer)
-        let by = subject.name ?? "your AI"
+        let by = DecisionAnswers.askerName(layer)
         let reader = StoreReader(store)
         Task { [weak self] in
             let rows = try? await reader.read(priority: .userInitiated) { store -> [DecisionAnswers.Row] in

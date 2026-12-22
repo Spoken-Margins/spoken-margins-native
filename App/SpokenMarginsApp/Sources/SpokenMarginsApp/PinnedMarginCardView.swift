@@ -222,14 +222,24 @@ struct PinnedMarginCardBody: View {
                 .font(.footnote)
                 .foregroundStyle(.white.opacity(0.85))
                 // The transcript of a Margin waiting for a tap, or of a silent one the listener went to (#4934), is capped at every
-                // size, so Listen and Dismiss stay on the screen.
-                .lineLimit(capsDetail ? (isLargeText ? 4 : 2) : (isLargeText ? nil : 2))
+                // size, so Listen and Dismiss stay on the screen. An assistant's question is never capped: it is what the
+                // choices answer (#6345, audit 4 on b687538).
+                .lineLimit(card.decision != nil ? nil : capsDetail ? (isLargeText ? 4 : 2) : (isLargeText ? nil : 2))
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 // VoiceOver reads the plain words. The inline icon (`detailText`) is only a picture of the control the words name.
                 .accessibilityLabel(detail)
                 .accessibilityFocused($focusedPart, equals: .detail)
                 .accessibilityIdentifier("marginCard.detail")
+            // Under an assistant's question, its own line: "✓ Answered: …" or "No default: …", so neither cuts the other.
+            if let status = card.decisionStatus {
+                Text(status)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .accessibilityIdentifier("marginCard.decision.status")
+            }
             if isLargeText, let change = card.headlineAction { changeButton(change) }
         }
         // The written card turning into the kept card: the icon, the detail and Change cross-fade (#5554). Still under

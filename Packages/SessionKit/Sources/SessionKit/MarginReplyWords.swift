@@ -73,9 +73,11 @@ public enum MarginReplyWords {
     /// the stand-in `SharedMarginPlaceholderWords` recognises): `Replying to Sam's Margin at 1:45`, or without the time when the
     /// sender's isn't known. Never the stand-in itself, and never a quote inside the quote.
     /// "✦ Answering Claude · 2 of 3" over an answer to an assistant's decision (#6345 Design, "Recording screen"); the
-    /// question goes on its own line under it. No place for a set of one.
-    public static func answeringCaption(by: String?, place: DecisionAnswers.Place?) -> String {
-        let head = "\u{2726} Answering \(name(by))"
+    /// question goes on its own line under it. No place for a set of one. `asker` is the stop set's own name
+    /// (`ImportedCommentaryLayer.stopContributorName`: its `by`, or "your AI"), the name its card gives, never a
+    /// friend's stand-in: an unnamed assistant is not "a friend".
+    public static func answeringCaption(asker: String, place: DecisionAnswers.Place?) -> String {
+        let head = "\u{2726} Answering \(asker)"
         guard let place else { return head }
         return "\(head) \u{00B7} \(place.number) of \(place.count)"
     }

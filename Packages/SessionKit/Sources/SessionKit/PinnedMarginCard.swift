@@ -163,7 +163,14 @@ public struct PinnedMarginCard: Equatable, Sendable {
     public let subject: Subject
     public let stage: Stage
     /// Which Margin of how many, "1 of 3". Nil when the card is not counting: one Margin is never "1 of 1".
-    public let position: String?
+    /// "3 of 5". On an assistant's question it is the question's place among its set's decisions (`Decision.place`), never
+    /// the stop count the card was made with, so the card and the answer screens number a question alike (#6345).
+    public var position: String? {
+        if let decision, subject.isStop { return decision.place.map { "\($0.number) of \($0.count)" } }
+        return listedPosition
+    }
+    /// The position the card was made with: a Margin's or stop's count, or a trail's.
+    private let listedPosition: String?
     /// How far through the voice, "0:14 of 0:41", while it plays. Nil when the voice has no readable clock yet.
     public let voiceTime: String?
     /// What the open source is called: "Episode", "Article" or "PDF".
@@ -190,6 +197,16 @@ public struct PinnedMarginCard: Equatable, Sendable {
     /// buttons, and the headline says the assistant asks. Nil for every other card.
     public var decision: Decision?
 
+    /// The line the card draws under an assistant's question (`Decision.status`), in every stage that shows the question.
+    /// Nil for every other card.
+    public var decisionStatus: String? {
+        guard let decision, subject.isStop else { return nil }
+        switch stage {
+        case .speaking, .reading, .voicePaused, .loading, .waitingForTap, .silentHere: return decision.status
+        default: return nil
+        }
+    }
+
     /// An assistant's question on the card (#6345, Design "Screens"). The default is the one primary choice.
     public struct Decision: Equatable, Sendable {
         public var question: String
@@ -199,21 +216,31 @@ public struct PinnedMarginCard: Equatable, Sendable {
         public var answeredWith: String?
         /// The answer just saved from this card, while Undo can still delete it (`answerUndoSeconds`). Nil otherwise.
         public var undoMarginId: String?
+        /// Where this question stands among its set's decisions ("2 of 3", `DecisionAnswers.place`), the count the
+        /// recording and writing screens give it. Nil for a set's only decision. It is the card's `position`.
+        public var place: DecisionAnswers.Place?
 
-        public init(question: String, options: [String], defaultOption: String?, answeredWith: String? = nil, undoMarginId: String? = nil) {
+        public init(
+            question: String, options: [String], defaultOption: String?, answeredWith: String? = nil, undoMarginId: String? = nil,
+            place: DecisionAnswers.Place? = nil
+        ) {
             self.question = question
             self.options = options
             self.defaultOption = defaultOption
             self.answeredWith = answeredWith
             self.undoMarginId = undoMarginId
+            self.place = place
         }
 
-        /// The card's line under the headline: the question, or what was answered, or (no default) that it stays open.
-        public var line: String {
-            if let answeredWith { return "\(question) \u{2713} Answered: \(answeredWith)" }
-            if defaultOption == nil { return "\(question) No default: stays open until you answer." }
-            return question
+        /// The line under the question, drawn as its own text so neither is cut to make room for the other (audit 4 on
+        /// b687538): what was answered, or (no default) that it stays open. Nil while a question with a default waits.
+        public var status: String? {
+            if let answeredWith { return "\u{2713} Answered: \(answeredWith)" }
+            if defaultOption == nil { return Self.noDefaultNote }
+            return nil
         }
+
+        public static let noDefaultNote = "No default: stays open until you answer."
     }
 
     /// How long a decision's card stays after a choice is tapped, with Undo (#6345 Design, "Choice tapped").
@@ -248,7 +275,7 @@ public struct PinnedMarginCard: Equatable, Sendable {
         self.chainsWithoutLeadIn = chainsWithoutLeadIn
         self.subject = subject
         self.stage = stage
-        self.position = position
+        self.listedPosition = position
         self.voiceTime = voiceTime
         self.noun = noun
         self.nextPress = nextPress
@@ -351,7 +378,8 @@ public struct PinnedMarginCard: Equatable, Sendable {
         let heading = self.noun.capitalized
         if let decision, subject.isStop {
             switch stage {
-            case .speaking, .reading, .voicePaused, .loading, .waitingForTap, .silentHere: return decision.line
+            // The question alone: what was answered, or that it stays open, is `decisionStatus`, a line of its own.
+            case .speaking, .reading, .voicePaused, .loading, .waitingForTap, .silentHere: return decision.question
             default: break
             }
         }

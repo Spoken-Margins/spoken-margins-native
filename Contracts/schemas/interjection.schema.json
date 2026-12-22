@@ -71,7 +71,7 @@
       "required": ["conversationId", "parentPackageDigest", "parentPackageScopedId"],
       "properties": {
         "conversationId": { "type": "string", "minLength": 1, "maxLength": 200 },
-        "parentPackageDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "parentPackageDigest": { "type": "string", "description": "The stop set's digest: `ai-stops:` or `person-stops:` and the SHA-256 (ImportedCommentaryLayer+StopLayer.swift).", "pattern": "^(ai|person)-stops:[0-9a-f]{64}$" },
         "parentPackageScopedId": { "type": "string", "minLength": 1, "maxLength": 200 }
       }
     },
@@ -82,7 +82,7 @@
       "required": ["conversationId", "parentPackageDigest", "parentPackageScopedId"],
       "properties": {
         "conversationId": { "type": "string", "minLength": 1, "maxLength": 200 },
-        "parentPackageDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "parentPackageDigest": { "type": "string", "description": "The stop set's digest: `ai-stops:` or `person-stops:` and the SHA-256 (ImportedCommentaryLayer+StopLayer.swift).", "pattern": "^(ai|person)-stops:[0-9a-f]{64}$" },
         "parentPackageScopedId": { "type": "string", "minLength": 1, "maxLength": 200 }
       }
     },

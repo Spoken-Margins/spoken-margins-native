@@ -7,10 +7,11 @@ import XCTest
 // #6345: an assistant's decisions on its stops, the listener's answers tied to them, and the text that takes the answers
 // back. Design: https://github.com/Spoken-Margins/spoken-margins-native/issues/6345#issuecomment-7854190328
 
-private func list(_ stops: String, madeBy: String? = nil) throws -> StopLayerReply {
+private func list(_ stops: String, madeBy: String? = nil, by: String? = "Claude") throws -> StopLayerReply {
     let maker = madeBy.map { ", \"madeBy\": \"\($0)\"" } ?? ""
+    let byField = by.map { ", \"by\": \"\($0)\"" } ?? ""
     let json = """
-        { "schemaVersion": "spoken-margins.link-list.v1", "by": "Claude"\(maker),
+        { "schemaVersion": "spoken-margins.link-list.v1"\(byField)\(maker),
           "entries": [ { "url": "https://example.org/plan", "title": "Launch plan", "stops": [\(stops)] } ] }
         """
     guard case .linkList(let file) = LinkListFile.recognize(Data(json.utf8)), let reply = file.stopReply else {
@@ -29,6 +30,19 @@ private func stop(_ quote: String, _ note: String, decision: String?) -> String 
 }
 
 final class StopDecisionFormatTests: XCTestCase {
+    /// An end mark (#6468) is no place to go to, so it asks nothing: `end` wins over `decision`, as it does over `heard`.
+    /// Its number is not taken as a question's id, and a later question keeps its own. Found merging main into #6500.
+    func testAnEndMarkAsksNothing() throws {
+        let endStop = "{ \"quote\": \"\(quote1)\", \"note\": \"The rest repeats\", \"end\": true, \"decision\": { \"id\": \"q\", \"options\": [\"A\", \"B\"] } }"
+        let reply = try list([endStop, stop(quote2, "Which one?", decision: #"{ "options": ["A", "B"] }"#)].joined(separator: ","))
+        let stops = try XCTUnwrap(reply.entries.first?.stops)
+        XCTAssertEqual(stops.count, 2)
+        XCTAssertTrue(stops[0].end)
+        XCTAssertNil(stops[0].decision, "an end mark asks nothing")
+        XCTAssertEqual(stops[1].decision?.id, "2", "the question's fallback id is its own stop number")
+        XCTAssertNil(StopLayerReply.Stop(quote: quote1, note: "x", end: true, decision: StopDecision(id: "q", options: [], defaultOption: nil)).decision)
+    }
+
     /// The neighbouring inputs of the format: what is kept, what falls back, what is dropped.
     func testTheDecisionTable() throws {
         struct Row { let name: String; let decision: String; let id: String; let options: [String]; let fallback: String? }
@@ -377,9 +391,9 @@ final class DecisionCardTests: XCTestCase {
     private let identity = SharedItemIdentity(itemType: .text, canonicalURL: "https://example.org/plan", title: "Launch plan")
     private let now = Date(timeIntervalSince1970: 1_790_000_000)
 
-    private func stored(_ stops: String) throws -> (ImportedCommentaryLayer, [ImportedCommentaryInterjection]) {
+    private func stored(_ stops: String, by: String? = "Claude") throws -> (ImportedCommentaryLayer, [ImportedCommentaryInterjection]) {
         let store = InMemorySessionRepository()
-        let reply = try list(stops)
+        let reply = try list(stops, by: by)
         let entry = try XCTUnwrap(reply.entries.first)
         let preview = StopLayerPlan.preview(reply: reply, entry: entry, item: item, existing: [])
         guard case .added(let layerId) = try StopLayerPlan.add(preview, identity: identity, store: store, now: now) else {
@@ -413,8 +427,11 @@ final class DecisionCardTests: XCTestCase {
         let decision = try XCTUnwrap(DecisionAnswers.cardDecision(for: ship, in: layer, margins: []))
         let card = PinnedMarginCard(
             subject: SilentMarginLanding.subject(for: layer), stage: .waitingForTap, position: "1 of 2", noun: .article, decision: decision)
-        XCTAssertEqual(card.headline, "Claude asks \u{00B7} 1 of 2")
+        XCTAssertEqual(card.headline, "Claude asks", "the set's one question: no count, though it is stop 1 of 2")
         XCTAssertEqual(card.detail, "Ship Friday, or wait a week?")
+        XCTAssertNil(card.decisionStatus, "a question with a default, not answered yet: no line under it")
+        let open = PinnedMarginCard.Decision(question: "Which region first?", options: [], defaultOption: nil)
+        XCTAssertEqual(open.status, "No default: stays open until you answer.", "its own line, never appended to the question")
         XCTAssertEqual(card.actions.map(\.title), ["Wait a week", "Ship Friday", "Dismiss"], "the default leads")
         XCTAssertEqual(card.actions.map(\.prominence), [.primary, .secondary, .quiet])
         XCTAssertEqual(card.actions.first?.job, .answer("Wait a week"))
@@ -431,7 +448,8 @@ final class DecisionCardTests: XCTestCase {
         let card = PinnedMarginCard(subject: SilentMarginLanding.subject(for: layer), stage: .silentHere(words: nil, isApproximate: false),
                                     noun: .article, decision: decision)
         XCTAssertEqual(card.actions.map(\.title), ["Dismiss"])
-        XCTAssertTrue(card.detail.hasSuffix("\u{2713} Answered: Wait a week"))
+        XCTAssertEqual(card.detail, "Ship Friday, or wait a week?", "the question alone, never cut for the answer")
+        XCTAssertEqual(card.decisionStatus, "\u{2713} Answered: Wait a week")
         XCTAssertNil(DecisionAnswers.cardDecision(for: plain, in: layer, margins: margins))
     }
 
@@ -444,8 +462,9 @@ final class DecisionCardTests: XCTestCase {
             let asking = PinnedMarginCard(subject: SilentMarginLanding.subject(for: layer), stage: stage, position: "1 of 2", noun: .article,
                                           decision: decision)
             let answered = try XCTUnwrap(asking.answered(with: "Ship Friday", marginId: "ij-written-1"), "\(stage)")
-            XCTAssertEqual(answered.headline, "Claude asks \u{00B7} 1 of 2", "\(stage)")
-            XCTAssertTrue(answered.detail.hasSuffix("\u{2713} Answered: Ship Friday"), "\(stage)")
+            XCTAssertEqual(answered.headline, "Claude asks", "\(stage)")
+            XCTAssertEqual(answered.detail, "Ship Friday, or wait a week?", "\(stage)")
+            XCTAssertEqual(answered.decisionStatus, "\u{2713} Answered: Ship Friday", "\(stage)")
             XCTAssertEqual(answered.actions.map(\.job), [.undoAnswer, .dismissSilentMargin], "\(stage)")
             XCTAssertEqual(answered.actions.first?.title, "Undo")
             XCTAssertEqual(answered.decision?.undoMarginId, "ij-written-1")
@@ -487,6 +506,59 @@ final class DecisionCardTests: XCTestCase {
         XCTAssertEqual(choice.caption, "\u{2726} Answering Claude \u{00B7} 2 of 2", "the switch says off; the words stay")
         XCTAssertEqual(choice.switchTitle, "Answer this question")
         XCTAssertFalse(MarginReplyChoice(suggested: nil).answersDecision)
+    }
+
+    /// The card numbers a question among its set's decisions, as the answer screens do, never among all the stops
+    /// (audit 2 on b687538): stop 3 of 3 that is decision 2 of 2 reads "2 of 2" on both.
+    func testTheCardAndTheAnswerScreenNumberAQuestionAlike() throws {
+        let (layer, records) = try stored([
+            stop(quote1, "Ship Friday, or wait a week?", decision: #"{ "id": "ship", "options": ["Ship Friday", "Wait a week"] }"#),
+            stop(quote2, "A plain note", decision: nil),
+            stop(quote3, "Which region first?", decision: #"{ "id": "region" }"#),
+        ].joined(separator: ","))
+        let region = try XCTUnwrap(records.first { $0.decision?.id == "region" })
+        let decision = try XCTUnwrap(DecisionAnswers.cardDecision(
+            for: region, in: layer, margins: [], related: [layer.packageDigest: records]))
+        var card = PinnedMarginCard(
+            subject: SilentMarginLanding.subject(for: layer), stage: .waitingForTap, position: "3 of 3", noun: .article)
+        XCTAssertEqual(card.position, "3 of 3", "a plain stop's card keeps the stop count")
+        card.decision = decision
+        XCTAssertEqual(card.position, "2 of 2")
+        XCTAssertEqual(card.headline, "Claude asks \u{00B7} 2 of 2")
+        let draft = try XCTUnwrap(MarginReplyDraft(parent: region, in: layer, siblings: records))
+        XCTAssertEqual(draft.caption, "\u{2726} Answering Claude \u{00B7} 2 of 2")
+        XCTAssertEqual(card.answered(with: "North", marginId: "m")?.position, "2 of 2", "the answered card keeps the count")
+        let only = try XCTUnwrap(DecisionAnswers.cardDecision(for: region, in: layer, margins: [], related: [layer.packageDigest: [region]]))
+        card.decision = only
+        XCTAssertNil(card.position, "a set's only question: no \"1 of 1\"")
+    }
+
+    /// The Manage sheet knows a set asks, and whom, from the set itself when it opens (audit 1 on b687538): its bar is laid
+    /// out then, and the answers loading later only enable Send answers.
+    func testManageKnowsASetAsksBeforeItsAnswersLoad() throws {
+        let (layer, records) = try stored([
+            stop(quote1, "Ship Friday, or wait a week?", decision: #"{ "id": "ship", "options": ["Ship Friday", "Wait a week"] }"#),
+            stop(quote2, "A plain note", decision: nil),
+        ].joined(separator: ","))
+        let managed = StopLayerPlan.managed(layer: layer, records: records, item: item)
+        XCTAssertTrue(managed.hasDecisions)
+        XCTAssertEqual(managed.asker, "Claude")
+        let plainOnly = StopLayerPlan.managed(layer: layer, records: records.filter { $0.decision == nil }, item: item)
+        XCTAssertFalse(plainOnly.hasDecisions)
+        let (unnamed, unnamedRecords) = try stored(stop(quote1, "Ship?", decision: #"{ "id": "ship" }"#), by: nil)
+        XCTAssertEqual(StopLayerPlan.managed(layer: unnamed, records: unnamedRecords, item: item).asker, "your AI")
+    }
+
+    /// An assistant with no `by` is "your AI" on the answer screens, as on its card, never "a friend" (audit 3 on b687538).
+    func testAnUnnamedAssistantsQuestionIsAnsweredAsYourAINotAFriend() throws {
+        let (layer, records) = try stored([
+            stop(quote1, "Ship Friday, or wait a week?", decision: #"{ "id": "ship", "options": ["Ship Friday", "Wait a week"] }"#),
+            stop(quote3, "Which region first?", decision: #"{ "id": "region" }"#),
+        ].joined(separator: ","), by: nil)
+        let region = try XCTUnwrap(records.first { $0.decision?.id == "region" })
+        let draft = try XCTUnwrap(MarginReplyDraft(parent: region, in: layer, siblings: records))
+        XCTAssertEqual(draft.caption, "\u{2726} Answering your AI \u{00B7} 2 of 2")
+        XCTAssertEqual(MarginReplyChoice(suggested: draft).caption, draft.caption)
     }
 
     /// The Margins tab sheet names a decision as the Design does (audit 7 on 73adc31): "✦ Claude asks · 9 min in" over

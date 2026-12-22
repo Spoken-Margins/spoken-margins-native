@@ -478,6 +478,11 @@ public enum StopLayerPlan {
         public var title: String
         public var rows: [Row]
         public var unplaced: [Unplaced]
+        /// Whether any stop of the set asks something (#6345), placed or not. Known when the sheet opens, so the sheet lays
+        /// out Send answers and Remove from the first frame, never when the answers finish loading (audit 1 on b687538).
+        public var hasDecisions: Bool = false
+        /// Whom the answers go back to: "Send answers to Claude" (`DecisionAnswers.askerName`).
+        public var asker: String = ""
     }
 
     public static func managed(layer: ImportedCommentaryLayer, records: [ImportedCommentaryInterjection], item: ItemText?) -> Managed {
@@ -492,7 +497,9 @@ public enum StopLayerPlan {
         let (rows, unplaced) = listed(
             stops: stops, dropped: [],
             item: item ?? ItemText(id: layer.itemId ?? "", title: "", text: "", chapters: []))
-        return Managed(layerId: layer.id, title: setTitle(layer: layer, records: records), rows: rows, unplaced: unplaced)
+        return Managed(
+            layerId: layer.id, title: setTitle(layer: layer, records: records), rows: rows, unplaced: unplaced,
+            hasDecisions: records.contains { $0.decision != nil }, asker: DecisionAnswers.askerName(layer))
     }
 
     private static func listed(

@@ -131,6 +131,11 @@ public enum DecisionAnswers {
 
     /// Every stop set of `layer`'s contributor on the item, keyed by digest, the set itself included: the `related` that
     /// `rows` and `cardDecision` read, so answers follow a question's id into a re-sent set.
+    /// Whom a stop set's decisions are answered to, as Send answers names them: the set's `by`, or "your AI".
+    public static func askerName(_ layer: ImportedCommentaryLayer) -> String {
+        SilentMarginLanding.subject(for: layer).name ?? "your AI"
+    }
+
     public static func related(
         to layer: ImportedCommentaryLayer, layers: [ImportedCommentaryLayer], records: [String: [ImportedCommentaryInterjection]]
     ) -> [String: [ImportedCommentaryInterjection]] {
@@ -315,7 +320,8 @@ public enum DecisionAnswers {
             .map(answer)
         let answered = newest.map { $0.words.map { decision.choice(matching: $0) ?? $0 } ?? "your voice answer" }
         return PinnedMarginCard.Decision(
-            question: record.approvedTranscript, options: decision.options, defaultOption: decision.defaultOption, answeredWith: answered)
+            question: record.approvedTranscript, options: decision.options, defaultOption: decision.defaultOption, answeredWith: answered,
+            place: place(of: record, among: related[layer.packageDigest] ?? [record]))
     }
 
     /// A decision's place among its set's decisions: "2 of 3".
@@ -332,11 +338,12 @@ public enum DecisionAnswers {
         return Place(number: index + 1, count: ordered.count)
     }
 
-    /// The decisions of `records`, in reading order: by place, then by stop number.
+    /// The decisions of `records`, in reading order: by place (the character in a text, or the time in an episode, #5872),
+    /// then by stop number.
     static func readingOrder(_ records: [ImportedCommentaryInterjection]) -> [ImportedCommentaryInterjection] {
         records.filter { $0.decision != nil }.sorted { lhs, rhs in
-            let left = lhs.resolution.localStartChar ?? Int.max
-            let right = rhs.resolution.localStartChar ?? Int.max
+            let left = lhs.resolution.localStartChar ?? lhs.resolution.localMediaTimeMs ?? Int.max
+            let right = rhs.resolution.localStartChar ?? rhs.resolution.localMediaTimeMs ?? Int.max
             return left != right ? left < right : stopNumber(lhs) < stopNumber(rhs)
         }
     }

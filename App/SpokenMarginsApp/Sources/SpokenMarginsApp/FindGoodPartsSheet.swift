@@ -121,8 +121,9 @@ struct FindGoodPartsSheet: View {
             Button(GoodPartsSheetWords.askAgainTitle, systemImage: "arrow.clockwise") { actions.startOver() }
                 .font(.subheadline.weight(.semibold))
                 .accessibilityIdentifier("goodParts.askAgain")
-            // With decisions, Send answers takes the bar and Remove waits at the end of the list (#6345).
-            if currentAnswers(managed) != nil { removeButton }
+            // With decisions, Send answers takes the bar and Remove waits at the end of the list (#6345). Decided from the
+            // set itself when the sheet opens, never from the answers loading after it (audit 1 on b687538).
+            if managed.hasDecisions { removeButton }
         }
     }
 
@@ -194,17 +195,9 @@ struct FindGoodPartsSheet: View {
                     notNow
                 }
             case .manage(let managed):
-                if let answers = currentAnswers(managed) {
-                    primary("Send answers to \(answers.by)", symbol: "square.and.arrow.up", id: "goodParts.sendAnswers", action: actions.sendAnswers)
-                    Button(GoodPartsSheetWords.doneTitle) { actions.close() }
-                        .font(.subheadline.weight(.semibold))
-                        .accessibilityIdentifier("goodParts.done")
-                } else {
-                    Button(GoodPartsSheetWords.doneTitle) { actions.close() }
-                        .buttonStyle(SecondaryButtonStyle())
-                        .accessibilityIdentifier("goodParts.done")
-                    removeButton
-                }
+                GoodPartsManageBar(
+                    hasDecisions: managed.hasDecisions, asker: managed.asker, answersReady: currentAnswers(managed) != nil,
+                    sendAnswers: actions.sendAnswers, close: actions.close, remove: actions.remove)
             }
         }
         .padding(.horizontal, 20)
@@ -223,7 +216,7 @@ struct FindGoodPartsSheet: View {
     /// Whether the managed set asks anything: its Remove names decisions.
     private var hasDecisions: Bool {
         guard case .manage(let managed)? = goodParts.sheet?.phase else { return false }
-        return managed.rows.contains { $0.decision != nil } || currentAnswers(managed) != nil
+        return managed.hasDecisions
     }
 
     /// The decisions of the set the sheet manages, once read; nil for a set with none.
@@ -280,6 +273,42 @@ struct FindGoodPartsSheet: View {
     private func isReading(_ phase: GoodPartsModel.Phase) -> Bool {
         if case .reading = phase { return true }
         return false
+    }
+}
+
+/// The Manage sheet's pinned bar (#6345). Laid out from what the set is when the sheet opens: a set that asks has Send
+/// answers on top (waiting, not hidden, until its answers are read) and Done under it, with Remove at the end of the list;
+/// any other set has Done and Remove. The answers loading in the background only enable Send answers: no button moves
+/// (AGENTS.md, #6478; audit 1 on b687538). `ButtonsStayPutTests` mounts it before and after.
+struct GoodPartsManageBar: View {
+    let hasDecisions: Bool
+    let asker: String
+    let answersReady: Bool
+    let sendAnswers: @MainActor () -> Void
+    let close: @MainActor () -> Void
+    let remove: @MainActor () -> Void
+
+    var body: some View {
+        if hasDecisions {
+            Button(action: { sendAnswers() }) {
+                Label("Send answers to \(asker)", systemImage: "square.and.arrow.up")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .disabled(!answersReady)
+            .accessibilityIdentifier("goodParts.sendAnswers")
+            Button(GoodPartsSheetWords.doneTitle) { close() }
+                .font(.subheadline.weight(.semibold))
+                .accessibilityIdentifier("goodParts.done")
+        } else {
+            Button(GoodPartsSheetWords.doneTitle) { close() }
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityIdentifier("goodParts.done")
+            Button(GoodPartsSheetWords.removeTitle(hasDecisions: false)) { remove() }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(AppColors.dangerText)
+                .accessibilityIdentifier("goodParts.remove")
+        }
     }
 }
 
