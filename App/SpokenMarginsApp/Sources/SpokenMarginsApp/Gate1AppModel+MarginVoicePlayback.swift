@@ -367,7 +367,11 @@ extension Gate1AppModel {
                 if autoPlays {
                     // A Margin started in the auto-play's moment owns the sound: the friend's voice never starts over the
                     // recording. The Margin holds the card and gives it back when it is done (#6350).
-                    guard !self.recordingNavigationIsLocked else { return }
+                    guard !self.recordingNavigationIsLocked else {
+                        // Not a silent return: the Margin being started holds the card, so its end settles it (#6350 audit).
+                        self.holdPendingCardForCapture()
+                        return
+                    }
                     self.hangTelemetry.labels.scoped("importedCommentaryAutoPlay") { self.listenToPendingImportedCommentary(byListener: false) }
                 } else {
                     // A listener still touching the card, or with focus on it, keeps it (#3720).

@@ -393,6 +393,9 @@ extension Gate1AppModel {
         if let engine { recordDeveloperDiagnostic("margin.capture.startFailed", engine.recordingCaptureDiagnostics()) }
         abandonRecordingSessionPreparation() // a start that failed before the recorder claimed the switch
         resumeSourcePausedOnTap() // a start that failed before the engine took over the pause
+        // The request is over now, not at the `defer`: the card a failed start held is settled below, and a settle while
+        // the request still reads as open leaves it up with no timer until the end (#6350 audit, finding 1).
+        marginCapture.releaseStart()
         clearRecordingPresentation()
         resumeHeldMarginVoice(heldMarginVoice) // no recording came of it: the Margin it paused plays on (#1672)
         streamingSpeechQueue.resumeAfterInterjection() // the recorder wouldn't start and the engine put the source back (#1034)
