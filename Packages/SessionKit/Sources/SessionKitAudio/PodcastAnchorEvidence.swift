@@ -1145,7 +1145,8 @@ public enum PodcastAnchorFusionResolver {
     /// replaces it: an edition rejection (#456), which withdraws the machine placements it finds; the transcript and
     /// the audio disagreeing, or the place breaking the sender's order (`…conflict.v1`); or the transcript finding the
     /// passage repeats, when the transcript alone put the saved place there (`…repeat.v1`). A listener's own
-    /// confirmation stays against all of those. A proposal that places the Margin replaces the saved place, as before.
+    /// confirmation stays against all of those. A proposal that places the Margin replaces the saved place, as before,
+    /// unless it is only a one-sided guess.
     /// A stored rejection survives a later pass on the same edition too, unless that pass confirms the edition
     /// itself (`confirmsEdition`). The packet and the file are the same, so a pass that disagrees has lost
     /// evidence: its acoustic step failed, leaving the shared intro's transcript (Codex audit on 75b32ad), or
@@ -1163,6 +1164,9 @@ public enum PodcastAnchorFusionResolver {
         }
         let verified = isInlinePlacement(previous)
             && previous.evidenceClass != .timestampFallback && previous.evidenceClass != .mapInterpolated
+        // A guess from the words on one side is weaker than a place the audio, both sides' words or the listener found:
+        // it never replaces one on the same file (a newer guess does replace an older guess).
+        if sameEdition, verified, isOneSidedGuess(proposed), !isOneSidedGuess(previous) { return previous }
         guard sameEdition, verified, findsNoPlace(proposed) else { return proposed }
         if previous.evidenceClass == .recipientConfirmed { return previous }
         if isConflict(proposed) { return proposed }

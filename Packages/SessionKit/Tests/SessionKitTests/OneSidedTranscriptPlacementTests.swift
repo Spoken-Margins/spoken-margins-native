@@ -238,6 +238,8 @@ final class OneSidedTranscriptPlacementTests: XCTestCase {
             ("repeat", .init(evidenceClass: .ambiguous, isAmbiguous: true,
                              algorithmVersion: PodcastAnchorFusionResolver.fusionRepeatAlgorithmVersion)),
             ("edition rejection", editionRejection),
+            ("one-sided guess", .init(evidenceClass: .transcriptVerified, localMediaTimeMs: 30_000, confidence: 0.8,
+                                      algorithmVersion: oneSide)),
         ]
         let saved: [(AnchorResolutionEvidenceClass, String)] = [
             (.exactEdition, "exact-edition.v1"), (.transcriptVerified, "podcast-transcript-anchor.v2"),
@@ -260,6 +262,8 @@ final class OneSidedTranscriptPlacementTests: XCTestCase {
                     expectKept = false
                 case (.transcriptVerified, "repeat"):
                     expectKept = false
+                case (.transcriptVerified, "one-sided guess"):
+                    expectKept = savedVersion != oneSide // a newer guess replaces an older guess
                 default:
                     expectKept = true
                 }
@@ -288,6 +292,16 @@ final class OneSidedTranscriptPlacementTests: XCTestCase {
         let stored = pass([record("m", anchor: wrongOrder, resolution: earlier)], layer: &layer, transcript: timeline)
         XCTAssertEqual(stored[0].resolution, earlier)
         XCTAssertEqual(layer.sourceResolutionStatus, .resolved)
+    }
+
+    /// The Design's starting state: an earlier pass placed the Margin from the audio; a later pass's audio step finds
+    /// nothing and its transcript matches only the words before. The audio placement stays.
+    func testALaterGuessKeepsTheSavedAudioPlacement() {
+        let earlier = ImportedAnchorResolution(evidenceClass: .acousticVerified, localMediaTimeMs: 11_400, confidence: 0.92)
+        let anchor = PortableAnchorEvidence(anchorType: .media, prefix: prefix, suffix: mattressAd, mediaTimeMs: 11_000)
+        var layer = self.layer(resolvedRecipientEditionSHA256: "same")
+        let stored = pass([record("m", anchor: anchor, resolution: earlier)], layer: &layer, transcript: timeline)
+        XCTAssertEqual(stored[0].resolution, earlier)
     }
 
     // MARK: A whole pass
