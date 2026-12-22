@@ -45,12 +45,14 @@ extension Gate1AppModel {
         do {
             for failed in try resolvedBrowserTextHandoffStore().failedHandoffs() {
                 failures.append((kind: "article", reason: failed.reason))
+                // A page's own title, and a source line only for a web address: never Safari's `data:` error page (#6750).
+                let label = ImportInboxShareLabel(pageURL: failed.handoff.source.url, pageTitle: failed.handoff.source.title)
                 entries.append(ImportInboxEntry(
                     id: "text:\(failed.id)",
                     payloadID: failed.id,
                     kind: .browserText,
-                    title: failed.handoff.source.title,
-                    source: failed.handoff.source.url,
+                    title: label.title,
+                    source: label.source,
                     reason: ImportInboxReason.plain(failed.reason)
                 ))
             }
