@@ -180,15 +180,21 @@ public enum StorySealing {
 
     /// The poster's signing key. On a phone its raw bytes live in iCloud Keychain; tests make one from a seed.
     public struct PosterKey: Sendable {
-        let key: Curve25519.Signing.PrivateKey
+        // The raw 32 bytes, not the key object: swift-crypto's private keys (Linux) are not Sendable, so the
+        // key is rebuilt from bytes the initialisers already checked whenever it is used.
+        public let rawRepresentation: Data
 
-        public init() { key = Curve25519.Signing.PrivateKey() }
+        public init() { rawRepresentation = Curve25519.Signing.PrivateKey().rawRepresentation }
 
         public init(rawRepresentation: Data) throws {
-            do { key = try Curve25519.Signing.PrivateKey(rawRepresentation: rawRepresentation) } catch { throw Failure.incompleteOrDamaged }
+            do { _ = try Curve25519.Signing.PrivateKey(rawRepresentation: rawRepresentation) } catch { throw Failure.incompleteOrDamaged }
+            self.rawRepresentation = rawRepresentation
         }
 
-        public var rawRepresentation: Data { key.rawRepresentation }
+        var key: Curve25519.Signing.PrivateKey {
+            // Cannot fail: both initialisers only keep bytes this initialiser accepted.
+            try! Curve25519.Signing.PrivateKey(rawRepresentation: rawRepresentation)
+        }
         public var publicKey: Data { key.publicKey.rawRepresentation }
         public var storyID: Data { StorySealing.storyID(posterPublicKey: publicKey) }
 
@@ -260,15 +266,21 @@ public enum StorySealing {
 
     /// A follower's key pair. The private half never leaves the device that made it.
     public struct FollowerKey: Sendable {
-        let key: Curve25519.KeyAgreement.PrivateKey
+        // The raw 32 bytes, not the key object: swift-crypto's private keys (Linux) are not Sendable, so the
+        // key is rebuilt from bytes the initialisers already checked whenever it is used.
+        public let rawRepresentation: Data
 
-        public init() { key = Curve25519.KeyAgreement.PrivateKey() }
+        public init() { rawRepresentation = Curve25519.KeyAgreement.PrivateKey().rawRepresentation }
 
         public init(rawRepresentation: Data) throws {
-            do { key = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: rawRepresentation) } catch { throw Failure.incompleteOrDamaged }
+            do { _ = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: rawRepresentation) } catch { throw Failure.incompleteOrDamaged }
+            self.rawRepresentation = rawRepresentation
         }
 
-        public var rawRepresentation: Data { key.rawRepresentation }
+        var key: Curve25519.KeyAgreement.PrivateKey {
+            // Cannot fail: both initialisers only keep bytes this initialiser accepted.
+            try! Curve25519.KeyAgreement.PrivateKey(rawRepresentation: rawRepresentation)
+        }
         public var publicKey: Data { key.publicKey.rawRepresentation }
     }
 
@@ -283,7 +295,8 @@ public enum StorySealing {
         }
     }
 
-    static let hpkeSuite = HPKE.Ciphersuite(kem: .Curve25519_HKDF_SHA256, kdf: .HKDF_SHA256, aead: .AES_GCM_256)
+    // Computed, not stored: swift-crypto's Ciphersuite (Linux) is not Sendable, so a stored static is refused.
+    static var hpkeSuite: HPKE.Ciphersuite { HPKE.Ciphersuite(kem: .Curve25519_HKDF_SHA256, kdf: .HKDF_SHA256, aead: .AES_GCM_256) }
     private static let encapsulatedKeyByteCount = 32
 
     static func keyInfo(storyID: Data, seatID: Data, epoch: UInt64) -> Data {
