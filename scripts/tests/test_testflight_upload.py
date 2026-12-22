@@ -487,8 +487,9 @@ class PickCommit(unittest.TestCase):
         self.assertEqual(tu.owner_group_id(groups, 'app'), '1')
 
     def test_the_group_name_is_testflight_owners(self):
-        import testflight_owner
-        self.assertEqual(tu.OWNER_GROUP_NAME, testflight_owner.GROUP_NAME)
+        # Read as text: importing testflight_owner would make this suite depend on a script that reads the Swift tree.
+        source = (ROOT / 'scripts/testflight_owner.py').read_text()
+        self.assertIn(f"\nGROUP_NAME = '{tu.OWNER_GROUP_NAME}'\n", source)
 
     def test_owner_builds_sort_by_number_not_by_text(self):
         self.assertEqual(tu.newest_owner_build(self.git)[0], 'owner-testflight/0.1-build-38.10')
