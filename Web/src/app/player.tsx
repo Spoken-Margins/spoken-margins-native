@@ -414,7 +414,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     readingHold.current = undefined;
     if (!hold) return;
     setMarginPlaying(false);
-    if (hold === 'sounding') void audioRef.current?.play().catch(() => undefined);
+    if (hold === 'sounding' && !stayPut.current) void audioRef.current?.play().catch(() => undefined);
   }, []);
 
   /** Drops the Margin taking its turn and those waiting: called before a reading stops, whose end would begin the next. */
@@ -584,7 +584,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       // A tone, then "Cole wrote:" and the words in this browser's own voice, with the episode turned down. Not when the
       // sender asked that it not be read aloud (#3445): the words stay up, and nothing else changes.
       const reads = readsAloud(margin);
-      if (reads && audio && !audio.paused) {
+      // An episode that stays put (stayPut: ended, or a tap while paused) is held too, so Pause and Play act on the
+      // reading; Play on an ended episode would start it over.
+      if (reads && audio && (!audio.paused || stayPut.current)) {
         readingHold.current = 'sounding';
         setMarginPlaying(true);
         audio.pause();
@@ -1107,7 +1109,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     // Skipping a written Margin being read carries the episode on from where it held (paused, it stays paused).
     const held = readingHold.current === 'sounding';
     if (reading.current) stopReading();
-    if (held) void audio?.play().catch(() => undefined);
+    if (held && !stayPut.current) void audio?.play().catch(() => undefined);
     done?.();
   }, [primeClip, stopReading]);
 

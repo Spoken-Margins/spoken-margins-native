@@ -522,3 +522,31 @@ test('tapping a Margin that plays after the others plays it where the listener i
   await page.waitForTimeout(4_000);
   expect(Math.abs((await audioTime(page)) - here)).toBeLessThan(1);
 });
+
+// A written Margin read where the episode stays put (ended, or paused): Pause and Play act on the voice. Play on an
+// ended episode would start it over under the reading (#6556).
+test('a written Margin that plays after the others is paused and carried on by the main button, and the episode stays', async ({ page }) => {
+  test.setTimeout(90_000);
+  // A voice that never finishes, so the reading is still going when the buttons are pressed.
+  await page.addInitScript(() => {
+    for (const name of ['speak', 'pause', 'resume', 'cancel'] as const) window.speechSynthesis[name] = () => undefined;
+  });
+  await watchPlays(page, false);
+  await noAnswerOffer(page);
+  const written: Margin = { id: 'past', episodeId: episode.id, atSeconds: 185, createdAt: '2026-10-31T10:05:00Z', text: 'Margin past.' };
+  const nowPlaying = await openFile(page, [at('first', 30), written]);
+  await startAtLanding(nowPlaying);
+  await expect.poll(() => audioTime(page), { timeout: 20_000 }).toBeGreaterThan(31);
+  await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => a.pause());
+  const here = await audioTime(page);
+  const tab = nowPlaying.getByRole('tab', { name: /Margins/ });
+  if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
+  await nowPlaying.getByTestId('mc-row').filter({ hasText: 'Margin past.' }).getByRole('button', { name: 'Play this Margin' }).click();
+  await nowTab(page);
+  const before = (await plays(page)).length;
+  await nowPlaying.getByRole('button', { name: 'Pause', exact: true }).click();
+  await nowPlaying.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(nowPlaying.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+  expect((await plays(page)).slice(before).filter((p) => p.kind === 'episode')).toHaveLength(0);
+  expect(Math.abs((await audioTime(page)) - here)).toBeLessThan(1);
+});
