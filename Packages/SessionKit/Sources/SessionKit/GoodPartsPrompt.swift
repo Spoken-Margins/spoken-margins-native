@@ -37,7 +37,7 @@ public enum GoodPartsPrompt {
         var lines: [String] = []
         lines.append("\(AssistantSetupPrompt.firstSentence) I'm listening to a long \(noun) in it: \"\(cleanTitle)\" (\(where_)).")
         lines.append("")
-        lines.append("Before you choose, ask me what I want from it, at most three short questions, then wait. Then pick the \(askedStops.lowerBound) to \(askedStops.upperBound) passages most worth my time, appendices included if they matter. For each, copy its opening words exactly as written (at least \(askedQuoteWords) words) and write one line, under 20 words, on why it's worth hearing. Quote only words you have read in it. Put your own name in \"by\".")
+        lines.append("Before you choose, ask me what I want from it, at most three short questions, then wait. \(readAloudQuestion) Then pick the \(askedStops.lowerBound) to \(askedStops.upperBound) passages most worth my time, appendices included if they matter. For each, copy its opening words exactly as written (at least \(askedQuoteWords) words) and write one line, under 20 words, on why it's worth hearing. Quote only words you have read in it. Put your own name in \"by\".")
         lines.append("")
         lines.append(quoteCheckLine)
         lines.append("")
@@ -72,6 +72,14 @@ public enum GoodPartsPrompt {
         """
     }
 
+    /// The listener's choice of how the stops sound when reached (#6476, owner 2026-12-18: "it could ask me if I wanted to
+    /// hear its margins in line or just to be able to read them"). One of the AI's questions, so the set starts with the
+    /// Autoplay the listener asked for; the tone marks a stop either way.
+    public static let readAloudQuestion = "One of your questions: when I reach a stop, should your note be read aloud, or only shown with a tone? Put my answer in \"readAloud\": true to read aloud, false to only show. If I don't say, leave \"readAloud\" out."
+
+    /// The same choice where the AI doesn't stop to ask (the daily brief): only when the listener already said.
+    public static let readAloudLine = "If I've told you whether I want your stop notes read aloud when I reach them, add \"readAloud\": true (read aloud) or false (only shown, with a tone) next to \"by\"; otherwise leave it out."
+
     /// The quote checker in the public repository (#6472): `Contracts/tools/quote_check.py`, standard-library Python
     /// that places a quote the way `StopLayerPlan` does. Its raw address, so an AI that can run code fetches the file
     /// itself.
@@ -81,7 +89,7 @@ public enum GoodPartsPrompt {
     public static let quoteCheckLine = "If you can run code, check your quotes before you send them: run \(quoteCheckerURL) on the text you have open with each quote (python3 quote_check.py text.txt \"quote\" ...), and send only quotes it says are found."
 
     /// The paragraph the daily brief's prompt gains while the Labs switch is on (Design "The prompts").
-    public static let briefParagraph = "If something on the list takes more than about 30 minutes to hear and you have read its text, you may add up to \(askedStops.upperBound) \"stops\" to its entry, as \"stops\": [{ \"quote\": \"its opening words, copied exactly\", \"note\": \"one line on why\" }]. Leave stops out for anything you haven't read. Put your own name in \"by\"."
+    public static let briefParagraph = "If something on the list takes more than about 30 minutes to hear and you have read its text, you may add up to \(askedStops.upperBound) \"stops\" to its entry, as \"stops\": [{ \"quote\": \"its opening words, copied exactly\", \"note\": \"one line on why\" }]. Leave stops out for anything you haven't read. Put your own name in \"by\". \(readAloudLine)"
 
     private static func jsonEscaped(_ text: String) -> String {
         var out = ""
