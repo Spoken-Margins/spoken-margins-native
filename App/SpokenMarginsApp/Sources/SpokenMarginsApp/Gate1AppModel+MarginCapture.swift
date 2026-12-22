@@ -454,6 +454,7 @@ extension Gate1AppModel {
             recordLandmarkClipsForNewestMargin() // #6017
         }
         if !snapshot.isRecording {
+            if saved != nil { MarginWayTipController.shared.marginSaved(hadSavedBefore: hadSavedBefore) } // #6809
             clearRecordingPresentation()
             refreshMarginRowsInBackground(forItem: snapshot.itemId)
             resumeHeldMarginVoice(held)
@@ -586,6 +587,7 @@ extension Gate1AppModel {
 
     func saveWrittenMargin(text: String) {
         guard let draft = writtenMarginDraft, let engine else { return }
+        let hadSavedBefore = isOnboardingStepComplete(.firstInterjection) // read before this save marks it (#6809)
         do {
             snapshot = try engine.saveWrittenInterjection(captureId: draft.capture.id, text: text)
             listeningSignals.writtenMargin(itemId: draft.capture.itemId, text: text)
@@ -599,6 +601,7 @@ extension Gate1AppModel {
             // After the card: it reads "had saved before" first, as the spoken save does (#4713). A written save is a first
             // Margin too, so the first-Margin prompt and its ring end with it (#6338).
             recordSavedInterjectionForOnboarding()
+            MarginWayTipController.shared.marginSaved(hadSavedBefore: hadSavedBefore) // #6809
             if draft.priorWasPlaying && snapshot.status == .paused {
                 AppHaptics.play(.warning)
                 reportWarning("Margin saved. Playback is paused; tap Play to continue.", savesMargin: true)

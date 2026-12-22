@@ -26,6 +26,7 @@ enum RecordMarginShortcutAction {
         // The player's start is dropped without a word while a Margin is being written or saved
         // (`dispatchGate2CompactCommand`), so the diagnostic says whether that was the case.
         let navigationLocked = model.recordingNavigationIsLocked
+        MarginWayTipController.shared.used(.backTap) // #6809: the shortcut that tip teaches
         switch route {
         case .alreadyRecording:
             // A quick recording whose screen was left (the app was backgrounded, say) shows it again, so Finish and

@@ -95,6 +95,7 @@ extension Gate1AppModel {
             return
         }
         if command == .beginInterjection {
+            MarginWayTipController.shared.used(MarginWayTip.used(byCompactStartFrom: origin)) // #6809
             guard !recordingNavigationIsLocked else { return }
             let request = marginCapture.beginCompactRequest()
             microphoneAccess.recordFromCompactControl(ask: { [weak self] in await self?.requestMicrophonePermission() ?? false }) { [weak self] granted in

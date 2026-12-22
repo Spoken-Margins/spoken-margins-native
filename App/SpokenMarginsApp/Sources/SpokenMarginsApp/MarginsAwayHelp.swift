@@ -4,8 +4,9 @@ import SwiftUI
 import WatchConnectivity
 #endif
 
-/// "Without the screen" (#5877): every way to make a Margin while the phone stays in a pocket, and where that Margin
-/// lands. Reached from Help › Margins and from Settings › Listening, under Headphone double-press. It replaces Help's
+/// "Ways to add a Margin" (#5877, #6809): the four kinds, then every way to make one while the phone stays in a
+/// pocket, and where that Margin lands. Reached from Help › Margins, from Settings › Listening, under Headphone
+/// double-press, and from the tip shown after a save (`MarginWayTipSlot`). It replaces Help's
 /// two Siri paragraphs, the Record a Margin paragraph and the screenshots link. The three Shortcuts actions stay as
 /// they are; this page says why each differs ("Your own shortcut").
 ///
@@ -26,6 +27,8 @@ struct MarginsAwayHelp: View {
 
     /// The rows the page shows. The Watch row needs a paired Watch: `WatchMarginReceiver.watchSupported` is true on
     /// every iPhone, so it can't decide this.
+    static let title = "Ways to add a Margin"
+
     static func ways(watchPaired: Bool) -> [Way] {
         Way.allCases.filter { $0 != .watch || watchPaired }
     }
@@ -52,10 +55,10 @@ struct MarginsAwayHelp: View {
     var body: some View {
         List {
             Section {
-                ExperienceEditorialHeader(eyebrow: "Margins", title: "Without the screen")
+                ExperienceEditorialHeader(eyebrow: "Margins", title: Self.title)
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 4, trailing: 4))
-                MarginsAwayLandingPicture()
+                MarginKindsPicture()
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 8, trailing: 4))
             }
@@ -63,9 +66,16 @@ struct MarginsAwayHelp: View {
                 ForEach(Self.ways(watchPaired: watchPaired), id: \.self) { way in
                     row(way)
                 }
+            } header: {
+                Text("Without the screen")
             } footer: {
                 Text(Self.afterSiriNote)
                     .accessibilityIdentifier("marginsAway.afterSiri")
+            }
+            Section {
+                MarginsAwayLandingPicture()
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 8, trailing: 4))
             }
         }
         .scrollContentBackground(.hidden)
@@ -93,25 +103,29 @@ struct MarginsAwayHelp: View {
             }
             .accessibilityIdentifier("marginsAway.siri")
         case .actionButton:
-            MarginsAwayRow(symbol: "button.programmable", title: "Action Button or Back Tap",
-                           detail: "Record a Margin. End with \u{201C}stop margin\u{201D}.")
-                .accessibilityIdentifier("marginsAway.actionButton")
+            NavigationLink {
+                MarginsButtonSetupHelp().miniPlayerKeepOut()
+            } label: {
+                MarginsAwayRow(symbol: "button.programmable", title: MarginsButtonSetupHelp.title, detail: "Set it up")
+            }
+            .accessibilityIdentifier("marginsAway.actionButton")
         case .headphones:
             let isOn = Self.headphoneToggle($headphoneDoublePress)
             Toggle(isOn: isOn) {
                 MarginsAwayRow(symbol: "airpods", title: "Headphones",
-                               detail: isOn.wrappedValue ? "Double-press adds a Margin" : "Double-press skips forward")
+                               detail: isOn.wrappedValue ? "Double-press adds a Margin. Say \u{201C}stop margin\u{201D} to end it."
+                                   : "Double-press skips forward")
             }
             .tint(AppColors.evergreen)
             .accessibilityLabel("Headphone double-press adds a Margin")
             .accessibilityIdentifier("marginsAway.headphones.toggle")
         case .lockScreen:
             MarginsAwayRow(symbol: "lock.iphone", title: "Lock Screen",
-                           detail: "Speak a Margin opens the app, in a live session")
+                           detail: "The mic on the card for what's playing, or for your live session")
                 .accessibilityIdentifier("marginsAway.lockScreen")
         case .watch:
             MarginsAwayRow(symbol: "applewatch", title: "Apple Watch",
-                           detail: "The complication, or Record in the app")
+                           detail: "The complication, or Record and double-tap in the app")
                 .accessibilityIdentifier("marginsAway.watch")
         case .screenshots:
             NavigationLink {
@@ -137,6 +151,113 @@ struct MarginsAwayHelp: View {
         #else
         return false
         #endif
+    }
+}
+
+/// The four kinds of Margin (#6809), as pictures. Not buttons: each says where it is made. Picture and Mark exist
+/// only in a live session.
+struct MarginKindsPicture: View {
+    enum Kind: String, CaseIterable {
+        case say, write, picture, mark
+
+        var title: String {
+            switch self {
+            case .say: "Say it"
+            case .write: "Write it"
+            case .picture: "Picture it"
+            case .mark: "Mark it"
+            }
+        }
+
+        var place: String {
+            switch self {
+            case .say: "The mic, on the player"
+            case .write: "The pencil beside it"
+            case .picture: "In a live session"
+            case .mark: "In a live session: the Lock Screen or Watch"
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .say: "waveform"
+            case .write: "character.cursor.ibeam"
+            case .picture: "camera.fill"
+            case .mark: "bookmark.fill"
+            }
+        }
+    }
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var moves = false
+
+    var body: some View {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top),
+                            count: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
+        LazyVGrid(columns: columns, spacing: 10) {
+            ForEach(Kind.allCases, id: \.self) { kind in
+                tile(kind)
+            }
+        }
+        .onAppear { if !reduceMotion { moves = true } }
+    }
+
+    private func tile(_ kind: Kind) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Image(systemName: kind.symbol)
+                .font(.title2)
+                .foregroundStyle(AppColors.evergreen)
+                .frame(minHeight: 34)
+                .symbolEffect(.bounce, options: .repeat(2), value: moves)
+                .accessibilityHidden(true)
+            Text(kind.title)
+                .font(.headline)
+                .foregroundStyle(AppColors.text)
+            Text(kind.place)
+                .font(.footnote)
+                .foregroundStyle(AppColors.secondaryText)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("marginsAway.kind.\(kind.rawValue)")
+    }
+}
+
+/// Action Button or Back Tap (#6809): both run a shortcut, so make one with Record a Margin, then pick it.
+struct MarginsButtonSetupHelp: View {
+    static let title = "Action Button or Back Tap"
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        List {
+            Section("1 · In Shortcuts") {
+                MarginsAwayRow(symbol: "plus", title: "New shortcut", detail: "Add the action Record a Margin")
+                Button {
+                    if let url = URL(string: "shortcuts://") { openURL(url) }
+                } label: {
+                    Text(ScreenshotShortcutRecipe.openShortcutsTitle).frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .filledActionButton()
+                .accessibilityIdentifier("marginsAway.buttonSetup.openShortcuts")
+            }
+            Section("2 · Then pick it") {
+                MarginsAwayRow(symbol: "button.programmable", title: "Action Button",
+                               detail: "Settings › Action Button › Shortcut")
+                MarginsAwayRow(symbol: "hand.tap", title: "Back Tap",
+                               detail: "Settings › Accessibility › Touch › Back Tap")
+            }
+            Section {
+                MarginsAwayRow(symbol: "stop.fill", title: "\u{201C}Stop margin\u{201D}", detail: "Say it to end")
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .background(AppColors.bone)
+        .navigationTitle(Self.title)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
