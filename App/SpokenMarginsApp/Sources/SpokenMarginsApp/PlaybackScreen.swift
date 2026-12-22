@@ -1702,6 +1702,11 @@ struct PlaybackScreen: View {
                     model.setImportedCommentaryAutoPlayEnabled(enabled)
                 }
             )
+            let caption = FriendArrivalWords.autoPlayCaption(isOn: model.importedCommentaryAutoPlayEnabled)
+            // On its side under a card, the row is the one page row kept clear of Next Margin (#5490 Design ruling of
+            // 2026-12-22, comment 7940859516): its words stop at xLarge so the label takes two lines, and the caption
+            // is not drawn; its words become the switch's hint. The label is not renamed.
+            let underCard = nowHeaderGivesWayToCard
             Group {
                 if activeSplit != nil {
                     // On its side the switch sits level with the label's first line, not centred on it, so under a
@@ -1715,6 +1720,7 @@ struct PlaybackScreen: View {
                             .accessibilityHidden(true)
                         Toggle(FriendArrivalWords.autoPlayLabel, isOn: isOn)
                             .labelsHidden()
+                            .accessibilityHint(underCard ? Text(caption) : Text(""))
                             .accessibilityIdentifier("importedCommentary.autoPlay")
                     }
                 } else {
@@ -1726,16 +1732,18 @@ struct PlaybackScreen: View {
             .foregroundStyle(.white)
             .tint(AppColors.accent)
             .padding(.horizontal, 4)
-            // On its side the row's words stop at xxxLarge, as the Margin rows do, so the room a resting card leaves
-            // for it (`PlayerSplitLayout.pageRowUnderCard`) holds at every size (#5490 Design ruling, third amendment).
-            .dynamicTypeSize(DynamicTypeSize.paneRange(onItsSide: activeSplit != nil))
-            Text(FriendArrivalWords.autoPlayCaption(isOn: model.importedCommentaryAutoPlayEnabled))
-                .font(.caption)
-                .foregroundStyle(.white.opacity(0.72))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 4)
-                .dynamicTypeSize(DynamicTypeSize.paneRange(onItsSide: activeSplit != nil))
-                .accessibilityIdentifier("importedCommentary.autoPlayCaption")
+            // On its side the row's words stop at xxxLarge, as the Margin rows do, and at xLarge under a card, so the
+            // room a resting card leaves for it (`PlayerSplitLayout.pageRowUnderCard`) holds at every size.
+            .dynamicTypeSize(...(underCard ? DynamicTypeSize.xLarge : DynamicTypeSize.paneRange(onItsSide: activeSplit != nil).upperBound))
+            if !underCard {
+                Text(caption)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.72))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 4)
+                    .dynamicTypeSize(DynamicTypeSize.paneRange(onItsSide: activeSplit != nil))
+                    .accessibilityIdentifier("importedCommentary.autoPlayCaption")
+            }
         }
     }
 

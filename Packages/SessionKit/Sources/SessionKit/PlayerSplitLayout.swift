@@ -172,9 +172,10 @@ public enum PlayerSplitLayout {
         return max(share, paneContent - pillRoom - pinnedCardPadding)
     }
 
-    /// One whole row of the Now page under a resting card on its side: the friend auto-play row (its label, switch and
-    /// caption) at xxxLarge in an iPhone SE's 302 pt pane, never under one passage line at accessibility5 (66 pt)
-    /// (#5490 Design ruling, third amendment, 2026-12-22; `PlaybackPaneSwitchReachTests` measures the row against it).
+    /// One whole row of the Now page under a resting card on its side: the friend auto-play row (its two-line label at
+    /// xLarge and the switch; no caption in that state) in an iPhone SE's 302 pt pane, never under one passage line at
+    /// accessibility5 (66 pt) (#5490 Design rulings of 2026-12-22, comments 7940163727 and 7940859516). Kept at 76 until
+    /// `PlaybackPaneSwitchReachTests` prints the measured row; calculated about 48 pt plus the gap under the card.
     public static let pageRowUnderCard: Double = 76
 
     /// The tallest a resting card's words and buttons may be on its side, with the Now page showing under it: Next

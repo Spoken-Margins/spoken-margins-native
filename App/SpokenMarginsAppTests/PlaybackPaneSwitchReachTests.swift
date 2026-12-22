@@ -252,6 +252,13 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         } }
     }
 
+    /// The auto-play label's height at xLarge, the row's cap on its side under a card, in `width`.
+    private static func autoPlayLabelHeight(width: CGFloat) -> CGFloat {
+        let label = Text(FriendArrivalWords.autoPlayLabel).font(.subheadline.weight(.semibold))
+            .environment(\.dynamicTypeSize, .xLarge)
+        return UIHostingController(rootView: label).sizeThatFits(in: CGSize(width: max(width, 1), height: .greatestFiniteMagnitude)).height
+    }
+
     /// Ben's resting cards on a podcast: the countdown to his next Margin, and the card after his last.
     private func restingCardModels() -> [(name: String, make: () -> Gate1AppModel)] {
         [
@@ -310,6 +317,17 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 if let pill = frame("playback.nextMargin.pill"), pill.insetBy(dx: 0, dy: -4).intersects(toggle) {
                     problems.append("Next Margin at \(pill) is within 4 pt of the auto-play switch at \(toggle)")
                 }
+                // The label beside the switch is drawn only (the switch carries it), so it is measured: at xLarge, the
+                // row's cap under a card (#5490 ruling 7940859516), in the width left of the switch, from the switch's top.
+                let labelLeft = cardFrame.minX - 4
+                let labelHeight = Self.autoPlayLabelHeight(width: toggle.minX - 12 - labelLeft)
+                let label = CGRect(x: labelLeft, y: toggle.minY, width: toggle.minX - 12 - labelLeft, height: labelHeight)
+                if let pill = frame("playback.nextMargin.pill"), pill.insetBy(dx: 0, dy: -4).intersects(label) {
+                    problems.append("Next Margin at \(pill) is within 4 pt of the auto-play label at \(label)")
+                }
+                if frame("importedCommentary.autoPlayCaption") != nil {
+                    problems.append("the auto-play caption is drawn under the card; its words are the switch's hint")
+                }
                 // #6097 Design: the header gives way to the card at every size on its side.
                 for id in ["playback.title", "playback.showTitle", "playback.splitChapter.button"] {
                     if let header = frame(id), header.height > 0, header.intersects(CGRect(origin: .zero, size: window.size)) {
@@ -317,9 +335,8 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     }
                 }
                 if problems.isEmpty {
-                    let caption = frame("importedCommentary.autoPlayCaption")
-                    print("#5490 measure, \(place): card ends \(cardFrame.maxY), switch \(toggle), caption \(String(describing: caption)), "
-                        + "pill \(String(describing: frame("playback.nextMargin.pill"))), row \((caption?.maxY ?? toggle.maxY) - cardFrame.maxY) pt")
+                    print("#5490 measure, \(place): card ends \(cardFrame.maxY), switch \(toggle), label \(label), "
+                        + "pill \(String(describing: frame("playback.nextMargin.pill"))), row \(max(label.maxY, toggle.maxY) - cardFrame.maxY) pt")
                 }
                 if problems.isEmpty { break }
                 try await Task.sleep(for: .milliseconds(50))
