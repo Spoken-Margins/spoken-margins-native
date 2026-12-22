@@ -49,8 +49,46 @@ public struct LibraryCollectionProgress: Equatable, Sendable {
     public let addingCount: Int
     /// Files or links the importer has finished with, added or failed. With `addingCount` it makes "Adding 3 of 24…".
     public let processedCount: Int
-    /// Files or links of an import that could not be added.
+    /// Files or links of an import that could not be added: the count of `notAddedRows`.
     public let notAddedCount: Int
+    /// The "Not added" group's warning rows (#6518): the import's failed members first, then what the walk could not take
+    /// (`LibraryFolderRecord.notAdded`), each in the record's order. Empty while nothing is missing.
+    public let notAddedRows: [NotAddedRow]
+    /// The group's folded lines for files left out with nothing to fix (pictures, other files). Not counted as not added.
+    public let leftOutGroups: [LeftOutGroupRow]
+    /// What the group offers under its rows; nil for a collection that wasn't imported.
+    public let notAddedFooter: LibraryFolderSkip.Footer?
+
+    /// One file or link that wasn't added, and what to do about it.
+    public struct NotAddedRow: Equatable, Sendable, Identifiable {
+        /// The member's or the walk's key, unique in the folder.
+        public var id: String
+        public var name: String
+        public var reason: String
+
+        /// What VoiceOver reads: "Old handout.doc, not added. Older Word file: save it as .docx in Word or Pages."
+        public var accessibilityLabel: String {
+            let sentence = reason.hasSuffix(".") ? reason : reason + "."
+            return "\(name), not added. \(sentence)"
+        }
+    }
+
+    /// A folded line naming the files left out of one group. An older build's record counted them without names: then
+    /// `group` is nil, `names` is empty and the line can't open.
+    public struct LeftOutGroupRow: Equatable, Sendable, Identifiable {
+        public var group: LibraryFolderSkip.LeftOutGroup?
+        /// "3 pictures left out", "1 other file left out".
+        public var title: String
+        /// The first line inside the opened group; nil when it can't open.
+        public var detail: String?
+        public var names: [String]
+
+        public var id: String { group?.rawValue ?? "counted" }
+        public var canOpen: Bool { !names.isEmpty }
+    }
+
+    /// Whether the screen draws the "Not added" group.
+    public var showsNotAddedGroup: Bool { !isImporting && (!notAddedRows.isEmpty || !leftOutGroups.isEmpty) }
 
     /// - Parameters:
     ///   - imported: the record of the folder or link list this collection was imported from, if any (same ID). A deleted
@@ -78,21 +116,58 @@ public struct LibraryCollectionProgress: Equatable, Sendable {
         self.entries = entries
         var adding = 0
         var processed = 0
-        var failed = 0
+        var rows: [NotAddedRow] = []
+        var groups: [LeftOutGroupRow] = []
+        var footer: LibraryFolderSkip.Footer?
         if let imported, !imported.isTrashed, imported.id == collection.id {
             for member in imported.members {
                 switch member.state {
                 case .adding: adding += 1
-                case .failed: failed += 1; processed += 1
+                case .failed:
+                    processed += 1
+                    let fallback = member.kind == .link ? LibraryCollectionImport.noItemReason : LibraryFolderSkip.failedFileReason
+                    rows.append(NotAddedRow(id: member.key, name: member.name, reason: member.reason ?? fallback))
                 case .added: processed += 1
                 case .removed: break
                 }
             }
-            failed += imported.notAdded.count
+            rows += imported.notAdded.map { NotAddedRow(id: $0.key, name: $0.name, reason: $0.reason) }
+            groups = Self.leftOutGroups(of: imported)
+            footer = Self.footer(of: imported)
         }
         addingCount = adding
         processedCount = processed
-        notAddedCount = failed
+        notAddedRows = rows
+        notAddedCount = rows.count
+        leftOutGroups = groups
+        notAddedFooter = footer
+    }
+
+    /// Pictures first, then other files, each named in folder order. A record from before #6518 has a count and no names.
+    private static func leftOutGroups(of record: LibraryFolderRecord) -> [LeftOutGroupRow] {
+        guard !record.leftOut.isEmpty else {
+            let count = record.skippedOtherCount
+            guard count > 0 else { return [] }
+            return [LeftOutGroupRow(group: nil, title: LibraryFolderSkip.title(of: .others, count: count), detail: nil, names: [])]
+        }
+        return LibraryFolderSkip.LeftOutGroup.allCases.compactMap { group in
+            let names = record.leftOut.filter { LibraryFolderSkip.leftOutGroup(ofName: $0.name) == group }.map(\.name)
+            guard !names.isEmpty else { return nil }
+            return LeftOutGroupRow(
+                group: group, title: LibraryFolderSkip.title(of: group, count: names.count),
+                detail: LibraryFolderSkip.detail(of: group), names: names)
+        }
+    }
+
+    /// A Quick Folder subfolder, a link list (every key is the list's own `name#NNN`), or a folder picked in Files.
+    private static func footer(of record: LibraryFolderRecord) -> LibraryFolderSkip.Footer {
+        if case .quickFolder = record.source { return .quickFolder }
+        let path = record.sourcePath
+        let prefixes = [path + "#", (path as NSString).lastPathComponent + "#"]
+        let keys = record.members.map(\.key) + record.notAdded.map(\.key)
+        let isList = !keys.isEmpty && record.leftOut.isEmpty && record.skippedOtherCount == 0
+            && keys.allSatisfy { key in prefixes.contains { key.hasPrefix($0) } }
+        return isList ? .linkList : .chooseFolderAgain
     }
 
     public static func state(of row: LibraryItemRow) -> ItemState {
@@ -141,6 +216,8 @@ public struct LibraryCollectionProgress: Equatable, Sendable {
     /// | failures | "22 items · 22 unfinished · 2 not added" |
     /// | empty | "No items" |
     /// | every file failed | "3 not added" |
+    ///
+    /// "N not added" always ends the line when it is there, so the screen can draw it as the way to the group.
     public var detailLine: String {
         if isImporting { return "Adding \(processedCount) of \(processedCount + addingCount)…" }
         if entries.isEmpty { return notAddedCount > 0 ? Self.notAddedWords(notAddedCount) : Self.noItemsWords }
@@ -176,7 +253,7 @@ public struct LibraryCollectionProgress: Equatable, Sendable {
     /// An empty collection, on its row and its screen.
     static let noItemsWords = "No items"
     static func itemsWords(_ count: Int) -> String { count == 1 ? "1 item" : "\(count) items" }
-    static func notAddedWords(_ count: Int) -> String { "\(count) not added" }
+    public static func notAddedWords(_ count: Int) -> String { "\(count) not added" }
 }
 
 /// Where a collection's Play all starts and what it lines up behind it (#3769). The row's ▶, the collection screen's

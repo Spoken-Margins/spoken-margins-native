@@ -990,10 +990,10 @@
    "kind": "panel",
    "surface": "web",
    "file": "Web/src/app/screens/AnswerOffer.tsx",
-   "line": 215,
+   "line": 248,
    "reachable": true,
-   "note": "Once per browser (logic/app-invite.ts offerAfter, key spokenMargins.appOfferSeen), after the sender's last Margin heard to its end or 4 s after a sent answer, whichever is first (#5802); never with an answer row or a composer; not in the Android app. Above the pill in Now Playing's dock, and after a listen-here run. 'Leave Margins on your own podcasts and articles', 'See what it does', 'Get the app' (only where the app can run), × ('Not now').",
-   "anchor": "<section className=\"app-offer\" aria-labelledby=\"app-offer-title\" data-testid=\"app-offer\">",
+   "note": "Once per browser (logic/app-invite.ts offerAfter, key spokenMargins.appOfferSeen), after the sender's last Margin heard to its end or 4 s after a sent answer, whichever is first (#5802); never with an answer row or a composer; not in the Android app. In Now Playing's dock on Now, in the room of the lane and Write/Record so the dock never grows (#6682), and after a listen-here run. 'Leave Margins on your own podcasts and articles', 'See what it does', 'Get the app' (only where the app can run), × ('Not now').",
+   "anchor": "aria-labelledby=\"app-offer-title\" data-testid=\"app-offer\">",
    "sharing": true,
    "capture": {
     "status": "pending",

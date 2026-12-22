@@ -260,7 +260,7 @@ public enum PlayerItemMargin {
                    let record = try? store.loadPublisherAudio(itemId: itemId),
                    let plan = PublisherAudioPlayback.plan(for: item, record: record, choice: try? store.loadPublisherAudioChoice(itemId: itemId)) {
                     timeMs = clamped(plan.playingMedia.durationMs)
-                    let offset = PreparedNarrationFallback.textOffset(mediaTimeMs: timeMs, timeline: plan.timeline)
+                    let offset = plan.textOffset(mediaTimeMs: timeMs)
                     moved.position = Position(charOffset: max(0, min(offset, textLength)), chapterId: nil)
                 } else if let readAloudPlace {
                     // Read with on-device speech: no media time, so the place is the text place the caller gives (#4561).

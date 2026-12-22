@@ -74,6 +74,7 @@ public enum LibraryFolderMerge {
         record.skippedOtherCount = walk.skippedOtherCount
         record.capped = walk.filesCapped || walk.entriesCapped || walk.hasDeeperFolders
         record.notAdded = walk.notAdded.map { LibraryFolderRecord.NotAdded(key: $0.key, name: $0.name, reason: $0.reason) }
+        record.leftOut = walk.leftOut.map { LibraryFolderRecord.NotAdded(key: $0.key, name: $0.name, reason: $0.reason) }
 
         var jobs: [Job] = []
         var skipped: [Skip] = []

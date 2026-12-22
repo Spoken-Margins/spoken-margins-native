@@ -15,7 +15,8 @@ struct ListenBackNowView: View {
         let at = model.snapshot.currentMediaTimeMs ?? 0
         VStack(alignment: .leading, spacing: 16) {
             if let episode = week.episode {
-                if model.snapshot.phase == .finished || at >= episode.durationMs - 1_000 {
+                // The opening's file ends in silence while the rest is made: its end is not the week's (#6498).
+                if !week.isOpeningInPlayer, model.snapshot.phase == .finished || at >= episode.durationMs - 1_000 {
                     end(episode)
                 } else {
                     margin(episode, at: at)

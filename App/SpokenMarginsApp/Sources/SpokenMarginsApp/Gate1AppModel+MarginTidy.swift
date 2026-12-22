@@ -27,7 +27,7 @@ extension Gate1AppModel {
                 source: MarginTidyCardState.decisionSource(for: proposal.source)
             )
         }
-        refreshMarginRowsInBackground(forItem: margin.itemId)
+        marginWordsChanged(itemId: margin.itemId)
     }
 
     /// "Keep mine": the Margin stays as spoken and is not offered a tidy version again.
@@ -35,7 +35,7 @@ extension Gate1AppModel {
         run { engine in
             snapshot = try engine.keepOriginal(interjectionId: margin.id, sessionId: margin.sessionId)
         }
-        refreshMarginRowsInBackground(forItem: margin.itemId)
+        marginWordsChanged(itemId: margin.itemId)
     }
 
     /// "Use my original words": drops the approved tidy text and shows the card again as a proposal.
@@ -43,7 +43,7 @@ extension Gate1AppModel {
         run { engine in
             snapshot = try engine.useOriginalWords(interjectionId: margin.id, sessionId: margin.sessionId)
         }
-        refreshMarginRowsInBackground(forItem: margin.itemId)
+        marginWordsChanged(itemId: margin.itemId)
     }
 }
 

@@ -39,6 +39,22 @@ public enum LiveSessionWatchSessions {
         return (corrected, "Watch clock \(seconds) s \(clock.offset > 0 ? "ahead" : "behind"), corrected")
     }
 
+    // MARK: The source's clock (#6527)
+
+    /// "Your place" set on the Watch: the session's source was at `clockMs` at `at` (the Watch's clock). The same edit
+    /// the Session pane's Set makes (`LiveSessionEdit.setSourceClock`), at the corrected time. Nil, changing nothing, for
+    /// a session that is unknown, ended or saved, for a Set older than the session's last one (either device's), and
+    /// for one that would put the start after the end.
+    public static func setClock(
+        id: String, at watchTime: Date, clockMs: Int, clock: WatchClockStamp?, sessions: [String: LiveSession]
+    ) -> LiveSession? {
+        guard var session = sessions[id], session.endedAt == nil, session.savedItemId == nil else { return nil }
+        let at = phoneTime(watchTime, clock: clock).time
+        if let last = session.sourceClockSetAt, at <= last { return nil }
+        guard (try? LiveSessionEdit.setSourceClock(positionMs: max(0, clockMs), at: at, on: &session)) != nil else { return nil }
+        return session
+    }
+
     // MARK: Starting, ending, resuming
 
     /// Applies a start from the Watch. Returns the sessions to save.

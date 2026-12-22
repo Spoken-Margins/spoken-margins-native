@@ -84,5 +84,6 @@ public enum LiveSessionEdit {
         let start = positionMs - sinceStartMs
         try LiveSessionPositionMap.validate(startPositionMs: start, endPositionMs: session.endPositionMs)
         session.startPositionMs = start
+        session.sourceClockSetAt = now // the Watch's Set and the screen's both stamp it, so the newer one wins (#6527)
     }
 }

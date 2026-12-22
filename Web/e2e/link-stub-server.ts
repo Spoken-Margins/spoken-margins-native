@@ -7,6 +7,7 @@
 //   AbCdEf123456   the vector's own sealed packet and preview, byte for byte (its packet is not a real packet)
 //   vectorvoice01  Contracts/fixtures/web-packets/web-voice.spokenmargins sealed under the vector's key, naming the 180 s the specs serve
 //   vectorvoice33  the same, from a copy 33 s longer than the one served: the copy-length note shows (#4614)
+//   vectorlongnm1  the same, from a sender named "Ben (synthetic test)": the lane's pills stay one line (#6682)
 //   vectorpost01   a Substack post's Margins: the web-written packet's Margins moved onto the post's words, each with
 //                  only how far through the post it sits (what the iPhone app writes for an article; #4421)
 //   vectorarticle1 an article on an ordinary site (not Substack) with Margins that carry only how far through they sit:
@@ -101,6 +102,18 @@ links.set('vectorvoice01', {
 links.set('vectorvoice33', {
   preview: await sealPart(b64(vector.preview.plaintextBase64), PART.preview, vectorKey),
   packet: await sealPart(await voicePacketOfLength(SERVED_EPISODE_MS + 33_000), PART.packet, vectorKey),
+});
+// The same packet from a sender with a long name: the lane's pills stay one line, the name alone giving way (#6682).
+links.set('vectorlongnm1', {
+  preview: await sealPart(b64(vector.preview.plaintextBase64), PART.preview, vectorKey),
+  packet: await sealPart(
+    await withLayer(voicePacket, () => {}, (manifest) => {
+      manifest.item = { ...(manifest.item as Record<string, unknown>), durationMs: SERVED_EPISODE_MS };
+      manifest.senderDisplayLabel = 'Ben (synthetic test)';
+    }),
+    PART.packet,
+    vectorKey,
+  ),
 });
 // A packet from a newer Spoken Margins: it needs a capability this page has never heard of (#5266).
 links.set('vectornewer01', {

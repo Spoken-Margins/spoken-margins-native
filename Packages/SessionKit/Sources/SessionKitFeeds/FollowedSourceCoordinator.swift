@@ -316,7 +316,8 @@ public actor FollowedSourceCoordinator {
         let parsed = try await fetch(url: url, subscription: nil)
         let host = url.host?.lowercased() ?? candidate.source.host
         let canonical = URL(string: parsed.feedURL ?? url.absoluteString) ?? url
-        let sourceId = "source-\(Self.digest(canonical.absoluteString.lowercased()))"
+        let identity = sourceIdentity(for: canonical)
+        let sourceId = identity.id
         // Following a feed again keeps its new-item choice (#466) and its follow moment (#1589):
         // a feed already followed has no new back catalogue, and its waiting entries stay New.
         let previous = try repository.loadFeedSubscriptions().first { $0.id == "subscription-\(sourceId)" }
@@ -326,7 +327,7 @@ public actor FollowedSourceCoordinator {
             source: SourceIdentity(
                 id: sourceId,
                 kind: parsed.items.contains(where: { $0.audioURL != nil }) ? .podcastFeed : .articleFeed,
-                canonicalURL: canonical.absoluteString,
+                canonicalURL: identity.canonicalURL,
                 host: canonical.host?.lowercased() ?? host,
                 title: parsed.title
             ),
@@ -345,13 +346,14 @@ public actor FollowedSourceCoordinator {
 
     private func candidate(url: URL, parsed: ParsedFeed, relation: String, confidence: Double) -> SourceCandidateEvidence {
         let canonical = URL(string: parsed.feedURL ?? url.absoluteString) ?? url
-        let sourceId = "source-\(Self.digest(canonical.absoluteString.lowercased()))"
+        let identity = sourceIdentity(for: canonical)
+        let sourceId = identity.id
         return SourceCandidateEvidence(
             id: "candidate-\(sourceId)",
             source: SourceIdentity(
                 id: sourceId,
                 kind: parsed.items.contains(where: { $0.audioURL != nil }) ? .podcastFeed : .articleFeed,
-                canonicalURL: canonical.absoluteString,
+                canonicalURL: identity.canonicalURL,
                 host: canonical.host?.lowercased() ?? url.host?.lowercased() ?? "unknown",
                 title: parsed.title
             ),
@@ -359,6 +361,19 @@ public actor FollowedSourceCoordinator {
             relation: relation,
             confidence: confidence
         )
+    }
+
+    /// The source a feed address names. A show followed before #6442 may be stored under the http form of an address
+    /// that is now upgraded to https; it keeps its id and stored address, so following it again finds it rather than
+    /// making a second show with no New entries. Its refreshes still fetch over https (`fetch`).
+    private func sourceIdentity(for canonical: URL) -> (id: String, canonicalURL: String) {
+        let id = "source-\(Self.digest(canonical.absoluteString.lowercased()))"
+        guard let twin = FeedHTTPSUpgrade.httpTwin(canonical.absoluteString),
+              let subscriptions = try? repository.loadFeedSubscriptions(),
+              !subscriptions.contains(where: { $0.source.id == id }) else { return (id, canonical.absoluteString) }
+        let twinID = "source-\(Self.digest(twin.lowercased()))"
+        guard let legacy = subscriptions.first(where: { $0.source.id == twinID }) else { return (id, canonical.absoluteString) }
+        return (twinID, legacy.source.canonicalURL)
     }
 
     /// How many feeds `refreshStale` fetches at once (#4388). The default session also allows two connections per host.
@@ -714,7 +729,9 @@ public actor FollowedSourceCoordinator {
         status == 401 || status == 403 ? .refused : .invalidResponse
     }
 
-    private func fetch(url: URL, subscription: FeedSubscription?) async throws -> ParsedFeed {
+    private func fetch(url requested: URL, subscription: FeedSubscription?) async throws -> ParsedFeed {
+        // A show stored under an http address before #6442 is fetched over https, like every other follow request.
+        let url = FeedHTTPSUpgrade.url(requested)
         if let host = url.host?.lowercased() { contactedHosts.insert(host) }
         var request = URLRequest(url: url)
         request.setValue("application/rss+xml, application/atom+xml, application/feed+json, application/json, application/xml, text/xml", forHTTPHeaderField: "Accept")
@@ -729,9 +746,11 @@ public actor FollowedSourceCoordinator {
         // RSS often omits a self link. Redirect aliases must use the final
         // response URL, otherwise /feed and /rss become separate sources.
         let responseURL = http.url ?? url
-        parsed.feedURL = parsed.feedURL.flatMap {
+        // A plain http self link (FeedBurner's copy of a Blogger feed names `http://www.blogger.com/feeds/...`)
+        // becomes https, or the follow would fetch it again over http and store it so (#6442).
+        parsed.feedURL = FeedHTTPSUpgrade.string(parsed.feedURL.flatMap {
             URL(string: $0, relativeTo: responseURL)?.absoluteURL.absoluteString
-        } ?? responseURL.absoluteString
+        } ?? responseURL.absoluteString)
         return parsed
     }
 
@@ -809,8 +828,10 @@ public actor FollowedSourceCoordinator {
                   let lastQuote = attribute.lastIndex(where: { $0 == "\"" || $0 == "'" }),
                   firstQuote < lastQuote else { continue }
             let value = String(attribute[attribute.index(after: firstQuote)..<lastQuote])
-            guard let url = URL(string: value, relativeTo: baseURL)?.absoluteURL,
-                  url.scheme?.lowercased() == "https" else { continue }
+            // A page that links its feed over http is offered the https address (#6442).
+            guard let linked = URL(string: value, relativeTo: baseURL)?.absoluteURL else { continue }
+            let url = FeedHTTPSUpgrade.url(linked)
+            guard url.scheme?.lowercased() == "https" else { continue }
             if !results.contains(url) { results.append(url) }
         }
         return results
@@ -914,7 +935,9 @@ private struct HTTPNotModified: Error, LocalizedError {
     var errorDescription: String? { "not_modified" }
 }
 
-/// Follows at most `maximumRedirects` redirects per task, each to an https address (#3817). Internal so tests can
+/// Follows at most `maximumRedirects` redirects per task, each to an https address (#3817). A redirect to an http
+/// address is followed to its https form instead (#6442: Blogger sends its feeds to `http://feeds.feedburner.com`),
+/// so nothing is ever loaded over http. Internal so tests can
 /// call `urlSession(_:task:willPerformHTTPRedirection:...)` directly: a stub `URLProtocol` can't test it, because
 /// what a session does after the protocol reports a redirect differs between OS versions (#4681).
 final class BoundedRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
@@ -925,11 +948,13 @@ final class BoundedRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecke
     init(maximumRedirects: Int) { self.maximumRedirects = maximumRedirects }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        var upgraded = request
+        if let target = request.url { upgraded.url = FeedHTTPSUpgrade.url(target) }
         let allowed = lock.withLock { () -> Bool in
             let count = counts[task.taskIdentifier, default: 0] + 1
             counts[task.taskIdentifier] = count
-            return count <= maximumRedirects && request.url?.scheme?.lowercased() == "https"
+            return count <= maximumRedirects && upgraded.url?.scheme?.lowercased() == "https"
         }
-        completionHandler(allowed ? request : nil)
+        completionHandler(allowed ? upgraded : nil)
     }
 }

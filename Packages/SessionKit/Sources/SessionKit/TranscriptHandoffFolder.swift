@@ -71,8 +71,9 @@ public struct TranscriptHandoffFolder: @unchecked Sendable {
     /// Copies a shared file in, unread, and returns the entry's id. `originalName` is the name the share gave it.
     ///
     /// Throws a `TranscriptImportMessage` the extension can show as it is: `.unsupportedType` for any other extension,
-    /// `.tooLarge` over the cap, `.couldNotRead` when the provider's file can't be copied. Nothing is left behind on a
-    /// failure.
+    /// `.tooLarge` over the cap, `.couldNotRead` when the provider's file can't be copied. A copy that fails because the
+    /// disk is full throws `ShareAttemptFailure` with `.noSpace` instead, so the share says so (#6562). Nothing is left
+    /// behind on a failure.
     @discardableResult
     public func save(from sourceURL: URL, originalName: String) throws -> String {
         let name = (originalName as NSString).lastPathComponent
@@ -108,15 +109,22 @@ public struct TranscriptHandoffFolder: @unchecked Sendable {
             throw message
         } catch {
             try? fileManager.removeItem(at: staged)
-            throw TranscriptImportMessage(.couldNotRead, fileName: name)
+            throw Self.copyError(error, fileName: name)
         }
         do {
             try JSONEncoder().encode(Record(id: id, fileName: name, savedAt: Date())).write(to: recordURL(id: id), options: [.atomic])
         } catch {
             try? fileManager.removeItem(at: destination)
-            throw TranscriptImportMessage(.couldNotRead, fileName: name)
+            throw Self.copyError(error, fileName: name)
         }
         return id
+    }
+
+    /// A failed copy: `.noSpace` when the disk was full (#6562), else the "couldn't be read" sentence as before.
+    private static func copyError(_ error: Error, fileName: String) -> Error {
+        ShareAttemptFailure.isOutOfSpace(error)
+            ? ShareAttemptFailure(kind: .transcript, reason: .noSpace, fileName: fileName)
+            : TranscriptImportMessage(.couldNotRead, fileName: fileName)
     }
 
     // MARK: The app's side
