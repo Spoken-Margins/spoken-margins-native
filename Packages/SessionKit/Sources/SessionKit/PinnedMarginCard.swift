@@ -441,3 +441,33 @@ public enum NextMarginPress: Equatable, Sendable {
         return marginsMs.filter { $0 > positionMs }.min()
     }
 }
+
+extension PinnedMarginCard {
+    /// Which card is up and which stage it is in, without the clocks a stage carries: what changes when the card arrives,
+    /// moves to another Margin or changes stage, and not as its countdown ticks. The player on its side holds the pill it
+    /// counts a card's room for until this changes (#5490 Design ruling, eighth amendment, rule 3).
+    public struct Phase: Equatable, Sendable {
+        public let subject: Subject
+        public let stage: String
+        public let position: String?
+    }
+
+    public var phase: Phase {
+        let name: String = switch stage {
+        case .speaking: "speaking"
+        case .reading: "reading"
+        case .voicePaused: "voicePaused"
+        case .loading: "loading"
+        case .failed: "failed"
+        case .comingUp: "comingUp"
+        case .waitingForTap: "waitingForTap"
+        case .silentHere: "silentHere"
+        case .upNext: "upNext"
+        case .answerSaved: "answerSaved"
+        case .savedHere: "savedHere"
+        case .lastMargin: "lastMargin"
+        case .caughtUp: "caughtUp"
+        }
+        return Phase(subject: subject, stage: name, position: position)
+    }
+}

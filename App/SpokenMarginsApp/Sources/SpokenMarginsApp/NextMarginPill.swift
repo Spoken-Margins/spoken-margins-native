@@ -187,6 +187,48 @@ struct NextMarginPill: View {
     }
 }
 
+/// A hidden copy of one of the pill's shapes, laid out exactly where the drawn pill is, so the player on its side can read
+/// where each shape's top would be without reading the drawn pill (#5490 Design ruling, eighth amendment, rule 2). It
+/// changes only with the text size, the pane or the rotation. Opacity 0, no hits, hidden from VoiceOver, as `KeepsRoom`.
+struct NextMarginPillMeasure: View {
+    struct Words: Hashable {
+        let title: String
+        let systemImage: String
+    }
+
+    enum Shape {
+        /// "Next Margin in 1:18" beside its 44 pt segment, or "Margins off": one line, 44 pt.
+        case oneLine
+        /// The second-listen or share pill: as tall as the tallest of these words.
+        case tall([Words])
+    }
+
+    let shape: Shape
+
+    var body: some View {
+        Group {
+            switch shape {
+            case .oneLine:
+                HStack(spacing: 0) {
+                    Color.clear.frame(width: 44, height: 36).frame(minHeight: 44)
+                    Color.clear.frame(width: 1, height: 24)
+                    NextMarginCountdownLabel(countdown: "0:00").frame(minHeight: 44)
+                }
+                .font(.subheadline.weight(.semibold))
+            case .tall(let words):
+                ZStack(alignment: .bottomTrailing) {
+                    ForEach(words, id: \.self) { SecondListenPillLabel(title: $0.title, systemImage: $0.systemImage) }
+                }
+            }
+        }
+        .modifier(NextMarginPillFrame())
+        .padding(.bottom, 6)
+        .hidden()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 /// Where the pill sits and how large its words grow (#5896). It floats over the tab's content like a bar, so its words stop
 /// growing at `textCap` and a long press shows them full size in the Large Content Viewer, as the pinned main button does
 /// (`ItemStartControls.pinnedMainButtonTextCap`). Uncapped, at accessibility5 on an iPhone SE "Skip to Sam's Margins"

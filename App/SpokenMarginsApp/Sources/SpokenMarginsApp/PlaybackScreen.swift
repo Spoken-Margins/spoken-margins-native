@@ -58,15 +58,16 @@ struct PlaybackScreen: View {
     @State private var cardFolded = false
     /// The pinned cards' height without the feedback tag under them (`pageRowFitsUnderCard`).
     @State private var pinnedCardsHeight: CGFloat = 0
-    /// On its side, where a one-line Next Margin's top sits in the pane, from the top of the pinned slot, with the text
-    /// size and the layout it was measured in (`splitRoomAbovePill`).
-    @State private var nextMarginTop: NextMarginTop?
+    /// On its side, where each pill's hidden measuring copy starts in the pane's space (`splitRoomAbovePill`, #5490 Design
+    /// ruling, eighth amendment): never read from the drawn pill.
+    @State private var pillTops = PillTops()
+    /// The pill a friend's card on its side counts its room for, chosen when the card arrives or changes stage and held
+    /// until it leaves or changes stage again (eighth amendment, rule 3), with the card it was chosen for.
+    @State private var countedPill: (card: PinnedMarginCard.Phase, pill: PlayerSplitLayout.CountedPill)?
     /// Where the pinned slot starts in the same space (`splitRoomAbovePill`). The pane's top inset is a safe-area inset,
     /// so the space's origin is the pane's top, 10 pt above the slot on its side (Test Desk app tests on edcb358: a card
     /// ended 1.5 pt under Next Margin because the room was counted from the pane's top).
     @State private var pinnedSlotTop: CGFloat = 0
-    /// On its side, where the pane switch's row starts in the same space, its gap above the switch included.
-    @State private var switchRowTop: CGFloat?
     /// The height the panes, the cards over them and the dock share under the navigation bar (#5483).
     @State private var paneAreaHeight: CGFloat = 0
     /// The upright dock as drawn, the pane switch included: what it takes of `paneAreaHeight` (#5707).
@@ -469,7 +470,11 @@ struct PlaybackScreen: View {
             // (`pinnedSlotCap`). A resting card under the second-listen or share pill is held to the room above that pill
             // less its padding, its words scrolling inside it (#5490 ruling on the last-Margin card, 2026-12-22).
             let share = CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(paneContent: splitPaneContent))
-            if pillOfferIsTall, model.pinnedMarginCard.map({ !$0.stage.holdsThePane }) == true {
+            // Every friend's card is held to the room above the pill it counts, less its padding, so its drawn edge ends
+            // 8 pt above that pill (eighth amendment, rule 1): its words scroll inside it, its buttons stay whole. The slot
+            // was already held to that room; the card's own cap was not, so a card that could not shrink drew past the
+            // slot, 1.5 pt under Next Margin (Test Desk app tests on dbf8d25, waiting card at accessibility5).
+            if model.pinnedMarginCard != nil {
                 return min(share, CGFloat(splitRoomAbovePill - PlayerSplitLayout.pinnedCardPadding))
             }
             return share
@@ -509,42 +514,65 @@ struct PlaybackScreen: View {
         PlayerSplitLayout.pageShowsUnderCard(roomAbovePill: splitRoomAbovePill, slotHeight: Double(pinnedCardsHeight))
     }
 
-    /// Where a one-line Next Margin's top is drawn in the pane, and the text size and layout it was measured in.
-    private struct NextMarginTop: Equatable {
-        let y: CGFloat
-        let size: DynamicTypeSize
-        let onItsSide: Bool
+    /// Where each pill's measuring copy starts in the pane's space on its side; nil until it is laid out.
+    private struct PillTops: Equatable {
+        var oneLine: CGFloat?
+        var tall: CGFloat?
     }
 
-    /// The pane's own space on its side: the pinned slot, Next Margin and the switch's row are all measured in it.
+    /// The pane's own space on its side: the pinned slot, the pills' measuring copies and the switch's row are all
+    /// measured in it.
     private static let paneStackSpace = "playback.pane"
 
-    /// The model offers the second-listen or share pill, which wraps to three lines, rather than the one-line countdown
-    /// or "Margins off" (`MarginsTabSource.pillState`, the state `NextMarginPill` draws from).
-    private var pillOfferIsTall: Bool {
-        switch MarginsTabSource(model: model).pillState(model: model) {
-        case .secondListen, .share: return true
-        default: return false
+    /// On its side, the room from the top of the pinned slot to the top of the pill the card counts: one number for the
+    /// slot's cap, the card's cap and whether a row of the page fits under a card (#5490 Design ruling, eighth amendment,
+    /// comment 7947879513). The pill's top comes from its hidden measuring copy (`pillMeasures`), never the drawn pill,
+    /// and which pill counts is held for the card's stage (`countedPill`), so nothing here changes when the drawn pill
+    /// changes shape or comes and goes on its own (call 4 of the 2026-12-21 ruling; #6478; audit on 088884e).
+    /// Until both are known, the pane under the switch less Next Margin's usual room.
+    private var splitRoomAbovePill: Double {
+        if activeSplit != nil, let counted = heldCountedPill,
+           let top = counted == .tall ? pillTops.tall : pillTops.oneLine {
+            return Double(top - pinnedSlotTop)
+        }
+        return splitPaneContent - PlayerSplitLayout.splitPillRoom
+    }
+
+    /// The counted pill, only while it was chosen for the card now in the slot.
+    private var heldCountedPill: PlayerSplitLayout.CountedPill? {
+        guard let held = countedPill, held.card == model.pinnedMarginCard?.phase else { return nil }
+        return held.pill
+    }
+
+    /// The tallest pill the model can offer during the card's stage, from the model's state, never from the drawn pill.
+    private func chooseCountedPill() {
+        guard let phase = model.pinnedMarginCard?.phase else { countedPill = nil; return }
+        if countedPill?.card == phase { return }
+        let offer: NextMarginPillState = model.recordingNavigationIsLocked
+            ? .hidden : MarginsTabSource(model: model).pillState(model: model)
+        countedPill = (phase, PlayerSplitLayout.countedPill(offer: offer))
+    }
+
+    /// Hidden copies of the pills the player can float over the pane on its side, laid out where the drawn pill is, with
+    /// their real words at this text size (eighth amendment, rule 2). Opacity 0, no hits, hidden from VoiceOver.
+    private var pillMeasures: some View {
+        ZStack(alignment: .bottomTrailing) {
+            NextMarginPillMeasure(shape: .oneLine)
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.paneStackSpace)).minY } action: { pillTops.oneLine = $0 }
+            NextMarginPillMeasure(shape: .tall(tallPillWords))
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.paneStackSpace)).minY } action: { pillTops.tall = $0 }
         }
     }
 
-    /// On its side, the room from the top of the pinned slot to Next Margin: one number for the slot's cap, a resting
-    /// card's cap and whether a row of the page fits under a card. Which pill it is counted for comes from the model's
-    /// offer, never from the pill's frame, so the room changes only with that state (#5490 Design ruling, call 4, and its
-    /// ruling on the last-Margin card, 2026-12-22, comment 7947395514; #6478; audit on 088884e):
-    /// - the second-listen or share pill: the pane's bottom less `PlayerSplitLayout.tallPillRoom`;
-    /// - the one-line pill: its top as drawn, measured only while it is that shape, on its side, at this text size.
-    /// Until a measure exists, the pane under the switch less Next Margin's usual room.
-    private var splitRoomAbovePill: Double {
-        if pillOfferIsTall, let switchRowTop {
-            let paneBottom = switchRowTop + CGFloat(PlayerSplitLayout.switchToContent)
-            let room = PlayerSplitLayout.tallPillRoom(aboveAccessibility2: dynamicTypeSize > .accessibility2)
-            return Double(paneBottom - pinnedSlotTop) - room
-        }
-        if let top = nextMarginTop, top.size == dynamicTypeSize, top.onItsSide, activeSplit != nil {
-            return Double(top.y - pinnedSlotTop)
-        }
-        return splitPaneContent - PlayerSplitLayout.splitPillRoom
+    /// Every title the tall pill can show for this item: the second listen, and the share callouts at its end.
+    private var tallPillWords: [NextMarginPillMeasure.Words] {
+        let source = MarginsTabSource(model: model)
+        let share = "square.and.arrow.up"
+        var words = [NextMarginPillMeasure.Words(title: "Share your Margins", systemImage: share),
+                     NextMarginPillMeasure.Words(title: PaperBack.title, systemImage: share)]
+        if let listen = source.secondListen { words.append(.init(title: listen.title, systemImage: "bubble.left")) }
+        if let reply = model.replyBackOffer(itemID: source.itemId) { words.append(.init(title: reply.title, systemImage: share)) }
+        return words
     }
 
     /// The resting card the page is hidden under, on its side, offers to fold (#5490 Design ruling, sixth amendment). Not
@@ -638,16 +666,13 @@ struct PlaybackScreen: View {
         .contentMargins(.bottom, pillFloatsOverPane ? CGFloat(NextMarginPillClearance.bottom(
             dockHidden: timelineDock.hidesDock, onNow: selectedPane == .now)) : 0, for: .scrollContent)
         .overlay(alignment: .bottomTrailing) {
-            if pillDrawnOverPane {
-                NextMarginPill()
-                    // Where the one-line pill's top is drawn: the slot's room on its side (`splitRoomAbovePill`).
-                    // Kept only while the model offers that shape; the tall pills' room is a measured constant.
-                    .onGeometryChange(for: NextMarginTop?.self) { [dynamicTypeSize, onItsSide = activeSplit != nil, tall = pillOfferIsTall] in
-                        tall ? nil : NextMarginTop(y: $0.frame(in: .named(Self.paneStackSpace)).minY,
-                                                   size: dynamicTypeSize, onItsSide: onItsSide)
-                    } action: { if let top = $0 { nextMarginTop = top } }
+            ZStack(alignment: .bottomTrailing) {
+                // The pills' measuring copies on its side: the slot's room (`splitRoomAbovePill`).
+                if activeSplit != nil { pillMeasures }
+                if pillDrawnOverPane { NextMarginPill() }
             }
         }
+        .onChange(of: model.pinnedMarginCard?.phase, initial: true) { chooseCountedPill() }
         // Pinned above every pane, not inside the Now pane's scrolling header: a failure about this
         // listen hides the top banner, so the tag must stay in sight on Timeline and Margins too (#430).
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -1980,9 +2005,6 @@ struct PlaybackScreen: View {
         .background(AppColors.listeningBackground)
         // Its drawn height, which is more than the host figure at accessibility sizes: what the card's cap leaves out.
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { splitSwitchRowHeight = $0 }
-        // Where the row starts in the pane's space, its gap above the switch included: the pane's bottom for the tall
-        // pills' room (`splitRoomAbovePill`).
-        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.paneStackSpace)).minY } action: { switchRowTop = $0 }
     }
 
     /// The Now page's title mode: on its side with the title left out of the column, one pane line (#5490 Design,

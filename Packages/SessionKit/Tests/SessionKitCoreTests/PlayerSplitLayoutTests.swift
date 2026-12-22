@@ -270,12 +270,15 @@ final class PlayerSplitLayoutTests: XCTestCase {
         XCTAssertFalse(PlayerSplitLayout.pageShowsUnderCard(roomAbovePill: 221, slotHeight: edge + 1))
     }
 
-    /// #5490 Design ruling on the last-Margin card (2026-12-22, comment 7947395514): the second-listen and share pills'
-    /// room, measured by the Test Desk on an iPhone SE on its side.
-    func testTheTallPillsRoomIsTheRuledMeasure() {
-        XCTAssertEqual(PlayerSplitLayout.tallPillRoom(aboveAccessibility2: false), 99.5)
-        XCTAssertEqual(PlayerSplitLayout.tallPillRoom(aboveAccessibility2: true), 114.5)
-        // The last-Margin card's content cap on the SE: the room above the pill less the card's padding.
-        XCTAssertEqual(193.5 - PlayerSplitLayout.pinnedCardPadding, 153.5)
+    /// #5490 Design ruling, eighth amendment (2026-12-22, comment 7947879513), rule 3: the pill a card counts its room for
+    /// is read from the model's offer, never from a frame: one line while a Margin is ahead or Margins are off, the tall
+    /// second-listen or share pill when nothing is ahead or no pill is offered yet.
+    func testTheCountedPillComesFromTheOffer() {
+        let skip = NextMarginSkip(marginTimeMs: 60_000, leadInStartMs: 55_000, msUntilMargin: 78_000, action: .seekToLeadIn)
+        XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .next(skip)), .oneLine)
+        XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .off), .oneLine)
+        XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .share(.yourMargins)), .tall)
+        XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .share(.paperBack)), .tall)
+        XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .hidden), .tall)
     }
 }

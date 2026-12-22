@@ -166,13 +166,22 @@ public enum PlayerSplitLayout {
     /// the switch), where 62 had been assumed.
     public static let splitPillRoom: Double = 64
 
-    /// Room the second-listen and share pills take on its side, from the pane's bottom (the switch's top) to the pill's
-    /// top, while the model offers one of them with a resting card (#5490 Design ruling on the last-Margin card,
-    /// 2026-12-22, comment 7947395514). Chosen from the state that picks the pill, never from the pill's frame (call 4).
-    /// Measured by the Test Desk on edcb358 on an iPhone SE: 99.5 pt at xxxLarge and accessibility2, 114.5 at
-    /// accessibility5. Not measured at accessibility3 and 4: they take the larger room, which only hides the page sooner.
-    public static func tallPillRoom(aboveAccessibility2: Bool) -> Double {
-        aboveAccessibility2 ? 114.5 : 99.5
+    /// The pill a friend's card on its side counts its room for (#5490 Design ruling, eighth amendment, comment 7947879513):
+    /// the one-line Next Margin or "Margins off", or the tall second-listen or share pill, which wraps to three lines.
+    public enum CountedPill: Equatable, Sendable {
+        case oneLine
+        case tall
+    }
+
+    /// The tallest pill the model can offer during a card's stage, from the offer when the card arrives or changes stage
+    /// (rule 3). With a Margin ahead ("Next Margin in 1:18") or Margins off it stays one line for the stage. With nothing
+    /// ahead it is, or may become at the item's end, the second-listen or share pill; with no pill at all (recording, or
+    /// nothing to offer yet) one of those may still rise, so it counts the tall one.
+    public static func countedPill(offer: NextMarginPillState) -> CountedPill {
+        switch offer {
+        case .next, .off: .oneLine
+        case .secondListen, .share, .hidden: .tall
+        }
     }
 
     /// Whether the Now page shows under a card on its side that doesn't hold the pane: only when one whole row fits
