@@ -61,6 +61,10 @@ struct PlaybackScreen: View {
     /// On its side, where a one-line Next Margin's top sits in the pane, from the top of the pinned slot, with the text
     /// size and the layout it was measured in (`splitRoomAbovePill`).
     @State private var nextMarginTop: NextMarginTop?
+    /// Where the pinned slot starts in the same space (`splitRoomAbovePill`). The pane's top inset is a safe-area inset,
+    /// so the space's origin is the pane's top, 10 pt above the slot on its side (Test Desk app tests on edcb358: a card
+    /// ended 1.5 pt under Next Margin because the room was counted from the pane's top).
+    @State private var pinnedSlotTop: CGFloat = 0
     /// The height the panes, the cards over them and the dock share under the navigation bar (#5483).
     @State private var paneAreaHeight: CGFloat = 0
     /// The upright dock as drawn, the pane switch included: what it takes of `paneAreaHeight` (#5707).
@@ -522,7 +526,9 @@ struct PlaybackScreen: View {
     /// size, it doesn't count: until the pill is drawn on its side at this size, the pane under the switch less Next
     /// Margin's usual room.
     private var splitRoomAbovePill: Double {
-        if let top = nextMarginTop, top.size == dynamicTypeSize, top.onItsSide, activeSplit != nil { return Double(top.y) }
+        if let top = nextMarginTop, top.size == dynamicTypeSize, top.onItsSide, activeSplit != nil {
+            return Double(top.y - pinnedSlotTop)
+        }
         return splitPaneContent - PlayerSplitLayout.splitPillRoom
     }
 
@@ -663,6 +669,7 @@ struct PlaybackScreen: View {
             // Whether anything is pinned here: in a short window the dock then gives way to it, so a
             // friend's card keeps its Listen and Dismiss in view (#5483).
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pinnedTopHeight = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.paneStackSpace)).minY } action: { pinnedSlotTop = $0 }
             // The fold lasts until that card leaves or its next Margin comes up; then the card opens whole (#5490 Design
             // ruling, sixth amendment). Here, on the pinned stack that is always laid out, and not in the playback body's
             // long chain, which the compiler could no longer type-check in time (Test Desk build of b16e010).
