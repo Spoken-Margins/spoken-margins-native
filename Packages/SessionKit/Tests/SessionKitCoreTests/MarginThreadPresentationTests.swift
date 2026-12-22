@@ -289,6 +289,33 @@ final class MarginThreadPresentationTests: XCTestCase {
         XCTAssertEqual(MarginsTabList.jumpDirection(rows[6], playheadMs: playhead, clock: clock), .forward, "no place reads forward")
     }
 
+    /// Audit on f139d25 (#6775): on an article written over before #5523, your own Margin's passage moved from character
+    /// 1 000 to 2 000, and its moment plays at 2 000 (`placedForPositions`). The pill counted to the stored 1 000, so with
+    /// the reading at 1 200 it skipped a Margin still ahead. It counts to where the moment plays; a missing one has none.
+    func testOnAWrittenOverArticleNextMarginCountsToYourMarginsNewPlace() throws {
+        func onText(_ id: String, char: Int) -> Interjection {
+            var margin = local(id, at: 0, offset: Double(char))
+            margin.anchor = Anchor(anchorType: .text, startChar: char, endChar: char + 40, anchorBefore: "", anchorAfter: "")
+            return margin
+        }
+        let moved = onText("moved", char: 1_000), gone = onText("gone", char: 1_500), still = onText("still", char: 3_000)
+        var drafts = DraftDetail()
+        drafts.placements = ["moved": .moved(offset: 2_000), "gone": .missing]
+        let stored = MarginsControlCenter.rows(itemId: "item", localMargins: [moved, gone, still], layers: [], importedMargins: [])
+        let rows = MarginsControlCenter.placingOwnRows(stored, localMargins: [moved, gone, still], drafts: drafts)
+        XCTAssertEqual(stored.map(\.textPlace), [1_000, 1_500, 3_000])
+        XCTAssertEqual(rows.map(\.textPlace), [2_000, nil, 3_000])
+        XCTAssertEqual(MarginsControlCenter.placingOwnRows(stored, localMargins: [moved, gone, still], drafts: DraftDetail()), stored,
+                       "an item never written over is untouched")
+
+        let clock = MarginMomentClock.liveNarration
+        let skip = try XCTUnwrap(NextMarginSkip.next(
+            playheadMs: clock.position(forTextOffset: 1_200), rows: rows, autoplay: .all, clock: clock))
+        XCTAssertEqual(skip.firstToPlay, .local("session::moved"))
+        XCTAssertEqual(skip.marginTimeMs, clock.position(forTextOffset: 2_000), "where its moment plays it")
+        XCTAssertEqual(MarginsTabList.jumpDirection(rows[0], playheadMs: clock.position(forTextOffset: 1_200), clock: clock), .forward)
+    }
+
     func testAnUnnamedSenderReadsAsSomeone() {
         let rows = MarginThreadPresentation.rows(
             itemId: "item", localMargins: [], layers: [layer("layer-x", digest: digestC, label: "  ")],

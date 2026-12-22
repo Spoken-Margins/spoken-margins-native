@@ -116,6 +116,20 @@ public enum MarginsControlCenter {
         }
     }
 
+    /// The rows with your own Margins at the places a written-over article plays them (#5523): a moved passage's new
+    /// offset (`DraftDetail.startChar(of:)`), none for a missing one. The moment a press starts plays there
+    /// (`placedForPositions`), so the pill and the pane's arrows count to the same place (audit on f139d25, #6775).
+    public static func placingOwnRows(_ rows: [Row], localMargins: [Interjection], drafts: DraftDetail) -> [Row] {
+        guard !drafts.placements.isEmpty else { return rows }
+        let own = ownIndex(localMargins) { $0 }
+        return rows.map { row in
+            guard case .local(let id) = row.reference, row.textPlace != nil, let margin = own[id] else { return row }
+            var placed = row
+            placed.textPlace = drafts.placement(of: margin.id) == .missing ? nil : drafts.startChar(of: margin)
+            return placed
+        }
+    }
+
     /// Whether some row has a place on `clock`, so "nothing ahead" means the playhead is past the last Margin
     /// (`NextMarginPillState.resolve`'s `hasTimedMargins`, #6775).
     public static func hasClockPlaces(_ rows: [Row], on clock: MarginMomentClock) -> Bool {

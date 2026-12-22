@@ -38,7 +38,9 @@ struct MarginsTabSource {
         let sharedRows = model.sharedMarginRows.filter { $0.layer.itemId == itemId && $0.layer.deletedAt == nil }
         var layers: [ImportedCommentaryLayer] = []
         for row in sharedRows where !layers.contains(where: { $0.id == row.layer.id }) { layers.append(row.layer) }
+        var rows: [MarginsControlCenter.Row]
         let counted: [MarginsControlCenter.Row]
+        let localMargins: [Interjection]
         // The playing source's clock, so a friend's text Margin on an article's narration threads by where it is heard (#6459).
         let sharedClock = model.engine?.sharedMarginClock(itemId: itemId)
         if ownRows.isEmpty && sharedRows.isEmpty && itemId == model.selectedItem.id {
@@ -46,15 +48,21 @@ struct MarginsTabSource {
             // screen's own state already has them; without this the arrival preview's gate saw no Margins at all
             // (lane T4 on 5bdcb06, step 1). The rows can't open or jump until the list arrives.
             let item = model.selectedItem
+            localMargins = item.everyListenOwnMargins
             rows = MarginsControlCenter.rows(item: item, hiddenSenders: model.hiddenSenders.current, sharedClock: sharedClock)
             counted = MarginsControlCenter.countedRows(
                 rows, layers: item.importedCommentaryLayers, importedMargins: item.importedCommentaryInterjections.values.flatMap { $0 })
         } else {
+            localMargins = ownRows.map(\.interjection)
             rows = MarginsControlCenter.rows(
-                itemId: itemId, localMargins: ownRows.map(\.interjection), layers: layers,
+                itemId: itemId, localMargins: localMargins, layers: layers,
                 importedMargins: sharedRows.map(\.interjection), sharedClock: sharedClock)
             counted = MarginsControlCenter.countedRows(rows, layers: layers, importedMargins: sharedRows.map(\.interjection))
         }
+        // A written-over article's own Margins count to where their moment plays them, their passage's new place (#6775).
+        rows = MarginsControlCenter.placingOwnRows(rows, localMargins: localMargins, drafts: drafts)
+        let placedCounted = MarginsControlCenter.placingOwnRows(counted, localMargins: localMargins, drafts: drafts)
+        self.rows = rows
         self.itemId = itemId
         self.drafts = drafts
         let isOpenItem = itemId == model.selectedItem.id
@@ -66,7 +74,7 @@ struct MarginsTabSource {
         let own = MarginsControlCenter.ownIndex(ownRows) { $0.interjection }
         self.own = own
         // A Margin whose passage is missing has no moment, so Next Margin and a second listen never go to it (#5523).
-        countedRows = !drafts.hasMissingPassages ? counted : counted.filter { row in
+        countedRows = !drafts.hasMissingPassages ? placedCounted : placedCounted.filter { row in
             guard case .local(let id) = row.reference, let margin = own[id]?.interjection else { return true }
             return drafts.placement(of: margin.id) != .missing
         }
