@@ -98,6 +98,11 @@ class SiriPhraseTests(unittest.TestCase):
         self.assertIn("add a margin in {app}", folded)
         self.assertIn("{app} add a margin", folded)
 
+    def test_the_phrases_the_owner_says_are_registered(self):
+        """2026-12-22: "add a spoken margins" and "add spoken margins"."""
+        folded = {_fold(p) for p in _shortcuts()[ADD]}
+        self.assertTrue({"add a {app}", "add {app}"} <= folded)
+
     def test_no_phrase_is_listed_twice(self):
         folded = [" ".join(p.lower().split()) for p in _phrases()]
         self.assertEqual(len(folded), len(set(folded)))

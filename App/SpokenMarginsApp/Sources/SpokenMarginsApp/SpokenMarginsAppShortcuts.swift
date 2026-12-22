@@ -13,6 +13,9 @@ import AppIntents
 /// "with" has never been tried on a phone. A phrase moves into Help only after a phone check shows Siri asks "What
 /// should the Margin say?" for it.
 ///
+/// "Add a Spoken Margins" and "Add Spoken Margins" are how the owner says it (2026-12-22). They are untried on a phone, so
+/// Help does not teach them either.
+///
 /// Every phrase must contain the application name, and a phrase can't hold a free-text parameter, so the
 /// text is always asked for afterwards.
 struct SpokenMarginsAppShortcuts: AppShortcutsProvider {
@@ -25,6 +28,8 @@ struct SpokenMarginsAppShortcuts: AppShortcutsProvider {
                 "Write a Margin in \(.applicationName)",
                 "Make a Margin in \(.applicationName)",
                 "Margin in \(.applicationName)",
+                "Add a \(.applicationName)",
+                "Add \(.applicationName)",
                 "Add a Margin to \(.applicationName)",
                 "Add a Margin with \(.applicationName)",
             ],
