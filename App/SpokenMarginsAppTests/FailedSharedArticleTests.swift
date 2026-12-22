@@ -44,6 +44,29 @@ final class FailedSharedArticleTests: XCTestCase {
         XCTAssertEqual(entry.reason, ImportInboxReason.plain(entry.reason), "The Inbox shows a sentence, not the error's code")
     }
 
+    /// #6750: Safari's own error page, shared from a link it couldn't open, has a `data:text/html,` address, which the
+    /// Inbox row showed as its source line. The row keeps the page's title and the plain reason, and shows no source.
+    func testSafarisErrorPageRowShowsNoRawAddress() async throws {
+        let (model, store) = try makeModel(failing: [], mismatched: [])
+        try store.save(BrowserTextHandoff(
+            itemId: "item-safari-error-page",
+            captureMode: .readablePage,
+            source: BrowserTextSource(url: "data:text/html,", title: "Can't Open Page"),
+            text: "Safari can't open the page because it couldn't connect to the server.",
+            contentFormat: .plainText,
+            requestedContinuation: BrowserTextContinuation(startSession: false, preferredPlaybackOwner: "app")
+        ), payloadID: "payload-safari-error-page")
+
+        model.importPendingSourceLinkHandoffs()
+        try await waitFor("the failure banner") { model.feedbackEvent?.message.contains("shared article") == true }
+        model.refreshImportInbox()
+
+        let entry = try XCTUnwrap(model.importInbox.first { $0.payloadID == "payload-safari-error-page" })
+        XCTAssertEqual(entry.title, "Can't Open Page")
+        XCTAssertEqual(entry.source, "", "No source line, never the data: address")
+        XCTAssertFalse(entry.source.lowercased().contains("data:"))
+    }
+
     func testSeveralFailuresGetOneBannerWithTheCount() async throws {
         let (model, _) = try makeModel(failing: ["One", "Two", "Three"], mismatched: [])
 

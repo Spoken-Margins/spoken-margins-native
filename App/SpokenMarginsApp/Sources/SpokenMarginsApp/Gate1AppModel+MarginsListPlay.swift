@@ -25,7 +25,9 @@ extension Gate1AppModel {
             return .refused(.sourceNotInLibrary)
         }
         let opens = snapshot.itemId != itemID || !hasActiveSession
-        if opens { startItem(id: itemID) }
+        if opens, startItemOrHoldForTerms(id: itemID, thenAtPlace: { model, _ in _ = model.startSharedMarginAtPassage(row) }).heldForTerms {
+            return .waiting(.termsUnanswered) // the Terms sheet keeps the tap (#6762)
+        }
         guard snapshot.itemId == itemID, hasActiveSession, selectedItem.id == itemID else {
             if !opens { reportFailure("This shared Margin isn't ready to play here yet.") } // startItem reported why
             return .refused(.itemDidNotOpen)

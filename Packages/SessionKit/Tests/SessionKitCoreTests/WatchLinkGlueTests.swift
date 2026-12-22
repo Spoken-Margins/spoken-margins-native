@@ -116,6 +116,24 @@ final class WatchLinkGlueTests: XCTestCase {
         XCTAssertNil(ledger.held("deleted"))
     }
 
+    /// #6521: the Watch saves the ledger before removing a recording, so an app ended between the two leaves the file of a
+    /// Margin already filed or deleted. The launch removes it (`spare`) rather than adopt it, and keeps an unknown one.
+    func testAFiledOrDeletedMarginsLeftoverIsSpareAndNotAdopted() throws {
+        var ledger = held(["filed", "deleted"])
+        let filedAnswer = WatchMarginAnswer(
+            receipt: WatchMarginReceipt(captureId: "filed", sha256: "sha-filed", status: .stored), outcome: .filed
+        )
+        XCTAssertEqual(ledger.apply(filedAnswer, now: now), .filed(fileName: "filed.m4a"))
+        _ = ledger.delete("deleted")
+        let orphans = [
+            try orphan("filed", createdAt: now), try orphan("deleted", createdAt: now), try orphan("unknown", createdAt: now)
+        ]
+
+        XCTAssertEqual(WatchRecordingFolder.spare(orphans, in: ledger), ["filed.m4a", "deleted.m4a"])
+        XCTAssertEqual(WatchRecordingFolder.adopt(orphans, into: &ledger, now: now), ["unknown"])
+        XCTAssertEqual(ledger.holdingIds, ["unknown"])
+    }
+
     func testSeveralOrphansAreAdoptedFromTheFolderScan() throws {
         var ledger = held(["kept"])
         try file("kept")
@@ -138,6 +156,7 @@ final class WatchLinkGlueTests: XCTestCase {
             .joined(separator: "\n")
         XCTAssertTrue(code.contains("WatchRecordingFolder.sendable("), "WatchLink.sendDue must pick what to send with WatchRecordingFolder.sendable")
         XCTAssertTrue(code.contains("WatchRecordingFolder.adopt("), "WatchLink.adoptOrphans must adopt with WatchRecordingFolder.adopt")
+        XCTAssertTrue(code.contains("WatchRecordingFolder.spare("), "WatchLink.adoptOrphans must find leftover files with WatchRecordingFolder.spare")
         XCTAssertFalse(code.contains("fileExists("), "WatchLink checks a recording's file inline again; use WatchRecordingFolder.sendable")
         // Only a new recording (recordNow) goes into the ledger by hand; a second call is adoption written inline again.
         XCTAssertEqual(

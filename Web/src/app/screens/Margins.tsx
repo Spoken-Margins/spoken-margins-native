@@ -158,8 +158,11 @@ export function MarginRow({
   replyDisabled,
   indented,
   threadLine,
+  playing = false,
 }: {
   margin: Margin;
+  /** The Margin sounding now, on Now's list (#6682): the row takes the playing fill, colour only, and says "Playing". */
+  playing?: boolean;
   newest?: boolean;
   onPlay?: () => void;
   compact?: boolean;
@@ -181,7 +184,7 @@ export function MarginRow({
   const [starPending, setStarPending] = useState<boolean>();
   const starWrites = useRef(0);
   const starred = shownStar(starPending, isStarred(margin));
-  const details = [newest ? 'Newest' : '', margin.author ?? '', starred ? 'Starred' : '', compact ? '' : shortDate(margin.createdAt), replyLine ?? ''].filter(Boolean).join(', ');
+  const details = [playing ? 'Playing' : '', newest ? 'Newest' : '', margin.author ?? '', starred ? 'Starred' : '', compact ? '' : shortDate(margin.createdAt), replyLine ?? ''].filter(Boolean).join(', ');
   // "Stop replying" and "Reply to Cole" are one button: it needs the Margin it answers, or answered, to be on the episode.
   const stoppable = replyLine !== undefined && parent !== undefined;
   const replying = margin.replyToId !== undefined;
@@ -214,7 +217,7 @@ export function MarginRow({
     }
   };
   return (
-    <li className={`margin${newest ? ' is-newest' : ''}${indented ? ' is-reply' : ''}`}>
+    <li className={`margin${newest ? ' is-newest' : ''}${indented ? ' is-reply' : ''}${playing ? ' is-playing' : ''}`}>
       <button
         ref={wordsRef}
         type="button"

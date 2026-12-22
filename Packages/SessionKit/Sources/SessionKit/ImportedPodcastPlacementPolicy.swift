@@ -17,7 +17,8 @@ public enum ImportedPodcastPlacementPolicy {
 
     /// The layers a placement pass works on, each with its Margins. A layer is skipped when it is deleted,
     /// is not a podcast, has no readable Margins, or has neither Margins nor map artifacts: an empty list
-    /// would otherwise count as fully resolved (`[].allSatisfy` is true).
+    /// would otherwise count as fully resolved (`[].allSatisfy` is true). A podcast taster's stop is placed by its
+    /// own time (#6491) and has no sender words to find, so no pass touches it.
     public static func podcastLayerRecords(
         layers: [ImportedCommentaryLayer],
         loadRecords: (ImportedCommentaryLayer) -> [ImportedCommentaryInterjection]?
@@ -25,6 +26,7 @@ public enum ImportedPodcastPlacementPolicy {
         layers.compactMap { layer -> (ImportedCommentaryLayer, [ImportedCommentaryInterjection])? in
             guard layer.deletedAt == nil,
                   layer.itemIdentity.itemType == .podcast,
+                  !PodcastTasterStops.isTimePlaced(layer),
                   let records = loadRecords(layer),
                   !records.isEmpty || ImportedMarginResends.hasLayerArtifacts(layer) else { return nil }
             return (layer, records)

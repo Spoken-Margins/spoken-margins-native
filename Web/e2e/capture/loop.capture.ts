@@ -148,7 +148,7 @@ test('WebNowPlayingMargins and WebNowPlaying: Play opens on the Margins tab, the
   await expect(playing.getByRole('tab', { name: /Margins/ })).toHaveAttribute('aria-selected', 'true');
   await snap(page, 'WebNowPlayingMargins');
   await nowTab(page);
-  await expect(playing.getByTestId('margin-cue')).toContainText('Web fixture’s first Margin in');
+  await expect(playing.getByTestId('now-status')).toContainText('next at');
   await snap(page, 'WebNowPlaying');
   await context.close();
 });
