@@ -126,6 +126,7 @@ final class SharedMarginAudioGuardTests: XCTestCase {
         ("SpokenMarginsApp", .appSources), ("SharedSources", .appSharedSources), ("Gate2Shared", .appGate2Shared),
         ("GoogleDocSteps", .appGoogleDocSteps),
         ("SpokenMarginsBrowserTextExtension", .appBrowserTextExtension), ("SpokenMarginsShareExtension", .appShareExtension),
+        ("ShareRouting", .appShareRouting),
         ("SpokenMarginsGate2Widget", .appGate2Widget), ("SpokenMarginsWatch", .appWatch), ("SpokenMarginsWatchApp", .appWatchApp),
         ("SpokenMarginsWatchWidget", .appWatchWidget),
     ]

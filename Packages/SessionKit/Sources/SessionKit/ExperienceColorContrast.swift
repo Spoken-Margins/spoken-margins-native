@@ -523,7 +523,10 @@ public enum AppColorContrastAudit {
         onTint("file-all bar counts", foreground: AppSemanticColorRGB.listeningSecondary, tint: "listeningAccent", tintColor: AppSemanticColorRGB.listeningAccent, alpha: 0.12, over: AppSemanticColorRGB.listeningBackground, baseName: "listening background"),
         // #5475: Find the good parts' refused Paste, its message in text on ochre at 0.14, on the sheet's bone or a panel.
         onTint("good parts refusal message", foreground: AppSemanticColorRGB.text, tint: "ochre", tintColor: AppSemanticColorRGB.ochre, alpha: 0.14, over: AppSemanticColorRGB.bone, baseName: "bone"),
-        onTint("good parts refusal message", foreground: AppSemanticColorRGB.text, tint: "ochre", tintColor: AppSemanticColorRGB.ochre, alpha: 0.14, over: AppSemanticColorRGB.panel, baseName: "panel")
+        onTint("good parts refusal message", foreground: AppSemanticColorRGB.text, tint: "ochre", tintColor: AppSemanticColorRGB.ochre, alpha: 0.14, over: AppSemanticColorRGB.panel, baseName: "panel"),
+        // #5641: a notes folder's Paused label on Grow your notes, its glyph and word on secondaryText at 0.14, on the
+        // screen's bone. In text: secondaryText measured 4.1:1 on it in light mode.
+        onTint("notes folder paused label", foreground: AppSemanticColorRGB.text, tint: "secondaryText", tintColor: AppSemanticColorRGB.secondaryText, alpha: 0.14, over: AppSemanticColorRGB.bone, baseName: "bone")
     ]
 
     /// The playback plate's two segmented controls (#3735): the tray over the listening plate, the selected pill over

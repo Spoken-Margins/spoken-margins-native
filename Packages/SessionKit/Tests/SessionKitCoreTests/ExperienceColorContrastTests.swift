@@ -342,6 +342,9 @@ final class AppColorContrastCoverageTests: XCTestCase {
         "MeetingSuggestionCard.swift",
         // The filing chip and file-all bar draw the listening look on the Margins tab and the Live session, and the app's own look elsewhere (#6061).
         "MarginFilingViews.swift",
+        // "Without the screen" draws its first landing place, the live session, on the always-dark listening
+        // background, with the listening secondary note (#5877).
+        "MarginsAwayHelp.swift",
     ]
 
     func testWatchColoursStayOnTheAlwaysDarkPlaybackSurface() throws {

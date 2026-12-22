@@ -76,11 +76,12 @@ final class CatalogPackDrawerTests: XCTestCase {
         XCTAssertNil(CatalogPackWords.artworkOverflow(sourceCount: 6))
         XCTAssertNil(CatalogPackWords.artworkOverflow(sourceCount: 0))
         XCTAssertEqual(CatalogPackWords.artworkOverflow(sourceCount: 8), "+2")
-        XCTAssertEqual(CatalogPackWords.notForMeRowTitle(hidden: 3), "Not for me (3)")
-        XCTAssertEqual(CatalogPackWords.hiddenMessage(title: "Hard Fork"), "Hard Fork won't be suggested again.")
-        XCTAssertEqual(CatalogPackWords.hiddenMessage(title: "  "), "It won't be suggested again.")
+        XCTAssertEqual(CatalogPackWords.notForMeRowTitle(hidden: 3), "Hidden shows (3)")
+        XCTAssertEqual(CatalogPackWords.hiddenMessage(title: "Hard Fork"), "No more Hard Fork.")
+        XCTAssertEqual(CatalogPackWords.hiddenMessage(title: "  "), "Hidden.")
+        XCTAssertEqual(CatalogPackWords.noMoreTitle(source: " Hard  Fork "), "No more Hard Fork")
         XCTAssertEqual(CatalogPackWords.unfollowedToast(title: "Hard Fork"), "Unfollowed Hard Fork.")
-        XCTAssertEqual(CatalogPackWords.showUndoAccessibilityLabel(showTitle: "Hard   Fork"), "Undo Not for me, Hard Fork")
+        XCTAssertEqual(CatalogPackWords.showUndoAccessibilityLabel(showTitle: "Hard   Fork"), "Undo No more, Hard Fork")
     }
 
     func testHiddenOnReadsTheAbbreviatedDate() {

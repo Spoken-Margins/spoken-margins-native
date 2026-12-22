@@ -12,6 +12,10 @@ final class WatchMarginRecorder: ObservableObject {
         case idle
         case recording(since: Date)
         case failed(String)
+        /// Nothing went wrong, but the listener should know why nothing is recording (#6707): a complication tap with
+        /// nothing playing, or a recording thrown away because no voice was heard. Kept until the next start or until
+        /// the app leaves the front, never on a timer, so the buttons don't move under a finger when it goes (#6478).
+        case notice(String)
     }
 
     @Published private(set) var state: State = .idle
@@ -63,17 +67,36 @@ final class WatchMarginRecorder: ObservableObject {
     /// A tap on the watch-face complication (#5621): start a Margin on what the listener is hearing now, or, when one is
     /// already recording or a start or stop is in flight, only show it. It waits (at most 1.5 s) until the Watch knows
     /// what the phone is doing, holding the switching gate the whole time so a second tap can't start another.
+    ///
+    /// It records at once only while the phone's item is playing, by a board the Watch trusts, or a session runs
+    /// (#6707). Otherwise it opens Home with a note, and Home's own Record starts the Margin: a brush of the complication
+    /// with nothing to hear no longer records.
     func startFromOneTap() {
         guard WatchOneTapAction.decide(isRecording: isRecording, isSwitching: isSwitching) == .start else { return }
         isSwitching = true
         Task {
             await link.whenReady(ceiling: 1.5)
+            // A "playing" board made long ago is checked with a reachable phone first (#6523); one that stays unconfirmed
+            // counts as nothing playing.
+            let playing = await link.nowPlayingForRecord()
             let now = Date()
-            let playing = link.nowPlayingForOneTap(now: now)
-            let target = WatchRecordingTarget.forOneTap(nowPlaying: playing, sessionRuns: link.home(now: now).session != nil)
-            await start(target: target, oneTapNowPlaying: playing)
+            let sessionRuns = link.home(now: now).session != nil
+            let decision = WatchOneTapStart.decide(
+                itemIsPlaying: playing?.isPlaying == true, itemLoaded: link.nowPlaying(now: now) != nil, sessionRuns: sessionRuns)
+            switch decision {
+            case .record:
+                let target = WatchRecordingTarget.forOneTap(nowPlaying: playing, sessionRuns: sessionRuns)
+                await start(target: target, oneTapNowPlaying: playing)
+            case .openHome(let note):
+                if !isRecording { state = .notice(note) }
+            }
             isSwitching = false
         }
+    }
+
+    /// The app left the front: a notice has been read or missed, and Home opens clean next time.
+    func clearNotice() {
+        if case .notice = state { state = .idle }
     }
 
     /// `oneTapNowPlaying` is the item a complication tap judged by (#5621), so a stale board it ignored is not paused or
@@ -104,7 +127,7 @@ final class WatchMarginRecorder: ObservableObject {
             self.plan = plan
             choiceWasShown = nowPlaying != nil
             state = .recording(since: now)
-            pollLevel()
+            pollLevel(startedAt: now)
         } catch {
             WatchDiagnostics.failed("recordingStartFailed", error: error)
             state = .failed(ListenerErrorText.line(prefix: "Couldn't start recording:", error: error))
@@ -120,13 +143,17 @@ final class WatchMarginRecorder: ObservableObject {
         stopPollingLevel()
         let finished = await capture.stop()
         playStopHaptics()
-        resumePhone(after: plan)
+        // Done plays the paused item again through the Margin itself (#6695): its details on the fast lane and its file
+        // on the sure lane both carry the item, and the phone resumes on the first to arrive. A bare Play went on the
+        // fast lane once, and was lost whenever a locked phone couldn't take it at that moment.
+        let resumesItemId = plan?.resumeItemOnDone(nowPlaying: link.nowPlaying(now: Date()))
         guard let finished else {
+            resumePhone(after: plan) // no Margin to carry it
             WatchDiagnostics.failed("recordingNotSaved")
             state = .failed("The recording didn't save.")
             return
         }
-        link.record(finished, id: id, wallStart: since, itemTarget: plan?.itemTarget)
+        link.record(finished, id: id, wallStart: since, itemTarget: plan?.itemTarget, resumesItemId: resumesItemId)
     }
 
     func discard() async {
@@ -149,15 +176,48 @@ final class WatchMarginRecorder: ObservableObject {
         }
     }
 
-    /// Reads the microphone level about eight times a second while recording.
-    private func pollLevel() {
+    /// Reads the microphone level about eight times a second while recording, for the level bars and to throw away a
+    /// recording that has heard no voice at all (#6707).
+    private func pollLevel(startedAt: Date) {
         levelPoll?.cancel()
-        levelPoll = Task { [capture, level] in
+        levelPoll = Task { [weak self, capture, level] in
+            var silence = WatchSilentStart(startedAt: startedAt)
+            var reportedLostTrack = false
             while !Task.isCancelled {
-                if let power = await capture.averagePower(), !Task.isCancelled { level.fraction = WatchLevelMeter.fraction(averagePower: Double(power)) }
+                let power = await capture.averagePower().map(Double.init)
+                if Task.isCancelled { return }
+                if let power { level.fraction = WatchLevelMeter.fraction(averagePower: power) }
+                let now = Date()
+                silence.hear(averagePower: power, at: now)
+                if silence.lostTrack, !reportedLostTrack, !silence.heardVoice {
+                    reportedLostTrack = true
+                    WatchDiagnostics.noted("silentStartUnjudged", detail: Self.decibels(silence.loudest))
+                }
+                if silence.discards(now: now) {
+                    self?.throwAwaySilentStart(loudest: silence.loudest)
+                    return
+                }
                 try? await Task.sleep(for: .milliseconds(125))
             }
         }
+    }
+
+    /// No voice since the start: throw the recording away, play the phone's item again if this paused it, and say why.
+    private func throwAwaySilentStart(loudest: Double?) {
+        guard isRecording, !isSwitching else { return }
+        isSwitching = true
+        Task {
+            await discard()
+            WKInterfaceDevice.current().play(.failure)
+            WatchDiagnostics.noted("silentStartDiscarded", detail: Self.decibels(loudest))
+            if case .idle = state { state = .notice(WatchSilentStart.discardedNote) }
+            isSwitching = false
+        }
+    }
+
+    /// A level for Diagnostics, whole decibels: a number, never anything the listener said.
+    private static func decibels(_ value: Double?) -> String {
+        value.map { "loudest=\(Int($0.rounded()))dB" } ?? "loudest=none"
     }
 
     private func stopPollingLevel() {

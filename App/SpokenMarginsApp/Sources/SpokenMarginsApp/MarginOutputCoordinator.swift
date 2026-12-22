@@ -36,6 +36,9 @@ final class MarginOutputCoordinator: ObservableObject {
         var resolve: @Sendable (Data) throws -> (url: URL, refreshedBookmark: Data?)
         var folderName: @Sendable (Data) -> String?
         var isReachable: @Sendable (URL) -> Bool
+        /// The folder's path as the bookmark stored it, without resolving it, so a folder the app has lost access to can
+        /// still be recognised when it is picked again (#5641).
+        var folderPath: @Sendable (Data) -> String? = { SavedFolderSetting.folderPath(inBookmark: $0) }
 
         static let live = FolderAccess(
             makeBookmark: { try SavedFolderSetting.makeBookmark(for: $0) },
@@ -46,7 +49,8 @@ final class MarginOutputCoordinator: ObservableObject {
                 defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
                 var isDirectory: ObjCBool = false
                 return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue
-            }
+            },
+            folderPath: { SavedFolderSetting.folderPath(inBookmark: $0) }
         )
     }
 
@@ -86,6 +90,18 @@ final class MarginOutputCoordinator: ObservableObject {
         }
     }
 
+    /// The folders Margins go out to, as Settings' top card lists them (#5550): the old destinations, then the folders set
+    /// up through "Grow your notes" (#6004). Each shows by its folder's own name, with the listener's name for it as the
+    /// location line when the two differ. Zotero and Readwise are the card's to add after these.
+    var outgoingFolders: [SettingsNotesFlow.Folder] {
+        rows.map { Self.cardFolder(folderName: $0.folderName, destinationName: $0.destination.name) }
+            + grownRows.map { Self.cardFolder(folderName: $0.folderName, destinationName: $0.destination.name) }
+    }
+
+    private static func cardFolder(folderName: String, destinationName: String) -> SettingsNotesFlow.Folder {
+        SettingsNotesFlow.Folder(name: folderName, location: destinationName == folderName ? nil : destinationName)
+    }
+
     /// Whether a delivering destination's last attempt failed (#5550). Since #5553 Settings has no "Retry Delivery" row; the
     /// failing folder's row says why and its page leads with Try Again. Kept for the rule's tests.
     var offersRetry: Bool {
@@ -121,8 +137,9 @@ final class MarginOutputCoordinator: ObservableObject {
     private let grownStore: GrownNotesDestinationStore
     private let grownJournalURL: () throws -> URL
     /// False until the grown folders are loaded (off the main thread, just after launch), and for good if they can't be
-    /// read: nothing saves over a file this build hasn't read.
-    private var canSaveGrown = false
+    /// read: nothing saves over a file this build hasn't read. Tests wait on it: a count of grown folders is already
+    /// right before the load ends when there are none (#6685).
+    private(set) var canSaveGrown = false
     /// Every read and write of `GrownNotesDestinations.json` runs here, in order, off the main thread.
     private let grownFileQueue = DispatchQueue(label: "com.spokenmargins.grown-notes-destinations")
     private var grownWriter: GrownNotesWriter?
@@ -399,7 +416,7 @@ final class MarginOutputCoordinator: ObservableObject {
     /// anything until the listener has sent a test note and chosen to deliver.
     /// A folder that is already a destination's adds nothing: that destination comes back (#5641; the Test Desk saw
     /// "Margins 2" added for the same folder, which would have written every Margin twice). A grown folder's comes back
-    /// as nil with `notice` saying where it already goes; `pickFolder` tells the two apart.
+    /// as nil with `notice` saying where it already goes.
     @discardableResult
     func addDestination(folder url: URL) -> MarginOutputDestination? {
         switch destinationUsing(folder: url) {
@@ -448,30 +465,32 @@ final class MarginOutputCoordinator: ObservableObject {
         }
     }
 
-    /// What a folder pick in "Where should this go?" came to (#5641).
-    enum FolderPick {
-        /// A destination this pick added, paused.
-        case added(MarginOutputDestination)
-        /// The folder already had this destination; nothing was added and it was left as it was.
-        case existing(FolderUse)
-    }
-
     /// The destination already using `url` (#5641): an old destination whose bookmark resolves to it, or a grown one whose
     /// picked folder or notes folder is it, the same folders `pickGrownFolder` compares (rule 3). Paths are compared with
     /// symlinks resolved, so `/var` and `/private/var` (the simulator's containers) are one folder. A destination whose
-    /// bookmark no longer resolves can't be compared and is passed over.
+    /// bookmark no longer resolves is compared by the path its bookmark stored (`comparableFolder`).
     func destinationUsing(folder url: URL) -> FolderUse? {
         let picked = Self.comparablePath(url)
         for old in destinations {
-            guard let folder = try? folders.resolve(old.bookmark).url, Self.comparablePath(folder) == picked else { continue }
+            guard let folder = comparableFolder(old.bookmark), Self.comparablePath(folder) == picked else { continue }
             return .old(old)
         }
         for grown in grownDestinations {
-            guard let folder = try? folders.resolve(grown.bookmark).url else { continue }
+            guard let folder = comparableFolder(grown.bookmark) else { continue }
             guard Self.comparablePath(folder) == picked || Self.comparablePath(grown.notesFolder(in: folder)) == picked else { continue }
             return .grown(grown)
         }
         return nil
+    }
+
+    /// The folder a destination's bookmark points to, for telling whether a pick is the same folder: resolved, or, when
+    /// it no longer resolves (access lost), the path the bookmark stored. Without that, picking such a folder again added
+    /// a second destination for it (#5641 rule 5).
+    private func comparableFolder(_ bookmark: Data) -> URL? { Self.comparableFolder(bookmark, folders: folders) }
+
+    nonisolated static func comparableFolder(_ bookmark: Data, folders: FolderAccess) -> URL? {
+        if let url = try? folders.resolve(bookmark).url { return url }
+        return folders.folderPath(bookmark).map { URL(fileURLWithPath: $0, isDirectory: true) }
     }
 
     /// A folder that doesn't exist yet (a grown notes folder before its first note) is resolved through its nearest
@@ -484,27 +503,6 @@ final class MarginOutputCoordinator: ObservableObject {
         }
         let parent = comparablePath(standardized.deletingLastPathComponent())
         return (parent == "/" ? "" : parent) + "/" + standardized.lastPathComponent
-    }
-
-    /// The "Where should this go?" sheet's folder pick (#5550). A new destination is added paused, like any new one, so
-    /// nothing is written to the folder until the listener confirms: the sheet's Done starts delivery on first run.
-    /// Picking again before that replaces the earlier pick, if it is still paused, instead of leaving a second destination.
-    /// A folder that already is a destination's adds nothing and returns that destination (#5641). `earlier` is only a
-    /// destination this sheet added, so a destination that was there before is never removed by a later pick.
-    func pickFolder(_ url: URL, replacingUnstarted earlier: String?) -> FolderPick? {
-        let use = destinationUsing(folder: url)
-        // A project's folder takes only filed Margins (#6061): it is not where every Margin goes, so it is refused, not
-        // named as "Margins already go to <project>".
-        if case .grown(let project)? = use, project.filedOnly {
-            if let earlier, let previous = destination(earlier), !previous.isEnabled { remove(earlier) }
-            notice = MarginOutputStatus.failure(MarginFilingWords.folderTaken(by: project.name))
-            return nil
-        }
-        // The sheet's own earlier pick, picked again: still the sheet's, still paused until Done.
-        if let earlier, case .old(let same)? = use, same.id == earlier { return .added(same) }
-        if let earlier, let previous = destination(earlier), !previous.isEnabled { remove(earlier) }
-        if let use { return .existing(use) }
-        return addNewDestination(folder: url).map { .added($0) }
     }
 
     /// Points a destination at a folder the listener picked: re-granting access to the same folder, or choosing another.
@@ -713,6 +711,10 @@ extension MarginOutputCoordinator {
         let notesFolderName: String
         /// The folder already had notes from this destination (the same folder again, or an older folder switched over).
         let alreadyWriting: Bool
+
+        /// Screen 2's "Already set up" variant (#5641): a folder that was set up before, picked again with no Margin to
+        /// place (from Settings, or "Where should this go?" with none). A first Margin's pick keeps "It's in".
+        func isAlreadySetUp(connectedFirst: Bool) -> Bool { connectedFirst && !created }
     }
 
     enum GrownPickOutcome: Equatable {
@@ -802,28 +804,40 @@ extension MarginOutputCoordinator {
         }
         let probe = GrownNotesDestination(place: place, name: url.lastPathComponent, bookmark: Data())
         let notesFolder = probe.notesFolder(in: url)
-        let notesPath = notesFolder.standardizedFileURL.path
         let name = (place.notesSubfolder?.contains("/") == true ? place.vaultName : nil) ?? url.lastPathComponent
         let notesFolderName = place.notesSubfolder.map { _ in NotesPlace.folderName } ?? url.lastPathComponent
 
-        // Rule 3: the folder the notes go in, compared with every grown folder's and every old folder's.
-        for existing in grownDestinations {
-            guard let picked = try? folders.resolve(existing.bookmark).url,
-                  existing.notesFolder(in: picked).standardizedFileURL.path == notesPath else { continue }
-            // A project's folder takes only the Margins filed in it (#6061); Grow your notes would write every Margin there.
-            if existing.filedOnly { return .failed(MarginFilingWords.folderTaken(by: existing.name)) }
-            return .picked(GrownPick(destinationID: existing.id, created: false, name: existing.name,
-                                     notesFolderName: existing.notesFolder(in: picked).lastPathComponent, alreadyWriting: true))
-        }
-        let pickedPath = url.standardizedFileURL.path
-        for old in destinations {
-            guard let oldFolder = try? folders.resolve(old.bookmark).url else { continue }
-            let oldPath = oldFolder.standardizedFileURL.path
-            guard oldPath == notesPath || oldPath == pickedPath else { continue }
+        // Rule 3: the folder the notes go in, compared with every grown folder's and every old folder's, including one
+        // whose bookmark no longer resolves (#5641 rule 5). Resolving and comparing folders stays off the main thread.
+        // The lists can change while it compares (another pick), so it compares again until they held still: a folder
+        // added meanwhile is found rather than added twice.
+        let access = self.folders
+        var match: RepickMatch?
+        var compared: [String] = []
+        repeat {
+            let grownNow = grownDestinations, oldNow = destinations
+            compared = grownNow.map(\.id) + oldNow.map(\.id)
+            match = await Task.detached(priority: .userInitiated) {
+                Self.repickMatch(picked: url, notesFolder: notesFolder, grown: grownNow, old: oldNow, folders: access)
+            }.value
+        } while compared != grownDestinations.map(\.id) + destinations.map(\.id)
+        if let match, grownDestination(match.id) != nil || destination(match.id) != nil {
+            // A project's folder takes only the Margins filed in it (#6061); Grow your notes would write every Margin
+            // there, so it is refused and left as it was.
+            if let project = grownDestination(match.id), project.filedOnly {
+                return .failed(MarginFilingWords.folderTaken(by: project.name))
+            }
+            if let fresh = match.freshBookmark {
+                // Saving an older folder's list is a small write on the main thread, as Reselect Folder's is.
+                MainThreadOperationLabels.shared.scoped("marginOutputRepickBookmark") {
+                    refreshBookmark(match.id, to: fresh, name: url.lastPathComponent)
+                }
+            }
+            let existingName = grownDestination(match.id)?.name ?? destination(match.id)?.name ?? match.notesFolderName
             // An older folder picked again keeps writing where it did, with its own shape and writer. The next screen shows
             // the two pictures, neither ticked; only tapping one switches it over, for later Margins (rule 8).
-            return .picked(GrownPick(destinationID: old.id, created: false, name: old.name,
-                                     notesFolderName: oldFolder.lastPathComponent, alreadyWriting: true))
+            return .picked(GrownPick(destinationID: match.id, created: false, name: existingName,
+                                     notesFolderName: match.notesFolderName, alreadyWriting: true))
         }
         do {
             var destination = GrownNotesDestination(
@@ -848,6 +862,53 @@ extension MarginOutputCoordinator {
         } catch {
             return .failed(ListenerErrorText.line(prefix: "Couldn't use that folder:", error: error))
         }
+    }
+
+    /// What rule 3 found for a pick: the destination already using the folder, by the folder its notes go in or the folder
+    /// it was picked as, and a fresh bookmark when the pick is the very folder its bookmark holds (#5641 rule 5).
+    struct RepickMatch: Sendable {
+        let id: String
+        let notesFolderName: String
+        let freshBookmark: Data?
+    }
+
+    nonisolated static func repickMatch(
+        picked url: URL, notesFolder: URL, grown: [GrownNotesDestination], old: [MarginOutputDestination], folders: FolderAccess
+    ) -> RepickMatch? {
+        let pickedPath = comparablePath(url)
+        let notesPath = comparablePath(notesFolder)
+        func fresh(_ samePicked: Bool) -> Data? { samePicked ? try? folders.makeBookmark(url) : nil }
+        for existing in grown {
+            // The picked folder itself counts too: an empty folder set up "Another folder" takes notes directly, and once
+            // it holds them, the same pick resolves to a "Spoken Margins" folder inside it.
+            guard let folder = comparableFolder(existing.bookmark, folders: folders) else { continue }
+            let samePicked = comparablePath(folder) == pickedPath
+            guard samePicked || comparablePath(existing.notesFolder(in: folder)) == notesPath else { continue }
+            return RepickMatch(id: existing.id, notesFolderName: existing.notesFolder(in: folder).lastPathComponent,
+                               freshBookmark: fresh(samePicked))
+        }
+        for old in old {
+            guard let folder = comparableFolder(old.bookmark, folders: folders) else { continue }
+            let oldPath = comparablePath(folder)
+            guard oldPath == notesPath || oldPath == pickedPath else { continue }
+            return RepickMatch(id: old.id, notesFolderName: folder.lastPathComponent, freshBookmark: fresh(oldPath == pickedPath))
+        }
+        return nil
+    }
+
+    /// The same folder picked again: its fresh bookmark replaces the stored one, as Reselect Folder's does, which clears
+    /// "Needs folder access" (#5641 rule 5). A folder that had lost access starts over as Reselect Folder's does; a
+    /// healthy one keeps its pass state.
+    private func refreshBookmark(_ id: String, to bookmark: Data, name: String) {
+        if grownDestination(id) != nil {
+            if grownDestination(id)?.bookmark != bookmark { updateGrown(id, save: true) { $0.bookmark = bookmark } }
+            if accessLost.contains(id) { grownPlanners[id] = nil }
+        } else {
+            if destination(id)?.bookmark != bookmark { update(id, save: true) { $0.bookmark = bookmark } }
+            if accessLost.contains(id) { planners[id] = nil }
+        }
+        folderNames[id] = name
+        if accessLost.remove(id) != nil { writeStatus(nil, for: id) }
     }
 
     /// Asked only after a write failed, so a provider that answers wrongly can't block a folder that works.
@@ -951,7 +1012,8 @@ extension MarginOutputCoordinator {
     // MARK: The first note
 
     /// Rule 4: the first note is composed from that one item and written before delivery is switched on. Delivery starts
-    /// as soon as it is written. On failure the line says why; the caller removes a destination this pick created.
+    /// as soon as it is written, for a folder this pick made; a folder picked again keeps delivering or stays paused, as
+    /// the listener left it (#5641: only Start Delivery starts a paused folder). On failure the line says why; the caller removes a destination this pick created.
     func writeFirstGrownNote(_ pick: GrownPick, itemID: String, marginID: String) async -> Result<String?, GrownFirstWriteFailure> {
         // An older folder picked again: its own pass delivers the Margin, as it always did.
         if grownDestination(pick.destinationID) == nil, destination(pick.destinationID) != nil {
@@ -982,7 +1044,7 @@ extension MarginOutputCoordinator {
             let report = try await writer.deliver(items: items, destination: destination, access: access, notesFolder: notesFolder)
             var fileName = report.fileByMargin[marginID]
             if fileName == nil { fileName = try await writer.fileName(holding: marginID, destinationID: destination.id) }
-            setGrownEnabled(destination.id, true)
+            if pick.created { setGrownEnabled(destination.id, true) }
             return .success(fileName)
         } catch {
             // The caller removes a destination this pick created, unless Screen 2 already showed "On its way".
@@ -1040,11 +1102,7 @@ extension MarginOutputCoordinator {
                     fileName = try await writer.deliver(items: items, destination: current, access: access, notesFolder: notesFolder).fileByMargin[marginID]
                 }
                 if fileName == nil { fileName = try await writer.fileName(holding: marginID, destinationID: id) }
-                if let fileName {
-                    let current = grownDestination(id) ?? destination
-                    if current.linksNotes, Self.obsidianInstalled { target.obsidian = current.obsidianURL(fileName: fileName) }
-                    target.file = notesFolder.appendingPathComponent(fileName)
-                }
+                if let fileName { target = Self.openTarget(grownDestination(id) ?? destination, notesFolder: notesFolder, fileName: fileName) }
             }
         } catch {
             // The choice still holds; the normal pass writes and reports.
@@ -1058,6 +1116,53 @@ extension MarginOutputCoordinator {
         start()
         deliverSoon()
         return target
+    }
+
+    private static func openTarget(_ destination: GrownNotesDestination, notesFolder: URL, fileName: String) -> GrownOpenTarget {
+        var target = GrownOpenTarget()
+        if destination.linksNotes, obsidianInstalled { target.obsidian = destination.obsidianURL(fileName: fileName) }
+        target.file = notesFolder.appendingPathComponent(fileName)
+        return target
+    }
+
+    // MARK: The same folder picked again (#5641)
+
+    /// Whether a picked folder delivers now: a grown folder's or an older folder's own switch. Nil when it is gone.
+    func pickedFolderDelivers(_ id: String) -> Bool? {
+        grownDestination(id)?.isEnabled ?? destination(id)?.isEnabled
+    }
+
+    /// Leaving Screen 2 (Done, Open or a swipe down) for a grown folder picked again: a tapped picture that differs from
+    /// its saved choice applies to later Margins, and nothing else changes. A paused folder stays paused, and the Margins
+    /// it covers (`marginsSince`, `earlierMargins`) and its status line stay as they were (rule 1).
+    func keepGrown(_ id: String, shape: GrownNotesShape?) {
+        guard let destination = grownDestination(id), let shape,
+              shape != destination.shape || !destination.shapeChosen else { return }
+        setGrownShape(of: id, shape)
+    }
+
+    /// Screen 2's Start Delivery on a paused folder picked again (rule 3): a tapped picture applies, then delivery starts.
+    /// An older folder is switched on before a tapped picture switches it over, so the switch keeps it on.
+    func startPickedAgain(_ id: String, shape: GrownNotesShape?) {
+        if grownDestination(id) == nil, destination(id) != nil {
+            setEnabled(id, true)
+            if let shape { switchOldToGrown(id, shape: shape) }
+            return
+        }
+        keepGrown(id, shape: shape)
+        setGrownEnabled(id, true)
+    }
+
+    /// Open on Screen 2 for a folder picked again: the note holding `marginID`, already written by `writeFirstGrownNote`.
+    func grownOpenTarget(_ id: String, marginID: String) async -> GrownOpenTarget {
+        guard let destination = grownDestination(id) else { return GrownOpenTarget() }
+        do {
+            let access = try MainThreadOperationLabels.shared.scoped("grownNotesResolveFolder") { try resolveGrownFolder(of: destination) }
+            guard let fileName = try await currentGrownWriter().fileName(holding: marginID, destinationID: id) else { return GrownOpenTarget() }
+            return Self.openTarget(grownDestination(id) ?? destination, notesFolder: destination.notesFolder(in: access), fileName: fileName)
+        } catch {
+            return GrownOpenTarget()
+        }
     }
 
     /// Leaving Screen 2 for an older folder picked again: a tapped picture switches it over for later Margins; leaving

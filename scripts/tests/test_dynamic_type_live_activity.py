@@ -76,7 +76,8 @@ class LiveActivityDynamicTypeTests(unittest.TestCase):
         # Pixels can't see a hit area: these keep the tap column the card's full height.
         self.assertIn(".frame(maxHeight: .infinity)", control)
         self.assertIn(".contentShape(Rectangle())", control)
-        self.assertEqual(text.count('"Add a Margin"'), 2, "VoiceOver names the start control in both builds")
+        # Both builds, plus the phone build's start that opens the app while the item mixes (#6454).
+        self.assertEqual(text.count('"Add a Margin"'), 3, "VoiceOver names the start control in every form")
         self.assertEqual(text.count('"Finish Margin"'), 2, "VoiceOver names the finish control in both builds")
 
     def test_the_transport_is_one_row_so_the_card_keeps_its_height(self):

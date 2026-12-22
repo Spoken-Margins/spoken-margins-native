@@ -298,7 +298,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         NSCameraUsageDescription: Spoken Margins uses the camera only when you tap Photo, to take a picture of the page or board for your Margin. The picture stays on this device and is never sent with a shared Margin.
-        NSCalendarsFullAccessUsageDescription: Spoken Margins reads your calendar on this phone to offer a live session when a meeting is about to start, filled in with its name, who is there and the invite's notes. Nothing from your calendar is sent anywhere.
+        NSCalendarsFullAccessUsageDescription: Spoken Margins reads your calendar on this phone to offer a live session when a meeting is about to start, filled in with its name, who is there and the invite's notes. A meeting's name, people and notes go into its session. They leave the phone when you share that session, and the name also goes with its Margins if you send Margins to Readwise or a notes folder.
         NSMicrophoneUsageDescription: Spoken Margins records your spoken Margins while you listen. Recordings stay on your phone unless you choose to share them.
         NSSpeechRecognitionUsageDescription: Spoken Margins turns your spoken Margins into text so you can search and copy them.
         NSSupportsLiveActivities: true
@@ -465,6 +465,9 @@ targets:
       - path: App/SpokenMarginsShareExtension/Sources
         type: syncedFolder
       - path: App/SpokenMarginsShareExtension/Resources
+      # Which representation of a share becomes which hand-off (#6531). A folder of its own, also compiled by the app's
+      # tests, which drive it with real item providers and real files.
+      - path: App/ShareRouting
       # Shared text routing (#662), host-tested in SessionKit. The extension compiles these two
       # Foundation-only files rather than linking SessionKit.
       - path: Packages/SessionKit/Sources/SessionKit/ListenerErrorText.swift
@@ -562,6 +565,8 @@ targets:
         type: syncedFolder
         excludes:
           - Gate4WatchPackageRenderTests.swift
+      # The share extension's routing (#6531), compiled here too so ShareSheetRoutingTests run it with real files.
+      - path: App/ShareRouting
       - path: App/TestFixtures
         buildPhase: resources
     dependencies:

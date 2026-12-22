@@ -36,6 +36,16 @@ struct PlaybackSourceTitleView: View {
                 case .full:
                     PlaybackHeaderTitle(title: title)
                         .foregroundStyle(.white)
+                case .paneLine:
+                    // On its side with the title left out of the column (#5490 Design, 2026-12-20): the item's own title
+                    // in one quiet line, so the passage under it keeps three lines. The full title is one tap away.
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .foregroundStyle(AppColors.watchSecondary)
+                        .accessibilityLabel(title)
                 case .compact:
                     Text(PlaybackTitleMode.compactLine(title: title, sourceName: sourceName))
                         .font(.subheadline)
@@ -55,6 +65,8 @@ struct PlaybackSourceTitleView: View {
 
             PlaybackSleepTagView(state: sleepTimerState, remainingSeconds: sleepTimerRemainingSeconds, noun: sleepTimerNoun)
                 .fixedSize(horizontal: !dynamicTypeSize.isAccessibilitySize, vertical: false)
+                // One line under the pane line, so a running sleep timer adds at most one line (#5490 Design).
+                .lineLimit(mode == .paneLine ? 1 : nil)
         }
     }
 }

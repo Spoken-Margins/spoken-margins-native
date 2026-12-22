@@ -284,63 +284,39 @@ final class MarginOutputCoordinatorTests: XCTestCase {
         XCTAssertEqual(try f.makeCoordinator(nil).destinations.map(\.id), [first.id], "nothing extra was saved")
     }
 
-    /// #5641 through the sheet: picking an existing destination's folder names it, adds nothing, and Done leaves it as it
-    /// was. A later pick of another folder never removes the destination that was there before.
-    func testTheSheetsPickOfAnExistingFolderReusesItAndNeverRemovesIt() throws {
+    /// Settings' top card read only the old destinations, so a folder set up from the first-Margin sheet (#6004) showed as
+    /// "Margins go out to: No folder yet" while it delivered (#5550). The card's folders are `outgoingFolders`.
+    func testSettingsCardListsGrownFoldersAfterOldOnes() async throws {
         let f = try Fixture()
-        let margins = try f.folder("Margins"), other = try f.folder("Other")
-        let coordinator = try f.makeCoordinator([MarginOutputDestination(id: "kept", name: "Margins", bookmark: try f.bookmark(margins), isEnabled: false)])
-        var sheet = MarginDestinationFolderPick()
-
-        XCTAssertTrue(sheet.pick(margins, in: coordinator))
-        XCTAssertNil(sheet.destinationID, "nothing was added for Done to start")
-        XCTAssertEqual(sheet.folderName, "Margins")
-        XCTAssertEqual(sheet.existingDelivers, false)
-        XCTAssertEqual(sheet.pickedLine(fromSettings: false), "Margins is already in Notes Folder, paused. Start delivery there to have Margins written.")
-        XCTAssertEqual(coordinator.destinations.map(\.id), ["kept"])
-        sheet.confirm(coordinator, fromSettings: false)
-        XCTAssertEqual(coordinator.destinations.map(\.isEnabled), [false], "Done leaves a destination it didn't add as it was")
-
-        // Another folder: added beside the existing one, which stays.
-        XCTAssertTrue(sheet.pick(other, in: coordinator))
-        let added = try XCTUnwrap(sheet.destinationID)
-        XCTAssertEqual(coordinator.destinations.map(\.id), ["kept", added])
-        // The sheet's own pick picked again stays the sheet's: still one, still started by Done.
-        XCTAssertTrue(sheet.pick(other, in: coordinator))
-        XCTAssertEqual(sheet.destinationID, added)
-        XCTAssertEqual(coordinator.destinations.map(\.id), ["kept", added])
-        // Back to the existing folder: the sheet's unstarted pick goes, the existing destination stays.
-        XCTAssertTrue(sheet.pick(margins, in: coordinator))
-        XCTAssertEqual(coordinator.destinations.map(\.id), ["kept"])
-        XCTAssertEqual(try f.makeCoordinator(nil).destinations.map(\.id), ["kept"])
-    }
-
-    /// #5641's sibling: a grown notes folder (#6004) picked in the sheet adds no old destination beside it, which would
-    /// write the same Margins a second time; `pickGrownFolder` already does the reverse (rule 3).
-    func testTheSheetsPickOfAGrownFolderAddsNothing() async throws {
-        let f = try Fixture()
-        let vault = try f.folder("Vault")
+        let notes = try f.folder("Notes5550")
         let grown = GrownNotesDestination(
-            name: "Vault", bookmark: try f.bookmark(vault), notesSubfolder: "Spoken Margins", linksNotes: false
+            name: "Notes5550", bookmark: try f.bookmark(notes), notesSubfolder: nil, linksNotes: false
         )
         try GrownNotesDestinationStore(fileURL: f.root.appendingPathComponent("destinations.json").appendingPathExtension("grown-notes.json"))
             .save([grown])
-        let coordinator = try f.makeCoordinator([])
-        defer { coordinator.stop() }
-        try await pollUntil { coordinator.grownDestinations.count == 1 }
 
-        for picked in [vault, vault.appendingPathComponent("Spoken Margins", isDirectory: true)] {
-            var sheet = MarginDestinationFolderPick()
-            XCTAssertTrue(sheet.pick(picked, in: coordinator), picked.path)
-            XCTAssertNil(sheet.destinationID, picked.path)
-            XCTAssertEqual(sheet.pickedLine(fromSettings: true), "Margins already go to Vault.")
-        }
-        XCTAssertTrue(coordinator.destinations.isEmpty, "no old destination beside the grown one")
-        XCTAssertNil(coordinator.addDestination(folder: vault))
+        let grownOnly = try f.makeCoordinator([])
+        defer { grownOnly.stop() }
+        try await pollUntil { grownOnly.grownDestinations.count == 1 }
+        XCTAssertEqual(grownOnly.outgoingFolders, [SettingsNotesFlow.Folder(name: "Notes5550")])
+        let flow = SettingsNotesFlow(incoming: [], outgoing: grownOnly.outgoingFolders)
+        XCTAssertEqual(flow.outTitle, "Notes5550", "never \(SettingsNotesFlow.noOutFolder) while a grown folder takes Margins")
+        XCTAssertEqual(flow.outSideLabel, SettingsNotesFlow.outLabel)
+        grownOnly.stop()
+
+        let both = try f.makeCoordinator([
+            MarginOutputDestination(id: "old", name: "Work notes", bookmark: try f.bookmark(try f.folder("Vault"))),
+        ])
+        defer { both.stop() }
+        try await pollUntil { both.grownDestinations.count == 1 }
+        XCTAssertEqual(both.outgoingFolders, [
+            SettingsNotesFlow.Folder(name: "Vault", location: "Work notes"),
+            SettingsNotesFlow.Folder(name: "Notes5550"),
+        ], "old first, then grown")
     }
 
     /// A project (#6061) takes only the Margins the listener filed in it, so it is never a notes folder for every Margin
-    /// (audit on 6b28604): it doesn't count as a connected folder, the sheet's folder pick refuses it rather than say
+    /// (audit on 6b28604): it doesn't count as a connected folder, a folder pick refuses it rather than say
     /// "Margins already go to House", and the first-Margin sheet's first note ("Show in Files") never writes the item's
     /// unfiled Margins into it, which no later pass would take back (Design rule 8).
     func testAProjectIsNeverWhereEveryMarginGoes() async throws {
@@ -359,11 +335,14 @@ final class MarginOutputCoordinatorTests: XCTestCase {
         XCTAssertTrue(coordinator.everyMarginFolders.isEmpty, "a project is not where every Margin goes")
         XCTAssertFalse(coordinator.hasNotesFolder, "with only a project, unfiled Margins are kept in the app")
 
-        var sheet = MarginDestinationFolderPick()
-        XCTAssertFalse(sheet.pick(folder, in: coordinator), "the sheet refuses a project's folder")
-        XCTAssertNil(sheet.destinationID)
+        // Grow your notes' folder pick (rule 3, off the main thread since #5641) and Settings' older Add Destination
+        // both refuse it.
+        let repick = await coordinator.pickGrownFolder(folder, route: .anotherFolder)
+        XCTAssertEqual(repick, .failed(MarginFilingWords.folderTaken(by: "House")), "Grow your notes refuses a project's folder")
+        XCTAssertNil(coordinator.addDestination(folder: folder), "Add Destination refuses it too")
         XCTAssertEqual(coordinator.notice?.message, MarginFilingWords.folderTaken(by: "House"))
         XCTAssertTrue(coordinator.destinations.isEmpty, "no every-Margin destination added beside the project")
+        XCTAssertEqual(coordinator.grownDestinations.map(\.id), [project.id], "and nothing grown beside it")
 
         let pick = MarginOutputCoordinator.GrownPick(
             destinationID: project.id, created: false, name: "House", notesFolderName: "House", alreadyWriting: true)
@@ -433,39 +412,277 @@ final class MarginOutputCoordinatorTests: XCTestCase {
         var value = false
     }
 
-    /// #5550: on first run the Test Desk saw the note in the folder as soon as it was picked, before Done. This drives
-    /// the sheet's own pick and Done (`MarginDestinationFolderPick`).
-    func testTheFirstMarginSheetsFolderPickWritesNothingUntilDone() async throws {
+    // MARK: - The same notes folder picked again (#5641)
+
+    /// Grown folders saved where the coordinator reads them, and a coordinator that has loaded them.
+    private func grownCoordinator(_ f: Fixture, _ grown: [GrownNotesDestination], old: [MarginOutputDestination] = []) async throws -> MarginOutputCoordinator {
+        try GrownNotesDestinationStore(fileURL: f.root.appendingPathComponent("destinations.json").appendingPathExtension("grown-notes.json"))
+            .save(grown)
+        let coordinator = try f.makeCoordinator(old)
+        // Wait for the load itself, never for the count: with no grown folders the count is right at once, and a pick
+        // made before the load ends is refused ("Your notes folders couldn't be read"), as it was on main-t3 (#6685).
+        try await pollUntil { coordinator.canSaveGrown }
+        XCTAssertEqual(coordinator.grownDestinations.count, grown.count)
+        return coordinator
+    }
+
+    private func pickAgain(_ coordinator: MarginOutputCoordinator, _ folder: URL, route: NotesPlace.Route = .anotherFolder,
+                           file: StaticString = #filePath, line: UInt = #line) async throws -> MarginOutputCoordinator.GrownPick {
+        // From Settings the flow passes "from now on"; a folder picked again must not take it.
+        let outcome = await coordinator.pickGrownFolder(folder, route: route, marginsSince: Date())
+        guard case .picked(let pick) = outcome else {
+            XCTFail("expected a pick, got \(outcome)", file: file, line: line)
+            throw CancellationError()
+        }
+        return pick
+    }
+
+    /// Rule 1: Done or a swipe down on a folder picked again from Settings ran `finishGrown`, which switched a paused
+    /// folder back on and rewrote which Margins it covers from the "Send earlier" tick. Leaving now changes nothing.
+    func testAFolderPickedAgainAndLeftKeepsItsStateAndTheMarginsItCovers() async throws {
+        let f = try Fixture()
+        let pausedFolder = try f.folder("Paused"), everyFolder = try f.folder("Every")
+        let since = Date(timeIntervalSince1970: 1_777_000_000)
+        var paused = GrownNotesDestination(name: "Paused", bookmark: try f.bookmark(pausedFolder), notesSubfolder: nil,
+                                           linksNotes: false, marginsSince: since, isEnabled: false)
+        paused.earlierMargins = ["m-0"]
+        let every = GrownNotesDestination(name: "Every", bookmark: try f.bookmark(everyFolder), notesSubfolder: nil,
+                                          linksNotes: false, marginsSince: nil, isEnabled: true)
+        let coordinator = try await grownCoordinator(f, [paused, every])
+        defer { coordinator.stop() }
+        // The paused folder's line: the delivering one's changes with every pass, which this test doesn't drive.
+        let pausedStatus = coordinator.grownRows.first { $0.id == paused.id }?.status.message
+
+        for (folder, id) in [(pausedFolder, paused.id), (everyFolder, every.id)] {
+            let pick = try await pickAgain(coordinator, folder)
+            XCTAssertEqual(pick.destinationID, id)
+            XCTAssertFalse(pick.created)
+            XCTAssertTrue(pick.isAlreadySetUp(connectedFirst: true), "Screen 2 shows the already variant")
+            XCTAssertEqual(coordinator.pickedFolderDelivers(id), id == every.id)
+            coordinator.keepGrown(id, shape: nil)
+            coordinator.keepGrown(id, shape: .item) // the saved choice tapped again changes nothing either
+        }
+
+        XCTAssertEqual(coordinator.grownDestinations.map(\.id), [paused.id, every.id], "nothing was added")
+        let keptPaused = try XCTUnwrap(coordinator.grownDestination(paused.id))
+        XCTAssertFalse(keptPaused.isEnabled, "a paused folder stays paused")
+        XCTAssertEqual(keptPaused.marginsSince, since)
+        XCTAssertEqual(keptPaused.earlierMargins, ["m-0"])
+        XCTAssertFalse(keptPaused.awaitingFirstNote)
+        let keptEvery = try XCTUnwrap(coordinator.grownDestination(every.id))
+        XCTAssertTrue(keptEvery.isEnabled)
+        XCTAssertNil(keptEvery.marginsSince, "a folder that took every Margin still does")
+        XCTAssertEqual(coordinator.grownRows.first { $0.id == paused.id }?.status.message, pausedStatus, "the status line stays")
+
+        // A different picture applies to later Margins, and still starts nothing.
+        coordinator.keepGrown(paused.id, shape: .margin)
+        XCTAssertEqual(coordinator.grownDestination(paused.id)?.shape, .margin)
+        XCTAssertEqual(coordinator.grownDestination(paused.id)?.isEnabled, false)
+    }
+
+    /// Rules 2 and 3: a picture tapped on a paused folder writes no file; Start Delivery starts it and clears a set-up
+    /// that was left before its first note.
+    func testAPictureOnAPausedFolderWritesNothingAndStartDeliveryStartsIt() async throws {
         let f = try Fixture()
         try f.addMargin("m-1", text: "First.")
-        let firstPick = try f.folder("Notes"), secondPick = try f.folder("Vault")
-        let coordinator = try f.makeCoordinator()
+        let pausedFolder = try f.folder("Paused"), otherFolder = try f.folder("Other")
+        let paused = GrownNotesDestination(name: "Paused", bookmark: try f.bookmark(pausedFolder), notesSubfolder: nil,
+                                           linksNotes: false, isEnabled: false)
+        // Another folder delivers, so passes do run.
+        let other = GrownNotesDestination(name: "Other", bookmark: try f.bookmark(otherFolder), notesSubfolder: nil, linksNotes: false)
+        let coordinator = try await grownCoordinator(f, [paused, other])
         defer { coordinator.stop() }
-        var sheet = MarginDestinationFolderPick()
 
-        XCTAssertTrue(sheet.pick(firstPick, in: coordinator))
-        XCTAssertEqual(coordinator.destinations.map(\.isEnabled), [false], "the pick must not start delivery")
+        let pick = try await pickAgain(coordinator, pausedFolder)
+        coordinator.keepGrown(pick.destinationID, shape: .margin)
         await coordinator.pass()
-        XCTAssertEqual(try f.notes(in: firstPick).count, 0, "the pick alone wrote a note")
+        try await pollUntil { try f.notes(in: otherFolder).count > 0 }
+        await coordinator.pass()
+        XCTAssertGreaterThan(try f.notes(in: otherFolder).count, 0, "the passes ran")
+        XCTAssertEqual(try f.notes(in: pausedFolder).count, 0, "a paused folder got a file")
 
-        // Picking again before Done replaces the first pick rather than leaving a second paused destination.
-        XCTAssertTrue(sheet.pick(secondPick, in: coordinator))
-        let repickedID = try XCTUnwrap(sheet.destinationID)
-        XCTAssertEqual(coordinator.destinations.map(\.id), [repickedID])
-        XCTAssertEqual(coordinator.destinations.first?.name, "Vault")
-        XCTAssertEqual(sheet.folderName, "Vault")
-        XCTAssertFalse(coordinator.offersRetry, "a paused, untouched folder has nothing to retry")
+        coordinator.startPickedAgain(pick.destinationID, shape: nil)
+        let started = try XCTUnwrap(coordinator.grownDestination(paused.id))
+        XCTAssertTrue(started.isEnabled)
+        XCTAssertFalse(started.awaitingFirstNote)
+        XCTAssertEqual(started.shape, .margin)
+        try await pollUntil { try f.notes(in: pausedFolder).count > 0 }
+        XCTAssertGreaterThan(try f.notes(in: pausedFolder).count, 0, coordinator.statuses.values.map(\.message).joined(separator: "\n"))
 
-        // From Settings, Done leaves it paused.
-        sheet.confirm(coordinator, fromSettings: true)
-        XCTAssertEqual(coordinator.destinations.map(\.isEnabled), [false])
+        // A set-up left before its first note (paused, awaiting it), picked again: Start Delivery clears the wait.
+        let fresh = try f.folder("Fresh")
+        let first = try await pickAgain(coordinator, fresh)
+        XCTAssertTrue(first.created)
+        XCTAssertEqual(coordinator.grownDestination(first.destinationID)?.awaitingFirstNote, true)
+        let again = try await pickAgain(coordinator, fresh)
+        XCTAssertEqual(again.destinationID, first.destinationID)
+        XCTAssertFalse(again.created)
+        coordinator.keepGrown(again.destinationID, shape: nil)
+        XCTAssertEqual(coordinator.grownDestination(again.destinationID)?.isEnabled, false, "leaving it starts nothing")
+        coordinator.startPickedAgain(again.destinationID, shape: nil)
+        XCTAssertEqual(coordinator.grownDestination(again.destinationID)?.isEnabled, true)
+        XCTAssertEqual(coordinator.grownDestination(again.destinationID)?.awaitingFirstNote, false)
+    }
 
-        // First run's Done starts delivery, and the note arrives.
-        sheet.confirm(coordinator, fromSettings: false)
-        try await pollUntil { try f.notes(in: secondPick).count == 1 }
-        XCTAssertEqual(try f.notes(in: secondPick).count, 1, coordinator.statuses.values.map(\.message).joined(separator: "\n"))
-        XCTAssertEqual(try f.notes(in: firstPick).count, 0, "nothing goes to the folder that was replaced")
-        XCTAssertEqual(try f.makeCoordinator(nil).destinations.map(\.id), [repickedID], "the replacement is saved")
+    /// Rule 3's sibling for an older folder: Start Delivery switches it on before a tapped picture switches it over.
+    func testStartDeliveryOnAnOlderFolderPickedAgainSwitchesItOn() async throws {
+        let f = try Fixture()
+        let notes = try f.folder("Notes")
+        let coordinator = try await grownCoordinator(f, [], old: [
+            MarginOutputDestination(id: "older", name: "Notes", bookmark: try f.bookmark(notes), isEnabled: false),
+        ])
+        defer { coordinator.stop() }
+        let pick = try await pickAgain(coordinator, notes)
+        XCTAssertEqual(pick.destinationID, "older")
+        XCTAssertEqual(coordinator.pickedFolderDelivers("older"), false)
+        XCTAssertTrue(coordinator.leaveOldFolder("older", shape: nil), "leaving an older folder changes nothing")
+        XCTAssertEqual(coordinator.destination("older")?.isEnabled, false)
+
+        coordinator.startPickedAgain("older", shape: nil)
+        XCTAssertEqual(coordinator.destination("older")?.isEnabled, true)
+        XCTAssertTrue(coordinator.grownDestinations.isEmpty)
+    }
+
+    /// The same folder twice adds nothing, on either route and after notes arrived in it (an empty "Another folder"
+    /// takes notes directly; once it holds them the same pick resolves to a "Spoken Margins" folder inside it). A
+    /// different folder adds one.
+    func testTheSameGrownFolderPickedTwiceAddsNothingAndADifferentOneAddsOne() async throws {
+        let f = try Fixture()
+        let notes = try f.folder("Notes"), different = try f.folder("Different")
+        let grown = GrownNotesDestination(name: "Notes", bookmark: try f.bookmark(notes), notesSubfolder: nil, linksNotes: false)
+        let coordinator = try await grownCoordinator(f, [grown])
+        defer { coordinator.stop() }
+        try "A note".write(to: notes.appendingPathComponent("An article.md"), atomically: true, encoding: .utf8)
+
+        for (spelling, route) in [(notes, NotesPlace.Route.anotherFolder), (URL(fileURLWithPath: notes.path + "/"), .anotherFolder),
+                                  (notes, .obsidian), (notes.resolvingSymlinksInPath(), .anotherFolder)] {
+            let pick = try await pickAgain(coordinator, spelling, route: route)
+            XCTAssertEqual(pick.destinationID, grown.id, spelling.path)
+            XCTAssertFalse(pick.created, spelling.path)
+        }
+        XCTAssertEqual(coordinator.grownDestinations.map(\.id), [grown.id], "nothing was added")
+
+        let added = try await pickAgain(coordinator, different)
+        XCTAssertTrue(added.created)
+        XCTAssertEqual(coordinator.grownDestinations.count, 2)
+    }
+
+    /// Two picks of one new folder that overlap (rule 3 compares off the main thread) still make one destination.
+    func testTwoOverlappingPicksOfOneNewFolderAddOne() async throws {
+        let f = try Fixture()
+        let fresh = try f.folder("Fresh")
+        let coordinator = try await grownCoordinator(f, [])
+        defer { coordinator.stop() }
+        async let first = coordinator.pickGrownFolder(fresh, route: .anotherFolder, marginsSince: Date())
+        async let second = coordinator.pickGrownFolder(fresh, route: .anotherFolder, marginsSince: Date())
+        _ = await (first, second)
+        XCTAssertEqual(coordinator.grownDestinations.count, 1, "one folder, one destination")
+    }
+
+    /// Moved here from the deleted sheet step's tests: a grown folder and an older folder never get a second destination
+    /// from the other kind's pick.
+    func testAGrownFolderAndAnOlderFolderPickedAcrossAddNothing() async throws {
+        let f = try Fixture()
+        let vault = try f.folder("Vault"), other = try f.folder("Other")
+        let grown = GrownNotesDestination(name: "Vault", bookmark: try f.bookmark(vault), notesSubfolder: "Spoken Margins", linksNotes: false)
+        let coordinator = try await grownCoordinator(f, [grown], old: [
+            MarginOutputDestination(id: "older", name: "Other", bookmark: try f.bookmark(other), isEnabled: true),
+        ])
+        defer { coordinator.stop() }
+
+        for picked in [vault, vault.appendingPathComponent("Spoken Margins", isDirectory: true)] {
+            XCTAssertNil(coordinator.addDestination(folder: picked), picked.path)
+            let pick = try await pickAgain(coordinator, picked)
+            XCTAssertEqual(pick.destinationID, grown.id, picked.path)
+        }
+        let olderPick = try await pickAgain(coordinator, other)
+        XCTAssertEqual(olderPick.destinationID, "older")
+        XCTAssertFalse(olderPick.created)
+        XCTAssertEqual(coordinator.destinations.map(\.id), ["older"])
+        XCTAssertEqual(coordinator.grownDestinations.map(\.id), [grown.id])
+    }
+
+    /// Moved here from the deleted #5550 sheet test: a new folder picked from Settings writes nothing and stays paused
+    /// until Screen 2 is left; then its Margins arrive.
+    func testANewFolderPickedFromSettingsWritesNothingUntilLeft() async throws {
+        let f = try Fixture()
+        try f.addMargin("m-1", text: "First.")
+        let fresh = try f.folder("Fresh"), otherFolder = try f.folder("Other")
+        let other = GrownNotesDestination(name: "Other", bookmark: try f.bookmark(otherFolder), notesSubfolder: nil, linksNotes: false)
+        let coordinator = try await grownCoordinator(f, [other])
+        defer { coordinator.stop() }
+
+        let pick = try await pickAgain(coordinator, fresh)
+        XCTAssertTrue(pick.created)
+        XCTAssertFalse(pick.isAlreadySetUp(connectedFirst: true), "a new folder shows \"is ready\"")
+        XCTAssertEqual(coordinator.grownDestination(pick.destinationID)?.isEnabled, false)
+        await coordinator.pass()
+        XCTAssertEqual(try f.notes(in: fresh).count, 0, "the pick alone wrote a note")
+
+        await coordinator.finishGrown(pick.destinationID, shape: nil, firstWrite: false, sendEarlier: true)
+        XCTAssertEqual(coordinator.grownDestination(pick.destinationID)?.isEnabled, true)
+        try await pollUntil { try f.notes(in: fresh).count > 0 }
+        XCTAssertGreaterThan(try f.notes(in: fresh).count, 0, coordinator.statuses.values.map(\.message).joined(separator: "\n"))
+    }
+
+    /// Rule 5: rule 3 skipped a folder whose bookmark no longer resolves, so picking that same folder added a second
+    /// destination for it. It is matched by the path its bookmark stored and reused, and the pick's bookmark clears
+    /// "Needs folder access".
+    func testAFolderThatLostAccessIsReusedByItsPathAndItsBookmarkReplaced() async throws {
+        let f = try Fixture()
+        let lost = try f.folder("Lost")
+        let stale = try f.bookmark(lost)
+        f.revoked.revoke(stale)
+        let grown = GrownNotesDestination(name: "Lost", bookmark: stale, notesSubfolder: nil, linksNotes: false, isEnabled: false)
+        let coordinator = try await grownCoordinator(f, [grown])
+        defer { coordinator.stop() }
+        XCTAssertThrowsError(try coordinator.resolveGrownFolder(of: grown))
+        XCTAssertEqual(coordinator.grownRows.first?.needsAccess, true)
+
+        let pick = try await pickAgain(coordinator, lost)
+        XCTAssertEqual(pick.destinationID, grown.id)
+        XCTAssertFalse(pick.created)
+        XCTAssertEqual(coordinator.grownDestinations.map(\.id), [grown.id], "no second destination for one folder")
+        // The fake revokes by bytes, and a fresh bookmark of the same folder may have the same bytes, so what is shown is
+        // the listener's side: the warning is gone and nothing else changed.
+        XCTAssertEqual(coordinator.grownRows.first?.needsAccess, false, "\"Needs folder access\" is gone")
+        XCTAssertEqual(coordinator.grownDestination(grown.id)?.isEnabled, false, "and it stays paused")
+
+        // An older folder too.
+        let older = try f.folder("Older")
+        let olderStale = try f.bookmark(older)
+        f.revoked.revoke(olderStale)
+        let both = try await grownCoordinator(f, [], old: [MarginOutputDestination(id: "older", name: "Older", bookmark: olderStale, isEnabled: false)])
+        defer { both.stop() }
+        let olderPick = try await pickAgain(both, older)
+        XCTAssertEqual(olderPick.destinationID, "older")
+        XCTAssertEqual(both.addDestination(folder: older)?.id, "older", "Settings' older Add Destination reuses it too")
+        XCTAssertEqual(both.destinations.map(\.id), ["older"])
+    }
+
+    /// Rule 4: from a first Margin onto a paused folder that is already set up, the asked-for note is written and the
+    /// folder stays paused; before, the first write and its 10-second watchdog switched it on.
+    func testAFirstMarginOntoAPausedFolderWritesItsNoteAndLeavesItPaused() async throws {
+        let f = try Fixture()
+        try f.addMargin("m-1", text: "First.")
+        let notes = try f.folder("Notes")
+        let paused = GrownNotesDestination(name: "Notes", bookmark: try f.bookmark(notes), notesSubfolder: nil,
+                                           linksNotes: false, isEnabled: false)
+        let coordinator = try await grownCoordinator(f, [paused])
+        defer { coordinator.stop() }
+
+        let outcome = await coordinator.pickGrownFolder(notes, route: .anotherFolder)
+        guard case .picked(let pick) = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertFalse(pick.created)
+        XCTAssertFalse(pick.isAlreadySetUp(connectedFirst: false), "the first-Margin route keeps \"It's in\"")
+        let written = await coordinator.writeFirstGrownNote(pick, itemID: "item-1", marginID: "m-1")
+        guard case .success = written else { return XCTFail("\(written)") }
+        XCTAssertEqual(try f.notes(in: notes).count, 1, "the note the listener asked for")
+        XCTAssertEqual(coordinator.grownDestination(paused.id)?.isEnabled, false, "a paused folder stays paused")
+        coordinator.keepGrown(pick.destinationID, shape: nil)
+        XCTAssertEqual(coordinator.grownDestination(paused.id)?.isEnabled, false)
+        let target = await coordinator.grownOpenTarget(pick.destinationID, marginID: "m-1")
+        XCTAssertNotNil(target.file, "Show in Files finds the note")
     }
 
     /// #5550: "Retry Delivery" showed under "Delivering" with nothing failed. It shows only after a delivering

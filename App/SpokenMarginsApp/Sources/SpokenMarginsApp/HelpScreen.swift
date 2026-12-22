@@ -126,12 +126,11 @@ struct HelpScreen: View {
                     Text("Tap the record button on the mini player, or Add a Margin on Now Playing, speak your note, then tap Save & resume. The Margin stays attached to the point you were hearing.")
                     Text("Playback restarts before transcription runs in the background. A short pause can still occur while the app saves the recording and switches the audio session back to playback.")
                     Text("Open the Margins tab and tap a Margin to hear its recording or read its transcript.")
-                    Text("Hands-free: say \"Add a Margin in Spoken Margins\" or \"Spoken Margins add a Margin\", then say your thought. It goes into your live session, or onto what's playing.")
-                    Text("Not driving? Add Record a Margin from the Shortcuts app to Back Tap or the Action Button. It opens Spoken Margins and starts recording. Add a Margin stays the one for hands-free use.")
-                    NavigationLink { ScreenshotMarginsHelp().miniPlayerKeepOut() } label: { Text(ScreenshotShortcutRecipe.title) }
-                        .accessibilityIdentifier("help.screenshots.link")
                     Text("Hands-free ending: say \"stop margin\" or \"end margin\" when you're done. Pauses never end a Margin.")
-                    Text("After Siri says the Margin was added, Siri stays open until you dismiss it: press the side button or swipe it away. Spoken Margins has no way to close it. If your listening doesn't start again once Siri has closed, tap Play.")
+                    // #5877: Siri, the Action Button, headphones, the Lock Screen, the Watch, screenshots and your own
+                    // shortcut, with where the Margin lands, are one page now.
+                    NavigationLink { MarginsAwayHelp().miniPlayerKeepOut() } label: { Text("Margins without the screen") }
+                        .accessibilityIdentifier("help.marginsAway.link")
                 }
                 if WatchMarginReceiver.watchSupported {
                     Section("Apple Watch") {
