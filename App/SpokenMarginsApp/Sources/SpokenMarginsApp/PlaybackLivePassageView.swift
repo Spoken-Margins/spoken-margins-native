@@ -716,6 +716,9 @@ private struct NowSceneRow: View {
     private var gutterGlyphHeight: CGFloat { min(glyphHeight, 17) }
     /// The strip is held down: the mark shows at full strength.
     @State private var stripPressed = false
+    /// Full strength under Increase Contrast or while pressed; otherwise 60%, which is 3.4:1 on the listening surface,
+    /// above the 3:1 a control's glyph needs (#5936 Design).
+    private var markIsStrong: Bool { contrast == .increased || stripPressed }
 
     var body: some View {
         #if DEBUG
@@ -727,7 +730,7 @@ private struct NowSceneRow: View {
                     // A row with Margins shows only its diamonds; its strip still plays from it (#5936).
                     Image(systemName: NowSceneJump.symbol(jump))
                         .font(.system(size: min(markSize, 16), weight: .semibold))
-                        .foregroundStyle(AppColors.watchSecondary.opacity(contrast == .increased || stripPressed ? 1 : 0.6))
+                        .foregroundStyle(AppColors.watchSecondary.opacity(markIsStrong ? 1 : 0.6))
                         .frame(height: gutterGlyphHeight)
                         .accessibilityHidden(true)
                 }
@@ -810,15 +813,13 @@ private struct NowSceneRow: View {
     }
 }
 
-/// The strip draws nothing of its own; while pressed it lights the gutter faintly and the row's mark goes to full
-/// strength, so the finger sees the target.
+/// The strip draws nothing of its own; while it is pressed the row's mark goes to full strength, as the Design asks, so
+/// the finger sees the target.
 private struct NowSceneJumpStripStyle: ButtonStyle {
     @Binding var pressed: Bool
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(AppColors.watchSecondary.opacity(configuration.isPressed ? 0.15 : 0),
-                        in: RoundedRectangle(cornerRadius: 8))
             .onChange(of: configuration.isPressed) { _, isPressed in pressed = isPressed }
     }
 }
