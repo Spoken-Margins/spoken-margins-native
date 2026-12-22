@@ -165,8 +165,8 @@ enum PlayerRunController {
         recorder.runs(at: now)
     }
 
-    /// Writes a placement onto its item. True when it is there; false leaves nothing written.
-    static func fileOntoPlayerItem(_ placement: LiveSessionFileWorker.PlayerPlacement) -> Bool {
+    /// Writes a placement onto its item. True when it is there; false leaves nothing written, and `onFailure` gets why.
+    static func fileOntoPlayerItem(_ placement: LiveSessionFileWorker.PlayerPlacement, onFailure: (any Error) -> Void) -> Bool {
         guard let model, let store = model.store else { return false }
         // Taken while the week's Listen Back played: a thought on the source of the Margin being heard (#5630).
         let redirect: (Interjection) -> Interjection? = { [weak model] draft in
@@ -196,6 +196,7 @@ enum PlayerRunController {
             }
         } catch {
             model.diagnostics["playerItemMargin"] = "filed as quick: \(SafeErrorText.describe(error))"
+            onFailure(error)
             return false
         }
         model.diagnostics["playerItemMargin"] = "placed \(saved.id)"

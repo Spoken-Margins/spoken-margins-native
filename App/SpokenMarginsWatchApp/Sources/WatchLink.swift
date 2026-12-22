@@ -489,7 +489,9 @@ final class WatchLink: NSObject, ObservableObject {
     }
 
     fileprivate func apply(_ answer: WatchMarginAnswer) {
+        let refused = ledger.refusedIds
         let effect = ledger.apply(answer, now: Date())
+        tapIfNewlyRefused(since: refused)
         // The ledger that no longer holds it is written before its recording goes, on the same serial queue: an app
         // ended between the two leaves a spare file, never a held Margin with no recording, which no send and no
         // hello could clear (#6521).
@@ -508,9 +510,17 @@ final class WatchLink: NSObject, ObservableObject {
         saveState()
     }
 
-    fileprivate func transferFailed(id: String, error: String, code: String) {
+    /// One wrist tap when a Margin has just been refused and the app is in front; none for good news (#6551).
+    private func tapIfNewlyRefused(since before: Set<String>) {
+        guard !ledger.refusedIds.subtracting(before).isEmpty, WKApplication.shared().applicationState == .active else { return }
+        WKInterfaceDevice.current().play(.failure)
+    }
+
+    fileprivate func transferFailed(id: String, error: String, code: String, phoneFull: Bool) {
         WatchDiagnostics.recorder.update { $0.failed("transferFailed", detail: code, at: Date()) }
-        ledger.transferFailed(id, error: error)
+        let refused = ledger.refusedIds
+        ledger.transferFailed(id, error: error, phoneFull: phoneFull)
+        tapIfNewlyRefused(since: refused)
         saveState()
     }
 
@@ -610,7 +620,8 @@ extension WatchLink: WCSessionDelegate {
         guard let error, let id = fileTransfer.file.metadata?[WatchMarginTransfer.Key.id] as? String else { return }
         let words = ListenerErrorText.message(for: error)
         let code = WatchDiagnosticsLog.errorCode(error)
-        Task { @MainActor in self.transferFailed(id: id, error: words, code: code) }
+        let phoneFull = (error as? WCError)?.code == .insufficientSpace
+        Task { @MainActor in self.transferFailed(id: id, error: words, code: code, phoneFull: phoneFull) }
     }
 }
 

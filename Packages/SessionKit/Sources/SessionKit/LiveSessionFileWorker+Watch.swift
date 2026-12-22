@@ -12,9 +12,9 @@ extension LiveSessionFileWorker {
         var changed: [LiveSession] = []
         switch envelope.message {
         case .hello(let holding):
-            answers = holding.compactMap { answerForHeld(id: $0) }
+            answers = holding.compactMap { answerForHeld(id: $0) ?? standingSpaceRefusal(id: $0) }
         case .marginDetails(let transfer):
-            if let answer = answerForHeld(id: transfer.id) { answers = [answer] }
+            if let answer = answerForHeld(id: transfer.id) ?? standingSpaceRefusal(id: transfer.id) { answers = [answer] }
         case .sessionStart(let info):
             changed = LiveSessionWatchSessions.start(info, clock: envelope.clock, sessions: all, deletions: deletions, now: now)
         case let .sessionEnd(id, endedAt, stoppedAt):
