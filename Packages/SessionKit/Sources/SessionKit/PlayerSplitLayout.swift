@@ -99,6 +99,36 @@ public enum PlayerSplitLayout {
         return max(height - top - max(safeBottom, 0) - split.extraBottom, 0)
     }
 
+    /// The gap between the Now pane's header and its passage on its side when the header is the one pane line (#5490
+    /// Design, 2026-12-20). Upright and with the full title the page keeps its 20 pt.
+    public static let nowHeaderToPassage: Double = 8
+
+    /// The spacing between the Now pane's header lines on its side when the header is the one pane line (12 elsewhere).
+    public static let nowHeaderSpacing: Double = 4
+
+    /// The least passage room on its side, whatever the line height: enough for a drag that starts on text.
+    public static let nowPassageFloor: Double = 120
+
+    /// How far a short drag moves the passage (#5490 Done when 2).
+    public static let nowShortDrag: Double = 40
+
+    /// The height left for the passage in a Now pane whose content is `paneContent` tall, under header lines of
+    /// `headerHeights` spaced `spacing` apart and the `nowHeaderToPassage` gap.
+    public static func nowPassageRoom(paneContent: Double, headerHeights: [Double], spacing: Double) -> Double {
+        let lines = headerHeights.filter { $0 > 0 }
+        guard !lines.isEmpty else { return max(paneContent, 0) }
+        let header = lines.reduce(0, +) + spacing * Double(lines.count - 1)
+        return max(paneContent - header - nowHeaderToPassage, 0)
+    }
+
+    /// Whether the passage room shows at least three lines of `lineHeight` (and never under `nowPassageFloor`), so a
+    /// 40 pt drag starts and ends on text with a line either side (#5490 Done when 1 and 2).
+    public static func nowStripHoldsDrag(passageRoom: Double, lineHeight: Double) -> Bool {
+        guard lineHeight > 0 else { return false }
+        let needed = max(3 * lineHeight, nowPassageFloor, nowShortDrag + 2 * lineHeight)
+        return passageRoom + 0.5 >= needed
+    }
+
     /// Whether the controls column's rows rest with the kept row (the progress bar) at the scroll's top rather than at
     /// the column's bottom (#5968). They rest at the bottom, where the thumb finds Add a Margin, while every row from the
     /// kept one down fits in `visible`; otherwise the kept row's top sits at the top, so the bar, both times and

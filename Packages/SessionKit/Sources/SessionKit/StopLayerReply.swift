@@ -39,13 +39,18 @@ public struct StopLayerReply: Equatable, Sendable {
         public var atMs: Int?
         /// For audio: the publisher chapter the passage is in, from `"chapter"`, the last fallback for its place.
         public var chapter: String?
+        /// The AI says the source's useful part ends here (#6468): from `quote` on, the rest repeats what the listener has
+        /// heard or drifts from the topic, and the note says why. An offer to move on, never a skip, and never a place
+        /// Next Stop or Skim goes to. From `"end": true`; it wins over `heard`.
+        public var end: Bool
 
-        public init(quote: String, note: String, heard: Bool = false, atMs: Int? = nil, chapter: String? = nil) {
+        public init(quote: String, note: String, heard: Bool = false, atMs: Int? = nil, chapter: String? = nil, end: Bool = false) {
             self.quote = quote
             self.note = note
-            self.heard = heard
+            self.heard = heard && !end
             self.atMs = atMs
             self.chapter = chapter
+            self.end = end
         }
     }
 
@@ -138,7 +143,8 @@ public struct StopLayerReply: Equatable, Sendable {
                 stops.append(Stop(
                     quote: quote, note: note, heard: (stopFields?["heard"] as? Bool) ?? false,
                     atMs: stopFields?["at"].flatMap(parseAt),
-                    chapter: (stopFields?["chapter"] as? String).flatMap(cleanChapter)))
+                    chapter: (stopFields?["chapter"] as? String).flatMap(cleanChapter),
+                    end: isTrue(stopFields?["end"])))
             }
             entries.append(Entry(
                 url: (url?.isEmpty ?? true) ? nil : url,
@@ -151,6 +157,13 @@ public struct StopLayerReply: Equatable, Sendable {
             .flatMap { $0.isEmpty ? nil : String($0.prefix(maxByCharacters)).trimmingCharacters(in: .whitespaces) }
         let madeBy: Maker = (object["madeBy"] as? String)?.lowercased() == "person" ? .person : .ai
         return StopLayerReply(by: by, madeBy: madeBy, entries: entries)
+    }
+
+    /// Only a JSON `true`: `"true"`, `1` and anything else are false, so an AI's odd spelling never marks a stop.
+    static func isTrue(_ value: Any?) -> Bool {
+        guard let number = value as? NSNumber else { return false }
+        // JSONSerialization gives true/false as a boolean NSNumber (type "c", on Apple's Foundation and Linux's), 1 as an integer.
+        return String(cString: number.objCType) == "c" && number.boolValue
     }
 
     /// The longest `at` a stop may give: 24 hours.

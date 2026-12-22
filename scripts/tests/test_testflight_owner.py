@@ -220,6 +220,12 @@ class BuildNumberTests(unittest.TestCase):
         self.assertGreater(to.build_key(number), to.build_key('39.1'))
         self.assertLess(to.build_key(number), to.build_key('40'))
 
+    def test_a_number_apple_rejected_is_not_used_again(self):
+        """2026-12-21: Apple rejected 39.1 after its upload and stopped listing it; the next plan chose 39.1 again."""
+        tags = ['owner-testflight/0.1-build-38.11', 'owner-testflight/0.1-build-39.1']
+        self.assertEqual(to.next_build(['38', '39'], [], tags), '39.2')
+        self.assertEqual(to.next_build(['39', '40'], [], tags), '40.1')
+
     def test_ignores_what_is_not_a_build_number_and_needs_one(self):
         self.assertEqual(to.next_build(['39', 'junk', '1.2.3'], []), '39.1')
         with self.assertRaises(to.Failure):

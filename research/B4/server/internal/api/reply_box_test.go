@@ -328,7 +328,7 @@ func TestReplyBoxesWorkWithClubsOffAndClubsStayClosed(t *testing.T) {
 	if r := c.req("POST", postsPath(v.ID), ans, v.PostProof, "", nil); r.code != 201 {
 		t.Fatalf("post: %d %s", r.code, r.body)
 	}
-	if r := c.req("POST", postsPath(v.ID), ans, v.PostProof, "", nil); r.code != 201 {
+	if r := c.req("POST", postsPath(v.ID), sealedPart(links.PartPacket, len(ans), "second"), v.PostProof, "", nil); r.code != 201 {
 		t.Fatalf("post 2: %d %s", r.code, r.body)
 	}
 	if r := c.req("GET", postsPath(v.ID)+"?after=0", nil, v.ReadProof, "", nil); r.code != 200 {
@@ -548,12 +548,14 @@ func TestReplyPostCORSIsForListedOriginsAndReplyBoxesOnly(t *testing.T) {
 			break
 		}
 		c.clock.Advance(time.Hour)
-		if r := c.req("POST", postsPath(v.ID), ans, v.PostProof, "", nil); r.code != 201 {
+		// Each a post of its own: the same bytes again would be a retry of the first (#6538).
+		next := sealedPart(links.PartPacket, len(ans), fmt.Sprint("fill ", len(l.Posts)))
+		if r := c.req("POST", postsPath(v.ID), next, v.PostProof, "", nil); r.code != 201 {
 			t.Fatalf("post %d: %d %s", len(l.Posts)+1, r.code, r.body)
 		}
 	}
 	c.clock.Advance(time.Hour)
-	readable("409", c.req("POST", postsPath(v.ID), ans, v.PostProof, webApp, nil), 409, "club_full")
+	readable("409", c.req("POST", postsPath(v.ID), sealedPart(links.PartPacket, len(ans), "one too many"), v.PostProof, webApp, nil), 409, "club_full")
 	for i := 0; i < 40; i++ {
 		c.req("POST", postsPath(v.ID), ans, v.PostProof, webApp, nil)
 	}
@@ -662,5 +664,25 @@ func TestRepliesIsAKnownSwitchAndOffByDefault(t *testing.T) {
 	json.Unmarshal(r.body, &health)
 	if health.Services["replies"] != "off" {
 		t.Fatalf("health services %v", health.Services)
+	}
+}
+
+// "Try again" after an answer the friend never saw (#6538): the page posts the sealed bytes it kept, and the server
+// answers 201 with the first post's number, so the sender's phone collects the answer once.
+func TestARetriedAnswerIsAnsweredWithItsFirstNumber(t *testing.T) {
+	c := newReplyHarness(t)
+	v := loadReplyVector(t)
+	c.uploaded(vectorHeaders(v))
+	ans := mustB64(t, v.Answer.SealedBase64)
+	for try := 1; try <= 2; try++ {
+		r := c.req("POST", postsPath(v.ID), ans, v.PostProof, webApp, nil)
+		if r.code != 201 || strings.TrimSpace(string(r.body)) != `{"seq":1}` {
+			t.Fatalf("try %d: %d %s, want 201 {\"seq\":1}", try, r.code, r.body)
+		}
+	}
+	var l listing
+	json.Unmarshal(c.req("GET", postsPath(v.ID), nil, v.ReadProof, "", nil).body, &l)
+	if len(l.Posts) != 1 {
+		t.Fatalf("the sender's phone lists %d answers, want 1", len(l.Posts))
 	}
 }

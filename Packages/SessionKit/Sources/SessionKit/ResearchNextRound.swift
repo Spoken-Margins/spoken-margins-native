@@ -43,12 +43,35 @@ public enum ResearchNextRound {
         }
     }
 
+    /// A stop whose quote wasn't found in the listener's copy of its source (#6471): the AI hears which, so it can quote
+    /// the passage with more words or drop it.
+    public struct NotFound: Equatable, Sendable {
+        public var sourceTitle: String
+        public var quote: String
+
+        public init(sourceTitle: String, quote: String) {
+            self.sourceTitle = sourceTitle
+            self.quote = quote
+        }
+    }
+
+    /// The not-found stops of a trail, in collection order. `titles` maps an item id to its title.
+    public static func notFound(in trail: CollectionStopTrail, titles: [String: String]) -> [NotFound] {
+        trail.sources.flatMap { source in
+            source.unplacedQuotes.map { NotFound(sourceTitle: titles[source.itemID] ?? "", quote: $0) }
+        }
+    }
+
     public static let sheetTitle = "The next round"
     public static let rowTitle = "What next?"
     public static let rowDetail = "Send this round to your AI"
     public static let sendTitle = "Send to My AI"
     public static let maxMarginCharacters = 300
     public static let maxMargins = 60
+    public static let maxNotFound = 30
+    public static let maxQuoteCharacters = 240
+    public static let notFoundHeading = "These quotes weren't found in my copy, so I never reached those stops:"
+    public static let notFoundAsk = "When you make the list, quote each of these passages again with more of its words, copied exactly from the piece, or leave the stop out."
 
     /// The next round's collection name: "Chip export controls" → "Chip export controls, round 2"; "…, round 2" →
     /// "…, round 3". "Crash course: X" keeps its prefix.
@@ -71,7 +94,8 @@ public enum ResearchNextRound {
 
     /// The prompt. It opens with `AssistantSetupPrompt.firstSentence`, so Paste & go never mistakes it for a reply.
     public static func make(
-        topic: String, by: String?, sources: [Source], margins: [Margin], skipped: [Skipped], includesMarginWords: Bool
+        topic: String, by: String?, sources: [Source], margins: [Margin], skipped: [Skipped], notFound: [NotFound] = [],
+        includesMarginWords: Bool
     ) -> String {
         let title = nextTitle(topic)
         var lines: [String] = []
@@ -96,6 +120,18 @@ public enum ResearchNextRound {
             lines.append("")
             lines.append("Stops I passed by:")
             for stop in skipped { lines.append("- \(flat(stop.sourceTitle)): \(flat(stop.note))") }
+        }
+        let missing = notFound.filter { !flat($0.quote).isEmpty }.prefix(maxNotFound)
+        if !missing.isEmpty {
+            lines.append("")
+            lines.append(notFoundHeading)
+            for stop in missing {
+                let quote = flat(stop.quote)
+                let cut = quote.count > maxQuoteCharacters ? String(quote.prefix(maxQuoteCharacters)) + "\u{2026}" : quote
+                let title = flat(stop.sourceTitle)
+                lines.append(title.isEmpty ? "- \"\(cut)\"" : "- \(title): \"\(cut)\"")
+            }
+            lines.append(notFoundAsk)
         }
         lines.append("")
         lines.append("How we'll work:")

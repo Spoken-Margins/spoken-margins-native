@@ -36,7 +36,7 @@ extension Gate1AppModel {
                   let item = try? store.loadItem(id: itemId), item.deletedAt == nil else { return nil }
             let sessions = (try? store.loadSessions(itemId: itemId)) ?? []
             let active = Set(sessions.flatMap { (try? store.loadInterjections(sessionId: $0.id)) ?? [] }
-                .filter { $0.status == "active" }.map(\.id))
+                .filter { $0.status == "active" }.map(\.sessionScopedId))
             let session = LiveSessionItemLineUp.session(of: record, activeMarginIds: active)
             guard !session.margins.isEmpty else { return nil }
             let hasRecording = LiveSessionItemLineUp.hasRecording(item)

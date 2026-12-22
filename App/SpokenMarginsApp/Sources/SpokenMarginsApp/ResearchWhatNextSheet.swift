@@ -104,11 +104,17 @@ struct ResearchWhatNextSheet: View {
         }
     }
 
+    /// The stops whose quotes weren't found in this copy (#6471), so the AI can quote them again or drop them.
+    private var notFound: [ResearchNextRound.NotFound] {
+        let titles = Dictionary(row.progress.entries.map { ($0.itemID, $0.row.title) }, uniquingKeysWith: { first, _ in first })
+        return ResearchNextRound.notFound(in: trail, titles: titles)
+    }
+
     /// Copies the round's prompt, starts expecting the reply, and opens the share sheet with it.
     private func send() {
         let prompt = ResearchNextRound.make(
             topic: row.name, by: model.stopTrailContributor(for: row), sources: sources, margins: margins,
-            skipped: skipped, includesMarginWords: includeMarginWords)
+            skipped: skipped, notFound: notFound, includesMarginWords: includeMarginWords)
         #if canImport(UIKit)
         UIPasteboard.general.string = prompt
         AIReplyExpectation.start(changeCount: UIPasteboard.general.changeCount)
