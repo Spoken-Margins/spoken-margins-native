@@ -18,15 +18,15 @@ APP = ROOT / 'App' / 'SpokenMarginsApp' / 'Sources' / 'SpokenMarginsApp'
 TERMS_GATE = APP / 'Gate1AppModel+TermsGate.swift'
 WINDOW = 4  # lines after the start that a follow-up check is looked for in
 
-# file name -> why its bare start followed by a snapshot check needs no hold.
+# (file name, text on the start's line) -> why that one start followed by a snapshot check needs no hold.
 ALLOWED = {
     # The queue advances after an item ends; a refused start tries the next item. Its `snapshot.itemId` check only
     # records the outcome, and an advance into a text item comes after a listen, so the sheet is rare there. Holding
     # it would change the advance's own retry rules (#5736); left as it was.
-    'Gate1AppModel+PlayQueue.swift': 'queue advance outcome (tryQueueAdvanceStart)',
+    ('Gate1AppModel+PlayQueue.swift', 'trigger: .queueAdvance'): 'queue advance outcome (tryQueueAdvanceStart)',
 }
 
-BARE_START = re.compile(r'(?<![\w.])(?:self\.|model\.|app\.)?startItem\(id:')
+BARE_START = re.compile(r'(?<!\w)startItem\(id:')  # any receiver: self., self?., model., app.
 FOLLOW_UP = re.compile(r'snapshot\.itemId\s*[!=]=')
 
 
@@ -54,6 +54,9 @@ class WhatTheScanCatches(unittest.TestCase):
     def test_a_start_inside_an_if_then_a_guard_is_caught(self):
         source = 'if snapshot.itemId != x || !hasActiveSession { startItem(id: x) }\nguard snapshot.itemId == x else { return }'
         self.assertEqual(unheld_starts(source), [1])
+
+    def test_an_optional_self_receiver_is_caught(self):
+        self.assertEqual(unheld_starts('self?.startItem(id: x)\nguard self?.snapshot.itemId == x else { return }'), [1])
 
     def test_a_not_equal_check_and_a_model_receiver_are_caught(self):
         self.assertEqual(unheld_starts('model.startItem(id: x)\nif model.snapshot.itemId != x { return }'), [1])
@@ -91,18 +94,21 @@ class EveryPlaceTapHoldsForTerms(unittest.TestCase):
     def test_no_caller_checks_the_item_after_a_bare_start(self):
         offenders = []
         for path in sorted(APP.rglob('*.swift')):
-            if path.name in ALLOWED:
-                continue
-            for line in unheld_starts(path.read_text(encoding='utf-8')):
+            lines = path.read_text(encoding='utf-8').splitlines()
+            for line in unheld_starts('\n'.join(lines)):
+                if any(path.name == name and text in lines[line - 1] for name, text in ALLOWED):
+                    continue
                 offenders.append(f'{path.relative_to(ROOT)}:{line}')
         self.assertEqual(offenders, [], 'A tap that starts an item and then goes to a place in it loses that place behind '
                          'the Terms sheet (#6762). Use startItemOrHoldForTerms(id:thenAtPlace:), or add the file to ALLOWED '
                          'with the reason it goes nowhere after the start.')
 
     def test_every_allowed_file_still_has_such_a_start(self):
-        for name in ALLOWED:
+        for name, text in ALLOWED:
             with self.subTest(name):
-                self.assertTrue(unheld_starts((APP / name).read_text(encoding='utf-8')), f'{name} no longer needs ALLOWED')
+                lines = (APP / name).read_text(encoding='utf-8').splitlines()
+                self.assertTrue([n for n in unheld_starts('\n'.join(lines)) if text in lines[n - 1]],
+                                f'{name} ({text}) no longer needs ALLOWED')
 
     def test_the_answer_runs_the_held_tap_and_a_new_sheet_drops_it(self):
         gate = TERMS_GATE.read_text(encoding='utf-8')

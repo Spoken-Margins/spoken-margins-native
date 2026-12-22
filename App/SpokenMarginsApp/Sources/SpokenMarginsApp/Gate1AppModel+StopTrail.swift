@@ -232,8 +232,10 @@ extension Gate1AppModel {
         for _ in 0..<trail.sources.count {
             if snapshot.itemId != target.itemID {
                 StopTrailState.shared.isStartingFromTrail = true
+                let heldTarget = target // a later pass's source, not `stop`'s: the answer must not start the first one again
                 let held = startItemOrHoldForTerms(id: target.itemID, thenAtPlace: { model, _ in
-                    model.goToTrailStop(stop, in: trail, fromSavedPlace: fromSavedPlace) // the item is open now: no second start
+                    PlayQueueController.update(model) { $0.remove(heldTarget.itemID) }
+                    model.goToTrailStop(heldTarget, in: trail, fromSavedPlace: fromSavedPlace) // the item is open now: no second start
                 }).heldForTerms
                 StopTrailState.shared.isStartingFromTrail = false
                 if held { return } // the Terms sheet keeps the tap (#6762)
