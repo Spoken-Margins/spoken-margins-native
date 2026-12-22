@@ -343,6 +343,11 @@ enum Build23SenderAction: Equatable {
     case returnToSelect
     case advanceToReview
     case buildRecipientPreview
+    /// The shared item changed under a packet already made (#6109, "Check the feed again" took a feed block off): the
+    /// next share makes the packet again, so it carries the episode's audio.
+    case sharedItemChanged
+    /// A share tapped after `sharedItemChanged`: the old packet goes and a new one is made and sent the way asked.
+    case rebuildAndShare(Build23PendingShare)
     case presentSystemShare
     case returnFromSystemShare
     case cancel
@@ -398,6 +403,12 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
     /// What the sender asked for while the packet was still being made, or while voices were (#3750, #4647); delivered
     /// once the packet is ready. The view delivers it; the coordinator holds it so the wait can start the build.
     @Published var pendingShare: Build23PendingShare?
+    /// The packet on hand was made before the shared item changed (#6109): the next share makes a new one.
+    private(set) var packetOutdated = false
+    /// Counts discarded packets (any change to the selection, or going back to it). A send held for "Check the feed
+    /// again" compares it, so an edit made while it waited drops it even when no state the screen watches changed
+    /// (#6109, review of the #6681 audit fix).
+    private(set) var packetDiscards = 0
     /// A share tapped while voices were being made (#4647): which Margins it waits on. Nil when no share waits.
     @Published private(set) var sendWait: ShareSendWait?
     /// Set once every wait ended with voices that didn't come; it raises the failure alert.
@@ -926,6 +937,13 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
             stage = .review
         case .buildRecipientPreview:
             buildRecipientPreview()
+        case .sharedItemChanged:
+            packetOutdated = true
+        case .rebuildAndShare(let kind):
+            discardPreview(resetTo: .review)
+            pendingShare = kind
+            buildRecipientPreview()
+            if previewState != .building { pendingShare = nil }
         case .presentSystemShare:
             guard verifiedShareFileURL != nil else { return }
             stage = .share
@@ -1073,6 +1091,8 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
     }
 
     private func discardPreview(resetTo newStage: Build23SharingStage) {
+        packetOutdated = false // the next packet is made from the item as it is now (#6109)
+        packetDiscards += 1
         previewGeneration += 1
         previewTask?.cancel()
         previewTask = nil
@@ -1082,6 +1102,14 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
         previewState = .notBuilt
         stage = newStage
     }
+
+    /// "Check the feed again" on the share link's line (#6109): reads the shared item and its feed; a block taken off
+    /// makes the next share build a new packet.
+    #if SM_SHARE_LINK_CREATION
+    func shareLinkRepairLookup() -> ShareLinkRepairLookup {
+        ShareLinkFeedRecheck.lookup(model: model) { [weak self] in self?.send(.sharedItemChanged) }
+    }
+    #endif
 
     /// A send tap: one `share.selection` Diagnostics line (#4173).
     func recordShareSelection() {
