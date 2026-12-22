@@ -149,7 +149,16 @@ public enum LibraryCollectionImport {
     }
 
     /// A new pick with nothing to import makes no collection: an empty row the listener never asked for would only puzzle.
-    public static func savesCollection(_ start: Start) -> Bool { !(start.isNew && start.jobs.isEmpty) }
+    /// Except a folder holding a file the listener can fix (#6518, `LibraryFolderSkip.reason(forExtension:)`): its
+    /// collection is where they read which file and what to do, so it is saved with no items. A folder of only pictures
+    /// (nothing to fix), of only packets (they open on their own) or a link list whose every entry was skipped still
+    /// saves nothing, as before; the banner says why. A link list's skipped entry never matches: its reason is the list's.
+    public static func savesCollection(_ start: Start) -> Bool {
+        guard start.isNew, start.jobs.isEmpty else { return true }
+        return start.record.notAdded.contains { row in
+            LibraryFolderSkip.reason(forExtension: (row.name as NSString).pathExtension) == row.reason
+        }
+    }
 
     /// The one line shown when the import is done. `added` and `failed` count this pick's jobs; `notAdded` is what the
     /// walk could not take (a packet, a second copy of a file, an unreadable `.json`).
@@ -170,7 +179,8 @@ public enum LibraryCollectionImport {
         // skipped the first time (a packet, a second copy): those were reported then (#3769).
         if !isNew, added == 0, failed == 0 { return Summary(message: "“\(name)” is up to date.", kind: .success) }
         let missing = failed + notAdded
-        let missingWords = missing == 0 ? "" : " \(missing) couldn't be added."
+        // "not added", the words the collection's header and its group use (#6518).
+        let missingWords = missing == 0 ? "" : " \(missing) not added."
         if added == 0 {
             if missing == 0 {
                 return isNew

@@ -1769,7 +1769,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "The tile's help line tells a new listener about 'A Listening Edition collection (.json) or a Margins packet (.spokenmargins)' (ExperienceAddSourceFlow.swift:401), expert-only formats on a first-day screen.",
+   "notes": "The tile's help line tells a new listener about 'A Listening Edition collection (.json) or a Margins packet (.spokenmargins)' (ExperienceAddSourceFlow.swift:401), expert-only formats on a first-day screen. A picked folder names what it left out (#6518): its collection ends with a Not added group, each file to fix with its fix (LibraryFolderSkip), pictures and other files named in folded lines, and Choose the folder again.",
    "role": "step",
    "distinct_because": "starts from a file in Files, not a link"
   },
@@ -3026,7 +3026,7 @@
     "design_ref": "#5689 Design 2026-12-02; #5637 Design 2026-12-02"
    },
    "status": "shipped",
-   "notes": "NextMarginPill.swift:4-7. Same job as Skip to your Margins on the item screen; the two sit on different screens. #5803: over the compact dock on Timeline and Margins the pill has a lane of its own, so the list ends above it; it still floats over Now. #5623: on its side, on Timeline and Margins, the pill has a lane in the controls column when it fits whole; it floats over Now, and over the pane when the column has no room. On its side, on Timeline and Margins, the pill outranks the title for the column's room (#5623). Web (#5857): after the last of a sender's Margins, once every one was heard, the pill says 'That was X's last Margin'; a tap hides it, and it waits for the answer row and the app card.",
+   "notes": "NextMarginPill.swift:4-7. Same job as Skip to your Margins on the item screen; the two sit on different screens. #5803: over the compact dock on Timeline and Margins the pill has a lane of its own, so the list ends above it; it still floats over Now. #5623: on its side, on Timeline and Margins, the pill has a lane in the controls column when it fits whole; it floats over Now, and over the pane when the column has no room. On its side, on Timeline and Margins, the pill outranks the title for the column's room (#5623). Web (#5857): after the last of a sender's Margins, once every one was heard, the pill says 'That was X's last Margin'; a tap hides it, and it waits for the answer row and the app card. Web (#6682): the pill no longer floats; it sits in a lane at the top of the bottom dock whose room is always kept, on Now and Margins, taking turns with the answer row and Sent.",
    "role": "step"
   },
   {
@@ -4826,7 +4826,8 @@
    ],
    "siblings": [
     "footnote-card",
-    "timeline-and-pictures"
+    "timeline-and-pictures",
+    "now-text-jump"
    ],
    "origin": {
     "issue": "#1547 (bug fix; feature predates it)",
@@ -4837,6 +4838,55 @@
    "status": "shipped",
    "notes": "Two doors: tap a passage on the Now pane (PlaybackScreen.swift:268) or the Text icon inside Listening options (PlaybackScreen.swift:1254). Find in text sits only on the Timeline pane's toolbar (PlaybackScreen.swift:476).",
    "role": "control"
+  },
+  {
+   "id": "now-text-jump",
+   "name": "Play from a sentence on Now",
+   "job": "find a place in an item",
+   "use_cases": [
+    "articles",
+    "papers"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "c.first_sound"
+   ],
+   "before": "art.listening",
+   "after": "art.listening",
+   "entry": {
+    "screen": "PlaybackScreen",
+    "taps_from_launch": 1,
+    "cite": "PlaybackLivePassageView.swift (NowSceneRow.jumpStrip)"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "playback moves to a sentence",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "record-margin-button",
+    "written-margin"
+   ],
+   "fed_by": [
+    "now-playing-player"
+   ],
+   "siblings": [
+    "source-text-peek",
+    "timeline-and-pictures",
+    "footnote-card"
+   ],
+   "origin": {
+    "issue": "#5936",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#5936 Design 2026-12-21 (https://claude.ai/artifact/Rs3tafyK9SkgFiv4YYoLtr)"
+   },
+   "status": "merged-unproven",
+   "notes": "A rewind or fast-forward mark in the gutter of every sentence but the playing one; a tap on that strip seeks to the sentence's start and keeps the play state. A row with a Margin shows its diamond instead. The sentence tap still opens the reader.",
+   "role": "control",
+   "distinct_because": "the only door at sentence grain from the text being read"
   },
   {
    "id": "spoken-note",

@@ -7,6 +7,7 @@
 | `schemas/` | JSON Schemas (draft 2020-12). The portable ones are listed below; the rest describe app-internal fixtures. |
 | `examples/packets/` | Example `.spokenmargins` packets, valid and invalid, and `expectations.json`: what the shipped readers did with each. |
 | `tools/spoken_margins_format.py` | The reference reader and validator. Python 3.10+, standard library only for packets. |
+| `tools/quote_check.py` | Checks link-list stop quotes the way the app places them (found, not found, ambiguous, too short), for an AI to run before it sends stops (#6472). Standard library only. `fixtures/quote-check/cases.json` is the table it and the Swift resolver are both tested on. |
 | `fixtures/`, `traces/` | Test fixtures and behaviour traces, bundled into the app. |
 | `docs/` | Product and architecture notes. |
 
