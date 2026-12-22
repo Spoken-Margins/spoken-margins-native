@@ -54,6 +54,9 @@ PREFIX = 'claude/'
 BASE = 'main'
 MAX_AGE_DAYS = 7
 HISTORY = 20
+# A dispatched run leaves a branch pushed this recently to that branch's own dispatch (#6691); the scheduled sweep and
+# the dispatched runs after this long pick it up if its own dispatch failed.
+OWN_DISPATCH_GRACE = dt.timedelta(minutes=10)
 ALLOWED_LABELS = frozenset({'automerge'})
 # Branch names GitHub allows that are also safe to echo into a summary; a workflow_dispatch input is held to this too.
 BRANCH_RE = re.compile(r'^claude/[A-Za-z0-9._/-]{1,200}$')
@@ -322,13 +325,30 @@ def has_request_headline(history: list[dict]) -> bool:
     return any(HEADLINE_RE.match(c.get('messageHeadline') or '') and is_empty(c) for c in history)
 
 
+def waited_past_own_dispatch(refs: list[dict], now: dt.datetime) -> set[str]:
+    """Branch names whose tip is at least OWN_DISPATCH_GRACE old: their own session's dispatch would have run by now."""
+    names = set()
+    for ref in refs:
+        when = (ref.get('target') or {}).get('committedDate')
+        if when and now - parse_time(when) >= OWN_DISPATCH_GRACE:
+            names.add(PREFIX + (ref.get('name') or ''))
+    return names
+
+
 def find(gh: GitHub, now: dt.datetime, extra: list[str] | None = None) -> list[str]:
     """Most recent `claude/` branches have no PR and never ask for one (188 of 338 on 2026-11-23), so first read only
     first lines, then full messages for the few branches whose first lines include a request.
 
-    Every run is a full sweep, a dispatch for one branch included (`extra` only adds names): the VPS backstop and the
-    sweep's rule 15 count any run as one, so a branch-only run must not leave another session's failed dispatch behind."""
-    names = sorted(set(recent_candidates(gh.claude_refs(), now)) | set(extra or []))
+    A scheduled run (no `extra`) sweeps every branch. A dispatched run takes its own branch, and another branch only
+    once that branch's tip is OWN_DISPATCH_GRACE old (#6691): a fresh branch is left to its own session's dispatch, so a
+    run for branch A never picks a branch B pushed at the same moment. It still rescues an older one, because the VPS
+    backstop and the sweep's rule 15 count any run as one, so a dispatched run must not leave another session's failed
+    dispatch behind."""
+    refs = gh.claude_refs()
+    candidates = set(recent_candidates(refs, now))
+    if extra:
+        candidates = (candidates & waited_past_own_dispatch(refs, now)) | set(extra)
+    names = sorted(candidates)
     if not names:
         return []
     refs, headlines = gh.branches(names, full=False)

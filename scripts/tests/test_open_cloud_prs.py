@@ -384,6 +384,22 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(ocp.open_prs(gh, ['claude/asks'], NOW, log=lines.append), ([], 1))
         self.assertIn('NOT closed', lines[0])
 
+    def test_a_dispatch_for_branch_a_never_picks_a_branch_b_pushed_at_the_same_moment(self):
+        # #6691: two sessions pushed and dispatched two seconds apart; each run picked both branches.
+        just_now = '2026-11-23T17:59:00Z'
+        branches = {'claude/a': (ref('a', when=just_now), [empty('a1', REQUEST)]),
+                    'claude/b': (ref('b', when=just_now), [empty('b1', REQUEST)])}
+        gh, _ = fake_github(branches)
+        self.assertEqual(ocp.find(gh, NOW, ['claude/a']), ['claude/a'])
+        self.assertEqual(ocp.find(gh, NOW, ['claude/b']), ['claude/b'])
+        self.assertEqual(ocp.find(gh, NOW), ['claude/a', 'claude/b'])  # the scheduled sweep takes both
+
+    def test_a_dispatch_rescues_a_branch_once_its_own_dispatch_had_time_to_run(self):
+        branches = {'claude/a': (ref('a', when='2026-11-23T17:59:00Z'), [empty('a1', REQUEST)]),
+                    'claude/b': (ref('b', when='2026-11-23T17:50:00Z'), [empty('b1', REQUEST)])}
+        gh, _ = fake_github(branches)
+        self.assertEqual(ocp.find(gh, NOW, ['claude/a']), ['claude/a', 'claude/b'])
+
     def test_a_refused_label_is_a_failure_and_the_pr_still_counts_as_opened(self):
         gh, _ = fake_github(self.BRANCHES, fail_label=True)
         lines = []
