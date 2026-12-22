@@ -105,6 +105,28 @@ final class WriteInsteadOverAHeldVoiceAppTests: XCTestCase {
         try await assertVoicePlaysOnAfterTheWriting(fixture)
     }
 
+    /// Desk step 6 on b6c972d0: a written reply over D1's held voice, with the item's resume handed to the open Margin
+    /// (an interruption that ended while it was open, #4831). Save played the item, the item playing stopped D1's voice,
+    /// and the card read "Your Margin is saved" while the voice should have played. Now the item waits for the voice.
+    func testSaveOfAReplyWithTheItemsResumeHandedToTheMarginLetsTheVoicePlayFirst() async throws {
+        let fixture = try await friendsVoicePlaying()
+        defer { fixture.cleanUp() }
+        let model = fixture.model
+
+        model.beginInterjection()
+        try await fixture.waitUntil("the Margin records") { model.snapshot.isRecording }
+        model.switchRecordingToWrittenMargin()
+        XCTAssertNotNil(model.writtenMarginDraft?.reply, "precondition: a reply to the friend's Margin")
+        XCTAssertTrue(try XCTUnwrap(model.engine).deferResumeToWrittenCapture(), "iOS hands the item's resume to the open Margin")
+
+        model.saveWrittenMargin(text: "An answer")
+
+        XCTAssertEqual(model.diagnostics["marginReply.heldVoiceItem"], "returnGivenToVoice")
+        let stage = try XCTUnwrap(model.pinnedMarginCard?.stage, "a card is up")
+        XCTAssertTrue([.loading, .speaking, .voicePaused].contains(stage), "the card shows the friend's voice, not the saved card: \(stage)")
+        try await assertVoicePlaysOnAfterTheWriting(fixture)
+    }
+
     /// Must not break #6157: a written Margin over a friend's Margin answers it, and still does over the held voice.
     func testTheWrittenMarginOverTheHeldVoiceStillAnswersIt() async throws {
         let fixture = try await friendsVoicePlaying()

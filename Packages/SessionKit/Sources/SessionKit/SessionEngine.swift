@@ -153,6 +153,8 @@ public final class SessionEngine {
     private var pendingWrittenInterjection: WrittenInterjectionCapture?
     /// A system interruption ended while a written Margin was open, so the item resumes when the capture closes (#4831).
     private var resumeWhenWrittenCaptureCloses = false
+    /// A friend's voice plays first when the open written Margin closes (#6777): Save or Cancel leaves the item paused.
+    private var writtenCaptureClosesPaused = false
     /// Counts the listener's transport commands (Play, Pause, a seek, a skip, a jump), so a retry of a refused resume
     /// can tell the listener has acted without reading it from the place, which a step-back or a skip to the same place
     /// can fake (#4846). Not counted: the system's own pause, a rate or voice change, and the resume after an
@@ -516,8 +518,21 @@ public final class SessionEngine {
 
     /// Whether the source plays on once the written Margin that just closed is saved or cancelled.
     private func takeResumeWhenWrittenCaptureCloses(_ capture: WrittenInterjectionCapture) -> Bool {
-        defer { resumeWhenWrittenCaptureCloses = false }
-        return capture.wasPlaying || resumeWhenWrittenCaptureCloses
+        defer { resumeWhenWrittenCaptureCloses = false; writtenCaptureClosesPaused = false }
+        return !writtenCaptureClosesPaused && (capture.wasPlaying || resumeWhenWrittenCaptureCloses)
+    }
+
+    /// A friend's voice is held over the open written Margin and plays on when it closes (#6777). Save or Cancel then
+    /// leaves the item paused: playing it would start the item under the voice, and the app stops a friend's voice the
+    /// moment the item plays. Returns whether the close would have played the item (it was playing when the Margin
+    /// began, or an interruption's resume was handed to the Margin, #4831), so the caller gives that return to the
+    /// voice, which plays the item when it ends. Call it just before Save or Cancel: a resume handed over later counts too.
+    public func keepItemPausedWhenWrittenCaptureCloses() -> Bool {
+        guard let capture = pendingWrittenInterjection else { return false }
+        let owed = capture.wasPlaying || resumeWhenWrittenCaptureCloses
+        resumeWhenWrittenCaptureCloses = false
+        writtenCaptureClosesPaused = true
+        return owed
     }
 
     /// Resumes after the system ended an interruption. A podcast or recording first steps back by
@@ -2244,6 +2259,7 @@ public final class SessionEngine {
             )
             pendingWrittenInterjection = capture
             resumeWhenWrittenCaptureCloses = false
+            writtenCaptureClosesPaused = false
             publish(status: .paused, phase: session.phase)
             return capture
         } catch {
@@ -2471,9 +2487,11 @@ public final class SessionEngine {
               session.itemId == capture.itemId else {
             throw SessionKitError.invalidCommandForState("cancelWrittenInterjection")
         }
-        try restoreWrittenInterjectionTransport(wasPlaying: capture.wasPlaying || resumeWhenWrittenCaptureCloses, session: session)
+        try restoreWrittenInterjectionTransport(
+            wasPlaying: !writtenCaptureClosesPaused && (capture.wasPlaying || resumeWhenWrittenCaptureCloses), session: session)
         pendingWrittenInterjection = nil
         resumeWhenWrittenCaptureCloses = false
+        writtenCaptureClosesPaused = false
         return snapshot
     }
 
@@ -2494,6 +2512,7 @@ public final class SessionEngine {
             wasPlaying: false, replyTo: capture.replyTo
         )
         pendingWrittenInterjection = restored
+        writtenCaptureClosesPaused = false // a new Margin decides for itself (#6777)
         publish(status: .paused, phase: session.phase)
         return restored
     }
@@ -2990,6 +3009,7 @@ public final class SessionEngine {
         currentSession = session
         try persistSession(session)
         pendingWrittenInterjection = capture
+        writtenCaptureClosesPaused = false // a new Margin decides for itself (#6777)
         publish(status: .paused, phase: session.phase)
         return capture
     }

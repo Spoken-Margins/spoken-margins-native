@@ -607,6 +607,7 @@ extension Gate1AppModel {
     func saveWrittenMargin(text: String) {
         guard let draft = writtenMarginDraft, let engine else { return }
         do {
+            handItemReturnToHeldVoice(engine) // before the save plays the item under a friend's held voice (#6777)
             snapshot = try engine.saveWrittenInterjection(captureId: draft.capture.id, text: text)
             listeningSignals.writtenMargin(itemId: draft.capture.itemId, text: text)
             marginCapture.closeDraft()
@@ -638,6 +639,7 @@ extension Gate1AppModel {
     func cancelWrittenMargin() {
         guard let draft = writtenMarginDraft, let engine else { return }
         do {
+            handItemReturnToHeldVoice(engine) // #6777, as for Save
             snapshot = try engine.cancelWrittenInterjection(captureId: draft.capture.id)
             marginCapture.closeDraft()
             settleCardHeldByCapture(answering: draft.reply?.link) // #6350

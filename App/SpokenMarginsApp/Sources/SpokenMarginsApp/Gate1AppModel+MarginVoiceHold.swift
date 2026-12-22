@@ -80,6 +80,18 @@ extension Gate1AppModel {
         diagnostics["marginReply.heldVoice"] = "keptForWriting:\(playing.id)"
     }
 
+    /// Just before a written Margin's Save or Cancel over a friend's held voice (#6777): the item stays paused, and a
+    /// return the close owed (the item was playing, or an interruption's resume was handed to the Margin, #4831) goes to
+    /// the voice, which plays the item when it ends. Without this the close played the item, and the item playing stops a
+    /// friend's voice (`snapshot` didSet), so the card went to "Your Margin is saved" and the voice was gone (Test Desk,
+    /// #6768 at b6c972d0, step 6).
+    func handItemReturnToHeldVoice(_ engine: SessionEngine) {
+        guard marginCapture.voiceHeldForWriting != nil, playingImportedCommentary != nil, importedCommentaryIsPaused else { return }
+        let owed = engine.keepItemPausedWhenWrittenCaptureCloses()
+        diagnostics["marginReply.heldVoiceItem"] = owed ? "returnGivenToVoice" : "nothingOwed"
+        if owed { sharedMarginReturn.voiceStarted(returnToSource: true) }
+    }
+
     /// The written Margin is done: the friend's voice it kept plays on from where it stopped (one the listener had paused
     /// stays paused, for Play), and the source follows it when it ends, as the voice's own return claim says.
     func playOnVoiceHeldForWriting() {
