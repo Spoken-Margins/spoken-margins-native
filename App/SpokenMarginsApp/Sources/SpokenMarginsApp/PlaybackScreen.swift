@@ -45,8 +45,11 @@ struct PlaybackScreen: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.firstRunGuide) private var firstRunGuide
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    /// The floating cards' height over the pane's bottom (#6512): the Now page's end leaves this much room.
-    @State private var floatingCardsHeight: CGFloat = 0
+    /// The room the Now page's end leaves for the floating cards over the pane's bottom (#6512): the tallest they have been
+    /// this visit, so a card leaving on its own never shortens the page under a listener at its end.
+    @State private var floatingEndRoom = FloatingEndRoom()
+    /// The pane's visible height over the dock, which the floating stack never rises past (`FloatingStackCap`).
+    @State private var floatingPaneRoom: CGFloat = 0
     /// The footnote card the listener closed (#6512), held here, outside the card slot `ViewThatFits` draws twice.
     @State private var closedFootnote: FootnoteCard?
     /// The follow card's and the feedback tag's last heights in the floating stack: the cards' cap leaves them room.
@@ -386,8 +389,9 @@ struct PlaybackScreen: View {
             // pane's layout (`NextMarginPillClearance.pageEnd`, #5728).
             .padding(.bottom, CGFloat(NextMarginPillClearance.pageEnd(dockHidden: timelineDock.hidesDock, onNow: true)))
             // And room for the floating cards, so the last Nearby Margins rows scroll clear of a card that stays up for a
-            // whole friend's listen (#6512). Only the page's end grows: nothing on screen moves.
-            .padding(.bottom, floatingCardsHeight)
+            // whole friend's listen (#6512). Only the page's end grows, and it never shrinks during the visit: a card
+            // leaving on its own made the page shorter and moved every row under a listener at its end (audit on a3656c9).
+            .padding(.bottom, CGFloat(floatingEndRoom.points))
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity, alignment: .top)
         }
@@ -500,12 +504,30 @@ struct PlaybackScreen: View {
         // have a button shift underneath someone's finger... if it does cover up the button, it should be dismissible").
         // Each card has its own close: Dismiss, Not now, or the ✕ on the footnote card and the tag. A failure about this
         // listen hides the top banner, so the tag stays in sight on Timeline and Margins too (#430).
+        // The pane's visible height over the dock (or the split's switch row), read where the cards float.
         .overlay(alignment: .bottom) {
-            floatingCards
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { floatingCardsHeight = $0 }
-                // Above Next Margin's lane when it floats over the pane, so neither covers the other.
-                .padding(.bottom, pillDrawnOverPane ? CGFloat(NextMarginPillClearance.points) : 0)
+            Color.clear
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { floatingPaneRoom = $0 }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
+        .overlay(alignment: .bottom) {
+            // The whole stack, the follow card and the tag included, stays within the pane's visible height and scrolls
+            // past it: in a short window it rose past the pane's top, under the bar (audit on a3656c9).
+            FloatingStackCap(cap: floatingPaneRoom > 0 ? floatingPaneRoom - floatingCardsLift : nil) { floatingCards }
+                // Opaque, so the passage never shows through their words (#5016), with a soft edge above so they read as
+                // over the page. Outside the scroll, so its clip never cuts the edge.
+                .background(AppColors.listeningBackground)
+                .shadow(radius: 10, y: -4) // the system shadow colour: no new tint to audit
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { floatingEndRoom.measured(Double($0)) }
+                // Above Next Margin's lane when it floats over the pane, so neither covers the other.
+                .padding(.bottom, floatingCardsLift)
+        }
+    }
+
+    /// How far the floating cards sit above the pane's bottom: Next Margin's lane when it floats over the pane.
+    private var floatingCardsLift: CGFloat {
+        pillDrawnOverPane ? CGFloat(NextMarginPillClearance.points) : 0
     }
 
     /// Whether the follow card's place is in the floating stack: Now, once the item is finished (#6512).
@@ -514,10 +536,11 @@ struct PlaybackScreen: View {
     }
 
     /// The cards' cap inside the floating stack (#6512): the slot's cap less the lift above Next Margin and the follow
-    /// card's and the tag's room, never below the card's floor, so the stack never rises under the bar.
+    /// card's and the tag's room, never below the card's floor. Where the floor and the rest outgrow the pane, the whole
+    /// stack scrolls in `FloatingStackCap`, so it never rises under the bar.
     private var floatingCardsCap: CGFloat? {
         pinnedSlotCap.map { cap in
-            let lift = pillDrawnOverPane ? CGFloat(NextMarginPillClearance.points) : 0
+            let lift = floatingCardsLift
             let follow = followCardFloats ? floatingFollowHeight : 0
             let tag = !model.recordingNavigationIsLocked && model.playbackFeedbackTag != nil ? floatingTagHeight : 0
             return max(cap - lift - follow - tag,
@@ -527,8 +550,7 @@ struct PlaybackScreen: View {
 
     /// The cards and the feedback tag that float over the pane's bottom (#6512). The cards as a whole are held to the
     /// card cap and scroll past it (#6352): a card with no cap of its own (the speech ask, before it had one) filled the
-    /// pane on its side at accessibility-large. The scroll is there only while the cards overflow. Opaque, so the passage
-    /// never shows through their words (#5016), with a soft edge above so they read as over the page.
+    /// pane on its side at accessibility-large. The scroll is there only while the cards overflow.
     @ViewBuilder
     private var floatingCards: some View {
         VStack(spacing: 0) {
@@ -541,8 +563,8 @@ struct PlaybackScreen: View {
                     .frame(maxWidth: .infinity)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { floatingFollowHeight = $0 }
             }
-            // The whole floating stack stays within the pane's visible height: the cards' cap gives up the lift above Next
-            // Margin and the room the follow card and the tag take (audit on e3c9807), down to the card's floor.
+            // The cards' cap gives up the lift above Next Margin and the room the follow card and the tag take (audit on
+            // e3c9807), down to the card's floor; `FloatingStackCap` holds the whole stack to the pane.
             PinnedSlotHeightCap(maxHeight: floatingCardsCap) {
                 ViewThatFits(in: .vertical) {
                     AnyView(pinnedSlotCards)
@@ -563,8 +585,6 @@ struct PlaybackScreen: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { floatingTagHeight = $0 }
             }
         }
-        .background(AppColors.listeningBackground)
-        .shadow(radius: 10, y: -4) // the system shadow colour: no new tint to audit
     }
 
     /// The cards floating over Now, top to bottom; at most one of the friend's card, the footnote card and the speech ask
@@ -664,6 +684,9 @@ struct PlaybackScreen: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("playback.screen")
                 .announcesScreenChange()
+                // A new item, or a new visit to Now, starts the floating cards' end room from what floats then (#6512).
+                .onChange(of: model.selectedItem.id) { _, _ in floatingEndRoom.newVisit() }
+                .onChange(of: selectedPane) { _, pane in if pane == .now { floatingEndRoom.newVisit() } }
                 .onChange(of: model.marginMoment?.target.marginId) { _, target in
                     // A jump from the Margins tab stays there, where its row shows it playing (prototype v3, #3216).
                     if target != nil, selectedPane != .margins { selectedPane = .now }
@@ -1030,7 +1053,10 @@ struct PlaybackScreen: View {
             // A card floats over the pane above the dock and its words scroll inside it, so the dock never gives way to
             // one: giving way moved the dock's buttons when a friend's Margin came on its own (#6512, was #5483). A little
             // of the Now pane stays, down to play/pause.
-            cardShowing: false, reserve: CGFloat(BoundedDockHeight.nowPaneReserve),
+            // The reserve holds the floating cards' floor and their lift above Next Margin, fixed for the layout (audit on
+            // a3656c9: with 116 pt the stack rose past the pane's top on an iPhone SE at accessibility5).
+            cardShowing: false, reserve: CGFloat(BoundedDockHeight.nowPaneReserve(
+                floatingCardLift: pillFloatsOverPane ? NextMarginPillClearance.points : 0)),
             availableHeight: paneAreaHeight
         ) {
             // The progress bar and both times are pinned at the dock's top at accessibility sizes, so they never scroll

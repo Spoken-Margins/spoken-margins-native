@@ -74,3 +74,28 @@ struct SplitPaneHeightBound: ViewModifier {
         ProposedHeightBound(bounded: bounded) { content }
     }
 }
+
+/// Floating content held to `cap` points (#6512): its own height while that fits, else the cap with the content
+/// scrolling and its bottom in view. The Now pane's floating cards, follow card and feedback tag never rise past the
+/// pane's top this way, whatever arrives together (audit on a3656c9: under the bar in a short window). One copy of the
+/// content in a scroll view that stays put, so the cards' state is never drawn twice and never rebuilt when the stack
+/// starts or stops scrolling.
+struct FloatingStackCap<Content: View>: View {
+    let cap: CGFloat?
+    @ViewBuilder let content: () -> Content
+    @State private var natural: CGFloat = 0
+
+    var body: some View {
+        let limit = cap.map { max($0, 0) }
+        let fits = limit.map { natural <= $0 + 0.5 } ?? true
+        ScrollView(.vertical) {
+            content()
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { natural = $0 }
+        }
+        .scrollDisabled(fits)
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicators(fits ? .hidden : .automatic)
+        .defaultScrollAnchor(.bottom)
+        .frame(height: limit.map { min(natural, $0) } ?? natural)
+    }
+}

@@ -196,4 +196,31 @@ final class BoundedDockHeightTests: XCTestCase {
         XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 420, container: 852, pinned: 82, floor: floor,
                                                          reserve: BoundedDockHeight.nowPaneReserve, keepClear: 120), 344, accuracy: 0.001)
     }
+
+    // MARK: - #6512: the Now pane keeps the floating cards' floor
+
+    func testTheNowPaneKeepsTheFloatingCardsFloorAndTheLiftAboveNextMargin() {
+        let floor = PlayerSplitLayout.pinnedCardFloor + PlayerSplitLayout.pinnedCardPadding
+        XCTAssertEqual(BoundedDockHeight.nowPaneReserve(floatingCardLift: 60), floor + 60, accuracy: 0.001)
+        XCTAssertEqual(BoundedDockHeight.nowPaneReserve(floatingCardLift: 0), floor, accuracy: 0.001)
+        XCTAssertGreaterThanOrEqual(BoundedDockHeight.nowPaneReserve(floatingCardLift: 0), BoundedDockHeight.nowPaneReserve,
+                                    "Back to playing's band must still fit")
+        XCTAssertEqual(BoundedDockHeight.nowPaneReserve(floatingCardLift: -10), floor, accuracy: 0.001)
+    }
+
+    /// Upright on an iPhone SE at accessibility5 (about 600 pt under the bar, a 78 pt pinned switch, 350 pt from the
+    /// transport down): with the old 116 pt reserve the dock left the pane 116 pt and the 160 pt stack and the 60 pt lift
+    /// rose past the pane's top (audit on a3656c9). With the floating reserve, the pane holds them. Play/pause's fixed
+    /// floor still comes first in a window too short for both.
+    func testTheDockLeavesTheFloatingStackRoomUprightOnAnIPhoneSEAtAccessibility5() {
+        let container = 600.0, pinned = 78.0, lift = 60.0
+        let stack = PlayerSplitLayout.pinnedCardFloor + PlayerSplitLayout.pinnedCardPadding + lift
+        let old = BoundedDockHeight.scrollingHeight(content: 420, container: container, pinned: pinned, floor: 350,
+                                                    reserve: BoundedDockHeight.nowPaneReserve)
+        XCTAssertLessThan(container - pinned - old, stack, "the case this guards: the old reserve left less than the stack")
+        let rows = BoundedDockHeight.scrollingHeight(content: 420, container: container, pinned: pinned, floor: 350,
+                                                     reserve: BoundedDockHeight.nowPaneReserve(floatingCardLift: lift))
+        XCTAssertGreaterThanOrEqual(container - pinned - rows + 0.001, stack)
+        XCTAssertGreaterThanOrEqual(rows, BoundedDockHeight.scrollingFloor)
+    }
 }

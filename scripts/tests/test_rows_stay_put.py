@@ -20,14 +20,22 @@ class RowsStayPutTests(unittest.TestCase):
     def test_now_cards_float_over_the_pane_instead_of_its_top_inset(self):
         playback = _strip((APP / "PlaybackScreen.swift").read_text())
         pane = playback[playback.index("private func paneStack"):playback.index("private var floatingCardsCap")]
-        self.assertIn(".overlay(alignment: .bottom) {\n            floatingCards", pane)
+        # The whole stack is held to the pane's visible height and scrolls past it (audit on a3656c9).
+        self.assertRegex(pane, r"\.overlay\(alignment: \.bottom\) \{\s*FloatingStackCap\(cap: [^\n]*\) \{ floatingCards \}")
         self.assertNotIn("pinnedSlotCards", pane.split("floatingCards")[0])
+        # The page's end room is the tallest the cards have been this visit, never their live height (audit on a3656c9).
+        self.assertIn(".padding(.bottom, CGFloat(floatingEndRoom.points))", playback)
+        self.assertNotIn("floatingCardsHeight", playback)
+        # The dock leaves Now the floating stack's floor and its lift, whether or not a card is up.
+        self.assertIn("reserve: CGFloat(BoundedDockHeight.nowPaneReserve(\n                floatingCardLift: pillFloatsOverPane",
+                      playback)
         self.assertNotIn("ArrivalFollowCard()", playback[playback.index("private func nowScrollView"):
                                                          playback.index("private func paneStack")])
         # The dock never gives way to a card, and the title keeps its size while one is up.
         self.assertIn("cardShowing: false", playback)
         self.assertIn("private static let titleMode = PlaybackTitleMode.full", playback)
-        self.assertNotIn("PlaybackTitleMode.choose(", playback)
+        # On its side the pane line may stand in for the title (#5490), but a friend's card never makes it compact.
+        self.assertNotRegex(playback, r"PlaybackTitleMode\.choose\(cardSlotHeld: (?!false)")
 
     def test_the_closed_footnote_is_held_outside_the_twice_drawn_slot(self):
         playback = _strip((APP / "PlaybackScreen.swift").read_text())
@@ -41,8 +49,9 @@ class RowsStayPutTests(unittest.TestCase):
         list_part = body[:body.index(".overlay(alignment: .bottom)")]
         self.assertNotIn("ClipboardLinkOfferCard(", list_part)
         self.assertIn(".padding(.bottom, miniPlayerClearance + 12)", body)
-        self.assertIn(".contentMargins(.bottom, clipboardCardFloats ? clipboardCardHeight + 12 : 0, for: .scrollContent)",
-                      body)
+        # The list's end room holds until the next visit: a card leaving on its own never shortens it (audit on a3656c9).
+        self.assertIn("CGFloat(clipboardEndRoom.points) + 12", body)
+        self.assertNotIn("clipboardCardHeight", library)
 
     def test_screens_that_hold_arrivals_start_a_visit(self):
         for name in ["ExperienceLibraryScreen.swift", "ExperienceMarginsScreen.swift", "ExperienceSourcesScreen.swift",

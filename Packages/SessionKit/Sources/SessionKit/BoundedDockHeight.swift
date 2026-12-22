@@ -57,6 +57,16 @@ public enum BoundedDockHeight {
     /// iPhone SE in landscape at accessibility3 and 5 (branch-t3 on 408e714 and 4dc23f9: 6 pt of page above it).
     public static let nowPaneReserve: Double = backToPlayingBandMost + tapTarget + 6
 
+    /// The Now pane's reserve in the stacked layout, where cards float over the pane's bottom (#6512): never less than
+    /// the floating stack's floor, a card's headline and two stacked buttons inside its padding
+    /// (`PlayerSplitLayout.pinnedCardFloor` + `pinnedCardPadding`), lifted by `floatingCardLift` above Next Margin when
+    /// that floats over the pane. With only `nowPaneReserve` (116 pt) left on an iPhone SE at accessibility5, the stack's
+    /// 160 pt floor and the 60 pt lift rose past the pane's top, under the bar (audit on a3656c9). The reserve is fixed for
+    /// the layout, never tied to a card being up, so the dock's buttons stay put when a friend's Margin comes on its own.
+    public static func nowPaneReserve(floatingCardLift: Double) -> Double {
+        max(nowPaneReserve, PlayerSplitLayout.pinnedCardFloor + PlayerSplitLayout.pinnedCardPadding + max(floatingCardLift, 0))
+    }
+
     /// Back to playing's band in landscape at its tallest, as measured on branch-t3 (4dc23f9): a 58 pt button, whose
     /// text stops at accessibility3 there, and 4 pt above and below it (`NowBackToPlayingBand`, #5479).
     public static let backToPlayingBandMost: Double = 66
