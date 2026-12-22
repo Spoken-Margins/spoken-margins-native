@@ -968,9 +968,10 @@ KNOWN = {
     # A hosted Mac job that never gets a runner leaves its check queued; GitHub cancels it after 24 hours and the
     # merge-stall watch (not modelled) opens its issue after an hour. The pool is GitHub's.
     'web/*/mac-no-runner/*: silent-stuck': 'GitHub-hosted runner pool; merge-stall watch',
-    # (A PR armed by a token-made label is queued only by the bridge's sweep. With the VPS backstop down or its token
-    # refused, it was silent-stuck or slow here (#4866) until the hourly dispatch's outside watch started the sweep
-    # itself and opened its issue, scripts/merge_outside_watch.py, #6509.)
+    # (Every armed PR is queued only by the bridge's sweep: since #6453 the bridge no longer starts on
+    # `pull_request_target`, so this holds for every arming, not only a token-made label (#4866). With the VPS backstop
+    # down or its token refused, it was silent-stuck or slow here until the hourly dispatch's outside watch started the
+    # sweep itself and opened its issue, scripts/merge_outside_watch.py, #6509.)
     # A Mac job that waits more than two hours for a runner on a PR merges late; capacity, not orchestration.
     'web/*/mac-slow-once/*: slow': 'GitHub-hosted runner pool',
 }

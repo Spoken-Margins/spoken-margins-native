@@ -5,6 +5,14 @@ Agents already arm a PR by adding `automerge` (AGENTS.md, the lane-request skill
 one interface means no session's instructions have to change in the hour the queue goes on: this script turns the
 label into the queue's own commands. merge-queue-label-bridge.yml runs it from main's copy, never the PR's.
 
+How it starts (#6453): only from `schedule` and `workflow_dispatch` (the VPS backstop fires one when none began in the
+last 15 minutes), never from a PR event, since GitHub blocks `pull_request_target` in public repositories since
+2026-12-02 and the job holds the App's key. So arming takes up to about 15 minutes, not seconds, and what the PR events
+used to do the sweep reads from each PR's timeline: a re-arm (`automerge` added after `needs-fix`, `rearmed_since_fix`)
+and a label taken off a PR set to merge (`label_removed_since_set`). Before it queues, the same run's first step has
+run merge_queue_dequeued.py --sweep, and a PR whose latest removal from the queue that script has not marked is never
+queued (`unmarked_removal`): mark first, queue second.
+
 - Label added: `needs-fix` comes off (adding `automerge` again is how an author says "fixed", as with the old lane),
   then the PR is queued with `gh pr merge <n>`, no method flag. With a required merge queue that enables auto-merge,
   so GitHub queues the PR once its required checks pass. "Already queued" counts as done.
@@ -14,7 +22,7 @@ label into the queue's own commands. merge-queue-label-bridge.yml runs it from m
   `converted_to_draft`).
 - A PR carrying `needs-fix` is never queued by the sweep or an edit. merge_queue_dequeued.py adds it, and removes
   `automerge`, when a merge group fails, so a failing PR is queued again only after someone re-arms it. Without
-  this the 15-minute sweep would queue it again at once, rebuilding every group behind it, four times an hour.
+  this the sweep would queue it again at once, rebuilding every group behind it, each time it ran.
 - A PR that left the queue because its jobs failed outside its code (merge_queue_dequeued.py, #4940) keeps `automerge`
   and carries a `setup-retry not-before=<time>` marker in the notifier's comment. Until that time the sweep and an
   edit leave it unqueued (one line says so); after it, the sweep queues it once, as for any armed PR. A person adding
@@ -24,21 +32,20 @@ label into the queue's own commands. merge-queue-label-bridge.yml runs it from m
   comment says to push a fix. A new push is a new commit with no markers.
 - Label removed: auto-merge off, and the GraphQL `dequeuePullRequest` mutation if the PR is in the queue.
 - Sweep: queues every armed PR, re-reading each one just before acting so a PR stopped after the list was read
-  (label removed, retitled, `needs-fix` added) is not queued again. It never takes a PR out: a PR set to merge
-  without the label may be the owner's own Merge tap or a maintainer's `gh pr merge`. A PR leaves the queue only on
-  the `unlabeled` event, a hold `edited`/`converted_to_draft` event, merge_queue_dequeued.py's label removal, or a
-  hand-off (next point).
-- Handed off (#5302): a one-PR run (a dispatch or a PR event) on a PR with no arming label that carries `needs-mac`
+  (label removed, retitled, `needs-fix` added) is not queued again. It takes a PR out only when an arming label came
+  off after the PR was set to merge: a PR set to merge without the label, or after it came off, may be the owner's own
+  Merge tap or a maintainer's `gh pr merge`. A PR otherwise leaves the queue on a hold title or draft (any run),
+  merge_queue_dequeued.py's label removal, or a hand-off (next point).
+- Handed off (#5302): a one-PR run (a dispatch) on a PR with no arming label that carries `needs-mac`
   or `conflict-resolver` takes it out of the queue and turns auto-merge off. The hosted conflict check (lane_conflicts.py) hands a
   conflicting PR to the conflict resolver by swapping `automerge` for `conflict-resolver` with GITHUB_TOKEN, which wakes no
   `unlabeled` run, so it dispatches one of these. A queued PR that conflicts can't merge, and while queued nobody
-  can push the fix (#5276 sat 5 hours that way). The sweep never does this: it only reads armed PRs.
+  can push the fix (#5276 sat 5 hours that way). The sweep does it only when the label swap came after the PR was set
+  to merge (the label-removed rule above).
 
 The owner's own `owner-tap` label arms a PR the same way (#4939): it is his tap on a PR that touches `.github/` or
 `scripts/lane_merge_rules.py`, which no agent arms, and (owner, 2026-11-22) such a PR goes through the queue on that
-label. Only the sweep and the one-PR runs read it: the workflow's `labeled` event still wakes the job for `automerge`
-alone, so a PR tapped with `owner-tap` is queued by the next sweep (the VPS backstop fires one when none ran in 15
-minutes). `needs-fix` still stops it, and only `automerge` added again says "fixed". Removing a label takes the PR out
+label. A PR tapped with `owner-tap` is queued by the next sweep, like any armed PR. `needs-fix` still stops it, and only `automerge` added again says "fixed". Removing a label takes the PR out
 only when neither arming label is left.
 
 The owner's approving review of the PR's current head arms a PR touching those tap paths the same way as `owner-tap`
@@ -47,8 +54,7 @@ latest approve, request-changes or dismissed review decides, on the head commit,
 On 2026-11-24 #5212, #5252 and #5256 were approved by him and nothing queued them. On any other PR his approval arms
 nothing (#5274 audit): nobody asked for the queue there, and neither removing `automerge` nor a manual dequeue could
 stop it. The PR query carries his reviews and the first 100 changed paths, so this costs no extra call; a tap path
-past the first 100 is missed, which leaves the PR unarmed until the label, never armed by mistake. A review starts no run here (this job's `agent-identity` environment admits main only, and a review
-event's ref is the PR's), so the next sweep queues an approved PR, as for a label added with GITHUB_TOKEN.
+past the first 100 is missed, which leaves the PR unarmed until the label, never armed by mistake. A review starts no run here, so the next sweep queues an approved PR, as for any arming.
 
 Every call is tried a few times. One plain line per PR. Exit 1 when a PR could not be queued or unqueued, so the
 run shows red. The next sweep retries a failed queueing, and the PR gets one comment saying it could not be queued
@@ -76,6 +82,9 @@ try:  # the workflow checks out this file and owner_review_tap.py; without the l
     import owner_review_tap
 except ImportError:  # pragma: no cover
     owner_review_tap = None
+# Not optional (#6453): which removals from the queue are still unhandled is the notifier's rule, read here so that the
+# bridge never queues a PR the notifier has not marked. Without it the bridge does not start, and queues nothing.
+import merge_queue_dequeued as dequeued  # noqa: E402
 
 LABEL = 'automerge'
 OWNER_TAP = 'owner-tap'  # the owner's tap on a PR only he merges; it arms like `automerge` (#4939)
@@ -106,6 +115,9 @@ SETUP_RETRY_MINUTES = 30
 OWN_FAILURE = re.compile(r'<!-- merge-queue-dequeued own-failure head=([0-9a-f]{40}) -->')
 OWN_FAILURE_LIMIT = 2
 HELD_MARKER = '<!-- merge-queue-label-bridge held-commit={head} -->'
+# One comment per act the sweep undoes (audit of #6485 at 0185689): a label taken off, or a hand-off, after the PR was
+# set to merge. Keyed by the time of that act, so a later one is said again and a repeat sweep says nothing.
+TAKEN_OUT_MARKER = '<!-- merge-queue-label-bridge taken-out at={at} -->'
 TRUSTED_LOGIN = 'github-actions[bot]'
 # A marker further ahead than the notifier's delay plus this slack is not the notifier's: ignored, whoever wrote it.
 SETUP_RETRY_SLACK = datetime.timedelta(minutes=15)
@@ -114,8 +126,9 @@ CHECK_ACTIONS = ('edited', 'converted_to_draft', 'opened', 'reopened', 'synchron
 # The owner's reviews ride along for his approval (owner_review_tap.py): no extra call. The login is
 # owner_review_tap.OWNER_LOGIN; a test keeps them equal.
 PR_FIELDS = 'id number isDraft title state headRefOid labels(first: 50) { nodes { name } } autoMergeRequest { enabledAt } ' \
-            'mergeQueueEntry { id } files(first: 100) { nodes { path } } ' \
-            'reviews(last: 100, author: "uncomposed") { nodes { state submittedAt author { login } commit { oid } } }'
+            'mergeQueueEntry { id enqueuedAt } files(first: 100) { nodes { path } } ' \
+            'reviews(last: 100, author: "uncomposed") { nodes { state submittedAt author { login } commit { oid } } } ' \
+            + dequeued.TIMELINE_FIELDS
 PR_QUERY = '''query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) { pullRequest(number: $number) { %s } }
 }''' % PR_FIELDS
@@ -200,6 +213,14 @@ class GitHub:
 
     def now(self):
         return datetime.datetime.now(datetime.timezone.utc)
+
+    def timeline_page(self, number, before=None):
+        data = self.graphql(dequeued.PR_TIMELINE_QUERY, owner=self.owner, name=self.name, number=int(number),
+                            before=before)
+        try:
+            return data['data']['repository']['pullRequest']['timelineItems']
+        except (KeyError, TypeError) as error:
+            raise Failed(f'unreadable timeline: {error!r}') from error
 
     def trusted_comments(self, number):
         """The text of the workflow's own comments only (the notifier posts as the Actions bot). Anyone can comment, and a
@@ -291,6 +312,126 @@ def arming_labels(pr):
     return ' and '.join(names) or f'`{LABEL}`'
 
 
+def rearmed_since_fix(pr):
+    """Whether `automerge` was added after `needs-fix` was (#6453). This was the `labeled` event's job; with no PR
+    events any more, the sweep reads it from the timeline. Only `automerge` says "fixed" (#4939), and an event the
+    timeline slice does not hold counts as not re-armed."""
+    added = dequeued.latest_label_event(pr, 'LabeledEvent', (LABEL,))
+    fixed = dequeued.latest_label_event(pr, 'LabeledEvent', (FIX_LABEL,))
+    return bool(added and fixed and added > fixed)
+
+
+def with_older_events(github, pr):
+    """The PR with older timeline pages added until its latest `needs-fix` label event is in it (review of #6485: a PR
+    with more than 50 events since `needs-fix` could never be seen as re-armed). At most dequeued.TIMELINE_PAGES pages,
+    and never back past dequeued.HANDLED_BEFORE. A failed read keeps what it has: not re-armed, the safe side."""
+    items = dict(pr.get('timelineItems') or {})
+    nodes = list(items.get('nodes') or [])
+    info = items.get('pageInfo') or {}
+    for _ in range(dequeued.TIMELINE_PAGES):
+        if dequeued.latest_label_event({'timelineItems': {'nodes': nodes}}, 'LabeledEvent', (FIX_LABEL,)) \
+                or not info.get('hasPreviousPage') or not hasattr(github, 'timeline_page') \
+                or min((n.get('createdAt') or '' for n in nodes), default='') < dequeued.HANDLED_BEFORE:
+            break
+        try:
+            page = github.timeline_page(pr['number'], before=info.get('startCursor'))
+        except (Failed, dequeued.ReadFailed):
+            break
+        nodes = list(page.get('nodes') or []) + nodes
+        info = page.get('pageInfo') or {}
+    return {**pr, 'timelineItems': {'nodes': nodes, 'pageInfo': info}}
+
+
+def set_to_merge_at(pr):
+    """When the PR was last set to merge, or ''. `autoMergeRequest.enabledAt` while it waits for checks. Once GitHub has
+    queued it that reads null (checked live on 2026-12-19), so: the latest AutoMergeEnabledEvent at or before
+    `enqueuedAt`, unless a disable or a removal from the queue came after that event (it belonged to an earlier arming,
+    and this entry is a Merge tap queued straight away, which records no such event); otherwise `enqueuedAt` itself.
+    Using `enqueuedAt` alone missed a label taken off between the merge being set and GitHub queueing it (audit of
+    #6485, finding 3); using any older event undid a Merge tap made after the label came off (its audit at 0185689).
+    GitHub records no AutoMergeDisabledEvent when auto-merge itself queues the PR: #6421's timeline on 2026-12-19 had two
+    auto-merge queueings (13:09Z and 20:23Z) and no disable event, so a disable here is someone's."""
+    since = (pr.get('autoMergeRequest') or {}).get('enabledAt') or ''
+    enqueued = (pr.get('mergeQueueEntry') or {}).get('enqueuedAt') or ''
+    if since or not enqueued:
+        return since
+    items = dequeued.timeline(pr)
+    enabled = max((item.get('createdAt') or '' for item in items
+                   if item.get('__typename') == 'AutoMergeEnabledEvent' and (item.get('createdAt') or '') <= enqueued),
+                  default='')
+    undone = enabled and any(item.get('__typename') in ('AutoMergeDisabledEvent', 'RemovedFromMergeQueueEvent')
+                             and enabled < (item.get('createdAt') or '') <= enqueued for item in items)
+    return enqueued if not enabled or undone else enabled
+
+
+def membership_facts(pr):
+    """The facts `membership` decides on, read from the PR: arming now, when it was last set to merge, when an arming
+    label last came off, and the hand-off label with when it was added ('' when older than the timeline read)."""
+    handed = next((name for name in HANDOFF_LABELS if name in labels(pr)), '')
+    return {'armed': armed(pr), 'set_at': set_to_merge_at(pr),
+            'unarmed_at': dequeued.latest_label_event(pr, 'UnlabeledEvent', (LABEL, OWNER_TAP)),
+            'handed': handed, 'handed_at': handed and dequeued.latest_label_event(pr, 'LabeledEvent', (handed,))}
+
+
+def membership(facts):
+    """Whether an unarmed PR set to merge stays in the queue, as (verdict, why, act_at). Pure: the facts only.
+
+    Precedence, in this order (audits of #6485 at 0185689 and 3ea0bec: three defects came from branch order):
+      1. Armed now (`automerge`, `owner-tap`, or the owner's approval): 'arm'. The queueing path decides the rest.
+      2. Not set to merge (no auto-merge, not in the queue): 'none'.
+      3. Otherwise a person's newest act wins, both ways. The stop acts are an arming label coming off and a hand-off
+         label going on; the go act is the merge being set. If the newest stop is at least as new as the merge set (a
+         tie is a stop), 'take-out', with why and that act's time. A hand-off whose time is unknown (older than the
+         timeline read) is a stop that wins. If the merge set is newer than every stop, or there is no stop, 'keep':
+         someone's own Merge tap.
+    """
+    if facts['armed']:
+        return 'arm', '', ''
+    if not facts['set_at']:
+        return 'none', '', ''
+    stops = []
+    if facts['unarmed_at']:
+        stops.append((facts['unarmed_at'], f'`{LABEL}` or `{OWNER_TAP}` came off at {facts["unarmed_at"]}, after it '
+                                           'was set to merge'))
+    if facts['handed']:
+        stops.append((facts['handed_at'] or '9999',
+                      f'handed off (`{facts["handed"]}`) with no `{LABEL}` or `{OWNER_TAP}`'))
+    if stops:
+        at, why = max(stops)
+        if at >= facts['set_at']:
+            return 'take-out', why, (facts['handed_at'] or 'handoff') if at == '9999' else at
+    return 'keep', '', ''
+
+
+def label_removed_since_set(pr):
+    """Whether the sweep must take this unarmed PR out (`membership`'s 'take-out'). Kept for its callers' name."""
+    return membership(membership_facts(pr))[0] == 'take-out'
+
+
+def say_taken_out(github, pr, at, why, out):
+    """One comment per undone act (TAKEN_OUT_MARKER): what the sweep did and how to merge anyway. Never raises."""
+    number = pr['number']
+    marker = TAKEN_OUT_MARKER.format(at=at)
+    try:
+        if marker in github.comments(number):
+            return
+        github.comment(number, f'{marker}\nTaken out of the merge queue: {why}. To merge it anyway, add `{LABEL}` '
+                               'again, or set it to merge after this comment; a merge set later than this stays.')
+    except Failed as error:
+        print(f'#{number}: could not say so on the PR: {error}', file=out)
+
+
+def unmarked_removal(github, pr):
+    """The first of the PR's removals from the queue the notifier has not handled yet, else None (#6453). Read from
+    the workflow's own comments only: a marker anyone else pasted releases nothing."""
+    removals = dequeued.pending_removals(pr)
+    if not removals:
+        return None
+    read = getattr(github, 'trusted_comments', github.comments)
+    told = [read(pr['number'])]
+    return next((removal for removal in removals if not dequeued.removal_handled(removal, told)), None)
+
+
 def take_out(github, pr, out):
     """Auto-merge off and out of the queue. True when nothing is left set to merge."""
     number = pr['number']
@@ -352,11 +493,17 @@ def queue(github, pr, out=sys.stdout, rearmed=False):
     if pr.get('state') != 'OPEN':
         print(f'#{number}: not open, nothing to do', file=out)
         return True
-    if not armed(pr):
-        handed = [name for name in HANDOFF_LABELS if name in labels(pr)]
-        if handed and (pr.get('autoMergeRequest') or pr.get('mergeQueueEntry')):
-            print(f'#{number}: handed off (`{handed[0]}`) with no `{LABEL}` or `{OWNER_TAP}`, taking it out', file=out)
-            return take_out(github, pr, out)
+    verdict, why, act_at = membership(membership_facts(pr))
+    if verdict == 'take-out':
+        print(f'#{number}: taking it out: {why}', file=out)
+        ok = take_out(github, pr, out)
+        say_taken_out(github, pr, act_at, why, out)
+        return ok
+    if verdict == 'keep':
+        print(f'#{number}: set to merge after any label came off or hand-off, by someone\'s own act; left alone',
+              file=out)
+        return True
+    if verdict == 'none':
         print(f'#{number}: no `{LABEL}` or `{OWNER_TAP}` label and no owner approval of the head, nothing to queue',
               file=out)
         return True
@@ -371,7 +518,7 @@ def queue(github, pr, out=sys.stdout, rearmed=False):
         print(f'#{number}: not queued, {why}', file=out)
         return ok
     if FIX_LABEL in labels(pr):
-        if not rearmed:
+        if not (rearmed or rearmed_since_fix(with_older_events(github, pr))):
             print(f'#{number}: carries `{FIX_LABEL}`, not queued until `{LABEL}` is added again', file=out)
             return True
         if held_commit(github, pr):
@@ -381,6 +528,11 @@ def queue(github, pr, out=sys.stdout, rearmed=False):
         print(f'#{number}: `{LABEL}` added again, `{FIX_LABEL}` removed', file=out)
     if pr.get('mergeQueueEntry'):
         print(f'#{number}: already in the merge queue', file=out)
+        return True
+    if removal := unmarked_removal(github, pr):
+        # Mark first, queue second (#6453): the notifier step marks it; until then it stays out.
+        print(f'#{number}: left the merge queue at {removal.get("createdAt")} ({removal.get("reason") or "no reason"}), '
+              f'not marked yet; not queued until merge_queue_dequeued.py has handled it', file=out)
         return True
     if not rearmed and (hold := setup_retry_hold(github, number)):
         print(f'#{number}: left the queue on a failure outside the PR; set to merge again after '
@@ -432,10 +584,15 @@ def unqueue(github, pr, out=sys.stdout):
 
 
 def sweep(github, out):
-    waiting = [pr for pr in github.open_pulls() if armed(pr)]
+    pulls = github.open_pulls()
+    waiting = [pr for pr in pulls if armed(pr)]
     print(f'{len(waiting)} open PRs carry `{LABEL}` or `{OWNER_TAP}` (or the owner\'s approval)', file=out)
+    # With no `unlabeled` event any more (#6453), a PR whose arming label came off after it was set to merge.
+    # Since #6453 the sweep also repeats a hand-off's take-out (lane_conflicts.py's one-PR dispatch can be lost), by the
+    # same rule as queue(): `membership`.
+    leaving = [pr for pr in pulls if membership(membership_facts(pr))[0] == 'take-out']
     results = []
-    for pr in waiting:
+    for pr in waiting + leaving:
         try:
             # The list is a snapshot; act on the PR as it is now.
             results.append(queue(github, github.pull(pr['number']), out))
