@@ -609,6 +609,39 @@ final class PublisherAudioPlaybackTests: XCTestCase {
         XCTAssertNil(playback.mediaTimeMs(textOffset: text.count + 5), "past the last placed sentence")
     }
 
+    /// The Test Desk's publisher-voice article (#6744): a UI-test launch seeds it, the app's own admission keeps its
+    /// record, it plays the recording, and a jump to each sentence the map left out reads back as that sentence.
+    func testTheTestDesksPublisherVoiceArticlePlaysItsRecordingAndLightsAJumpedToMissingSentence() throws {
+        let seed = UITestingLaunchSeed(arguments: ["SpokenMarginsApp", "--ui-testing"],
+                                       environment: ["SPOKEN_MARGINS_UI_TEST_PUBLISHER_VOICE": "1"])
+        XCTAssertEqual(seed, .publisherVoiceArticle)
+        XCTAssertTrue(seed.writesLibrary)
+        let item = try XCTUnwrap(seed.item)
+        XCTAssertEqual(item.id, UITestingLaunchSeed.publisherVoiceItemId)
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("publisher-voice-seed-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try SQLiteSessionStore(path: directory.appendingPathComponent("library.sqlite").path)
+        try store.seed(item: item)
+        try store.savePodcastDownload(UITestingLaunchSeed.publisherVoiceDownload(bytesWritten: 1_000))
+        let saved = try XCTUnwrap(try store.savePublisherAudioIfItemExists(UITestingLaunchSeed.publisherVoiceRecord()).saved,
+                                  "the app's admission keeps the seeded record")
+        XCTAssertNotNil(saved.textMapStatus, "a map status, so the mapper never writes over the map")
+        let download = try XCTUnwrap(try store.loadPodcastDownload(itemId: item.id))
+        XCTAssertEqual(download.state, .availableOffline)
+
+        let playback = try XCTUnwrap(PublisherAudioPlayback.plan(for: item, record: try store.loadPublisherAudio(itemId: item.id)),
+                                     "the article plays its recording")
+        let starts = UITestingLaunchSeed.publisherVoiceSentenceStarts
+        var scene = PlaybackNowSceneState(text: UITestingLaunchSeed.publisherVoiceText)
+        for index in UITestingLaunchSeed.publisherVoiceUnplacedSentences.sorted() {
+            let time = try XCTUnwrap(playback.mediaTimeMs(textOffset: starts[index]))
+            scene.move(offset: playback.textOffset(mediaTimeMs: time), byListenerControl: true)
+            XCTAssertEqual(scene.litSentenceID, starts[index], "sentence \(index + 1), left out of the map, is lit after its jump")
+        }
+    }
+
     func testAMarginHearsTheRecordingEvenWhenOldNarrationOfADifferentLengthIsStored() throws {
         let repository = repository(map: map())
         try repository.saveTranscriptTimeline(SourceTranscriptTimeline(
