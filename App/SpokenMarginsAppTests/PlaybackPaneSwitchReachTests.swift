@@ -360,6 +360,57 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         } } }
     }
 
+    /// Audit on 088884e: the room under a card was read from Next Margin's top as drawn, so at the item's end, when the pill
+    /// turns into the second-listen or share pill and wraps to three lines, the room shrank by itself: the page went hidden
+    /// under the last-Margin card and a fold chevron appeared, though nothing the listener did changed (#5490 Design ruling,
+    /// call 4; #6478). On an iPhone SE on its side at xxxLarge and accessibility5, the last-Margin card keeps the page
+    /// showing, with no fold, before and after playback reaches the end.
+    func testOnItsSideTheLastMarginCardKeepsThePageWhenNextMarginChangesShapeAtTheEnd() async throws {
+        let window = Self.restingWindows[0]
+        for size in [DynamicTypeSize.xxxLarge, .accessibility5] {
+            guard let last = restingCardModels().first(where: { $0.name.contains("last") }) else { return XCTFail("no last-Margin model") }
+            let place = "\(window.name), the card after Ben's last Margin, \(size)"
+            let model = last.make()
+            let mounted = try mount(model, size: window.size, textSize: size)
+            defer { mounted.close() }
+            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            try await showNow(tree, place)
+            func check(_ when: String) async throws {
+                var problems: [String] = []
+                let deadline = ContinuousClock.now + .seconds(10)
+                repeat {
+                    let nodes = tree.nodes()
+                    problems = []
+                    if !nodes.contains(where: { $0.identifier == "importedCommentary.autoPlay" }) {
+                        problems.append("the page is hidden under the last-Margin card")
+                    }
+                    if nodes.contains(where: { $0.identifier == "marginCard.fold" }) {
+                        problems.append("the last-Margin card offers a fold")
+                    }
+                    if problems.isEmpty { break }
+                    try await Task.sleep(for: .milliseconds(50))
+                } while ContinuousClock.now < deadline
+                let pill = tree.nodes().first { ($0.identifier ?? "").hasSuffix(".pill") }
+                for problem in problems {
+                    XCTFail("\(place), \(when): \(problem); pill \(pill?.identifier ?? "none") at \(pill?.frame ?? .null)")
+                }
+            }
+            try await check("before the end")
+            func pill() -> String {
+                tree.nodes().filter { ($0.identifier ?? "").hasSuffix(".pill") }.map { "\($0.identifier ?? "") \($0.frame)" }
+                    .joined(separator: ", ")
+            }
+            let before = pill()
+            // The end: the pill becomes the share callout or the second listen, whichever the item offers. Wait for it to
+            // change, the state this case is about, with the deadline only a ceiling.
+            model.snapshot.currentPlaybackProgressPercent = 100
+            let changed = ContinuousClock.now + .seconds(10)
+            while pill() == before, ContinuousClock.now < changed { try await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertNotEqual(pill(), before, "\(place): Next Margin did not change at the end, so this proves nothing")
+            try await check("at the end")
+        }
+    }
+
     /// #5490 Design ruling, sixth amendment (2026-12-22): where the page is hidden under Ben's countdown card on its side,
     /// the listener's fold makes the card one row and shows the page, the auto-play switch clear of Next Margin; unfold
     /// brings the whole card back; and his Margin coming up (here: waiting for its tap, a stage that holds the pane) opens

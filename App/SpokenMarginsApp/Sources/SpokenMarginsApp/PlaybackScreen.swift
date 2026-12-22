@@ -58,8 +58,8 @@ struct PlaybackScreen: View {
     @State private var cardFolded = false
     /// The pinned cards' height without the feedback tag under them (`pageRowFitsUnderCard`).
     @State private var pinnedCardsHeight: CGFloat = 0
-    /// On its side, where Next Margin's top was last drawn in the pane, from the top of the pinned slot, and the text size
-    /// it was drawn at (`splitRoomAbovePill`).
+    /// On its side, where a one-line Next Margin's top sits in the pane, from the top of the pinned slot, with the text
+    /// size and the layout it was measured in (`splitRoomAbovePill`).
     @State private var nextMarginTop: NextMarginTop?
     /// The height the panes, the cards over them and the dock share under the navigation bar (#5483).
     @State private var paneAreaHeight: CGFloat = 0
@@ -498,20 +498,31 @@ struct PlaybackScreen: View {
         PlayerSplitLayout.pageShowsUnderCard(roomAbovePill: splitRoomAbovePill, slotHeight: Double(pinnedCardsHeight))
     }
 
-    /// Where Next Margin's top is drawn, from the top of the pinned slot, and the text size it was drawn at.
+    /// Where a one-line Next Margin's top sits, from the top of the pinned slot, and the text size and layout it was
+    /// measured in.
     private struct NextMarginTop: Equatable {
         let y: CGFloat
         let size: DynamicTypeSize
+        let onItsSide: Bool
     }
+
+    /// The one-line pill as drawn: its 44 pt target and the 6 pt under it (`NextMarginPill`). Its words stop growing at
+    /// xxxLarge, so this holds at every text size (Test Desk app tests on 49cbb30: 44 pt at the default size and at
+    /// accessibility2).
+    private static let oneLinePillHeight: CGFloat = 44 + 6
 
     private static let paneStackSpace = "playback.paneStack"
 
     /// On its side, the room from the top of the pinned slot to Next Margin, as drawn (#6730 desk, 2026-12-22): one
     /// number for the slot's cap and for whether a row of the page fits under a card. Counted from Next Margin itself,
-    /// so its height, its gap to the switch and the pane's paddings are each counted once, whatever the text size. Until
-    /// the pill has been drawn at this size, the pane under the switch less Next Margin's usual room.
+    /// so its gap to the switch and the pane's paddings are each counted once, whatever the text size. Taken from the
+    /// pill's bottom less a one-line pill, never from its top: the pill changes shape on its own (the second-listen and
+    /// share pills wrap to three lines at the item's end), and the room must not, or the page would hide and a fold
+    /// appear by themselves (#5490 Design ruling, call 4; #6478; audit on 088884e). Measured upright, or at another
+    /// size, it doesn't count: until the pill is drawn on its side at this size, the pane under the switch less Next
+    /// Margin's usual room.
     private var splitRoomAbovePill: Double {
-        if let top = nextMarginTop, top.size == dynamicTypeSize { return Double(top.y) }
+        if let top = nextMarginTop, top.size == dynamicTypeSize, top.onItsSide, activeSplit != nil { return Double(top.y) }
         return splitPaneContent - PlayerSplitLayout.splitPillRoom
     }
 
@@ -608,9 +619,11 @@ struct PlaybackScreen: View {
         .overlay(alignment: .bottomTrailing) {
             if pillDrawnOverPane {
                 NextMarginPill()
-                    // Where it is drawn, from the top of the pinned slot: the slot's room on its side (`splitRoomAbovePill`).
-                    .onGeometryChange(for: NextMarginTop.self) { [dynamicTypeSize] in
-                        NextMarginTop(y: $0.frame(in: .named(Self.paneStackSpace)).minY, size: dynamicTypeSize)
+                    // Where a one-line pill's top sits, from the top of the pinned slot: the slot's room on its side
+                    // (`splitRoomAbovePill`). From the pill's bottom, which its shape never moves.
+                    .onGeometryChange(for: NextMarginTop.self) { [dynamicTypeSize, onItsSide = activeSplit != nil] in
+                        NextMarginTop(y: $0.frame(in: .named(Self.paneStackSpace)).maxY - Self.oneLinePillHeight,
+                                      size: dynamicTypeSize, onItsSide: onItsSide)
                     } action: { nextMarginTop = $0 }
             }
         }
