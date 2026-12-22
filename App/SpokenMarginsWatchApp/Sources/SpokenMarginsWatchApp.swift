@@ -592,7 +592,7 @@ extension WatchHomeView {
                         }
                     }
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color(WatchPlatePalette.secondaryText))
                     .lineLimit(1)
                     .fixedSize()
                 }
@@ -618,7 +618,7 @@ extension WatchHomeView {
                 if typeSize.isAccessibilitySize {
                     VStack(alignment: .leading, spacing: 2) {
                         label
-                        if let value { Text(value.short).font(.footnote).foregroundStyle(.secondary) }
+                        if let value { Text(value.short).font(.footnote).foregroundStyle(Color(WatchPlatePalette.secondaryText)) }
                     }
                 } else {
                     HStack(spacing: 4) {
@@ -627,7 +627,7 @@ extension WatchHomeView {
                         if let value {
                             Text(value.short)
                                 .font(.footnote.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color(WatchPlatePalette.secondaryText))
                                 .lineLimit(1)
                                 .fixedSize()
                         }
@@ -663,7 +663,7 @@ struct WatchPlaceView: View {
             VStack(spacing: 6) {
                 Text(kind == .meeting ? "Meeting clock" : "Time in the book")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color(WatchPlatePalette.secondaryText))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     field(.hours, value: $hours, through: Double(WatchPlaceValue.maxHours), unit: "h")
@@ -681,7 +681,7 @@ struct WatchPlaceView: View {
                 }
                 Text("Turn the crown")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color(WatchPlatePalette.secondaryText))
                 Button {
                     link.setClock(clockMs: value.ms, at: firstTurnAt ?? openedAt)
                     dismiss()
@@ -725,12 +725,12 @@ struct WatchPlaceView: View {
                 .lineLimit(1)
             Text(unit)
                 .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color(WatchPlatePalette.secondaryText))
         }
         .padding(.horizontal, 4)
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(Color.white, lineWidth: focus == field ? 2 : 0)
+                .stroke(Color(WatchPlatePalette.focusRing), lineWidth: focus == field ? 2 : 0)
         )
         .focusable()
         .focused($focus, equals: field)
@@ -876,12 +876,12 @@ struct WatchWaitingRow: View {
         Button {
             link.retry(item.id)
         } label: {
-            circle("arrow.clockwise", tint: .primary)
+            circle("arrow.clockwise", tint: Color(WatchPlatePalette.focusRing))
         }
         .buttonStyle(.borderless) // a tap on the row presses one button, not both (#2964)
         .accessibilityLabel(ask.retryLabel)
         Button(action: asksToDelete) {
-            circle("trash", tint: .red)
+            circle("trash", tint: Color(WatchPlatePalette.danger))
         }
         .buttonStyle(.borderless)
         .accessibilityLabel(ask.deleteLabel)
@@ -893,7 +893,7 @@ struct WatchWaitingRow: View {
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(tint)
             .frame(width: 30, height: 30)
-            .background(Circle().fill(Color.gray.opacity(0.3)))
+            .background(Circle().fill(Color(WatchPlatePalette.iconCircle).opacity(WatchPlatePalette.iconCircleAlpha)))
             .frame(minWidth: CGFloat(WatchHomeLayout.minimumTapHeight), minHeight: CGFloat(WatchHomeLayout.minimumTapHeight))
             .contentShape(Rectangle())
     }
@@ -919,7 +919,7 @@ struct WatchDeleteSheet: View {
                     .multilineTextAlignment(.center)
                 Text(ask.detail)
                     .font(.footnote.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color(WatchPlatePalette.secondaryText))
                     .multilineTextAlignment(.center)
                 Button(role: .destructive) {
                     // Deleted only if it is still held: the phone may have filed it a moment ago.
@@ -951,7 +951,7 @@ struct WatchNotOnPhonePicture: View {
             let phase = reduceMotion ? 0.75 : 0.5 + 0.5 * sin(context.date.timeIntervalSinceReferenceDate * 2 * .pi)
             HStack(spacing: 6) {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .stroke(Color.primary, lineWidth: 2)
+                    .stroke(Color(WatchPlatePalette.focusRing), lineWidth: 2)
                     .frame(width: 32, height: 40)
                     .overlay(
                         HStack(alignment: .center, spacing: 1.5) {
@@ -965,9 +965,9 @@ struct WatchNotOnPhonePicture: View {
                 Line()
                     .stroke(style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
                     .frame(width: 20, height: 1)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color(WatchPlatePalette.secondaryText))
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .stroke(Color.primary, lineWidth: 2)
+                    .stroke(Color(WatchPlatePalette.focusRing), lineWidth: 2)
                     .frame(width: 22, height: 40)
                     .opacity(0.35)
             }
