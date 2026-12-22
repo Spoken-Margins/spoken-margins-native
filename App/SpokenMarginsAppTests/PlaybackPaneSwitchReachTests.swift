@@ -234,7 +234,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 // from friends" peek out under Next Margin, cut by the switch.
                 if let card, let switchTop = nodes.filter({ Self.slots.contains($0.identifier ?? "") }).map(\.frame.minY).min() {
                     let below = CGRect(x: card.minX, y: card.maxY + 0.5, width: card.width, height: max(switchTop - card.maxY - 1, 0))
-                    for node in nodes where !pills.contains(node.identifier ?? "") && !(node.identifier ?? "").hasPrefix("marginCard")
+                    for node in nodes where !Self.floatsOverThePage(node.identifier) && !(node.identifier ?? "").hasPrefix("marginCard")
                         && !(node.label ?? "").isEmpty && node.frame.intersects(below) && node.frame.width < card.width + 40 {
                         problems.append("\(node.identifier ?? node.label ?? "?") at \(node.frame) shows under the card")
                     }
@@ -250,6 +250,39 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 XCTFail("\(place): measured " + parts.map { "\($0.identifier ?? "?") \($0.frame)" }.joined(separator: "; "))
             }
         } }
+    }
+
+    /// Taps the switch's Now: an item with a friend's Margins the listener hasn't heard opens on the Margins tab unless a
+    /// waiting or playing Margin holds Now (`PlaybackOpeningPane`), so a countdown or last-Margin card is only drawn once
+    /// the listener goes to Now (Test Desk app tests on 0687557 never found the card: the tree held only the Margins pane).
+    /// The opening pane is chosen in a task after the screen appears, so a tap before it can be undone: tap until the card
+    /// is drawn, the state the test waits for, not for a fixed time.
+    private func showNow(_ tree: MountedTree, _ place: String) async throws {
+        _ = try await tree.waitForNode("the switch's Now in \(place)") { $0.identifier == "playback.now.button" }
+        let deadline = ContinuousClock.now + .seconds(10)
+        var seen = 0
+        repeat {
+            // The card must still be there on a second read 300 ms on, so the opening task has not moved to Margins since.
+            if tree.nodes().contains(where: { $0.identifier == "marginCard" }) {
+                seen += 1
+                if seen == 2 { return }
+                try await Task.sleep(for: .milliseconds(300))
+                continue
+            }
+            seen = 0
+            _ = tree.activate { $0.identifier == "playback.now.button" }
+            try await Task.sleep(for: .milliseconds(100))
+        } while ContinuousClock.now < deadline
+        XCTFail("\(place): no card on Now after tapping the switch's Now")
+    }
+
+    /// Whether a node is not part of the Now page: Next Margin and its sibling pills with their segments, which float over
+    /// it, and the pane switch under it (desk app tests on 0687557 counted `playback.marginsOff.segment` and
+    /// `playback.viewSwitch` as page showing under the card).
+    private static func floatsOverThePage(_ identifier: String?) -> Bool {
+        guard let identifier else { return false }
+        return ["playback.nextMargin", "playback.marginsOff", "playback.secondListen", "playback.viewSwitch"].contains { identifier.hasPrefix($0) }
+            || slots.contains(identifier)
     }
 
     /// The auto-play label's height at xLarge, the row's cap on its side under a card, in `width`.
@@ -294,6 +327,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             let mounted = try mount(model, size: window.size, textSize: size)
             defer { mounted.close() }
             let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            try await showNow(tree, place)
             _ = try await tree.waitForNode("the auto-play switch in \(place)") { $0.identifier == "importedCommentary.autoPlay" }
             var problems: [String] = []
             let pollDeadline = ContinuousClock.now + .seconds(10)
@@ -356,6 +390,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             let mounted = try mount(model, size: window.size, textSize: size)
             defer { mounted.close() }
             let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            try await showNow(tree, place)
             _ = try await tree.waitForNode("the card in \(place)") { $0.identifier == "marginCard" }
             XCTAssertEqual(model.pinnedMarginCard?.stage.holdsThePane, false, "\(place): the card is not a resting one: \(String(describing: model.pinnedMarginCard?.stage))")
             if card.name.contains("last") {
@@ -385,7 +420,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                 }
                 let below = CGRect(x: cardFrame.minX, y: cardFrame.maxY + 0.5, width: cardFrame.width, height: max(switchTop - cardFrame.maxY - 1, 0))
                 let page = nodes.filter { !($0.identifier ?? "").hasPrefix("marginCard") && !($0.label ?? "").isEmpty && $0.frame.intersects(below)
-                    && !["playback.nextMargin.pill", "playback.marginsOff.pill", "playback.secondListen.pill"].contains($0.identifier ?? "") }
+                    && !Self.floatsOverThePage($0.identifier) }
                 if page.isEmpty { problems.append("nothing of the Now page shows under the card at \(cardFrame)") }
                 if problems.isEmpty { break }
                 try await Task.sleep(for: .milliseconds(50))
@@ -446,6 +481,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         let mounted = try mount(model, size: window.size, textSize: textSize)
         defer { mounted.close() }
         let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+        try await showNow(tree, change)
         _ = try await tree.waitForNode("the card") { $0.identifier == "marginCard" }
         let watched = Self.slots + ["playback.nextMargin.pill"]
         func frames() -> [String: CGRect] {
@@ -572,9 +608,13 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                         let paneContent = switchTop - CGFloat(PlayerSplitLayout.switchToContent) - card.minY
                         if card.intersects(column) {
                             problem = "the card at \(card) overlaps the controls column at \(column)"
-                        } else if card.height > paneContent * CGFloat(PlayerSplitLayout.pinnedCardShare) + 1 {
-                            // The audit on 7ba8957: the card's only cap was 380 pt, so it could fill the whole pane.
-                            problem = "the card is \(card.height) pt tall, over 75% of the pane's \(paneContent) pt"
+                        } else if card.height > max(paneContent * CGFloat(PlayerSplitLayout.pinnedCardShare),
+                                                    paneContent - CGFloat(NextMarginPillClearance.points)) + 1 {
+                            // The audit on 7ba8957: the card's only cap was 380 pt, so it could fill the whole pane. A waiting
+                            // card at accessibility sizes may reach down to Next Margin's room (#5490 Design ruling of
+                            // 2026-12-21); this test still held it to 75% (Test Desk app tests on 0687557: 192.7 pt in a
+                            // 252.3 pt SE pane at accessibility5, within its 192.3 pt).
+                            problem = "the card is \(card.height) pt tall, over its cap in the pane's \(paneContent) pt"
                         } else if !column.insetBy(dx: -0.5, dy: -0.5).contains(play)
                                     || play.maxY > window.size.height + 0.5 {
                             problem = "play/pause at \(play) is not whole inside the column \(column)"

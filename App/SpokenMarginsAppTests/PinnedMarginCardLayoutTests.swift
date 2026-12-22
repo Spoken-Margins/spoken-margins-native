@@ -330,7 +330,8 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(headline.height, wholeHeadline.height - 0.5,
                                         "\(context): the headline is \(headline.height) pt under the cap, \(wholeHeadline.height) pt whole; \(measured)")
             if let card = nodes.first(where: { $0.identifier == "marginCard" })?.frame, card.height > 0 {
-                XCTAssertLessThanOrEqual(card.height, cap + 2 * 12 + 2 * 8 + 1, "\(context): the card is over its cap; \(measured)")
+                // The `marginCard` node is the card inside its outer 8 pt, so its words and buttons plus the 12 pt inside.
+                XCTAssertLessThanOrEqual(card.height, cap + 2 * 12 + 1, "\(context): the card is over its cap; \(measured)")
             }
             // The count starts the line under the headline, not beside it, so the headline has the card's width (#5490 ruling).
             let position = nodes.first { $0.identifier == "marginCard.position" }?.frame

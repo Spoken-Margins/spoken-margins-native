@@ -140,11 +140,13 @@ public enum PlayerSplitLayout {
         return content - keepFrom > visible + 0.5
     }
 
-    /// Whether the Now page, scrolled by following the voice to `offset` (0 at its top), should rest at its top instead:
+    /// Whether the Now page, scrolled by following the voice to `offset` (0 at its top), is part way through its header
+    /// and should come to rest with the header gone whole (`headerEnd`; resting at the top instead pushed the lit sentence
+    /// out of an accessibility5 pane, app tests on 0687557):
     /// on its side at accessibility sizes the page rests at its top or with the whole header scrolled away, never part
     /// way, so the title line is never cut at rest (#5490 Design ruling, 2026-12-22; the Test Desk saw it half above the
     /// pane's top edge on an iPhone SE). `headerEnd` is where the content after the header starts, measured from the
-    /// page's top. The reading line then sits lower than its usual third of the way down, never off the pane.
+    /// page's top. The reading line then sits higher than its usual third of the way down, by less than the header.
     public static func nowRestsAtTop(offset: Double, headerEnd: Double) -> Bool {
         offset > 0.5 && offset < headerEnd - 0.5
     }

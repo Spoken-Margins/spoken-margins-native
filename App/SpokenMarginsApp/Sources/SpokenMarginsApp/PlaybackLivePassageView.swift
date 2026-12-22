@@ -195,6 +195,7 @@ struct PlaybackLivePassageView: View {
     /// been built for, never to return from the viewer, where it would lose the listener's place and the cards.
     @State private var builtInput: Input?
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AccessibilityFocusState private var focusedSentence: Int?
     /// A spoken note's following (#4780). A reference, not observed: it changes on every clock tick and draws nothing.
     @State private var noteFollow = NoteFollow()
@@ -324,6 +325,14 @@ struct PlaybackLivePassageView: View {
             .onChange(of: scene.state?.litSentenceID) { _, _ in
                 guard let state = scene.state, state.follow.scrollsOnItsOwn(assistiveTechnologyRunning: voiceOverEnabled) else { return }
                 scrollToLit(animated: true)
+            }
+            .onChange(of: dynamicTypeSize) { _, _ in
+                // A text-size change reflows every row but keeps the scroll offset in points, so the lit sentence slid out
+                // of the pane (from accessibility5 to the default on an iPhone SE on its side, #6760 and the app test
+                // `testOnItsSideAfterTheTextSizeDropsNowStillShowsThePassage`). While following, go back to it once the
+                // rows are laid out at the new size.
+                guard let state = scene.state, state.follow.scrollsOnItsOwn(assistiveTechnologyRunning: voiceOverEnabled) else { return }
+                Task { @MainActor in scrollToLit(animated: false) }
             }
             .onChange(of: scene.scrollToLitRequest) { _, _ in
                 // The scene is replaced in this update; scroll once its rows are in place.

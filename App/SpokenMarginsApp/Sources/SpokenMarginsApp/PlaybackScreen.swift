@@ -356,6 +356,14 @@ struct PlaybackScreen: View {
                             nowHeaderEnd = measure.maxY + Self.nowStackSpacing
                             nowMeasuredTypeSize = measure.size
                         }
+                        // Where the page starts once the header is gone whole: the header's end and the stack's spacing,
+                        // so the rest rule can scroll there and keep the lit sentence in the pane.
+                        .overlay(alignment: .bottom) {
+                            Color.clear.frame(height: 1)
+                                .alignmentGuide(.bottom) { _ in -Self.nowStackSpacing }
+                                .accessibilityHidden(true)
+                                .id(Self.nowAfterHeaderID)
+                        }
                 }
                 capturePermissionRecovery
                 importedCommentaryControl
@@ -540,6 +548,7 @@ struct PlaybackScreen: View {
         let size: DynamicTypeSize
     }
     private static let nowTopID = "playback.now.top"
+    private static let nowAfterHeaderID = "playback.now.afterHeader"
 
     /// On its side at accessibility sizes, with no friend's card, a page that following left part way through its header
     /// goes back to its top, so the title line is whole or gone at rest, never cut (#5490 Design ruling, 2026-12-22).
@@ -550,7 +559,11 @@ struct PlaybackScreen: View {
               selectedPane == .now, model.pinnedMarginCard == nil,
               PlayerSplitLayout.nowRestsAtTop(offset: Double(nowOffset), headerEnd: Double(nowHeaderEnd))
         else { return }
-        proxy.scrollTo(Self.nowTopID, anchor: .top)
+        // To where the header is gone whole, never back to the top: an unanimated follow (opening Now, cards arriving,
+        // Reduce Motion) leaves the page part way through the header with the lit sentence a third of the way down, and
+        // scrolling back to the top pushed that sentence out of an accessibility5 pane (Test Desk app tests on 0687557,
+        // `testOnItsSideAtAccessibility5NowShowsThreeLinesOfPassage`). Moving up by less than the header's height keeps it.
+        proxy.scrollTo(Self.nowAfterHeaderID, anchor: .top)
     }
 
     /// Next Margin's room under a friend's card in that state (`NextMarginPillClearance.points`), else 0: the card's cap is
