@@ -120,7 +120,9 @@ struct SpeechAskCard: View {
         }
         .foregroundStyle(.white)
         .padding(16)
-        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+        // A shape view, not a style: a style background reaches into the safe area, and in the slot on its side
+        // the card's tint and its VoiceOver outline ran 18 pt above its top (Test Desk on 7a256a8, #5490).
+        .background { RoundedRectangle(cornerRadius: 12).fill(.white.opacity(0.08)) }
         .padding(.horizontal, gutter)
         // One announcement per ask, so VoiceOver's focus (which doesn't move) hears it, but not again when the slot frees up.
         .onAppear { if controller.shouldAnnounceCard() { AccessibilityNotification.Announcement(wording.headline).post() } }

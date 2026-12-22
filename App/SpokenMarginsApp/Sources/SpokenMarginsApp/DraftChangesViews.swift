@@ -181,7 +181,9 @@ struct DraftChangesCardBody: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 16))
+        // A shape view, not a style: a style background reaches into the safe area, and in the slot on its side
+        // the card's tint and its VoiceOver outline ran 18 pt above its top (Test Desk on 7a256a8, #5490).
+        .background { RoundedRectangle(cornerRadius: 16).fill(.white.opacity(0.10)) }
         .padding(.horizontal, 22)
         .padding(.vertical, 8)
         .frame(maxWidth: 620)
