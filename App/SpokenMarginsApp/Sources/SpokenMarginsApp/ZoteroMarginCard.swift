@@ -16,9 +16,6 @@ struct ZoteroMarginCard: View {
     static let bar = Color(
         red: AppSemanticColorRGB.ochre.light.red, green: AppSemanticColorRGB.ochre.light.green,
         blue: AppSemanticColorRGB.ochre.light.blue)
-    static let pageText = Color(
-        red: AppSemanticColorRGB.ochreText.light.red, green: AppSemanticColorRGB.ochreText.light.green,
-        blue: AppSemanticColorRGB.ochreText.light.blue)
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -31,7 +28,7 @@ struct ZoteroMarginCard: View {
                     Text(pageLabel.uppercased())
                         .font(.system(size: 12, weight: .semibold))
                         .tracking(0.4)
-                        .foregroundStyle(Self.pageText)
+                        .foregroundStyle(AppColors.captureOchreText)
                 }
                 Text(words)
                     .font(.callout)

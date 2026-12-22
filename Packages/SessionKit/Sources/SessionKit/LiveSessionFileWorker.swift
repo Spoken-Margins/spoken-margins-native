@@ -679,16 +679,22 @@ public actor LiveSessionFileWorker {
     public func completePlacement(_ placement: PlayerPlacement, in session: LiveSession? = nil) -> WatchMarginAnswer? {
         guard let pending = placement.pending else { return nil }
         if let inbox = openWatchInbox() {
-            try? inbox.markIncorporated(pending.captureId)
+            if session == nil {
+                // Kept on the inbox's record, so a repeat and a hello answer with the place too (#6552).
+                try? inbox.markPlacedOnItem(pending.captureId, positionMs: placement.positionMs)
+            } else {
+                try? inbox.markIncorporated(pending.captureId)
+            }
             dropStoredAudio(inbox, pending.captureId)
         }
         let fileManager = FileManager.default
         try? fileManager.removeItem(atPath: pending.landedStem + ".m4a")
         try? fileManager.removeItem(atPath: pending.landedStem + ".json")
         guard let session else {
+            // "this episode" whichever button the listener pressed: the Watch calls every item that, and the item is the
+            // news when a Margin aimed at the session landed there instead (#6552).
             return WatchMarginAnswer(
-                receipt: pending.receipt, outcome: .filed, filedIn: placement.aimedAtItem ? "this episode" : "what was playing",
-                positionMs: placement.positionMs
+                receipt: pending.receipt, outcome: .filed, filedIn: WatchMarginAnswer.thisEpisode, positionMs: placement.positionMs
             )
         }
         return WatchMarginAnswer(

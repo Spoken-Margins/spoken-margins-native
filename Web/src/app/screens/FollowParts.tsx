@@ -109,7 +109,7 @@ export function SuggestedShows({
         ))}
       </ul>
       <p className="muted">
-        These shows’ feeds can’t be read straight from a browser, so your first tap may ask to use our server. It keeps nothing.
+        These shows’ feeds can’t be read straight from a browser, so your first tap may ask to use our server. It keeps no record of who asked.
       </p>
     </section>
   );

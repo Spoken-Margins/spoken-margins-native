@@ -383,7 +383,7 @@ struct WorthSendingRow: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(AIRulesWords.worthSendingPlace(itemTitle: row.itemTitle, place: ListeningReviewFile.place(of: row.interjection)))
                         .font(.footnote)
-                        .foregroundStyle(AppColors.secondaryText)
+                        .foregroundStyle(AppColors.captureSecondaryText)
                     Text(words)
                         .font(.callout)
                         .foregroundStyle(AppColors.interjectText)
@@ -392,7 +392,7 @@ struct WorthSendingRow: View {
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right")
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(AppColors.secondaryText)
+                    .foregroundStyle(AppColors.captureSecondaryText)
                     .accessibilityHidden(true)
             }
             .padding(12)

@@ -87,7 +87,8 @@ struct BrowserTextImporter: Sendable {
         let document = isPDF ? structuredDocument.flatMap { $0.text.isEmpty ? nil : $0 } : nil
         let rawText = (document?.text ?? handoff.text).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !rawText.isEmpty else {
-            throw SessionKitError.invalidCommandForState("importBrowserText")
+            // Said in words in the Import Inbox, never as a code (#6750).
+            throw BrowserTextNothingToHear(captureMode: handoff.captureMode)
         }
 
         let parsedMarkdown: ParsedObsidianMarkdown?
@@ -109,7 +110,7 @@ struct BrowserTextImporter: Sendable {
         let displayTitle = postTitle ?? title
         let text = document?.text ?? (parsedMarkdown?.text ?? rawText).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
-            throw SessionKitError.invalidCommandForState("importBrowserText")
+            throw BrowserTextNothingToHear(captureMode: handoff.captureMode)
         }
         var itemId = handoff.itemId ?? browserTextItemId(title: idTitle, url: handoff.source.url)
         // The same PDF file again, given an edition of its own (the reader holds it, or its Margins couldn't move): the same

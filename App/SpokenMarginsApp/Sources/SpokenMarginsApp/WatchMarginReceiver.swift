@@ -172,11 +172,12 @@ final class WatchMarginReceiver: NSObject {
     }
 
     private func runPass() async {
-        await transcribe(await fileWaiting())
+        await transcribe(await fileWaiting().filed)
     }
 
-    /// Files what is waiting and answers the Watch, without transcribing.
-    private func fileWaiting() async -> [LiveSessionFileWorker.FiledMargin] {
+    /// Files what is waiting and answers the Watch, without transcribing. Returns what was filed, for transcribing, and
+    /// the answers it sent, so a fast-lane reply can carry them too (#6552).
+    private func fileWaiting() async -> (filed: [LiveSessionFileWorker.FiledMargin], answers: [WatchMarginAnswer]) {
         if !reconciledMovedMargins, let store = movedMarginStore() {
             // Before the inbox is filed, so the Library row, the Watch and the screen never see a moved Margin twice.
             reconciledMovedMargins = await LiveMarginMoving.reconcileAtLaunch(store: store, files: files)
@@ -192,10 +193,11 @@ final class WatchMarginReceiver: NSObject {
         changed = pass.changed || changed
         let placed = await placeOnPlayerItems(pass.placements)
         changed = placed.changed || changed
-        send(pass.answers + placed.answers)
+        let answers = pass.answers + placed.answers
+        send(answers)
         publish(board: await files.watchBoard())
         if changed { announceChange() }
-        return pass.filed + placed.filed
+        return (pass.filed + placed.filed, answers)
     }
 
     /// Writes each Margin the filing rule put on the item our player was playing (#2542), and only then clears and answers
@@ -272,13 +274,21 @@ final class WatchMarginReceiver: NSObject {
         let files = files
         let work = Task { [weak self] () -> (WatchPhoneReply, [LiveSessionFileWorker.FiledMargin]) in
             await previous?.value
-            let filed = await self?.fileWaiting() ?? []
-            // A Margin deleted on the Watch may already be on the item it was playing (#2542).
-            if case .withdraw(let id) = envelope.message { await PlayerRunController.withdrawWatchMargin(id: id) }
+            let waiting: (filed: [LiveSessionFileWorker.FiledMargin], answers: [WatchMarginAnswer]) =
+                await self?.fileWaiting() ?? (filed: [], answers: [])
+            let filed = waiting.filed
+            // A Margin deleted on the Watch may already be on the item it was playing (#2542). One the phone filed there
+            // and answered stays: the Watch only showed it as still waiting, so Delete lets go of the Watch's copy (#6521).
+            if case .withdraw(let id) = envelope.message, !(await files.isFiledOnItem(watchMarginId: id)) {
+                await PlayerRunController.withdrawWatchMargin(id: id)
+            }
             var reply = await files.applyWatch(envelope, now: now())
             guard let self else { return (reply, filed) }
             reply.board = reply.board.with(nowPlaying: self.nowPlaying)
             self.send(reply.answers)
+            // The pass's own answers (an episode placement's "filed", with its place) ride the fast lane too; they
+            // already went on the sure lane in `fileWaiting` (#6552).
+            reply = reply.adding(waiting.answers)
             self.publish(board: reply.board)
             // A reminder set for "it's still going" must not arrive for a session the Watch has ended (#2709).
             if case .sessionEnd = envelope.message { LiveSessionStillGoingReminder.cancel() }

@@ -15,6 +15,9 @@ public struct ListeningReviewInput: Sendable {
     public var lists: [FollowList]
     public var rules: [ListeningRule]
     public var marks: [ShowLessMark]
+    /// Hear less (#5875): episodes passed on (Not for me marks) and hidden shows, from `NotForMeStore`.
+    public var notForMe: [NotForMeStore.MarkedItem] = []
+    public var hiddenShows: [NotForMeStore.HiddenSource] = []
     public var includeMarginWords: Bool
     /// What the file is sent for: Rules' review (30 days, rule-writing instructions) or a research brief (#5872: 180 days,
     /// instructions that say only "this is what I've heard"). One file, one door out, for every AI job.
@@ -37,6 +40,14 @@ public struct ListeningReviewInput: Sendable {
         self.rules = rules
         self.marks = marks
         self.includeMarginWords = includeMarginWords
+    }
+
+    /// The same input with Hear less's refusals added (#5875).
+    public func addingHearLess(notForMe: [NotForMeStore.MarkedItem], hiddenShows: [NotForMeStore.HiddenSource]) -> Self {
+        var copy = self
+        copy.notForMe = notForMe
+        copy.hiddenShows = hiddenShows
+        return copy
     }
 }
 
@@ -187,7 +198,11 @@ public enum ListeningReviewFile {
                         .map { FollowingShowRows.displayTitle(of: $0.subscription) })
             },
             rules: input.rules.map { rule($0, subscriptions: input.subscriptions, lists: input.lists) },
-            items: kept.map(\.item)
+            items: kept.map(\.item),
+            passedOn: passedOn(input, from: from),
+            hiddenShows: input.hiddenShows.isEmpty ? nil : input.hiddenShows
+                .sorted { $0.hiddenAt > $1.hiddenAt }
+                .map { ReviewJSON.HiddenShow(title: $0.title, hiddenAt: stamp($0.hiddenAt)) }
         )
 
         var byShow: [String: (finished: Int, total: Int)] = [:]
@@ -392,5 +407,35 @@ public enum ListeningReviewFile {
         var collections: [Collection]
         var rules: [Rule]
         var items: [Item]
+        /// Hear less (#5875): episodes of followed shows the listener passed on in the period, both kinds, per show. Left
+        /// out when there are none, so a file with none reads as before.
+        var passedOn: [PassedOn]?
+        /// Shows the listener said No more to (Not for me hides). Left out when there are none.
+        var hiddenShows: [HiddenShow]?
+
+        struct PassedOn: Encodable { var show: String; var follow: String?; var episodes: [PassedOnEpisode] }
+        struct PassedOnEpisode: Encodable { var title: String; var at: String }
+        struct HiddenShow: Encodable { var title: String; var hiddenAt: String }
+    }
+
+    /// Passed-on episodes in the period, grouped by show (Not for me marks and Show less marks, one row per episode,
+    /// through the same reader Rules lists them with). No feed address goes in: the show by title and follow id only.
+    static func passedOn(_ input: ListeningReviewInput, from: Date) -> [ReviewJSON.PassedOn]? {
+        let ledger = HearLessLedger.build(
+            subscriptions: input.subscriptions, showLess: input.marks, notForMe: input.notForMe, hidden: [], entries: [])
+        let inPeriod = ledger.passedOn.filter { $0.at >= from }
+        guard !inPeriod.isEmpty else { return nil }
+        var byShow: [String: (follow: String?, title: String, episodes: [ReviewJSON.PassedOnEpisode])] = [:]
+        var order: [String] = []
+        for row in inPeriod {
+            let feedKey = row.notForMe?.feedKey ?? row.showLess?.feedKey ?? ""
+            let follow = input.subscriptions.first { FollowListEditing.member(for: $0).feedKey == feedKey }
+            if byShow[feedKey] == nil {
+                order.append(feedKey)
+                byShow[feedKey] = (follow?.id, row.showTitle ?? "Unknown show", [])
+            }
+            byShow[feedKey]!.episodes.append(.init(title: row.title, at: stamp(row.at)))
+        }
+        return order.compactMap { key in byShow[key].map { ReviewJSON.PassedOn(show: $0.title, follow: $0.follow, episodes: $0.episodes) } }
     }
 }

@@ -431,6 +431,9 @@ struct SettingsScreen: View, Equatable {
                     }
                     .accessibilityIdentifier("settings.headphoneDoublePress.picker")
                 }
+                // #5877: every way to make a Margin away from the screen, next to the headphone setting.
+                NavigationLink { MarginsAwayHelp().miniPlayerKeepOut() } label: { Text("Margins without the screen") }
+                    .accessibilityIdentifier("settings.marginsAway.link")
                 SettingsExplained(
                     topic: .marginEndPhrase, info: $info,
                     explanation: "Say \u{201C}stop margin\u{201D} or \u{201C}end margin\u{201D} when you\u{2019}re done. It\u{2019}s heard on this iPhone only. Silence never ends a Margin."
