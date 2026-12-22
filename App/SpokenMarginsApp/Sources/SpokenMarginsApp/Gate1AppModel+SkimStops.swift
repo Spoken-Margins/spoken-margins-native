@@ -17,17 +17,21 @@ extension Gate1AppModel {
             ? .characters(perSecond: ListeningTimeEstimator.defaultCharactersPerSecond) : .milliseconds
         // A set of stops the listener's AI or a friend marked (#5475): silent stops, kept even with Margins off (they never
         // interrupt), and while it has placed stops Skim goes stop to stop instead of chapter to chapter.
+        // An end mark (#6468) is where the useful part ends, never a place to go to: Skim passes over it.
         let stopLayerStops = sharedMarginRows.filter {
-            $0.layer.itemId == itemId && $0.layer.isStopLayer && SharedMarginListPlay.isSilentSkimStop($0.interjection, in: $0.layer)
+            $0.layer.itemId == itemId && $0.layer.isStopLayer && !$0.interjection.isEndStop
+                && SharedMarginListPlay.isSilentSkimStop($0.interjection, in: $0.layer)
         }.map(\.interjection)
         let prefersStops = !stopLayerStops.isEmpty
+        // The playing source's clock: on an article's narration a friend's text Margin is a stop at its passage there (#6459).
+        let sharedClock = engine?.sharedMarginClock(itemId: itemId)
         // Margins off for this listen (#5689): Skim keeps its chapters and scenes and leaves every Margin stop out.
         guard allowsAutomaticMargin(itemId: itemId) else {
             return SkimStopRouting.stops(
                 textChapters: selectedItem.chapters,
                 mediaChapters: playingMediaChaptersOrScenes,
                 ownMargins: [], sharedMargins: [], silentSharedMargins: stopLayerStops, silentOwnMargins: [], unit: unit,
-                prefersMarginStops: prefersStops)
+                sharedClock: sharedClock, prefersMarginStops: prefersStops)
         }
         // A written-over text's missing passages are no stop; a moved one's stop is at its new place (#5523).
         let own = selectedItem.drafts.placedForPositions(
@@ -35,7 +39,8 @@ extension Gate1AppModel {
         var layerIsEligible: [String: Bool] = [:] // once per layer, not once per Margin
         // A friend's Margin that is never read aloud is a stop too: Skim goes to its place and plays on, with nothing spoken (#4934).
         let silent = sharedMarginRows.filter {
-            $0.layer.itemId == itemId && SharedMarginListPlay.isSilentSkimStop($0.interjection, in: $0.layer)
+            $0.layer.itemId == itemId && !($0.layer.isStopLayer && $0.interjection.isEndStop)
+                && SharedMarginListPlay.isSilentSkimStop($0.interjection, in: $0.layer)
         }.map(\.interjection)
         let shared = sharedMarginRows.filter { row in
             guard row.layer.itemId == itemId, SharedMarginAudio.canOffer(row.interjection) else { return false }
@@ -50,7 +55,8 @@ extension Gate1AppModel {
             mediaChapters: playingMediaChaptersOrScenes,
             ownMargins: own, sharedMargins: shared, silentSharedMargins: silent,
             // The listener's own written Margins are silent stops too: a Mark, a Siri note, a live-session note (#4938).
-            silentOwnMargins: ownWrittenSkimMargins(itemId: itemId), unit: unit, prefersMarginStops: prefersStops)
+            silentOwnMargins: ownWrittenSkimMargins(itemId: itemId), unit: unit, sharedClock: sharedClock,
+            prefersMarginStops: prefersStops)
     }
 
     /// The open item's own written Margins that are Skim stops (`SilentMarginWords.ownWrittenGoesTo`, #4938).
@@ -147,7 +153,8 @@ extension Gate1AppModel {
             playSharedMarginNow(prompt)
             return true
         }
-        playSharedMarginMoment(row) // reports its own failures and starts no moment then
-        return marginMoment != nil
+        // A passage start (#6425) runs no moment, so the answer is the tap's own, not `marginMoment`: read as "not started",
+        // the press would seek back to the stop's position, the sender's time.
+        return playSharedMarginMomentReachedSource(row) // reports its own failures
     }
 }

@@ -387,17 +387,6 @@
    "surface": "app"
   },
   {
-   "id": "PastedAssistantResponseView",
-   "title": "Paste a chatbot response",
-   "group": "Now Playing",
-   "kind": "sheet",
-   "file": "PlaybackScreen.swift",
-   "line": 1750,
-   "reachable": true,
-   "note": "",
-   "surface": "app"
-  },
-  {
    "id": "ExperienceTimelineRailScreen",
    "title": "Timeline",
    "group": "Now Playing",
@@ -2511,7 +2500,7 @@
    "presentation": "screen swap",
    "file": "ExperienceItemDetailScreen.swift",
    "line": 481,
-   "anchor": "Button(\"Start New Session\") { model.startNewSession(id: model.s",
+   "anchor": "model.startNewSession(id: model.selectedItem.id)",
    "present_line": null,
    "condition": "",
    "notes": "-> PlaybackScreen. Really 2 taps: the confirm dialog comes first."
@@ -2637,7 +2626,7 @@
    "presentation": "screen swap",
    "file": "ExperienceItemDetailScreen.swift",
    "line": 1278,
-   "anchor": "Button { model.resumeSession(row.session) } label: {",
+   "anchor": "model.resumeSession(row.session)",
    "present_line": null,
    "condition": "",
    "notes": "screen = .playback (Gate1AppModel.swift:2095)."
@@ -2862,20 +2851,6 @@
    "present_line": 187,
    "condition": "PlaybackTextReaderAvailability.isAvailable",
    "notes": "Inside the 'Listening options' sheet (More button). closeOptions(to: .sourceText): closes the options sheet, then onDismiss performPendingOptionsNavigation -> openSourceText sets sourceTextTarget."
-  },
-  {
-   "id": "e122",
-   "from": "PlaybackScreen.listeningOptions",
-   "to": "PastedAssistantResponseView",
-   "control": "Paste Assistant Response (plus)",
-   "control_kind": "button",
-   "presentation": "sheet",
-   "file": "PlaybackScreen.swift",
-   "line": 2613,
-   "anchor": "if isPlaybackOptionsPresented { closeOptions(to: .paste) }",
-   "present_line": 183,
-   "condition": "Disabled without active session",
-   "notes": "Inside the 'Listening options' sheet (More button). OptionsDestination.paste: options sheet closes, then isPastingAssistantResponse = true."
   },
   {
    "id": "e123",

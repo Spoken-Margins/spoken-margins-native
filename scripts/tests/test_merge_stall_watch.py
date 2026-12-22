@@ -13,6 +13,7 @@ import merge_audit  # noqa: E402
 import merge_stall_watch as watch  # noqa: E402
 
 HEAD = 'a' * 40
+TIP = 'b' * 40
 NOW = datetime.datetime(2026, 11, 6, 12, 0, tzinfo=datetime.timezone.utc)
 
 
@@ -168,13 +169,23 @@ class AlarmIssueTests(unittest.TestCase):
 class AlarmClosingTests(unittest.TestCase):
     """The audit of #3507: a late or dropped scheduled run must still see the merge that ended the stall."""
 
-    def run_watch(self, merged_hours_ago: float, alarm_hours_ago: float) -> list[tuple]:
+    def run_watch(self, merged_hours_ago: float, alarm_hours_ago: float, built_hours_ago: float | None = None,
+                  via_pr: bool = True) -> list[tuple]:
+        """built_hours_ago: when the queue wrote the tip's merge commit (its committer date); merged_hours_ago: when
+        its PR landed. A tip no PR names (via_pr False) is judged by its committer date alone."""
         now = datetime.datetime.now(datetime.timezone.utc)
         when = lambda hours: (now - datetime.timedelta(hours=hours)).strftime('%Y-%m-%dT%H:%M:%SZ')  # noqa: E731
         alarm = {'number': 9, 'user': {'login': watch.BOT}, 'body': watch.MARKER, 'created_at': when(alarm_hours_ago)}
-        tip = {'commit': {'committer': {'date': when(merged_hours_ago)}}}
+        built = merged_hours_ago if built_hours_ago is None else built_hours_ago
+        tip = {'sha': TIP, 'commit': {'committer': {'date': when(built)}}}
+        pulls = [{'number': 7, 'merge_commit_sha': TIP, 'merged_at': when(merged_hours_ago)}] if via_pr else []
+
+        def api(path):
+            if '/issues' in path:
+                return [[alarm]]
+            return pulls if path.endswith(f'/commits/{TIP}/pulls') else tip
         calls = []
-        patches = {'api': lambda path: [[alarm]] if '/issues' in path else tip,
+        patches = {'api': api,
                    'gh': lambda *args, stdin=None: calls.append(('READ',) + args) or '',
                    'gh_write': lambda *args, stdin=None: calls.append(args) or '',
                    'trunk_branch': lambda: 'main'}
@@ -196,6 +207,14 @@ class AlarmClosingTests(unittest.TestCase):
     def test_a_merge_right_after_the_alarm_closes_it(self):
         calls = self.run_watch(merged_hours_ago=0.1, alarm_hours_ago=0.2)
         self.assertEqual(calls[0][:3], ('issue', 'close', '9'))
+
+    def test_a_queue_merge_landing_after_the_alarm_closes_it_though_its_commit_is_older(self):
+        # #6601: the queue wrote #6374's merge commit at 06:37Z and it landed at 13:08Z.
+        calls = self.run_watch(merged_hours_ago=0.2, alarm_hours_ago=1.5, built_hours_ago=6.5)
+        self.assertEqual(calls[0][:3], ('issue', 'close', '9'))
+
+    def test_a_tip_no_pr_names_falls_back_to_its_commit_date(self):
+        self.assertEqual(self.run_watch(merged_hours_ago=0.1, alarm_hours_ago=1, built_hours_ago=4, via_pr=False), [])
 
 
 class WriteTokenTests(unittest.TestCase):
@@ -232,9 +251,12 @@ class WriteTokenTests(unittest.TestCase):
 class ReadsTests(unittest.TestCase):
     """#4990: this runs about 20 times an hour, so a run with a recent merge must not read every armed PR."""
 
-    def paths_read(self, merged_minutes_ago: int) -> list[str]:
+    def paths_read(self, merged_minutes_ago: int, built_minutes_ago: int | None = None) -> list[str]:
         now = datetime.datetime.now(datetime.timezone.utc)
-        tip = {'commit': {'committer': {'date': (now - datetime.timedelta(minutes=merged_minutes_ago)).strftime('%Y-%m-%dT%H:%M:%SZ')}}}
+        when = lambda minutes: (now - datetime.timedelta(minutes=minutes)).strftime('%Y-%m-%dT%H:%M:%SZ')  # noqa: E731
+        built = merged_minutes_ago if built_minutes_ago is None else built_minutes_ago
+        tip = {'sha': TIP, 'commit': {'committer': {'date': when(built)}}}
+        landed = [{'number': 7, 'merge_commit_sha': TIP, 'merged_at': when(merged_minutes_ago)}]
         listed = {'number': 5, 'draft': False, 'labels': [{'name': watch.AUTOMERGE}],
                   'head': {'sha': HEAD, 'repo': {'full_name': 'o/r'}}, 'base': {'repo': {'full_name': 'o/r'}}}
         paths = []
@@ -243,6 +265,8 @@ class ReadsTests(unittest.TestCase):
             paths.append(path)
             if '/commits/main' in path:
                 return tip
+            if path.endswith(f'/commits/{TIP}/pulls'):
+                return landed
             if '/issues?' in path or '/comments' in path:
                 return [[]]
             if '/pulls?' in path:
@@ -264,8 +288,13 @@ class ReadsTests(unittest.TestCase):
 
     def test_a_merge_within_the_hour_reads_the_trunk_and_the_alarm_and_nothing_else(self):
         paths = self.paths_read(merged_minutes_ago=20)
-        self.assertEqual(len(paths), 2, paths)
-        self.assertFalse([p for p in paths if '/pulls' in p], paths)
+        self.assertEqual(len(paths), 3, paths)  # the tip, the PR that landed it, the alarm
+        self.assertFalse([p for p in paths if '/pulls' in p and not p.endswith(f'/commits/{TIP}/pulls')], paths)
+
+    def test_a_queue_merge_that_landed_within_the_hour_is_recent_however_old_its_commit(self):
+        # #6601: an hour-old merge-commit date is not an hour without a merge.
+        paths = self.paths_read(merged_minutes_ago=20, built_minutes_ago=390)
+        self.assertFalse([p for p in paths if '/pulls/5' in p], paths)
 
     def test_an_hour_without_a_merge_still_reads_the_armed_prs(self):
         self.assertTrue([p for p in self.paths_read(merged_minutes_ago=90) if '/pulls/5' in p])

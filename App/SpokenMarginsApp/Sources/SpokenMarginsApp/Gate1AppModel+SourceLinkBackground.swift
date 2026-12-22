@@ -82,7 +82,7 @@ extension Gate1AppModel {
             guard handoffStore.isManagedPDFURL(fileURL) else {
                 throw SessionKitError.persistenceFailed("The shared PDF is no longer available to import.")
             }
-            let itemId = try await importLocalSharedPDFInBackground(url: fileURL)
+            let itemId = try await importLocalSharedPDFInBackground(url: fileURL, webAddress: handoff.sourceAddress) // #6520
             // The handed-off folder is removed off the main actor (#2510).
             await Task.detached(priority: .utility) { handoffStore.deleteManagedPDF(at: fileURL) }.value
             return itemId

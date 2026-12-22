@@ -42,6 +42,7 @@ const sources: SourcesPort = {
       audioUrl: found.audioUrl,
       audioOrigin: found.audioOrigin,
       ...(found.durationSeconds !== undefined && { durationSeconds: found.durationSeconds }),
+      ...(found.title !== undefined && { title: found.title }),
     };
   },
 };
