@@ -4,7 +4,7 @@ The cards pinned over the player's Now pane (a friend's card, the speech ask, th
 holds them) are held to a cap, and past it their words scroll (`ViewThatFits(in: .vertical)` falls back to a
 `ScrollView`). On an iPhone SE at xxxLarge the friend's run-up card scrolled with only the tops of its detail line's
 letters showing above "Skip to Ada now", and nothing said there was more (Test Desk on 2d259c93c, 2026-12-18). Each such
-scroll now carries `.scrollOverflowCue()`: the edge with more words fades and the scroll bar flashes. SwiftUI layout
+scroll now carries `.scrollOverflowCue(...)`: the edge with more words fades and the scroll bar flashes. SwiftUI layout
 can't be read on the host, so this scan guards the source: in any file that draws under `PinnedCardHeightCap` or
 `PinnedSlotHeightCap`, a `ViewThatFits(in: .vertical)` whose fallback is a bare scroll fails here. A card drawn inside the
 slot from another file is covered by the slot's own scroll.
@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = ROOT / "App" / "SpokenMarginsApp" / "Sources" / "SpokenMarginsApp"
 CAPS = ("PinnedCardHeightCap(", "PinnedSlotHeightCap(")
-CUE = ".scrollOverflowCue()"
+CUE = ".scrollOverflowCue("
 
 
 def _code(text: str) -> str:

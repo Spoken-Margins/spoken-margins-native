@@ -9,6 +9,10 @@ import SessionKit
 ///
 /// Only a mask and the system's own indicator: nothing is laid out differently, so no button moves (#6478).
 struct ScrollOverflowCue: ViewModifier {
+    /// Keeps the words clear of the scroll bar: on an iPhone SE at xxxLarge the last letter of "differ" ran under it (Test
+    /// Desk on df6afbc8). Only on a scroll of words: the slot's scroll holds whole cards, whose buttons would lay out
+    /// again in a narrower width.
+    let keepsWordsClearOfBar: Bool
     @State private var overflow = ScrollOverflow.none
     /// One line of the card's smallest words (footnote), at the listener's text size.
     @ScaledMetric(relativeTo: .footnote) private var lineHeight: CGFloat = 18
@@ -16,6 +20,7 @@ struct ScrollOverflowCue: ViewModifier {
     func body(content: Content) -> some View {
         let fade = CGFloat(overflow.fadeLength(lineHeight: Double(lineHeight)))
         content
+            .contentMargins(.trailing, keepsWordsClearOfBar ? Self.barRoom : 0, for: .scrollContent)
             .scrollIndicatorsFlash(onAppear: true)
             .scrollIndicatorsFlash(trigger: overflow.below)
             .onScrollGeometryChange(for: ScrollOverflow.self) { geometry in
@@ -38,7 +43,15 @@ struct ScrollOverflowCue: ViewModifier {
     }
 }
 
+extension ScrollOverflowCue {
+    /// The room the scroll bar takes at the trailing edge, inside the card's own padding.
+    static let barRoom: CGFloat = 8
+}
+
 extension View {
-    /// Fades the edge of a pinned card's scroll that has more words, and flashes its scroll bar (#5707).
-    func scrollOverflowCue() -> some View { modifier(ScrollOverflowCue()) }
+    /// Fades the edge of a pinned card's scroll that has more words, and flashes its scroll bar (#5707). A scroll of
+    /// words keeps them clear of the bar; the slot's scroll of whole cards passes `keepsWordsClearOfBar: false`.
+    func scrollOverflowCue(keepsWordsClearOfBar: Bool = true) -> some View {
+        modifier(ScrollOverflowCue(keepsWordsClearOfBar: keepsWordsClearOfBar))
+    }
 }
