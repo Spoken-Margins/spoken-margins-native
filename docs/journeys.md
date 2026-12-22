@@ -390,7 +390,7 @@ A listener made Margins in a live session (a quick session from the Watch or the
 12. On the finish card of a live session with Margins, tap **Move Margins to an Item…** (`liveSession.finish.move.button`).
     - Pass: the same sheet, with a **Cancel** button. With no Margins left, Line Up and Save as Notes are dimmed.
 
-Not testable in a simulator: a Margin spoken on the Watch while the phone played, and a move interrupted by force-quitting the app (the next launch removes the moved Margins from the session before the Watch inbox is filed). The owner's check is on the issue.
+Not testable in a simulator: a Margin spoken on the Watch while the phone played, and a move interrupted by force-quitting the app (the next launch removes the moved Margins from the session before the Watch inbox is filed). The owner's check is on the issue. What the Watch side has and lacks in tests: [What no journey covers: the Watch app](#what-no-journey-covers-the-watch-app).
 
 The script for this journey is not written: scripts follow breaks found on the phone.
 
@@ -577,7 +577,7 @@ A listener hears an audiobook in another app or reads a paper book, makes Margin
 11. ⋯ › "Delete Book" and confirm.
     - Pass: the book leaves the Library and Pick up; the other book stays.
 
-Not testable in a simulator: a photo of a page taken on the phone, and Margins spoken on the Watch. The owner's check is on the issue.
+Not testable in a simulator: a photo of a page taken on the phone, and Margins spoken on the Watch. The owner's check is on the issue. For the Watch side, see [What no journey covers: the Watch app](#what-no-journey-covers-the-watch-app).
 
 The script for this journey is not written: scripts follow breaks found on the phone.
 
@@ -601,6 +601,45 @@ A listener with more queued falls asleep and playback stops where they said: at 
 Not testable in a simulator: the cue and fade by ear, and real locked background playback; those are the owner's device.
 
 The script for this journey is not written: scripts follow breaks found on the phone.
+
+## J23 — Hear less of a followed show
+
+A listener triaging a followed show's episodes says what they want less of from one **Hear less…** control, and finds every choice listed in Rules with its undo (#5875). Manual: no scripted test.
+
+**Starting state:** two followed shows, A with at least three unplayed episodes whose titles share one word of four or more letters (say "crypto") and B with any episodes. Neither show is Quiet and no rule skips that word.
+
+1. Following › New: long-press an episode of A about the word › **Hear less…** › **Not this episode**. Do the same for a second one (or swipe left and tap **Hear less…**).
+   - Pass: the sheet closes at each tap; the episode leaves New; the top banner reads "Not this episode: <title>." with **Undo**.
+2. Open **Hear less…** on the third episode about the word.
+   - Pass: the sheet shows four rows, smallest first: Not this episode, Skip episodes about with up to three word chips, Quiet A, No more A. When the learner has suggested the word, its chip comes first with an ochre dot and the line "You passed on N about <word>" (else any word will do). Tap that chip: the sheet closes and the banner reads "Skipping A episodes about “<word>”." with **Undo**; A's screen gains "Skipped by your rules (N)".
+3. Open **Hear less…** on any episode of A › **Quiet A**.
+   - Pass: banner "A is Quiet." with **Undo**; A moves to Following's Quiet group. A's screen's **Hear less** row reads "Quiet · skipping “<word>”".
+4. Following › the Collections button › **Rules**.
+   - Pass: Talk it over and Suggested are above a **Hear less** group listing Quiet shows (1, A) and Episodes passed on (2, "Newest: <title>"); the word rule is in On. Open Episodes passed on, tap **Bring back** on one: it leaves the list. Back, open Quiet shows, tap **Hear as usual**: the list empties and pops back; A leaves Following's Quiet group.
+5. On an episode of B: **Hear less…** › **No more B**.
+   - Pass: banner "No more B." with **Undo**; B leaves Following. Rules › Hear less › Hidden shows lists B with **Show again**. Tap **Undo** on the banner instead (repeat the step to try it): B is followed again, back in its collections, and is not in Hidden shows.
+
+Not testable in a simulator: a real followed show's feed over days (the owner's real-use proof on the issue).
+
+The script for this journey is not written: scripts follow breaks found on the phone.
+
+## What no journey covers: the Watch app
+
+No journey or scripted journey runs the Watch app, and it has no test target of its own (#6526). What a host test reaches, and what still needs a real Watch paired with a real phone, is named here so it isn't left implied.
+
+Host-tested in SessionKit, on the code the Watch app compiles by path:
+- Which held Margins are handed to WatchConnectivity, and that one whose recording file is missing is skipped and keeps its row (`WatchRecordingFolder.sendable`, `WatchLinkGlueTests`).
+- Adopting leftover recordings at launch, and never adopting one the Watch said didn't save or the listener deleted (`WatchRecordingFolder.adopt` and `orphanCandidates`, `WatchLinkGlueTests`, `WatchRecordingFolderTests`).
+- The saved state's read, part by part (`WatchLinkStateFileTests`), and the ledger and board decisions (`WatchContractTests` and the other `Watch*Tests`).
+- A scan that every WatchConnectivity callback and key-value observation is `@Sendable` and every delegate method `nonisolated` (`WatchCallbackIsolationGuardTests`). It checks the words, not the wake itself.
+- `WatchLinkGlueTests` also fails if `WatchLink` makes those two decisions inline again.
+
+Not covered by any test; only a person with a paired Watch shows these:
+- Recording on the Watch microphone, the "speak now" and stop haptics, and the level bars.
+- A recording across an interruption (a call arriving, Siri, another app taking audio). `WatchMarginCapture` has no interruption handler, so what the file holds afterwards is unknown.
+- The two WatchConnectivity lanes end to end: a file transfer, the phone's "filed" answer and the recording's removal, the fast lane's reply and clock, and a hello after the phone comes back in reach.
+- A background wake (`hasContentPending`) finishing its refresh task once the delivered answers are saved.
+- The watch-face complication's one tap, and a phone Live Activity opening the Watch app from the Smart Stack.
 
 ## Writing scripted journeys
 

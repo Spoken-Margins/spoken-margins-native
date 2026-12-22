@@ -94,6 +94,15 @@ enum PlayerRunController {
         }
     }
 
+    /// The paused item's Live Activity ended (#6708): the Watch drops the item too, so its Home and the complication's tap
+    /// no longer offer "On this episode" for an item the listener left. `publishedNowPlaying` stays as it was, so the
+    /// same paused item is not sent again; the next change (Play, a seek, another item) sends the board as usual.
+    static func pausedCardEnded() {
+        guard let published = publishedNowPlaying, !published.isPlaying else { return }
+        WatchMarginReceiver.shared.nowPlayingChanged(nil)
+        model?.recordDeveloperDiagnostic("watch.paused_item_dropped", ["itemId": published.itemId])
+    }
+
     /// Which file each item had attached, and since when, newest last (#4779).
     static func filesAttached() -> [LiveSessionFiling.FileAttachment] {
         recorder.filesAttached
@@ -106,7 +115,45 @@ enum PlayerRunController {
             self.model?.recordDeveloperDiagnostic("transport.watch_ignored", ["command": transport.rawValue])
             return
         }
+        let before = WatchMarginResumeHold.Player(snapshot: model.snapshot)
         model.dispatchGate2CompactCommand(transport.compactCommand, origin: "watch")
+        // A Watch pause that stopped a playing item is held, so Done on the Watch's Margin can play it again (#6695).
+        // Any other Watch command ends the hold; the listener's other moves are caught by the hold's own checks.
+        watchMarginHold = transport == .pause
+            ? WatchMarginResumeHold.afterWatchPause(before: before, after: .init(snapshot: model.snapshot), at: Date())
+            : nil
+    }
+
+    /// The pause the Watch made for a Margin, kept until Done plays it again (#6695).
+    private(set) static var watchMarginHold: WatchMarginResumeHold?
+
+    /// A Watch Margin's details (fast lane) or file (sure lane) arrived: play the item it paused again when the listener
+    /// tapped Done and nothing moved since (#6695). The first copy to arrive resumes; a later one finds no hold. A resume
+    /// the player refused (still paused afterwards) stays held for the other copy. Each decision goes to Diagnostics with
+    /// its lane and whether the app was in the background, so a failure names its hop.
+    static func resumeAfterWatchMargin(_ margin: WatchMarginTransfer, lane: String, now: Date = Date()) {
+        guard margin.resumesItemId != nil else { return }
+        let player = model.map { WatchMarginResumeHold.Player(snapshot: $0.snapshot) }
+            ?? .init(itemId: nil, isPlaying: false, isPaused: false, positionMs: nil)
+        let outcome = WatchMarginResumeHold.decide(hold: watchMarginHold, margin: margin, player: player, now: now)
+        var details = [
+            "outcome": outcome.rawValue, "lane": lane, "appState": appIsInBackground() ? "background" : "foreground",
+            "arrivedAfterMs": String(Int(now.timeIntervalSince(margin.phoneEnd) * 1_000)),
+        ]
+        guard outcome == .resume, let model, var hold = watchMarginHold else {
+            model?.recordDeveloperDiagnostic("watch.margin_resume", details)
+            // An answer about this hold's Margin spends it, so the other lane's copy can never start playback the listener
+            // has since started and stopped by hand. A late copy of an earlier Margin leaves it for the current one.
+            if outcome.spendsHold { watchMarginHold = nil }
+            return
+        }
+        hold.attempts += 1
+        watchMarginHold = hold
+        model.dispatchGate2CompactCommand(.play, origin: "watch")
+        let resumed = model.snapshot.status.isPlaybackActive
+        details["resumed"] = String(resumed)
+        model.recordDeveloperDiagnostic("watch.margin_resume", details)
+        if resumed { watchMarginHold = nil }
     }
 
     static func observation(of snapshot: SessionSnapshot) -> PlayerRunRecorder.Observation {

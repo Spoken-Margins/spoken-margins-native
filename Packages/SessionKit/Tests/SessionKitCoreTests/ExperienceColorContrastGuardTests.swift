@@ -255,7 +255,7 @@ final class AppTintedFillPairsTests: XCTestCase {
 final class AppColorUsageGuardTests: XCTestCase {
     private func appSwiftFiles() throws -> [URL] {
         let inputs: [TestInputs.Input] = [
-            .appSources, .appSharedSources, .appGate2Shared, .appGoogleDocSteps, .appBrowserTextExtension, .appShareExtension,
+            .appSources, .appSharedSources, .appGate2Shared, .appGoogleDocSteps, .appBrowserTextExtension, .appShareExtension, .appShareRouting,
             .appGate2Widget, .appWatch, .appWatchApp, .appWatchWidget
         ]
         var files: [URL] = []
@@ -325,6 +325,8 @@ final class AppColorUsageGuardTests: XCTestCase {
         "ochre@0.14": .audited, "secondaryText@0.45": .noText,
         // #6004: Grow your notes. The note paper's soft shadow, the dark ink at 9% under the panel; no text on it.
         "listeningBackground@0.09": .noText,
+        // #5641: a notes folder's Paused label, its glyph and word in text on secondaryText at 0.14 over bone (`tintedFillPairs`).
+        "secondaryText@0.14": .audited,
         // Fills with text or an icon on them that no pair measures yet.
         // The empty track of the storage bar: the swatches on it carry the meaning. The artwork tile fills
         // (`SMExperienceTypeCover`) are drawn by a view nothing uses yet, so they are left out until it is.

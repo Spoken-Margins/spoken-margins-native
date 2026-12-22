@@ -82,12 +82,16 @@ final class WatchPlayingBoardRecheckTests: XCTestCase {
 
     // MARK: What is left alone
 
-    func testAPausedBoardIsTrustedAtAnyAge() {
-        // A paused item's position does not run on, so an old paused board aims the Margin where the phone stopped.
-        let now = t0.addingTimeInterval(3_600)
+    func testAPausedBoardIsTrustedWithoutAskingUntilItAgesOut() {
+        // A paused item's position does not run on, so a paused board aims the Margin where the phone stopped, with no
+        // question to the phone. Past `pausedItemShownFor` the item is gone from the Watch altogether (#6708).
+        let now = t0.addingTimeInterval(WatchContract.pausedItemShownFor - 1)
         let model = model(made: t0, nowPlaying: playing(false), receivedAt: t0)
         XCTAssertFalse(model.playingBoardNeedsRecheck(now: now, phoneReachable: true))
         XCTAssertEqual(model.nowPlayingForRecord(now: now, phoneReachable: true)?.positionMs, 600_000)
+        let hourLater = t0.addingTimeInterval(3_600)
+        XCTAssertFalse(model.playingBoardNeedsRecheck(now: hourLater, phoneReachable: true))
+        XCTAssertNil(model.nowPlayingForRecord(now: hourLater, phoneReachable: true), "paused an hour ago: no episode to aim at")
     }
 
     func testOutOfReachTheBoardsAgeRuleIsUnchanged() {

@@ -233,6 +233,7 @@
    ],
    "fed_by": [],
    "siblings": [
+    "margins-away-help",
     "record-margin-intent",
     "siri-add-margin",
     "watch-margin"
@@ -244,8 +245,9 @@
     "design_ref": null
    },
    "status": "merged-unproven",
-   "notes": "#4924 open, needs-owner, no Design comment. Shortcuts-only; no in-app entry or mention found. \"Check the Picture Later\" (on Add Voice Margin and Add Margin, off by default) lists a kept picture for one \"Keep these screenshots?\" sheet the next time the app comes forward; Help \u203a Margins \u203a Margins from screenshots draws the screenshot shortcut (#5838, ScreenshotPictureChecks.swift).",
-   "role": "step"
+   "notes": "#4924 open, needs-owner, no Design comment. Shortcuts-only; no in-app entry or mention found. \"Check the Picture Later\" (on Add Voice Margin and Add Margin, off by default) lists a kept picture for one \"Keep these screenshots?\" sheet the next time the app comes forward; Help › Margins › Margins from screenshots draws the screenshot shortcut (#5838, ScreenshotPictureChecks.swift).",
+   "role": "step",
+   "distinct_because": "takes a recording made by another app; a file can't be spoken, so it has no Siri phrase and can't share Add Margin's required text"
   },
   {
    "id": "apple-podcasts-import-guide",
@@ -473,7 +475,7 @@
   },
   {
    "id": "catalog-drawer",
-   "name": "Browse podcasts and writers (catalog drawer, packs, Not for me)",
+   "name": "Browse podcasts and writers (catalog drawer, packs, Hidden shows)",
    "job": "find something to hear, then shows to follow",
    "use_cases": [
     "podcasts",
@@ -499,7 +501,7 @@
    },
    "feeds": [
     "following-new-episodes",
-    "not-for-me",
+    "hear-less",
     "follow-from-item"
    ],
    "fed_by": [
@@ -515,7 +517,7 @@
     "design_ref": "#4285 Design 2026-11-14; #6005 Design 2026-12-18"
    },
    "status": "shipped",
-   "notes": "Reached three ways: Following › + › Browse (FollowSheet.swift:66), Library › + › Find a Podcast tile (ExperienceAddSourceFlow.swift:277), and the first-run pick screen's 'A podcast' tile (FirstRunPickScreen.swift:218). Packs and Not for me came from #4285; the drawer itself predates it. #6005: every show row has + (follow outright) and Listen (plays the newest episode, follows nothing); each pack has a taster, a real article that opens at its best passage with one AI stop, between its card and Follow all. Import rows wait until the Library has something besides the Welcome, and the drawer's own import ends on 'Play the newest from <first show>'.",
+   "notes": "Reached three ways: Following › + › Browse (FollowSheet.swift:66), Library › + › Find a Podcast tile (ExperienceAddSourceFlow.swift:277), and the first-run pick screen's 'A podcast' tile (FirstRunPickScreen.swift:218). Packs and Not for me came from #4285; the drawer itself predates it. #6005: every show row has + (follow outright) and Listen (plays the newest episode, follows nothing); each pack has a taster, a real article that opens at its best passage with one AI stop, between its card and Follow all. Import rows wait until the Library has something besides the Welcome, and the drawer's own import ends on 'Play the newest from <first show>'. Since #5875 a source row's Not for me reads No more <source> (Hear less's one-result form, no sheet) and the drawer's Not for me (H) row reads Hidden shows (H), the same rows Rules › Hear less › Hidden shows lists.",
    "role": "step",
    "passes": [
     "pod.following"
@@ -1129,8 +1131,7 @@
    "feeds": [
     "item-details",
     "now-playing-player",
-    "rule-suggestion-card",
-    "show-less"
+    "hear-less"
    ],
    "fed_by": [
     "catalog-drawer",
@@ -1635,6 +1636,55 @@
    "distinct_because": "reference for a stuck listener, reached from Settings; never on the first session's path"
   },
   {
+   "id": "margins-away-help",
+   "name": "Help: Without the screen (every way to make a Margin away from the screen)",
+   "job": "learn how the app works",
+   "use_cases": [
+    "podcasts",
+    "all"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "pod.listening"
+   ],
+   "before": "pod.listening",
+   "after": "pod.listening",
+   "entry": {
+    "screen": "HelpScreen",
+    "taps_from_launch": 4,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/MarginsAwayHelp.swift:1"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "one page naming each way to make a Margin away from the screen",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "siri-add-margin",
+    "record-margin-intent",
+    "add-voice-margin-intent",
+    "headphone-double-press-margin"
+   ],
+   "fed_by": [
+    "help-screen"
+   ],
+   "siblings": [
+    "help-screen"
+   ],
+   "origin": {
+    "issue": "#5877",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#5877 Design 2026-12-21"
+   },
+   "status": "built",
+   "notes": "Help › Margins and Settings › Listening (under Headphone double-press). Landing picture: live session, else what's playing, else a quick session. Rows: Siri, Action Button or Back Tap, Headphones (same stored setting as Settings), Lock Screen, Apple Watch (paired only), Margins from screenshots, Your own shortcut.",
+   "role": "control",
+   "distinct_because": "the ways to make Margins away from the screen; the tour and welcome teach the first Margin on screen"
+  },
+  {
    "id": "hidden-senders",
    "name": "Hidden senders and Margins (Show again)",
    "job": "control which friends' margins i hear",
@@ -1798,7 +1848,7 @@
     "now-playing-player",
     "play-queue",
     "prepare-listening-map",
-    "show-less"
+    "hear-less"
    ],
    "fed_by": [
     "add-paste-and-go",
@@ -2461,7 +2511,7 @@
     "design_ref": "#4672 Design 2026-11-22"
    },
    "status": "merged-unproven",
-   "notes": "Asked once on a cold install after the first Margin is heard (MarginDestinationSheet.swift:5-12); re-openable from Settings > Notes & Files (SettingsScreen.swift:568). Quiz row is off: quizAvailable false until #4709 (Gate1AppModel+MarginDestination.swift:40).",
+   "notes": "Asked once on a cold install after the first Margin is heard (MarginDestinationSheet.swift:5-12); re-openable from Settings > Notes & Files (SettingsScreen.swift:568). Quiz row is off: quizAvailable false until #4709 (Gate1AppModel+MarginDestination.swift:40). #5641 re-pick variant: a folder already set up, picked again, opens Grow your notes' Screen 2 as \"Already set up\" (GrowNotesSteps.swift); leaving changes nothing but a tapped picture, and only Start Delivery starts a paused folder.",
    "role": "step"
   },
   {
@@ -2890,11 +2940,12 @@
    "role": "step"
   },
   {
-   "id": "mute-show",
-   "name": "Mute this show / Quiet",
+   "id": "hear-less",
+   "name": "Hear less… (Not this episode, Skip episodes about a word, Quiet a show, No more of a show)",
    "job": "hear less of what i don't want",
    "use_cases": [
-    "podcasts"
+    "podcasts",
+    "articles"
    ],
    "stage": "familiar",
    "shown_from": "familiar",
@@ -2905,32 +2956,33 @@
    "after": "pod.routine",
    "entry": {
     "screen": "ExperienceSourcesScreen",
-    "taps_from_launch": 2,
-    "cite": "ExperienceSourcesScreen.swift:1298"
+    "taps_from_launch": 3,
+    "cite": "ExperienceSourcesScreen.swift:1261"
    },
    "output": {
     "kind": "in_app",
-    "what": "show moved to the collapsed Quiet group",
+    "what": "episode passed on, a word skipped for the show, the show Quiet, or the show unfollowed and hidden; each listed in Rules › Hear less with its undo",
     "returns_via": null,
     "terminal": null
    },
    "feeds": [],
    "fed_by": [
-    "follow-sheet-paste"
+    "following-new-episodes",
+    "item-details",
+    "catalog-drawer",
+    "rules-paste-reply"
    ],
    "siblings": [
-    "not-for-me",
-    "show-less",
     "unfollow-show"
    ],
    "origin": {
-    "issue": "#1865",
+    "issue": "#5875",
     "kind": "product",
-    "designed": false,
-    "design_ref": null
+    "designed": true,
+    "design_ref": "#5875 Design 2026-12-21"
    },
-   "status": "shipped",
-   "notes": "Context menu on a show row (ExperienceSourcesScreen.swift:1298 and :1334) and Quiet on the Show screen (ExperienceShowScreen.swift:4). Guess: Mute and Quiet are the same switch under two names.",
+   "status": "merged-unproven",
+   "notes": "One sheet (HearLessSheet.swift) from Following's and a show's episode rows (menu, ⋯, swipe, VoiceOver), the Item screen's menu and the show screen's Hear less row; the catalog drawer keeps its one-result form, No more <source> (CatalogPackScreen.swift). Merges Show less like this (#4046), Mute/Quiet (#1865), Not for me (#4285) and the rule suggestion card (#4046), which left Following; its question shows in the sheet and in Rules › Suggested. Rules gains a Hear less group (Quiet shows, Hidden shows, Episodes passed on). No new store: HearLessLedger reads the existing ones.",
    "role": "step"
   },
   {
@@ -2974,52 +3026,7 @@
     "design_ref": "#5689 Design 2026-12-02; #5637 Design 2026-12-02"
    },
    "status": "shipped",
-   "notes": "NextMarginPill.swift:4-7. Same job as Skip to your Margins on the item screen; the two sit on different screens. #5803: over the compact dock on Timeline and Margins the pill has a lane of its own, so the list ends above it; it still floats over Now. #5623: on its side, on Timeline and Margins, the pill has a lane in the controls column when it fits whole; it floats over Now, and over the pane when the column has no room. On its side, on Timeline and Margins, the pill outranks the title for the column's room (#5623).",
-   "role": "step"
-  },
-  {
-   "id": "not-for-me",
-   "name": "Not for me (catalog)",
-   "job": "hear less of what i don't want",
-   "use_cases": [
-    "podcasts",
-    "articles"
-   ],
-   "stage": "new",
-   "shown_from": "new",
-   "needs": [
-    "c.cold"
-   ],
-   "before": "pod.none",
-   "after": "pod.following",
-   "entry": {
-    "screen": "CatalogDrawerView",
-    "taps_from_launch": 5,
-    "cite": "CatalogPackScreen.swift:106"
-   },
-   "output": {
-    "kind": "in_app",
-    "what": "source hidden from the catalog (and unfollowed); 'Not for me (H)' screen with Show again",
-    "returns_via": null,
-    "terminal": null
-   },
-   "feeds": [],
-   "fed_by": [
-    "catalog-drawer"
-   ],
-   "siblings": [
-    "mute-show",
-    "show-less",
-    "unfollow-show"
-   ],
-   "origin": {
-    "issue": "#4285",
-    "kind": "product",
-    "designed": true,
-    "design_ref": "#4285 Design 2026-11-14"
-   },
-   "status": "shipped",
-   "notes": "A fourth way to say 'less of this', kept in its own store (Gate1AppModel+NotForMe.swift:4) apart from Show less marks and rules; only reachable inside the drawer (CatalogDrawer.swift:919).",
+   "notes": "NextMarginPill.swift:4-7. Same job as Skip to your Margins on the item screen; the two sit on different screens. #5803: over the compact dock on Timeline and Margins the pill has a lane of its own, so the list ends above it; it still floats over Now. #5623: on its side, on Timeline and Margins, the pill has a lane in the controls column when it fits whole; it floats over Now, and over the pane when the column has no room. On its side, on Timeline and Margins, the pill outranks the title for the column's room (#5623). Web (#5857): after the last of a sender's Margins, once every one was heard, the pill says 'That was X's last Margin'; a tap hides it, and it waits for the answer row and the app card.",
    "role": "step"
   },
   {
@@ -4051,7 +4058,7 @@
    },
    "output": {
     "kind": "in_app",
-    "what": "spoken Margin on the player's item or the live session",
+    "what": "spoken Margin on the player's item or the live session, or a quick session",
     "returns_via": null,
     "terminal": null
    },
@@ -4062,6 +4069,7 @@
    "siblings": [
     "add-voice-margin-intent",
     "headphone-double-press-margin",
+    "margins-away-help",
     "siri-add-margin"
    ],
    "origin": {
@@ -4072,7 +4080,8 @@
    },
    "status": "merged-unproven",
    "notes": "Flow-map job j18 (1 tap). Help teaches only the Shortcut, not the Siri phrase, until #4814's phone check (SpokenMarginsAppShortcuts.swift:34-36), so only a listener who builds a Shortcut/Back Tap finds it. Still status: needs-human-validation.",
-   "role": "step"
+   "role": "step",
+   "distinct_because": "the only route that opens the app and records live; owner 2026-11-09 and 2026-11-22"
   },
   {
    "id": "reply-mailbox",
@@ -4208,51 +4217,6 @@
    "role": "step"
   },
   {
-   "id": "rule-suggestion-card",
-   "name": "Suggested rule card on Following ('Skip <show> episodes about “x”?')",
-   "job": "hear less of what i don't want",
-   "use_cases": [
-    "podcasts",
-    "articles"
-   ],
-   "stage": "expert",
-   "shown_from": "familiar",
-   "needs": [
-    "pod.routine",
-    "history:2w"
-   ],
-   "before": "pod.routine",
-   "after": "pod.routine",
-   "entry": {
-    "screen": "ExperienceSourcesScreen",
-    "taps_from_launch": 1,
-    "cite": "FollowingListCards.swift:100"
-   },
-   "output": {
-    "kind": "in_app",
-    "what": "a listening rule turned on; matching episodes skipped ('Hear it anyway' to override)",
-    "returns_via": null,
-    "terminal": null
-   },
-   "feeds": [],
-   "fed_by": [
-    "following-new-episodes",
-    "show-less"
-   ],
-   "siblings": [
-    "show-less"
-   ],
-   "origin": {
-    "issue": "#4046",
-    "kind": "product",
-    "designed": true,
-    "design_ref": "#4046 Design 2026-11-13"
-   },
-   "status": "merged-unproven",
-   "notes": "On-device learner over Show less marks (RuleSuggestionWords, ShowLessAndSuggestions.swift:64). The Rules screen (Following › Lists › Rules) is where these land and where 'Send my listening' lives, so on-device rules and AI rules overlap.",
-   "role": "step"
-  },
-  {
    "id": "rules-paste-reply",
    "name": "Rules: Paste reply › From your AI rule cards (Turn on / No thanks)",
    "job": "bring my ai's answer back into the app",
@@ -4280,7 +4244,7 @@
    },
    "feeds": [
     "share-margins-sender",
-    "show-less"
+    "hear-less"
    ],
    "fed_by": [
     "rules-send-my-listening"
@@ -4687,55 +4651,6 @@
    "role": "step"
   },
   {
-   "id": "show-less",
-   "name": "Show less like this",
-   "job": "hear less of what i don't want",
-   "use_cases": [
-    "podcasts",
-    "articles"
-   ],
-   "stage": "familiar",
-   "shown_from": "familiar",
-   "needs": [
-    "pod.following",
-    "pod.listening"
-   ],
-   "before": "pod.routine",
-   "after": "pod.routine",
-   "entry": {
-    "screen": "ExperienceShowScreen",
-    "taps_from_launch": 4,
-    "cite": "ExperienceSourcesScreen.swift:1319"
-   },
-   "output": {
-    "kind": "in_app",
-    "what": "episode marked; stops counting as new; feeds the rule learner",
-    "returns_via": null,
-    "terminal": null
-   },
-   "feeds": [
-    "rule-suggestion-card"
-   ],
-   "fed_by": [
-    "following-new-episodes"
-   ],
-   "siblings": [
-    "mute-show",
-    "not-for-me",
-    "rule-suggestion-card",
-    "unfollow-show"
-   ],
-   "origin": {
-    "issue": "#4046",
-    "kind": "product",
-    "designed": true,
-    "design_ref": "#4046 Design 2026-11-13"
-   },
-   "status": "merged-unproven",
-   "notes": "On Show screen episode rows and on the item screen's menu (ExperienceItemDetailScreen.swift:284), the same mark. Each mark reruns the learner (Gate1AppModel+ShowLess.swift:31). #4046 is still open.",
-   "role": "step"
-  },
-  {
    "id": "siri-add-margin",
    "name": "Siri / Shortcuts: Add Margin (dictated text)",
    "job": "make a margin without the screen",
@@ -4769,6 +4684,7 @@
    "siblings": [
     "add-voice-margin-intent",
     "headphone-double-press-margin",
+    "margins-away-help",
     "record-margin-intent",
     "watch-margin",
     "written-margin"
@@ -5145,7 +5061,7 @@
   {
    "id": "unfollow-show",
    "name": "Unfollow a show",
-   "job": "hear less of what i don't want",
+   "job": "stop following a show",
    "use_cases": [
     "podcasts",
     "articles"
@@ -5173,9 +5089,7 @@
     "follow-sheet-paste"
    ],
    "siblings": [
-    "mute-show",
-    "not-for-me",
-    "show-less"
+    "hear-less"
    ],
    "origin": {
     "issue": "#1865",
@@ -5186,7 +5100,7 @@
    "status": "shipped",
    "notes": "Swipe or long press, then confirm (flow-map job j03, 3 taps). Also on the Show screen and Pack rows (Gate1AppModel+NotForMe.swift:152).",
    "role": "step",
-   "distinct_because": "stops following entirely, not narrowing"
+   "distinct_because": "stops following entirely and keeps the show findable and suggestable; Hear less › No more also hides it"
   },
   {
    "id": "voices",

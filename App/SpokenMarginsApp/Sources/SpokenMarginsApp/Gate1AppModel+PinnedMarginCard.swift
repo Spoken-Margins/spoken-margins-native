@@ -37,6 +37,12 @@ extension Gate1AppModel {
         prompt.layer.isStopLayer ? SilentMarginLanding.subject(for: prompt.layer) : .friend(SharedPacketArrival.senderName(prompt.senderLabel))
     }
 
+    /// A crossed Margin's count, "3 of 5"; an end mark of a stop set says "Good part ends here" instead (#6468).
+    private static func cardPosition(_ prompt: ImportedCommentaryPrompt) -> String? {
+        prompt.layer.isStopLayer && prompt.interjection.isEndStop
+            ? CollectionStopTrail.endTag : PinnedMarginCard.position(prompt.index, of: prompt.count)
+    }
+
     var pinnedMarginCard: PinnedMarginCard? {
         if let playing = playingImportedCommentary {
             let stage: PinnedMarginCard.Stage
@@ -49,7 +55,7 @@ extension Gate1AppModel {
             let trailCard = crossedTrailCard(for: playing.interjection.id)
             return PinnedMarginCard(
                 subject: Self.cardSubject(playing), stage: stage,
-                position: trailCard?.position ?? PinnedMarginCard.position(playing.index, of: playing.count), voiceTime: playingVoiceTime,
+                position: trailCard?.position ?? Self.cardPosition(playing), voiceTime: playingVoiceTime,
                 noun: sourceNoun, nextPress: nextMarginPress, canStartEarlier: stage == .speaking && startEarlierPlanForPlayingSharedMargin != nil)
         }
         if let pending = pendingImportedCommentary {
@@ -57,7 +63,7 @@ extension Gate1AppModel {
             let trailCard = crossedTrailCard(for: pending.interjection.id)
             return PinnedMarginCard(
                 subject: Self.cardSubject(pending), stage: .waitingForTap,
-                position: trailCard?.position ?? PinnedMarginCard.position(pending.index, of: pending.count), noun: sourceNoun,
+                position: trailCard?.position ?? Self.cardPosition(pending), noun: sourceNoun,
                 stopTrailNext: trailCard?.next)
         }
         if let moment = marginMoment {
