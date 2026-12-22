@@ -248,24 +248,34 @@ struct WatchHomeView: View {
     @ViewBuilder
     private func filedSlot(now: Date) -> some View {
         let display: WatchMarginLedger.Display? = {
-            guard case .idle = recorder.state, !lastMarginIsNews(now: now), let id = link.lastMarginId else { return nil }
-            return link.ledger.display(id, now: now)
+            guard case .idle = recorder.state, let id = link.lastMarginId,
+                  let display = link.ledger.display(id, now: now) else { return nil }
+            // A refusal's reason has no room on the one line above, so it stands here at once; the room is already kept,
+            // so nothing moves. Otherwise the sentence waits until the line above has gone back to the title.
+            if case .couldNotFile = display { return display }
+            return lastMarginIsNews(now: now) ? nil : display
         }()
-        if let display {
-            Label {
-                Text(display.words).lineLimit(2, reservesSpace: true)
-            } icon: {
-                Image(systemName: display.symbol)
-            }
-            .font(.footnote)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } else {
+        reservedLines(display?.words, symbol: display?.symbol ?? "")
+    }
+
+    /// Two lines of room, always kept, so a line that arrives on its own moves nothing (#6552, #6478). A longer line
+    /// (a long session name, a refusal's reason) grows downwards, away from every button above it, and is never cut.
+    private func reservedLines(_ words: String?, symbol: String) -> some View {
+        ZStack(alignment: .topLeading) {
             Text(" ")
-                .font(.footnote)
                 .lineLimit(2, reservesSpace: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityHidden(true)
+            if let words {
+                // The words themselves wrap, so the line is never cut to "…" at large text sizes (#6404).
+                Label {
+                    Text(words).fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: symbol)
+                }
+            }
         }
+        .font(.footnote)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// "On this episode" is the big one; "On the session" is smaller and only there while a session runs.
@@ -430,31 +440,12 @@ struct WatchHomeView: View {
                 .font(.footnote)
         case .notice(let message):
             // Below Record, where "Filed in…" stands, so Record itself never moves for it (#6707, #6478).
-            Label {
-                Text(message).lineLimit(2, reservesSpace: true)
-            } icon: {
-                Image(systemName: "info.circle")
-            }
-            .font(.footnote)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            reservedLines(message, symbol: "info.circle")
         case .idle:
             // Two lines of room kept whether or not there is a line to show, so an answer arriving from the phone moves
             // nothing under Record (#6552, #6478).
-            if let id = link.lastMarginId, let display = link.ledger.display(id, now: now) {
-                Label {
-                    Text(display.words).lineLimit(2, reservesSpace: true)
-                } icon: {
-                    Image(systemName: display.symbol)
-                }
-                .font(.footnote)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                Text(" ")
-                    .font(.footnote)
-                    .lineLimit(2, reservesSpace: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityHidden(true)
-            }
+            let display = link.lastMarginId.flatMap { link.ledger.display($0, now: now) }
+            reservedLines(display?.words, symbol: display?.symbol ?? "")
         }
     }
 
