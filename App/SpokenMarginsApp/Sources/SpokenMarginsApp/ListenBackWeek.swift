@@ -69,9 +69,6 @@ final class ListenBackWeek: ObservableObject {
     private var restWork: Task<RestOutcome, Never>?
     /// The opening file the player may hold, until the player has moved onto the whole week (or the week left it).
     private var opening: ListenBackRenderer.Rendered?
-    /// The session that played the opening, kept while it is in the player: a week left in its opening's silence has its
-    /// saved place moved back once the rest is made (`finishOpeningOutOfPlayer`).
-    private var openingSessionId: String?
     /// The week started from its opening and not yet moved onto the whole week (#6498): the opening's silence and its
     /// file's end are not the week's end, so Now Playing doesn't show "That's your week" there.
     var isOpeningInPlayer: Bool { opening != nil }
@@ -314,6 +311,8 @@ final class ListenBackWeek: ObservableObject {
     private func start(_ episode: ListenBackHistory.Episode, model: Gate1AppModel) {
         let at = episode.heardAt == nil ? (episode.pausedAtMs ?? 0) : 0
         pendingSeekMs = nil
+        // A week left in its opening's silence: its saved session goes back to the cap before it resumes (#6498).
+        if !episode.isOpeningOnly, opening == nil { pullBackToResumeCap(model: model) }
         if case .startNew? = model.startItem(id: episode.itemId), at > 0 { pendingSeekMs = at }
     }
 
@@ -400,6 +399,21 @@ final class ListenBackWeek: ObservableObject {
             }
             return
         }
+        // A week left in its opening's silence never resumes past its cap, from any control (#6498): a resume that
+        // starts past it (a session not pulled back: a failed move, a relaunch, the Library or Now Playing) goes back to
+        // it. The cap is only for that moment: once the whole week plays on, its place is the listener's own.
+        if let cap = episode.resumeCap, opening == nil, !episode.isOpeningOnly, active {
+            if resumed, let seek = cap.seekMs(resumingAtMs: snapshot.currentMediaTimeMs) {
+                let weekId = episode.itemId
+                Task { @MainActor [weak model] in
+                    guard let model, model.snapshot.itemId == weekId else { return }
+                    model.hangTelemetry.labels.scoped("listenBack.resumeCap") { _ = model.seekMedia(toMediaTimeMs: seek) }
+                }
+                return
+            }
+            history.episode?.resumeCap = nil
+            saveHistory()
+        }
         // The listener played on by their own hand while it was held: it is no longer held (#6498).
         if heldForRest, active { heldForRest = false }
         if resumed, let model, prepareTask == nil, !model.recordingNavigationIsLocked,
@@ -435,10 +449,18 @@ final class ListenBackWeek: ObservableObject {
             if let live = snapshot.currentMediaTimeMs, live > 0 {
                 let at = ListenBackOpening.keptPlaceMs(playheadMs: live, openingEndMs: opening.openingEndMs,
                                                        quietRangesMs: opening.quietRangesMs)
+                let cap = ListenBackOpening.resumeCap(playheadMs: live, sessionId: snapshot.sessionId,
+                                                      openingEndMs: opening.openingEndMs, quietRangesMs: opening.quietRangesMs)
+                var save = false
                 if abs((episode.pausedAtMs ?? 0) - at) >= 1_000 || (episode.pausedAtMs ?? 0) > at {
                     history.episode?.pausedAtMs = at
-                    saveHistory()
+                    save = true
                 }
+                if let cap, cap.ms != episode.resumeCap?.ms || (cap.sessionId != nil && cap.sessionId != episode.resumeCap?.sessionId) {
+                    history.episode?.resumeCap = cap
+                    save = true
+                }
+                if save { saveHistory() }
             }
             return
         }
@@ -994,7 +1016,6 @@ final class ListenBackWeek: ObservableObject {
         restWork = nil
         openingWatch = nil
         opening = nil
-        openingSessionId = nil
         madeRest = nil
         heldForRest = false
         restFailure = nil
@@ -1051,7 +1072,6 @@ final class ListenBackWeek: ObservableObject {
             finishOpeningOutOfPlayer(opening, model: model)
             return nil
         }
-        openingSessionId = model.snapshot.sessionId ?? openingSessionId
         if model.snapshot.status.isPlaybackActive { model.tickPlaybackProgress() } // the live place, not the last tick's
         let snapshot = model.snapshot
         if snapshot.phase == .finished {
@@ -1113,12 +1133,17 @@ final class ListenBackWeek: ObservableObject {
     /// past where the whole week goes on: that place is moved back to the ending pause's middle first, so a resume from
     /// any control starts there and not partway into the next Margin (audit on a513a72).
     private func finishOpeningOutOfPlayer(_ opening: ListenBackRenderer.Rendered, model: Gate1AppModel) {
-        if let sessionId = openingSessionId, let engine = model.engine {
-            let kept = ListenBackOpening.keptPlaceMs(playheadMs: opening.durationMs, openingEndMs: opening.openingEndMs,
-                                                    quietRangesMs: opening.quietRangesMs)
-            try? engine.pullBackGeneratedMediaPlace(sessionId: sessionId, toMediaTimeMs: kept)
-        }
+        pullBackToResumeCap(model: model)
         finishOpening(model: model, movePlayer: false, resume: false)
+    }
+
+    /// Moves the week's saved session back to its resume cap (`ListenBackOpening.ResumeCap`) while it is out of the
+    /// player, so the next resume, from any control, starts there. Nothing to do with no cap, or while the opening is
+    /// still the week's file (it plays its silence on, and the handover lands at the cap).
+    private func pullBackToResumeCap(model: Gate1AppModel) {
+        guard let episode, let cap = episode.resumeCap, let sessionId = cap.sessionId, let engine = model.engine,
+              !isLoadedInPlayer(model) else { return }
+        try? engine.pullBackGeneratedMediaPlace(sessionId: sessionId, toMediaTimeMs: cap.ms)
     }
 
     /// The player leaves the opening: onto the whole week now, or (not in the player) at its next start. The opening's
@@ -1134,7 +1159,6 @@ final class ListenBackWeek: ObservableObject {
         openingWatch?.cancel()
         openingWatch = nil
         opening = nil
-        openingSessionId = nil
         madeRest = nil
         heldForRest = false
         restFailure = nil

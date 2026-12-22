@@ -59,6 +59,43 @@ public enum ListenBackOpening {
         return min(landingMs(playheadMs: playheadMs, quietRangesMs: quietRangesMs) ?? openingEndMs, openingEndMs)
     }
 
+    /// The latest place a week may resume at after it was left in its opening's trailing silence (#6498, audits on
+    /// 68531f0, a513a72 and 2ead975). That silence is in the opening's file only, so a place saved there is past where
+    /// the whole week goes on, and every way back into the week would start partway into the next Margin: ▶ on the
+    /// card, the Library, Continue listening, Now Playing, a relaunch, or a move onto the whole week that failed. Kept on
+    /// the week's record (`ListenBackHistory.Episode.resumeCap`) until the whole week plays on, and read by every resume
+    /// through `seekMs(resumingAtMs:)`.
+    public struct ResumeCap: Codable, Equatable, Sendable {
+        /// The session that played the opening, whose saved place may be in the silence; nil when it wasn't known.
+        public var sessionId: String?
+        /// The ending pause's middle (`keptPlaceMs`).
+        public var ms: Int
+
+        public init(sessionId: String?, ms: Int) {
+            self.sessionId = sessionId
+            self.ms = ms
+        }
+
+        /// How far past the cap a resume may start before it is moved back: the player's place reads late by up to a
+        /// tick, and the ending pause runs 500 ms past its middle.
+        public static let slackMs = 1_000
+
+        /// Where a resume of the whole week at `placeMs` must go instead: the cap when the place is past it (in the
+        /// silence's span), nil when it may stay.
+        public func seekMs(resumingAtMs placeMs: Int?) -> Int? {
+            guard let placeMs, placeMs > ms + Self.slackMs else { return nil }
+            return ms
+        }
+    }
+
+    /// The cap for a week whose opening is in the player at `playheadMs`: set once the playhead is in the opening's
+    /// trailing silence, nil before it (the place is the same in both files there).
+    public static func resumeCap(playheadMs: Int, sessionId: String?, openingEndMs: Int?, quietRangesMs: [Range<Int>]) -> ResumeCap? {
+        guard let openingEndMs, playheadMs >= openingEndMs else { return nil }
+        return ResumeCap(sessionId: sessionId,
+                         ms: keptPlaceMs(playheadMs: playheadMs, openingEndMs: openingEndMs, quietRangesMs: quietRangesMs))
+    }
+
     public enum Handover: Equatable, Sendable {
         /// Move onto the whole week now.
         case now

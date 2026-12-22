@@ -336,6 +336,113 @@ final class ListenBackOpeningTests: XCTestCase {
         XCTAssertEqual(resumed.currentMediaTimeMs, 40_500)
     }
 
+    // MARK: Every way back into a week left in its opening's silence (audits on 68531f0, a513a72, 2ead975)
+
+    /// The opening's silences in these tests: the ending pause is 40.0 s to 41.0 s, so its middle is 40.5 s, and the
+    /// whole week's Margin 2 starts just after 41.0 s.
+    private let endingQuiet = [10_000..<10_500, 40_000..<41_000]
+
+    private func wholeWeek(_ opening: Item, in repository: InMemorySessionRepository) throws -> Item {
+        var whole = opening
+        whole.media?.url = URL(fileURLWithPath: "/tmp/week-2026-12-07-bbbb.m4a").absoluteString
+        whole.media?.durationMs = 300_000
+        try repository.saveItem(whole)
+        return whole
+    }
+
+    /// Resumes the week as the app's `startItem` does, and returns where the player was told to start.
+    private func resumeTheWeek(_ itemId: String, engine: SessionEngine, repository: InMemorySessionRepository,
+                               audio: ContextRecordingAudioClient) throws -> Int? {
+        guard case .resume(let session) = PlayRule.startAction(sessions: try repository.loadSessions(itemId: itemId), addedAgainAt: nil) else {
+            XCTFail("the week's session should resume")
+            return nil
+        }
+        _ = try engine.inspectSession(sessionId: session.id)
+        _ = try engine.resumePlayback()
+        return audio.plays.last?.timeMs
+    }
+
+    func testTheCapIsSetOnlyInTheSilenceAndMovesOnlyAResumePastIt() throws {
+        XCTAssertNil(ListenBackOpening.resumeCap(playheadMs: 40_999, sessionId: "s", openingEndMs: 41_000, quietRangesMs: endingQuiet))
+        let cap = try XCTUnwrap(ListenBackOpening.resumeCap(playheadMs: 70_000, sessionId: "s", openingEndMs: 41_000,
+                                                            quietRangesMs: endingQuiet))
+        XCTAssertEqual(cap, ListenBackOpening.ResumeCap(sessionId: "s", ms: 40_500))
+        for place in [70_000, 41_501, 161_000] { XCTAssertEqual(cap.seekMs(resumingAtMs: place), 40_500, "\(place)") }
+        for place in [0, 20_000, 40_500, 41_500] { XCTAssertNil(cap.seekMs(resumingAtMs: place), "\(place)") }
+        XCTAssertNil(cap.seekMs(resumingAtMs: nil))
+    }
+
+    func testTheCapIsKeptInTheWeeksRecordAndAnOlderRecordHasNone() throws {
+        var episode = ListenBackHistory.Episode(
+            itemId: "w", weekStart: now, weekEnd: now, madeAt: now, marginIds: ["a", "b"], fingerprints: [:], weekTotal: 2,
+            sourceCount: 1, durationMs: 300_000, chapterStartsMs: [1_000, 41_000])
+        episode.resumeCap = ListenBackOpening.ResumeCap(sessionId: "s", ms: 40_500)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("lb-cap-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try ListenBackHistory(episode: episode).save(to: folder)
+        XCTAssertEqual(ListenBackHistory.load(from: folder).episode?.resumeCap, episode.resumeCap)
+        let file = folder.appendingPathComponent(ListenBackHistory.fileName)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        var stored = try XCTUnwrap(json["episode"] as? [String: Any])
+        stored.removeValue(forKey: "resumeCap")
+        json["episode"] = stored
+        try JSONSerialization.data(withJSONObject: json).write(to: file)
+        XCTAssertNil(ListenBackHistory.load(from: folder).episode?.resumeCap)
+        XCTAssertEqual(ListenBackHistory.load(from: folder).episode?.marginIds, ["a", "b"])
+    }
+
+    /// Paused in the silence, the rest is made, the move onto it fails: the player is dismissed with its place in the
+    /// silence, and ▶ (which pulls the session back to the cap first) starts at the cap.
+    func testAFailedMoveThenPlayResumesAtTheCap() throws {
+        let (opening, engine, audio, repository) = try openWeek(file: "week-2026-12-07-aaaa-opening.m4a", durationMs: 161_000)
+        audio.mediaTimeMs = 70_000
+        let sessionId = try XCTUnwrap(try engine.syncPlaybackProgress().sessionId)
+        let cap = try XCTUnwrap(ListenBackOpening.resumeCap(playheadMs: 70_000, sessionId: sessionId, openingEndMs: 41_000,
+                                                            quietRangesMs: endingQuiet))
+        _ = try engine.pause()
+        let whole = try wholeWeek(opening, in: repository)
+        // The move onto the whole week failed (`moveFailed`): the session keeps its place in the silence, and the player
+        // is dismissed.
+        _ = try engine.endSession()
+        XCTAssertEqual(try repository.loadSession(id: sessionId)?.position.mediaTimeMs, 70_000)
+        try engine.pullBackGeneratedMediaPlace(sessionId: sessionId, toMediaTimeMs: cap.ms)
+        XCTAssertEqual(try resumeTheWeek(whole.id, engine: engine, repository: repository, audio: audio), 40_500)
+    }
+
+    /// Killed after the rest was saved but before the handover: on relaunch (a new engine on the same store) ▶ pulls the
+    /// session back to the cap kept in the week's record and starts there.
+    func testARelaunchAfterTheRestWasSavedResumesAtTheCap() throws {
+        let (opening, engine, audio, repository) = try openWeek(file: "week-2026-12-07-aaaa-opening.m4a", durationMs: 161_000)
+        audio.mediaTimeMs = 50_000
+        let sessionId = try XCTUnwrap(try engine.syncPlaybackProgress().sessionId)
+        let cap = try XCTUnwrap(ListenBackOpening.resumeCap(playheadMs: 50_000, sessionId: sessionId, openingEndMs: 41_000,
+                                                            quietRangesMs: endingQuiet))
+        let whole = try wholeWeek(opening, in: repository)
+        let profile = RuntimeCapabilityProfile(
+            id: "week", displayName: "Week", capabilities: ["sync": ["canonical_persistence"], "playback": ["native_media"]])
+        let relaunchedAudio = ContextRecordingAudioClient()
+        let relaunched = SessionEngine(profile: profile, repository: repository, audio: relaunchedAudio)
+        try relaunched.pullBackGeneratedMediaPlace(sessionId: sessionId, toMediaTimeMs: cap.ms)
+        XCTAssertEqual(try resumeTheWeek(whole.id, engine: relaunched, repository: repository, audio: relaunchedAudio), 40_500)
+    }
+
+    /// Resumed by a control that never reaches ▶ (the Library, Continue listening, Now Playing): the session is not
+    /// pulled back, so it resumes in the silence's span; the cap's seek, which `observe` sends on that resume, puts the
+    /// player at the cap.
+    func testAResumeFromAnotherControlIsMovedBackToTheCap() throws {
+        let (opening, engine, audio, repository) = try openWeek(file: "week-2026-12-07-aaaa-opening.m4a", durationMs: 161_000)
+        audio.mediaTimeMs = 70_000
+        let sessionId = try XCTUnwrap(try engine.syncPlaybackProgress().sessionId)
+        let cap = try XCTUnwrap(ListenBackOpening.resumeCap(playheadMs: 70_000, sessionId: sessionId, openingEndMs: 41_000,
+                                                            quietRangesMs: endingQuiet))
+        _ = try engine.endSession()
+        let whole = try wholeWeek(opening, in: repository)
+        let resumedAt = try resumeTheWeek(whole.id, engine: engine, repository: repository, audio: audio)
+        XCTAssertEqual(resumedAt, 70_000, "the fault the cap is for")
+        let seek = try XCTUnwrap(cap.seekMs(resumingAtMs: resumedAt))
+        XCTAssertEqual(try engine.seekMedia(toMediaTimeMs: seek).currentMediaTimeMs, 40_500)
+    }
+
     func testPullingBackLeavesTheSessionInThePlayerAnEarlierPlaceAndOtherItemsAlone() throws {
         let other = Item(
             id: "episode", title: "Episode", mediaType: "audio", text: nil, externalReference: "https://example.com/e.mp3",
