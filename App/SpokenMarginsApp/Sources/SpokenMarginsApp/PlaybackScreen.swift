@@ -58,6 +58,7 @@ struct PlaybackScreen: View {
     @State private var nowHeaderEnd: CGFloat = 0
     @State private var nowOffset: CGFloat = 0
     @State private var nowListenerScrolling = false
+    @State private var nowScrollAnimating = false
     /// The height the panes, the cards over them and the dock share under the navigation bar (#5483).
     @State private var paneAreaHeight: CGFloat = 0
     /// The upright dock as drawn, the pane switch included: what it takes of `paneAreaHeight` (#5707).
@@ -432,13 +433,22 @@ struct PlaybackScreen: View {
                 // A scroll the view made itself (following, animated) has come to rest; a listener's never moves back.
                 if !nowListenerScrolling { restNowWholeHeader(proxy: proxy) }
                 nowListenerScrolling = false
+                nowScrollAnimating = false
+            case .animating:
+                // Following the voice past the header animates through offsets inside it: rest only where it ends (audit
+                // on 8b9b583), or the page would be sent back to its top on the way and never follow.
+                nowScrollAnimating = true
             default: break
             }
         }
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
             nowOffset = offset
-            // Following without animation moves the page with no scroll phase: rest it here.
-            if !nowListenerScrolling { restNowWholeHeader(proxy: proxy) }
+            // Following without animation moves the page with no scroll phase: rest it here, once this turn's phase
+            // change (an animated follow reports `.animating`) has arrived.
+            DispatchQueue.main.async {
+                guard !nowListenerScrolling, !nowScrollAnimating, nowOffset == offset else { return }
+                restNowWholeHeader(proxy: proxy)
+            }
         }
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
             // ScrollGeometry's container is the inset content viewport.

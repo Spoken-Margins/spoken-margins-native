@@ -714,7 +714,7 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             text: welcome)
         // The desk saw the half title during real playback (#5490 Design ruling, 2026-12-22): after the page has followed
         // the voice on to the next sentences, it rests at its top or with the header gone whole.
-        for sentence in [1, 2, 3] {
+        for sentence in [1, 2, 3, 12] { // 12: well past the first screen, where the header scrolls away whole
             let start = welcome.range(of: "Sentence number \(sentence) ").map { welcome.distance(from: welcome.startIndex, to: $0.lowerBound) }
             try await assertThreePassageLines(
                 window: Self.windows[1].size, name: "iPhone SE, followed on to sentence \(sentence + 1)",
@@ -785,6 +785,13 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                     }
                 } else if followTo == nil { // after following, the header may have scrolled away whole
                     problems.append("the item's title is not in the accessibility tree")
+                }
+                // After following, the sentence the voice reached is in the pane: resting the page at its top never leaves
+                // it behind (audit on 8b9b583).
+                if let followTo, let text {
+                    let reached = text[text.index(text.startIndex, offsetBy: followTo)...].prefix(18)
+                    let shown = sentences.contains { ($0.label ?? "").contains(reached) && !$0.frame.intersection(pane).isNull }
+                    if !shown { problems.append("the sentence the voice reached (\"\(reached)…\") is not in the pane \(pane)") }
                 }
                 if sentences.isEmpty {
                     problems.append("no passage sentences are in the accessibility tree")
