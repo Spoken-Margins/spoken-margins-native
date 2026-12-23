@@ -30,6 +30,7 @@ WAYS = {
     "Gate1AppModel+VoiceMarginImport.swift": "ownShortcut",
     "AddVoiceMarginShortcutIntent.swift": "ownShortcut",
     "AddMarginShortcutIntent.swift": "siri",
+    "MarginNoteIntent.swift": "siri",               # "make a note in Spoken Margins"; no tip until a phone check (#4814)
     "RecordMarginShortcutIntent.swift": "actionButton",
     "Gate2LiveActivityWidget.swift": "lockScreen",
     "Gate2RecordMarginIntent.swift": "lockScreen",
