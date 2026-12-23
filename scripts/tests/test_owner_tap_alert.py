@@ -190,6 +190,20 @@ class GateChecks(unittest.TestCase):
 
 
 class AlertBody(unittest.TestCase):
+    def test_asks_for_the_label_or_an_approval_never_the_merge_button(self):
+        body = alert.alert_body(pr(user={'login': 'spoken-margins-agent[bot]'}), ['.github/x.yml'], 'uncomposed',
+                                audited=True)
+        self.assertNotIn('Merge pull request', body)
+        self.assertIn('add the `owner-tap` label (it also covers later pushes', body)
+        self.assertIn(f'Or approve head `{HEAD[:7]}`', body)
+        own = alert.alert_body(pr(user={'login': 'uncomposed'}), ['.github/x.yml'], 'uncomposed', audited=True)
+        self.assertIn('add the `owner-tap` label', own)
+        self.assertNotIn('approve', own)  # GitHub refuses an approval of one's own PR
+        self.assertIn('no merge button', body)
+        stuck = alert.alert_body(pr(labels=[{'name': 'needs-fix'}]), ['.github/x.yml'], 'uncomposed', audited=True)
+        self.assertIn('will not queue', stuck)
+        self.assertNotIn('by itself', stuck)
+
     def test_mentions_owner_and_carries_marker_for_the_full_head(self):
         body = alert.alert_body(pr(), ['.github/workflows/lane.yml'], 'uncomposed', audited=True)
         self.assertTrue(body.startswith('@uncomposed '))

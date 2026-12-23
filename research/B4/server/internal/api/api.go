@@ -200,6 +200,11 @@ type Server struct {
 	// byte, or UploadCeiling after it began. Zero means 30 s and 3 minutes.
 	UploadIdle    time.Duration
 	UploadCeiling time.Duration
+	// DownloadGrace, DownloadFloor (bytes a second) and DownloadCeiling pace a packet or post download
+	// (download_pace.go). Zero means 30 s, 64 KiB/s and 6 minutes.
+	DownloadGrace   time.Duration
+	DownloadFloor   int64
+	DownloadCeiling time.Duration
 
 	once        sync.Once
 	ipSecret    []byte
@@ -373,8 +378,8 @@ func (r *statusRecorder) WriteHeader(code int) {
 	r.ResponseWriter.WriteHeader(code)
 }
 
-// Unwrap lets http.ResponseController reach the connection, so a packet upload can move its deadlines
-// (upload_spool.go) and the quote route can extend its own write deadline.
+// Unwrap lets http.ResponseController reach the connection, so a packet upload (upload_spool.go), a packet
+// download (download_pace.go) and the quote route can move their deadlines.
 func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 func latencyBucket(d time.Duration) string {

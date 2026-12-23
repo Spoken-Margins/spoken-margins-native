@@ -204,7 +204,7 @@ enum AddMarginShortcutAction {
 struct AddMarginToSpokenMarginsIntent: AppIntent {
     static let title: LocalizedStringResource = "Add Margin"
     static let description = IntentDescription(
-        "Writes a text Margin in Spoken Margins: into your running live session if there is one, else on whatever is playing, at the current place, and playback carries on; with neither, into a quick session in your Library. Choose something else from your Library to write on it instead, at the place where you left it, without starting it."
+        "Adds a Margin, a short note in your own words, also called a spoken margin. Writes it as text in Spoken Margins: into your running live session if there is one, else on whatever is playing, at the current place, and playback carries on; with neither, into a quick session in your Library. Choose something else from your Library to write on it instead, at the place where you left it, without starting it."
     )
     static let openAppWhenRun = false
 

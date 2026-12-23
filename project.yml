@@ -52,6 +52,12 @@ settings:
     # without it hands `/q` links to the web listener so the link still works.
     SM_QUOTE_LINKS_CONDITIONS_YES: SM_QUOTE_LINKS
     SM_QUOTE_LINKS_CONDITIONS_NO: ""
+    # The Siri AI test (#4814, SiriToolTest.swift). Off in every configuration and in Config/PhoneBuild.xcconfig: with any
+    # Siri tool in the app, iOS 27.3 stops offering the App Shortcut phrases to Siri. Only `scripts/phone-build
+    # --siri-test` turns it on, on a Mac with Xcode 27.3 or later; the hosted Macs' Xcode 27.0 can't compile it.
+    SM_SIRI_TOOLS: NO
+    SM_SIRI_TOOLS_CONDITIONS_YES: SM_SIRI_TOOLS
+    SM_SIRI_TOOLS_CONDITIONS_NO: ""
   configs:
     Debug:
       SM_PHONE_BUILD: YES
@@ -197,7 +203,7 @@ targets:
         REMOVE_STATIC_EXECUTABLES_FROM_EMBEDDED_BUNDLES: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(SM_PHONE_BUILD_CONDITIONS_$(SM_PHONE_BUILD)) $(SM_SHARE_LINK_CREATION_CONDITIONS_$(SM_SHARE_LINK_CREATION)) $(SM_LINK_REPLIES_CONDITIONS_$(SM_LINK_REPLIES)) $(SM_CLUB_CREATION_CONDITIONS_$(SM_CLUB_CREATION)) $(SM_QUOTE_LINKS_CONDITIONS_$(SM_QUOTE_LINKS))
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(SM_PHONE_BUILD_CONDITIONS_$(SM_PHONE_BUILD)) $(SM_SHARE_LINK_CREATION_CONDITIONS_$(SM_SHARE_LINK_CREATION)) $(SM_LINK_REPLIES_CONDITIONS_$(SM_LINK_REPLIES)) $(SM_CLUB_CREATION_CONDITIONS_$(SM_CLUB_CREATION)) $(SM_QUOTE_LINKS_CONDITIONS_$(SM_QUOTE_LINKS)) $(SM_SIRI_TOOLS_CONDITIONS_$(SM_SIRI_TOOLS))
         SWIFT_VERSION: "6.0"
         TARGETED_DEVICE_FAMILY: "1,2"
     postBuildScripts:
@@ -364,6 +370,12 @@ targets:
         WKApplication: true
         WKCompanionAppBundleIdentifier: com.spokenmargins.native
         NSMicrophoneUsageDescription: Spoken Margins records the Margins you speak on your Watch and sends them to your iPhone.
+        # A spoken Margin started in front keeps recording with the wrist down (#6434; WATCH.md decision 6). Apple's
+        # background-modes table lists Audio for watchOS under this key (WKBackgroundModes has no recording mode). An App
+        # Review-visible capability: the upload's Notes for Review say what it is for. A recording still can't start or
+        # restart in the background; that needs the listener's tap in front.
+        UIBackgroundModes:
+          - audio
         # Tapping any of the phone's Live Activities in the Watch Smart Stack opens this app, instead of a
         # wrapper that says to open the iPhone. An empty array means every activity type (watchOS 11.1+).
         WKSupportsLiveActivityLaunchAttributeTypes: []
@@ -591,7 +603,7 @@ targets:
         # Names the file-descriptor guard (OpenDescriptorGuard.swift) as the bundle's NSPrincipalClass (#2818).
         INFOPLIST_FILE: Config/SpokenMarginsAppTestsInfo.plist
         PRODUCT_BUNDLE_IDENTIFIER: com.spokenmargins.native.tests
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(SM_PHONE_BUILD_CONDITIONS_$(SM_PHONE_BUILD)) $(SM_SHARE_LINK_CREATION_CONDITIONS_$(SM_SHARE_LINK_CREATION)) $(SM_LINK_REPLIES_CONDITIONS_$(SM_LINK_REPLIES)) $(SM_CLUB_CREATION_CONDITIONS_$(SM_CLUB_CREATION)) $(SM_QUOTE_LINKS_CONDITIONS_$(SM_QUOTE_LINKS))
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(SM_PHONE_BUILD_CONDITIONS_$(SM_PHONE_BUILD)) $(SM_SHARE_LINK_CREATION_CONDITIONS_$(SM_SHARE_LINK_CREATION)) $(SM_LINK_REPLIES_CONDITIONS_$(SM_LINK_REPLIES)) $(SM_CLUB_CREATION_CONDITIONS_$(SM_CLUB_CREATION)) $(SM_QUOTE_LINKS_CONDITIONS_$(SM_QUOTE_LINKS)) $(SM_SIRI_TOOLS_CONDITIONS_$(SM_SIRI_TOOLS))
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/SpokenMarginsApp.app/SpokenMarginsApp"
         BUNDLE_LOADER: "$(TEST_HOST)"
 schemes:

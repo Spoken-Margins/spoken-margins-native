@@ -198,6 +198,23 @@ struct PlaybackLivePassageView: View {
     var noteRevision = 0
     /// Opens a Margin's detail sheet, by the Margin's id (a note's Margin row).
     var openMargin: (String) -> Void = { _ in }
+    /// A podcast's transcript on Now (#6800): what its stored transcript is. Its words always show, lit and followed
+    /// only once they have times; a tap plays from a sentence through the media clock. Nil is an article, PDF or note.
+    var podcastKind: PodcastTranscriptFollow.Kind? = nil
+    /// Where the podcast transcript's segment starts come from: the store, off the main actor. A test supplies its own,
+    /// to have them arrive after the open as they do in the app.
+    var podcastStartsSource: (@MainActor (String) async -> PodcastTranscriptFollow.SegmentStarts?)? = nil
+    /// Where the podcast transcript's segments start, read off the main actor when its scene is built.
+    @State private var podcastStarts: PodcastTranscriptFollow.SegmentStarts?
+    /// The podcast transcript's chapters, placed by time once its starts are read (`PodcastTranscriptFollow.textChapters`).
+    @State private var podcastChapters: [Chapter] = []
+    /// For which item the podcast transcript's starts (and so its chapters) were read. A transcript with times is built
+    /// only once they are, so its scene is built once, split as it will stay (#6800 desk: a scene built whole and then
+    /// split by chapters shrank under the scroll, which ended past its end, "End of this scene").
+    @State private var podcastStartsReadFor: String?
+    private var waitsForPodcastStarts: Bool {
+        podcastKind?.follows == true && podcastStartsReadFor != model.selectedItem.id
+    }
     @State private var sourceIndex = PlaybackLivePassage.SourceIndex(TimelineSourceContent(text: ""))
     @State private var sourceVersion = 0
     /// The item's footnote markers as shown (#5109), scanned once per text.
@@ -243,8 +260,9 @@ struct PlaybackLivePassageView: View {
     private var input: Input {
         // A note's scene is its own words: an item refresh (a seek refreshes the item) never rebuilds it.
         if noteWords != nil { return Input(itemID: model.selectedItem.id, text: "", chapters: [], noteRevision: noteRevision) }
-        return Input(itemID: model.selectedItem.id, text: model.selectedItem.text, chapters: model.selectedItem.chapters,
-                     noteRevision: 0)
+        // A podcast's map chapters are placeholders on its text; its transcript is split by its own chapters' times (#6800).
+        let chapters = podcastKind == nil ? model.selectedItem.chapters : podcastChapters
+        return Input(itemID: model.selectedItem.id, text: model.selectedItem.text, chapters: chapters, noteRevision: 0)
     }
     private var isNoteSessionItem: Bool { model.snapshot.itemId == model.selectedItem.id }
     /// The note is the session's item and its own audio is what plays (not a Margin on it).
@@ -282,6 +300,12 @@ struct PlaybackLivePassageView: View {
     private var sourceOffset: Int? {
         // A note's lit row comes from the clock and its own timeline, never the engine's text offset (#4780).
         guard noteWords == nil else { return nil }
+        // A podcast's words light only once they have times: an untimed block's offset is 0 for the whole episode (#6800).
+        if let podcastKind {
+            guard podcastKind.follows else { return nil }
+            return PlaybackLivePassage.sourceOffset(snapshot: model.snapshot, itemID: model.selectedItem.id,
+                                                    isNativeAudio: false, textLength: scene.state?.characterCount ?? 0)
+        }
         return PlaybackLivePassage.sourceOffset(snapshot: model.snapshot, itemID: model.selectedItem.id,
                                          isNativeAudio: model.selectedItem.isNativeAudio,
                                          textLength: scene.state?.characterCount ?? 0)
@@ -292,6 +316,8 @@ struct PlaybackLivePassageView: View {
         // A note's words show whenever there are any, lit or not (#4780).
         // Only a scene built for this note: the shared controller may still hold the last item's for one pass.
         if noteWords != nil { return builtInput == input && !(scene.state?.isEmpty ?? true) }
+        // A podcast's transcript was opened to read: its words show whatever plays (#6800).
+        if podcastKind != nil { return builtInput == input && !(scene.state?.isEmpty ?? true) }
         guard let state = scene.state, !state.isEmpty, model.snapshot.itemId == model.selectedItem.id else { return false }
         return sourceOffset != nil || state.litSentence != nil
     }
@@ -342,13 +368,13 @@ struct PlaybackLivePassageView: View {
             }
             .onAppear {
                 // Back from the picture viewer: the scene, the cards and the listener's place are as they were left.
-                guard builtInput != input || scene.state == nil else { return }
+                guard builtInput != input || scene.state == nil, !waitsForPodcastStarts else { return }
                 rebuild()
                 // Opening Now always starts with following on, at the lit sentence, without a scroll animation, once
                 // its rows are laid out.
                 Task { @MainActor in scrollToLit(animated: false) }
             }
-            .onChange(of: input) { _, _ in rebuild() }
+            .onChange(of: input) { _, _ in if !waitsForPodcastStarts, builtInput != input { rebuild() } }
             .onChange(of: model.selectedItem.timelineSource) { _, value in
                 guard noteWords == nil else { return } // a note's rows are its own words
                 sourceIndex = PlaybackLivePassage.SourceIndex(value, footnotes: footnotes)
@@ -383,6 +409,7 @@ struct PlaybackLivePassageView: View {
             // The tables and figures of a PDF with a picture to show. Found off the main actor, and again when the item's
             // clips are saved; until then there are no cards and the scene is its text, as it always was (#4588).
             .task(id: clipsInput) { await findClips() }
+            .task(id: podcastStartsInput) { await readPodcastStarts() }
             .onReceive(NotificationCenter.default.publisher(for: PDFClipStore.didSaveClipsNotification)
                 .receive(on: DispatchQueue.main)) { notice in
                 if notice.userInfo?[PDFClipStore.itemIdKey] as? String == input.itemID { clipsSaved &+= 1 }
@@ -407,6 +434,9 @@ struct PlaybackLivePassageView: View {
         sourceIndex = PlaybackLivePassage.SourceIndex(model.selectedItem.timelineSource, footnotes: footnotes)
         sourceVersion &+= 1
         updateMargins()
+        // A podcast's transcript is built once its starts are read, after the view appeared: it opens at the lit
+        // sentence, without animation, in its own scroll view (#6800).
+        if podcastKind != nil { Task { @MainActor in scrollToLit(animated: false) } }
     }
 
     /// A note's scene: its sentences as rows, no footnotes or structure, then lit at the clock's time when the note is
@@ -480,11 +510,71 @@ struct PlaybackLivePassageView: View {
     /// play state as every other seek does. The scene is moved as the listener's own control before playback's next
     /// offset arrives, so even a jump one sentence ahead while playing turns following on and Back to playing goes.
     private func jump(toSentence start: Int) {
+        if let podcastKind {
+            guard jumpPivot != nil, start != jumpPivot,
+                  !model.rejectNavigationOrSessionMutationWhileRecording("play_from_sentence") else { return }
+            // A recording can't seek by text (`seekText` refuses it): the sentence's time, a little early when the
+            // times are spot-checked. It lights when the clock gets there, not before (#6800).
+            guard let startMs = podcastStarts?.startMs(atCharacter: start) else { return }
+            let target = PodcastTranscriptFollow.jumpStartMs(segmentStartMs: startMs, kind: podcastKind)
+            let moved = MainThreadOperationLabels.shared.scoped("now.podcastSentenceJump") { model.seekMedia(toMediaTimeMs: target) }
+            guard moved else { return }
+            jumps &+= 1
+            if voiceOverEnabled { focusedSentence = start }
+            return
+        }
         // A refused seek changes nothing: no haptic, no focus move, following as it was.
         guard NowSentenceJumpAction.perform(toSentence: start, pivot: jumpPivot, model: model, scene: scene, margins: margins)
         else { return }
         jumps &+= 1
         if voiceOverEnabled { focusedSentence = start }
+    }
+
+    private struct PodcastStartsInput: Equatable {
+        let itemID: String
+        let kind: PodcastTranscriptFollow.Kind?
+        let textLength: Int
+    }
+    private var podcastStartsInput: PodcastStartsInput {
+        PodcastStartsInput(itemID: model.selectedItem.id, kind: podcastKind, textLength: model.selectedItem.text.utf16.count)
+    }
+
+    /// Where a podcast transcript's segments start, for play-from and its Margins (#6800). Two integer lists cut out by
+    /// SQLite off the main actor; nothing for an article, a note or an untimed block.
+    private func readPodcastStarts() async {
+        let store = model.store
+        guard let podcastKind, podcastKind.follows, store != nil || podcastStartsSource != nil else {
+            if podcastStarts != nil { podcastStarts = nil }
+            // A transcript with times but no store to read them from (a test's model) is built as it is, unsplit.
+            if podcastKind?.follows == true { startsWereRead(for: model.selectedItem.id) }
+            return
+        }
+        let itemID = model.selectedItem.id
+        let starts: PodcastTranscriptFollow.SegmentStarts?
+        if let podcastStartsSource {
+            starts = await podcastStartsSource(itemID)
+        } else if let store {
+            starts = (try? await StoreReader(store).read { try $0.transcriptSegmentStarts(itemId: itemID) }) ?? nil
+        } else {
+            starts = nil
+        }
+        guard !Task.isCancelled, model.selectedItem.id == itemID else { return }
+        podcastStarts = starts
+        // Character offsets, as the scene counts them: read once per load, not per draw.
+        let chapters = PodcastTranscriptFollow.textChapters(
+            mediaChapters: model.selectedItem.mediaChapters, starts: starts, textLength: model.selectedItem.text.count)
+        if chapters != podcastChapters { podcastChapters = chapters }
+        startsWereRead(for: itemID)
+    }
+
+    /// The transcript's starts and chapters are known: its scene is built now, once, or its Margins placed again.
+    private func startsWereRead(for itemID: String) {
+        podcastStartsReadFor = itemID
+        if builtInput != input || scene.state == nil {
+            rebuild()
+        } else {
+            updateMargins()
+        }
     }
 
     private func updateMargins() {
@@ -504,6 +594,14 @@ struct PlaybackLivePassageView: View {
             return
         }
         let length = scene.state?.characterCount ?? 0
+        if let podcastKind {
+            // A podcast's own Margins by their media time, once the words have times; friends' wait for #6804 (#6800).
+            margins = podcastKind.follows ? podcastStarts.map { starts in
+                model.marginRows.compactMap { PlaybackLivePassage.Margin(own: $0.interjection, itemID: input.itemID, starts: starts) }
+            } ?? [] : []
+            follow()
+            return
+        }
         // A written-over text's missing passages are not marked; a moved one at its new place (#5523).
         margins = model.selectedItem.drafts.placedForPositions(model.marginRows.map(\.interjection)).compactMap {
             PlaybackLivePassage.Margin(own: $0, itemID: input.itemID, textLength: length)
@@ -517,7 +615,14 @@ struct PlaybackLivePassageView: View {
     private func follow() {
         guard let offset = sourceOffset else {
             // A Margin or summary plays: the scene stays as it was. A change of Margins still needs the last offset.
-            if let lastOffset { scene.move(offset: lastOffset, margins: margins) }
+            if let lastOffset { scene.move(offset: lastOffset, margins: margins); return }
+            // A podcast's transcript was opened to read while its words aren't playing (paused after a relaunch, another
+            // item, an untimed block): its scene is drawn only once moved, so it goes to where the episode is (#6800).
+            if podcastKind != nil {
+                let mediaTimeMs = model.snapshot.itemId == model.selectedItem.id ? model.playbackClock.position.mediaTimeMs : nil
+                let opening = PodcastTranscriptFollow.openingOffset(playingOffset: nil, starts: podcastStarts, mediaTimeMs: mediaTimeMs)
+                scene.move(offset: opening, margins: margins, byListenerControl: true)
+            }
             return
         }
         lastOffset = offset

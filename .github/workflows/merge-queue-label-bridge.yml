@@ -1,7 +1,8 @@
 # The `automerge` label queues the PR in GitHub's merge queue; removing it takes the PR out (#4693, merge queue
 # move). Agents keep arming PRs the way they do today, so no session's instructions change at switch-over.
 # scripts/merge_queue_label_bridge.py says what it does; drafts and "do not merge" / "throwaway" PRs are never queued,
-# and retitling or drafting an armed PR (`edited`, `converted_to_draft`) takes it out again.
+# and retitling or drafting an armed PR (`edited`, `converted_to_draft`) takes it out again. So is a PR whose head has a
+# blocking audit, which keeps its label (#6834); the audit dispatches this for that PR.
 #
 # Inert until switch-over: every job needs the repository variable MERGE_QUEUE to be `on`.
 # At switch-over, in the same hour:
@@ -102,6 +103,7 @@ jobs:
           # owner_review_tap.py: the owner's approval of the head arms a PR as `owner-tap` does (2026-11-24).
           sparse-checkout: |
             scripts/merge_queue_label_bridge.py
+            scripts/lane_merge_rules.py
             scripts/owner_review_tap.py
             scripts/owner_tap_paths.py
           sparse-checkout-cone-mode: false

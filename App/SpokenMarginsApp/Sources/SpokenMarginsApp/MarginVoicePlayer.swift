@@ -171,6 +171,13 @@ final class MarginVoicePlayer: ObservableObject {
         sharedPhase = startedHealth.phase
     }
 
+    /// Where the shared voice is, "position/duration s at rate×", for the diagnostics that follow a held voice (#6777).
+    var sharedClockLine: String {
+        guard let item = currentPlayer?.currentItem else { return "none" }
+        let rate = currentPlayer?.rate ?? 0
+        return String(format: "%.1f/%.1f s at %.2f×", item.currentTime().seconds, item.duration.seconds, rate)
+    }
+
     /// Installs the system transport when asked, starts the poll and asks the player to play. Last, in that order.
     func beginShared(installRemoteControls: Bool) {
         guard let player = currentPlayer, let item = player.currentItem,

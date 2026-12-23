@@ -194,11 +194,13 @@ final class ShareLinkSender: ObservableObject {
             let preview: ShareLinkPreview
             let packageDigest: String?
             let card: ShareLinkCard
+            let needsCompanionFile: Bool
             switch prepared {
             case .success(let made):
                 (packet, preview, packageDigest, card) = (made.packet, made.preview, made.digest, made.card)
+                needsCompanionFile = made.needsCompanionFile
                 message.prepared(facts: made.facts, isSpokenNote: isSpokenNote)
-                companionNote = preview.needsCompanionFile ? Self.companionLine : nil
+                companionNote = needsCompanionFile ? Self.companionLine : nil
             case .failure(let fallback):
                 state = .useFile(fallback)
                 return
@@ -256,7 +258,7 @@ final class ShareLinkSender: ObservableObject {
                 clearRepair()
                 if let playCheckLinkID { startCauseLookup(linkID: playCheckLinkID) }
                 message.linkReady(url, linkID: playCheckLinkID)
-                state = .ready(url, companionFile: preview.needsCompanionFile ? packageURL : nil, packet: packageURL)
+                state = .ready(url, companionFile: needsCompanionFile ? packageURL : nil, packet: packageURL)
                 playOutcomesChanged(playChecker.outcomes)
             case .useFile(let fallback):
                 // No link, so nothing goes with it: the file share beside the button is the way.
@@ -513,6 +515,9 @@ final class ShareLinkSender: ObservableObject {
         let card: ShareLinkCard
         /// The package's content digest, which an answer's parent must name (#4675). Nil when the manifest has none.
         let digest: String?
+        /// Whether the file goes in the same message as the link: only when the friend has no page and no public audio
+        /// to play from the link (#6206).
+        let needsCompanionFile: Bool
     }
 
     /// The packet's bytes, the preview read from it, the facts the sentence needs and its digest, from one read of the
@@ -527,7 +532,8 @@ final class ShareLinkSender: ObservableObject {
             return .success(PreparedPacket(
                 packet: packet, preview: preview, facts: ShareLinkPacketPreview.facts(of: package, preview: preview),
                 card: ShareLinkPacketPreview.card(of: package, preview: preview),
-                digest: package.manifest.contentDigest))
+                digest: package.manifest.contentDigest,
+                needsCompanionFile: ShareLinkPacketPreview.needsCompanionFile(of: package, preview: preview)))
         } catch ShareLinkPreviewBuilder.Failure.nothingToSay {
             return .failure(.nothingToSay)
         } catch {

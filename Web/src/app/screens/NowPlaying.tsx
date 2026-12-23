@@ -8,7 +8,7 @@ import { downloadFile } from '../download.ts';
 import { useRestoreFocus } from '../focus.ts';
 import { BackIcon, CloseIcon, DownIcon, DownloadIcon, ForwardIcon, MicIcon, PauseIcon, PenIcon, PlayIcon, ShareIcon, StopIcon } from '../icons.tsx';
 import { withCopyLength } from '../logic/copy-length.ts';
-import { arrivedLengthNote, cueFor, friendMargins, leading, marginSenderName, possessive, senderName } from '../logic/arrival.ts';
+import { LEAD_IN_SECONDS, arrivedLengthNote, cueFor, friendMargins, leading, marginSenderName, possessive, senderName } from '../logic/arrival.ts';
 import { FriendEndTasters } from './FriendEndTasters.tsx';
 import { landingOffer, type Landing } from '../logic/import.ts';
 import { marginRows, nextMargin, opensOnMarginsTab, playQueue, startFor, unheardCount, type NextMargin, type Row } from '../logic/margins-control-center.ts';
@@ -44,6 +44,7 @@ import { services } from '../services.ts';
 import { useUi } from '../ui.tsx';
 import { voicePlaceholder } from '../../shared/placeholder.ts';
 import { MarginsControlList, NextMarginPill } from './MarginsTab.tsx';
+import { copyLength, inlineMarginClock, landingWithin, playsAfterOthers } from '../logic/margin-autoplay.ts';
 import { secondListen, type SecondListen } from '../logic/quiet-listen.ts';
 import { isPlaceholder, prefillOverPlaceholder, voiceMarginOnStop, withWords } from '../logic/voice-words.ts';
 import { TranscriptionNote, useTranscription } from '../transcription.tsx';
@@ -71,6 +72,7 @@ function useLandingLabel(landing: Landing | undefined): string | undefined {
     played: playedLanding !== undefined && playedLanding === landing,
     marginArrived: player.arrived !== undefined,
     loading: player.loading,
+    length: copyLength(player.measuredDuration, player.time),
   });
   return landing && label ? label : undefined;
 }
@@ -279,7 +281,7 @@ export function NowPlaying({
   if (!episode) return null;
   const show = data.shows.find((s) => s.id === episode.showId);
   const margins = data.margins.filter((m) => m.episodeId === episode.id).sort((a, b) => a.atSeconds - b.atSeconds);
-  const rows = marginRows(margins);
+  const rows = marginRows(margins, copyLength(player.measuredDuration, player.time));
   // Off for this listen, it opens on Now (#5689), and so it does after a start pressed on the arrival (#5801).
   let tab: PlaybackTab = opensOnMarginsTab(rows) && !player.quiet && !openOnNow ? 'margins' : 'now';
   if (pinnedTab?.episodeId === episode.id) tab = pinnedTab.tab;
@@ -292,7 +294,7 @@ export function NowPlaying({
   // Every move here is a button the listener pressed: the row's Jump and the Next Margin pill. Nothing moves by itself.
   const startRow = (row: Row) => {
     const start = startFor(row, rows, autoplay, player.now() * 1000);
-    if (start) player.startMargins(start.seekToMs / 1000, { atSeconds: start.atMs / 1000, queue: start.queue });
+    if (start) player.startMargins(start.seekToMs / 1000, { atSeconds: start.atMs / 1000, queue: start.queue, ...(start.here && { here: true }) });
   };
   const pressNext = (pressed: NextMargin) =>
     player.startMargins(pressed.destinationMs / 1000, { atSeconds: pressed.marginTimeMs / 1000, queue: playQueue(rows, pressed.firstToPlayId, autoplay) });
@@ -306,6 +308,7 @@ export function NowPlaying({
     failed: player.failed,
     heardWithoutEpisode: player.withoutEpisode === 'done',
     measuredLengthSeconds: player.measuredLengthSeconds,
+    copyLengthSeconds: copyLength(player.measuredDuration, player.time),
   });
   const done =
     cueNow?.kind === 'after-last' &&
@@ -320,7 +323,8 @@ export function NowPlaying({
     nowCard(margins, cueNow, savedCard, flow.box ? { sender: flow.box.sender } : undefined).saved === undefined
       ? { who: cueNow.who }
       : undefined;
-  const pressAgain = (chosen: SecondListen) => player.startMargins(chosen.seekToMs / 1000, { atSeconds: chosen.atMs / 1000, queue: chosen.queue });
+  const pressAgain = (chosen: SecondListen) =>
+    player.startMargins(chosen.seekToMs / 1000, { atSeconds: chosen.atMs / 1000, queue: chosen.queue, ...(chosen.here && { here: true }) });
   const unheard = unheardCount(rows);
   const duration = player.duration;
   const remaining = duration ? Math.max(0, duration - player.time) : undefined;
@@ -342,7 +346,10 @@ export function NowPlaying({
     const resume = player.interruptForRecording().resume || player.playing;
     if (kind === 'write') player.pause();
     const reply = choiceFor(friend);
-    setComposer({ kind, at: friend.atSeconds, answer: true, parent: friend, ...(reply && { reply }), ...(resume && { resume }) });
+    // A Margin with no time in this copy is answered at the nearest end of it, so the answer has a place here (#6556).
+    const length = copyLength(player.measuredDuration, player.time);
+    const at = playsAfterOthers(friend, length) ? Math.min(Math.max(0, friend.atSeconds || 0), length ?? 0) : friend.atSeconds;
+    setComposer({ kind, at, answer: true, parent: friend, ...(reply && { reply }), ...(resume && { resume }) });
   };
   const replyFromRow = (friend: Margin) => startAnswer('record', friend);
   const box = flow.box;
@@ -395,7 +402,7 @@ export function NowPlaying({
             type="button"
             className="button button-primary lane-button"
             onClick={() => {
-              if (landing) player.seek(landing.at);
+              if (landing) player.seek(landingWithin(landing.at, player.measuredDuration, LEAD_IN_SECONDS));
               player.play();
             }}
           >
@@ -465,7 +472,7 @@ export function NowPlaying({
       },
     }),
     ...(offer && {
-      answer: { who: leading(flow.who), at: formatClock(offer.margin.atSeconds), words: offer.margin.text ?? 'A spoken Margin' },
+      answer: { who: leading(flow.who), at: inlineMarginClock(offer.margin, copyLength(player.measuredDuration, player.time)), words: offer.margin.text ?? 'A spoken Margin' },
     }),
     ...(sent && { sent: sent.rest }),
     ...(savedSentence !== undefined && { saved: savedSentence }),
@@ -548,7 +555,8 @@ export function NowPlaying({
               from its moment; reading both would say every Margin twice. */}
           {margins.length > 0 && (
             <div className="timeline-ticks" aria-hidden="true">
-              {timelinePosts(margins, duration, 44 / Math.max(trackWidth, 44)).map((post) => (
+              {/* A Margin that plays after the others has no place on the track (as in the app, which gives it no time). */}
+              {timelinePosts(margins.filter((m) => !playsAfterOthers(m, copyLength(player.measuredDuration, player.time))), duration, 44 / Math.max(trackWidth, 44)).map((post) => (
                 <button
                   key={post.margins[0].id}
                   type="button"
@@ -1108,8 +1116,9 @@ function ReplyBoxActions({
  * No row when the Margin answers nothing.
  */
 function ReplyRow({ choice, onToggle }: { choice: ReplyChoice | undefined; onToggle: () => void }) {
+  const player = usePlayer();
   if (!choice) return null;
-  const row = replyRow(choice);
+  const row = replyRow(choice, copyLength(player.measuredDuration, player.time));
   return (
     <div className="reply-row">
       <p className="reply-row-line" role="status">

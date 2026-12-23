@@ -103,9 +103,97 @@ extension WatchRecordingFolder {
                 id: id, wallStart: orphan.createdAt, durationMs: WatchContract.milliseconds(seconds: orphan.duration),
                 sha256: orphan.sha256
             )
-            ledger.record(transfer, fileName: orphan.url.lastPathComponent, now: now)
+            // A recording the app was ended in the middle of may have no index and won't play (#6434): it is kept and
+            // shown as not saved, with Retry and Delete, never sent on its own as a Margin that won't play.
+            if WatchRecordingCut.plays(duration: orphan.duration) {
+                ledger.record(transfer, fileName: orphan.url.lastPathComponent, now: now)
+            } else {
+                ledger.holdUnplayable(transfer, fileName: orphan.url.lastPathComponent, reason: WatchRecordingCut.unplayableReason, now: now)
+            }
             if ledger.held(id) != nil { added.append(id) }
         }
         return added
     }
+}
+
+// MARK: A recording cut short (#6434)
+
+/// What the Watch does when something other than the listener ends a spoken Margin (#6434): a call, Siri or an alarm
+/// takes the microphone, the system stops the recorder, or the app is ended. Foundation only: the Watch app compiles
+/// this file by path, and SessionKit tests it on the host.
+///
+/// Before this the recorder was never told. The screen kept saying "Recording" over a recorder that had stopped, and
+/// Stop later filed the shorter take as if nothing had happened. Now the take is closed and kept the moment it is cut,
+/// filed like any Margin, and the listener is told, with one tap to record again (`docs/design/live-sessions/WATCH.md`,
+/// "Interruptions"). A recording can't be restarted from the background on watchOS (an Apple engineer, developer
+/// forums thread 750432), so the tap opens the app in front, where Record may start.
+public enum WatchRecordingCut {
+    /// What the Watch heard while a Margin may be recording.
+    public enum Signal: Equatable, Sendable {
+        /// `AVAudioSession.interruptionNotification`, type `.began`: a call, Siri or an alarm took the microphone.
+        case interruptionBegan
+        /// The same notification, type `.ended`. The take was already closed at `.began`; a new one needs the listener.
+        case interruptionEnded
+        /// `AVAudioSession.mediaServicesWereResetNotification`: the recorder is gone with the audio services.
+        case mediaServicesReset
+        /// The level poll found the recorder no longer recording, with no notification seen (any other way it stops,
+        /// such as the app suspended and woken again).
+        case recorderStopped
+    }
+
+    /// Whether this signal closes and keeps the take now. Only while the screen says "Recording" and no Stop, Discard or
+    /// start is already with the recorder (`isSwitching`): those finish the take themselves.
+    public static func closesTake(_ signal: Signal, isRecording: Bool, isSwitching: Bool) -> Bool {
+        guard isRecording, !isSwitching else { return false }
+        switch signal {
+        case .interruptionBegan, .mediaServicesReset, .recorderStopped: return true
+        case .interruptionEnded: return false
+        }
+    }
+
+    /// The line under Record after a cut, where "Filed in…" stands (two lines kept, so Record never moves). It leaves on
+    /// the next start or when the app leaves the front, never on a timer (#6707, #6478).
+    public static let note = "Cut short by a call or Siri. What you said is kept."
+
+    /// The local notification posted at a cut, for a listener whose wrist is down. Its tap opens the app and records again.
+    public static let notificationTitle = "Margin cut short"
+    public static let notificationBody = "What you said is kept. Tap to record again."
+    /// The notification's identifier: one at a time, a newer cut replaces it, and the app removes it once in front.
+    public static let notificationId = "watch-margin-cut-short"
+    /// The notification's user-info key naming where the cut recording was aimed: `episode` or `session`.
+    public static let targetKey = "target"
+
+    /// A tap on the notification records again only this soon after the cut. Later, the moment is gone, and the tap only
+    /// opens Home with nothing recording.
+    public static let resumeWithin: TimeInterval = 10 * 60
+
+    public static func resumes(cutAt: Date, tappedAt: Date) -> Bool {
+        let age = tappedAt.timeIntervalSince(cutAt)
+        return age >= 0 && age <= resumeWithin
+    }
+
+    /// The target written into the notification, and read back from it. An unknown value is nil, and nothing records.
+    public static func userInfoValue(_ target: WatchRecordingTarget) -> String {
+        switch target {
+        case .episode: "episode"
+        case .session: "session"
+        }
+    }
+
+    public static func target(userInfoValue value: Any?) -> WatchRecordingTarget? {
+        switch value as? String {
+        case "episode": .episode
+        case "session": .session
+        default: nil
+        }
+    }
+
+    /// A recording found at launch plays only when it reads as audio with a length: `AVAudioPlayer` gives 0 for a file
+    /// it can't open, such as an AAC file the app was ended in the middle of, which has no index.
+    public static func plays(duration: TimeInterval) -> Bool {
+        duration.isFinite && duration > 0
+    }
+
+    /// Why such a recording waits on the Watch, shown with Retry and Delete.
+    public static let unplayableReason = "This recording was cut off and can't be played."
 }

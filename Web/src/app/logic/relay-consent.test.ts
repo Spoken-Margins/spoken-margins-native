@@ -21,6 +21,9 @@ test('a paid show’s RSS link, or one with a token in it, looks private; a publ
     ['https://feeds.example.com/show.rss', false],
     ['https://feeds.megaphone.fm/hardfork', false],
     ['https://name.substack.com/feed', false],
+    // Substack audio: a paid episode's address looks like a public one's, so a pasted one asks first (#6555).
+    ['https://api.substack.com/feed/podcast/171717/5b2d8e0c9a7f4e1d8c3b6a5f2e9d0c7b.mp3', true],
+    ['https://api.substack.com/feed/podcast/424242.rss', false],
     // A lookalike host is not Patreon.
     ['https://notpatreon.com/rss/show', false],
     ['https://feeds.example.com/patreon-news.rss', false],
