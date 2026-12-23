@@ -62,8 +62,8 @@ def never_started(check_runs: list[dict], annotations) -> set[int]:
             gates.append(check)
     for gate in gates:
         run = run_of(gate)
-        behind = [c for c in check_runs
-                  if run and run_of(c) == run and c is not gate and c.get('conclusion') in ENDED_BADLY]
+        behind = [c for c in check_runs  # not another gate: an earlier attempt's would hide this one's halves
+                  if run and run_of(c) == run and c.get('name') not in GATES and c.get('conclusion') in ENDED_BADLY]
         if behind and all(c.get('id') in found for c in behind):
             found.add(gate['id'])
     return found

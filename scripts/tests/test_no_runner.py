@@ -60,6 +60,12 @@ class NeverStarted(unittest.TestCase):
         other_run = [check(1, HALF, 'cancelled', run=8), check(3, GATE, 'failure')]
         self.assertEqual(self.state(other_run, {1: LOST}), ('failed', [GATE]))
 
+    def test_two_attempts_gates_do_not_hide_each_other(self):
+        """rerun-cancelled reads every attempt's check runs, all under one run id."""
+        checks = [check(1, HALF, 'cancelled'), check(3, GATE, 'failure'),
+                  check(4, HALF, 'cancelled'), check(6, GATE, 'failure')]
+        self.assertEqual(no_runner.never_started(checks, read({1: LOST, 3: RED, 4: LOST, 6: RED})), {1, 3, 4, 6})
+
     def test_another_red_or_running_check_outranks_waiting(self):
         running = {'id': 4, 'name': 't1', 'status': 'in_progress', 'conclusion': None}
         self.assertEqual(self.state([check(2, 'compat', 'cancelled'), running], {2: LOST}), ('pending', ['t1']))
