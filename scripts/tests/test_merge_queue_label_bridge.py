@@ -165,6 +165,10 @@ class BlockingAuditTests(unittest.TestCase):
         github, _ = self.queued([self.BLOCKED], queued=True)
         self.assertEqual((github.dequeued, github.disabled, github.merged, github.removed), (['PR_7'], [7], [], []))
 
+    def test_a_merge_tapped_by_hand_is_taken_out_too(self):
+        github, _ = self.queued([self.BLOCKED], armed=False, queued=True)
+        self.assertEqual(github.dequeued, ['PR_7'])
+
     def test_the_sweep_does_not_queue_a_blocked_head(self):
         found = dict(pr(7, armed=True, auto=False), headRefOid=self.HEAD)
         github = FakeGitHub({7: found}, audits=[self.BLOCKED])

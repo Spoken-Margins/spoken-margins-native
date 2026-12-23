@@ -370,6 +370,11 @@ def queue(github, pr, out=sys.stdout, rearmed=False):
     if pr.get('state') != 'OPEN':
         print(f'#{number}: not open, nothing to do', file=out)
         return True
+    # First, armed or not: a Merge tapped by hand queues a PR with no label. A merge group that passed `merge policy`
+    # before the audit posted would still merge (#6834). The label stays, so a clean audit of this head queues it again.
+    if (armed(pr) or pr.get('mergeQueueEntry') or pr.get('autoMergeRequest')) and audit_blocks(github, pr):
+        print(f'#{number}: the audit of its head has blocking findings, not queued', file=out)
+        return take_out(github, pr, out)
     if not armed(pr):
         handed = [name for name in HANDOFF_LABELS if name in labels(pr)]
         if handed and (pr.get('autoMergeRequest') or pr.get('mergeQueueEntry')):
@@ -388,11 +393,6 @@ def queue(github, pr, out=sys.stdout, rearmed=False):
                                    'queue will not take this PR until that changes and the label is added again.')
         print(f'#{number}: not queued, {why}', file=out)
         return ok
-    if audit_blocks(github, pr):
-        # A merge group that passed `merge policy` before the audit posted would still merge (#6834). The label stays,
-        # so a clean audit of this head (an accepted finding) queues it again.
-        print(f'#{number}: the audit of its head has blocking findings, not queued', file=out)
-        return take_out(github, pr, out)
     if FIX_LABEL in labels(pr):
         if not rearmed:
             print(f'#{number}: carries `{FIX_LABEL}`, not queued until `{LABEL}` is added again', file=out)
