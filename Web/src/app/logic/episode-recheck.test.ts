@@ -6,7 +6,7 @@ import type { Episode, Margin, Show } from '../../shared/model.ts';
 import type { PacketRead } from '../ports.ts';
 import { cueFor } from './arrival.ts';
 import { EPISODE_NOT_LISTED } from './episode-failure.ts';
-import { recheckSource, recheckStep, sameAddress } from './episode-recheck.ts';
+import { recheckSource, recheckStep, sameAddress, tapStep } from './episode-recheck.ts';
 import { placeImport, sharedShowFor } from './import.ts';
 
 const followed: Show = { id: 'feed:https://feeds.example/show.rss', kind: 'podcast', title: 'Show', feedUrl: 'https://feeds.example/show.rss', followedAt: 'T0' };
@@ -66,4 +66,19 @@ test('the packet’s feed is kept on a friend’s episode, and on a copy already
   const has = placeImport(packet, [holder], [{ ...kept, sourceFeedUrl: 'https://feeds.example/first.rss' }], 'NOW');
   assert.equal(has.newEpisode, false);
   assert.equal(has.episode.sourceFeedUrl, 'https://feeds.example/first.rss');
+});
+
+test('a tap’s answer: a new address, not listed, "Not now" to its own pop-up stays, anything else reloads the old address', () => {
+  const old = 'https://cdn.example/old.mp3';
+  const fresh = 'https://cdn.example/new.mp3';
+  const rows: Array<[string, Parameters<typeof tapStep>[0], boolean, string]> = [
+    ['a new address', { kind: 'found', audioUrl: fresh }, false, 'switch'],
+    ['the same address again', { kind: 'found', audioUrl: old.replace('https:', 'http:') }, false, 'reload'],
+    ['the whole feed, without it', { kind: 'not-listed' }, false, 'not-listed'],
+    ['a feed it can’t be sure of', { kind: 'unsure' }, false, 'reload'],
+    // Offline, the server off in Settings, an earlier "Not now", a feed that answers 404 or 500, an Apple error.
+    ['nothing read, nobody asked', { kind: 'failed' }, false, 'reload'],
+    ['"Not now" to this tap’s pop-up', { kind: 'failed' }, true, 'stay'],
+  ];
+  for (const [name, look, declined, expected] of rows) assert.equal(tapStep(look, old, declined).kind, expected, name);
 });

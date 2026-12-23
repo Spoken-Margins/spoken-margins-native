@@ -242,7 +242,7 @@ export function useRelay() {
   const { settings, setSetting } = useData();
   const { askRelay } = useUi();
   return useCallback(
-    async <T,>(read: (relayAllowed: boolean) => Promise<T>, options: { link?: string } = {}): Promise<T> => {
+    async <T,>(read: (relayAllowed: boolean) => Promise<T>, options: { link?: string; onDeclined?: () => void } = {}): Promise<T> => {
       const privateLink = options.link !== undefined && looksPrivateFeedLink(options.link);
       try {
         return await read(relayOnFirstRead(settings, privateLink));
@@ -258,7 +258,10 @@ export function useRelay() {
         const changes = settingsAfterAnswer(settings, yes);
         if (changes.relayAsked !== undefined) await setSetting('relayAsked', changes.relayAsked);
         if (changes.relayAllowed !== undefined) await setSetting('relayAllowed', changes.relayAllowed);
-        if (!yes) throw new Error('Not followed. This feed can only be read through our server.');
+        if (!yes) {
+          options.onDeclined?.();
+          throw new Error('Not followed. This feed can only be read through our server.');
+        }
         return read(true);
       }
     },

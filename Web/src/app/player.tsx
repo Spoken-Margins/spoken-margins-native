@@ -7,7 +7,7 @@ import type { Episode, Margin, PlaybackPosition } from '../shared/model.ts';
 import { useData, type DataApi } from './data.tsx';
 import { friendMargins, readingIntro, readsAloud } from './logic/arrival.ts';
 import { clipRejection, EPISODE_FAILED, EPISODE_NOT_LISTED, failureNoticeShown, nextFailure, type FailureEvent } from './logic/episode-failure.ts';
-import { recheckSource, recheckStep, type RecheckLook, type RecheckSource } from './logic/episode-recheck.ts';
+import { recheckSource, recheckStep, tapStep, type RecheckLook, type RecheckSource } from './logic/episode-recheck.ts';
 import { looksPrivateFeedLink, relayOnFirstRead } from './logic/relay-consent.ts';
 import { copyLength, CrossingClock, GoingBack, isRealEnd } from './logic/margin-autoplay.ts';
 import { MarginTurns, endTurnWhenPlaying as endWhenPlaying, pauseUnderReading } from './logic/margin-turns.ts';
@@ -289,6 +289,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // An episode whose address failed is looked up once more before the failure is said (#6545): once per load by itself,
   // once more after each tap on Play. `recheck` is the look-up running now; `moved` the new address, stored only once it plays.
   const recheckLeft = useRef<'auto' | 'tap' | 'spent'>('auto');
+  // A tap on Play has looked this failure up already (#6545): later taps reload the old address, as a tap always did.
+  const tapLooked = useRef(false);
   const rechecking = useRef(false);
   // Which load a look-up's answer is for: bumped each time the player's source changes to another episode, never by an
   // open that stops before it loads anything, so a look-up's answer for the loaded episode is never dropped by mistake.
@@ -680,7 +682,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // Set below, once the look-up's helpers exist; `failLoad` needs it before then.
-  const recheckRef = useRef<(id: string, source: RecheckSource, mode: 'auto' | 'tap', event: FailureEvent, unplayable?: () => void) => void>(() => undefined);
+  const recheckRef = useRef<(id: string, source: RecheckSource, mode: 'auto' | 'tap', event: FailureEvent, reloadOnTap?: () => void) => void>(() => undefined);
 
   /**
    * An event that may make the loaded episode fail. The first failure of a load is held while the episode is looked up once
@@ -733,10 +735,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   );
 
   /**
-   * A tap on Play on a failed episode (#6545, Design step 5): the episode is looked up again first, on the tap, through the
-   * consent pop-up if the read needs our server. A new address plays; otherwise the old one is asked again, as before. The
-   * failure sentence and the lane's button stay while it looks, so nothing appears and vanishes. One read per tap: a reload
-   * that fails again is the failure, with no second look-up.
+   * A tap on Play on a failed episode (#6545, Design step 5): the first tap of a failure looks the episode up again, through
+   * the consent pop-up if the read needs our server, and `tapStep` says what follows (a new address, not listed, "Not now"
+   * leaves 4b, else the old address is asked again). Every later tap of that failure reloads the old address, as before.
+   * The failure sentence and the lane's button stay while it looks, so nothing appears and vanishes.
    */
   const retry = useCallback(
     (audio: HTMLAudioElement) => {
@@ -746,7 +748,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       recheckLeft.current = 'spent';
       const id = loadedId.current;
       const episode = id === undefined ? undefined : episodeNow(id);
-      const source = episode ? recheckSource(episode, dataRef.current.shows) : undefined;
+      const source = episode && !tapLooked.current ? recheckSource(episode, dataRef.current.shows) : undefined;
+      tapLooked.current = true;
       if (!id || !source) {
         reload(audio);
         return;
@@ -956,7 +959,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
    * read whole that no longer has it is "The show no longer lists this episode." By itself our server is used only when the
    * listener already allowed it (no pop-up); after a tap on Play the pop-up may ask, and "Not now" says nothing more.
    */
-  recheckRef.current = (id, source, mode, event, unplayable) => {
+  recheckRef.current = (id, source, mode, event, reloadOnTap) => {
     const audio = audioRef.current;
     const episode = episodeNow(id);
     if (!audio || !episode) {
@@ -971,9 +974,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const link = source.kind === 'feed' ? source.feedUrl : undefined;
     const ask = (relayAllowed: boolean) => services.sources.recheckEpisodeAudio(source, episode, { relayAllowed });
     const settings = dataRef.current.settings;
+    let declinedHere = false;
+    const onDeclined = () => {
+      declinedHere = true;
+    };
     const looking: Promise<RecheckLook> =
       mode === 'tap'
-        ? relay(ask, link === undefined ? {} : { link })
+        ? relay(ask, link === undefined ? { onDeclined } : { link, onDeclined })
         : ask(relayOnFirstRead(settings, link !== undefined && looksPrivateFeedLink(link)));
     void looking
       .catch((): RecheckLook => ({ kind: 'failed' }))
@@ -982,7 +989,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // cleared the look-up already).
         if (load !== loadSeq.current || loadedId.current !== id) return;
         rechecking.current = false;
-        const step = recheckStep(look, failedAddress);
+        // One decision per mode, each a pure function (episode-recheck.ts); every branch but a switch or a reload ends the
+        // loading ring here, as nothing else will (the episode may already be failed, so `apply` keeps it).
+        const step = mode === 'tap' ? tapStep(look, failedAddress, declinedHere) : recheckStep(look, failedAddress);
         if (step.kind === 'switch') {
           // The new address plays from where it was (as a time, Default 8), and is placed again (#6017). It is stored only
           // once it plays; if it fails too, this load has had its look-up and the failure is said.
@@ -1005,18 +1014,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           if (isPodcastAudio(episode)) void pinLoadedCopy(id, openToken.current, step.audioUrl);
           return;
         }
+        if (step.kind === 'reload' && reloadOnTap) {
+          reloadOnTap();
+          return;
+        }
+        setLoading(false);
+        // "Not now" to this tap's own pop-up: 4b stays as it stands, nothing on screen comes and goes (#6478).
+        if (step.kind === 'stay') return;
         if (step.kind === 'not-listed') {
           notListedRef.current = true;
           setNotListed(true);
-        } else if (unplayable) {
-          // A tap's look-up that read nothing (Not now, our server off in Settings, offline, the feed unreadable) leaves 4b
-          // as it stands: no reload of the old address, nothing on screen comes and goes (Design step 5, #6478).
-          if (look.kind === 'failed') {
-            setLoading(false);
-            return;
-          }
-          unplayable();
-          return;
         }
         apply(event);
       });
@@ -1129,6 +1136,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       placement.current = options.placeMargins ? { id, episode: target, place: options.placeMargins } : undefined;
       apply({ kind: 'source-changed' });
       recheckLeft.current = 'auto';
+      tapLooked.current = false;
       rechecking.current = false;
       loadSeq.current++;
       openedPaused.current = options.paused === true;
@@ -1636,6 +1644,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           apply({ kind: 'playing' });
           // It plays: a later failure (mid-listen) gets its own look-up, by itself, never the pop-up a tap may bring.
           recheckLeft.current = 'auto';
+          tapLooked.current = false;
           openedPaused.current = false;
           // A moved address that plays is the episode's address from now on, so a reload plays it (#6545).
           const move = moved.current;

@@ -64,6 +64,25 @@ export function recheckStep(look: RecheckLook, failedAddress: string | undefined
   }
 }
 
+/**
+ * What a tap on Play does with its look-up's answer (#6545, Design step 5). The tap looks once per failure; after that,
+ * taps reload the old address, as before the look-up existed (Default 6: a retry can work after a reconnect).
+ * - `switch`: a new address plays from where it was.
+ * - `not-listed`: the whole feed was read without it (4c).
+ * - `stay`: the friend answered "Not now" to this tap's own pop-up. 4b stays as it is and nothing is said; their next tap
+ *   reloads.
+ * - `reload`: anything else (no new address, the feed or Apple unreadable, offline, the server off in Settings or declined
+ *   earlier): the old address is asked again, as a tap always did.
+ */
+export type TapStep = { kind: 'switch'; audioUrl: string } | { kind: 'not-listed' } | { kind: 'stay' } | { kind: 'reload' };
+
+export function tapStep(look: RecheckLook, failedAddress: string | undefined, declinedHere: boolean): TapStep {
+  if (declinedHere) return { kind: 'stay' };
+  const step = recheckStep(look, failedAddress);
+  if (step.kind === 'switch' || step.kind === 'not-listed') return step;
+  return { kind: 'reload' };
+}
+
 /** Two spellings of one address: an `http` enclosure is played as `https` (`playableAudioAddress`), so the scheme is not compared. */
 export function sameAddress(a: string | undefined, b: string | undefined): boolean {
   if (a === undefined || b === undefined) return false;

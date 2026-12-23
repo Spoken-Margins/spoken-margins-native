@@ -232,6 +232,32 @@ test('a feed cut short, or one the browser can’t read with our server not allo
   await refused.page.waitForTimeout(500);
   await expect(refused.page.locator('.toast-problem')).toHaveCount(0);
   expect(refused.asked.relay).toBe(0);
+  // The friend's next tap asks the old address again, as a tap always did (Default 6: it can work after a reconnect),
+  // with no second look-up and no second pop-up.
+  const feedReads = refused.asked.feed;
+  await refused.playing.locator('.transport').getByRole('button', { name: 'Play', exact: true }).click();
+  await expect.poll(() => reloads.length).toBeGreaterThan(0);
+  expect(refused.asked.feed).toBe(feedReads);
+  await expect(ask).toHaveCount(0);
+  await expect(refused.playing.getByTestId('now-status')).toContainText(CANT_PLAY);
+  await refused.context.close();
+});
+
+test('a tap that reads the whole feed through our server and finds it gone: not listed, and Play’s ring stops', async ({ browser, page }) => {
+  const size = page.viewportSize() ?? { width: 390, height: 844 };
+  const refused = await failedPage(browser, size, 'refused-by-browsers', CANT_PLAY);
+  // Our server reads the feed for the page once the friend says yes.
+  await refused.page.route(`${STUB}/api/v1/relay**`, (route) =>
+    route.fulfill({ status: 200, body: rss(anotherEpisode), headers: { 'content-type': 'application/rss+xml', 'access-control-allow-origin': '*' } }),
+  );
+  await refused.playing.locator('.transport').getByRole('button', { name: 'Play', exact: true }).click();
+  const ask = refused.page.getByRole('dialog', { name: 'Read this feed through our server?' });
+  await ask.getByRole('button', { name: 'Use the server' }).click();
+  await expect(refused.playing.getByTestId('now-status')).toContainText(NOT_LISTED);
+  const play = refused.playing.locator('.transport .play-button');
+  await expect(play).toHaveAttribute('aria-disabled', 'true');
+  await expect(play).not.toHaveClass(/is-loading/);
+  await expect(play).not.toHaveAttribute('aria-busy', 'true');
   await refused.context.close();
 });
 
