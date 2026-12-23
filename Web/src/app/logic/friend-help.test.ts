@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { FRIEND_HELP_URL, friendHelpForFailure, friendHelpHref, type FriendHelpTopic } from './friend-help.ts';
+import { FRIEND_HELP_URL, friendHelpHref, type FriendHelpTopic } from './friend-help.ts';
+import { friendHelpForFailure } from './friend-help-failure.ts';
 import type { ShareLinkFailure } from './share-link.ts';
 
 test('the help link opens the friends page, at a question when the card raises one', () => {

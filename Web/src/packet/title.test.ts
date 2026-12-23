@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { characterCount } from './swift.ts';
-import { boundedTitle, packetTitle, titlesAgree, TITLE_MAX_SCALARS, UNTITLED } from './title.ts';
+import { boundedTitle, packetTitle, TITLE_MAX_SCALARS, UNTITLED } from './title.ts';
+import { titlesAgree } from './title-agree.ts';
 
 const scalars = (text: string): number => [...text].length;
 const graphemes = (text: string): string[] => [...new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(text)].map((s) => s.segment);

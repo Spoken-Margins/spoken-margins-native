@@ -19,7 +19,7 @@ import { browserStorage, MIRROR_EVERY_MS, mirrorPosition } from './logic/positio
 import { NotSavedError } from './logic/storage.ts';
 import { FINISHED_WITHIN_SECONDS } from './logic/library.ts';
 import { services } from './services.ts';
-import { PaidPostNoVoice } from '../sources/read.ts';
+import { PaidPostNoVoice } from '../sources/errors.ts';
 import { ended, NOTHING_HEARD, replyForComposer, started, type ReplyMemory } from './logic/reply-memory.ts';
 import { primeSpeech, readWrittenMargin, speakLine, tone, type Reading } from './speech.ts';
 import { contextLine, contextText } from './logic/arrival-card.ts';

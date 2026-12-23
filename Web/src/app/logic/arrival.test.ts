@@ -7,7 +7,6 @@ import {
   LEAD_IN_SECONDS,
   START_EARLIER_SECONDS,
   arrivalFacts,
-  arrivalResumeAt,
   arrivedLengthNote,
   countdownClock,
   countdownSpoken,
@@ -15,7 +14,6 @@ import {
   cueFor,
   marginsSeconds,
   playableArticleMargins,
-  playHint,
   readsAloud,
   senderInitial,
   senderName,
@@ -25,6 +23,7 @@ import {
   readingIntro,
   readingNote,
 } from './arrival.ts';
+import { arrivalResumeAt, playHint } from './arrival-page.ts';
 
 const voice = (seconds: number) => ({ blob: new Blob(['x']), mimeType: 'audio/mp4', durationSeconds: seconds });
 const margin = (id: string, atSeconds: number, opts: { spoken?: boolean; author?: string | null; copyLengthSeconds?: number; heard?: true } = {}): Margin => ({

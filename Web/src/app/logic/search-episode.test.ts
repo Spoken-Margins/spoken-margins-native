@@ -4,7 +4,8 @@ import type { Episode, Show } from '../../shared/model.ts';
 import type { EpisodeHit } from '../../sources/search.ts';
 import { minutes } from '../format.ts';
 import { isFollowed, refollowWrites } from './follow-state.ts';
-import { searchEpisodeOpen, searchSections, storeMirrorFirst } from './search-episode.ts';
+import { storeMirrorFirst } from './search-episode.ts';
+import { searchEpisodeOpen, searchSections } from './search-results.ts';
 
 const NOW = '2026-12-06T18:00:00.000Z';
 const FEED = 'https://feeds.test/hard-fork.rss';

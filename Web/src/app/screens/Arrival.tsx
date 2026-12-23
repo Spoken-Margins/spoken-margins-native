@@ -9,20 +9,25 @@ import type { MarginStart } from '../player.tsx';
 import { MarginsControlList } from './MarginsTab.tsx';
 import { startWithUnheardLabel } from '../logic/arrival-start.ts';
 import { QUIET_START, quietStartSpoken } from '../logic/quiet-listen.ts';
-import { arrivalResumeAt, playHint, playableArticleMargins, ARRIVAL_WORDS, GET_APP_LINK, arrivalFacts, type ArrivalFacts } from '../logic/arrival.ts';
+import { arrivalResumeAt, playHint } from '../logic/arrival-page.ts';
+import { playableArticleMargins, ARRIVAL_WORDS, GET_APP_LINK, arrivalFacts, type ArrivalFacts } from '../logic/arrival.ts';
 import { showIphoneStep } from '../logic/arrival-card.ts';
 import { isMigrated, libraryEpisodes } from '../logic/library-membership.ts';
 import { capacitorBridge } from '../../sources/native-http.ts';
 import { ArrivalListen } from './ArrivalListen.tsx';
-import { clipsToCompare, placeImport, previewMargins, unnamedAuthorFor } from '../logic/import.ts';
+import * as cardAnswering from './CardAnswer.tsx';
+import { clipsToCompare, placeImport, unnamedAuthorFor } from '../logic/import.ts';
+import { previewMargins } from '../logic/preview-margins.ts';
 import { learnVoiceKeys } from '../logic/voice-key.ts';
 import { settleAppleEpisode } from '../logic/apple-arrival.ts';
 import { playability, webAddress, withOwnedAudio, type VoiceLookup } from '../logic/playability.ts';
 import { messageForFailure, messageForOpenedSettled, playCheckHandler, reportPlayCheck, type PlayCheckMessage } from '../play-check.ts';
 import { placeMarginsOnAudio } from '../place-margins.ts';
 import { plainError } from '../logic/messages.ts';
-import { ShareLinkError, linkFooterText, openSharedPacketWithExpiry, type ParsedLink, type ShareLinkFailure, type ShareLinkRef } from '../logic/share-link.ts';
-import { FRIEND_HELP_WORDS, friendHelpForFailure } from '../logic/friend-help.ts';
+import { linkFooterText } from '../logic/link-footer.ts';
+import { ShareLinkError, openSharedPacketWithExpiry, type ParsedLink, type ShareLinkFailure, type ShareLinkRef } from '../logic/share-link.ts';
+import { FRIEND_HELP_WORDS } from '../logic/friend-help.ts';
+import { friendHelpForFailure } from '../logic/friend-help-failure.ts';
 import { FriendHelpLink } from './FriendHelpLink.tsx';
 import { fetchReplyOutcome, type ReplyFetchOutcome } from '../logic/reply-box.ts';
 import { fetchIntroMark, linkShareFetch } from '../logic/intro-link.ts';
@@ -395,7 +400,7 @@ export function Arrival({ link, onDone }: { link: ParsedLink; onDone: (playing: 
         onLibrary={(saved) => void finish(saved ?? Promise.resolve(), false)}
         notice={notice}
         onStart={opened}
-        {...(cardReplyNow() && { replyBox: cardReplyNow() })}
+        {...(cardReplyNow() && { reply: { box: cardReplyNow()!, answering: cardAnswering } })}
       />
     );
   }

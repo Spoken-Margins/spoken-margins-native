@@ -38,13 +38,10 @@ import { LeadInLine } from './MarginsTab.tsx';
 import { QUIET_START, quietStartSpoken } from '../logic/quiet-listen.ts';
 import { FriendHelpLink } from './FriendHelpLink.tsx';
 import { AnswerOfferRow, AppOffer, Pitch, SentCard } from './AnswerOffer.tsx';
-import type { SendTo } from './AnswerSend.tsx';
-import { CardAnswer } from './CardAnswer.tsx';
 import { canRunApp, offerAfter, type OfferMoment } from '../logic/app-invite.ts';
 import { linkSender, markAnswered, shouldOffer } from '../logic/answer-prompt.ts';
-import { cardAnswerEpisode, cardBox, type CardBox } from '../logic/card-answer.ts';
+import type { CardBox } from '../logic/card-answer.ts';
 import type { ReplyFetchOutcome } from '../logic/reply-box.ts';
-import { answerAsFile, answerFileLabel, answerFitsBox, sendAnswer } from '../answer-send.ts';
 import type { Margin } from '../../shared/model.ts';
 import { browserStorage } from '../logic/position-mirror.ts';
 import { capacitorBridge } from '../../sources/native-http.ts';
@@ -79,14 +76,17 @@ export interface ArrivalListenProps {
    * For a link: its reply part, settled (an introduction link's counts as none, #4784). A box that takes answers brings
    * the answer row after each of the sender's Margins (#6054); none keeps the card as it was.
    */
-  replyBox?: Promise<ReplyFetchOutcome>;
+  reply?: { box: Promise<ReplyFetchOutcome>; answering: CardAnswering };
 }
+
+/**
+ * What answering from the card takes. Only a link has a reply box, so the panel loads with the share-link page, outside
+ * the offline shell, and that page hands it over (Arrival.tsx, #6873).
+ */
+export type CardAnswering = Pick<typeof import('./CardAnswer.tsx'), 'CardAnswer' | 'cardBox' | 'cardSendTo'>;
 
 /** The answer panel's Margin, and where the run goes on after it: from the step it was on when the panel opened. */
 type Answering = { kind: 'record' | 'write'; index: number; resume?: { from: number; only: boolean } };
-
-/** Nothing about an answer from the card is stored: the card keeps no Library item for a text (answer-send.ts asks). */
-const NOTHING_KEPT = { markSentThrough: () => Promise.resolve(), addSharedAs: () => Promise.resolve() };
 
 type Run =
   | { state: 'ready' }
@@ -140,16 +140,17 @@ export function ArrivalListen(props: ArrivalListenProps) {
   asking.current = { box, answerSender, answering, appCard, pitch };
   useEffect(() => {
     let live = true;
-    void props.replyBox?.then(
+    const reply = props.reply;
+    void reply?.box.then(
       (outcome) => {
-        if (live) setBox(cardBox(outcome, read));
+        if (live) setBox(reply.answering.cardBox(outcome, read));
       },
       () => undefined,
     );
     return () => {
       live = false;
     };
-  }, [props.replyBox, read]);
+  }, [props.reply?.box, props.reply?.answering, read]);
   useEffect(() => () => window.clearTimeout(sentTimer.current), []);
   // A row up when the page hides goes; a hidden page gets none (shouldOffer).
   useEffect(() => {
@@ -359,19 +360,9 @@ export function ArrivalListen(props: ArrivalListenProps) {
     setOffer(undefined);
     setAppDue((due) => due ?? 'answer-sent');
   };
-  const episodeFor = (margin: Margin) => cardAnswerEpisode(read, margin.episodeId);
-  const sendTo: SendTo | undefined = box
-    ? {
-        who: answerWho,
-        ...(box.box.audience && { audience: true }),
-        fits: (m) => answerFitsBox(m, box),
-        send: (m, name) => sendAnswer(NOTHING_KEPT, episodeFor(m), undefined, m, box, name),
-        onSent: onAnswerSent,
-        fileLabel: answerFileLabel(),
-        asFile: (m, name) => answerAsFile(NOTHING_KEPT, episodeFor(m), undefined, m, name),
-        onFiled: onAnswerFiled,
-      }
-    : undefined;
+  // A box comes only with the answering part, so the two are here together.
+  const answer = props.reply?.answering;
+  const sendTo = box && answer?.cardSendTo(read, box, answerWho, { onSent: onAnswerSent, onFiled: onAnswerFiled });
 
   const onPrimary = () => {
     if (run.state === 'playing') stop();
@@ -527,9 +518,9 @@ export function ArrivalListen(props: ArrivalListenProps) {
           )}
         </footer>
       </div>
-      {answering && sendTo && cards[answering.index] ? (
+      {answering && answer && sendTo && cards[answering.index] ? (
         <div className="arrival-starts">
-          <CardAnswer
+          <answer.CardAnswer
             key={`${answering.index}-${answering.kind}`}
             kind={answering.kind}
             parent={cards[answering.index].margin}

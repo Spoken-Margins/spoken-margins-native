@@ -104,7 +104,9 @@ test('the offline precache leaves out the transcription worker, which is kept on
   // reading and voice lookups then moved out of the shell (#6248, src/app/online-sources.ts), taking it to about 0.627 MB
   // with #6184's clip matching in. The share-link page and the Follow sheet then loaded on demand (#6248, src/app/on-demand.ts),
   // and the test builds' silence script stopped counting, taking it to about 0.599 MB, and later work to about 0.63 MB. The link check's
-  // new rules (#6555) run at the moment of sending, so they stay in the shell: 0.632 MB. 0.65 MB still fails long before a worker gets in.
+  // new rules (#6555) run at the moment of sending, so they stay in the shell: 0.632 MB, and later work to about 0.648 MB.
+  // Then what only an online screen runs moved out with it (#6873: feed and page reading, and from the share-link page the
+  // listen card's answer panel and its own helpers): about 0.627 MB here. 0.65 MB still fails long before a worker gets in.
   expect(bytes).toBeLessThan(650_000);
   expect(optIn).toHaveLength(1);
   expect(optIn[0]).toMatch(/^\.\/assets\/opt-in\/worker-[\w-]+\.js$/);

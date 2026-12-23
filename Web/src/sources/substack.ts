@@ -7,6 +7,9 @@
 // posts give nothing.
 
 import type { AudioOrigin } from '../shared/model.ts';
+import { isSubstackPostUrl, samePage } from './page-address.ts';
+
+export { isSubstackPostUrl, samePage };
 
 export interface SubstackVoice {
   origin: Extract<AudioOrigin, 'substack-voiceover' | 'substack-generated-voice' | 'podcast-enclosure'>;
@@ -116,19 +119,6 @@ function podcastEpisode(post: Json): SubstackVoice | undefined {
   return voice;
 }
 
-/** Same scheme, host and path, ignoring host case, trailing slashes, the query and the fragment. */
-export function samePage(a: string, b: string): boolean {
-  function key(raw: string): string | undefined {
-    try {
-      const url = new URL(raw);
-      return `${url.protocol}//${url.host.toLowerCase()}${url.pathname.replace(/\/+$/, '')}`;
-    } catch {
-      return undefined;
-    }
-  }
-  const left = key(a);
-  return left !== undefined && left === key(b);
-}
 
 /**
  * The post's playable audio: a podcast post's own episode, else the author's completed voiceover, else Substack's
@@ -175,28 +165,4 @@ export function inspectSubstackPost(html: string, options: FindVoiceOptions = {}
   return { voice: null, paidOnly: paywalled || paidAudience };
 }
 
-/** `/p/<slug>`, with an optional trailing slash: Substack's post path on every publication's domain. */
-function isPostPath(path: string): boolean {
-  const segments = path.split('/');
-  if (segments[segments.length - 1] === '') segments.pop();
-  return segments.length === 3 && segments[0] === '' && segments[1] === 'p' && (segments[2] as string).length > 0;
-}
 
-/**
- * Whether a link is a Substack post page: an https `/p/<slug>` address on any host (publications on their own
- * domain keep Substack's post path), or a `substack.com` or `<name>.substack.com` address with `/p/<slug>` in its
- * path, such as a shared `open.substack.com/pub/<name>/p/<slug>`. A feed (`/feed`) is not a post page. Such a page is
- * read only when the listener taps that post (owner, 2026-10-21).
- */
-export function isSubstackPostUrl(raw: string): boolean {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    return false;
-  }
-  if (url.protocol !== 'https:' || !url.hostname) return false;
-  const host = url.hostname.toLowerCase();
-  const onSubstack = host === 'substack.com' || host.endsWith('.substack.com');
-  return isPostPath(url.pathname) || (onSubstack && /\/p\/[^/]/.test(url.pathname));
-}

@@ -4,7 +4,7 @@
 //
 // The match is by title, and only when it is certain: a title that names exactly one feed item. Two items with the same title
 // (a rebroadcast, a re-upload) are never told apart by a guess, so neither is played. Plain TypeScript, no DOM.
-import { titlesAgree } from '../packet/title.ts';
+import { titlesAgree } from '../packet/title-agree.ts';
 import type { Episode } from '../shared/model.ts';
 
 /**

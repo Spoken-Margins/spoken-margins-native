@@ -2,7 +2,7 @@
 // episode and the loaded audio's own length, once the audio reports it. Used by the share-link page; a Margin file opens
 // no voice (importSummary says so).
 import type { DataApi } from './data.tsx';
-import { placeByPercent } from './logic/import.ts';
+import { placeByPercent } from './logic/place-percent.ts';
 import type { PlacedImport } from './logic/import.ts';
 import { learnVoiceKeys } from './logic/voice-key.ts';
 import type { Episode } from '../shared/model.ts';

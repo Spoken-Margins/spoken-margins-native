@@ -8,13 +8,18 @@
 // Inside the Android app (#2981) the direct read is native HTTP (`native-http.ts`), which no CORS rule blocks, so a
 // failed read there is the network's and never offers the relay.
 
-import { discoverFeedUrl, FeedParseError, parseFeed } from './feed.ts';
+import { NeedsRelayConsent, PaidPostNoVoice, PostPageReadRefused, ReadHttpError, ReadTooLarge, RelayNotConfigured, RelayUnreachable } from './errors.ts';
+import { FeedParseError } from './errors.ts';
+import { discoverFeedUrl, parseFeed } from './feed.ts';
 import type { ParseFeedOptions, ParsedFeed } from './feed.ts';
 import { pickReadTransport } from './native-http.ts';
 import type { ReadTransport } from './native-http.ts';
 import type { FetchLike } from './search.ts';
-import { inspectSubstackPost, isSubstackPostUrl } from './substack.ts';
+import { isSubstackPostUrl } from './page-address.ts';
+import { inspectSubstackPost } from './substack.ts';
 import type { SubstackVoice } from './substack.ts';
+
+export { NeedsRelayConsent, PaidPostNoVoice, PostPageReadRefused, ReadHttpError, ReadTooLarge, RelayNotConfigured, RelayUnreachable };
 
 /**
  * Why the page is being read. Only an explicit tap may read a Substack post page: the listener's own tap on the post, or
@@ -26,64 +31,10 @@ export type ReadReason = 'listener-tap' | 'sender-share-check' | 'feed-refresh' 
 /** The reasons that may read a Substack post page: each is a tap the listener made. */
 export const mayReadPostPage = (reason: ReadReason | undefined): boolean => reason === 'listener-tap' || reason === 'sender-share-check';
 
-/** The direct read failed and the relay needs the listener's consent first. Ask once, then retry with `consent: true`. */
-export class NeedsRelayConsent extends Error {
-  readonly url: string;
-  constructor(url: string) {
-    super('This site does not allow reading from a browser. Reading it through the Spoken Margins server needs your OK.');
-    this.name = 'NeedsRelayConsent';
-    this.url = url;
-  }
-}
 
-/** A Substack post page was asked for without a listener tap. */
-export class PostPageReadRefused extends Error {
-  readonly url: string;
-  constructor(url: string) {
-    super('A Substack post page is read only when the listener taps that post.');
-    this.name = 'PostPageReadRefused';
-    this.url = url;
-  }
-}
 
-/** The site or the relay answered, with an error status. */
-export class ReadHttpError extends Error {
-  readonly status: number;
-  readonly via: 'direct' | 'relay';
-  /**
-   * The relay's own reason, from its `{"error": "<code>"}` body: `disabled` (switched off) and `busy` both come as
-   * 503, and they mean different things to a listener. Unset for a direct read or a body without one.
-   */
-  readonly code: string | undefined;
-  constructor(status: number, via: 'direct' | 'relay', code?: string) {
-    super(`Reading failed with status ${status}${via === 'relay' ? ' (through the server)' : ''}${code ? ` (${code})` : ''}.`);
-    this.name = 'ReadHttpError';
-    this.status = status;
-    this.via = via;
-    this.code = code;
-  }
-}
 
-/**
- * The relay itself couldn't be reached: the request threw, as a browser's `fetch` does when the server is down, when
- * it doesn't list this web app's origin (a CORS refusal), or when the device is offline.
- */
-export class RelayUnreachable extends Error {
-  constructor() {
-    super('The Spoken Margins server could not be reached.');
-    this.name = 'RelayUnreachable';
-  }
-}
 
-/** A tapped Substack post is for paid subscribers, and its page, read without anyone's sign-in, gives no voice. */
-export class PaidPostNoVoice extends Error {
-  readonly url: string;
-  constructor(url: string) {
-    super('This post is for paid subscribers, and its page offers no voice without a sign-in.');
-    this.name = 'PaidPostNoVoice';
-    this.url = url;
-  }
-}
 
 /** The relay's error code from its JSON `{"error": "<code>"}` body, or undefined. */
 async function relayErrorCode(response: Response): Promise<string | undefined> {
@@ -96,21 +47,7 @@ async function relayErrorCode(response: Response): Promise<string | undefined> {
   }
 }
 
-/** The body was larger than the cap. */
-export class ReadTooLarge extends Error {
-  constructor(limit: number) {
-    super(`The page is larger than ${limit} bytes.`);
-    this.name = 'ReadTooLarge';
-  }
-}
 
-/** The relay was needed and consented to, but no relay address was configured. */
-export class RelayNotConfigured extends Error {
-  constructor() {
-    super('No Spoken Margins server address is configured for the relay.');
-    this.name = 'RelayNotConfigured';
-  }
-}
 
 export interface ReadOptions {
   /** Injected in tests: a browser-style `fetch`. Without it (and without `transport`) the read path picks one. */
