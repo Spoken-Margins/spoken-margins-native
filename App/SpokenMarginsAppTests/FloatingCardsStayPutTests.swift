@@ -362,6 +362,10 @@ final class FloatingCardsStayPutTests: XCTestCase {
         }
         model.selectedItem.importedCommentaryLayers = [layer]
         model.selectedItem.importedCommentaryInterjections = [layer.id: records]
+        // Nearby Margins draws these rows. No library is open here, so nothing refreshes them away.
+        model.sharedMarginRows = records.map { SharedMarginRow(interjection: $0, layer: layer, itemTitle: "An episode about the harbour") }
+        // An item with a friend's unheard Margins opens on the Margins tab (#3216); these tests are about Now.
+        model.playbackOpening.requestNow(itemId: model.selectedItem.id)
         return model
     }
 
@@ -393,6 +397,7 @@ final class FloatingCardsStayPutTests: XCTestCase {
                 resolution: ImportedAnchorResolution(evidenceClass: .articleTextVerified,
                                                      localStartChar: text.count / 2, localEndChar: text.count / 2 + 20, confidence: 1)),
         ]]
+        model.playbackOpening.requestNow(itemId: model.selectedItem.id) // as in the podcast model
         return model
     }
 
