@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
-"""Test each new tip of the trunk (origin/main) with --plan app, unattended and without a model (#1178).
+"""The integration run: the scripted journeys on a GitHub-hosted Mac, and the retired Mac tick (#1178, #4840).
 
-Stdlib only, Python 3.9+. launchd ticks every 10 minutes. A tip is tested once, by whoever
+Nothing here runs a simulator on the owner's Mac any more (owner, 2026-12-17: "Why are scripted runs happening on
+my computer? Why aren't they on the hosted machines?"). The scripted journeys run on a GitHub-hosted Mac in
+.github/workflows/hosted-journeys.yml (`--hosted --journeys --sha <sha>`); `--journeys-request` and `--journeys`
+ask GitHub for that run and never test here. The launchd tick below is retired: its plist template is gone, and
+`main()` with no mode logs that and exits, so a copy still loaded on a Mac does nothing. `main-t3` tests every tip on
+a hosted Mac and bisects a red one (#4573, #4574). The tick's code stays until the cleanup in #4841 deletes it.
+
+What the tick did, for the record. Stdlib only, Python 3.9+. launchd ticked every 10 minutes. A tip is tested once, by whoever
 reports first on #184, when the Mac has room and no lane app tests are waiting for the simulator. Failing tests are re-run twice on the same build
 to rule out a flake. Only a confirmed failure calls Claude (`claude -p`, read-only tools,
 structured output) to group the failures; the script finds the culprit merge by re-running the failing
 tests at the commits since the last PASS (integration_revert.py), opens the revert PR and files the issues
 itself. No job is installed by this script; see README.md.
 
-Scripted journeys do not run on a tip (#3669): a tip gets `--plan app` and the screen tour. The journeys run on the
-commit a phone build is cut from and on the commit the owner says to upload, as `--journeys` (a foreground run) or a
-request from scripts/phone-build that the launchd tick takes (`--journeys-request`), and report as
+Scripted journeys do not run on a tip (#3669). They run on the commit a phone build is cut from, on each owner
+TestFlight upload, and on the commit the owner says to upload, on a hosted Mac (#4840), and report as
 `Lane report scripted-journeys-<sha7>` on #184.
 """
 from __future__ import annotations
@@ -43,6 +49,10 @@ RUN_BY = 'integration script'
 HOSTED_RUN_BY = 'hosted integration'   # hosted-integration.yml on a GitHub-hosted Mac (#1389)
 HOSTED_VARIABLE = 'LANE_HOSTED_APP'    # the repository variable that switches hosted app tests on
 HOSTED_WORKFLOW = 'hosted-integration.yml'
+JOURNEYS_WORKFLOW = 'hosted-journeys.yml'  # the scripted journeys on a hosted Mac (#4840)
+HOSTED_JOURNEYS_RUN_BY = 'hosted journeys'
+MAC_RETIRED = ("the Mac's integration tick is retired (owner, 2026-12-17, #4840): no simulator runs on the owner's "
+               'Mac. main-t3 tests every tip on a hosted Mac; the scripted journeys run in hosted-journeys.yml.')
 MAIN_T3_WORKFLOW = 'main-t3.yml'      # the trunk's one scheduled simulator run since #4573
 JOURNEY_TARGET = 'SpokenMarginsAppUITests'  # scripted journeys; the Mac's confirm run re-runs app tests only
 HOSTED_GRACE_SECONDS = 5 * 60        # how long a new tip waits for its hosted run to appear before the Mac tests it
@@ -1102,6 +1112,60 @@ def journeys_never_booted(manifest: dict, summary: dict) -> bool:
     return boot_failed and not summary['journeys']
 
 
+SPINDUMP_PROCESS_RE = re.compile(r'^Process:\s+(.+?) \[(\d+)\](.*)$', re.M)
+SPINDUMP_WAIT_RE = re.compile(r'blocked by turnstile waiting for (.+?) \[(\d+)\]')
+SPINDUMP_PATH_RE = re.compile(r'^Path:\s+(\S.*)$', re.M)
+
+
+def coreaudiod_stuck_on_suspended(spindump: str) -> Optional[str]:
+    """The suspended Mac process the Mac's own coreaudiod is waiting on in this spindump, or None.
+
+    On 2026-12-17 (run 1797528015-3b56a7a, #6335, #6336) coreaudiod's HAL threads waited on two suspended Mac
+    processes (AccessibilitySettingsSearchExtension, a WebKit GPU process) for about half an hour. Every simulator
+    audio start in that window hung: the app's main thread waited on its AudioQueue thread, which waited on Core
+    Audio, so each podcast start ended without sound and six failures were filed as app regressions that the desk
+    could not reproduce. XCTest's own spindump of the frozen app records the whole Mac, coreaudiod included.
+
+    Only a Mac process counts: its spindump `Path:` is known and not under CoreSimulator. A suspended process inside
+    the simulator (the app itself, or the simulator's own WebKit GPU process) holding Core Audio may be the app's own
+    fault, and a process with no path can't be placed, so neither is read as the Mac's (audit on 3af09f1)."""
+    headers = list(SPINDUMP_PROCESS_RE.finditer(spindump))
+    blocks = [spindump[h.start():headers[i + 1].start() if i + 1 < len(headers) else len(spindump)]
+              for i, h in enumerate(headers)]
+
+    def on_the_mac(block: str) -> bool:
+        path = SPINDUMP_PATH_RE.search(block)
+        return bool(path) and path[1].startswith('/') and '/CoreSimulator/' not in path[1]
+
+    suspended = {h[2]: h[1] for h, block in zip(headers, blocks) if '(suspended)' in h[3] and on_the_mac(block)}
+    for header, block in zip(headers, blocks):
+        if header[1] != 'coreaudiod':
+            continue
+        for name, pid in SPINDUMP_WAIT_RE.findall(block):
+            if pid in suspended:
+                return f'{suspended[pid]} [{pid}]'
+    return None
+
+
+def host_audio_wedge(attachments: list) -> Optional[str]:
+    """Why the Mac's Core Audio was stuck during a journeys run, read from the failing tests' spindumps, or None.
+
+    A spindump that can't be read proves nothing either way, so it is skipped rather than guessed at."""
+    for entry in attachments:
+        for name in entry.get('files', []):
+            if not Path(name).name.startswith('Spindump'):
+                continue
+            try:
+                blocker = coreaudiod_stuck_on_suspended(Path(name).read_text(errors='replace'))
+            except OSError:
+                continue
+            if blocker:
+                return (f"the Mac's Core Audio was stuck (coreaudiod waiting on the suspended {blocker} in the "
+                        f"spindump of {entry.get('test', 'a failing test')}), so every simulator audio start hung "
+                        'and the journeys that failed prove nothing about the app')
+    return None
+
+
 def plan_minutes(evidence: Path) -> dict:
     """Wall-clock minutes each plan took, from the step seconds in its verify-tests manifest (#3669), as
     {'app': .., 'screen tour': .., 'scripted journeys': ..}; a plan that did not run is left out. The app plan's
@@ -1178,24 +1242,33 @@ def run_journeys(ops: Ops, wt: Path, evidence: Path, fds: tuple) -> dict:
     nothing_ran = all(status in ('not_run',) + unseen for status in results.values())
     # A stop that left a gating journey unseen and none failed proves nothing either way: not a PASS, not a FAIL.
     cut_short = sorted(t for t, s in results.items() if t in gating and s in unseen) if journeys['stopped'] else []
-    inconclusive = boot_fault or nothing_ran or (cut_short and not gating_failed)
+    # A run with the Mac's Core Audio stuck is the Mac's fault, like a boot fault: INCONCLUSIVE, which gets one more
+    # run, and no issue filed against the app. A real failure in it shows again on that run.
+    audio_wedge = host_audio_wedge(journeys['attachments']) if gating_failed or probation_failed else None
+    # A wedge changes the verdict only when a gating journey failed: a probation journey is never verdict input, so a
+    # run whose gating journeys all passed stays a PASS, with the wedge named and the probation failure not counted.
+    inconclusive = boot_fault or nothing_ran or (cut_short and not gating_failed) or bool(audio_wedge and gating_failed)
     final = outcome('INCONCLUSIVE' if inconclusive else 'PASS', gating_failed=gating_failed,
                     probation_failed=probation_failed, retry_passes=journeys['retried'])
     errors = list(journeys['errors'])
     if boot_fault:
         errors.append(BOOT_FAULT_WORDS)
+    elif audio_wedge:
+        errors.append(audio_wedge)
     elif cut_short and final.verdict == 'INCONCLUSIVE':
         errors.append('the journeys run stopped before these gating journeys finished, so they were not verified: '
                       + ', '.join(cut_short))
     elif nothing_ran:
         errors.append('no scripted journey ran, so nothing was verified')
     # The streaks and the report's red lines read these: an unseen journey is a run it did not have, not a bad one.
-    seen = {t: 'not_run' if s in unseen else s for t, s in results.items()}
+    # A journey that failed while Core Audio was stuck is no more a bad run than an unseen one.
+    void = unseen + (('failed', 'missing') if audio_wedge else ())
+    seen = {t: 'not_run' if s in void else s for t, s in results.items()}
     return {'verdict': final.verdict, 'counts': journeys['counts'], 'failed': list(final.failing), 'confirmed': [],
             'flaky': list(final.retry_passes), 'journeys': seen, 'gating_failed': list(final.gating_failed),
             'probation_failed': list(final.probation_failed), 'attachments': journeys['attachments'],
             'crashes': journeys['crashes'], 'retry_failures': journeys.get('retry_failures', {}), 'errors': errors,
-            'listing': listing, 'minutes': plan_minutes(evidence)}
+            'audio_wedge': audio_wedge, 'listing': listing, 'minutes': plan_minutes(evidence)}
 
 
 TOUR_NAMES_SHOWN = 24
@@ -1310,7 +1383,7 @@ def act_on_culprit(ops: Ops, wt: Path, evidence: Path, sha: str, report: str, re
 
 
 def journeys_report_text(sha: str, result: dict, *, started: float, finished: float, previous: Optional[str],
-                         suspects: list[str], evidence, why: str) -> str:
+                         suspects: list[str], evidence, why: str, hosted: bool = False) -> str:
     """`Lane report scripted-journeys-<sha7>` (#3669): what the journeys did on the commit a phone build was cut from
     or an upload was cut at. The journeys line has the integration report's words, so scripts/phone-build and
     journey_promotion read it the same way."""
@@ -1322,7 +1395,7 @@ def journeys_report_text(sha: str, result: dict, *, started: float, finished: fl
              f'Lane report {JOURNEYS_KIND}-{sha[:7]} — {o.verdict}',
              *result.get('red_lines', []),  # new red and what must end lead the report, before any PASS (#3881)
              f'commit {sha[:8]} · scripted journeys: --plan journeys · {clock(started)}–{clock(finished)} local, {day}',
-             f'run by: {RUN_BY}',
+             f'run by: {HOSTED_JOURNEYS_RUN_BY if hosted else RUN_BY}',
              f'why it ran: {why}',
              'ran:']
     if result.get('journeys'):
@@ -1334,6 +1407,8 @@ def journeys_report_text(sha: str, result: dict, *, started: float, finished: fl
         lines.append(minutes_line(result['minutes']))
     lines.append('outcome: ' + words['outcome'])
     lines += [words[k] for k in ('failing', 'probation') if words[k]]
+    if result.get('audio_wedge') and o.verdict != 'INCONCLUSIVE':  # says why a probation failure isn't counted red
+        lines.append('not counted red: ' + result['audio_wedge'])
     lines.append(words['retry'])
     lines += retry_said_lines(result.get('retry_failures'), result.get('flaky'))
     lines.append('crashes: ' + (', '.join(Path(p).name for p in result['crashes'])
@@ -1900,6 +1975,132 @@ def hosted_run(ops: Ops, sha: str, *, post: bool = True) -> str:
     return result['verdict']
 
 
+def hosted_journeys_run(ops: Ops, sha: str, why: str, *, post: bool = True, again: bool = False) -> str:
+    """The scripted journeys on this checkout, on a GitHub-hosted Mac, and #184's `Lane report scripted-journeys-<sha7>`
+    (hosted-journeys.yml, #4840). The same plan, verdict and report as the Mac's journeys run had, so the phone plan,
+    journey_promotion and the release steps read it unchanged.
+
+    Differences from the Mac: no state file, so the streaks toward `gating` are folded from #184's own reports
+    (journey_promotion.streaks_from_reports, as the hosted integration run does, #2894); no phone plan to rewrite (the
+    plan reads #184 when it is next written); no .xcresult bundles in the evidence the workflow uploads. A FAIL still
+    files one issue per failing gating journey (the job token may write issues). 'held' when #184 already has a PASS or
+    FAIL for the commit and `again` is off. post=False (a proof run from a branch) posts nothing and files nothing."""
+    now = ops.now()
+    head = ops.must(['git', 'rev-parse', 'HEAD']).stdout.strip()
+    if head != sha:
+        raise ValueError(f'the checkout is at {head[:7]}, not {sha[:7]}')
+    comments = ops.report_comments()
+    done = journey_reported([c['body'] for c in comments])
+    if post and not again and any(s7 == sha[:7] and v != 'INCONCLUSIVE' for s7, v in done):
+        ops.log(f'hold: #{REPORT_ISSUE} already has a scripted-journeys report for {sha[:7]}')
+        return 'held'
+    previous = next((s7 for s7, v in reversed(done) if v == 'PASS' and s7 != sha[:7]), None)
+    previous_cut = next((s7 for s7, v in reversed(done) if v != 'INCONCLUSIVE' and s7 != sha[:7]), None)
+    evidence = ops.repo_root / 'artifacts' / 'integration-run' / f'{int(now)}-{sha[:7]}-journeys'
+    evidence.mkdir(parents=True, exist_ok=False)
+    ops.log(f'running the scripted journeys on {sha[:7]} on a hosted Mac')
+    try:
+        with exclusive_slot() as fds:  # the job's own state folder (SM_LANE_STATE_DIR): only verify-tests' bookkeeping
+            result = run_journeys(ops, ops.repo_root, evidence, fds)
+    except Exception as error:  # noqa: BLE001
+        result = dict(summarize({'error': str(error)}), flaky=[], journeys={}, gating_failed=[],
+                      probation_failed=[], minutes={})
+    suspects = ops.suspects(sha, previous) if result['verdict'] == 'FAIL' else []
+    if result.get('journeys') and result.get('listing'):  # never blocks the report
+        own = f'-{sha[:7]} \u2014 '
+        prior = [c['body'] for c in comments if not any(own in line for line in c['body'].splitlines()[:2])]
+        try:
+            streaks = journey_promotion.update(journey_promotion.streaks_from_reports(prior, result['listing']),
+                                               result['journeys'])
+            result['journeys_due'] = journey_promotion.report_line(journey_promotion.due(result['listing'], streaks))
+        except Exception as error:  # noqa: BLE001
+            ops.log('journey streaks failed: ' + str(error)[:300])
+        try:
+            result['red_lines'] = cut_red_lines(ops, sha, result, comments, previous_cut)
+        except Exception as error:  # noqa: BLE001
+            ops.log('new red lines failed: ' + str(error)[:300])
+    drop_bundles(evidence)
+    run_url = ''
+    if os.environ.get('GITHUB_RUN_ID'):
+        run_url = (f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{os.environ.get('GITHUB_REPOSITORY', REPO)}"
+                   f"/actions/runs/{os.environ['GITHUB_RUN_ID']} (artifact hosted-journeys-{sha})")
+    body = journeys_report_text(sha, result, started=now, finished=ops.now(), previous=previous, suspects=suspects,
+                                evidence=run_url or evidence, why=why, hosted=True)
+    if not post:
+        (evidence / 'report.md').write_text(body)
+        ops.log('--no-report: the report is not posted to #184:\n' + body)
+        return result['verdict']
+    report = ops.post_report(body, evidence)
+    ops.log(f"{result['verdict']} {sha[:7]}: {report}")
+    if result['verdict'] == 'FAIL':
+        filed = ops.file_failures(journey_fail_groups(result['gating_failed'], suspects, previous,
+                                                      result.get('retry_failures')),
+                                  sha, report, evidence, None)
+        ops.log(f'filed or updated: {filed}')
+    return result['verdict']
+
+
+def dispatch_journeys(ops: Ops, sha: str, why: str, again: bool = False) -> None:
+    """Ask GitHub to run the scripted journeys on `sha` on a hosted Mac (hosted-journeys.yml, #4840). The workflow file
+    is read from the trunk; it checks out `sha` itself. Raises when GitHub refuses, so a caller can say so."""
+    ops.must(['gh', 'api', '--method', 'POST', f'repos/{REPO}/actions/workflows/{JOURNEYS_WORKFLOW}/dispatches',
+              '-f', f'ref={BASE_BRANCH}', '-f', f'inputs[sha]={sha}', '-f', f'inputs[why]={why[:200]}',
+              '-f', f"inputs[again]={'true' if again else 'false'}"], timeout=60)
+
+
+JOURNEYS_WAIT_SECONDS = (180 + 60) * 60   # the hosted job's 180-minute timeout, plus an hour for a queue
+JOURNEYS_POLL_SECONDS = 60
+
+
+def journeys_dispatch_run(ops: Ops, sha: str, since: float) -> Optional[dict]:
+    """The hosted-journeys run dispatched from the trunk for `sha` at or after `since`, as {'status', 'conclusion',
+    'html_url'}, or None when there is none yet or GitHub can't be read. The workflow's run-name carries the commit,
+    so another commit's run (a by-hand phone build's, a branch proof) is never taken for this one. A run still going
+    wins over a finished one, and a cancelled run counts only when it is all there is: the concurrency group cancels a
+    waiting second ask for the same commit while the first still runs."""
+    after = dt.datetime.fromtimestamp(since - 60, dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    res = ops.run(['gh', 'api', f'repos/{REPO}/actions/workflows/{JOURNEYS_WORKFLOW}/runs'
+                   f'?event=workflow_dispatch&branch={BASE_BRANCH}&created=%3E%3D{after}&per_page=30',
+                   '--jq', '[.workflow_runs[] | {status, conclusion, html_url, display_title}]'], timeout=60)
+    try:
+        runs = json.loads(res.stdout or '[]') if not res.returncode else []
+    except ValueError:
+        runs = []
+    mine = [r for r in runs if sha[:7] in (r.get('display_title') or '')]  # newest first, as GitHub lists them
+    going = [r for r in mine if r.get('status') != 'completed']
+    ended = [r for r in mine if r.get('status') == 'completed' and r.get('conclusion') != 'cancelled']
+    return (going or ended or mine or [None])[0]
+
+
+def wait_for_journeys_report(ops: Ops, sha: str, since: float, *, sleep: Callable = time.sleep) -> str:
+    """The verdict of the first scripted-journeys report for `sha` posted on #184 after `since`. INCONCLUSIVE, with
+    the run named, when the dispatched run finished without posting one (it refused the commit, a runtime install
+    failed, it timed out); 'held' when nothing came within JOURNEYS_WAIT_SECONDS. Reads GitHub only."""
+    deadline = ops.now() + JOURNEYS_WAIT_SECONDS
+    finished_at = None
+    while True:
+        try:
+            comments = ops.report_comments()
+        except (RuntimeError, OSError, ValueError) as error:  # a GitHub hiccup costs one poll, not the upload step
+            ops.log('reading #184 failed, trying again: ' + str(error)[:200])
+            comments = []
+        for c in reversed(comments):
+            posted = dt.datetime.strptime(c['created_at'], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=dt.timezone.utc)
+            found = journey_reported([c['body']])
+            if found and found[0][0] == sha[:7] and posted.timestamp() >= since - 60:
+                return found[0][1]
+        run = journeys_dispatch_run(ops, sha, since)
+        if run and run.get('status') == 'completed':
+            finished_at = finished_at or ops.now()
+            if ops.now() - finished_at >= 2 * JOURNEYS_POLL_SECONDS:  # the report is posted before the job ends
+                print(f"the hosted run ended {run.get('conclusion')} with no report on #{REPORT_ISSUE}: "
+                      f"{run.get('html_url')}")
+                return 'INCONCLUSIVE'
+        if ops.now() >= deadline:
+            return 'held'
+        sleep(JOURNEYS_POLL_SECONDS)
+
+
 def hosted_exit_code(verdict: str) -> int:
     """The hosted job's exit status: green only when the tip was tested and passed, or another run already
     reported it ('held'). A FAIL, and an INCONCLUSIVE (a run that ran no test, or stopped part-way), turn the job
@@ -1916,11 +2117,12 @@ def main(argv=None) -> int:
     ap.add_argument('--sha', help="with --hosted: the full SHA of the trunk's tip, which this checkout must be at; "
                                   'with --journeys: the commit to run the scripted journeys on')
     ap.add_argument('--journeys', action='store_true',
-                    help=f'run the scripted journeys on --sha now, wait for the tick to finish, and post '
-                         f'Lane report {JOURNEYS_KIND}-<sha7> on #{REPORT_ISSUE} (#3669; the upload step)')
+                    help=f'with --hosted: run the scripted journeys on this checkout (hosted-journeys.yml); alone: ask '
+                         f'that workflow for them on --sha and wait for Lane report {JOURNEYS_KIND}-<sha7> on '
+                         f'#{REPORT_ISSUE} (#3669, #4840; the upload step)')
     ap.add_argument('--journeys-request', metavar='COMMIT',
-                    help='ask the launchd tick to run the scripted journeys on this commit, and return at once '
-                         '(scripts/phone-build calls this when it cuts a build)')
+                    help=f'ask {JOURNEYS_WORKFLOW} to run the scripted journeys on this commit on a hosted Mac, and '
+                         'return at once (scripts/phone-build calls this when it cuts a build)')
     ap.add_argument('--again', action='store_true',
                     help='with --journeys: run even if #184 already has a PASS or FAIL for the commit (a flaky FAIL)')
     ap.add_argument('--why', default='', help='with --journeys or --journeys-request: why the journeys are run')
@@ -1930,6 +2132,14 @@ def main(argv=None) -> int:
     if args.hosted:
         if not re.fullmatch(r'[0-9a-f]{40}', args.sha or ''):
             ap.error('--hosted needs --sha <full 40-character SHA>')
+        if args.journeys:
+            verdict = hosted_journeys_run(Ops(echo=True), args.sha, args.why or 'asked for by hand',
+                                          post=not args.no_report, again=args.again)
+            summary = os.environ.get('GITHUB_STEP_SUMMARY')
+            if summary:
+                with open(summary, 'a') as f:
+                    f.write(f'Scripted journeys on {args.sha[:7]}: {verdict}\n')
+            return hosted_exit_code(verdict)
         verdict = hosted_run(Ops(echo=True), args.sha, post=not args.no_report)
         summary = os.environ.get('GITHUB_STEP_SUMMARY')
         if summary:
@@ -1938,38 +2148,36 @@ def main(argv=None) -> int:
         return hosted_exit_code(verdict)
     ops = Ops(echo=args.dry_run)
     if args.journeys_request and args.dry_run:
-        print(f'Would ask the tick to run the scripted journeys on {args.journeys_request}. Nothing written.')
+        print(f'Would ask GitHub ({JOURNEYS_WORKFLOW}) to run the scripted journeys on {args.journeys_request}. '
+              'Nothing sent.')
         return 0
     if args.journeys_request:
+        # A phone build was cut (scripts/phone-build): the journeys run on a hosted Mac, never here (#4840).
         sha = ops.must(['git', 'rev-parse', '--verify', f'{args.journeys_request}^{{commit}}']).stdout.strip()
-        path = write_journeys_request(ops.home, sha, args.why or 'a phone build was cut', ops.now())
-        print(f'the tick will run the scripted journeys on {sha[:7]} ({path})')
+        dispatch_journeys(ops, sha, args.why or 'a phone build was cut')
+        print(f'asked {JOURNEYS_WORKFLOW} to run the scripted journeys on {sha[:7]} on a hosted Mac; '
+              f'the result is Lane report {JOURNEYS_KIND}-{sha[:7]} on #{REPORT_ISSUE}')
         return 0
     if args.dry_run:
-        tick(ops, dry_run=True)
+        print(MAC_RETIRED)
         return 0
-    ops.home.mkdir(parents=True, exist_ok=True)
     if args.journeys:
+        # The upload step: ask the hosted run, wait for its report on #184, and exit 0 only on PASS, as before.
         if not re.fullmatch(r'[0-9a-f]{40}', args.sha or ''):
             ap.error('--journeys needs --sha <full 40-character SHA>')
-        with (ops.home / 'tick.lock').open('a+') as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)  # a person asked: wait for a run in progress instead of skipping
-            verdict = journeys_run(ops, args.sha, args.why or 'the owner said upload', again=args.again)
-        if verdict == 'held':  # an earlier PASS or FAIL for this commit stands; otherwise the simulator was busy
-            verdict = next((v for s7, v in reversed(journey_reported([c['body'] for c in ops.report_comments()]))
-                            if s7 == args.sha[:7] and v != 'INCONCLUSIVE'), 'held')
+        reported_before = next((v for s7, v in reversed(journey_reported([c['body'] for c in ops.report_comments()]))
+                                if s7 == args.sha[:7] and v != 'INCONCLUSIVE'), None)
+        if reported_before and not args.again:
+            verdict = reported_before
+        else:
+            asked = ops.now()
+            dispatch_journeys(ops, args.sha, args.why or 'the owner said upload', again=args.again)
+            print(f'asked {JOURNEYS_WORKFLOW} for the scripted journeys on {args.sha[:7]}; waiting for #{REPORT_ISSUE}')
+            verdict = wait_for_journeys_report(ops, args.sha, asked)
         print(f'scripted journeys on {args.sha[:7]}: {verdict}')
         return 0 if verdict == 'PASS' else 75 if verdict == 'held' else 1
-    with (ops.home / 'tick.lock').open('a+') as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return 0  # a run is in progress; launchd ticks every 10 minutes
-        try:
-            tick(ops)
-        except Exception as error:
-            ops.log('tick error: ' + str(error))
-            return 1
+    # The launchd tick (no mode): retired. A plist still loaded on a Mac reaches this and stops (#4840).
+    ops.log(MAC_RETIRED)
     return 0
 
 

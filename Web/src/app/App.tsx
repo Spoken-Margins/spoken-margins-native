@@ -6,6 +6,8 @@ import { FollowingIcon, LibraryIcon, MarginsIcon, SettingsIcon } from './icons.t
 import { openFileBytes, openFiles, useOpenMarginFile, useOpenShareLink, type OpenMarginFile } from './import.tsx';
 import type { Landing } from './logic/import.ts';
 import type { ParsedLink } from './logic/share-link.ts';
+import type { QuoteLaunch } from './launch-link.ts';
+import { QuoteLinkArrival } from './screens/QuoteLink.tsx';
 import { PlayerProvider, usePlayer } from './player.tsx';
 import { FeedRefreshProvider } from './refresh.tsx';
 import { ArrivalOnDemand } from './screens/ArrivalOnDemand.tsx';
@@ -37,7 +39,7 @@ function tabFromHash(): Tab {
   return TABS.some((t) => t.id === id) ? (id as Tab) : 'library';
 }
 
-function Shell({ launchLink }: { launchLink: ParsedLink }) {
+function Shell({ launchLink, quoteLaunch }: { launchLink: ParsedLink; quoteLaunch: QuoteLaunch }) {
   const [tab, setTabState] = useState<Tab>(tabFromHash);
   const [nowPlaying, setNowPlaying] = useState(false);
   // A start pressed on the arrival opens Now Playing on Now, with the whole transport (Cole, 2026-12-04, #5801). Any
@@ -94,6 +96,13 @@ function Shell({ launchLink }: { launchLink: ParsedLink }) {
     }
     else setTabState('library');
   }, []);
+
+  // A quote link (#6376) opens its episode paused on Now Playing's Now tab, with its card.
+  const quoteOpened = useCallback(() => {
+    clearSearches();
+    setOpenOnNow(true);
+    setNowPlaying(true);
+  }, [clearSearches]);
 
   // A `.spokenmargins` file dropped anywhere on the app opens like a picked one.
   const carriesFiles = (event: DragEvent) => Array.from(event.dataTransfer.types).includes('Files');
@@ -190,6 +199,7 @@ function Shell({ launchLink }: { launchLink: ParsedLink }) {
       </main>
       {!nowPlayingShown && !arriving && !listening && <MiniPlayer onOpen={openPlayer} />}
       {arriving && <ArrivalOnDemand link={launchLink} onDone={arrived} />}
+      {quoteLaunch.kind !== 'none' && <QuoteLinkArrival launch={quoteLaunch} onOpened={quoteOpened} />}
       {listening && !arriving && (
         <ArrivalListen
           key={listening.contentDigest}
@@ -225,14 +235,14 @@ function Shell({ launchLink }: { launchLink: ParsedLink }) {
   );
 }
 
-export function App({ launchLink = { kind: 'none' } }: { launchLink?: ParsedLink }) {
+export function App({ launchLink = { kind: 'none' }, quoteLaunch = { kind: 'none' } }: { launchLink?: ParsedLink; quoteLaunch?: QuoteLaunch }) {
   return (
     <UiProvider>
       <DataProvider>
         <FeedRefreshProvider>
           <SearchProvider>
             <PlayerProvider>
-              <Shell launchLink={launchLink} />
+              <Shell launchLink={launchLink} quoteLaunch={quoteLaunch} />
             </PlayerProvider>
           </SearchProvider>
         </FeedRefreshProvider>

@@ -97,12 +97,14 @@ extension Gate1AppModel {
         if command == .beginInterjection {
             guard !recordingNavigationIsLocked else { return }
             let request = marginCapture.beginCompactRequest()
+            holdPendingCardForCapture() // a card up waits for this Margin, as for the on-screen tap (#6350)
             microphoneAccess.recordFromCompactControl(ask: { [weak self] in await self?.requestMicrophonePermission() ?? false }) { [weak self] granted in
                 guard let self else { return }
                 // Cancelled in the app, or overtaken by a newer request, while iOS asked: start nothing (#2126).
                 guard marginCapture.isCurrentCompactRequest(request) else { return }
                 guard granted else {
                     marginCapture.endCompactRequest()
+                    settleCardHeldByCapture(answering: nil) // no Margin came of it: the card it held gets its timer back (#6350)
                     reportFailure("Microphone access is required to record Margins from compact controls.")
                     return
                 }
@@ -111,6 +113,9 @@ extension Gate1AppModel {
                     guard let self else { return }
                     performGate2CompactCommand(command, chapterId: chapterId, mediaTimeMs: mediaTimeMs, playbackRate: playbackRate, origin: origin)
                     marginCapture.endCompactRequest()
+                    // A start that failed or returned without a recording: the card it held gets its timer back. A recording
+                    // that began keeps the hold until it ends (`clearRecordingPresentation`) (#6350 audit, finding 2).
+                    if !snapshot.isRecording { settleCardHeldByCapture(answering: nil) }
                 }
             }
             return
@@ -190,10 +195,12 @@ extension Gate1AppModel {
             return true
         case Gate2CompactApplicationCommand.dismissSharedMargin:
             guard pendingImportedCommentary != nil else { return false }
+            sleepTimerFade.sourceHold.note(.listener(.dismissedCard)) // (#6391)
             dismissPendingImportedCommentary()
             return true
         case Gate2CompactApplicationCommand.jumpToSharedMargin:
             guard let targetID, !targetID.isEmpty else { return false }
+            sleepTimerFade.sourceHold.note(.listener(.startedMargin)) // (#6391)
             return jumpToImportedCommentary(interjectionID: targetID)
         case Gate2CompactApplicationCommand.openPlayback:
             return openPlaybackFromLiveActivity()

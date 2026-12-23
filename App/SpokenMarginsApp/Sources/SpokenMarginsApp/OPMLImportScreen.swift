@@ -369,11 +369,25 @@ struct OPMLImportScreen: View {
     /// What Done does instead of popping this screen: a Shortcut's import closes the whole drawer (#4290), and an
     /// import from Following's Follow sheet closes that sheet (#5052). Cancel and the back button still pop.
     private let onDone: (() -> Void)?
+    /// The drawer's own import ends on something to play (#6005): the result's pinned button plays the newest episode of
+    /// the first followed show, as the list shows them, and answers whether it started. Nil for a Shortcut's import,
+    /// Your AI's and Following's: their results end on Done alone.
+    private let playNewest: (@MainActor ([SourceCandidate]) async -> Bool)?
+    @State private var playNewestState: ImportPlayNewestState = .ready
 
-    init(importer: @autoclosure @escaping () -> OPMLImportModel, opensFilePickerOnAppear: Bool = false, onDone: (() -> Void)? = nil) {
+    init(
+        importer: @autoclosure @escaping () -> OPMLImportModel, opensFilePickerOnAppear: Bool = false,
+        onDone: (() -> Void)? = nil, playNewest: (@MainActor ([SourceCandidate]) async -> Bool)? = nil
+    ) {
         _importer = StateObject(wrappedValue: importer())
         self.opensFilePickerOnAppear = opensFilePickerOnAppear
         self.onDone = onDone
+        self.playNewest = playNewest
+    }
+
+    /// Whether this result ends on the play button: an import from the drawer's own row that followed something.
+    private func endsOnPlay(_ result: OPMLImportResult) -> Bool {
+        playNewest != nil && importer.origin.aiListKey == nil && !result.followed.isEmpty
     }
 
     var body: some View {
@@ -672,7 +686,24 @@ struct OPMLImportScreen: View {
                 Text("No feeds were followed.")
             }
             ForEach(Self.sortedCandidates(result.followed)) { candidate in
-                Label(OPMLImportPreviewWords.title(candidate.title, feedURL: candidate.feed?.url), systemImage: "checkmark")
+                if endsOnPlay(result) {
+                    // With the play button under them, followed rows carry their artwork, the check trailing (#6005).
+                    HStack(spacing: 12) {
+                        ArtworkThumbnail(url: candidate.artworkURL.flatMap(URL.init(string:)))
+                            .frame(width: 40, height: 40)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .accessibilityHidden(true)
+                        Text(OPMLImportPreviewWords.title(candidate.title, feedURL: candidate.feed?.url)).lineLimit(2)
+                        Spacer(minLength: 8)
+                        Image(systemName: "checkmark")
+                            .foregroundStyle(AppColors.evergreen)
+                            .accessibilityHidden(true)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityValue("Followed")
+                } else {
+                    Label(OPMLImportPreviewWords.title(candidate.title, feedURL: candidate.feed?.url), systemImage: "checkmark")
+                }
             }
         } header: {
             countHeader("Followed", result.followed.count)
@@ -772,13 +803,59 @@ struct OPMLImportScreen: View {
             case .following:
                 Button { importer.cancel() } label: { Text("Stop").frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle()) }
                     .accessibilityIdentifier("opml.import.stop")
-            case .finished:
-                primaryButton("Done", id: "opml.import.done") { if let onDone { onDone() } else { dismiss() } }
+            case .finished(let result):
+                if endsOnPlay(result), let playNewest, let first = ImportEnding.firstShow(followed: result.followed) {
+                    playNewestButton(first: first, followed: result.followed, play: playNewest)
+                    Button { if let onDone { onDone() } else { dismiss() } } label: {
+                        Text("Done").frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("opml.import.done")
+                } else {
+                    primaryButton("Done", id: "opml.import.done") { if let onDone { onDone() } else { dismiss() } }
+                }
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .background(.bar)
+    }
+
+    /// "▶ 99% Invisible, newest" with the show's artwork (#6005). It closes the drawer and plays that show's newest
+    /// episode through the followed path, replacing whatever plays, as any ▶ does. With nothing to play after one
+    /// refresh it rests disabled: "Nothing to play yet".
+    private func playNewestButton(
+        first: SourceCandidate, followed: [SourceCandidate], play: @escaping @MainActor ([SourceCandidate]) async -> Bool
+    ) -> some View {
+        let name = OPMLImportPreviewWords.title(first.title, feedURL: first.feed?.url)
+        return Button {
+            guard playNewestState == .ready else { return }
+            playNewestState = .starting
+            Task { @MainActor in
+                playNewestState = await play(followed) ? .ready : .nothingToPlay
+            }
+        } label: {
+            HStack(spacing: 10) {
+                ArtworkThumbnail(url: first.artworkURL.flatMap(URL.init(string:)))
+                    .frame(width: 30, height: 30)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .accessibilityHidden(true)
+                switch playNewestState {
+                case .starting:
+                    ProgressView().tint(AppColors.onEvergreen)
+                    Text(name).lineLimit(1)
+                case .nothingToPlay:
+                    Text(ImportPlayNewestState.nothingToPlayLine)
+                case .ready:
+                    Label("\(name), newest", systemImage: "play.fill").labelStyle(.titleAndIcon).lineLimit(1)
+                }
+            }
+            .font(.headline)
+            .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .filledActionButton()
+        .disabled(playNewestState != .ready)
+        .accessibilityLabel(playNewestState == .nothingToPlay ? ImportPlayNewestState.nothingToPlayLine : "Play the newest from \(name)")
+        .accessibilityIdentifier("opml.import.playNewest")
     }
 
     static func title(for origin: OPMLImportModel.Origin) -> String {
@@ -858,4 +935,13 @@ struct OPMLImportExtras: Sendable {
     var result: OPMLImportResult
     var listsOn: Set<String>
     var includesOn: Set<String>
+}
+
+/// The import result's play button (#6005).
+enum ImportPlayNewestState: Equatable {
+    case ready
+    case starting
+    case nothingToPlay
+
+    static let nothingToPlayLine = "Nothing to play yet"
 }

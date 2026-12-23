@@ -324,7 +324,12 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
     private var playbackEndObserver: NSObjectProtocol?
     private var playerItemStatusObservation: NSKeyValueObservation?
     private var audioSessionObservers: [NSObjectProtocol] = []
-    private var activeAudioURL: URL?
+    private var activeAudioURL: URL? { didSet { pinPlannedChunks() } }
+    /// A rendered chunk taken off `renderedCache` to play, until `playRenderedAudio` makes it `activeAudioURL`: pinned
+    /// in that moment too, so a render-ahead store or a lowered limit can't trim it on its way to the player (#6423).
+    private var startingAudioURL: URL? { didSet { pinPlannedChunks() } }
+    /// A rendered chunk or saved result lost its file since the render chain last looked (`forgetVanishedRenders`).
+    private var vanishedChunksPending = false
     private var activeAudioDuration: TimeInterval = 0
     private var generation = UUID()
     /// Guarded by `lock`.
@@ -349,7 +354,10 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
     private var pendingStartTargetId: String?
     private var startedTargetId: String?
     private var playbackFailure: String?
-    private var renderedCache: [ChunkKey: CachedAudio] = [:]
+    /// The chunks rendered ahead of the playhead, waiting to play. Every change re-pins their files in the disk cache,
+    /// so no trim removes one before it plays (`pinPlannedChunks`). Read an entry to play it only through
+    /// `takeRenderedChunk`, which checks its file is still there.
+    private var renderedCache: [ChunkKey: CachedAudio] = [:] { didSet { pinPlannedChunks() } }
     private var inFlightKeys = Set<ChunkKey>()
     private var pendingAutoplayKey: ChunkKey?
     private var transportIntent: TransportIntent = .stopped
@@ -700,9 +708,13 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
         super.init()
         installAudioSessionObservers()
         installLifecycleObservers()
+        // Clear Audio deletes the chunks rendered ahead too: render them again now, while the app is in front, so the
+        // next seam finds them rendered even with the app away by then (#6423).
+        diskCache?.observeRemoveAll(for: ObjectIdentifier(self)) { [weak self] in self?.renderAgainAfterClearAudio() }
     }
 
     deinit {
+        diskCache?.forget(ObjectIdentifier(self))
         playerItemStatusObservation?.invalidate()
         playerSoundObservation?.invalidate()
         if let playbackEndObserver {
@@ -1517,6 +1529,7 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
                     + [activeAudioURL].compactMap { $0 }
             )
             activeAudioURL = nil
+            startingAudioURL = nil
             activeAudioDuration = 0
             renderedCache.removeAll()
             inFlightKeys.removeAll()
@@ -1594,6 +1607,7 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
                     + [activeAudioURL].compactMap { $0 }
             )
             activeAudioURL = nil
+            startingAudioURL = nil
             activeAudioDuration = 0
             renderedCache.removeAll()
             inFlightKeys.removeAll()
@@ -1834,6 +1848,7 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
                     + [activeAudioURL].compactMap { $0 }
             )
             activeAudioURL = nil
+            startingAudioURL = nil
             activeAudioDuration = 0
             renderedCache.removeAll()
             inFlightKeys.removeAll()
@@ -1948,9 +1963,11 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
     /// place of both halves in the plan, so the saved audio plays and the second half is not rendered.
     /// `bundledVoice` asks for the bundled voice's own saved stand-in instead (#1680): its prepared audio only, marked
     /// with its engine.
+    /// `holdingFor`: a disk-cache hit stays held for that player until it releases it; a lost race releases it here.
     private func savedAudioForUnsplitChunk(
         _ head: RenderRequest,
-        bundledVoice: Bool = false
+        bundledVoice: Bool = false,
+        holdingFor owner: ObjectIdentifier? = nil
     ) async -> (request: RenderRequest, result: SupertonicNarrationResult)? {
         let lookup = bundledVoice ? bundledVoiceChunkLookup : preparedChunkLookup
         let known = lock.withLock { () -> (original: RenderRequest, identity: String?, articleStart: Int)? in
@@ -1977,7 +1994,7 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
                 engine: bundledVoice ? KittenNarrationRenderer.engine : renderer.engine
             )
         } else if !bundledVoice, let cached = diskCache?.cachedAudio(
-            text: original.text, voice: voice, language: "en", speed: 1.0, synthesisSteps: 8
+            text: original.text, voice: voice, language: "en", speed: 1.0, synthesisSteps: 8, holdingFor: owner
         ) {
             saved = cached
         }
@@ -1997,6 +2014,7 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
             return true
         }
         // Saved audio belongs to the disk cache or the prepared store, so a lost race deletes nothing.
+        if !adopted, let owner { diskCache?.releaseHold(on: saved.audioURL, for: owner) }
         return adopted ? (original, saved) : nil
     }
 
@@ -2071,6 +2089,7 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
         let waitLimit = renderWaitLimit
         let pressureRenderer = pressureRenderer
         let loadingRenderer = renderer
+        let diskCache = diskCache, pinOwner = ObjectIdentifier(self)
         let task = Task { [weak self, renderer, voice, pressureRenderer] in
             // Each renderer deletes only the files it wrote and ignores the rest.
             let discard: @Sendable (URL) async -> Void = { url in
@@ -2100,6 +2119,10 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
                 }
             }
             defer { timeout.cancel() }
+            // A cache file this render read or stored stays held in the cache until `renderCompleted` has listed it (or
+            // the result is let go), so no trim on another thread removes it on the way (#6423).
+            var heldCacheFile: URL?
+            defer { if let heldCacheFile { diskCache?.releaseHold(on: heldCacheFile, for: pinOwner) } }
             do {
                 try Task.checkCancellation()
                 let preparation = self?.lock.withLock { () -> (String, [PreparedChunkPlan], Bool) in
@@ -2134,9 +2157,10 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
                 let guardsVoice = pressureRenderer != nil && (holdsBundledVoice || self?.onDeviceRenderingAllowed() == false)
                 let playsSavedSupertonic = guardsVoice ? await self?.choosesSavedSupertonicRun(for: request) == true : true
                 let articleChunk = self?.articleChunkPlan(for: request)
-                if playsSavedSupertonic, let unsplit = await self?.savedAudioForUnsplitChunk(request) {
+                if playsSavedSupertonic, let unsplit = await self?.savedAudioForUnsplitChunk(request, holdingFor: pinOwner) {
                     chunk = unsplit.request
                     result = unsplit.result
+                    heldCacheFile = unsplit.result.audioURL // releasing prepared audio's URL is a no-op
                 } else if playsSavedSupertonic, let articleChunk,
                    let recovered = await self?.preparedChunkLookup?(request.targetId, articleChunk.identity, articleChunk.plan) {
                     result = SupertonicNarrationResult(
@@ -2152,9 +2176,11 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
                     voice: voice,
                     language: "en",
                     speed: 1.0,
-                    synthesisSteps: 8
+                    synthesisSteps: 8,
+                    holdingFor: pinOwner
                 ) {
                     result = cached
+                    heldCacheFile = cached.audioURL
                 } else if guardsVoice, let saved = await self?.savedBundledVoiceAudio(for: request, articleChunk: articleChunk) {
                     // The bundled voice's own saved audio for these words: played, not rendered again, after a
                     // restart too (#1680). A split head plays the whole chunk's. Still a stand-in, so it holds back
@@ -2204,8 +2230,10 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
                             voice: voice,
                             language: "en",
                             speed: 1.0,
-                            synthesisSteps: 8
+                            synthesisSteps: 8,
+                            holdingFor: pinOwner
                        ) {
+                        heldCacheFile = retained.audioURL
                         // The cached copy is what plays. Deleting the temporary original runs on
                         // the renderer's serial queue, behind any other item's inference, so it
                         // must not hold back publishing the chunk (#235).
@@ -2335,7 +2363,7 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
             let waitsAtBoundary = pendingAutoplayKey == request.key
             if waitsAtBoundary && transportIntent == .playing {
                 pendingAutoplayKey = nil
-                autoplay = renderedCache.removeValue(forKey: request.key)
+                autoplay = takeRenderedChunk(forKey: request.key)
             } else if startedTargetId == nil,
                       transportIntent == .playing,
                       let initialPlaybackKey,
@@ -2344,7 +2372,7 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
                     .prefix(min(startupBufferChunkCount, generationRenderOrder.count))
                     .map(\.key)
                 if startupKeys.allSatisfy({ generationResults[$0] != nil }) {
-                    autoplay = renderedCache.removeValue(forKey: initialPlaybackKey)
+                    autoplay = takeRenderedChunk(forKey: initialPlaybackKey)
                 }
             }
 
@@ -2396,6 +2424,8 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
         if let next {
             enqueueRender(next, shouldPlayWhenReady: false)
         }
+        // A chunk this render's autoplay or a seam found gone renders again from the nearest one ahead.
+        renderVanishedChunksAgain()
         if action.complete {
             let hasCompleteSource = lock.withLock {
                 generationResults.count == generationPlan.count
@@ -2599,6 +2629,7 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
                     initialPlaybackKey = nil
                     initialRequestedSpokenOffset = nil
                 }
+                startingAudioURL = nil
                 renderedCache.removeAll()
                 inFlightKeys.removeAll()
                 pendingAutoplayKey = nil
@@ -2717,6 +2748,7 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
                     duration: duration,
                     request: request
                 )
+                if startingAudioURL == audioURL { startingAudioURL = nil }
             }
             return
         }
@@ -2774,6 +2806,7 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
                 playerStartedAt = nil
                 activeRequest = request
                 activeAudioURL = audioURL
+                if startingAudioURL == audioURL { startingAudioURL = nil } // pinned as the playing chunk now
                 activeAudioDuration = duration
                 currentTargetId = request.targetId
                 currentChunk = request.key
@@ -2809,6 +2842,7 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
             }
             startStallMonitorIfNeeded()
         } catch {
+            lock.withLock { if startingAudioURL == audioURL { startingAudioURL = nil } }
             diskCache?.invalidate(audioURL)
             discardAudio(audioURL)
             activateSystemFallback(
@@ -3736,16 +3770,102 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
     /// Call with the lock held.
     private func cachedOrSavedChunk(containing spokenOffset: Int) -> CachedAudio? {
         if let entry = renderedCache.first(where: { $0.value.request.covers(spokenOffset) }),
-           let cached = renderedCache.removeValue(forKey: entry.key) {
+           let cached = takeRenderedChunk(forKey: entry.key) {
             return cached
         }
         return savedChunk(generationPlan.first(where: { $0.covers(spokenOffset) }))
     }
 
+    /// Takes a rendered chunk out of the cache to play it, or nil when its file is gone: Clear Audio, or anything
+    /// else that deleted it, removed it after it rendered. The words are still known, so a missing file means the
+    /// chunk renders again in the chosen voice; it is never a reason to hand the item to the iOS voice. Every other
+    /// rendered chunk whose file is gone leaves the cache too, so the render chain renders them again ahead of the
+    /// playhead rather than one at a time at each seam. Call with the lock held.
+    private func takeRenderedChunk(forKey key: ChunkKey) -> CachedAudio? {
+        guard let cached = renderedCache[key] else { return nil }
+        guard FileManager.default.fileExists(atPath: cached.url.path) else {
+            forgetVanishedRenders()
+            return nil
+        }
+        // Pinned as starting before it leaves the list, so no trim finds it unpinned on its way to the player.
+        startingAudioURL = cached.url
+        renderedCache.removeValue(forKey: key)
+        return cached
+    }
+
+    /// Drops every rendered chunk and saved result whose file no longer exists, so each counts as not rendered.
+    /// Call with the lock held.
+    private func forgetVanishedRenders() {
+        let fileManager = FileManager.default
+        let vanished = renderedCache.filter { !fileManager.fileExists(atPath: $0.value.url.path) }.map(\.key)
+        for key in vanished { renderedCache.removeValue(forKey: key) }
+        var forgot = !vanished.isEmpty
+        for (key, saved) in generationResults where !fileManager.fileExists(atPath: saved.audioURL.path) {
+            generationResults.removeValue(forKey: key)
+            renderedDurations.removeValue(forKey: key)
+            forgot = true
+        }
+        if forgot { vanishedChunksPending = true }
+    }
+
+    /// Clear Audio deleted every cache file: forget the chunks it took and render again the ones still ahead.
+    private func renderAgainAfterClearAudio() {
+        lock.withLock { forgetVanishedRenders() }
+        renderVanishedChunksAgain()
+    }
+
+    /// After chunks lost their files, renders again in the chosen voice the nearest one still ahead of the playhead;
+    /// the render chain carries on from it through the rest (`RenderedChunkKeeping.firstToRenderAgain`). Without this
+    /// an idle chain would leave them unrendered until their seam, and a seam with the app away hands an unrendered
+    /// chunk to another voice (#6423 audit). Render-ahead limits still apply: a chain told to rest waits as any does.
+    /// Cheap when nothing vanished, so it runs wherever a vanished chunk can be noticed. Call without the lock.
+    private func renderVanishedChunksAgain() {
+        let restart = lock.withLock { () -> RenderRequest? in
+            guard vanishedChunksPending else { return nil }
+            vanishedChunksPending = false
+            guard transportIntent != .stopped, !fallbackIsActive, currentTargetId != nil else { return nil }
+            let playhead: RenderedChunkKeeping.Playhead<ChunkKey>
+            if activeAudioURL != nil {
+                playhead = .playing(currentChunk)
+            } else if let pendingAutoplayKey {
+                playhead = .waitingFor(pendingAutoplayKey)
+            } else if startedTargetId == nil, let initialPlaybackKey {
+                playhead = .waitingFor(initialPlaybackKey)
+            } else {
+                playhead = .playing(currentChunk)
+            }
+            let key = RenderedChunkKeeping.firstToRenderAgain(
+                renderOrder: generationRenderOrder.map(\.key),
+                playhead: playhead,
+                isRendered: { renderedCache[$0] != nil || generationResults[$0] != nil },
+                isRendering: { inFlightKeys.contains($0) }
+            )
+            return key.flatMap { key in generationRenderOrder.first { $0.key == key } }
+        }
+        guard let restart, rendersAhead(restart) else { return }
+        enqueueRender(restart, shouldPlayWhenReady: false)
+    }
+
+    /// Pins in the disk cache the files this player still plans to play: every chunk rendered ahead, the one playing
+    /// and the one on its way to the player. A lowered cache limit or the next store's trim can then never delete them
+    /// before they play.
+    /// Runs on every change to either, with the lock held.
+    private func pinPlannedChunks() {
+        guard let diskCache else { return }
+        let urls = RenderedChunkKeeping.pinnedFiles(
+            renderedAhead: renderedCache.values.map(\.url), playing: activeAudioURL, starting: startingAudioURL)
+        diskCache.setPinned(urls, for: ObjectIdentifier(self))
+    }
+
     /// This generation's saved result for a planned chunk, as playable audio. Call with the lock held.
     private func savedChunk(_ planned: RenderRequest?) -> CachedAudio? {
-        guard let planned, let saved = generationResults[planned.key],
-              FileManager.default.fileExists(atPath: saved.audioURL.path) else { return nil }
+        guard let planned, let saved = generationResults[planned.key] else { return nil }
+        guard FileManager.default.fileExists(atPath: saved.audioURL.path) else {
+            // Gone (Clear Audio): it counts as not rendered, so it renders again rather than read as listening ahead.
+            forgetVanishedRenders()
+            return nil
+        }
+        startingAudioURL = saved.audioURL
         let file = try? AVAudioFile(forReading: saved.audioURL)
         let duration = file.map { Double($0.length) / $0.processingFormat.sampleRate } ?? 0
         return CachedAudio(url: saved.audioURL, duration: duration, request: planned)
@@ -3872,7 +3992,7 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
     /// Call with the lock held.
     private func cachedOrSavedChunk(following next: (key: ChunkKey, offset: Int, isAside: Bool)) -> CachedAudio? {
         guard next.isAside else { return cachedOrSavedChunk(containing: next.offset) }
-        if let cached = renderedCache.removeValue(forKey: next.key) { return cached }
+        if let cached = takeRenderedChunk(forKey: next.key) { return cached }
         return savedChunk(generationPlan.first(where: { $0.key == next.key }))
     }
 
@@ -4124,6 +4244,11 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
             guard !appIsActive, let queue = player as? AVQueuePlayer, let playing = activeItem,
                   queue.items().last === playing else { return }
             let next = followingChunk(appIsActive: appIsActive, isLookahead: true)
+            // A chunk whose file is gone never goes on the queue: it renders again now (`renderVanishedChunksAgain`
+            // after the lock), so it can still be queued when it lands, before the seam.
+            if let listed = renderedCache[next.key], !FileManager.default.fileExists(atPath: listed.url.path) {
+                forgetVanishedRenders()
+            }
             let nextCached = renderedCache[next.key]
             let facts = BackgroundChunkSeam.Facts(
                 appIsActive: appIsActive,
@@ -4157,6 +4282,7 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
             queue.actionAtItemEnd = .advance
             queue.insert(item, after: nil)
         }
+        renderVanishedChunksAgain()
     }
 
     /// The player has moved on to the chunk queued behind the one the bookkeeping describes, by itself and with no
@@ -4204,11 +4330,12 @@ public final class SupertonicSpeechPlaybackClient: NSObject, AudioPlaybackClient
             let request = queued.cached.request
             finishedURL = activeAudioURL
             queuedChunk = nil
+            // Playing before it leaves the rendered list, so it is pinned throughout (#6423).
+            activeAudioURL = queued.cached.url
             renderedCache.removeValue(forKey: request.key)
             activeItem = queued.item
             playerStartedAt = ContinuousClock.now
             activeRequest = request
-            activeAudioURL = queued.cached.url
             activeAudioDuration = queued.cached.duration
             currentTargetId = request.targetId
             recordHeardNote() // the chunk the queue moved on from played to its end

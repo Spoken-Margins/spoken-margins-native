@@ -232,7 +232,13 @@ extension Gate1AppModel {
     }
 
     func publishLibrary(_ data: LibraryReadSnapshot) {
-        let rows = LibraryRowBuilder.rows(from: data, context: startupAudioContext)
+        var rows = LibraryRowBuilder.rows(from: data, context: startupAudioContext)
+        // The store's place for the playing item can be behind the playhead: keep the session's, so the row doesn't
+        // step back from "11 min" to "12 min" when a read lands (#6276).
+        if snapshot.sessionId != nil {
+            rows.takeLivePlace(ofItem: snapshot.itemId, progressPercent: snapshot.sourceProgressPercent,
+                               mediaTimeMs: snapshot.currentMediaTimeMs)
+        }
         if libraryItems != rows { libraryItems = rows }
         if let stored = data.collections { libraryCollections.publish(stored, folders: data.libraryFolders) } // read with the rows, so the chips never snap in (#4343)
         let deleted = Self.recentlyDeletedRows(from: data)

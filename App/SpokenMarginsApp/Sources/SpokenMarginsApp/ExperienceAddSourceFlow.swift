@@ -455,20 +455,13 @@ struct ExperienceAddSourceFlow: View {
             // A `.json` file that says it is a structured link list (#3767) adds its links, or becomes a collection
             // when it has a title; any other `.json` file goes to the edition import as before. Only the file's own
             // `schemaVersion` decides, never its name.
-            let split = await model.splitLinkLists(from: editionURLs).splittingCollections()
-            let picks = split.rest
-            let editionImportRuns = picks.needsEditionImport(foldersPicked: false)
-            var linkResult: (allImported: Bool, message: String?) = (true, nil)
-            if !picks.isEmpty { linkResult = await model.importLinkLists(picks, noteFolderTruncation: !editionImportRuns) }
-            var editionsImported = true
-            if editionImportRuns {
-                editionsImported = await model.importListeningEditionFiles(picks.others)
-            }
-            let allImported = linkResult.allImported && editionsImported
-            if !allImported { fileImportError = editionsImported ? linkResult.message : (model.lastError ?? linkResult.message) }
+            // The same one JSON route as a file opened from Files, AirDrop or Mail (#6439).
+            let result = await model.importJSONFiles(editionURLs)
+            let allImported = result.allImported
+            if !allImported { fileImportError = result.message }
             model.hangTelemetry.labels.scoped("addSheet.documentImport") { importDocuments(urls, closes: allImported) }
             // Outside the sheet's life: the model runs the imports, and the sheet may already be gone.
-            let lists = split.collections
+            let lists = result.collections
             let app = model
             Task { @MainActor in
                 for folder in folders { await app.importFolderAsCollection(folder) }
@@ -485,7 +478,14 @@ struct ExperienceAddSourceFlow: View {
         let epubURLs = urls.filter { $0.pathExtension.lowercased() == "epub" }
         if epubURLs.isEmpty, !urls.isEmpty {
             // A transcript file is read by its own rule first; the rest of the pick is imported as before (#2997).
-            model.importFilesWithTranscriptRule(urls: urls, route: .init(securityScopedURLs: urls))
+            // Two or more documents picked at once may be an assignment and its readings: offer to keep them
+            // together (#6007). Outside the sheet's life, which closes as the import starts.
+            let app = model
+            model.importFilesWithTranscriptRule(urls: urls, route: .init(
+                securityScopedURLs: urls,
+                onFinished: urls.count < 2 ? nil : { outcome in
+                    AssignmentKeepTogetherState.shared.offer(itemIds: outcome.itemIds, urls: urls, model: app)
+                }))
         } else if urls.count == 1, let epubURL = epubURLs.first {
             model.importEPUBFile(url: epubURL, openWhenFinished: false)
         } else if !urls.isEmpty {

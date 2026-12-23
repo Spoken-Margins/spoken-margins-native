@@ -509,3 +509,41 @@ class PinnedCheckoutTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class HostedJourneysLineTests(unittest.TestCase):
+    """The hosted journeys' result reaches latest's plan from the daily tick (#4840): no simulator, only #184."""
+
+    def latest(self, tmp, plan_text):
+        folder = Path(tmp) / 'builds' / 'b1'
+        folder.mkdir(parents=True)
+        (folder / 'build.json').write_text(json.dumps({'sha': SHA, 'checks': 'passed', 'commit_in_app': True}))
+        (folder / 'test-plan.md').write_text(plan_text)
+        (Path(tmp) / 'latest').symlink_to(folder)
+        return Path(tmp)
+
+    def test_the_plan_is_rewritten_once_the_report_lands_and_not_before(self):
+        report = f'```text\nLane report scripted-journeys-{SHA[:7]} \u2014 PASS\n```\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.latest(tmp, f'Scripted journeys: not run, {daily.PENDING_JOURNEYS}\n')
+            with patch.object(daily.phone, 'report_comments', return_value=[]), \
+                    patch.object(daily.phone, 'write_plan') as write, patch.object(daily.phone, 'share_files'):
+                self.assertEqual(daily.refresh_journeys_line(root), 'no report yet')
+                self.assertEqual(daily.refresh_journeys_line(root), 'checked recently')
+                write.assert_not_called()
+            (root / '.journeys-checked').unlink()
+            with patch.object(daily.phone, 'report_comments', return_value=[report]), \
+                    patch.object(daily.phone, 'write_plan') as write, patch.object(daily.phone, 'share_files'):
+                self.assertEqual(daily.refresh_journeys_line(root), 'rewrote the plan')
+                self.assertEqual(write.call_args.args[1], SHA)
+
+    def test_a_plan_with_its_result_or_an_old_plan_reads_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.latest(tmp, 'Scripted journeys: pass\n')
+            with patch.object(daily.phone, 'report_comments', side_effect=AssertionError('read #184')):
+                self.assertEqual(daily.refresh_journeys_line(root), 'nothing waiting')
+                self.assertEqual(daily.refresh_journeys_line(root, now=__import__('time').time() + 4 * 86400),
+                                 'nothing waiting')
+
+    def test_the_waiting_words_are_the_plans_own(self):
+        self.assertIn(daily.PENDING_JOURNEYS, daily.phone.scripted_record([], SHA, [], None)[1])

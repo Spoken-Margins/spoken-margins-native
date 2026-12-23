@@ -104,7 +104,45 @@ function recoverFromRefusedTab(tab) {
   );
 }
 
-// Returns { payload } for page text, or { pdfURL } when the tab shows a PDF.
+// Runs in the page, so it must not reference anything outside its own body.
+// #6520: reads the PDF the tab has open with the page's own cookies, through the
+// same reader the share sheet uses (#271). Any failure answers { ok: false }, and
+// the popup sends the link instead.
+export async function invokeInjectedPDFRead(pdfURL) {
+  try {
+    const read = globalThis.SpokenMarginsBrowserTextCapture?.readPagePDF;
+    if (typeof read !== "function") {
+      return { ok: false };
+    }
+    const pdfBase64 = await read(pdfURL);
+    return typeof pdfBase64 === "string" && pdfBase64
+      ? { ok: true, pdfBase64 }
+      : { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
+// The PDF's bytes as base64, or null when the page could not read them.
+async function readPDFInPage(extensionAPI, target, pdfURL) {
+  try {
+    const results = await extensionAPI.scripting.executeScript({
+      target,
+      func: invokeInjectedPDFRead,
+      args: [pdfURL]
+    });
+    const response = results?.find((entry) => entry.frameId === 0)?.result
+      || results?.[0]?.result;
+    return response?.ok && typeof response.pdfBase64 === "string" && response.pdfBase64
+      ? response.pdfBase64
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+// Returns { payload } for page text, or { pdfURL } when the tab shows a PDF,
+// with { pdfBase64 } too when the page could hand over the PDF itself (#6520).
 export async function capturePage(extensionAPI) {
   const tab = await activeTab(extensionAPI);
   const target = { tabId: tab.id };
@@ -133,7 +171,8 @@ export async function capturePage(extensionAPI) {
   const response = results?.find((entry) => entry.frameId === 0)?.result
     || results?.[0]?.result;
   if (response?.ok && response.pdfURL) {
-    return { pdfURL: response.pdfURL };
+    const pdfBase64 = await readPDFInPage(extensionAPI, target, response.pdfURL);
+    return pdfBase64 ? { pdfURL: response.pdfURL, pdfBase64 } : { pdfURL: response.pdfURL };
   }
   if (!response || !response.ok || !response.payload) {
     throw new Error(response?.error || "The page capture returned no result.");
@@ -152,7 +191,24 @@ export async function storePayload(extensionAPI, nativeApplicationID, payload) {
   return response.openURL;
 }
 
-export async function storeRemotePDF(extensionAPI, nativeApplicationID, url) {
+// Sends the PDF's bytes when the page read them, else its link. Answers
+// { openURL, sent: "file" | "link" }, so the popup can say when the app will
+// download the link again without Safari's sign-in (#6520).
+export async function storeRemotePDF(extensionAPI, nativeApplicationID, url, pdfBase64) {
+  if (pdfBase64) {
+    try {
+      const response = await extensionAPI.runtime.sendNativeMessage(nativeApplicationID, {
+        action: "storeRemotePDFHandoff",
+        url,
+        pdfBase64
+      });
+      if (response?.ok && response.openURL) {
+        return { openURL: response.openURL, sent: response.sent === "file" ? "file" : "link" };
+      }
+    } catch {
+      // Too big for the message or refused: the link still goes through below.
+    }
+  }
   const response = await extensionAPI.runtime.sendNativeMessage(nativeApplicationID, {
     action: "storeRemotePDFHandoff",
     url
@@ -160,8 +216,12 @@ export async function storeRemotePDF(extensionAPI, nativeApplicationID, url) {
   if (!response || !response.ok || !response.openURL) {
     throw new Error(response?.error || "Unable to send this PDF to Spoken Margins.");
   }
-  return response.openURL;
+  return { openURL: response.openURL, sent: "link" };
 }
+
+// What the popup says before it opens the app for a PDF sent by link.
+export const PDF_LINK_NOTICE = "Sent this PDF’s link. Spoken Margins downloads it again without Safari’s sign-in, "
+  + "so if it doesn’t arrive, tap Share in Safari and choose Spoken Margins.";
 
 export async function openNativeApp(extensionAPI, openURL) {
   const tab = await activeTab(extensionAPI);

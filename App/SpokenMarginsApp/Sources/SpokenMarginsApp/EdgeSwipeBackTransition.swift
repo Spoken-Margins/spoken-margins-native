@@ -39,6 +39,9 @@ private struct EdgeSwipeBackModifier: ViewModifier {
     let enabled: Bool
     /// Asked again when the screen has finished moving, in case a Margin started recording meanwhile.
     let canCommit: () -> Bool
+    /// Runs just before the Library first shows under the screen, so what it draws is current from its first frame:
+    /// the playing row's place, which the last Library read saved before the player opened (#6276).
+    let willReveal: () -> Void
     let action: () -> Void
 
     private var tracker: EdgeSwipeBackTracker {
@@ -68,6 +71,8 @@ private struct EdgeSwipeBackModifier: ViewModifier {
     private func handle(_ event: EdgePanGesture.Event) {
         switch event {
         case let .moved(translation):
+            let wasRevealed = tracker.showsUnderlay
+            defer { if !wasRevealed && tracker.showsUnderlay { willReveal() } }
             tracker.changed(
                 horizontal: translation.width,
                 vertical: translation.height,
@@ -102,6 +107,7 @@ private struct EdgeSwipeBackModifier: ViewModifier {
                 complete(generation)
             }
         case (.commit, true):
+            willReveal() // Reduce Motion draws the Library only for the cross-fade
             withAnimation(.easeInOut(duration: 0.18)) { swipe.fade = 0 } completion: { [generation = swipe.generation] in complete(generation) }
         case (.cancel, false) where tracker.offset > 0:
             withAnimation(.spring(duration: 0.3, bounce: 0)) {
@@ -258,9 +264,10 @@ extension View {
         _ swipe: EdgeSwipeBackState,
         enabled: Bool,
         canCommit: @escaping () -> Bool,
+        willReveal: @escaping () -> Void = {},
         action: @escaping () -> Void
     ) -> some View {
-        modifier(EdgeSwipeBackModifier(swipe: swipe, enabled: enabled, canCommit: canCommit, action: action))
+        modifier(EdgeSwipeBackModifier(swipe: swipe, enabled: enabled, canCommit: canCommit, willReveal: willReveal, action: action))
     }
 
     /// The Library tabs, drawn under a swipe while `isUnderlay`, and as themselves once it lands.

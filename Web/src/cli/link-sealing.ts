@@ -73,10 +73,13 @@ export function uploadForm(sealed: SealedLink): FormData {
 /** The link server refused or failed the upload; `status` is its HTTP status. */
 export class ShareLinkUploadError extends Error {
   readonly status: number;
-  constructor(status: number) {
-    super(`share link upload failed: ${status}`);
+  /** The server's `error` code, such as `audience_off` or `replies_off`, when its answer had one. */
+  readonly code: string | undefined;
+  constructor(status: number, code?: string) {
+    super(`share link upload failed: ${status}${code ? ` (${code})` : ''}`);
     this.name = 'ShareLinkUploadError';
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -90,18 +93,48 @@ export interface UploadOptions {
   /** The Spoken Margins server, e.g. `https://spokenmargins.com`. */
   server: string;
   fetch?: typeof fetch;
+  /** Extra request headers: an audience link's reply box and signature (#6012, audience.ts). */
+  headers?: Record<string, string>;
+}
+
+/** What the server said about a link it made, beyond its address. */
+export interface UploadAnswer {
+  url: string;
+  id: string;
+  expiresAt?: string;
+  replyBox?: boolean;
+  audience?: { reports?: number; days?: number };
 }
 
 /**
  * Uploads an already sealed link and returns the link to send. Only the Mac's make-share-link command (#3239) calls it.
  */
-export async function postSealedLink(sealed: SealedLink, options: UploadOptions): Promise<{ url: string; expiresAt?: string }> {
+export async function postSealedLink(sealed: SealedLink, options: UploadOptions): Promise<UploadAnswer> {
   const send = options.fetch ?? fetch;
   const base = new URL(options.server);
   if (!uploadableServer(base)) throw new Error('share links upload over https only');
-  const response = await send(new URL('/api/v1/links', base), { method: 'POST', body: uploadForm(sealed) });
-  if (!response.ok) throw new ShareLinkUploadError(response.status);
-  const body = (await response.json()) as { id?: string; path?: string; expiresAt?: string };
+  const response = await send(new URL('/api/v1/links', base), {
+    method: 'POST',
+    body: uploadForm(sealed),
+    ...(options.headers && { headers: options.headers }),
+  });
+  if (!response.ok) throw new ShareLinkUploadError(response.status, await errorCode(response));
+  const body = (await response.json()) as Omit<UploadAnswer, 'url'> & { path?: string };
   if (!body.path || !/^\/l\/[A-Za-z0-9_-]+$/.test(body.path)) throw new Error('share link upload returned no link');
-  return { url: `${new URL(body.path, base).href}#${sealed.keyFragment}`, ...(body.expiresAt && { expiresAt: body.expiresAt }) };
+  return {
+    url: `${new URL(body.path, base).href}#${sealed.keyFragment}`,
+    id: body.path.slice(3),
+    ...(body.expiresAt && { expiresAt: body.expiresAt }),
+    ...(body.replyBox === true && { replyBox: true }),
+    ...(body.audience && typeof body.audience === 'object' && { audience: body.audience }),
+  };
+}
+
+async function errorCode(response: Response): Promise<string | undefined> {
+  try {
+    const body = (await response.json()) as { error?: unknown };
+    return typeof body?.error === 'string' ? body.error : undefined;
+  } catch {
+    return undefined;
+  }
 }

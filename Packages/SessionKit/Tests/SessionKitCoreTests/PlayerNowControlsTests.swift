@@ -47,4 +47,26 @@ final class PlayerNowControlsTests: XCTestCase {
         XCTAssertFalse(PlayerNowControls.transportShowsQueueNext(hasQueuedNext: true, chapterRowOffersNextInQueue: true))
         XCTAssertFalse(PlayerNowControls.transportShowsQueueNext(hasQueuedNext: false, chapterRowOffersNextInQueue: false))
     }
+
+    /// #5970: the end line's words take the largest accessibility size at which "Mark complete" stays on one line beside
+    /// the two 44 pt icons. The widths are a table for the rule (accessibility1, 2, 3), not real fonts; the app test checks
+    /// the drawn line.
+    func testEndLineTextSizeIsTheLargestWhereMarkCompleteStaysOnOneLine() {
+        let labels: [Double] = [190, 225, 262]
+        let icons = 2 * (14.0 + 44.0)
+        let rows: [(width: Double, expected: Int?, why: String)] = [
+            (331, 0, "iPhone SE upright: 375 less the dock's 44"),
+            (358, 1, "a 402 pt phone"),
+            (576, 2, "an iPad: the dock's 620 cap less 44"),
+            (225 + icons, 1, "exactly at the limit fits"),
+            (225 + icons - 0.5, 0, "half a point short does not"),
+            (190 + icons - 1, nil, "no size fits"),
+            (0, nil, "before the window is measured"),
+        ]
+        for row in rows {
+            XCTAssertEqual(PlayerNowControls.endLineTextSizeIndex(rowWidth: row.width, labelWidths: labels),
+                           row.expected, row.why)
+        }
+        XCTAssertNil(PlayerNowControls.endLineTextSizeIndex(rowWidth: 600, labelWidths: []), "no sizes measured")
+    }
 }

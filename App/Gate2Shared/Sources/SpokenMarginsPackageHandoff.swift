@@ -116,6 +116,9 @@ public struct SpokenMarginsPackageHandoffStore: @unchecked Sendable {
         try fileManager.removeItem(at: url)
     }
 
+    /// The inbox folder, where a killed copy can leave a hidden `.<id>.staged` file (#6530).
+    public var packageDirectoryURL: URL { packageDirectory() }
+
     private func packageDirectory() -> URL {
         baseDirectory.appendingPathComponent(Self.packageDirectoryName, isDirectory: true)
     }

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Episode } from '../shared/model.ts';
 import { episodeInFeed, titleKey } from './apple-feed.ts';
+import { packetTitle } from '../packet/title.ts';
 
 const ep = (title: string, extra: Partial<Episode> = {}): Episode => ({ id: title, showId: 's', title, audioUrl: `https://example.com/${encodeURIComponent(title)}.mp3`, ...extra });
 const TITLE = "People, Parks, and Policy, with RFF's Margaret Walls";
@@ -64,8 +65,17 @@ test('the one item with the title is not an answer when it has no audio address'
   assert.equal(episodeInFeed([noAudio], TITLE), undefined);
 });
 
-test('a very long title still matches itself and nothing else', () => {
+test('a very long title still matches itself and nothing that differs within its first 500 characters', () => {
   const long = 'Long '.repeat(2_000);
   assert.ok(episodeInFeed([ep(long, { id: 'l' })], long));
-  assert.equal(episodeInFeed([ep(`${long}x`)], long), undefined);
+  assert.equal(episodeInFeed([ep(`x${long}`)], long), undefined);
+});
+
+test('a packet title cut past 500 characters finds the feed item with the full title (#6455)', () => {
+  const full = `${'An episode with a very long title, '.repeat(20)}and its end`;
+  const sent = packetTitle(full);
+  assert.notEqual(sent, full);
+  assert.equal(episodeInFeed([ep('Another one'), ep(full, { id: 'wanted' })], sent)?.id, 'wanted');
+  // Two feed items that agree within the cut are two candidates, so neither is a guess.
+  assert.equal(episodeInFeed([ep(full, { id: 'a' }), ep(`${full} (repeat)`, { id: 'b' })], sent), undefined);
 });

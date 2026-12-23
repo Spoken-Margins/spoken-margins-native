@@ -121,6 +121,7 @@ func (s *Server) getLinkReply(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "not_found")
 		return
 	}
+	s.setAudienceHeader(w, r.PathValue("id"))
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Write(data)
 }

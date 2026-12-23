@@ -644,6 +644,10 @@ elif args[:2] == ["api", "graphql"] and any("main-t3" in a for a in args):
         status = (node or {}).get("status")
         if isinstance(status, dict) and "context" in status:
             node["status"] = {"t3": status["context"], "launch": status["context"]}
+    # #6721: a node with no parent links of its own takes the next one listed as its first parent.
+    real = [n for n in nodes if isinstance(n, dict) and n.get("oid")]
+    for here, parent in zip(real, real[1:] + [None]):
+        here.setdefault("parents", {"nodes": [{"oid": parent["oid"]}] if parent else []})
     print(json.dumps({"data": {"repository": {"object": {"history": {"nodes": nodes}}}}}))
 elif args[:2] == ["workflow", "run"]:
     # #4575: starting a main-t3 run on a refused commit.
@@ -654,6 +658,9 @@ elif args[:2] == ["api", "graphql"] and any("main-slow" in a for a in args):
     state = os.environ.get("FAKE_SLOW_STATE", "success")
     nodes = json.loads(os.environ["FAKE_SLOW_HISTORY"]) if os.environ.get("FAKE_SLOW_HISTORY") else [
         {"oid": tip, "status": None if state == "none" else {"context": {"state": state.upper()}}}]
+    real = [n for n in nodes if isinstance(n, dict) and n.get("oid")]  # #6721: as above
+    for here, parent in zip(real, real[1:] + [None]):
+        here.setdefault("parents", {"nodes": [{"oid": parent["oid"]}] if parent else []})
     print(json.dumps({"data": {"repository": {"object": {"history": {"nodes": nodes}}}}}))
 elif args[:1] == ["api"] and args[1].endswith("/issues/12/comments"):
     if os.environ.get("FAKE_SAFE_REMERGE"):
@@ -1245,6 +1252,14 @@ class PhoneBuildT3GateTests(unittest.TestCase):
         self.assertIn('could not start a main-t3 run on it', done.stdout)
 
 
+def link_parents(nodes):
+    """#6721: the gate walks first-parent links; with none given, each node's parent is the next one listed."""
+    real = [n for n in nodes if isinstance(n, dict) and n.get("oid")]
+    for here, parent in zip(real, real[1:] + [None]):
+        here.setdefault("parents", {"nodes": [{"oid": parent["oid"]}] if parent else []})
+    return nodes
+
+
 class TrunkT3PickTests(unittest.TestCase):
     """#4575: a trunk build takes the newest commit in the tip's history that main-t3 passed."""
 
@@ -1256,7 +1271,7 @@ class TrunkT3PickTests(unittest.TestCase):
         def gh(*args):
             if down:
                 return None
-            return json.dumps({'data': {'repository': {'object': {'history': {'nodes': nodes}}}}})
+            return json.dumps({'data': {'repository': {'object': {'history': {'nodes': link_parents(nodes)}}}}})
         with unittest.mock.patch.object(self.module, 'gh', side_effect=gh):
             return self.module.t3_pick(self.tip, explicit=False)
 
@@ -1322,9 +1337,9 @@ class NoTestsBuildTests(unittest.TestCase):
         self.phone = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.phone)
 
-    def run_take(self, guard=None, pick_result=None):
+    def run_take(self, guard=None, pick_result=None, siri_test=False):
         module = self.module
-        args = unittest.mock.Mock(source='hosted', commit=None, if_changed=False, no_tests=True)
+        args = unittest.mock.Mock(source='hosted', commit=None, if_changed=False, no_tests=True, siri_test=siri_test)
         with unittest.mock.patch.dict(os.environ, {'SM_PHONE_DIR': str(self.phone)}), \
                 unittest.mock.patch.object(module, 'guard_reason', return_value=guard), \
                 unittest.mock.patch.object(module, 't3_pick', return_value=pick_result or ('a' * 40, '')) as pick, \
@@ -1333,6 +1348,14 @@ class NoTestsBuildTests(unittest.TestCase):
                 unittest.mock.patch.object(module, 'build', return_value=0) as build:
             code = module.take_or_build(args, 'a' * 40, 'a' * 40)
         return code, pick, hosted, build
+
+    def test_the_siri_test_keeps_the_main_t3_gate_and_passes_the_switch(self):
+        """#4814: --siri-test is --no-tests with one setting more, never a way past the gate."""
+        self.assertEqual(self.run_take(pick_result=(None, 'nothing green'), siri_test=True)[0], 1)
+        code, pick, _, build = self.run_take(siri_test=True)
+        self.assertEqual(code, 0)
+        pick.assert_called_once()
+        build.assert_called_once_with('a' * 40, no_tests=True, siri_test=True)
 
     def test_builds_a_green_tip_here_even_when_the_source_is_hosted(self):
         code, pick, hosted, build = self.run_take()
@@ -1488,13 +1511,19 @@ class NearestSlowResultTests(unittest.TestCase):
     def test_the_nearest_pass_or_failure_wins_and_pending_or_error_is_passed_over(self):
         module = load_phone_build()
         node = lambda oid, state: {'oid': oid, 'status': {'context': {'state': state}} if state else None}
-        self.assertEqual(module.nearest_slow_result([node('a', None), node('b', 'PENDING'), node('c', 'ERROR'),
-                                                     node('d', 'FAILURE'), node('e', 'SUCCESS')]), ('failure', 'd'))
-        self.assertEqual(module.nearest_slow_result([node('a', 'SUCCESS'), node('b', 'FAILURE')]), ('success', 'a'))
-        self.assertEqual(module.nearest_slow_result([node('a', None), {'oid': 'b', 'status': {'context': None}}]),
+        self.assertEqual(module.nearest_slow_result(link_parents([node('a', None), node('b', 'PENDING'), node('c', 'ERROR'),
+                                                     node('d', 'FAILURE'), node('e', 'SUCCESS')])), ('failure', 'd'))
+        self.assertEqual(module.nearest_slow_result(link_parents([node('a', 'SUCCESS'), node('b', 'FAILURE')])), ('success', 'a'))
+        self.assertEqual(module.nearest_slow_result(link_parents([node('a', None), {'oid': 'b', 'status': {'context': None}}])),
                          (None, None))
         self.assertEqual(module.nearest_slow_result([]), (None, None))
         self.assertIn('"main-slow"', module.SLOW_HISTORY_QUERY)
+        self.assertIn('parents(first: 1)', module.SLOW_HISTORY_QUERY)
+        # #6721: by ancestry, not listing order: 'b' is listed first (its clock ran ahead) but is 'c''s parent.
+        skewed = [{'oid': 'a', 'parents': {'nodes': [{'oid': 'c'}]}, 'status': None},
+                  {'oid': 'b', 'parents': {'nodes': []}, 'status': {'context': {'state': 'FAILURE'}}},
+                  {'oid': 'c', 'parents': {'nodes': [{'oid': 'b'}]}, 'status': {'context': {'state': 'SUCCESS'}}}]
+        self.assertEqual(module.nearest_slow_result(skewed), ('success', 'c'))
 
 
 @unittest.skipUnless(shutil.which('ditto') and shutil.which('codesign'), 'needs the Mac\'s ditto and codesign')

@@ -169,16 +169,17 @@ test('Episode first, Margins later: crossing a Margin plays nothing, and the pil
   await expect(page.getByTestId('next-margin')).toHaveCount(0);
   await expect.poll(() => audioTime(page), { timeout: 10_000 }).toBeGreaterThan(0.3);
   expect(await audioTime(page)).toBeLessThan(10);
-  await expect(playing.getByTestId('margin-cue')).toHaveCount(0);
+  // The line under Play says the Margins are off for this listen; no countdown (#6682).
+  await expect(playing.getByTestId('now-status')).toHaveText('2 Margins from Web fixture · off for this listen');
   await shot(page, 'quiet-2-margins-off');
 
   // 3. Playback crosses the friend's written Margin at 0:30: nothing plays and no card comes up.
   await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => {
     a.currentTime = 27;
   });
-  await expect.poll(() => audioTime(page), { timeout: 15_000 }).toBeGreaterThan(31.5);
+  await expect.poll(() => audioTime(page), { timeout: 40_000 }).toBeGreaterThan(31.5);
   await expect(playing.getByTestId('arrived-margin')).toHaveCount(0);
-  await expect(playing.getByTestId('margin-cue')).toHaveCount(0);
+  await expect(playing.getByTestId('now-status')).toHaveAttribute('data-kind', 'idle');
   await expect(off).toBeVisible();
 
   // 4. One tap turns them on: the pill shows Next Margin with its countdown, on Now and on the Margins tab. There is no
@@ -192,6 +193,34 @@ test('Episode first, Margins later: crossing a Margin plays nothing, and the pil
   await expect(page.getByTestId('margins-quiet')).toHaveCount(0);
   await shot(page, 'quiet-3-margins-on');
   expect(await page.locator('.now-playing').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await context.close();
+});
+
+// #5857: after a "Margins later" listen, the end said "That was Web fixture's last Margin." for Margins never heard.
+test('a quiet listen played to its end says nothing about a last Margin, and the pill offers the unheard ones (#5857)', async ({ browser }) => {
+  test.setTimeout(90_000);
+  const context = await browser.newContext({ viewport: { width: 375, height: 812 }, hasTouch: true, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  await serveFixtures(page);
+  await serveAudio(page, 'https://example.com/podcast/**');
+  await page.goto(LINK);
+  await page.getByTestId('arrival').getByRole('button', { name: /^Episode first, Margins later\./ }).click();
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await expect(playing).toBeVisible();
+  await expect(page.getByTestId('margins-off')).toBeVisible();
+  await expect.poll(() => audioTime(page), { timeout: 10_000 }).toBeGreaterThan(0.3);
+  // On to four seconds before the end, past both of the sender's Margins, and let it play out.
+  await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => {
+    a.currentTime = a.duration - 4;
+  });
+  await expect.poll(() => page.getByTestId('audio').evaluate((a: HTMLAudioElement) => a.ended), { timeout: 30_000 }).toBe(true);
+  await expect(page.getByTestId('skip-to-margins')).toHaveText('Skip to Web fixture’s Margins · 1 min');
+  await expect(page.getByTestId('skip-to-margins')).toHaveAccessibleName('Skip to Web fixture’s Margins · 1 min');
+  await expect(page.getByTestId('margins-done')).toHaveCount(0);
+  await expect(playing.getByText(/last Margin/)).toHaveCount(0);
+  await expect(page.getByTestId('margins-done-said')).toHaveText('');
+  await expect(playing.getByRole('tab', { name: /Margins/ })).toHaveAccessibleName(/2 unheard/);
+  await shot(page, 'quiet-end-5857');
   await context.close();
 });
 

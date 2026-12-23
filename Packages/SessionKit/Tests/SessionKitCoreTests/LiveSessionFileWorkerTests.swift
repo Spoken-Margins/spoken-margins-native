@@ -206,7 +206,7 @@ final class LiveSessionFileWorkerTests: XCTestCase {
         XCTAssertEqual(after.flatMap(\.margins).map(\.audioPath), [transfer.audioPath])
     }
 
-    func testTheItemTakingTheMarginClearsTheRecordingAndAnswersWhatWasPlaying() async throws {
+    func testTheItemTakingTheMarginClearsTheRecordingAndAnswersThisEpisode() async throws {
         let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         _ = try dropInInbox(worker, id: "pod", at: 100)
         let run = LiveSessionFiling.PlayerRun(itemId: "ep", startedAt: t0, endedAt: t0.addingTimeInterval(200), startPositionMs: 5_000, rate: 1)
@@ -216,7 +216,8 @@ final class LiveSessionFileWorkerTests: XCTestCase {
         let answer = await worker.completePlacement(placement)
 
         XCTAssertEqual(answer?.outcome, .filed)
-        XCTAssertEqual(answer?.filedIn, "what was playing")
+        // Aimed at the session, it landed on the item: "this episode" is the news, the Watch's own words (#6552).
+        XCTAssertEqual(answer?.filedIn, "this episode")
         XCTAssertEqual(answer?.positionMs, 105_000)
         let landing = try XCTUnwrap(worker.inboxDirectory)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: landing.path), [])
@@ -280,10 +281,12 @@ final class LiveSessionFileWorkerTests: XCTestCase {
         XCTAssertEqual(pass.answers.first?.reason, LiveSessionFiling.RejectReason.sessionDeleted.words)
         let sessions = await worker.allSessions()
         XCTAssertEqual(sessions, [])
-        // The same recording again is still refused, not filed.
+        // The same recording again is still refused, not filed, and not "already filed": the phone threw the refused
+        // audio away, and the Watch would delete its last copy on that answer (#6532).
         _ = try dropInInbox(worker, id: "late-copy", at: 300)
         let again = await worker.fileWatchInbox(now: t0.addingTimeInterval(900))
-        XCTAssertEqual(again.answers.map(\.outcome), [.alreadyFiled])
+        XCTAssertEqual(again.answers.map(\.outcome), [.rejected])
+        XCTAssertEqual(again.answers.first?.reason, LiveSessionFiling.RejectReason.sessionDeleted.words)
         let stillNone = await worker.allSessions()
         XCTAssertEqual(stillNone, [])
     }

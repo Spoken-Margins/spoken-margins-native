@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { PacketError } from './errors.ts';
 import { appParent, episode, show, voiceMargins, writePlaceholder, writeReplyFromShared, writeReplyHolderTitled, writeReplyNamed, writeReplyUnnamed, writeVoice, writeWritten, writtenMargins } from './fixtures.ts';
 import { packetMarginId, readPacket } from './read.ts';
+import { packetTitle } from './title.ts';
 import { conversationId, sharedWords, writePacket } from './write.ts';
 import type { Margin } from '../shared/model.ts';
 import { voicePlaceholder } from '../shared/placeholder.ts';
@@ -150,6 +151,27 @@ test('without a public link the item travels as recipient-supplied', async () =>
   assert.equal(read.episode.guid, episode.guid);
 });
 
+test('a packet never carries the show\'s feed link, and a private feed\'s episode sends no audio link (#6555)', async () => {
+  const feeds = { public: 'https://feeds.transistor.fm/the-caffeine-show', private: 'https://subscribers.transistor.fm/db5ca9723b4f91' };
+  const noPage = { ...episode, pageUrl: episode.audioUrl };
+  for (const [name, feedUrl, sent, page, audio] of [
+    ['public feed', feeds.public, episode, episode.pageUrl, episode.audioUrl],
+    ['private feed', feeds.private, episode, episode.pageUrl, undefined],
+    ['public feed, the audio stands in for the page', feeds.public, noPage, episode.audioUrl, episode.audioUrl],
+    ['private feed, the audio stands in for the page', feeds.private, noPage, undefined, undefined],
+  ] as const) {
+    const { bytes } = await writePacket(sent, writtenMargins(), { show: { ...show, feedUrl } });
+    const files = await readZip(bytes, unlimited);
+    for (const [path, data] of files) assert.ok(!new TextDecoder().decode(data).includes('transistor.fm'), `${name}: ${path} names the feed`);
+    const { item } = await readPacket(bytes);
+    assert.deepEqual([item.source, item.canonicalURL, item.enclosureURL], [undefined, page, audio], name);
+    assert.deepEqual([item.episodeGUID, item.showTitle], [episode.guid, show.title], `${name}: the friend still matches the episode`);
+    const manifest = JSON.parse(new TextDecoder().decode(files.get('manifest.json')));
+    assert.equal(manifest.itemTransport.kind, page ? 'reference' : 'recipient_supplied', name);
+    assert.deepEqual(manifest.requiredCapabilities, ['spoken-margins.commentary-layer.v1'], name);
+  }
+});
+
 test('a reply to an imported Margin carries its link, which reads back', async () => {
   const parent = await readPacket(load('web-written.spokenmargins'));
   const parentId = parent.margins[0].id;
@@ -256,4 +278,27 @@ test('the newest own Margin’s length wins whatever order they arrive in: a tie
   const b = own('b', 200, '2026-11-22T10:00:00Z', 1946.018);
   assert.equal((await written([a, b])).manifest.item.durationMs, 1946018);
   assert.equal((await written([b, a])).manifest.item.durationMs, 1946018);
+});
+
+test('an episode whose title is over 500 characters shares, cut by the app\'s rule, and reads back (#6455)', async () => {
+  const titles = [
+    `${'A very long episode title '.repeat(25)}end`,
+    'e\u0301'.repeat(600),
+    '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}'.repeat(600),
+    ' \t'.repeat(300),
+  ];
+  for (const title of titles) {
+    const written = await writePacket({ ...episode, title }, writtenMargins(), { show, sender: 'Web fixture', packageId: 'package-long-title', createdAt: new Date('2026-10-30T12:00:00.000Z') });
+    const read = await readPacket(written.bytes, { fileName: written.fileName, episodeId: episode.id });
+    assert.equal(read.item.title, packetTitle(title.trim()));
+    assert.ok([...read.item.title].length <= 500, 'at most 500 code points, the schema\'s count');
+    assert.equal(read.margins.length, 2);
+  }
+});
+
+test('an episode title of 500 characters is sent exactly as before', async () => {
+  const title = 'a'.repeat(500);
+  const written = await writePacket({ ...episode, title }, writtenMargins(), { show, sender: 'Web fixture', packageId: 'package-500-title', createdAt: new Date('2026-10-30T12:00:00.000Z') });
+  const read = await readPacket(written.bytes, { fileName: written.fileName, episodeId: episode.id });
+  assert.equal(read.item.title, title);
 });

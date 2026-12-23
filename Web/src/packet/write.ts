@@ -26,9 +26,10 @@ import { landmarkArtifact, type LandmarkEntry } from './landmarks.ts';
 import type {
   ArtifactDescriptor, AssetDescriptor, ConversationReply, ItemIdentity, Manifest, MarginRecord,
 } from './format.ts';
-import { shareableEpisodeGUID, shareableLink } from './links.ts';
+import { sendableEpisodeLinks, shareableEpisodeGUID, shareableLink } from './links.ts';
 import { NotAacError, normalizeM4a } from './m4a.ts';
 import { characterCount, swiftFractionalDate, swiftJSON, swiftTrim, swiftWholeSecondDate } from './swift.ts';
+import { packetTitle } from './title.ts';
 import { writeZip } from './zip.ts';
 import type { Episode, Margin, Show } from '../shared/model.ts';
 import { voicePlaceholder } from '../shared/placeholder.ts';
@@ -43,6 +44,12 @@ export interface WritePacketOptions {
   createdAt?: Date;
   /** Conversation ids of imported Margins (readPacket's `conversationIds`), so a reply to a reply stays in its thread. */
   conversationIds?: Readonly<Record<string, string>>;
+  /**
+   * `'backup'` for the listener's own backup ("Back up all Margins"), which goes back to the listener, not to a friend:
+   * the episode's links are kept as the link check allows, the audio link of a private feed's episode too, as before
+   * #6555, so a restored episode still plays. Anything sent or shared is `'send'`, the default, and withholds them.
+   */
+  purpose?: 'send' | 'backup';
 }
 
 export interface WrittenPacket {
@@ -65,10 +72,7 @@ const pad = (n: number): string => String(n).padStart(4, '0');
 /** The name the writer gives the Margin at this position (0-based) in `included`: `margin-0001`, `margin-0002`, ... */
 export const scopedMarginId = (index: number): string => `margin-${pad(index + 1)}`;
 
-const httpsShareable = (value: string | undefined): string | undefined => {
-  const link = shareableLink(value);
-  return link && link.startsWith('https://') ? link : undefined;
-};
+const httpsOnly = (link: string | undefined): string | undefined => (link?.startsWith('https://') ? link : undefined);
 
 /**
  * MarginReplyLink.conversationId(rootedAt:): "conversation-" and the first 16 bytes of SHA-256(digest \n id), for a
@@ -98,13 +102,16 @@ export function sharedWords(margin: Margin, itemTitle: string): string {
 export const TOO_MANY_MARGINS = 'Spoken Margins shares up to 50 Margins at a time. Pick fewer, then share again.';
 
 export async function writePacket(episode: Episode, margins: readonly Margin[], options: WritePacketOptions = {}): Promise<WrittenPacket> {
-  const title = swiftTrim(episode.title);
+  // The listener's whole title names the moment in a voice Margin's placeholder words; the packet carries it cut by the
+  // app's rule (#6455), so an episode whose title is over 500 characters, or blank, still shares.
+  const fullTitle = swiftTrim(episode.title);
+  const title = packetTitle(fullTitle);
   // A friend's Margin placed on this listener's copy (#6017) goes out at the sender's time, which its landmark clips and
   // the friend's own copy agree with; the placed time belongs to this listen only.
   const ordered = margins
     .map((m) => (m.senderAtSeconds === undefined ? m : { ...m, atSeconds: m.senderAtSeconds }))
     .sort((a, b) => a.atSeconds - b.atSeconds);
-  const words = new Map(ordered.map((m) => [m, sharedWords(m, title)]));
+  const words = new Map(ordered.map((m) => [m, sharedWords(m, fullTitle)]));
   const withText = ordered.filter((m) => words.get(m) !== '');
   const leftOut = ordered.filter((m) => !withText.includes(m)).map((m) => m.id);
   if (withText.length === 0) {
@@ -115,9 +122,6 @@ export async function writePacket(episode: Episode, margins: readonly Margin[], 
   }
   if (withText.length > LIMITS.margins) {
     throw new PacketError('cannotShare', `${withText.length} Margins`, TOO_MANY_MARGINS);
-  }
-  if (!title || characterCount(title) > LIMITS.titleCharacters) {
-    throw new PacketError('cannotShare', 'episode title is empty or too long');
   }
 
   // The length of the copy the listener's own Margins were made on, not the feed's stated length: a podcast with dynamic
@@ -136,10 +140,14 @@ export async function writePacket(episode: Episode, margins: readonly Margin[], 
   const durationMs = (newestCopy && copyMs(newestCopy))
     ?? (episode.durationSeconds !== undefined && episode.durationSeconds > 0 ? Math.round(episode.durationSeconds * 1000) : undefined);
   const show = options.show;
-  const canonicalURL = httpsShareable(episode.pageUrl) ?? httpsShareable(episode.audioUrl);
-  const enclosureURL = httpsShareable(episode.audioUrl);
-  const feedURL = httpsShareable(show?.feedUrl);
-  const guid = shareableEpisodeGUID(episode.guid);
+  // The show's feed link never goes in (`item.source`): no reader uses it to find the episode, and a paid feed the link
+  // check doesn't recognise would travel whole (#6555). The app's own packets never carried it.
+  const links = options.purpose === 'backup'
+    ? { pageUrl: shareableLink(episode.pageUrl), audioUrl: shareableLink(episode.audioUrl), guid: shareableEpisodeGUID(episode.guid) }
+    : sendableEpisodeLinks(episode, show?.feedUrl);
+  const enclosureURL = httpsOnly(links.audioUrl);
+  const canonicalURL = httpsOnly(links.pageUrl) ?? enclosureURL;
+  const guid = links.guid;
   const item: ItemIdentity = {
     itemType: 'podcast',
     title,
@@ -150,13 +158,6 @@ export async function writePacket(episode: Episode, margins: readonly Margin[], 
     ...(show?.author && characterCount(show.author) <= 300 && { publisher: show.author }),
     ...(durationMs !== undefined && { durationMs }),
     ...(episode.publishedAt && characterCount(episode.publishedAt) <= 100 && { publishedAt: episode.publishedAt }),
-    ...(feedURL && {
-      source: {
-        sourceType: show?.kind === 'substack' ? 'newsletter' : 'podcast_feed',
-        canonicalURL: feedURL,
-        ...(show?.title && characterCount(show.title) <= 500 && { title: show.title }),
-      },
-    }),
   };
 
   const records: MarginRecord[] = [];

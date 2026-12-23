@@ -91,13 +91,15 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// branch-t3 (e2e7ea8) with the count's 51 pt line still under the filter: the row ended 20 pt past the pane. The count
     /// stays above the first Margin, as the Design has it (audit on 12a86c7: 12a86c7 moved it to the list's end instead of
     /// capping its words). With the cap alone, upright on an iPhone SE the row still ended 10 pt past (branch-t3 on 77cb2cd).
+    /// The first row is a friend's with the Test Desk's real sender label, "Ben (synthetic test)": on an iPhone 17 at
+    /// accessibility5 its place line wrapped to three lines beside the controls and no Margin was whole (desk, 2d259c93c).
     func testTheMarginsPaneShowsAWholeMarginAtAccessibility5() async throws {
         let panes: [(name: String, size: CGSize, columnNamesItem: Bool)] = [
             ("on its side", CGSize(width: 395, height: 260), true),
             ("upright on an iPhone SE", CGSize(width: 375, height: Self.compactListMinimum), false),
         ]
         for pane in panes {
-            let model = makePodcastModelWithMargins()
+            let model = makePodcastModelWithMargins(friendLabel: "Ben (synthetic test)", firstFriendMs: 50_000)
             let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
             let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
             let host = UIHostingController(rootView: AnyView(
@@ -188,6 +190,12 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             let upright = window.size.height > window.size.width
             for size in Self.sizes + (upright ? [.xxxLarge] : []) where size.isAccessibilitySize || upright {
                 let place = "a friend's card, \(window.name), \(size)"
+                // #6511: on main-t3 (912095e) this test once hung until its time allowance killed it, with no word of which
+                // window and size. Each case now names itself, and one still running after 15 s (they take under 2 s, and
+                // 40 s only while failing) prints the main thread's stack, so the next hang says where it is stuck.
+                print("Reach test case: \(place)")
+                let stall = MainThreadStallWatch(label: place, after: 15)
+                defer { stall.finish() }
                 let model = size == .xxxLarge
                     ? makePodcastModelWithAFriendsCard(saying: String(repeating: "A friend's long words about this part. ", count: 7))
                     : makePodcastModelWithAFriendsCard()
@@ -391,6 +399,78 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
         }
     }
 
+    /// #5970: upright on an iPhone SE at accessibility5, near the end of a 4-hour episode, Mark complete sat under the
+    /// pane switch at rest and the scroll that showed it hid play/pause under the pinned bar (Test Desk on 4c2b791): the
+    /// times took a line each and "Mark complete" wrapped to two lines. With the times capped at accessibility3 and the
+    /// end line's words at the largest size where they fit one line, play/pause and the whole end line (Mark complete,
+    /// Export, Share) rest between the pinned times and the switch. Play/pause stays where it was before three quarters,
+    /// so the end line's arrival moves nothing (#6479).
+    func testOnAnIPhoneSEAtAccessibility5PlayAndTheEndLineAreBothInViewNearTheEndOfALongEpisode() async throws {
+        let window = Self.windows[0]
+        var playTops: [Double: CGFloat] = [:]
+        for fraction in [0.5, 0.8] {
+            let place = "a 4-hour episode at \(Int(fraction * 100))%, \(window.name), accessibility5"
+            let model = makePodcastModel()
+            var item = model.selectedItem
+            item.mediaDurationMs = 13_681_000
+            model.selectedItem = item
+            var snapshot = model.snapshot
+            snapshot.currentPlaybackDurationMs = 13_681_000
+            snapshot.currentMediaTimeMs = Int(13_681_000 * fraction)
+            model.snapshot = snapshot
+            // A Library row that isn't complete, so Mark complete is offered past three quarters as for a real item.
+            model.libraryItems = [LibraryItemRow(id: item.id, title: item.title, status: "Ready", canDelete: true,
+                                                 mediaType: "podcast", hasNativeAudio: true)]
+            let mounted = try mount(model, size: window.size, textSize: .accessibility5)
+            defer { mounted.close() }
+            let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+            _ = try await tree.waitForNode("the play button in \(place)") { $0.identifier == "playback.play.button" }
+            let ids = fraction > 0.75
+                ? ["playback.play.button", "playback.markComplete.button", "playback.export.button", PlaybackScreen.endLineShareIdentifier]
+                : ["playback.play.button"]
+            if fraction > 0.75 {
+                XCTAssertEqual(model.playbackCompletionPresence, .offered, "\(place): Mark complete must be offered, or this proves nothing")
+                _ = try await tree.waitForNode("Mark complete in \(place)") { $0.identifier == "playback.markComplete.button" }
+            }
+            var problems: [String] = []
+            let pollDeadline = ContinuousClock.now + .seconds(10)
+            repeat {
+                let nodes = tree.nodes()
+                problems = []
+                guard let switchTop = Self.slots.compactMap({ id in nodes.first(where: { $0.identifier == id })?.frame.minY }).min(),
+                      let timesBottom = Self.progressLabelFrames(in: nodes).map(\.maxY).max() else {
+                    problems = ["the switch or the times are not in the accessibility tree"]
+                    try await Task.sleep(for: .milliseconds(50))
+                    continue
+                }
+                for id in ids {
+                    guard let frame = nodes.first(where: { $0.identifier == id })?.frame else {
+                        problems.append("\(id) is not in the accessibility tree")
+                        continue
+                    }
+                    if frame.minY < timesBottom - 0.5 || frame.maxY > switchTop + 0.5 {
+                        problems.append("\(id) at \(frame) is not whole between the times' bottom at y \(timesBottom) and the switch's top at y \(switchTop)")
+                    }
+                    if id == "playback.play.button" { playTops[fraction] = frame.minY }
+                    if id == "playback.markComplete.button" {
+                        // One line of words, never two (the wrap this fixes) and never more than the tap target.
+                        let cap = PlaybackEndLineTextSize.cap(rowWidth: Double(window.size.width) - 44)
+                        let oneLine = max(44, CGFloat(PlaybackEndLineTextSize.lineHeight(at: cap.size)))
+                        if !cap.oneLine || frame.height > oneLine + 1 {
+                            problems.append("Mark complete at \(frame) takes more than one line (\(oneLine) pt) at \(cap.size)")
+                        }
+                    }
+                }
+                if problems.isEmpty { break }
+                try await Task.sleep(for: .milliseconds(50))
+            } while ContinuousClock.now < pollDeadline
+            for problem in problems { XCTFail("\(place): \(problem)") }
+        }
+        if let before = playTops[0.5], let after = playTops[0.8] {
+            XCTAssertEqual(before, after, accuracy: 0.5, "play/pause moved when Mark complete arrived")
+        }
+    }
+
     /// #5968, #5976, #5623 Design: on an iPhone SE on its side at accessibility3 and 5, past three quarters, the column
     /// couldn't hold the bar, the times, the transport, Now's five-button row, Record and Mark complete, so Record was cut
     /// at rest (and, before #5968, the bar scrolled away). Now's row (speed, Export, Mark complete) folds into ⋯ there:
@@ -424,6 +504,61 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             } while ContinuousClock.now < pollDeadline
             for problem in problems { XCTFail("\(place): \(problem)") }
         }
+    }
+
+    /// #5490 Design (2026-12-20): on an iPhone 17 on its side at accessibility5, Now showed only the article's title (Test
+    /// Desk on 2d259c93c): the full serif title, left out of the column, filled the pane and pushed the passage below it.
+    /// When the column leaves the title out, the pane names the item in one quiet line, so at least three lines of
+    /// passage are in view at the top of the article. When the column keeps the title (its plan may, now that the times
+    /// are capped, #5970), the pane starts with the passage and this holds all the more.
+    func testOnItsSideAtAccessibility5NowShowsThreeLinesOfPassage() async throws {
+        let window = CGSize(width: 874, height: 402)
+        let place = "article, iPhone 17 on its side, accessibility5"
+        let model = makeArticleModel()
+        model.selectedItem.title = "A long article title that wraps over several lines at the largest text size"
+        model.snapshot.currentTextStart = 0 // the top of the article, where the header heads the pane
+        let mounted = try mount(model, size: window, textSize: .accessibility5)
+        defer { mounted.close() }
+        let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+        _ = try await tree.waitForNode("the play button in \(place)") { $0.identifier == "playback.play.button" }
+        let body = UIFont.preferredFont(
+            forTextStyle: .body,
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge))
+        let needed = 3 * body.lineHeight
+        var problems: [String] = []
+        let pollDeadline = ContinuousClock.now + .seconds(10)
+        repeat {
+            let nodes = tree.nodes()
+            problems = Self.splitProblems(in: nodes, window: window)
+            if let column = nodes.first(where: { $0.identifier == "playback.splitColumn" })?.frame,
+               let slot = nodes.first(where: { $0.identifier == "playback.now.button" })?.frame {
+                // The pane is right of the column, between the switch row and the window's edge.
+                let pane = slot.midY < window.height / 2
+                    ? CGRect(x: column.maxX, y: slot.maxY, width: window.width - column.maxX, height: window.height - slot.maxY)
+                    : CGRect(x: column.maxX, y: 0, width: window.width - column.maxX, height: slot.minY)
+                let sentences = nodes.filter { $0.identifier?.hasPrefix("playback.now.passage.sentence.") == true }
+                let inView = sentences.reduce(CGFloat(0)) { sum, node in
+                    let part = node.frame.intersection(pane)
+                    return part.isNull ? sum : sum + part.height
+                }
+                // The title heads the column, or the pane as one quiet line; never the full title in the pane.
+                if let title = nodes.first(where: { $0.identifier == "playback.itemTitle.button" })?.frame {
+                    if title.minX >= column.maxX - 0.5, title.height > 60 {
+                        problems.append("the pane's title at \(title) is more than one quiet line")
+                    }
+                } else {
+                    problems.append("the item's title is not in the accessibility tree")
+                }
+                if sentences.isEmpty {
+                    problems.append("no passage sentences are in the accessibility tree")
+                } else if inView + 0.5 < needed {
+                    problems.append("only \(Int(inView)) pt of passage in the pane \(pane); three lines need \(Int(needed)) pt")
+                }
+            }
+            if problems.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(50))
+        } while ContinuousClock.now < pollDeadline
+        for problem in problems { XCTFail("\(place): \(problem)") }
     }
 
     /// #6023: on an iPhone SE on its side at the default size, a podcast's two-line title and two-line show headed the
@@ -970,7 +1105,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     }
 
     /// The podcast with #5775's Margins: one of the listener's own and two of a friend's, short enough for one line each.
-    private func makePodcastModelWithMargins() -> Gate1AppModel {
+    /// `friendLabel` names the friend, and `firstFriendMs` places the friend's first Margin (before the listener's own at
+    /// 1:49 puts the friend's row first).
+    private func makePodcastModelWithMargins(friendLabel: String = "Sam", firstFriendMs: Int = 1_300_000) -> Gate1AppModel {
         let model = makePodcastModel()
         let itemID = model.selectedItem.id
         model.selectedItem.interjections = [Interjection(
@@ -981,9 +1118,9 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             cleanedTranscript: nil, displayText: nil, status: "active", captureKind: .written)]
         let layer = ImportedCommentaryLayer(id: "reach-friend", itemId: itemID, packageDigest: "digest-\(UUID().uuidString)",
             packageId: "package", itemIdentity: SharedItemIdentity(itemType: .podcast, title: "An episode"),
-            displayLabel: "Sam", importedAt: Date(), sourceResolutionStatus: .resolved,
+            displayLabel: friendLabel, importedAt: Date(), sourceResolutionStatus: .resolved,
             isEnabled: true, isMuted: false, revealMode: .companion)
-        let records = [(1, 1_300_000), (2, 1_900_000)].map { index, ms in
+        let records = [(1, firstFriendMs), (2, 1_900_000)].map { index, ms in
             ImportedCommentaryInterjection(id: "reach-friend-\(index)", layerId: layer.id, packageScopedId: "reach-friend-\(index)",
                 createdAt: Date(), anchorEvidence: PortableAnchorEvidence(anchorType: .media),
                 approvedTranscript: "So true.", audioPath: nil, audioDurationMs: 2_000,

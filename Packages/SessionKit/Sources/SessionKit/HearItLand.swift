@@ -51,11 +51,13 @@ public enum HearItLand {
         hadSavedMarginBefore: Bool,
         savedOverHeldVoice: Bool,
         sourcePlaysAfterSave: Bool,
+        savedOnPlayingItem: Bool = true,
         surroundings: Surroundings = .clear
     ) -> Order {
         let chosen = plan(
             kind: kind, heardFirstMargin: heardFirstMargin, hadSavedMarginBefore: hadSavedMarginBefore,
-            savedOverHeldVoice: savedOverHeldVoice, sourcePlaysAfterSave: sourcePlaysAfterSave, surroundings: surroundings)
+            savedOverHeldVoice: savedOverHeldVoice, sourcePlaysAfterSave: sourcePlaysAfterSave,
+            savedOnPlayingItem: savedOnPlayingItem, surroundings: surroundings)
         let playsBack = chosen == .playBack
         return Order(
             plan: chosen,
@@ -97,12 +99,16 @@ public enum HearItLand {
     ///     playback isn't the end of it. Kept so the call site says which case it is.
     ///   - savedOverHeldVoice: the Margin was recorded over a speaking Margin, which plays on as today (#1672).
     ///   - sourcePlaysAfterSave: the save resumed the source.
+    ///   - savedOnPlayingItem: the save filed the Margin under the item that plays. A thought spoken while the weekly
+    ///     Listen Back plays is filed on its source (#5630), and its place is on the source's clock, not the week's, so it
+    ///     can't play back in place; the speech ask is told so at the save instead of waiting for a playback (#6409).
     public static func plan(
         kind: MarginHearing.Kind,
         heardFirstMargin: Bool,
         hadSavedMarginBefore: Bool,
         savedOverHeldVoice: Bool,
         sourcePlaysAfterSave: Bool,
+        savedOnPlayingItem: Bool = true,
         surroundings: Surroundings = .clear
     ) -> Plan {
         _ = hadSavedMarginBefore
@@ -111,7 +117,7 @@ public enum HearItLand {
         case .written:
             return .showWritten
         case .spoken:
-            guard !savedOverHeldVoice, sourcePlaysAfterSave, surroundings.allowsPlayback else { return .none }
+            guard !savedOverHeldVoice, sourcePlaysAfterSave, savedOnPlayingItem, surroundings.allowsPlayback else { return .none }
             return .playBack
         }
     }

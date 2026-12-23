@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { keyFromFragment } from '../../packet/share-link.ts';
 import { sealPart } from '../../cli/link-sealing.ts';
 import {
-  LINK_PART, REPLY_FETCH_CEILING_MS, fetchReplyBox, fetchReplyOutcome, openReplyPart, postAnswer, readReplyBoxRow, readReplyPart, replyBoxRowValue, replyFailureFor,
+  LINK_AUDIENCE_HEADER, LINK_PART, REPLY_FETCH_CEILING_MS, answerRetryKey, isAudienceHeader, fetchReplyBox, fetchReplyOutcome, openReplyPart, postAnswer, readReplyBoxRow, readReplyPart, replyBoxRowValue, replyFailureFor,
   sealAnswer, type ReplyBox,
 } from './reply-box.ts';
 
@@ -255,4 +255,73 @@ test('#5419: fetchReplyOutcome says "gone" only when the link\'s server answers 
   const opened = await fetchReplyOutcome(link, server(200, (await sealedHere()) as BodyInit).fetchImpl);
   assert.equal(opened.kind, 'box');
   assert.equal(opened.kind === 'box' && opened.box.box, vector.id);
+});
+
+test('#6012: the server\'s audience header marks an audience link, and the kept row remembers it', async () => {
+  for (const value of ['2', '3', '10', '99']) assert.equal(isAudienceHeader(value), true, value);
+  for (const value of [null, '', '0', '1', '03', '3 ', 'yes', '100', '-3']) assert.equal(isAudienceHeader(value), false, String(value));
+  const sealed = (await sealedHere()) as BodyInit;
+  const many = await fetchReplyOutcome(link, server(200, sealed, { [LINK_AUDIENCE_HEADER]: '3' }).fetchImpl);
+  assert.equal(many.kind === 'box' && many.box.audience, true);
+  const one = await fetchReplyOutcome(link, server(200, (await sealedHere()) as BodyInit).fetchImpl);
+  assert.equal(one.kind === 'box' && Object.hasOwn(one.box, 'audience'), false);
+  const kept = replyBoxRowValue({ box: { ...box, audience: true }, sender: 'Maya', packetDigest: 'a'.repeat(64) });
+  assert.equal(kept.audience, true);
+  assert.equal(readReplyBoxRow(kept)?.box.audience, true);
+  assert.equal(Object.hasOwn(replyBoxRowValue({ box, sender: 'Maya', packetDigest: 'a'.repeat(64) }), 'audience'), false);
+});
+
+/** A fetch that answers each request with the next status in `statuses`, and records each body it was sent. */
+function scripted(statuses: number[]) {
+  const bodies: Uint8Array[] = [];
+  const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
+    bodies.push(new Uint8Array(init?.body as Uint8Array));
+    const status = statuses[bodies.length - 1] ?? 500;
+    return new Response(status === 201 ? JSON.stringify({ seq: 1 }) : JSON.stringify({ error: 'busy' }), { status });
+  }) as typeof fetch;
+  return { bodies, fetchImpl };
+}
+
+test('#6538: "Try again" of the same answer sends the first try’s sealed bytes, so the server can tell it is a retry', async () => {
+  const margin = { id: 'm1', atSeconds: 12, text: 'Yes, exactly this.' };
+  const key = answerRetryKey([margin], 'Sam');
+  const packet = new Uint8Array([1, 2, 3]);
+  // The first try's answer is lost (a 503, then no answer at all); the third goes through.
+  const { bodies, fetchImpl } = scripted([503, 201]);
+  assert.deepEqual(await postAnswer(box, packet, fetchImpl, 1_000, key), { kind: 'failed', failure: 'retry' });
+  const hanging = (() => new Promise<Response>(() => {})) as unknown as typeof fetch;
+  assert.deepEqual(await postAnswer(box, new Uint8Array([1, 2, 3, 4]), hanging, 20, key), { kind: 'failed', failure: 'retry' });
+  // A fresh packet is written for each try (its export time differs); the kept seal goes instead.
+  assert.deepEqual(await postAnswer(box, new Uint8Array([9, 9, 9]), fetchImpl, 1_000, key), { kind: 'sent' });
+  assert.equal(bodies.length, 2);
+  assert.deepEqual(bodies[1], bodies[0], 'the retry is byte for byte the first try');
+  // Once sent, the same Margins answered again are a new answer, sealed afresh.
+  const again = scripted([201]);
+  await postAnswer(box, packet, again.fetchImpl, 1_000, key);
+  assert.notDeepEqual(again.bodies[0], bodies[0], 'after a confirmed send, a new seal');
+});
+
+test('#6538: a changed tick, word or name is a new answer; a definite refusal drops the kept seal', async () => {
+  const margin = { id: 'm1', atSeconds: 12, text: 'Yes.' };
+  const key = answerRetryKey([margin], 'Sam');
+  assert.equal(answerRetryKey([margin], 'Sam'), key);
+  assert.equal(answerRetryKey([{ ...margin }, { id: 'm0', atSeconds: 1 }], 'Sam'), answerRetryKey([{ id: 'm0', atSeconds: 1 }, margin], 'Sam'), 'order of ticks does not matter');
+  for (const other of [answerRetryKey([margin], 'Sasha'), answerRetryKey([{ ...margin, text: 'Yes!' }], 'Sam'), answerRetryKey([margin, { id: 'm2', atSeconds: 3 }], 'Sam')]) {
+    assert.notEqual(other, key);
+  }
+  const packet = new Uint8Array([4, 5, 6]);
+  const first = scripted([503, 503]);
+  await postAnswer(box, packet, first.fetchImpl, 1_000, key);
+  await postAnswer(box, packet, first.fetchImpl, 1_000, answerRetryKey([{ ...margin, text: 'Yes!' }], 'Sam'));
+  assert.notDeepEqual(first.bodies[1], first.bodies[0], 'an edited Margin is sealed afresh');
+  // 413: the friend unticks something, so nothing of this answer is kept.
+  const tooBig = scripted([413, 503]);
+  const bigKey = answerRetryKey([{ id: 'big', atSeconds: 0 }], 'Sam');
+  await postAnswer(box, packet, tooBig.fetchImpl, 1_000, bigKey);
+  await postAnswer(box, packet, tooBig.fetchImpl, 1_000, bigKey);
+  assert.notDeepEqual(tooBig.bodies[1], tooBig.bodies[0], 'a refused answer is not kept');
+  // Another box never gets this box's seal.
+  const other = scripted([201]);
+  await postAnswer({ ...box, box: 'f'.repeat(32) }, packet, other.fetchImpl, 1_000, key);
+  assert.notDeepEqual(other.bodies[0], first.bodies[0]);
 });

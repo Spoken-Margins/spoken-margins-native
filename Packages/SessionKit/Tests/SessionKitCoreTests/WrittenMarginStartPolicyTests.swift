@@ -63,6 +63,21 @@ final class WrittenMarginStartPolicyTests: XCTestCase {
         }
     }
 
+    /// #6777: Write instead over a held voice writes where the source stands, and neither stops the voice nor refuses.
+    func testAVoiceAlreadyKeptForWritingIsLeftAsItIs() {
+        for entry in [Policy.Entry.onScreen, .handsFree] {
+            for isStop in [false, true] {
+                XCTAssertEqual(
+                    Policy.plan(entry: entry, sounding: .friendsMargin(isStop: isStop, place: .inPlayingItem),
+                                replyAlreadyChosen: false, voiceKeptForWriting: true),
+                    .writeAtSource, "\(entry) stop=\(isStop)")
+            }
+            XCTAssertEqual(
+                Policy.plan(entry: entry, sounding: .skimSummary, replyAlreadyChosen: false, voiceKeptForWriting: true),
+                .refuse(.returnToSource))
+        }
+    }
+
     func testTheOtherVoicesKeepTheirStartForBothEntries() {
         for entry in [Policy.Entry.onScreen, .handsFree] {
             XCTAssertEqual(Policy.plan(entry: entry, sounding: .source, replyAlreadyChosen: false), .writeAtSource)

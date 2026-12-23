@@ -112,7 +112,8 @@ public struct LiveSessionPlace: Codable, Equatable, Hashable, Sendable {
         }
         if let (value, consumed) = number(in: tokens, at: 0), consumed == tokens.count {
             if defaultUnit == .time {
-                guard allowsTime, value.rounded() == value, let place = time(ms: Int(value) * 60_000) else { return nil }
+                // Bounded in Double first: `Int(value) * 60_000` trapped on a long number (#6437).
+                guard allowsTime, value.rounded() == value, let place = LiveSessionPlace(unit: .time, value: value * 60_000) else { return nil }
                 return (place, true)
             }
             return LiveSessionPlace(unit: defaultUnit, value: value).map { ($0, true) }

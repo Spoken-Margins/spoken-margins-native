@@ -10,6 +10,7 @@
 import type { Margin } from '../../shared/model.ts';
 import { graphemes, isVoicePlaceholder } from '../../shared/placeholder.ts';
 import { findParent } from './margin-threads.ts';
+import { playsAfterOthers } from './margin-autoplay.ts';
 
 /** The cases file's `constants` and `labels` (Contracts/schemas/margins-control-center-cases.schema.json). */
 export interface ControlCenterWords {
@@ -274,9 +275,11 @@ const createdTime = (margin: Margin) => {
 /**
  * One episode's Margins (`margins`) as the rules take them, oldest first. A reply's link is followed the way the Margins
  * screen follows it (findParent: by id, then by `sharedAs`); a link that leads nowhere is a parent missing from this
- * browser. A web Margin always has a time.
+ * browser. A Margin that plays after the others (`playsAfterOthers`: a friend's before 0, or past the end of a copy `durationSeconds`
+ * long) has no time here, as in the app, whose `mediaTimeMs` is nil for `.afterOthers`: it sorts last, Next Margin passes
+ * it, and it plays when the episode ends.
  */
-export function centerMargins(margins: readonly Margin[]): CenterMargin[] {
+export function centerMargins(margins: readonly Margin[], durationSeconds?: number): CenterMargin[] {
   return [...margins]
     .map((margin, index) => ({ margin, index }))
     .sort((a, b) => createdTime(a.margin) - createdTime(b.margin) || a.index - b.index)
@@ -288,7 +291,7 @@ export function centerMargins(margins: readonly Margin[]): CenterMargin[] {
         own: ownMargin(margin),
         sender: margin.author ?? CONSTANTS.ownSender,
         parentId,
-        timeMs: Number.isFinite(margin.atSeconds) ? Math.max(0, Math.round(margin.atSeconds * 1000)) : null,
+        timeMs: playsAfterOthers(margin, durationSeconds) || !Number.isFinite(margin.atSeconds) ? null : Math.max(0, Math.round(margin.atSeconds * 1000)),
         heard: margin.heard === true,
         words: margin.text ?? null,
         starred: margin.starred === true,
@@ -313,6 +316,40 @@ export function pendingStart(atSeconds: number, time: number): 'wait' | 'play' |
   return time <= atSeconds + PENDING_GRACE_SECONDS ? 'play' : 'drop';
 }
 
+/** The Margin a tapped start waits for, and that Margin's moment as the start was tapped for it. */
+export interface StartAnchor {
+  id: string;
+  atSeconds: number;
+}
+
+/**
+ * A tapped start's anchor: the first Margin of its queue, at the moment the start was tapped for. A start on the
+ * sender's times (a share link's arrival) reads the sender's time, which placement keeps in `senderAtSeconds`; a start
+ * on this copy's times reads the Margin's time now. Undefined while that Margin is not stored: a first open of a link
+ * stores the friend's Margins after the tap (the store is awaited, the tap's sound can't be), so a start on the
+ * sender's times asks again until it is (#6416). Its answer doesn't change with placement, so asking late is the same
+ * as asking at the tap.
+ */
+export function startAnchor(queue: readonly string[], margins: readonly Margin[], episodeId: string, onSenderTimes: boolean): StartAnchor | undefined {
+  const id = queue[0];
+  const margin = id === undefined ? undefined : margins.find((m) => m.id === id && m.episodeId === episodeId);
+  if (!margin) return undefined;
+  return { id: margin.id, atSeconds: onSenderTimes ? (margin.senderAtSeconds ?? margin.atSeconds) : margin.atSeconds };
+}
+
+/**
+ * A waiting start's step (`pendingStart`), with its Margin where this listener's copy has it. Placement (#6017) may
+ * find a friend's Margin seconds after the tap, at another moment than the one the start was tapped for (the sender's,
+ * on a share link's arrival): the start moves by as much as its Margin moved, `anchorNow` being that Margin's moment
+ * now. It never moves the playhead. When placement puts the Margin behind the playhead already, what should happen is
+ * an open question (#6417): until it is answered the start keeps the moment it was tapped for, as before (#6416).
+ */
+export function startStep(atSeconds: number, anchor: StartAnchor | undefined, anchorNow: number | undefined, time: number): 'wait' | 'play' | 'drop' {
+  if (!anchor || anchorNow === undefined || !Number.isFinite(anchorNow) || anchorNow === anchor.atSeconds) return pendingStart(atSeconds, time);
+  const step = pendingStart(atSeconds + (anchorNow - anchor.atSeconds), time);
+  return step === 'drop' ? pendingStart(atSeconds, time) : step;
+}
+
 /** How far from a start's own landing a seek may report and still be that landing (a browser rounds currentTime). */
 export const START_LANDING_SLACK_SECONDS = 0.5;
 
@@ -325,14 +362,34 @@ export function startSurvivesSeek(seekTo: number, landedAt: number): boolean {
 }
 
 /**
+ * What a seek leaves behind: the Margins waiting their turn and a reading under way (`margins`), and a tapped start
+ * (`start`). A seek the listener made (a scrub, a skip, a timeline tick) leaves the Margins, and a start it didn't land
+ * on. The page's own seek that puts a newly loaded source back where the episode was (the publisher's final copy, the
+ * fallback to the original, a reload; #6017) moves nothing the listener hears, so it leaves nothing behind: a reading
+ * goes on and a tapped start still plays (#6405).
+ */
+export function seekLeaves(seek: { restoring: boolean; landedAt: number }, start?: { seekTo: number }): { margins: boolean; start: boolean } {
+  if (seek.restoring) return { margins: false, start: false };
+  return { margins: true, start: start !== undefined && !startSurvivesSeek(start.seekTo, seek.landedAt) };
+}
+
+/**
  * Where a start control goes and what it plays: a row's own lead-in, or straight into the Margin when the playhead is
  * already inside that lead-in (never backwards inside it). `queue` is what plays when playback reaches it.
  */
-export function startFor(row: Row, list: readonly Row[], autoplay: Autoplay, playheadMs: number): { seekToMs: number; atMs: number; queue: string[] } | null {
-  if (row.timeMs === null || row.startHereMs === null) return null;
+export function startFor(
+  row: Row,
+  list: readonly Row[],
+  autoplay: Autoplay,
+  playheadMs: number,
+): { seekToMs: number; atMs: number; queue: string[]; here?: true } | null {
+  // A Margin with no time in this copy plays after the others, and when tapped (SharedMarginPrompts.swift, `.afterOthers`):
+  // where the listener is, never at a made-up place (the app's jumpToImportedCommentary). Only that Margin plays.
+  if (row.timeMs === null) return { seekToMs: playheadMs, atMs: playheadMs, queue: [row.id], here: true };
+  if (row.startHereMs === null) return null;
   const inside = playheadMs >= row.startHereMs && playheadMs < row.timeMs;
   return { seekToMs: inside ? row.timeMs : row.startHereMs, atMs: row.timeMs, queue: playQueue(list, row.id, autoplay) };
 }
 
-/** The Margins tab's rows for one episode's Margins. */
-export const marginRows = (margins: readonly Margin[]): Row[] => rows(centerMargins(margins));
+/** The Margins tab's rows for one episode's Margins, on a copy `durationSeconds` long when it is known. */
+export const marginRows = (margins: readonly Margin[], durationSeconds?: number): Row[] => rows(centerMargins(margins, durationSeconds));

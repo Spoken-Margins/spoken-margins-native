@@ -110,7 +110,10 @@ struct MiniPlayerBar: View {
                         if !dynamicTypeSize.isAccessibilitySize {
                             HStack(spacing: 7) {
                                 if let draft = model.playbackDraftNumber { Text(DraftDetail.playingPrefix(draft)) } // #5523
-                                if let chapter = model.playbackChapterHeaderTitle {
+                                // On a collection's stop trail: "Stop 5 of 23" where the chapter goes (#5872).
+                                if let stopLine = model.stopTrailMiniPlayerLine {
+                                    Text(stopLine).lineLimit(1)
+                                } else if let chapter = model.playbackChapterHeaderTitle {
                                     Text(chapter).lineLimit(1)
                                 }
                                 Text(model.miniPlayerStartSlotText ?? "\(model.displayPlaybackProgressPercent)%")

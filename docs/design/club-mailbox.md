@@ -47,7 +47,7 @@ For each club, and only this:
 - **A club with no post in its first 7 days is deleted.** Nobody can fill the disk for 90 days with empty clubs.
 - **Clubs have their own cap of 5 GB, separate from share links**, so neither can crowd out the other. Past it, a new club or post gets `503 full`, which the app already treats as "couldn't right now" (the share-link rule).
 - **Per hashed network address, in memory only:** 30 requests an hour (as link uploads), and at most 200 MB of posts an hour. One address cannot fill 5 GB in less than a day.
-- Post uploads share the busy slot link uploads use, so a flood of uploads cannot starve memory (`linkSlots`).
+- Post uploads share the busy slot link uploads use, so a flood of uploads cannot starve memory (`linkSlots`). Since #6537 a post or link upload first arrives into an unlinked file in the state folder's `spool/` (at most three at once, else `503 busy`), and takes `linkSlots` only to read it back and store it, so a slow sender never holds that slot. While bytes keep coming, the 30 s read timeout moves on: an upload is cut off after 30 s with no new byte, below 4 KB/s on average, or at 3 minutes (`upload_spool.go`).
 
 ## 4. What the server logs
 
@@ -79,7 +79,7 @@ Nothing new in kind. It follows B4 section 5 line for line, and each row below b
 Read and post work like this:
 
 1. **Create:** `POST /api/v1/clubs` with the club id, the two proof hashes and the sealed header. `201`. A repeat with the same id and the same hashes answers `200`, so a retry after a lost answer works; the same id with other hashes is `409`. The id is 128 bits, so a `409` tells a stranger nothing they could not already guess.
-2. **Post:** `POST /api/v1/clubs/<id>/posts` with the post proof as a bearer value and the sealed packet as the body. `201` with the sequence number.
+2. **Post:** `POST /api/v1/clubs/<id>/posts` with the post proof as a bearer value and the sealed packet as the body. `201` with the sequence number. A post whose bytes equal a post the box already holds (live, or disabled by a report) is a retry after a lost answer: `201` with that post's number, before any cap, and nothing is stored (#6538). Every seal has a fresh nonce, so only a retry is byte-equal; a client that wants this keeps its sealed bytes for "Try again" instead of sealing again.
 3. **Fetch:** `GET /api/v1/clubs/<id>/posts?after=<n>` with the read proof returns the list `[{seq, size}]`; `GET /api/v1/clubs/<id>/posts/<seq>` returns the bytes. A phone remembers the last number it merged. It also remembers which posts it applied, because a re-send is harmless but pointless: the importer is idempotent by digest.
 4. **No delete by members** in the first version. A poster who regrets a post asks the owner or leaves it. (Follow-up if wanted: a per-post delete key returned at post time.)
 

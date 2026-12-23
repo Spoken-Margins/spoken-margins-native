@@ -8,6 +8,8 @@ Writes into App/SpokenMarginsApp/Resources/Kitten/ (committed; regenerate any ti
 Writes (committed): frontend/test_vectors.json  text -> normalized text -> phonemes -> Kitten ids
                     frontend/test_extra_vectors.json  a seeded spread of words (dictionary, compound, neural, spelled)
                                                       and normalizer inputs, for the Swift port's differential test
+                    frontend/test_normalizer_vectors.json  normalizer_table.json's inputs (export_normalizer_vectors.py
+                                                      writes it, and refreshes the line above, without the reference data)
 Needs the reference data (see frontend.py) and Kitten's voices.npz (C2_KITTEN_VOICES).
 """
 import gzip
@@ -107,3 +109,7 @@ spoken = {w: safe_word(w) for w in picked}
     "normalized": {t: normalize(t) for t in inputs},
 }, ensure_ascii=False, indent=0) + "\n")
 print(f"extra vectors: {len(picked)} words, {len(inputs)} normalizer inputs")
+
+from export_normalizer_vectors import write_table_vectors  # noqa: E402
+
+print(f"table vectors: {write_table_vectors()} normalizer_table.json inputs")

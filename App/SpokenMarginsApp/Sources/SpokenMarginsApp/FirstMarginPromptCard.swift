@@ -6,24 +6,61 @@ import SwiftUI
 struct FirstMarginPromptCard: View {
     @EnvironmentObject private var model: Gate1AppModel
     @Environment(\.firstRunGuide) private var firstRunGuide
+
+    var body: some View {
+        FirstMarginPromptCardBody(onTap: model.addFirstMargin) {
+            model.dismissFirstMarginPrompt()
+            firstRunGuide?.promptDismissed()
+        }
+    }
+}
+
+/// The card itself, with its actions passed in, so a layout test can draw it at any text size without a model (#6368).
+///
+/// At accessibility sizes it is one line to tap: the headline alone, full width, wrapping and never cut off. At
+/// accessibility5 the microphone disc and the second line squeezed "Say what you're thinking" into a column too narrow
+/// for "thinking", so it was cut off ("Say what you're t…") while the card still took a third of the screen (Test Desk
+/// on 2d259c93c). The disc and "It stays pinned to this moment." stay at every other size; VoiceOver hears both lines
+/// at every size.
+struct FirstMarginPromptCardBody: View {
+    let onTap: () -> Void
+    let onDismiss: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var risen = false
 
+    static let headline = "Say what you're thinking"
+    static let detail = "It stays pinned to this moment."
+
+    /// The largest text the card is drawn at when pinned above a text item's page (#6368): the headline then wraps to two
+    /// lines on the narrowest iPhone, and the page keeps its room. In the page (audio) it follows the listener's size.
+    static let largestPinnedTypeSize: DynamicTypeSize = .accessibility1
+
+    private var isCompact: Bool { dynamicTypeSize.isAccessibilitySize }
+
     var body: some View {
         HStack(spacing: 4) {
-            Button(action: model.addFirstMargin) {
+            Button(action: onTap) {
                 HStack(spacing: 12) {
-                    Image(systemName: "mic.fill")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(AppColors.interjectText)
-                        .frame(width: 38, height: 38)
-                        .background(AppColors.listeningAccent, in: Circle())
-                        .accessibilityHidden(true)
+                    if !isCompact {
+                        Image(systemName: "mic.fill")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(AppColors.interjectText)
+                            .frame(width: 38, height: 38)
+                            .background(AppColors.listeningAccent, in: Circle())
+                            .accessibilityHidden(true)
+                    }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Say what you're thinking").font(.headline).foregroundStyle(.white)
-                        Text("It stays pinned to this moment.")
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.85))
+                        Text(Self.headline)
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if !isCompact {
+                            Text(Self.detail)
+                                .font(.subheadline)
+                                .foregroundStyle(.white.opacity(0.85))
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     .multilineTextAlignment(.leading)
                     Spacer(minLength: 0)
@@ -32,13 +69,11 @@ struct FirstMarginPromptCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("\(Self.headline). \(Self.detail)")
             // VoiceOver listeners double-tap, so the hint says what happens (#5036).
             .accessibilityHint("Opens recording.")
             .accessibilityIdentifier("playback.firstMargin.prompt")
-            Button {
-                model.dismissFirstMarginPrompt()
-                firstRunGuide?.promptDismissed()
-            } label: {
+            Button(action: onDismiss) {
                 Image(systemName: "xmark")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.white)

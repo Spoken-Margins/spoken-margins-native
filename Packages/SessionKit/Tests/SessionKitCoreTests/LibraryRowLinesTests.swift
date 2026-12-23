@@ -54,6 +54,37 @@ final class LibraryRowLinesTests: XCTestCase {
         XCTAssertEqual(lines(row).progress, "12 min")
     }
 
+    /// The desk's run on 2026-12-17: the Library read when the player opened saved 1:20 of a 15:20 episode, the read
+    /// after landing found 3:00 in the store, and the playhead was at 4:14. Every source of the rows must give the
+    /// playing row the same words, or it reads "14 min" under the swipe, then "12 min" after the read.
+    func testThePlayingRowSaysTheSameUnderTheSwipeAtLandingAndAfterTheRead() {
+        let duration = 920_000
+        let live = (percent: 27, ms: 254_000)
+        let other = text(percent: 10) // another item, id "t"
+        func shown(_ rows: [LibraryItemRow]) -> String? { rows.first { $0.id == "p" }.map { lines($0).progress } ?? nil }
+
+        // The rows on screen when the swipe starts drawing the Library: from the read when the player opened.
+        var underSwipe = [audio(percent: 9, durationMs: duration, placeMs: 80_000), other]
+        XCTAssertTrue(underSwipe.takeLivePlace(ofItem: "p", progressPercent: live.percent, mediaTimeMs: live.ms))
+        // The read after landing: the store's place is behind the playhead.
+        var afterRead = [audio(percent: 20, durationMs: duration, placeMs: 180_000), other]
+        afterRead.takeLivePlace(ofItem: "p", progressPercent: live.percent, mediaTimeMs: live.ms)
+
+        XCTAssertEqual(shown(underSwipe), "11 min")
+        XCTAssertEqual(shown(afterRead), "11 min")
+        XCTAssertEqual(underSwipe, afterRead, "the read changes nothing the swipe already showed")
+        XCTAssertEqual(underSwipe.last, other, "only the playing item's row takes the session's place")
+    }
+
+    func testTheLivePlaceChangesNothingWithNoPlayingRowOrWhenTheRowAlreadySaysIt() {
+        var rows = [audio(percent: 27, durationMs: 920_000, placeMs: 254_000)]
+        let before = rows
+        XCTAssertFalse(rows.takeLivePlace(ofItem: nil, progressPercent: 50, mediaTimeMs: 1))
+        XCTAssertFalse(rows.takeLivePlace(ofItem: "missing", progressPercent: 50, mediaTimeMs: 1))
+        XCTAssertFalse(rows.takeLivePlace(ofItem: "p", progressPercent: 27, mediaTimeMs: 254_000))
+        XCTAssertEqual(rows, before)
+    }
+
     // MARK: Progress words
 
     func testTextInProgressSaysAboutHowMuchIsLeftAndFollowsTheSpeed() {

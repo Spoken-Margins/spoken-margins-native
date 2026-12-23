@@ -24,7 +24,7 @@ public enum SettingsInfoTopic: String, CaseIterable, Sendable {
         case .marginEndPhrase: "End a Margin by saying \u{201C}stop margin\u{201D}"
         case .episodeMapPreparation: "Prepare Chapters and Scenes Ahead"
         case .notesFolder: "Notes Folder"
-        case .listeningSignals: "Export Listening Signals"
+        case .listeningSignals: "Export Research Log"
         }
     }
 

@@ -64,6 +64,8 @@ public struct ItemDetailState: Equatable, Sendable {
         id == itemId ? text : nil
     }
     public var isNativeAudio = false
+    /// What a podcast's stored transcript is, for its words on Now (#6800). `.none` for anything that isn't recorded audio.
+    public var transcriptKind = PodcastTranscriptFollow.Kind.none
     /// A new session on this item starts on media, not on live speech (#5409): a media type, media with a file or stream
     /// (finished prepared narration among them), or the publisher's recording, which the engine adopts only at the
     /// start. Read with the detail, off the screen's render, so the shared-Margin offer knows which clock its review
@@ -81,6 +83,10 @@ public struct ItemDetailState: Equatable, Sendable {
     public var sessions: [Session] = []
     /// When the listener last added the item again (`Item.addedAgainAt`, #4178), read with the item when the detail loads.
     public var addedAgainAt: Date?
+    /// The item is marked as someone else's paper (`Item.feedbackPaper`, #5603), read with the item when the detail loads.
+    public var feedbackPaper = false
+    /// When this paper was last sent back (`Item.paperSentBackAt`, #5603).
+    public var paperSentBackAt: Date?
     /// The sessions that still decide the primary button and where Play starts (#4183): all of them, except those
     /// finished before the item was added again. `sessions` stays the whole history, listed on the screen with its Margins.
     public var continuationSessions: [Session] {

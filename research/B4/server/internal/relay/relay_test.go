@@ -394,11 +394,74 @@ func TestBusyWhenFull(t *testing.T) {
 		w.Header().Set("Content-Type", "text/html")
 	}))
 	r.MaxConcurrent = 1
+	r.SlotWait = 50 * time.Millisecond
 	done := make(chan error)
 	go func() { _, err := r.Fetch(context.Background(), srv.URL); done <- err }()
 	<-started
 	_, err := r.Fetch(context.Background(), srv.URL)
 	wantCode(t, "second fetch", err, "busy")
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Two listeners refreshing at once ask for more feeds than there are slots
+// (#6541): each refresh reads up to three. Five fetches against four slots
+// all succeed, the fifth waiting for a slot instead of answering busy.
+func TestWaitsForASlotInsteadOfBusy(t *testing.T) {
+	const slots = 4
+	var inFlight, most atomic.Int32
+	_, r, port := upstream(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		n := inFlight.Add(1)
+		defer inFlight.Add(-1)
+		for {
+			m := most.Load()
+			if n <= m || most.CompareAndSwap(m, n) {
+				break
+			}
+		}
+		time.Sleep(150 * time.Millisecond)
+		w.Header().Set("Content-Type", "application/rss+xml")
+		w.Write([]byte(rss))
+	}))
+	r.MaxConcurrent = slots
+	feed := "http://feed.test:" + strconv.Itoa(port) + "/feed.xml"
+	errs := make(chan error, slots+1)
+	for i := 0; i < slots+1; i++ {
+		go func() { _, err := r.Fetch(context.Background(), feed); errs <- err }()
+	}
+	for i := 0; i < slots+1; i++ {
+		if err := <-errs; err != nil {
+			t.Errorf("fetch %d: %v", i, err)
+		}
+	}
+	if got := most.Load(); got > slots {
+		t.Errorf("%d fetches reached the publisher at once, want at most %d", got, slots)
+	}
+}
+
+// A listener who goes away stops waiting. (The time bound itself is
+// TestBusyWhenFull's.)
+func TestWaitingFetchStopsWhenCallerLeaves(t *testing.T) {
+	release := make(chan struct{})
+	started := make(chan struct{}, 1)
+	srv, r, _ := upstream(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		started <- struct{}{}
+		<-release
+		w.Header().Set("Content-Type", "text/html")
+	}))
+	r.MaxConcurrent = 1
+	r.SlotWait = time.Hour
+	done := make(chan error)
+	go func() { _, err := r.Fetch(context.Background(), srv.URL); done <- err }()
+	<-started
+	ctx, cancel := context.WithCancel(context.Background())
+	waited := make(chan error)
+	go func() { _, err := r.Fetch(ctx, srv.URL); waited <- err }()
+	cancel()
+	wantCode(t, "fetch whose caller left", <-waited, "busy")
+
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatal(err)

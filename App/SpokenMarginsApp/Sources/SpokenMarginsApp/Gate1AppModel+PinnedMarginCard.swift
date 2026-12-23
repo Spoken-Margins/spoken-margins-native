@@ -32,6 +32,17 @@ extension Gate1AppModel {
     /// The card, or nil when the slot is free. The slot is held for the whole of a friend's listen: a review or moment
     /// keeps its card between Margins, and with auto-play on the card shows the Margin still ahead, so the title below
     /// never moves when a Margin starts or ends.
+    /// Whose card it is: a stop reached in play names its stop set (owner, 2026-12-18), a friend's Margin its friend.
+    private static func cardSubject(_ prompt: ImportedCommentaryPrompt) -> PinnedMarginCard.Subject {
+        prompt.layer.isStopLayer ? SilentMarginLanding.subject(for: prompt.layer) : .friend(SharedPacketArrival.senderName(prompt.senderLabel))
+    }
+
+    /// A crossed Margin's count, "3 of 5"; an end mark of a stop set says "Good part ends here" instead (#6468).
+    private static func cardPosition(_ prompt: ImportedCommentaryPrompt) -> String? {
+        prompt.layer.isStopLayer && prompt.interjection.isEndStop
+            ? CollectionStopTrail.endTag : PinnedMarginCard.position(prompt.index, of: prompt.count)
+    }
+
     var pinnedMarginCard: PinnedMarginCard? {
         if let playing = playingImportedCommentary {
             let stage: PinnedMarginCard.Stage
@@ -41,15 +52,19 @@ extension Gate1AppModel {
             case .paused: stage = .voicePaused
             case .failed: stage = .failed
             }
+            let trailCard = crossedTrailCard(for: playing.interjection.id)
             return PinnedMarginCard(
-                subject: .friend(SharedPacketArrival.senderName(playing.senderLabel)), stage: stage,
-                position: PinnedMarginCard.position(playing.index, of: playing.count), voiceTime: playingVoiceTime,
+                subject: Self.cardSubject(playing), stage: stage,
+                position: trailCard?.position ?? Self.cardPosition(playing), voiceTime: playingVoiceTime,
                 noun: sourceNoun, nextPress: nextMarginPress, canStartEarlier: stage == .speaking && startEarlierPlanForPlayingSharedMargin != nil)
         }
         if let pending = pendingImportedCommentary {
+            // A stop crossed on a collection's stop trail counts the trail and offers Next Stop (#5872).
+            let trailCard = crossedTrailCard(for: pending.interjection.id)
             return PinnedMarginCard(
-                subject: .friend(SharedPacketArrival.senderName(pending.senderLabel)), stage: .waitingForTap,
-                position: PinnedMarginCard.position(pending.index, of: pending.count), noun: sourceNoun)
+                subject: Self.cardSubject(pending), stage: .waitingForTap,
+                position: trailCard?.position ?? Self.cardPosition(pending), noun: sourceNoun,
+                stopTrailNext: trailCard?.next)
         }
         if let moment = marginMoment {
             let current = moment.playing ?? moment.target
@@ -160,6 +175,7 @@ extension Gate1AppModel {
     /// Margin (#460).
     func goToNextMargin() {
         guard !recordingNavigationIsLocked else { return }
+        sleepTimerFade.sourceHold.note(.listener(.leftVoice)) // the card's Next Margin (#6391)
         if marginMoment == nil, !isMediaPlaybackSnapshot {
             guard let next = nextSharedMargin else { return }
             playSharedMarginNow(next.prompt)

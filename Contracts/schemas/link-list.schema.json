@@ -11,6 +11,7 @@
     "followList": { "type": "string" },
     "by": { "type": "string", "maxLength": 40 },
     "madeBy": { "enum": ["ai", "person"] },
+    "readAloud": { "type": "boolean", "description": "How the list's stops sound when reached (#6476): true reads each note aloud, false only shows it with the tone. Absent: the item's Autoplay." },
     "entries": {
       "type": "array",
       "minItems": 1,
@@ -28,7 +29,11 @@
               "required": ["quote", "note"],
               "properties": {
                 "quote": { "type": "string", "minLength": 24, "maxLength": 1000 },
-                "note": { "type": "string" }
+                "note": { "type": "string" },
+                "heard": { "type": "boolean" },
+                "at": { "type": ["number", "string"] },
+                "chapter": { "type": "string" },
+                "end": { "type": "boolean", "description": "Where the source's useful part ends: the rest repeats (#6468). Not a place to go to; its card offers Skip the Rest." }
               }
             }
           }

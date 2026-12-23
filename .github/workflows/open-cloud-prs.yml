@@ -39,7 +39,7 @@ on:
   workflow_dispatch:
     inputs:
       branch:
-        description: 'A claude/ branch to include (every run also sweeps all recent claude/ branches)'
+        description: 'A claude/ branch to open (the run also sweeps recent claude/ branches older than 10 minutes)'
         required: false
         default: ''
 
@@ -47,10 +47,14 @@ permissions:
   contents: read
   pull-requests: read
 
-# One group per dispatched branch, so a session's dispatch is never dropped as the pending run of another; two runs that
-# race on one branch are fine (GitHub refuses the second PR and the script logs it).
+# One group for every run (#6691). Runs sweep other branches too, so two runs side by side could both open the same
+# branch's PR: GitHub did not refuse the second when both asked in the same second (#6688 and #6689, 2026-12-20, from
+# two dispatches for different branches). In one group the runs take turns, and a dispatched run leaves a branch pushed
+# in the last 10 minutes to that branch's own dispatch (scripts/open_cloud_prs.py, OWN_DISPATCH_GRACE). GitHub keeps at most one pending run and
+# cancels an older pending one, which is safe because the run that stays pending sweeps every branch when it starts,
+# the cancelled run's branch included. The script also closes a duplicate if one still appears (keep_one_pr).
 concurrency:
-  group: open-cloud-prs-${{ inputs.branch || 'all' }}
+  group: open-cloud-prs
   cancel-in-progress: false
 
 jobs:

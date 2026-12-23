@@ -669,8 +669,8 @@ def issue_sections(body: str) -> dict[str, str]:
 
 def design_text(comments: list[dict]) -> str | None:
     """The issue's newest Design comment (design_queue.is_design_comment: trusted, headed **Design**), capped, with
-    when it was posted, then each Design update posted after it (trusted, headed **Design update**), oldest first:
-    an update replaces some of the Design's values and leaves the rest standing, so the audit needs both (#5780).
+    when it was posted, then each Design update posted after it (trusted, headed **Design update** or, #6575, **Design
+    ruling**), oldest first: an update replaces some of the Design's values and leaves the rest standing, so the audit needs both (#5780).
     None when the issue has neither. The audit holds the PR to them (#3866, Done when 4)."""
     designs = [c for c in comments or [] if design_queue.is_design_comment(c)]
     newest = max(designs, key=design_queue.comment_time) if designs else None
@@ -688,7 +688,7 @@ def design_text(comments: list[dict]) -> str | None:
                     "may be in the text not shown: say so rather than calling it missing from the Design.]")
         parts.append(f"(posted {design_queue.comment_time(c) or 'at an unknown time'})\n{body}")
     if updates:
-        parts.append("Each Design update replaces only the values it names; where it differs from the Design above, "
+        parts.append("Each Design update or ruling replaces only the values it names; where it differs from the Design above, "
                      "the update is the Design.")
     return "\n\n".join(parts)
 
@@ -1351,10 +1351,12 @@ def rerun_merge_policy(head: str) -> str:
     The check reads the audit when it runs, so it stays red until it runs again. A workflow_dispatch run's check does
     not satisfy a required check, so this re-runs the PR's own pull_request run, which keeps its event. Returns what
     happened, for the log. Nothing to re-run (no run yet, or main without the workflow) is not a failure; a run still
-    going is left alone, since it may already have read the audit."""
+    going is left alone, since it may already have read the audit. A skipped run is never the one re-run: a run whose
+    job its `if` skipped posts no merge policy status when re-run, so the newest run that wasn't skipped is the one. The
+    workflow runs on every same-repository `edited` event (#5699), so a skip never queues behind an edit."""
     try:
         res = run(["gh", "api", f"repos/{REPO}/actions/workflows/{MERGE_POLICY_WORKFLOW}/runs"
-                   f"?event=pull_request&head_sha={head}&per_page=5"], cwd=REPO_ROOT, check=False)
+                   f"?event=pull_request&head_sha={head}&per_page=30"], cwd=REPO_ROOT, check=False)
     except (OSError, subprocess.SubprocessError) as exc:
         return f"merge policy re-run failed: {str(exc)[:80]}"
     if res.returncode:
@@ -1364,6 +1366,7 @@ def rerun_merge_policy(head: str) -> str:
         runs = json.loads(res.stdout or "{}").get("workflow_runs") or []
     except ValueError:
         return "merge policy re-run failed: the run list was not JSON"
+    runs = [r for r in runs if r.get("conclusion") != "skipped"]
     if not runs:
         return "no merge policy check to re-run"
     newest = max(runs, key=lambda r: r.get("created_at") or "")

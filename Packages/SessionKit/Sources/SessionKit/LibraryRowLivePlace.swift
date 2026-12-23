@@ -14,3 +14,23 @@ extension LibraryItemRow {
         continuationMediaTimeMs = mediaTimeMs.map { max(0, $0) }
     }
 }
+
+extension Array where Element == LibraryItemRow {
+    /// Gives the playing item's row the session's place, wherever the Library's rows come from: the rows already shown
+    /// when a swipe back first draws the Library under the player, the rows `openHome` lands on, and the rows a Library
+    /// read builds from the store (#6276). The store's place is saved now and then, so it can be behind the playhead; a
+    /// read that put it back over the live place made the row read "11 min", then "12 min". With one rule at every
+    /// source the row says the same under the swipe, at landing and after the read.
+    ///
+    /// - Parameter itemId: the session's item; nil, or an item with no row, changes nothing.
+    /// - Returns: true when the row changed, so a caller can leave a published list alone when nothing did.
+    @discardableResult
+    public mutating func takeLivePlace(ofItem itemId: String?, progressPercent: Int, mediaTimeMs: Int?) -> Bool {
+        guard let itemId, let index = firstIndex(where: { $0.id == itemId }) else { return false }
+        var row = self[index]
+        row.takeLivePlace(progressPercent: progressPercent, mediaTimeMs: mediaTimeMs)
+        guard row != self[index] else { return false }
+        self[index] = row
+        return true
+    }
+}

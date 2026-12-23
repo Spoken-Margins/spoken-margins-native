@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """Design queue (#3866): which `needs-design` issues the design pass takes next, as one batch. Stdlib, Python 3.9+.
 
-An issue that changes what a listener sees or hears carries `needs-design` until an Opus pass posts its **Design**
+An issue that changes what a listener sees or hears carries `needs-design` until a design pass posts its **Design**
 comment (owner, 2026-11-09). On 2026-11-12 the backlog comb found 56 such issues and not one Design comment: the
 routine #3866 asked for had never been built past its label. The Claude Mac worker (ops/claude/sm_claude_worker.py)
 now runs a design pass when it has no PR or Mac issue to work on, and this script picks what that pass designs.
 
   scripts/design_queue.py           print the next batch and what is waiting; change nothing
   scripts/design_queue.py --json    the same for scripts
-  scripts/design_queue.py --cloud   the batch a cloud Opus thread takes: only issues labelled over CLOUD_AFTER ago
+  scripts/design_queue.py --cloud   the batch a cloud thread takes: only issues labelled over CLOUD_AFTER ago
 
 Who designs (2026-11-29): the Mac worker takes a batch only when it has no PR or `where:mac` issue to work on, and on
 2026-11-28 eight `where:mac` issues kept it from ever reaching 21 `needs-design` issues. So the hourly dispatch also
-runs `--cloud` and starts one cloud Opus thread on the batch it prints (.claude/skills/dispatch/SKILL.md, step 4,
+runs `--cloud` and starts one cloud thread on the batch it prints (.claude/skills/dispatch/SKILL.md, step 4,
 with ops/claude/design-pass-brief.md). An issue becomes cloud work once its `needs-design` label is CLOUD_AFTER old
 and the Mac has not taken it; the cloud thread claims each member with `in-progress`, which the Mac worker skips.
 
@@ -72,8 +72,10 @@ CLOUD_AFTER = dt.timedelta(hours=4)             # a label this old that the Mac 
 DESIGN_HEAD = re.compile(r'^\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*Design\s*(?:\*\*|__)?\s*(?:$|[(:—–-]|\*\*|__)')
 # A Design update replaces some values of the Design above it and leaves the rest standing: "**Design update
 # (2026-12-04): …**". It is not a Design on its own, so it never answers `needs-design` (#5780's audit missed one).
+# A design pass answering an audit has headed the same kind of amendment "**Design ruling**" (#5603, #5873), so both
+# headings are read (#6575); the audit sees either.
 DESIGN_UPDATE_HEAD = re.compile(
-    r'^\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*Design\s+update\s*(?:\*\*|__)?\s*(?:$|[(:—–-]|\*\*|__)', re.I)
+    r'^\s*(?:#{1,6}\s*)?(?:\*\*|__)?\s*Design\s+(?:update|ruling)\s*(?:\*\*|__)?\s*(?:$|[(:—–-]|\*\*|__)', re.I)
 # The Mac worker's note or a cloud design thread's (2026-11-29), so both pace a batch the same way.
 STOP_NOTE = re.compile(r'Thread "[^"\n]+" stopping: design pass, (\d+) of (\d+) designed')
 FAULT_NOTE = re.compile(r'Thread "Claude Mac worker \d+" stopping: design pass not run\b')   # never reached the model
@@ -109,7 +111,7 @@ def is_design_comment(comment: dict) -> bool:
 
 
 def is_design_update(comment: dict) -> bool:
-    """A trusted comment whose heading is **Design update**."""
+    """A trusted comment whose heading is **Design update** or **Design ruling**: an amendment to the Design."""
     return comment_trust.trusted(comment) and bool(DESIGN_UPDATE_HEAD.match(first_line(comment.get('body') or '')))
 
 

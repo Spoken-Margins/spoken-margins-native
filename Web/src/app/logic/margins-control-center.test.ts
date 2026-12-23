@@ -152,6 +152,28 @@ test('a tapped start waits for its Margin, plays on reaching it, and is dropped 
   assert.equal(mcc.pendingStart(100, 103.1), 'drop');
 });
 
+test('a tapped start waits for its Margin where placement put it in this copy, not at the sender’s time (#6416)', () => {
+  // Tapped for the sender's 5:00; placement then finds the Margin at 5:30 in this listener's copy (30 s more ads).
+  const anchor = { id: 'm', atSeconds: 300 };
+  assert.equal(mcc.startStep(300, anchor, 330, 300), 'wait');
+  assert.equal(mcc.startStep(300, anchor, 330, 329), 'wait');
+  assert.equal(mcc.startStep(300, anchor, 330, 330), 'play');
+  // 30 s fewer ads: the Margin is at 4:30, still ahead of the playhead at 4:20.
+  assert.equal(mcc.startStep(300, anchor, 270, 260), 'wait');
+  assert.equal(mcc.startStep(300, anchor, 270, 270.2), 'play');
+  // A start tapped for a thread's moment whose first Margin to play sits later: it moves by as much as that Margin did.
+  assert.equal(mcc.startStep(300, { id: 'r', atSeconds: 312 }, 342, 300), 'wait');
+  assert.equal(mcc.startStep(300, { id: 'r', atSeconds: 312 }, 342, 330), 'play');
+  // Nothing placed (or placed where it was): the moment it was tapped for.
+  assert.equal(mcc.startStep(300, anchor, 300, 300), 'play');
+  assert.equal(mcc.startStep(300, anchor, undefined, 300), 'play');
+  assert.equal(mcc.startStep(300, undefined, undefined, 300), 'play');
+  // Placement puts it behind the playhead already (4:30 with the playhead at 4:40): what should happen is open
+  // (#6417), so the start keeps the moment it was tapped for, as before.
+  assert.equal(mcc.startStep(300, anchor, 270, 280), 'wait');
+  assert.equal(mcc.startStep(300, anchor, 270, 300), 'play');
+});
+
 test('a tapped start is left behind by any seek but its own (audit 5 on #4505)', () => {
   // "Jump to this Margin" at 10:00 moves to its lead-in at 9:40; that seek keeps the start, as its browser may round it.
   assert.equal(mcc.startSurvivesSeek(580, 580), true);
@@ -159,6 +181,18 @@ test('a tapped start is left behind by any seek but its own (audit 5 on #4505)',
   // The listener then scrubs back to 2:00, or a little way on: the Margin must not play by itself eight minutes later.
   assert.equal(mcc.startSurvivesSeek(580, 120), false);
   assert.equal(mcc.startSurvivesSeek(580, 595), false);
+});
+
+test('putting a new copy back where it was leaves nothing behind; a listener’s seek leaves the Margins and a start it moved off (#6405)', () => {
+  // The final copy arrives 2 s after a start that landed at 0:06: the page puts it back at 0:08.
+  assert.deepEqual(mcc.seekLeaves({ restoring: true, landedAt: 8 }, { seekTo: 6 }), { margins: false, start: false });
+  // ... or during a reading, with no start waiting.
+  assert.deepEqual(mcc.seekLeaves({ restoring: true, landedAt: 3.1 }), { margins: false, start: false });
+  // The listener scrubs: the reading and the Margins waiting their turn stop, and a start it moved off goes.
+  assert.deepEqual(mcc.seekLeaves({ restoring: false, landedAt: 120 }, { seekTo: 580 }), { margins: true, start: true });
+  // The start's own seek keeps it (a browser may round where it lands).
+  assert.deepEqual(mcc.seekLeaves({ restoring: false, landedAt: 580.3 }, { seekTo: 580 }), { margins: true, start: false });
+  assert.deepEqual(mcc.seekLeaves({ restoring: false, landedAt: 50 }), { margins: true, start: false });
 });
 
 test('a row’s start control goes to its lead-in, or straight in from inside the lead-in, never back', () => {
@@ -179,4 +213,51 @@ test('hearing of a web Margin: yours, heard, unheard', () => {
   assert.equal(mcc.hearingOf({ ...base, id: 'o' }), 'yours');
   assert.equal(mcc.hearingOf({ ...base, id: 'h', author: 'Sam', heard: true }), 'heard');
   assert.equal(mcc.hearingOf({ ...base, id: 'u', author: 'Sam' }), 'unheard');
+});
+
+test('a Margin that plays after the others has no time in the rows: it sorts last and Next Margin passes it (#6556)', () => {
+  const at = (id: string, atSeconds: number): Margin => ({ id, episodeId: 'e', atSeconds, createdAt: '2026-12-18T10:00:00Z', author: 'Sam', text: id });
+  const list = [at('past', 185), at('mid', 90), at('end', 180), at('before', -2)];
+  const rows = mcc.marginRows(list, 180);
+  assert.deepEqual(rows.map((r) => [r.id, r.timeMs]), [['mid', 90000], ['end', 180000], ['past', null], ['before', null]]);
+  // After the Margin at the end, nothing is ahead: the ones after the others play when the episode ends.
+  assert.equal(mcc.nextMargin(180000, rows, 'unheard'), null);
+  assert.equal(mcc.nextMargin(100000, rows, 'unheard')?.firstToPlayId, 'end');
+  // With the length unknown, only one before 0 has no time.
+  assert.deepEqual(mcc.marginRows(list).map((r) => r.timeMs), [90000, 180000, 185000, null]);
+});
+
+test('a Margin with no time in this copy plays where the listener is when tapped, and only that Margin (#6556)', () => {
+  const at = (id: string, atSeconds: number): Margin => ({ id, episodeId: 'e', atSeconds, createdAt: '2026-12-18T10:00:00Z', author: 'Sam', text: id });
+  const rows = mcc.marginRows([at('mid', 90), at('past', 185)], 180);
+  const past = rows.find((r) => r.id === 'past');
+  assert.ok(past);
+  assert.deepEqual(mcc.startFor(past, rows, 'all', 42_000), { seekToMs: 42_000, atMs: 42_000, queue: ['past'], here: true });
+  // A Margin with a time still starts at its lead-in.
+  const mid = rows.find((r) => r.id === 'mid');
+  assert.ok(mid);
+  assert.equal(mcc.startFor(mid, rows, 'all', 0)?.here, undefined);
+  // Your own Margin keeps its time, even past the end.
+  const own: Margin = { id: 'own', episodeId: 'e', atSeconds: 185, createdAt: '2026-12-18T10:00:00Z', text: 'own' };
+  assert.equal(mcc.marginRows([own], 180)[0]?.timeMs, 185_000);
+});
+
+test('a start tapped on a link’s first open finds its Margin once the friend’s Margins are stored (#6416)', () => {
+  // The arrival stores the friend's Margins after the tap; until then the start has no anchor and keeps its moment.
+  const friend = { id: 'f', episodeId: 'e', atSeconds: 604 } as Margin;
+  assert.equal(mcc.startAnchor(['f'], [], 'e', true), undefined);
+  // Stored, then placed 17 s later in this copy: on the sender's times the anchor is still the tapped-for moment, so
+  // the start moves with placement (startStep), as it does for a start whose Margin was stored at the tap.
+  const placed = { ...friend, atSeconds: 621, senderAtSeconds: 604 } as Margin;
+  for (const margins of [[friend], [placed]]) {
+    const anchor = mcc.startAnchor(['f'], margins, 'e', true);
+    assert.deepEqual(anchor, { id: 'f', atSeconds: 604 });
+    assert.equal(mcc.startStep(600, anchor, 621, 604.2), 'wait');
+    assert.equal(mcc.startStep(600, anchor, 621, 617), 'play');
+  }
+  // On this copy's times (a start tapped in Now Playing) it is the Margin's moment now.
+  assert.deepEqual(mcc.startAnchor(['f'], [placed], 'e', false), { id: 'f', atSeconds: 621 });
+  // Another episode's Margin, or an empty queue, is no anchor.
+  assert.equal(mcc.startAnchor(['f'], [placed], 'other', true), undefined);
+  assert.equal(mcc.startAnchor([], [placed], 'e', true), undefined);
 });

@@ -17,8 +17,10 @@ const D1 = 'a'.repeat(64);
 const D2 = 'b'.repeat(64);
 const ep = 'ep';
 
-const friend = (n: number, digest = D1, author = 'Ana', at = '2026-11-01T10:00:00Z'): Margin =>
-  ({ id: packetMarginId(digest, `m${n}`), episodeId: ep, atSeconds: n * 10, createdAt: at, text: `friend ${n}`, author });
+const friend = (n: number, digest = D1, author = 'Ana', at = '2026-11-01T10:00:00Z', heard = false): Margin =>
+  ({ id: packetMarginId(digest, `m${n}`), episodeId: ep, atSeconds: n * 10, createdAt: at, text: `friend ${n}`, author, ...(heard && { heard: true as const }) });
+/** A friend's Margin already heard: "That was X's last Margin" needs every one heard (#5857). */
+const heardFriend = (n: number): Margin => friend(n, D1, 'Ana', '2026-11-01T10:00:00Z', true);
 const own = (id: string, at: string, extra: Partial<Margin> = {}): Margin =>
   ({ id, episodeId: ep, atSeconds: 5, createdAt: at, text: id, ...extra });
 const ids = (list: Margin[]): string[] => list.map((m) => m.id);
@@ -148,7 +150,7 @@ test('saved card: it replaces the after-last card; an episode that can\'t play k
   const countdown = cueFor(margins, 15, 'Ana');
   assert.equal(countdown?.kind, 'countdown');
   assert.deepEqual(savedMarginCard(margins, countdown), { sentence: SAVED('Ana') });
-  const after = cueFor(margins, 999, 'Ana');
+  const after = cueFor([heardFriend(1), heardFriend(9), mine], 999, 'Ana');
   assert.equal(after?.kind, 'after-last');
   assert.deepEqual(savedMarginCard(margins, after), { sentence: SAVED('Ana') });
   const failed = cueFor(margins, 15, 'Ana', { failed: true, heardWithoutEpisode: false });
@@ -187,7 +189,7 @@ test('#4092 now card: two Skips from the saved card still reach the Margin in tw
 });
 
 test('#4092 now card: after the last Margin the sentence is alone; an episode that can\'t play keeps its card; no cue is the sentence alone', () => {
-  const margins = [friend(1), mine];
+  const margins = [heardFriend(1), mine];
   const after = cueFor(margins, 999, 'Ana');
   assert.equal(after?.kind, 'after-last');
   assert.deepEqual(nowCard(margins, after, true), { saved: SAVED('Ana') });

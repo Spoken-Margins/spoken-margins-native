@@ -99,8 +99,8 @@ final class WrittenMarginTapAppTests: XCTestCase {
 
     // #6414: Siri's Add Margin while a friend's Margin plays answers her at her place, and her voice plays on after the
     // save; the app's screen stays where it was. Before the fix the intent took the pencil's Reply path, which stopped her
-    // voice and set the screen to the player. Removing the resume in `addWrittenMargin`'s defer leaves her paused and
-    // held, and fails the "plays on" asserts.
+    // voice and set the screen to the player. Removing `playOnVoiceHeldForWriting` from the save
+    // leaves her paused, and fails the "plays on" asserts.
     func testSiriAddMarginWhileAFriendsMarginPlaysAnswersHerAndHerVoicePlaysOn() async throws {
         let fixture = try await ReturnFixture.make(sourcePlaying: true, writtenWords: uniqueWords())
         defer { fixture.cleanUp() }
@@ -119,6 +119,7 @@ final class WrittenMarginTapAppTests: XCTestCase {
         XCTAssertEqual(model.playingImportedCommentary?.id, playing.id, "her Margin is still the one up: \(String(describing: model.lastError))")
         XCTAssertFalse(model.importedCommentaryIsPaused, "her voice plays on after the save")
         XCTAssertNil(model.heldMarginVoice, "nothing is left held")
+        XCTAssertNil(model.marginCapture.voiceHeldForWriting, "nor kept for later")
         XCTAssertEqual(model.screen, .home, "a hands-free Margin does not move the app's screen")
         XCTAssertNil(model.writtenMarginDraft, "the draft closed with the save")
         let saved = try XCTUnwrap(model.store).loadInterjections(sessionId: sessionId).filter { $0.captureKind == .written }

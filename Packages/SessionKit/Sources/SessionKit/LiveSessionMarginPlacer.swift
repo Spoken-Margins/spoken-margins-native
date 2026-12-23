@@ -29,6 +29,25 @@ public enum LiveSessionMarginPlacer {
         try placeLinked(margins, itemId: itemId, repository: repository, now: now).map(\.saved)
     }
 
+    /// The one session that holds every live session's Margins on `itemId`. A Margin id is numbered per session, so code
+    /// that finds a live session's saved Margin by id looks only in this session (#6435): another session of the same
+    /// item can hold a Margin with the same bare id.
+    public static func sessionId(itemId: String) -> String {
+        "session-\(itemId)-live-session"
+    }
+
+    /// Whether `margin` is one this placer wrote: in its item's live-session session. Only such a Margin can be the
+    /// saved Margin a `LiveSessionRecord` link names (#6435).
+    public static func placed(_ margin: Interjection) -> Bool {
+        margin.sessionId == sessionId(itemId: margin.itemId)
+    }
+
+    /// The key for a record's link to a saved Margin, unique across the Library: the saved id inside the item's
+    /// live-session session. It equals `Interjection.sessionScopedId` of that Margin.
+    public static func savedKey(itemId: String, savedId: String) -> String {
+        Interjection.sessionScopedId(sessionId: sessionId(itemId: itemId), id: savedId)
+    }
+
     /// `place`, with each written Margin paired with the live Margin it came from, for `LiveSessionRecord`.
     public static func placeLinked(
         _ margins: [LiveSessionAlignment.Placed],
@@ -46,7 +65,7 @@ public enum LiveSessionMarginPlacer {
         let durationMs = media?.durationMs
         let startedAt = now()
         var session = Session(
-            id: "session-\(itemId)-live-session",
+            id: sessionId(itemId: itemId),
             itemId: itemId,
             createdAt: startedAt,
             updatedAt: startedAt,

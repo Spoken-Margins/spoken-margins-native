@@ -20,6 +20,8 @@ struct LiveSessionPhotoThumbnail: View {
     enum Surface {
         case listening
         case page
+        /// On a `captureBackground` card, which is pale in both appearances (#6739).
+        case captureCard
     }
 
     private enum Loaded {
@@ -31,10 +33,10 @@ struct LiveSessionPhotoThumbnail: View {
     var body: some View {
         content
             .frame(width: isSquare ? height : nil, height: height)
-            .background(surface == .page ? Color.clear : AppColors.watchControl)
+            .background(surface == .listening ? AppColors.watchControl : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             .overlay {
-                if case .missing = loaded, surface == .page {
+                if case .missing = loaded, surface != .listening {
                     RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(AppColors.border, lineWidth: 1)
                 }
             }
@@ -54,8 +56,11 @@ struct LiveSessionPhotoThumbnail: View {
                 Image(uiImage: image).resizable().scaledToFit()
             }
         case .missing:
-            Image(systemName: "camera")
-                .foregroundStyle(surface == .page ? AppColors.secondaryText : AppColors.watchSecondary)
+            switch surface {
+            case .listening: Image(systemName: "camera").foregroundStyle(AppColors.watchSecondary)
+            case .page: Image(systemName: "camera").foregroundStyle(AppColors.secondaryText)
+            case .captureCard: Image(systemName: "camera").foregroundStyle(AppColors.captureSecondaryText)
+            }
         case .loading:
             Color.clear
         }

@@ -29,10 +29,10 @@ final class FollowingDismissMessagesTests: XCTestCase {
         }
     }
 
-    /// #4285: a followed show's episode says "Not for me"; a Quick Folder file keeps "Dismiss".
+    /// #4285: a followed show's episode says "Not this episode" (#5875); a Quick Folder file keeps "Dismiss".
     func testAFollowedEpisodeSaysNotForMeAndAFileSaysDismiss() {
-        XCTAssertEqual(FollowingDismissMessages.actionTitle(isFollowedEntry: true), "Not for me")
-        XCTAssertEqual(FollowingDismissMessages.actionSystemImage(isFollowedEntry: true), "hand.thumbsdown")
+        XCTAssertEqual(FollowingDismissMessages.actionTitle(isFollowedEntry: true), "Not this episode")
+        XCTAssertEqual(FollowingDismissMessages.actionSystemImage(isFollowedEntry: true), "xmark")
         XCTAssertEqual(FollowingDismissMessages.actionTitle(isFollowedEntry: false), "Dismiss")
         XCTAssertEqual(FollowingDismissMessages.actionSystemImage(isFollowedEntry: false), "xmark")
     }
@@ -40,12 +40,12 @@ final class FollowingDismissMessagesTests: XCTestCase {
     func testTheNotForMeBannerIsShortenedLikeDismiss() {
         let limit = ManualCompletionMessages.maxTitleCharacters
         let table: [(name: String, title: String, message: String, label: String)] = [
-            ("plain", "The Long Article", "Not for me: The Long Article.", "Undo Not for me, The Long Article"),
-            ("one over", String(repeating: "a", count: limit + 1), "Not for me: \(String(repeating: "a", count: limit))….", "Undo Not for me, \(String(repeating: "a", count: limit + 1))"),
-            ("line break", "Part one\nPart two", "Not for me: Part one Part two.", "Undo Not for me, Part one Part two"),
-            ("runs of blanks", "  Part   one \t two  ", "Not for me: Part one two.", "Undo Not for me, Part one two"),
-            ("empty", "", "Not for me.", "Undo Not for me"),
-            ("only blanks", " \n\t ", "Not for me.", "Undo Not for me"),
+            ("plain", "The Long Article", "Not this episode: The Long Article.", "Undo Not this episode, The Long Article"),
+            ("one over", String(repeating: "a", count: limit + 1), "Not this episode: \(String(repeating: "a", count: limit))….", "Undo Not this episode, \(String(repeating: "a", count: limit + 1))"),
+            ("line break", "Part one\nPart two", "Not this episode: Part one Part two.", "Undo Not this episode, Part one Part two"),
+            ("runs of blanks", "  Part   one \t two  ", "Not this episode: Part one two.", "Undo Not this episode, Part one two"),
+            ("empty", "", "Not this episode.", "Undo Not this episode"),
+            ("only blanks", " \n\t ", "Not this episode.", "Undo Not this episode"),
         ]
         for row in table {
             XCTAssertEqual(FollowingDismissMessages.notForMe(title: row.title), row.message, row.name)

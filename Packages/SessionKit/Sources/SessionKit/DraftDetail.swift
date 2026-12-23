@@ -49,14 +49,33 @@ public struct DraftDetail: Equatable, Sendable {
         public var otherMarginCount: Int
         /// "Add as draft 3": the number this item would take.
         public var wouldBeNumber: Int
+        /// Why it was asked: the same title, or most of the same words under another name (#6006).
+        public var reason: DraftLink.AskReason
+        /// For `similarWords`: the share of the other document's words this one keeps, 0...1.
+        public var sameWordsShare: Double?
 
-        public init(otherId: String, otherTitle: String, otherAddedAt: Date?, otherTextCharacterCount: Int?, otherMarginCount: Int, wouldBeNumber: Int) {
+        public init(
+            otherId: String, otherTitle: String, otherAddedAt: Date?, otherTextCharacterCount: Int?, otherMarginCount: Int,
+            wouldBeNumber: Int, reason: DraftLink.AskReason = .sameTitle, sameWordsShare: Double? = nil
+        ) {
             self.otherId = otherId
             self.otherTitle = otherTitle
             self.otherAddedAt = otherAddedAt
             self.otherTextCharacterCount = otherTextCharacterCount
             self.otherMarginCount = otherMarginCount
             self.wouldBeNumber = wouldBeNumber
+            self.reason = reason
+            self.sameWordsShare = sameWordsShare
+        }
+
+        /// The panel's eyebrow: "Same title", or "Looks like a new draft".
+        public var eyebrow: String { reason == .similarWords ? "Looks like a new draft" : "Same title" }
+        /// The end of "This one"'s footnote: "82% the same words", or "mostly new words" when under the share that would
+        /// have linked it (`DraftMatch.linkThreshold`). A PDF is asked about at any share (#6006), so the words must say
+        /// what is true.
+        public var sameWordsLine: String {
+            guard let share = sameWordsShare, share >= DraftMatch.linkThreshold else { return "mostly new words" }
+            return "\(Int((min(1, max(0, share)) * 100).rounded()))% the same words"
         }
     }
 
@@ -74,8 +93,14 @@ public struct DraftDetail: Equatable, Sendable {
     /// The item's text length, for a moved Margin's percent.
     public var textCharacterCount: Int?
     public var question: Question?
+    /// "Hear what changed" (#6006): this draft's changes against the draft before it. Nil for a first draft, an item with
+    /// no draft before it, or when the earlier text can't be read.
+    public var changes: DraftChangesPlan?
 
     public init() {}
+
+    /// The plan when the run is offered: a change, and not mostly rewritten.
+    public var offeredChanges: DraftChangesPlan? { changes?.isOffered == true ? changes : nil }
 
     /// The draft line shows only when the document has more than one draft.
     public var showsDraftLine: Bool { number != nil && total > 1 }

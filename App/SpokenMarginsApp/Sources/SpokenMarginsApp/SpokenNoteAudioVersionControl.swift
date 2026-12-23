@@ -46,6 +46,26 @@ struct SpokenNoteAudioVersionControl: View {
             ))
             .accessibilityIdentifier(placement.identifier)
 
+            // The caption keeps the room of its longest state (#6479): making, ready, hot and failed arrive on their
+            // own, and a taller caption pushed Play note (and Listening options' rows) under the listener's finger.
+            KeepsRoom(alignment: .topLeading) {
+                ZStack(alignment: .topLeading) {
+                    ForEach(Array(SpokenNoteCleanState.everyCaptionShape.enumerated()), id: \.offset) { _, shape in
+                        captionLines(SpokenNoteCleanWords.caption(shape, version: clean.version),
+                                     tryAgain: shape.offersTryAgain, blocked: true)
+                    }
+                }
+            } content: {
+                captionLines(caption, tryAgain: state.offersTryAgain, blocked: blocked)
+            }
+        }
+        .modifier(PlacementStyle(placement: placement))
+        .accessibilityElement(children: .contain)
+    }
+
+    /// The caption's lines and, for a version that failed, Try again.
+    private func captionLines(_ caption: (line: String, second: String?), tryAgain: Bool, blocked: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             Text(caption.line)
                 .font(.footnote)
                 .foregroundStyle(secondary)
@@ -57,15 +77,14 @@ struct SpokenNoteAudioVersionControl: View {
                     .foregroundStyle(secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if state.offersTryAgain {
+            if tryAgain {
                 Button(SpokenNoteCleanWords.tryAgain) { clean.tryAgain(noteId: noteId) }
                     .font(.footnote.weight(.semibold))
                     .disabled(blocked)
                     .accessibilityIdentifier("\(placement.identifier).tryAgain")
             }
         }
-        .modifier(PlacementStyle(placement: placement))
-        .accessibilityElement(children: .contain)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var secondary: Color {

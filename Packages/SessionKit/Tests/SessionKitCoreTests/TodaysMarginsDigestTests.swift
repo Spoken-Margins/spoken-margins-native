@@ -188,9 +188,10 @@ final class TodaysMarginsDigestTests: XCTestCase {
         session.margins = [liveMargin("live-1", at: madeMorning)]
         let record = LiveSessionRecord(itemId: "item", session: session, transcript: nil, placed: [], savedMarginIds: ["live-1": "stored-1"])
         let madeAt = TodaysMarginsDigest.madeAt(records: [record])
-        XCTAssertEqual(madeAt, ["stored-1": madeMorning])
+        XCTAssertEqual(madeAt, [LiveSessionMarginPlacer.savedKey(itemId: "item", savedId: "stored-1"): madeMorning])
         // The database copy carries the save time, a day later.
-        let stored = margin("stored-1", at: saved)
+        var stored = margin("stored-1", at: saved)
+        stored.sessionId = LiveSessionMarginPlacer.sessionId(itemId: "item")
         let another = margin("lib-noon", at: date("2026-11-12T11:00:00Z"))
 
         let made = TodaysMarginsDigest.entries(
@@ -203,6 +204,11 @@ final class TodaysMarginsDigestTests: XCTestCase {
         XCTAssertEqual(nextDay, [], "saved on the 13th, made on the 12th: not a Margin of the 13th")
         let withoutRecord = TodaysMarginsDigest.entries(from: [(stored, "Meeting item", nil)], on: saved, calendar: calendar)
         XCTAssertEqual(withoutRecord.map(\.id), ["stored-1"], "with no record the stored time is all there is")
+
+        // Ids are numbered per session (#6435): another session's Margin with the same bare id keeps its own time.
+        let sameIdElsewhere = margin("stored-1", at: saved)
+        let elsewhere = TodaysMarginsDigest.entries(from: [(sameIdElsewhere, "Other", nil)], on: saved, calendar: calendar, madeAt: madeAt)
+        XCTAssertEqual(elsewhere.map(\.takenAt), [saved], "another session's Margin took the live session's time")
     }
 
     func testRecordsWithoutLinksAndLinksToUnknownMarginsAddNothing() {
@@ -229,7 +235,10 @@ final class TodaysMarginsDigestTests: XCTestCase {
         let folder = directory.appending(path: "LiveSessions", directoryHint: .isDirectory)
         try Data("not json".utf8).write(to: folder.appending(path: "broken.json"))
         XCTAssertEqual(LiveSessionRecord.loadAll(from: directory).count, 2)
-        XCTAssertEqual(TodaysMarginsDigest.madeAt(records: LiveSessionRecord.loadAll(from: directory)), ["sa1": made, "sb1": made])
+        XCTAssertEqual(TodaysMarginsDigest.madeAt(records: LiveSessionRecord.loadAll(from: directory)), [
+            LiveSessionMarginPlacer.savedKey(itemId: "item-a", savedId: "sa1"): made,
+            LiveSessionMarginPlacer.savedKey(itemId: "item-b", savedId: "sb1"): made,
+        ])
         XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appending(path: "broken.json").path))
         XCTAssertEqual(LiveSessionRecord.loadAll(from: directory.appending(path: "missing")), [])
     }

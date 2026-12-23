@@ -6,6 +6,11 @@ import plistlib
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
+# A ceiling, never the expected time (the check takes about a second). The app phase runs this right after the
+# simulator boots, when a hosted Mac's load average reads 120 to 270; a 15-second limit there ended 6 branch-t3 runs
+# in 30 days as runner faults with nothing wrong in the bundle (#6547). Below verify-tests.py's 180 s step budget, so
+# this script's own error is the one that names a hang.
+PREPROCESSOR_CHECK_CEILING_SECONDS = 150
 
 
 def inspect_bundle(app):
@@ -39,7 +44,8 @@ def main():
     parser.add_argument('app', type=Path)
     args = parser.parse_args()
     resource = inspect_bundle(args.app)
-    subprocess.run(['node', str(ROOT / 'scripts/check-share-preprocessor.cjs'), str(resource)], check=True, timeout=15)
+    subprocess.run(['node', str(ROOT / 'scripts/check-share-preprocessor.cjs'), str(resource)], check=True,
+                   timeout=PREPROCESSOR_CHECK_CEILING_SECONDS)
     print('Built app UTI and share-extension metadata: passed')
     # The Siri phrases (#4814): a build that drops them fails here, not on the owner's phone.
     import app_shortcuts_bundle

@@ -1,0 +1,11 @@
+The sample paper offered on the first-run "A PDF or doc" sheet (#5603):
+
+Carey MA, Steiner KL, Petri WA Jr (2020) Ten simple rules for reading a scientific paper.
+PLoS Comput Biol 16(7): e1008032. https://doi.org/10.1371/journal.pcbi.1008032
+
+Copyright: © 2020 Carey et al. This is an open access article distributed under the terms of the
+Creative Commons Attribution License, which permits unrestricted use, distribution, and reproduction
+in any medium, provided the original author and source are credited.
+License: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+
+The file is the publisher's own PDF, unchanged.

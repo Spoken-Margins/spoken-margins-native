@@ -8,8 +8,8 @@ import Vision
 /// page number is SessionKit's, so it is tested on the host; this type only turns Vision's output into its input.
 enum LiveSessionPagePhotoReader {
     enum Outcome: Equatable, Sendable {
-        /// The picture was read. `nil` means it has no page number to offer.
-        case read(LiveSessionPlace?)
+        /// The picture was read: every checkpoint it offers, a page number or a player's time (#5838), maybe none.
+        case read([LiveSessionPlace])
         /// The file is gone or could not be read. Nothing is recorded, so a later screen may try again.
         case unreadable
     }
@@ -42,6 +42,6 @@ enum LiveSessionPagePhotoReader {
                 width: Double(box.width), height: Double(box.height), confidence: Double(best.confidence)
             )
         }
-        return .read(LiveSessionPagePhoto.place(in: lines))
+        return .read(LiveSessionPagePhoto.places(in: lines))
     }
 }

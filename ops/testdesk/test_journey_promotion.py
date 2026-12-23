@@ -61,7 +61,7 @@ class DueTests(unittest.TestCase):
         line = jp.report_line({'promote': [J1, J2], 'demote': [J3]})
         self.assertIn('J1Tests, J2Tests passed twice running, move to gating', line)
         self.assertIn('J3Tests bad twice running, move back to probation', line)
-        self.assertIn('journey_promotion.py --apply', line)
+        self.assertIn('journey_promotion.py --from-reports --apply', line)
         self.assertFalse(line.startswith('scripted journeys'), 'phone-build reads the first line starting so')
 
 
@@ -112,6 +112,19 @@ class CommandTests(unittest.TestCase):
             self.assertEqual(json.loads(listing.read_text()), LISTING)  # listing only, no --apply
             self.assertEqual(jp.main(['--state', str(state), '--listing', str(listing), '--apply']), 0)
             self.assertEqual([e['test'] for e in json.loads(listing.read_text())['gating']], [J3, J1])
+
+    def test_from_reports_folds_the_hosted_runs_reports_with_no_state_file(self):
+        # #4840: the hosted journeys keep no state.json; the streaks come from #184, as the report line says.
+        reports = [f'  scripted journeys (only those on gating are verdict input): {J1.rsplit("/", 1)[-1]} passed\n'] * 2
+        with tempfile.TemporaryDirectory() as tmp:
+            listing = Path(tmp) / 'scripted-journeys.json'
+            listing.write_text(json.dumps(LISTING, indent=2) + '\n')
+            self.assertEqual(jp.main(['--from-reports', '--listing', str(listing), '--apply'], bodies=reports), 0)
+            self.assertIn(J1, [e['test'] for e in json.loads(listing.read_text())['gating']])
+
+    def test_a_streak_source_is_required(self):
+        with self.assertRaises(SystemExit):
+            jp.main(['--apply'])
 
     def test_a_promoted_script_sheds_its_probation_batch(self):
         listing = {'version': 1, 'gating': [], 'probation': [{'test': J1, 'journey': 'J1', 'batch': 2},

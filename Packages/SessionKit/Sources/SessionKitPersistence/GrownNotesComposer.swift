@@ -31,7 +31,7 @@ public enum GrownNotesComposer {
         var items: [GrownItem] = []
         for itemId in itemOrder {
             try Task.checkCancellation()
-            guard let item = try? store.loadItem(id: itemId), item.deletedAt == nil else { continue }
+            guard let item = try? store.loadItem(id: itemId), item.deletedAt == nil, !item.isKeptOutOfNotes else { continue } // #5603
             // All the item's sessions, not only the ones in scope: the item's note holds every Margin.
             let itemSessions = try store.loadSessions(itemId: itemId).sorted {
                 ($0.createdAt ?? .distantPast, $0.id) < ($1.createdAt ?? .distantPast, $1.id)
@@ -70,7 +70,7 @@ public enum GrownNotesComposer {
             }.map(\.margin) + unplaced + onReplies
             guard !ordered.isEmpty else { continue }
             items.append(GrownItem(
-                id: item.id, title: item.title, source: item.externalReference,
+                id: item.id, title: item.title, source: AutomaticSourceAccess.sendableLink(item.externalReference, of: item),
                 publisher: VaultNoteNames.publisher(showTitle: item.showTitle, sourceTitle: item.sourceTitle, externalReference: item.externalReference),
                 margins: ordered
             ))

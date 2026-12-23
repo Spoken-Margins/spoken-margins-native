@@ -33,13 +33,16 @@ extension Gate1AppModel {
 
     /// Whether this spoken save plays back, decided **before** the speech ask hears of the save (#4715 Design: the playback
     /// first, then the ask). `finishInterjection` passes the answer to `transcribeAndRecordSavedSpokenMargin`.
-    func hearItLandWillPlayBack(hadSavedMarginBefore: Bool, heldVoice: Bool) -> Bool {
+    /// `saved` is the Margin the save stored (`engine.lastStoredMargin`); one filed under another item (a week thought) plays nothing.
+    func hearItLandWillPlayBack(hadSavedMarginBefore: Bool, heldVoice: Bool, saved: Interjection?) -> Bool {
         let heard = isOnboardingStepComplete(.heardFirstMargin)
         let sourcePlays = snapshot.status.isPlaybackActive
         let surroundings = hearItLandSurroundings
+        let onPlayingItem = saved.map { $0.itemId == snapshot.itemId } ?? true
         let playsBack = HearItLand.order(
             kind: .spoken, heardFirstMargin: heard, hadSavedMarginBefore: hadSavedMarginBefore,
-            savedOverHeldVoice: heldVoice, sourcePlaysAfterSave: sourcePlays, surroundings: surroundings).playsBack
+            savedOverHeldVoice: heldVoice, sourcePlaysAfterSave: sourcePlays, savedOnPlayingItem: onPlayingItem,
+            surroundings: surroundings).playsBack
         // A new listener's save that skips the playback says which input refused it, so a skip seen in Diagnostics or a
         // failing test names its cause instead of leaving it to inference (#5398). A returning listener writes nothing.
         // Each new listener's save overwrites it, so an earlier skip never stands in for this one.
@@ -47,7 +50,7 @@ extension Gate1AppModel {
             let reasons: [String?] = [
                 heldVoice ? "heldVoice" : nil, sourcePlays ? nil : "sourceNotPlaying",
                 surroundings.appInForeground ? nil : "appNotActive", surroundings.recordingAgain ? "recordingAgain" : nil,
-                surroundings.anotherSheetUp ? "anotherSheetUp" : nil,
+                surroundings.anotherSheetUp ? "anotherSheetUp" : nil, onPlayingItem ? nil : "savedOnAnotherItem",
             ]
             diagnostics["hearItLandSkipped"] = playsBack ? "no" : reasons.compactMap { $0 }.joined(separator: ",")
         }
@@ -58,9 +61,11 @@ extension Gate1AppModel {
     /// resume. The moment's seek back is the conductor's own `start()`; starting it before those would let their play call
     /// undo the seek (Design, "Playback uses the existing moment"). `willPlayBack` is `hearItLandWillPlayBack`'s answer; the
     /// speech card has been waiting for it, so when the playback can't start it is let go here.
-    func hearItLandAfterSpokenSave(willPlayBack: Bool, savedId: String?) {
+    /// `saved` is the Margin the save stored (`engine.lastStoredMargin`), read from its own session, never the playing one's (#6409).
+    func hearItLandAfterSpokenSave(willPlayBack: Bool, saved: Interjection?) {
         guard willPlayBack else { return }
-        guard !snapshot.isRecording, let savedId, let store, let sessionId = snapshot.sessionId, let itemId = snapshot.itemId else { return hearItLandPlaybackDidNotStart() }
+        guard !snapshot.isRecording, let saved, let store, let itemId = snapshot.itemId else { return hearItLandPlaybackDidNotStart() }
+        let savedId = saved.id, sessionId = saved.sessionId
         // The Margins are read off the main thread (#2256); only the start comes back here, under its own label.
         HearItLandState.shared.pendingStart = Task { [weak self] in
             let interjections = try? await Self.offMain { try store.loadInterjections(sessionId: sessionId) }

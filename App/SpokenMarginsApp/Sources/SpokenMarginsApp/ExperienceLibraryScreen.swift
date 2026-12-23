@@ -145,6 +145,10 @@ struct ExperienceLibraryScreen: View {
                 LiveSessionLiveRows() // a running or quick live session, on top (#2487 slice 1a)
                     .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
 
+                // A meeting about to start on the linked calendar (#6059); nothing while the Live row shows a session.
+                MeetingSuggestionCard()
+                    .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
+
                 // One row, always in the list, so the queue's entry can come and go without moving the items below it
                 // (#1990). A list leaves a row's height alone while the row is off screen and takes the new one when the
                 // row comes back into view, with no jump. A new row, by contrast, pushes everything below it down by its

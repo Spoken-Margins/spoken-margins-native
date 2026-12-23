@@ -18,6 +18,7 @@ extension Gate1AppModel {
         edited.listenerReadAloud = readAloud
         let chosen = edited
         if !readAloud {
+            sleepTimerFade.sourceHold.note(.listener(.stoppedVoice)) // a reading it stops gives the source back, as before the timer (#6391)
             if pendingImportedCommentary?.interjection.id == margin.id { dismissPendingImportedCommentary() }
             if playingImportedCommentary?.interjection.id == margin.id { stopImportedCommentaryPlayback(resumeSource: true) }
             // A reading sounding through a moment (Play this moment, Skim, a review) stops too; the source it paused comes back.

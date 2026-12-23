@@ -21,9 +21,9 @@ extension Gate1AppModel {
         if written.autoPlayOn != importedCommentaryAutoPlayEnabled { setImportedCommentaryAutoPlayEnabled(written.autoPlayOn) }
     }
 
-    /// The reveal mode a prompt acts on: its layer's, except that under "Unheard" a Margin already heard gets the tone.
+    /// The reveal mode a prompt acts on: its layer's, except that under "Unheard" a friend's Margin already heard gets the
+    /// tone. A stop always follows its layer (`StopCues.revealMode`).
     func effectiveRevealMode(_ prompt: ImportedCommentaryPrompt) -> ImportedCommentaryRevealMode? {
-        MarginsAutoplaySetting.revealMode(
-            prompt.layer.revealMode, heard: !prompt.interjection.isNewToListener, includesHeard: marginsAutoplayIncludesHeard)
+        StopCues.revealMode(for: prompt, includesHeard: marginsAutoplayIncludesHeard)
     }
 }

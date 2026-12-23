@@ -25,12 +25,11 @@ public enum EpisodeMapJobCleanup {
     public static func expiredJobs(now: Date, store: SQLiteSessionStore) -> [ExpiredJob] {
         ((try? store.loadEpisodeMapPreparationJobs()) ?? [])
             .filter { isExpired($0, now: now) }
-            .map { job in
-                ExpiredJob(
-                    jobId: job.id,
-                    itemId: job.itemId,
-                    hasMap: (try? store.hasEditionFingerprintSpine(itemId: job.itemId)) == true
-                )
+            .compactMap { job in
+                // A map read that fails keeps the job and its folder for the next pass: read as "no map", the whole
+                // folder, map included, would go instead of only its transient files.
+                guard let hasMap = try? store.hasEditionFingerprintSpine(itemId: job.itemId) else { return nil }
+                return ExpiredJob(jobId: job.id, itemId: job.itemId, hasMap: hasMap)
             }
     }
 
@@ -48,12 +47,9 @@ public enum EpisodeMapJobCleanup {
     ) -> [ExpiredJob] {
         expired.compactMap { entry in
             guard !busyItemIds.contains(entry.itemId) else { return nil }
-            guard let job = try? store.loadEpisodeMapPreparationJob(id: entry.jobId), isExpired(job, now: now) else { return nil }
-            return ExpiredJob(
-                jobId: job.id,
-                itemId: job.itemId,
-                hasMap: (try? store.hasEditionFingerprintSpine(itemId: job.itemId)) == true
-            )
+            guard let job = try? store.loadEpisodeMapPreparationJob(id: entry.jobId), isExpired(job, now: now),
+                  let hasMap = try? store.hasEditionFingerprintSpine(itemId: job.itemId) else { return nil }
+            return ExpiredJob(jobId: job.id, itemId: job.itemId, hasMap: hasMap)
         }
     }
 

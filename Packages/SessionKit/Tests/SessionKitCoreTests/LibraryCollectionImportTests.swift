@@ -78,6 +78,40 @@ final class LibraryCollectionImportTests: XCTestCase {
         XCTAssertFalse(LibraryCollectionImport.savesCollection(begun))
     }
 
+    /// #6439 review: a list opened from Mail or AirDrop lands at a new Inbox or staging path each time. Keyed by that path,
+    /// opening the same titled list twice makes a second collection; keyed by the list itself (`LinkListArrivalPlan.key`,
+    /// as every other arrival is) it is the same collection, with nothing to add again.
+    func testTheSameTitledListOpenedTwiceFromNewPathsIsOneCollectionOnlyWhenKeyedByTheList() {
+        let list = LinkListFile(title: "Week 3", entries: [.init(url: "https://a.example/1"), .init(url: "https://a.example/2")])
+        func begin(_ place: String, folders: [LibraryFolderRecord], collections: [ItemCollection]) -> LibraryCollectionImport.Start {
+            LibraryCollectionImport.start(walk: LibraryFolderWalk.linkList(list, named: place), pickedPath: place, bookmark: nil,
+                                          name: "Week 3", folders: folders, collections: collections, otherNames: [], now: now,
+                                          collectionID: "collection-\(place.count)", makeItemID: { self.nextID() })
+        }
+        func settled(_ first: LibraryCollectionImport.Start) -> (LibraryFolderRecord, ItemCollection) {
+            var record = first.record
+            var collection = first.collection
+            for (index, job) in first.jobs.enumerated() {
+                LibraryCollectionImport.settle(job, outcome: .added(itemID: "item-\(index)"), record: &record, collection: &collection, now: now)
+            }
+            return (record, collection)
+        }
+        // By path: the second open is a new collection that adds both links again.
+        let byPath = begin("/private/var/mobile/tmp/Inbox/week-1.json", folders: [], collections: [])
+        let (pathRecord, pathCollection) = settled(byPath)
+        let byPathAgain = begin("/private/var/mobile/tmp/Inbox/week-2.json", folders: [pathRecord], collections: [pathCollection])
+        XCTAssertTrue(byPathAgain.isNew)
+        XCTAssertEqual(byPathAgain.jobs.count, 2)
+        // By the list's own key: the same collection, nothing added twice.
+        let key = LinkListArrivalPlan.key(for: list)
+        let byKey = begin(key, folders: [], collections: [])
+        let (keyRecord, keyCollection) = settled(byKey)
+        let byKeyAgain = begin(key, folders: [keyRecord], collections: [keyCollection])
+        XCTAssertFalse(byKeyAgain.isNew)
+        XCTAssertEqual(byKeyAgain.collection.id, keyCollection.id)
+        XCTAssertEqual(byKeyAgain.jobs.count, 0)
+    }
+
     func testOneLinkListReadsLikeAFolderHoldingIt() {
         let list = LinkListFile(title: "Week 3", entries: [.init(url: "https://a.example/1", title: "One"), .init(url: "https://a.example/2")],
                                 skipped: [.init(position: 3, text: "ftp://x", reason: "not https")])
@@ -223,7 +257,7 @@ final class LibraryCollectionImportTests: XCTestCase {
         XCTAssertEqual(I.summary(name: "X", isNew: true, added: 24, failed: 0, notAdded: 0),
                        .init(message: "Made “X” with 24 items.", kind: .success))
         XCTAssertEqual(I.summary(name: "X", isNew: true, added: 1, failed: 1, notAdded: 1),
-                       .init(message: "Made “X” with 1 item. 2 couldn't be added.", kind: .warning))
+                       .init(message: "Made “X” with 1 item. 2 not added.", kind: .warning))
         XCTAssertEqual(I.summary(name: "X", isNew: false, added: 3, failed: 0, notAdded: 0),
                        .init(message: "Added 3 items to “X”.", kind: .success))
         XCTAssertEqual(I.summary(name: "X", isNew: false, added: 0, failed: 0, notAdded: 0),
@@ -244,9 +278,9 @@ final class LibraryCollectionImportTests: XCTestCase {
     func testARePickThatOnlyLosesLinksToAFilledCollectionIsAWarningThatSaysWhatItHolds() {
         typealias I = LibraryCollectionImport
         XCTAssertEqual(I.summary(name: "Mixed", isNew: false, added: 0, failed: 1, notAdded: 0, held: 1),
-                       .init(message: "“Mixed” has 1 item. 1 couldn't be added.", kind: .warning))
+                       .init(message: "“Mixed” has 1 item. 1 not added.", kind: .warning))
         XCTAssertEqual(I.summary(name: "Mixed", isNew: false, added: 0, failed: 2, notAdded: 1, held: 5),
-                       .init(message: "“Mixed” has 5 items. 3 couldn't be added.", kind: .warning))
+                       .init(message: "“Mixed” has 5 items. 3 not added.", kind: .warning))
         // Neighbours keep their lines: an empty collection still fails, nothing lost is still up to date, and a pick that
         // added something still counts what it added.
         XCTAssertEqual(I.summary(name: "Mixed", isNew: false, added: 0, failed: 1, notAdded: 0, held: 0),
@@ -254,7 +288,7 @@ final class LibraryCollectionImportTests: XCTestCase {
         XCTAssertEqual(I.summary(name: "Mixed", isNew: false, added: 0, failed: 0, notAdded: 1, held: 3),
                        .init(message: "“Mixed” is up to date.", kind: .success))
         XCTAssertEqual(I.summary(name: "Mixed", isNew: false, added: 1, failed: 1, notAdded: 0, held: 3),
-                       .init(message: "Added 1 item to “Mixed”. 1 couldn't be added.", kind: .warning))
+                       .init(message: "Added 1 item to “Mixed”. 1 not added.", kind: .warning))
         // A new collection holds nothing before the pick, whatever is passed.
         XCTAssertEqual(I.summary(name: "Mixed", isNew: true, added: 0, failed: 2, notAdded: 0, held: 0),
                        .init(message: "None of the 2 items in “Mixed” could be added.", kind: .failure))

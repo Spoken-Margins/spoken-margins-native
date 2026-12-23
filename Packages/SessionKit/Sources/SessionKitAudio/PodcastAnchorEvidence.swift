@@ -576,8 +576,17 @@ public enum PodcastAcousticAnchorResolver {
             && candidates.allSatisfy { $0.confidence >= minimumPartialFlankConfidence }
         guard query.evidence.count <= 1 || candidates.count == query.evidence.count || matchedBothFlanks else {
             let strongest = candidates.max { lhs, rhs in lhs.confidence < rhs.confidence }
-            if candidates.count == 1,
-               query.evidence.count == 2,
+            // Only one flank matched (a different ad on the other side). The rule was written when a Margin
+            // carried one signature per flank, as "one match out of two"; a flank can now carry the playback
+            // and the source-window variant (#871), so it reads flanks, not signatures. Every matched variant
+            // must be strong and land on the same moment; the neighbour check still decides placement.
+            let matchedOneFlankOnly = !(matchedAnchorOffsets.contains { $0 > 0 }
+                && matchedAnchorOffsets.contains { $0 < 0 })
+            let matchedTimes = candidates.map(\.timeMs)
+            if matchedOneFlankOnly,
+               candidates.allSatisfy({ $0.confidence >= minimumPartialFlankConfidence }),
+               let earliest = matchedTimes.min(), let latest = matchedTimes.max(),
+               latest - earliest <= maximumFusionSpreadMs,
                strongSourceIdentity,
                let strongest,
                strongest.confidence >= minimumPartialFlankConfidence {

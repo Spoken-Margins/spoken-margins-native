@@ -335,7 +335,7 @@ extension SQLiteSessionStore {
                 throw SessionKitError.persistenceFailed("prepare_item_text_digests")
             }
             defer { sqlite3_finalize(statement) }
-            while sqlite3_step(statement) == SQLITE_ROW {
+            try forEachSQLiteRow(statement, name: "item_text_digests") {
                 if let raw = sqlite3_column_text(statement, 0) { payloads.append(String(cString: raw)) }
             }
         }
@@ -358,7 +358,7 @@ extension SQLiteSessionStore {
             }
             defer { sqlite3_finalize(statement) }
             bind(statement, index: 1, value: id)
-            guard sqlite3_step(statement) == SQLITE_ROW, let raw = sqlite3_column_text(statement, 0) else { return }
+            guard try stepToFirstSQLiteRow(statement, name: "item_whole_row"), let raw = sqlite3_column_text(statement, 0) else { return }
             found = (String(cString: raw), ItemRowToken(
                 updatedAt: sqlite3_column_text(statement, 1).map { String(cString: $0) } ?? "",
                 bytes: Int(sqlite3_column_int64(statement, 2))))

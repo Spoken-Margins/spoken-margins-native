@@ -77,8 +77,21 @@ public enum DocxPlainText {
     private static func part(_ path: String, in archive: Archive, maximumBytes: Int) throws -> Data {
         guard let entry = archive[path] else { throw Failure.notADocx }
         guard entry.uncompressedSize <= UInt64(maximumBytes) else { throw Failure.tooLarge }
+        // The header's size is only a claim: count what the part really inflates to and stop at it.
+        var limit = ArchiveEntryByteLimit(declaredSize: entry.uncompressedSize, cap: UInt64(max(0, maximumBytes)))
+        var overLimit = false
         var data = Data()
-        do { _ = try archive.extract(entry, skipCRC32: false) { data.append($0) } } catch { throw Failure.notADocx }
+        do {
+            _ = try archive.extract(entry, skipCRC32: false) { chunk in
+                guard limit.admit(chunk.count) else {
+                    overLimit = true
+                    throw Failure.tooLarge
+                }
+                data.append(chunk)
+            }
+        } catch {
+            throw overLimit ? Failure.tooLarge : Failure.notADocx
+        }
         return data
     }
 

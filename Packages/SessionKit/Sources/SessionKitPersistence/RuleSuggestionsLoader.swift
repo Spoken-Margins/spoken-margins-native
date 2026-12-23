@@ -6,7 +6,8 @@ import SessionKit
 /// Call it off the main thread. A read that fails gives no suggestions, never a wrong one.
 public enum RuleSuggestionsLoader {
     public static func load(
-        store: SQLiteSessionStore, importedEntryIds: [String: String] = [:], now: Date = Date()
+        store: SQLiteSessionStore, importedEntryIds: [String: String] = [:], notForMe: [NotForMeStore.MarkedItem] = [],
+        now: Date = Date()
     ) -> [RuleSuggestion] {
         guard let subscriptions = try? store.loadFeedSubscriptions(), !subscriptions.isEmpty,
               let entries = try? store.loadFeedEntries(subscriptionId: nil),
@@ -27,6 +28,7 @@ public enum RuleSuggestionsLoader {
         }
         return RuleSuggestionInputs.suggestions(
             items: items, sessions: sessions, margins: margins, marks: marks, subscriptions: subscriptions,
-            entries: entries, rules: rules, states: states, lists: lists, importedEntryIds: importedEntryIds, now: now)
+            entries: entries, rules: rules, states: states, lists: lists, importedEntryIds: importedEntryIds,
+            notForMe: notForMe, now: now)
     }
 }

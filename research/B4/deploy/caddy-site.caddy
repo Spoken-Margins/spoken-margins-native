@@ -29,6 +29,13 @@ spokenmargins.com {
 		handle /api/* {
 			reverse_proxy 127.0.0.1:@PORT@
 		}
+		# A quote link (#6376): the web listener answers it, on its own host, so the page and the quote route share an
+		# origin. A browser keeps the # part (episode, quote, notes) across this 302, and never sends it here.
+		@quote path /q /q/
+		handle @quote {
+			header Referrer-Policy "no-referrer"
+			redir https://app.spokenmargins.com/q 302
+		}
 		handle {
 			# The static pages (Site/) may run only their own scripts and the
 			# quiz page's one inline fallback (by hash), and no other site may

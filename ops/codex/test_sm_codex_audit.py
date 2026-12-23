@@ -567,6 +567,22 @@ class DesignComment(unittest.TestCase):
         self.assertNotIn("Older update", text)
         self.assertNotIn("Stranger", text)
 
+    def test_a_design_ruling_after_the_design_is_read_with_it(self):
+        # #6575: #5603's ruling (issuecomment-7845393392) settled the audit's three findings on PR #6436, but it was
+        # headed "Design ruling", so the next audit never saw it and blocked on all three again.
+        comments = [
+            self.c("**Design**\nResume card height 88 pt.", "2026-12-17T00:00:00Z"),
+            self.c("**Design ruling** (2026-12-18, answers the audit on PR #6436)\nCard height: 72 pt stands.",
+                   "2026-12-18T06:00:00Z"),
+            self.c("**Design ruling**\nStranger: drop the card.", "2026-12-18T07:00:00Z", "NONE", "mallory"),
+        ]
+        text = A.design_text(comments)
+        self.assertIn("Resume card height 88 pt", text)
+        self.assertIn("Card height: 72 pt stands", text)
+        self.assertLess(text.index("88 pt"), text.index("72 pt"))
+        self.assertIn("the update is the Design", text)
+        self.assertNotIn("Stranger", text)
+
     def test_a_design_with_no_update_reads_as_before(self):
         text = A.design_text([self.c("**Design**\nOne flow.", "2026-11-20T00:00:00Z")])
         self.assertEqual(text, "(posted 2026-11-20T00:00:00Z)\n**Design**\nOne flow.")
@@ -1214,6 +1230,26 @@ class HostedAudit(unittest.TestCase):
         self.assertIn(f"event=pull_request&head_sha={head}", calls[0][2])
         self.assertIn("merge-policy.yml", calls[0][2])
         self.assertEqual(calls[1][:4], ["gh", "run", "rerun", "12"])
+
+    def test_a_skipped_run_is_never_the_one_re_run(self):
+        # #5699: a newer pull_request run whose job its `if` skipped (as a title-only edit's did before 9bed581's audit)
+        # posts no merge policy status when re-run, so the audit's verdict would never reach the check.
+        runs = {"workflow_runs": [
+            {"id": 21, "status": "completed", "conclusion": "failure", "created_at": "2026-12-13T10:00:00Z"},
+            {"id": 22, "status": "completed", "conclusion": "skipped", "created_at": "2026-12-13T11:00:00Z"}]}
+        calls = []
+
+        def run(cmd, **kwargs):
+            calls.append(cmd)
+            return SimpleNamespace(returncode=0, stdout=json.dumps(runs), stderr="")
+        with patch.object(A, "run", side_effect=run):
+            self.assertEqual(A.rerun_merge_policy("c" * 40), "merge policy check re-run")
+        self.assertEqual(calls[1][:4], ["gh", "run", "rerun", "21"])
+        only_skipped = {"workflow_runs": [runs["workflow_runs"][1]]}
+        with patch.object(A, "run", return_value=SimpleNamespace(returncode=0, stdout=json.dumps(only_skipped),
+                                                                  stderr="")) as single:
+            self.assertEqual(A.rerun_merge_policy("c" * 40), "no merge policy check to re-run")
+            self.assertEqual(single.call_count, 1)
 
     def test_the_merge_policy_rerun_leaves_a_running_check_and_a_missing_workflow_alone(self):
         for answer, said in ((SimpleNamespace(returncode=0, stdout=json.dumps({"workflow_runs": [

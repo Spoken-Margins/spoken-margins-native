@@ -143,7 +143,8 @@ struct MarginTidyCard: View {
 
     private var usedLine: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Showing your tidy version.")
+            // A tidy decision with no source is the listener's own "Fix the words" (#5603).
+            Text(margin.tidyDecision?.source == nil ? "Showing your fixed words." : "Showing your tidy version.")
                 .font(.subheadline)
                 .foregroundStyle(AppColors.secondaryText)
                 .accessibilityIdentifier("marginDetail.tidy.used.label")

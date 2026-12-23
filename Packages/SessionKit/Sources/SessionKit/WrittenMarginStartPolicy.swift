@@ -68,7 +68,10 @@ public enum WrittenMarginStartPolicy {
     }
 
     /// `replyAlreadyChosen`: the caller passed the Margin to answer (the Reply path calling back with her voice stopped).
-    public static func plan(entry: Entry, sounding: Sounding, replyAlreadyChosen: Bool) -> Plan {
+    /// `voiceKeptForWriting`: the friend's voice is already paused and held over this writing (Write instead, #6777),
+    /// so the Margin is written where the source now stands and the voice is left as it is.
+    public static func plan(entry: Entry, sounding: Sounding, replyAlreadyChosen: Bool, voiceKeptForWriting: Bool = false) -> Plan {
+        if voiceKeptForWriting, case .friendsMargin = sounding { return .writeAtSource }
         switch sounding {
         case .skimSummary:
             return .refuse(.returnToSource)

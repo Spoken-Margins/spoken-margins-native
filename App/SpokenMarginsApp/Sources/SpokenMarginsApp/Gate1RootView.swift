@@ -77,7 +77,7 @@ struct Gate1RootView: View {
                 edgeSwipe,
                 enabled: !model.recordingNavigationIsLocked && model.screen != .home,
                 canCommit: { !model.recordingNavigationIsLocked },
-                action: model.openHome
+                willReveal: model.notePlayingRowPlace, action: model.openHome
             )
         }
         .background(AppColors.background.ignoresSafeArea())
@@ -95,7 +95,7 @@ struct Gate1RootView: View {
             navigation.select(root, recordingIsLocked: model.recordingNavigationIsLocked)
             model.requestedExperienceRoot = nil
         }
-        .tracksKeyboard($keyboardIsPresented).liveSessionLinkCover(model).timesLaunchUsable(model).marginDestinationQuestion(model, keyboardShowing: keyboardIsPresented)
+        .tracksKeyboard($keyboardIsPresented).liveSessionLinkCover(model).timesLaunchUsable(model).marginDestinationQuestion(model, keyboardShowing: keyboardIsPresented).assignmentKeepTogether(model)
         .clubSheets(model) // book clubs: Start, Join, Continue and the invite share sheet (#1799)
         .trackedSheet(isPresented: $model.isTermsOfUsePresented) {
             NavigationStack {

@@ -17,6 +17,8 @@ final class RecordingStopMarginChipLayoutTests: XCTestCase {
     private static let chip = "recording.endPhrase.hint"
     private static let save = "recording.finish.button"
     private static let timer = "recording.duration.label"
+    private static let writeInstead = "recording.writeInstead.button"
+    private static let cancel = "recording.cancel.button"
     /// SwiftUI vends its accessibility tree in-process only with the automation flag on (`AccessibilityAutomation`).
     private var automationWasEnabled: Int32?
 
@@ -70,6 +72,39 @@ final class RecordingStopMarginChipLayoutTests: XCTestCase {
         let shown = try await show(.listening, style: .light, size: .large, name: "saving", isFinishing: true)
         defer { shown.close() }
         XCTAssertNil(shown.element(Self.chip), "once Save is under way the chip goes")
+    }
+
+    /// Cole, 2026-12-18: the chip popped in between Write instead and Save & resume and pushed Write instead up under a
+    /// listener's finger. A button moves only when the listener caused it, so the dock's buttons sit at the same place
+    /// whether listening is off, on, confirming the phrase, or saving, at the default and the largest text size.
+    func testButtonsStayPutWhenTheChipComesAndGoes() async throws {
+        let buttons = [Self.writeInstead, Self.cancel, Self.save]
+        for size in [DynamicTypeSize.large, .accessibility5] {
+            var baseline: [String: CGRect]?
+            var cases: [(MarginEndPhraseHint, Bool, String)] = [
+                (.none, false, "still-off"), (.listening, false, "still-listening"), (.finishing, false, "still-finishing"),
+            ]
+            // Saving follows the listener's own tap on Save, and at AX5 "Saving Margin…" may wrap differently from
+            // "Save & resume"; the chip's part in it is checked at the default size.
+            if size == .large { cases.append((.listening, true, "still-saving")) }
+            for (hint, isFinishing, name) in cases {
+                let shown = try await show(hint, style: .light, size: size, name: "\(name)-\(size)", isFinishing: isFinishing)
+                defer { shown.close() }
+                var frames: [String: CGRect] = [:]
+                for id in buttons {
+                    frames[id] = shown.frame(of: try XCTUnwrap(shown.element(id), "\(id) missing (\(name), \(size))"))
+                }
+                if let baseline {
+                    for id in buttons {
+                        let was = try XCTUnwrap(baseline[id]), now = try XCTUnwrap(frames[id])
+                        XCTAssertEqual(was.minY, now.minY, accuracy: 0.5, "\(id) moved from \(was) to \(now) (\(name), \(size))")
+                        XCTAssertEqual(was.minX, now.minX, accuracy: 0.5, "\(id) moved from \(was) to \(now) (\(name), \(size))")
+                    }
+                } else {
+                    baseline = frames
+                }
+            }
+        }
     }
 
     // MARK: - Placement

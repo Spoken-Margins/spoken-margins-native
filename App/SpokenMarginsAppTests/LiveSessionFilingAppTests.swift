@@ -1,5 +1,6 @@
 import XCTest
 @testable import SessionKit
+import SessionKitPersistence
 @testable import SpokenMarginsApp
 
 /// #2487 slice 1a, inside the app: a Watch Margin goes through the receiver's own path (`receive(fileAt:metadata:)`,
@@ -136,5 +137,113 @@ final class LiveSessionFilingAppTests: XCTestCase {
         let margins = await files.allSessions().flatMap(\.margins)
         XCTAssertEqual(margins.map(\.isBlindMark), [true])
         XCTAssertEqual(margins.first?.markedAt, mark)
+    }
+
+    // MARK: - An "On this episode" Margin when the Watch's transfer launched the app (#6522)
+
+    /// A Library with one started episode, not yet opened by any model, and a model that has reported no snapshot: what a
+    /// launch by the Watch's own file transfer has before any screen appears.
+    private func unopenedLibraryModel() throws -> Gate1AppModel {
+        let databaseURL = root.appending(path: "library.sqlite")
+        let store = try SQLiteSessionStore(path: databaseURL.path)
+        try store.saveItem(Item(
+            id: "episode-6522", title: "Episode", mediaType: "podcast", text: nil,
+            externalReference: "https://example.com/e.mp3", status: "ready", externalReferenceType: "podcast",
+            media: ItemMedia(sourceType: .nativeMediaFile, url: root.appending(path: "e.mp3").absoluteString, durationMs: 600_000,
+                             nativeMediaId: "episode-6522-audio")
+        ))
+        let stamp = Date().addingTimeInterval(-3_600)
+        try store.saveSession(Session(
+            id: "session-episode-6522", itemId: "episode-6522", createdAt: stamp, updatedAt: stamp, status: "in_progress",
+            phase: .itemPlayback, currentTargetType: .transcriptBackedMedia, currentTargetId: "episode-6522-audio",
+            position: Position(charOffset: 0, mediaTimeMs: 421_000), completionPercent: 70, playbackRate: 1
+        ))
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: databaseURL)
+        XCTAssertNil(model.store, "no screen has opened the Library yet")
+        return model
+    }
+
+    private func deliverEpisodeMargin(_ receiver: WatchMarginReceiver, id: String) throws -> WatchMarginTransfer {
+        let transfer = WatchMarginTransfer(
+            id: id, wallStart: Date().addingTimeInterval(-30), durationMs: 1_500,
+            itemTarget: WatchItemTarget(itemId: "episode-6522", positionMs: 64_000)
+        )
+        let file = root.appending(path: "wc-\(id).m4a")
+        try Data("aac-\(id)".utf8).write(to: file)
+        XCTAssertTrue(receiver.receive(fileAt: file, metadata: transfer.metadata))
+        return transfer
+    }
+
+    private func withPlacementSettings(background: Bool, wait: Duration, _ body: () async throws -> Void) async rethrows {
+        let savedBackground = PlayerRunController.appIsInBackground, savedWait = PlayerRunController.foregroundLibraryWait
+        PlayerRunController.appIsInBackground = { background }
+        PlayerRunController.foregroundLibraryWait = wait
+        defer { PlayerRunController.appIsInBackground = savedBackground; PlayerRunController.foregroundLibraryWait = savedWait }
+        try await body()
+    }
+
+    /// The audit's path: the phone app was relaunched in the background by the Watch's transfer. The model exists but has
+    /// reported no snapshot and the Library is not open, and the Margin used to go to a quick session. It lands on the episode.
+    func testAnEpisodeMarginFromABackgroundLaunchLandsOnTheEpisodeNotAQuickSession() async throws {
+        let model = try unopenedLibraryModel()
+        defer { model.pause() }
+        PlayerRunController.attach(model)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
+        let receiver = makeReceiver(files)
+        let transfer = try deliverEpisodeMargin(receiver, id: "w-6522-bg")
+
+        try await withPlacementSettings(background: true, wait: .seconds(60)) {
+            await receiver.processInbox().value
+        }
+
+        let store = try XCTUnwrap(model.store, "opened for the Margin, with no screen to open it")
+        let onEpisode = try store.loadInterjections(sessionId: "session-episode-6522").filter { $0.audioPath == transfer.audioPath }
+        XCTAssertEqual(onEpisode.count, 1, "on the episode")
+        XCTAssertEqual(onEpisode.first?.anchor.mediaTimeMs, 64_000, "where the Watch said the episode stood")
+        let quick = await files.summaries()
+        XCTAssertEqual(quick.count, 0, "no quick session")
+        XCTAssertEqual(receiver.sentAnswers.map(\.filedIn), ["this episode"])
+    }
+
+    /// A launch the listener opened: the screen opens the Library itself, off the main thread, and the Margin waits for it
+    /// rather than open it on the main thread or fall back to a quick session.
+    func testAnEpisodeMarginAtAForegroundLaunchWaitsForTheScreensLibraryOpen() async throws {
+        let model = try unopenedLibraryModel()
+        defer { model.pause() }
+        PlayerRunController.attach(model)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
+        let receiver = makeReceiver(files)
+        let transfer = try deliverEpisodeMargin(receiver, id: "w-6522-fg")
+
+        try await withPlacementSettings(background: false, wait: .seconds(60)) {
+            let pass = receiver.processInbox()
+            await Task.yield()
+            model.bootstrapLibraryAtLaunch {} // what the root view does when it first appears
+            await pass.value
+        }
+
+        let store = try XCTUnwrap(model.store)
+        XCTAssertEqual(try store.loadInterjections(sessionId: "session-episode-6522").filter { $0.audioPath == transfer.audioPath }.count, 1)
+        let quick = await files.summaries()
+        XCTAssertEqual(quick.count, 0, "no quick session")
+    }
+
+    /// Must not break: a Margin is never lost. A foreground launch whose screen never opens the Library files the Margin as
+    /// a quick session once the wait's ceiling passes, as before.
+    func testAnEpisodeMarginWhoseLibraryNeverOpensStillFilesAsAQuickSession() async throws {
+        let model = try unopenedLibraryModel()
+        defer { model.pause() }
+        PlayerRunController.attach(model)
+        let files = LiveSessionFileWorker(clock: { .distantPast }, root: root)
+        let receiver = makeReceiver(files)
+        let transfer = try deliverEpisodeMargin(receiver, id: "w-6522-never")
+
+        try await withPlacementSettings(background: false, wait: .milliseconds(300)) {
+            await receiver.processInbox().value
+        }
+
+        XCTAssertNil(model.store, "the Library stayed closed")
+        let margins = await files.allSessions().flatMap(\.margins).map(\.id)
+        XCTAssertEqual(margins, [transfer.marginId], "filed, not lost")
     }
 }

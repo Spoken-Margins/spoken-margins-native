@@ -24,6 +24,18 @@ public enum LibraryFolderWalk {
         case edition
         /// One entry of a link list: `key` is `list.json#001`, `address` its https link.
         case link
+        /// A Word document (`.docx`), added with #6407. A build before it can't decode this case, so a folder record never
+        /// writes it in `kind`: `LibraryFolderRecord.Member` stores `text` there and `word` in `fileKind` (`storedKind`).
+        case word
+
+        /// The kind a folder record writes in its `kind` field, which every build since #3769 can decode. Builds before
+        /// #6407 read a Word member as text; they only tell a link from a file by it, so nothing they do changes.
+        public var storedKind: Kind {
+            switch self {
+            case .word: return .text
+            case .pdf, .text, .markdown, .epub, .audio, .edition, .link: return self
+            }
+        }
     }
 
     public struct Member: Equatable, Sendable {
@@ -54,8 +66,10 @@ public enum LibraryFolderWalk {
     public struct Result: Equatable, Sendable {
         /// In folder order, at most `maxFiles` files, with each link list's entries in place.
         public var members: [Member]
+        /// Files the listener can fix, with the fix (`LibraryFolderSkip.reason(forExtension:)`), and other things the walk
+        /// won't take, such as a packet or a link list's skipped entries.
         public var notAdded: [NotAdded]
-        /// Files of kinds the app can't read (images and the like): counted, not named.
+        /// Files of kinds the app can't read and nothing can fix (pictures and the like): the count of `leftOut`.
         public var skippedOtherCount: Int
         /// More supported files were found than `maxFiles`.
         public var filesCapped: Bool
@@ -63,10 +77,15 @@ public enum LibraryFolderWalk {
         public var entriesCapped: Bool
         /// There are folders more than `maxDepth` levels down, which were not entered.
         public var hasDeeperFolders: Bool
+        /// The files counted in `skippedOtherCount`, by name, in folder order (#6518). Their reason is their group's line.
+        public var leftOut: [NotAdded] = []
     }
 
     public static let packetReason = "Margins packets open on their own"
     public static let unreadableJSONReason = "Not a file the app can read"
+    /// An old binary Word file. A single pick of one is refused with the same advice (`WordDocumentImport`), so a folder
+    /// names it with the fix instead of counting it with the pictures.
+    public static let oldWordReason = "Older Word file: save it as .docx in Word or Pages"
 
     private struct Candidate {
         var key: String
@@ -84,7 +103,7 @@ public enum LibraryFolderWalk {
     ) -> Result {
         var candidates: [Candidate] = []
         var notAdded: [NotAdded] = []
-        var skippedOther = 0
+        var leftOut: [NotAdded] = []
         var entryCount = 0
         var entriesCapped = false
         var deeper = false
@@ -118,11 +137,27 @@ public enum LibraryFolderWalk {
                     continue
                 }
                 if isDirectory {
-                    if isPackage(values) { continue }
+                    if isPackage(values) {
+                        // A document saved as a package (a Pages or Keynote file, `.rtfd`) is named with its fix (#6518);
+                        // any other package, such as an app, is skipped.
+                        if let reason = LibraryFolderSkip.reason(forExtension: ext) {
+                            notAdded.append(NotAdded(key: nfcRelative, name: realName, reason: reason))
+                        }
+                        continue
+                    }
                     if depth < maxDepth { subfolders.append((child, realName)) } else { deeper = true }
                     continue
                 }
-                guard let kind = kind(forExtension: ext) else { skippedOther += 1; continue }
+                // A file the listener can fix is named with the fix; one with nothing to fix is named in a folded group (#6518).
+                if let reason = LibraryFolderSkip.reason(forExtension: ext) {
+                    notAdded.append(NotAdded(key: nfcRelative, name: realName, reason: reason))
+                    continue
+                }
+                guard let kind = kind(forExtension: ext) else {
+                    let group = LibraryFolderSkip.leftOutGroup(ofName: realName)
+                    leftOut.append(NotAdded(key: nfcRelative, name: realName, reason: LibraryFolderSkip.detail(of: group)))
+                    continue
+                }
                 candidates.append(Candidate(key: nfcRelative, url: child, kind: kind.kind, isJSON: kind.isJSON, placeholder: isPlaceholder))
             }
             for (sub, name) in subfolders {
@@ -142,8 +177,10 @@ public enum LibraryFolderWalk {
                 members.append(fileMember(candidate, kind: candidate.kind))
             }
         }
-        return Result(members: members, notAdded: notAdded, skippedOtherCount: skippedOther,
-                      filesCapped: candidates.count > maxFiles, entriesCapped: entriesCapped, hasDeeperFolders: deeper)
+        leftOut.sort { NaturalPathOrder.areInIncreasingOrder($0.key, $1.key) }
+        return Result(members: members, notAdded: notAdded, skippedOtherCount: leftOut.count,
+                      filesCapped: candidates.count > maxFiles, entriesCapped: entriesCapped, hasDeeperFolders: deeper,
+                      leftOut: leftOut)
     }
 
     /// A bundle such as `Thing.app`, which is not entered. Only Apple platforms know; elsewhere Foundation calls any folder
@@ -165,6 +202,7 @@ public enum LibraryFolderWalk {
         case "txt": return (.text, false)
         case "md", "markdown": return (.markdown, false)
         case "epub": return (.epub, false)
+        case "docx": return (.word, false)
         case "mp3", "m4a", "m4b", "mp4": return (.audio, false)
         case "json": return (.edition, true)
         default: return nil

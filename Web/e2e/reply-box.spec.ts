@@ -69,7 +69,7 @@ test('Send to the sender posts one sealed answer, says Sent, marks the row, and 
   const playing = await openAndAnswer(page, 'replyvoice01');
 
   // Screen B: the saved card, the caption, "Send to <sender>" first and the file button under its "instead" name.
-  await expect(playing.getByTestId('margin-cue')).toContainText(`Your Margin is saved. Send to ${SENDER} sends it back. You pick which of your Margins go.`);
+  await expect(playing.getByTestId('now-status')).toContainText(`Your Margin is saved. Send to ${SENDER} sends it back. You pick which of your Margins go.`);
   await expect(playing.getByText(CAPTION)).toBeVisible();
   await expect(playing.getByText(TODAY_CAPTION)).toHaveCount(0);
   const send = playing.getByRole('button', { name: `Send to ${SENDER}` });
@@ -407,7 +407,7 @@ test('a link with no reply part keeps today’s Share section, word for word (#4
   await expect(playing.getByRole('button', { name: 'Save as a file', exact: true })).toBeEnabled();
   await expect(playing.getByRole('button', { name: /^Send to / })).toHaveCount(0);
   await expect(playing.getByText(CAPTION)).toHaveCount(0);
-  await expect(playing.getByTestId('margin-cue')).toContainText(`Your Margin is saved. Share sends it to ${SENDER}. You pick which of your Margins go.`);
+  await expect(playing.getByTestId('now-status')).toContainText(`Your Margin is saved. Share sends it to ${SENDER}. You pick which of your Margins go.`);
   // It asked for the reply part, got none, and posted nothing.
   expect(asked).toContain('/l/vectorvoice01/reply');
   expect(asked.some((path) => path.startsWith('/api/'))).toBe(false);

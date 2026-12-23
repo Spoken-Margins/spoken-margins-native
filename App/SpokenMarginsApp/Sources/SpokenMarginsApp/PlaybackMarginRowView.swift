@@ -132,7 +132,10 @@ struct MarginControlsInHeader<Words: View, Controls: View>: View {
     var body: some View {
         words(controlsWidth)
             .overlay(alignment: Alignment(horizontal: .trailing, vertical: .marginHeaderLine)) {
+                // The controls stop growing where the first line does (`marginHeaderLine`): uncapped at accessibility5
+                // they were 62 pt tall around a capped line and reached above the row (branch-t3 on 542aba3, #5775).
                 HStack(spacing: 0) { controls() }
+                    .dynamicTypeSize(...NextMarginPillFrame.textCap)
                     .alignmentGuide(.marginHeaderLine) { $0[VerticalAlignment.center] }
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { controlsWidth = $0 }
             }
@@ -156,8 +159,16 @@ extension VerticalAlignment {
 extension View {
     /// Marks the first line of a Margin row's words for `MarginControlsInHeader`. With an inset it keeps clear of the
     /// controls (the line wraps, it never truncates) and stands at least `marginHeaderLineMinHeight` tall.
+    ///
+    /// Its words stop growing at `NextMarginPillFrame.textCap` (xxxLarge), the cap the Margins filter, its count and the Next Margin pill
+    /// already use. Uncapped at accessibility5, a friend's real label ("Ben (synthetic test)") wrapped this line to three
+    /// lines beside the star and Play, so on an iPhone 17 upright the first Margin's words fell under the pill's lane and
+    /// no Margin was whole (Test Desk, 2d259c93c, #5775). The Margin's own words below it are not capped, and VoiceOver
+    /// reads the whole line from the row's label. The cap is set outside the mark, so its scaled half line matches the
+    /// capped words.
     func marginHeaderLine(trailingInset: CGFloat) -> some View {
         modifier(MarginHeaderLineMark(trailingInset: trailingInset))
+            .dynamicTypeSize(...NextMarginPillFrame.textCap)
     }
 }
 

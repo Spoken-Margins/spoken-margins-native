@@ -37,9 +37,11 @@ public enum FollowingUpNext {
             ?? ItemMetadata.plainDescription(from: entry.fullBody.map(withoutHeadingMarks))
     }
 
-    /// A feed body keeps its headings as Markdown heading lines (#4461); a preview shows their words in one flowing line, not the marks.
+    /// A feed body keeps its headings as Markdown heading lines (#4461) and its links as Markdown links (#6382); a preview
+    /// shows their words in one flowing line, not the marks.
     private static func withoutHeadingMarks(_ body: String) -> String {
-        body.replacingOccurrences(of: #"(?m)^#{1,6}[ \t]+"#, with: "", options: .regularExpression)
+        FeedBodyMarkdown.plainText(body) // and a kept link shows its words, not its address (#6382)
+            .replacingOccurrences(of: #"(?m)^#{1,6}[ \t]+"#, with: "", options: .regularExpression)
             .replacingOccurrences(of: #"\s*\n\s*"#, with: " ", options: .regularExpression)
     }
 

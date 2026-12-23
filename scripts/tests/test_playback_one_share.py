@@ -159,7 +159,7 @@ class PlaybackOneShareTests(unittest.TestCase):
     def test_nows_end_line_follows_the_sessionkit_rule(self):
         text = (SOURCES / "PlaybackScreen.swift").read_text()
         rows = section(text, "private func dockMarginRows(", "private func nowEndLine(")
-        self.assertGreaterEqual(rows.count("nowEndLineView(nowEndLine("), 2, "the end line while listening and once finished")
+        self.assertGreaterEqual(rows.count("nowEndLineSlot(nowEndLine("), 2, "the end line while listening and once finished")
         self.assertIn("PlayerNowControls.endLine(", section(text, "private func nowEndLine(", "\n    }\n"))
 
     def test_nothing_sits_under_the_transport_upright(self):

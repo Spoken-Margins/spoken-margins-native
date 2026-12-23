@@ -8,8 +8,8 @@ Nothing counted those passes, so nothing ever moved. The integration script now 
 its state file (`journeys` in state.json) and names the scripts that are due in its report. The move itself is
 a PR into main, made with this file:
 
-    python3 ops/testdesk/journey_promotion.py --state ~/SpokenMarginsOps/integration-run/state.json          # list
-    python3 ops/testdesk/journey_promotion.py --state ... --apply    # rewrite TestPlans/scripted-journeys.json
+    python3 ops/testdesk/journey_promotion.py --from-reports           # list, from #184's reports (hosted runs, #4840)
+    python3 ops/testdesk/journey_promotion.py --from-reports --apply   # rewrite TestPlans/scripted-journeys.json
 
 Stdlib only.
 """
@@ -117,7 +117,7 @@ def report_line(moves: dict) -> str | None:
     if not parts:
         return None
     return ('journeys due to move: ' + '; '.join(parts)
-            + ' (python3 ops/testdesk/journey_promotion.py --apply, then a PR into main)')
+            + ' (python3 ops/testdesk/journey_promotion.py --from-reports --apply, then a PR into main)')
 
 
 def red_report(listing: dict, prior_bodies: list, results: dict) -> dict:
@@ -152,15 +152,39 @@ def red_lines(red: dict, previous: str | None, merges: list, *, shown: int = 12)
             f'must end (probation scripts red at {MUST_END_AFTER} or more cuts running: fix the app, fix the script, or delete the test): {must_end}']
 
 
-def main(argv=None) -> int:
+REPORTS_LOOKBACK_DAYS = 30
+
+
+def report_bodies(days: int = REPORTS_LOOKBACK_DAYS) -> list:
+    """Trusted comments on #184 from the last `days` days, oldest first: the streaks' source since the scripted journeys
+    run on a hosted Mac that keeps no state file (#4840). Needs `gh`."""
+    import datetime as dt
+    import subprocess
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+    import comment_trust
+    since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)).strftime('%Y-%m-%dT%H:%M:%SZ')
+    out = subprocess.run(['gh', 'api', '--paginate',
+                          f'repos/Spoken-Margins/spoken-margins-native/issues/184/comments?since={since}&per_page=100',
+                          '--jq', '.[] | {body, author_association, user: {login: .user.login}} | @json'],
+                         capture_output=True, text=True, check=True, timeout=300).stdout
+    return [c['body'] for c in comment_trust.trusted_only([json.loads(l) for l in out.splitlines() if l.strip()])]
+
+
+def main(argv=None, bodies=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--state', type=Path, required=True, help="the integration script's state.json")
+    source = ap.add_mutually_exclusive_group(required=True)
+    source.add_argument('--from-reports', action='store_true',
+                        help="fold the streaks from #184's scripted-journeys reports (the hosted runs, #4840)")
+    source.add_argument('--state', type=Path, help="the retired Mac integration script's state.json")
     ap.add_argument('--listing', type=Path, default=LISTING)
     ap.add_argument('--apply', action='store_true', help='rewrite the listing instead of only printing')
     args = ap.parse_args(argv)
     listing = json.loads(args.listing.read_text())
-    state = json.loads(args.state.read_text()) if args.state.exists() else {}
-    moves = due(listing, state.get('journeys', {}))
+    if args.from_reports:
+        streaks = streaks_from_reports(report_bodies() if bodies is None else bodies, listing)
+    else:
+        streaks = (json.loads(args.state.read_text()) if args.state.exists() else {}).get('journeys', {})
+    moves = due(listing, streaks)
     print(report_line(moves) or 'No scripted journey is due to move.')
     if args.apply and (moves['promote'] or moves['demote']):
         args.listing.write_text(json.dumps(apply(listing, moves), indent=2) + '\n')

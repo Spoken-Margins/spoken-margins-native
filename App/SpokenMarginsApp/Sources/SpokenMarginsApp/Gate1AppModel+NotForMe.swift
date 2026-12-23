@@ -43,15 +43,20 @@ extension Gate1AppModel {
 
     /// Writes the mark for a followed show's episode. Returns whether it was written, so Undo knows whether to take
     /// one off. An episode with nothing to recognise it by, or a feed with no host, is dismissed without a mark.
-    func markNotForMe(_ entry: FeedEntry) async -> Bool {
+    enum NotForMeMarkResult { case marked, nothingToMarkBy, failed }
+
+    /// `.failed` means the write itself failed: the caller takes the dismiss back, so the "Nothing changed" banner is true.
+    func markNotForMe(_ entry: FeedEntry) async -> NotForMeMarkResult {
         guard let subscription = feedSubscriptions.first(where: { $0.id == entry.subscriptionId }),
-              let store = try? requireNotForMeStore() else { return false }
+              let store = try? requireNotForMeStore() else { return .nothingToMarkBy }
         do {
             try await store.markItem(entry, of: subscription)
-            return true
+            return .marked
         } catch {
             diagnostics["notForMeMark"] = Self.notForMeFailure(error)
-            return false
+            // An episode with nothing to recognise it by is still dismissed without a mark, as before, and says nothing.
+            if let storeError = error as? NotForMeStore.StoreError, storeError != .fileNotReadable { return .nothingToMarkBy }
+            return .failed
         }
     }
 
@@ -128,7 +133,7 @@ extension Gate1AppModel {
         return await store.hiddenSources()
     }
 
-    /// Not for me on the Show screen: first it unfollows, as Unfollow does, then it writes the hide, so the hide is
+    /// Hear less › No more <show> (was Not for me on the Show screen, #5875): first it unfollows, as Unfollow does, then it writes the hide, so the hide is
     /// never dropped by the reconcile of a list that still holds the show. Undo takes the hide off, then follows the
     /// feed again, as Unfollow's Undo does.
     func notForMeShow(_ subscription: FeedSubscription) {
@@ -143,6 +148,7 @@ extension Gate1AppModel {
             onUndo: { [weak self] in await self?.showNotForMeSourceAgain(feedURL: feedURL) },
             afterUnfollow: { [weak self] in
                 await self?.hideNotForMeSource(feedURL: feedURL, title: title, artworkURL: artwork, sourceId: sourceId)
+                await self?.reloadHearLessLedger()
             }
         )
     }

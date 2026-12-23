@@ -10,6 +10,9 @@ public struct SharedMarginOfferQueue: Equatable {
     /// it, so a card with no timer (assistive technology, #3720) can't hide every later Margin.
     public var toneOnlyCardID: String?
 
+    /// The style the card up now came with (#6350), so a card a Margin held gets its own timer back afterwards.
+    public var pendingCardStyle: SharedMarginPromptStyle?
+
     public init() {}
 
     public var isEmpty: Bool { waitingIDs.isEmpty }
@@ -100,6 +103,18 @@ public struct SharedMarginOfferQueue: Equatable {
     public mutating func markAnnounced(_ id: String) {
         announcedIDs.insert(id)
         waitingIDs.removeAll { $0 == id }
+    }
+
+    /// A jump to this Margin whose seek was refused never played it: the Margin goes back to how `earlier` (the queue
+    /// before `markAnnounced`) held it, announced or not and waiting in its place or not, so the source still offers it
+    /// when it crosses that place (audit on b533097). Other Margins keep what changed since.
+    public mutating func undoAnnouncement(_ id: String, restoringFrom earlier: SharedMarginOfferQueue) {
+        if !earlier.announcedIDs.contains(id) { announcedIDs.remove(id) }
+        if let place = earlier.waitingIDs.firstIndex(of: id), !waitingIDs.contains(id) {
+            let ahead = Set(earlier.waitingIDs[..<place])
+            let insertAt = waitingIDs.lastIndex(where: { ahead.contains($0) }).map { $0 + 1 } ?? 0
+            waitingIDs.insert(id, at: insertAt)
+        }
     }
 
     /// A review of new Margins that stopped short gives back the ones it didn't reach (#474): they

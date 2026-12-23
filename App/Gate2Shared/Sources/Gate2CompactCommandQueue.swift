@@ -21,7 +21,10 @@ public enum Gate2CompactCommandQueue {
     public static let appGroupIdentifier = "group.com.spokenmargins.native"
     #endif
 
-    private static let storageKey = "Gate2CompactCommandQueue.v1"
+    /// The previous build's one-array queue (#6535). Read once by `drain`, never written.
+    private static let legacyStorageKey = "Gate2CompactCommandQueue.v1"
+    /// One key per command, so a tap written while the app drains is never lost (#6535).
+    static let keyPrefix = "Gate2CompactCommand.v2."
     private static let maximumBufferedCommands = 20
 
     @discardableResult
@@ -35,42 +38,36 @@ public enum Gate2CompactCommandQueue {
         guard let store = defaults ?? sharedDefaults() else {
             return false
         }
-        var commands = load(from: store)
-        commands.append(
+        return inbox(store).enqueue(
             Gate2QueuedCompactCommand(
                 id: id,
                 command: command,
                 chapterId: chapterId,
                 createdAt: now.timeIntervalSince1970
-            )
+            ),
+            id: id
         )
-        save(Array(commands.suffix(maximumBufferedCommands)), to: store)
-        return true
     }
 
+    /// The waiting commands in the order they were tapped; removes exactly those.
     public static func drain(defaults: UserDefaults? = nil) -> [Gate2QueuedCompactCommand] {
         guard let store = defaults ?? sharedDefaults() else {
             return []
         }
-        let commands = load(from: store)
-        store.removeObject(forKey: storageKey)
-        store.synchronize()
-        return commands
+        return inbox(store).drain()
+    }
+
+    private static func inbox(_ store: UserDefaults) -> CompactCommandInbox<Gate2QueuedCompactCommand> {
+        CompactCommandInbox(
+            store: store,
+            keyPrefix: keyPrefix,
+            maximumBufferedCommands: maximumBufferedCommands,
+            legacyArrayKey: legacyStorageKey
+        )
     }
 
     private static func sharedDefaults() -> UserDefaults? {
         UserDefaults(suiteName: appGroupIdentifier)
-    }
-
-    private static func load(from defaults: UserDefaults) -> [Gate2QueuedCompactCommand] {
-        guard let data = defaults.data(forKey: storageKey) else { return [] }
-        return (try? JSONDecoder().decode([Gate2QueuedCompactCommand].self, from: data)) ?? []
-    }
-
-    private static func save(_ commands: [Gate2QueuedCompactCommand], to defaults: UserDefaults) {
-        guard let data = try? JSONEncoder().encode(commands) else { return }
-        defaults.set(data, forKey: storageKey)
-        defaults.synchronize()
     }
 }
 

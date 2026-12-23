@@ -744,6 +744,17 @@ public struct Item: Codable, Equatable, Sendable {
     /// when the listener opens it. Optional and additive: older builds decode an item that carries it and ignore it.
     /// Never packed into a packet or an export.
     public var episodeLinks: [String]? = nil
+    /// The listener opened or marked this PDF or Word file as someone else's paper they are giving feedback on (#5603,
+    /// "Their paper"). Its Margins and passages then stay out of the notes folder, Readwise and Zotero, and the player
+    /// offers "Send the paper back" when they stop. True or nil. Optional and additive: older builds decode an item that
+    /// carries it and ignore it. Never packed into a packet.
+    public var feedbackPaper: Bool? = nil
+    /// When the listener last sent this paper back with their Margins as comments (#5603): the share sheet reported the
+    /// copy sent. "Send the paper back" comes back only for a Margin made after it. Optional and additive.
+    public var paperSentBackAt: Date? = nil
+
+    /// Whether the notes folder, Readwise and Zotero leave this item out (#5603): a paper marked as someone else's.
+    public var isKeptOutOfNotes: Bool { feedbackPaper == true }
 
     public init(
         id: String,
@@ -1010,6 +1021,12 @@ public enum MediaTimelineAnchorResolver {
             .sorted { $0.startMs < $1.startMs }
             .last
         let segmentIndex = segment.flatMap { selected in sortedSegments.firstIndex(where: { $0.id == selected.id }) }
+        // An untimed published transcript is one block for the whole episode: no words at all beat wrong ones (#6800).
+        if SourceTranscriptParsing.isUntimedBlock(segmentId: segment?.id) {
+            return MediaResolvedAnchor(
+                mediaTimeMs: clampedTime, chapterId: chapter?.id, transcriptSegmentId: segment?.id,
+                startChar: 0, endChar: 0, anchorBefore: "", anchorAfter: "", playbackRateObserved: playbackRateObserved)
+        }
         let nextSegmentText = segmentIndex.flatMap { index -> String? in
             guard sortedSegments.indices.contains(index + 1) else { return nil }
             return sortedSegments[index + 1].text
