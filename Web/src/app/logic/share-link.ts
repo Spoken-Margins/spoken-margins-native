@@ -8,6 +8,8 @@ import { DAMAGED_MESSAGE, PART, keyFromFragment, openPart } from '../../packet/s
 export const LINK_MESSAGES = Object.freeze({
   damaged: DAMAGED_MESSAGE,
   expired: 'This link has expired. Ask your friend to share it again.',
+  /** The sender withdrew the link (#6274): the server's 410 says `{"error":"withdrawn"}`. */
+  withdrawn: 'Your friend withdrew this link. It no longer opens. If you’d still like it, ask them to send it again.',
   offline: 'You’re offline. Reconnect, then open the link again.',
   server: 'The server had a problem. Try again in a minute.',
   notALink: 'That isn’t a Spoken Margins link. A link looks like https://…/l/… with a # part.',
@@ -15,7 +17,17 @@ export const LINK_MESSAGES = Object.freeze({
 });
 
 /** Why a link didn't open, for a screen that words it its own way (the arrival page). */
-export type ShareLinkFailure = 'damaged' | 'expired' | 'offline' | 'server' | 'off' | 'other';
+export type ShareLinkFailure = 'damaged' | 'expired' | 'withdrawn' | 'offline' | 'server' | 'off' | 'other';
+
+/** Whether a 410's body is the server's `{"error":"withdrawn"}` (#6274). A server from before says otherwise, or nothing. */
+async function saysWithdrawn(response: Response): Promise<boolean> {
+  try {
+    const body: unknown = await response.json();
+    return typeof body === 'object' && body !== null && (body as { error?: unknown }).error === 'withdrawn';
+  } catch {
+    return false;
+  }
+}
 
 export class ShareLinkError extends Error {
   readonly reason: ShareLinkFailure;
@@ -127,6 +139,7 @@ export async function openSharedPacketWithExpiry(
   } catch {
     throw new ShareLinkError(LINK_MESSAGES.offline, 'offline');
   }
+  if (response.status === 410 && (await saysWithdrawn(response))) throw new ShareLinkError(LINK_MESSAGES.withdrawn, 'withdrawn');
   if (response.status === 404 || response.status === 410) throw new ShareLinkError(LINK_MESSAGES.expired, 'expired');
   // The server answers 503 while links are switched off: nothing will change in a minute, so it isn't "try again".
   if (response.status === 503) throw new ShareLinkError(LINK_MESSAGES.off, 'off');
