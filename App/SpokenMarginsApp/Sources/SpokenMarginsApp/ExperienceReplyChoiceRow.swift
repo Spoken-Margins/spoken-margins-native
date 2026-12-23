@@ -54,6 +54,7 @@ struct ExperienceReplyChoiceRow: View {
                 .font(.caption.weight(.semibold))
                 .textCase(.uppercase)
                 .foregroundStyle(captionColor)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel(caption)
                 .accessibilityIdentifier("\(identifierPrefix).replyCaption.label")
             Text(question)

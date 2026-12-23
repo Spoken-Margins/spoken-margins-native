@@ -146,14 +146,7 @@ enum WrittenMarginReadings {
         }
         model.importedCommentaryAutoPlayTask?.cancel()
         model.importedCommentaryAutoPlayTask = nil
-        let gettingReady = "Getting that Margin ready to read aloud."
-        if prompt.interjection.decision != nil {
-            // The banner would cover the question's title (#6345): the status line and VoiceOver say it instead.
-            model.reportSuccess(gettingReady)
-            UIAccessibility.post(notification: .announcement, argument: gettingReady)
-        } else {
-            model.reportConfirmation(gettingReady)
-        }
+        model.reportConfirmation("Getting that Margin ready to read aloud.")
         let id = UUID()
         let wait = askReaderNow(reading) // asked here, not from the task below (#3619's T3)
         let task = Task { @MainActor [weak model] in
