@@ -154,16 +154,26 @@ struct PinnedMarginCardBody: View {
 
     var body: some View {
         PinnedCardHeightCap(maxHeight: min(Self.maxContentHeight, playerCap ?? Self.maxContentHeight)) {
-            VStack(alignment: .leading, spacing: 8) {
-                // The words scroll inside the card once they would push it past its cap; the buttons are always whole.
+            if isQuestion && dynamicTypeSize.isAccessibilitySize {
+                // At the largest sizes the choices alone can fill the card and leave the question no room, so the whole
+                // card scrolls, question first (#6345, Test Desk on 90065dea).
                 ViewThatFits(in: .vertical) {
-                    words
-                    ScrollView { words }
+                    wordsAndButtons
+                    ScrollView { wordsAndButtons }
                         .scrollBounceBehavior(.basedOnSize)
                 }
-                buttons
-                    .fixedSize(horizontal: false, vertical: true)
-                    .layoutPriority(1)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    // The words scroll inside the card once they would push it past its cap; the buttons are always whole.
+                    ViewThatFits(in: .vertical) {
+                        words
+                        ScrollView { words }
+                            .scrollBounceBehavior(.basedOnSize)
+                    }
+                    buttons
+                        .fixedSize(horizontal: false, vertical: true)
+                        .layoutPriority(1)
+                }
             }
         }
         .padding(12)
@@ -183,6 +193,13 @@ struct PinnedMarginCardBody: View {
         .frame(maxWidth: 620)
         .frame(maxWidth: .infinity)
         .background(AppColors.listeningBackground)
+    }
+
+    private var wordsAndButtons: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            words
+            buttons.fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     /// The stages whose detail line is a Margin's own words, which can be long.
