@@ -622,9 +622,15 @@ struct PlaybackLivePassageView: View {
                     PlaybackLivePassage.Margin(own: $0.interjection, itemID: input.itemID, starts: starts)
                 }
                 guard model.allowsAutomaticMargin(itemId: input.itemID) else { return own }
-                return own + model.importedCommentaryPrompts(includeAnnounced: true).compactMap {
-                    PlaybackLivePassage.Margin(prompt: $0, itemID: input.itemID, starts: starts)
-                }
+                // Stops too: one with no voice chosen is offered when crossed all the same, so it has its mark.
+                let item = model.selectedItem
+                let stops = StopCues.crossingPrompts(
+                    layers: item.importedCommentaryLayers, recordsByLayerID: item.importedCommentaryInterjections,
+                    durationMs: item.mediaDurationMs)
+                var seen = Set<String>()
+                return own + (model.importedCommentaryPrompts(includeAnnounced: true) + stops)
+                    .filter { seen.insert($0.id).inserted }
+                    .compactMap { PlaybackLivePassage.Margin(prompt: $0, itemID: input.itemID, starts: starts) }
             } ?? [] : []
             follow()
             return
