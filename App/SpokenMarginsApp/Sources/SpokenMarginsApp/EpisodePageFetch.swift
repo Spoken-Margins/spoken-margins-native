@@ -88,7 +88,7 @@ private struct EpisodeState: Sendable {
 
 /// The podcast feeds already asked this launch for an episode's transcript, so one open does not ask twice.
 @MainActor
-private enum SubstackTranscriptLookups {
+enum SubstackTranscriptLookups {
     static var asked: Set<String> = []
 }
 
@@ -97,7 +97,9 @@ extension Gate1AppModel {
     /// transcript link; the show's podcast feed has it (`SubstackPodcastTranscript`). Asked when the listener opens or
     /// plays the episode, never in the background. A failed read is asked again at the next open.
     func resumeSubstackFeedTranscript(itemId: String, store: SQLiteSessionStore) {
-        guard SubstackTranscriptLookups.asked.insert(itemId).inserted else { return }
+        // Not while the item's own feed transcript is still on its way.
+        guard diagnostics["sourceTranscriptDiscovery:\(itemId)"]?.hasPrefix("scheduled") != true,
+              SubstackTranscriptLookups.asked.insert(itemId).inserted else { return }
         Task { [weak self] in
             guard let summary = try? await StoreReader(store).read({ try $0.loadItemSummary(id: itemId) }),
                   let lookup = SubstackPodcastTranscript.lookup(for: summary) else {
