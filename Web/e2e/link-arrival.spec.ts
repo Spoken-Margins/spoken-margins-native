@@ -1013,6 +1013,9 @@ test('closing See what it does with Escape puts focus back on the episode’s Pl
   await playing.getByRole('button', { name: 'Save as a file' }).click();
   await downloading;
   const offer = playing.getByRole('region', { name: APP_CARD });
+  await expect(offer).toBeVisible();
+  // A press within half a second of the card arriving does nothing (#6682), so the test waits that out.
+  await expect(playing.locator('.np-dock-swap[data-settling]')).toHaveCount(0);
   await offer.getByRole('button', { name: 'See what it does' }).focus();
   await page.keyboard.press('Enter');
   const pitch = page.getByRole('dialog', { name: 'What Spoken Margins does' });
