@@ -254,6 +254,38 @@ async function offerAfterFirst(page: Page) {
   return first;
 }
 
+// #6490 with #6478: the app card can come before the whole run is heard (one row's Hear, then an answer sent). The
+// section's room arrives with the card, so when Hear all later ends on its own and the section shows for the first
+// time, the card under it never moves (audit on b83eda6).
+test('#6490: “A good part next” arriving after the app card never pushes it down', async ({ page }) => {
+  const card = await open(page, 'replyessay01');
+  const first = card.getByTestId('listen-row').first();
+  await first.locator('.mc-start').click();
+  await expect(first.getByTestId('answer-row')).toBeVisible({ timeout: 30_000 });
+  await first.getByRole('button', { name: 'Type an answer to Web fixture' }).click();
+  const panel = card.getByTestId('card-answer');
+  await panel.getByLabel('Answering Web fixture').fill('Typed back before hearing them all.');
+  await panel.getByRole('button', { name: 'Send to Web fixture' }).click();
+  const sent = first.getByRole('region', { name: 'Sent to Web fixture' });
+  await expect(sent).toBeVisible();
+  await expect(sent).toHaveCount(0, { timeout: 8_000 });
+  const offer = card.getByRole('region', { name: 'Leave Margins on your own podcasts and articles' });
+  await expect(offer).toBeVisible();
+  const tasters = card.getByRole('region', { name: 'A good part next' });
+  await expect(tasters).toHaveCount(0);
+  const above = card.locator('.listen-next');
+  const offerFromRow = async () => {
+    const box = (await above.boundingBox())!;
+    return (await offer.boundingBox())!.y - (box.y + box.height);
+  };
+  const settled = await offerFromRow();
+  await card.getByRole('button', { name: HEAR }).click();
+  await expect(card.getByTestId('listen-status')).toContainText('That was Web fixture’s last Margin.', { timeout: 40_000 });
+  await expect(tasters).toBeVisible();
+  await expect(offer).toBeVisible();
+  expect(await offerFromRow()).toBeCloseTo(settled, 0);
+});
+
 test('an article link with a reply box: Aa under the ended Margin, one tap on Send to the sender, Sent in its row, the run goes on, then the app card (#6054)', async ({ page }, info) => {
   const before = (await postsIn(page, 'replyessay01')).length;
   const card = await open(page, 'replyessay01');
