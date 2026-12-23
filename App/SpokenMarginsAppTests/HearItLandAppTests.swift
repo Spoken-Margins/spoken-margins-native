@@ -291,7 +291,9 @@ final class HearItLandAppTests: XCTestCase {
     }
 
     private func startAnotherItem(_ model: Gate1AppModel) throws {
-        let other = try XCTUnwrap(model.libraryItems.first { $0.id != "item-pill" && $0.hasListenableText }, "the seed has a second item")
+        let other = Item(id: "item-other", title: "Another article", mediaType: "article",
+                         text: "One sentence. Two sentences.", externalReference: nil, status: "ready")
+        try XCTUnwrap(model.store).saveItem(other)
         model.openLibrary()
         model.startItem(id: other.id)
         model.tickPlaybackProgress() // a resumed item ends the moment on the next tick
