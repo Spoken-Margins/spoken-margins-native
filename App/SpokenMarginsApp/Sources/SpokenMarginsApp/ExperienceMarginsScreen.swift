@@ -167,6 +167,7 @@ struct ExperienceMarginsScreen: View, Equatable {
             .onDisappear {
                 SpeechAskController.shared.surfaceLeft(.margins)
                 MarginFilingCenter.shared.screenLeft("marginsTab") // the File all bar and chips decide again next visit (#6061)
+                MarginTagCenter.shared.screenLeft("marginsTab")
             }
             .fileShareSheet($markdownFileURL)
             .navigationTitle("Margins")
@@ -554,7 +555,7 @@ struct ExperienceMarginsScreen: View, Equatable {
             }
         }
             // Its project (#6061): under the words, lined up with them, outside the row's play button.
-            MarginFilingChip(marginID: row.id, surface: .page)
+            MarginChipRow(marginID: row.id, surface: .page)
                 .padding(.leading, 40)
                 .padding(.bottom, 6)
         }
