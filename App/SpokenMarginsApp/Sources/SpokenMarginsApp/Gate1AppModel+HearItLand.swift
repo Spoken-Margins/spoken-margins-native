@@ -12,7 +12,7 @@ final class HearItLandState {
     var aftermath = HearItLandAftermath()
     /// The save's playback start, which reads the Margins off the main thread first. Tests wait on it.
     var pendingStart: Task<Void, Never>?
-    /// The save's banner was held back for a playback whose voice has not started yet (#6812).
+    /// The save's banner was held back for a playback whose voice has not been heard yet (#6812).
     var savedNewsIsHeld = false
     /// The guided start's quiet end (#5873 Screen 6), set by the app: the first Margin was saved but won't be heard.
     var onFirstMarginLeftUnheard: (@MainActor () -> Void)?
@@ -124,8 +124,9 @@ extension Gate1AppModel {
         objectWillChange.send()
     }
 
-    /// Hear it land's voice is sounding: the listener hears that the Margin was saved, so the held banner is dropped.
-    func hearItLandVoiceStarted(_ identity: String) {
+    /// Hear it land's voice has played long enough to count as heard (#5701), so the held banner is dropped. A voice
+    /// that only started is not enough: an item change just after would leave no sign that the Margin was saved.
+    func hearItLandVoiceHeard(_ identity: String) {
         guard hearItLandRun(forMomentTarget: identity) == .hearItLand else { return }
         HearItLandState.shared.savedNewsIsHeld = false
     }

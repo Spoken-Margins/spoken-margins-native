@@ -56,10 +56,8 @@ extension Gate1AppModel {
     /// The conductor's audio-session, unavailable and voice-ended callbacks, moved out of `startMarginMoment` (hot-file ratchet).
     func configureMarginMomentCallbacks(_ conductor: MarginMomentConductor, itemId: String) {
         conductor.prepareAudioSession = { [weak self] in try self?.prepareMarginMomentVoice() }
-        conductor.onVoiceStarted = { [weak self] in
-            self?.hearItLandVoiceStarted($0) // #6812
-            self?.openMomentReplyWindow(marginId: $0, itemId: itemId) // #5238
-        }
+        conductor.onVoiceStarted = { [weak self] in self?.openMomentReplyWindow(marginId: $0, itemId: itemId) } // #5238
+        conductor.onVoiceHeard = { [weak self] in self?.hearItLandVoiceHeard($0) } // #6812; a later wrapper calls this first
         conductor.onVoiceEnded = { [weak self] margin, reachedEnd in
             self?.closeMomentReplyWindow()
             self?.marginMomentVoiceEnded(margin, itemId: itemId, reachedEnd: reachedEnd)

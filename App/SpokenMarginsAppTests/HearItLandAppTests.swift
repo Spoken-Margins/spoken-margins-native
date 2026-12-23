@@ -217,7 +217,7 @@ final class HearItLandAppTests: XCTestCase {
         XCTAssertNotEqual(model.feedbackEvent?.message, savedNews)
         XCTAssertEqual(model.statusMessage, savedNews, "the status line and Diagnostics keep it")
 
-        model.hearItLandVoiceStarted(moment.target.marginId)
+        model.marginMomentConductor?.onVoiceHeard?(moment.target.marginId)
         model.endMarginMoment()
 
         XCTAssertNotEqual(model.feedbackEvent?.message, savedNews, "the listener heard it, so leaving says nothing")
@@ -264,6 +264,39 @@ final class HearItLandAppTests: XCTestCase {
         model.endMarginMoment()
 
         XCTAssertEqual(model.feedbackEvent?.message, savedNews)
+    }
+
+    /// The Test Desk's path: the voice has only just started when the listener plays another item.
+    func testAnotherItemJustAfterTheVoiceStartsSaysTheMarginWasSaved() async throws {
+        let model = try recordingModel()
+        defer { model.endMarginMoment(); model.pause() }
+        await finish(model)
+        let moment = try XCTUnwrap(model.marginMoment, "skipped for: \(skipped(model))")
+        model.marginMomentConductor?.onVoiceStarted?(moment.target.marginId)
+
+        try startAnotherItem(model)
+
+        XCTAssertEqual(model.feedbackEvent?.message, savedNews)
+    }
+
+    func testAnotherItemDuringTheLeadInSaysTheMarginWasSaved() async throws {
+        let model = try recordingModel()
+        defer { model.endMarginMoment(); model.pause() }
+        await finish(model)
+        _ = try XCTUnwrap(model.marginMoment, "skipped for: \(skipped(model))")
+
+        try startAnotherItem(model)
+
+        XCTAssertEqual(model.feedbackEvent?.message, savedNews)
+    }
+
+    private func startAnotherItem(_ model: Gate1AppModel) throws {
+        let other = try XCTUnwrap(model.libraryItems.first { $0.id != "item-pill" && $0.hasListenableText }, "the seed has a second item")
+        model.openLibrary()
+        model.startItem(id: other.id)
+        model.tickPlaybackProgress() // a resumed item ends the moment on the next tick
+        XCTAssertEqual(model.snapshot.itemId, other.id, "precondition: the other item plays")
+        XCTAssertNil(model.marginMoment)
     }
 
     /// #3793: the held banner must not wipe this Margin's own transcription failure when the playback is cut.
