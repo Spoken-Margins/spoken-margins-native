@@ -986,3 +986,10 @@ These came in the project chat, so most have no comment of his to link. Each cit
 - **What it means.** When a sender withdraws a link with its manage secret, the server deletes the sealed packet, preview, reply part and opened marks in the same call and keeps only a tombstone that says the link was withdrawn. A link already held, taken down or disabled is never changed, and its sender is not told it was reported.
 - **The cost he accepted.** A friend's report made after the withdrawal finds nothing for a hold (#3115). The content was end-to-end encrypted, so the server never could read it either way.
 - **Design:** https://github.com/Spoken-Margins/spoken-margins-native/issues/6274#issuecomment-7946510602 and its ruling https://github.com/Spoken-Margins/spoken-margins-native/issues/6274#issuecomment-7955629271.
+
+## Threads default to Sonnet 5.6; Opus 5.6 for systemic design and investigations (2026-12-22)
+
+- **The rule, in his words:** "You understand that we're default to 5.6 models, right? With Sonnet 5.6 being default, and for systemic design and investigations, Opus 5.6."
+  - A project thread starts on Sonnet 5.6, whether it solves an issue or does admin. Systemic design and investigations start on Opus 5.6.
+  - This replaces the rule of 2026-11-27 (issue-solving threads on Opus, admin threads on Sonnet 5.5), which was never entered here. Where an older entry or guide gives design to Opus, only systemic design stays there.
+  - #6803 (#6802) changes the workstream default, the dispatch and design-pass guides and the Mac worker's setting.

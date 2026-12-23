@@ -55,3 +55,26 @@ export function expired(timer: ToastTimer, now: number): { timer: ToastTimer; fi
   if (timer.closed || timer.since === null || remainingMs(timer, now) > 0) return { timer, fire: false };
   return { timer: close(timer), fire: true };
 }
+
+/**
+ * Runs `onDone` once when the toast's time is up; returns a cancel. A browser may run a timeout a fraction of a
+ * millisecond before `now` says the time has passed, so an early one waits out the rest instead of being the last.
+ */
+export function schedule(
+  timer: { current: ToastTimer },
+  onDone: () => void,
+  now: () => number,
+  later: (run: () => void, ms: number) => () => void,
+): () => void {
+  let cancel = () => {};
+  const wait = () => {
+    cancel = later(() => {
+      const result = expired(timer.current, now());
+      timer.current = result.timer;
+      if (result.fire) onDone();
+      else if (!result.timer.closed && result.timer.since !== null) wait();
+    }, Math.ceil(remainingMs(timer.current, now())));
+  };
+  wait();
+  return () => cancel();
+}

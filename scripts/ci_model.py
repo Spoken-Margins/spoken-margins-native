@@ -1245,6 +1245,9 @@ class FakeBridgeGitHub:
     def comments(self, number):
         return '\n'.join(c['body'] for c in self.w.comments)
 
+    def audit_comments(self, number):
+        return list(self.w.comments)
+
     def comment(self, number, body):
         self.w.comments.append({'body': body, 'user': {'login': 'github-actions[bot]'}, 'author_association': 'NONE'})
 

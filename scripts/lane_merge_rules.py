@@ -23,6 +23,10 @@ AUDITS = ('**Codex audit (Astra)', '## Codex audit', '**Claude audit on `')
 AUDITED = {'audio': 'the audio session', 'persistence': 'persistence', 'packet': 'packets'}
 
 
+# The same kinds as lane_audit_policy.path_areas names them; the lane is added last.
+PATH_AREAS = {'audio': 'the audio session', 'persistence': 'persistence', 'sharing': 'packets'}
+
+
 BOT = ('github-actions[bot]', '41898282+github-actions[bot]@users.noreply.github.com')
 
 
@@ -103,6 +107,12 @@ def audit_blocker(comments: list[dict], head: str) -> str | None:
     return None
 
 
+def blocking_audit(comments: list[dict], head: str) -> str | None:
+    """audit_blocker's reason when an audit of the head has blocking findings, else None (no audit yet is not that)."""
+    why = audit_blocker(comments, head)
+    return why if why and AUDIT_MISSING not in why else None
+
+
 # Owner rule 2026-10-09 (#1203, #1210), widened 2026-12-10 (#6113): arming and merging a PR that touches .github/,
 # these rules or a script the CI runs is the owner's tap. A bad workflow, rule or gate script could wave later PRs
 # through, so a clean audit doesn't merge these. The list is scripts/owner_tap_paths.py, one copy for every reader.
@@ -180,9 +190,12 @@ def inherited_check(github, tree: Path, base: str, head: str, api=None):
 
 
 def merge_blockers(scope: dict, comments: list[dict], head: str, inherited=None, designed=None) -> list[str]:
-    """Why the runner won't merge this PR yet even on PASS: an audited kind of change without a clean Codex or Claude
-    audit of its head. Lane changes are one of those kinds; they no longer wait for a person (owner rule
-    2026-10-01). The audit script re-arms automerge after a clean audit, and that run merges.
+    """Why the runner won't merge this PR yet even on PASS: a change the auditor audits without a clean Codex or Claude
+    audit of its head, or a blocking audit of the head on any change (#6834). Lane changes are one of those kinds; they
+    no longer wait for a person (owner rule 2026-10-01).
+
+    designed (#5676) is the issues whose Design the PR builds in app code (design_queue.designed_screen_issues, which
+    the audit also asks): such a PR is audited against that Design, so it is held for the same clean audit.
 
     designed (#5676) is the issues whose Design the PR builds in app code (design_queue.designed_screen_issues, which
     the audit also asks): such a PR is audited against that Design, so it is held for the same clean audit.
@@ -192,19 +205,21 @@ def merge_blockers(scope: dict, comments: list[dict], head: str, inherited=None,
     reasons = []
     # Imported here, like lane_slots: the workflow runs this file from $RUNNER_TEMP, where ROOT/scripts is
     # not the workspace, so a top-level import fails before main() puts the tree on sys.path.
-    from lane_audit_policy import requires_persistence_audit
+    from lane_audit_policy import path_areas
+    # test-scope's categories and the auditor's own path list: the auditor takes either (#4843, #6834).
+    areas = path_areas(scope_paths(scope))
     risky = {AUDITED[f['category']] for f in scope['files'] if f['category'] in AUDITED}
-    # #1658: test-scope's sessionkit category does not describe persistence risk.
-    # Use the auditor's existing eligibility rules as well, without changing tiers.
-    if requires_persistence_audit([f.get('path', '') for f in scope['files']]):
-        risky.add('persistence')
-    risky = sorted(risky)
-    if scope.get('lane_paths'):  # owner rule 2026-10-01: lane changes need the audit too (test-scope.py)
+    risky = sorted(risky | {PATH_AREAS[a] for a in areas if a in PATH_AREAS})
+    if scope.get('lane_paths') or 'lane' in areas:  # owner rule 2026-10-01: lane changes need the audit too
         risky.append('the lane')
     if designed:  # #5676: a visible half of a designed issue must not merge unaudited (#3658)
         risky.append('app screens built to the Design of ' + ', '.join(f'#{n}' for n in designed))
-    audit = audit_blocker(comments, head) if risky else None
-    if audit:
+    if not risky and owner_tap_paths(scope):  # the auditor takes every owner-tap PR too
+        risky.append('a path only the owner merges')
+    audit = audit_blocker(comments, head) if risky else blocking_audit(comments, head)
+    if audit and not risky:
+        reasons.append(audit)
+    elif audit:
         reasons.append(f'it touches {" and ".join(risky)}, and {audit}' if audit.startswith('the ')
                        else f'it touches {" and ".join(risky)} and {audit}')
     return reasons + (inherited(comments) if inherited else [])

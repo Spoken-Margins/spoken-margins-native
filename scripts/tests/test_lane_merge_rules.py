@@ -73,6 +73,28 @@ class ClaudeAuditGateTests(unittest.TestCase):
         clean = comment('**Claude audit on `aaaaaaa`**\n\nNo blocking findings.')
         self.assertEqual(lane.merge_blockers(scope, [clean], HEAD), [])
 
+    def test_a_web_player_change_waits_for_its_audit(self):
+        # #6790: the auditor reads these as audio and sharing, test-scope.py as neither, and they queued unaudited.
+        scope = {'files': [{'path': 'Web/src/app/player.tsx', 'category': 'web'},
+                           {'path': 'Web/src/packet/read.ts', 'category': 'web'}]}
+        reasons = lane.merge_blockers(scope, [], HEAD)
+        self.assertEqual(reasons, ['it touches packets and the audio session and has no Codex or Claude audit comment yet'])
+        clean = comment('**Claude audit on `aaaaaaa`**\n\nNo blocking findings.')
+        self.assertEqual(lane.merge_blockers(scope, [clean], HEAD), [])
+
+    def test_a_blocking_audit_holds_a_change_no_category_asked_to_audit(self):
+        scope = {'files': [{'path': 'Web/src/app/styles.css', 'category': 'web'}]}
+        self.assertEqual(lane.merge_blockers(scope, [], HEAD), [])
+        other_head = comment('**Claude audit on `bbbbbbb`**\n\n[P1] Broken.')
+        self.assertEqual(lane.merge_blockers(scope, [other_head], HEAD), [])
+        blocked = comment('**Claude audit on `aaaaaaa`**\n\n[P1] Broken.')
+        self.assertIn('blocking findings', ' '.join(lane.merge_blockers(scope, [blocked], HEAD)))
+
+    def test_docs_and_tests_alone_need_no_audit(self):
+        for path in ('docs/player.md', 'Web/src/player.md', 'scripts/tests/test_player.py'):
+            with self.subTest(path=path):
+                self.assertEqual(lane.merge_blockers({'files': [{'path': path, 'category': 'docs'}]}, [], HEAD), [])
+
     def test_existing_persistence_path_policy_and_neighbor_exemptions(self):
         cases = {
             'Packages/SessionKit/Sources/SessionKit/SessionEngine+Retry.swift': True,
