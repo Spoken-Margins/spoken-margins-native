@@ -49,8 +49,7 @@ struct PlaybackMarginsView: View {
                     Text(MarginsPaneHeader.filterEmptyLine)
                         .foregroundStyle(AppColors.watchSecondary)
                 }
-                if header.showsEmptyOutline { MarginsEmptyOutline() }
-                ItemMarksSection(center: model.markCenter, itemId: source.itemId)
+                ItemMarksSection(center: model.markCenter, itemId: source.itemId, showsEmptyOutline: header.showsEmptyOutline)
                 MarginsThreadListView(
                     source: source, threads: shown, mode: weekRow == nil ? .playback : .arrival,
                     playheadMs: weekRow.map { $0.interjection.anchor.mediaTimeMs ?? 0 } ?? model.snapshot.currentMediaTimeMs ?? 0)

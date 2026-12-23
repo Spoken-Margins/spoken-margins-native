@@ -54,11 +54,14 @@ struct ItemMarksSection: View {
     @ObservedObject var center: MarkCenter
     @EnvironmentObject private var model: Gate1AppModel
     let itemId: String
+    /// The pane has no Margins. Its empty outline shows only when there are no marks either.
+    var showsEmptyOutline = false
 
     var body: some View {
         let marks = center.unanswered.filter { $0.itemId == itemId }
             .sorted { ($0.anchor.mediaTimeMs ?? $0.anchor.startChar) < ($1.anchor.mediaTimeMs ?? $1.anchor.startChar) }
         VStack(alignment: .leading, spacing: 10) {
+            if showsEmptyOutline, marks.isEmpty { MarginsEmptyOutline() }
             ForEach(marks, id: \.id) { MarkRowView(mark: $0) }
         }
         .onAppear { model.refreshMarks() }

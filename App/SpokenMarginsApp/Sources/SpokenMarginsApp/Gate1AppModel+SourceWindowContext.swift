@@ -248,6 +248,16 @@ extension Gate1AppModel {
             ?? importedPodcastRecipientLocalURLs[item.id]
             ?? podcastDownloadCoordinator?.validatedLocalURL(for: item.id)
             ?? canonicalSourceURL
+        // Retry on a typed Margin while the question has never been answered: transcription would only hold, and a source
+        // window's hold raises no card (`HeldTranscription.makesAskOwed`), so the listener's own tap asks (#6854).
+        if reportsResult, interjection.keepsSourceWords == true, SpeechRecognitionAccess.state == .notDetermined,
+           transcriptionURL.isFileURL || heardSourceWindows.segments(for: Self.marginIdentity(interjection)) != nil {
+            SpeechAskController.shared.heldRetries.hold(.sourceWindow, key: Self.marginIdentity(interjection)) { [weak self] in
+                self?.scheduleSourceWindowContextIfNeeded(for: interjection)
+            }
+            SpeechAskController.shared.getTranscript(on: .detail, model: self)
+            return
+        }
         if !transcriptionURL.isFileURL {
             // #156: a window can't be cut from a stream after the fact (AVFoundation stops the export). Use the minute
             // either side of the Margin that the player's tap kept, once handed over.

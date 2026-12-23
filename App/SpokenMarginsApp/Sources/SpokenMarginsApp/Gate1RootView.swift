@@ -301,6 +301,8 @@ struct InterjectionDetailView: View {
         let current = currentInterjection
         NavigationStack {
             List {
+                // Retry on a typed Margin asks here, where the listener tapped it (#6854).
+                SpeechAskCardInList(surface: .detail)
                 Section("Context") {
                     if let session = model.selectedItem.sessions.first(where: { $0.id == current.sessionId }) {
                         LabeledContent("Listening session", value: sessionDateDescription(session))
@@ -474,9 +476,11 @@ private func anchorContextStatusLabel(_ interjection: Interjection) -> String {
     }
     // A typed Margin's audio may be right there; what it lacks is permission to read it (#6854).
     if interjection.keepsSourceWords == true, interjection.anchorContextStatus == .unavailable {
-        return SpeechRecognitionAccess.isAuthorized
-            ? "Not read yet. You can retry."
-            : "Not read yet. Retry asks for Speech Recognition."
+        switch SpeechRecognitionAccess.state {
+        case .authorized: return "Not read yet. You can retry."
+        case .notDetermined: return "Not read yet. Retry asks for Speech Recognition."
+        case .denied, .restricted: return "Speech Recognition is off. Allow it in Settings, then retry."
+        }
     }
     if let status = interjection.anchorContextStatus {
         switch status {
