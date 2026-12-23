@@ -1049,11 +1049,13 @@ extension MarginOutputCoordinator {
                 deliverSoon()
                 return .success(nil)
             }
-            let items = try await Task.detached(priority: .userInitiated) {
+            let composed = try await Task.detached(priority: .userInitiated) {
                 try GrownNotesComposer.items(
                     store: store, marginsSince: since, onlyItemID: itemID, earlierMargins: earlier,
                     tagLines: extras.tagLines, filedElsewhere: extras.filed)
             }.value
+            let items = try await keepingNoteTags(
+                composed, vaultKey: extras.vaultKey, destinationID: destination.id, notesFolder: notesFolder, access: access)
             let writer = try currentGrownWriter()
             let report = try await writer.deliver(items: items, destination: destination, access: access, notesFolder: notesFolder)
             var fileName = report.fileByMargin[marginID]
@@ -1111,11 +1113,13 @@ extension MarginOutputCoordinator {
                    let extras = try await grownExtras(for: current) {
                     let since = current.marginsSince
                     let earlier = Set(current.earlierMargins ?? [])
-                    let items = try await Task.detached(priority: .userInitiated) {
+                    let composed = try await Task.detached(priority: .userInitiated) {
                         try GrownNotesComposer.items(
                             store: store, marginsSince: since, onlyItemID: itemID, earlierMargins: earlier,
                             tagLines: extras.tagLines, filedElsewhere: extras.filed)
                     }.value
+                    let items = try await keepingNoteTags(
+                        composed, vaultKey: extras.vaultKey, destinationID: id, notesFolder: notesFolder, access: access)
                     fileName = try await writer.deliver(items: items, destination: current, access: access, notesFolder: notesFolder).fileByMargin[marginID]
                 }
                 if fileName == nil { fileName = try await writer.fileName(holding: marginID, destinationID: id) }
@@ -1437,11 +1441,13 @@ extension MarginOutputCoordinator {
                 let only = projectOnly
                 deliveredFilings = only
                 // Composed on a background task; the writer is an actor, so the writes stay off the main thread too.
-                let items = try await Task.detached(priority: .utility) {
+                let composed = try await Task.detached(priority: .utility) {
                     try GrownNotesComposer.items(
                         store: store, sessionIds: sessionIds, marginsSince: since, earlierMargins: earlier, onlyMargins: only,
                         tagLines: extras.tagLines, filedElsewhere: extras.filed)
                 }.value
+                let items = try await keepingNoteTags(
+                    composed, vaultKey: extras.vaultKey, destinationID: destination.id, notesFolder: notesFolder, access: access)
                 guard isCurrentGrown(destination) else { return }
                 let recreate = grownRecreate.remove(destination.id) != nil
                 let report = try await currentGrownWriter().deliver(
@@ -1647,6 +1653,8 @@ extension MarginOutputCoordinator {
         var tagLines: [String: String] = [:]
         var filed: [String: [GrownFiledLink]] = [:]
         var signature = ""
+        /// The vault this folder writes into, when it takes tags.
+        var vaultKey: String?
     }
 
     /// Nil when the pass must wait: a project in the same vault and the listener's filings not read yet, so a filed
@@ -1666,6 +1674,7 @@ extension MarginOutputCoordinator {
         }.value
         var extras = GrownExtras()
         guard let place = places[destination.id] else { return extras }
+        extras.vaultKey = place.key
         if let key = place.key { extras.tagLines = try await vaultTagsStore.load().lines(folderKey: key) }
         if !destination.filedOnly {
             let sameVault = folders.filter { folder in
@@ -1693,6 +1702,36 @@ extension MarginOutputCoordinator {
             extras.signature = ListeningEdition.digest((tagPart + filedPart).joined(separator: "\n"))
         }
         return extras
+    }
+
+    /// The items with the tags lines their notes already hold put back where the picks file has nothing of the listener's
+    /// (a restored phone: that file is in no backup). Run before every write, so a rewrite never drops a line.
+    func keepingNoteTags(
+        _ items: [GrownItem], vaultKey: String?, destinationID: String, notesFolder: URL, access: URL
+    ) async throws -> [GrownItem] {
+        guard let vaultKey else { return items }
+        let book = try await vaultTagsStore.load()
+        let open = items.flatMap(\.margins).filter {
+            $0.tagsLine == nil && book.mayTakeBack(Interjection.sessionScopedId(sessionId: $0.sessionId, id: $0.id))
+        }
+        let lines = try await currentGrownWriter().tagLines(
+            of: open, destinationID: destinationID, notesFolder: notesFolder, access: access)
+        guard !lines.isEmpty else { return items }
+        try await vaultTagsStore.update { tags in
+            for (id, line) in lines { tags.takeBack(VaultPick.picks(fromLine: line, vaultKeys: [vaultKey]) ?? [], for: id) }
+        }
+        await MarginTagCenter.shared.reloadBook()
+        return items.map { item in
+            var item = item
+            item.margins = item.margins.map { margin in
+                var margin = margin
+                if let line = lines[Interjection.sessionScopedId(sessionId: margin.sessionId, id: margin.id)] {
+                    margin.tagsLine = line
+                }
+                return margin
+            }
+            return item
+        }
     }
 
     /// A file of this feature beside the grown folders' own.

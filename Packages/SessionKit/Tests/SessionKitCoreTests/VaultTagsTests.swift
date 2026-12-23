@@ -286,4 +286,53 @@ final class VaultTagsTests: XCTestCase {
                 GrownVaultPlace.filedElsewhere(for: every, filings: filings, projects: projects), [:], folder)
         }
     }
+
+    func testARewriteKeepsTheTagsLineWhenThePicksFileIsGone() async throws {
+        let writer = GrownNotesWriter(journalURL: journal)
+        let notes = vault.appendingPathComponent("Spoken Margins", isDirectory: true)
+        for shape in [GrownNotesShape.item, .margin] {
+            var destination = GrownNotesDestination(
+                id: "d-\(shape.rawValue)", name: "My Vault", bookmark: Data(), notesSubfolder: "Spoken Margins", linksNotes: true)
+            destination.shape = shape
+            let folder = notes.appendingPathComponent(shape.rawValue, isDirectory: true)
+            var margin = GrownMargin(id: "m1", sessionId: "s1", words: "Idle time\nis useful #idea", mediaTimeMs: 1_000)
+            var spoken = GrownMargin(id: "m2", sessionId: "s1", words: nil, mediaTimeMs: 2_000)
+            margin.tagsLine = "#ai/evals [[Scaling laws|laws]]"
+            spoken.tagsLine = "#later"
+            let bare = GrownMargin(id: "m3", sessionId: "s1", words: "No tags\n#mine", mediaTimeMs: 3_000)
+            var item = GrownItem(id: "item-1", title: "The Quiet Engine", source: nil, publisher: nil, margins: [margin, spoken, bare])
+            _ = try await writer.deliver(items: [item], destination: destination, access: vault, notesFolder: folder)
+
+            // Restored: the picks file is gone, so the Margins come back without their lines.
+            item.margins = item.margins.map { var copy = $0; copy.tagsLine = nil; return copy }
+            let found = try await writer.tagLines(
+                of: item.margins, destinationID: destination.id, notesFolder: folder, access: vault)
+            XCTAssertEqual(found, [
+                Interjection.sessionScopedId(sessionId: "s1", id: "m1"): "#ai/evals [[Scaling laws|laws]]",
+                Interjection.sessionScopedId(sessionId: "s1", id: "m2"): "#later",
+            ], shape.rawValue)
+        }
+    }
+
+    func testANotesTagsAreTakenBackUnlessTheListenerDecided() throws {
+        let picks = try XCTUnwrap(VaultPick.picks(fromLine: "#ai/evals [[Folder/Scaling laws]] [[Laws|my laws]]", vaultKeys: ["/v"]))
+        XCTAssertEqual(picks.map(\.text), ["#ai/evals", "[[Folder/Scaling laws]]", "[[Laws|my laws]]"])
+        XCTAssertEqual(picks.map(\.name), ["ai/evals", "Scaling laws", "my laws"])
+        for line in ["words and #tag", "#123", "[[open", "#a[[b]]", "", "[[a]]b"] {
+            XCTAssertNil(VaultPick.picks(fromLine: line, vaultKeys: []), line)
+        }
+        var tags = MarginVaultTags()
+        tags.record(suggestions: [], for: "asked") // the phone's answer is no choice of the listener's
+        tags.takeBack(picks, for: "asked")
+        XCTAssertEqual(tags.picks("asked"), picks)
+        tags.remove(picks[0].id, from: "asked")
+        tags.remove(picks[1].id, from: "asked")
+        tags.remove(picks[2].id, from: "asked")
+        tags.takeBack(picks, for: "asked")
+        XCTAssertEqual(tags.picks("asked"), [])
+        tags.add([picks[0]], to: "undone")
+        tags.restore(nil, for: "undone")
+        tags.takeBack(picks, for: "undone")
+        XCTAssertEqual(tags.picks("undone"), [])
+    }
 }

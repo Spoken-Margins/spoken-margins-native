@@ -137,6 +137,38 @@ public actor GrownNotesWriter {
         }
     }
 
+    /// The tags line each of these Margins has in this folder's open notes, by session-scoped id: the line before the
+    /// Margin's own link, when it is only tags and note links and isn't the end of its words.
+    public func tagLines(of margins: [GrownMargin], destinationID: String, notesFolder: URL, access: URL) throws -> [String: String] {
+        guard !margins.isEmpty else { return [:] }
+        let records = try load().destinations[destinationID]?.values.filter { $0.written && !$0.closed } ?? []
+        let granted = AutomaticMarginWriter.beginAccess(to: access)
+        defer { if granted { AutomaticMarginWriter.endAccess(to: access) } }
+        let wanted = Set(margins.map(\.id))
+        var texts: [String: [[String]]] = [:]
+        for record in records.sorted(by: { $0.noteID < $1.noteID }) {
+            let held = wanted.intersection(record.holds + record.placeholders)
+            guard !held.isEmpty,
+                  let text = try? String(contentsOf: notesFolder.appendingPathComponent(record.fileName), encoding: .utf8)
+            else { continue }
+            let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+            for id in held { texts[id, default: []].append(lines) }
+        }
+        var found: [String: String] = [:]
+        for margin in margins {
+            let lastWords = margin.usableWords?.components(separatedBy: .newlines).last?.trimmingCharacters(in: .whitespaces)
+            for lines in texts[margin.id] ?? [] {
+                guard let link = lines.firstIndex(where: { $0.contains("](" + margin.deepLink + ")") }), link > 0 else { continue }
+                let line = lines[link - 1].trimmingCharacters(in: .whitespaces)
+                if line == lastWords, link < 2 || lines[link - 2].trimmingCharacters(in: .whitespaces) != line { continue }
+                guard VaultPick.picks(fromLine: line, vaultKeys: []) != nil else { continue }
+                found[Interjection.sessionScopedId(sessionId: margin.sessionId, id: margin.id)] = line
+                break
+            }
+        }
+        return found
+    }
+
     /// The file that holds `marginID` in this folder, for "Open in Obsidian" and "Show in Files".
     public func fileName(holding marginID: String, destinationID: String) throws -> String? {
         let records = try load().destinations[destinationID]?.values ?? [:].values

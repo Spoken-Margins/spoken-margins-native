@@ -22,6 +22,30 @@ public struct VaultPick: Codable, Equatable, Hashable, Sendable, Identifiable {
         self.vaultKeys = vaultKeys
     }
 
+    /// The picks a note's tags line holds, or nil when the line is anything but tags and note links.
+    public static func picks(fromLine line: String, vaultKeys: [String]) -> [VaultPick]? {
+        var rest = Substring(line.trimmingCharacters(in: .whitespaces))
+        var picks: [VaultPick] = []
+        while !rest.isEmpty {
+            if rest.hasPrefix("[["), let close = rest.range(of: "]]") {
+                let inside = rest[rest.index(rest.startIndex, offsetBy: 2)..<close.lowerBound]
+                guard !inside.isEmpty, !inside.contains("["), !inside.contains("]") else { return nil }
+                let parts = inside.split(separator: "|", maxSplits: 1)
+                let name = parts.count > 1 ? String(parts[1]) : String(inside.split(separator: "/").last ?? inside)
+                picks.append(VaultPick(kind: .note, text: String(rest[..<close.upperBound]), name: name, vaultKeys: vaultKeys))
+                rest = rest[close.upperBound...]
+            } else {
+                let word = rest.prefix { $0 != " " }
+                guard word.hasPrefix("#"), VaultVocabulary.isTag(String(word.dropFirst())) else { return nil }
+                picks.append(VaultPick(kind: .tag, text: String(word), name: String(word.dropFirst()), vaultKeys: vaultKeys))
+                rest = rest[word.endIndex...]
+            }
+            guard rest.isEmpty || rest.hasPrefix(" ") else { return nil }
+            rest = rest.drop { $0 == " " }
+        }
+        return picks.isEmpty ? nil : picks
+    }
+
     /// Two spellings that differ only in case are the same pick.
     public var id: String { kind.rawValue + ":" + text.lowercased() }
 }
@@ -42,6 +66,8 @@ public struct MarginVaultTags: Codable, Equatable, Sendable {
         public var suggestions: [VaultPick] = []
         /// Nil until the phone was asked about this Margin.
         public var state: Suggestion?
+        /// The listener has added or removed a pick here, so what this file says stands over a note's tags line.
+        public var decided: Bool?
 
         public init() {}
     }
@@ -71,11 +97,13 @@ public struct MarginVaultTags: Codable, Equatable, Sendable {
         var entry = margins[marginID] ?? Entry()
         for pick in picks where !entry.picks.contains(where: { $0.id == pick.id }) { entry.picks.append(pick) }
         if entry.state == .open { entry.state = .taken }
+        entry.decided = true
         margins[marginID] = entry
     }
 
     public mutating func remove(_ pickID: String, from marginID: String) {
         margins[marginID]?.picks.removeAll { $0.id == pickID }
+        margins[marginID]?.decided = true
     }
 
     public mutating func notThese(_ marginID: String) {
@@ -94,7 +122,22 @@ public struct MarginVaultTags: Codable, Equatable, Sendable {
         margins[marginID] = entry
     }
 
-    public mutating func restore(_ entry: Entry?, for marginID: String) { margins[marginID] = entry }
+    /// Undo. It is the listener's own choice too, also back to nothing.
+    public mutating func restore(_ entry: Entry?, for marginID: String) {
+        var entry = entry ?? Entry()
+        entry.decided = true
+        margins[marginID] = entry
+    }
+
+    /// Takes a note's tags line back into a Margin this file has nothing of the listener's on, as after a phone is
+    /// restored (the file is in no backup). The picks are then shown, and written, like any other.
+    public mutating func takeBack(_ picks: [VaultPick], for marginID: String) {
+        guard margins[marginID]?.decided != true, self.picks(marginID).isEmpty else { return }
+        add(picks, to: marginID)
+    }
+
+    /// Whether a note's tags line may still be read back for this Margin.
+    public func mayTakeBack(_ marginID: String) -> Bool { margins[marginID]?.decided != true && picks(marginID).isEmpty }
 
     /// The picks the listener made most, for the candidates the model is given.
     public func mostPicked(limit: Int) -> [VaultPick] {

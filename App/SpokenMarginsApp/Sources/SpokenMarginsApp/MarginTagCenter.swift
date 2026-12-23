@@ -70,6 +70,13 @@ final class MarginTagCenter: ObservableObject {
         }
     }
 
+    /// Delivery took tags back from a note: show them.
+    func reloadBook() async {
+        await saving?.value
+        guard isBookRead, let output, let read = try? await output.vaultTagsStore.load() else { return }
+        book = read
+    }
+
     // MARK: - What the views read
 
     /// At least one folder writes into an Obsidian vault.
