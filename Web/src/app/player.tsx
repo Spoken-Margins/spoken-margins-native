@@ -992,6 +992,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           notListedRef.current = true;
           setNotListed(true);
         } else if (unplayable) {
+          // A tap's look-up that read nothing (Not now, our server off in Settings, offline, the feed unreadable) leaves 4b
+          // as it stands: no reload of the old address, nothing on screen comes and goes (Design step 5, #6478).
+          if (look.kind === 'failed') {
+            setLoading(false);
+            return;
+          }
           unplayable();
           return;
         }
@@ -1167,7 +1173,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const current = clip.current;
     if (current) return !current.element.paused;
     if (readingHold.current) return readingHold.current === 'sounding';
-    if (failedRef.current) return marginPlayingRef.current;
+    // Over a failed episode, or a run of Margins on their own while it is held (#6545): the Margins are what sounds.
+    if (failedRef.current || runningAlone.current) return marginPlayingRef.current;
     return audioRef.current ? !audioRef.current.paused : false;
   }, []);
 
@@ -1188,7 +1195,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       return;
     }
     pauseUnderReading({ episode: () => audioRef.current?.pause(), reading: () => reading.current?.pause() });
-    if (failedRef.current) setMarginPlaying(false);
+    if (failedRef.current || runningAlone.current) setMarginPlaying(false);
   }, []);
 
   /** Play: carries on what was paused: the friend's clip, the voice reading a written Margin, then the episode. */
@@ -1198,6 +1205,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const current = clip.current;
     if (current) {
       void current.element.play().catch(() => undefined);
+      return;
+    }
+    // A run of Margins on their own while the episode is held (#6545), paused on a written one: only the voice carries on.
+    if (runningAlone.current && reading.current) {
+      reading.current.resume();
+      setMarginPlaying(true);
       return;
     }
     // Looking the episode up after a failed load (#6545): Play's taps wait for the answer.

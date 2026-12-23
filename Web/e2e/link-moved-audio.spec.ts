@@ -208,8 +208,27 @@ test('a feed cut short, or one the browser can’t read with our server not allo
   await refused.playing.locator('.transport').getByRole('button', { name: 'Play', exact: true }).click();
   await expect(ask).toBeVisible();
   expect(reloads).toEqual([]);
+  // "Not now": 4b stays as it is. The sentence and the lane's button never leave, and the old address is not asked again.
+  const watch = refused.page.evaluate(
+    () =>
+      new Promise<boolean>((resolve) => {
+        let left = false;
+        const check = () => {
+          const status = document.querySelector('[data-testid=now-status]')?.textContent ?? '';
+          if (!status.includes('can’t play here') || !document.querySelector('[data-testid=np-lane] button')) left = true;
+        };
+        const observer = new MutationObserver(check);
+        observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+        setTimeout(() => {
+          observer.disconnect();
+          resolve(left);
+        }, 1500);
+      }),
+  );
   await ask.getByRole('button', { name: 'Not now' }).click();
+  expect(await watch).toBe(false);
   await expect(refused.playing.getByTestId('now-status')).toContainText(CANT_PLAY);
+  expect(reloads).toEqual([]);
   await refused.page.waitForTimeout(500);
   await expect(refused.page.locator('.toast-problem')).toHaveCount(0);
   expect(refused.asked.relay).toBe(0);
@@ -237,4 +256,30 @@ test('a Margin tapped while the episode is looked up plays on its own, and the n
   // The new address comes in and waits where the Margin is, without playing over it.
   await expect.poll(async () => (await audio(page)).src, { timeout: 15_000 }).toBe(MOVED);
   await expect(playing.getByTestId('now-status')).not.toContainText(CANT_PLAY);
+});
+
+test('after the switch, Pause during a Margin read aloud on its own pauses the voice and never starts the episode under it', async ({ page }) => {
+  await movedPage(page, 'missing');
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(FEED, async (route) => {
+    await held;
+    return route.fulfill({ status: 200, body: rss(anotherEpisode + thisEpisode(MOVED)), headers: { 'content-type': 'application/rss+xml', 'access-control-allow-origin': '*' } });
+  });
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await playing.getByTestId('next-margin').click();
+  // The voice is reading (the Margin's spoken lead-in, or a written Margin) while the episode is held.
+  const speakingOverHeld = () => page.getByTestId('audio').evaluate((a: HTMLAudioElement) => window.speechSynthesis.speaking && a.paused);
+  await expect.poll(speakingOverHeld, { timeout: 10_000 }).toBe(true);
+  release();
+  await expect.poll(async () => (await audio(page)).src, { timeout: 15_000 }).toBe(MOVED);
+  expect(await speakingOverHeld()).toBe(true);
+  const playOrPause = playing.locator('.transport .play-button');
+  await expect(playOrPause).toHaveAccessibleName('Pause');
+  await playOrPause.click();
+  await expect(playOrPause).toHaveAccessibleName('Play');
+  await page.waitForTimeout(300);
+  expect(await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => a.paused)).toBe(true);
 });
