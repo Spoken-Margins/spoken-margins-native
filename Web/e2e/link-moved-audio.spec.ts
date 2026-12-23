@@ -243,6 +243,47 @@ test('a feed cut short, or one the browser can’t read with our server not allo
   await refused.context.close();
 });
 
+test('with our server refused already (a kept "Not now"), Play’s first tap leaves 4b as it is, and the next tap reloads', async ({ browser, page }) => {
+  const size = page.viewportSize() ?? { width: 390, height: 844 };
+  const first = await failedPage(browser, size, 'refused-by-browsers', CANT_PLAY);
+  const ask = first.page.getByRole('dialog', { name: 'Read this feed through our server?' });
+  await first.playing.locator('.transport').getByRole('button', { name: 'Play', exact: true }).click();
+  await ask.getByRole('button', { name: 'Not now' }).click();
+  await expect(first.playing.getByTestId('now-status')).toContainText(CANT_PLAY);
+  // The same friend opens the link again later: the answer is kept, so the server is off with no pop-up.
+  await first.page.goto(LINK);
+  await startFromBeginning(first.page);
+  const playing = first.page.getByRole('dialog', { name: EPISODE });
+  // The old address fails again, and the look-up by itself can't use the server either.
+  await expect(playing.getByTestId('now-status')).toContainText(CANT_PLAY, { timeout: 15_000 });
+  const reloads: string[] = [];
+  first.page.on('request', (r) => {
+    if (r.url().startsWith('https://example.com/podcast/') && r.url() !== FEED) reloads.push(r.url());
+  });
+  const watch = first.page.evaluate(
+    () =>
+      new Promise<boolean>((resolve) => {
+        let left = false;
+        const observer = new MutationObserver(() => {
+          if (!(document.querySelector('[data-testid=now-status]')?.textContent ?? '').includes('can’t play here')) left = true;
+        });
+        observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+        setTimeout(() => {
+          observer.disconnect();
+          resolve(left);
+        }, 1500);
+      }),
+  );
+  await playing.locator('.transport').getByRole('button', { name: 'Play', exact: true }).click();
+  expect(await watch).toBe(false);
+  await expect(ask).toHaveCount(0);
+  expect(reloads).toEqual([]);
+  // The next tap asks the old address again (Default 6).
+  await playing.locator('.transport').getByRole('button', { name: 'Play', exact: true }).click();
+  await expect.poll(() => reloads.length).toBeGreaterThan(0);
+  await first.context.close();
+});
+
 test('a tap that reads the whole feed through our server and finds it gone: not listed, and Play’s ring stops', async ({ browser, page }) => {
   const size = page.viewportSize() ?? { width: 390, height: 844 };
   const refused = await failedPage(browser, size, 'refused-by-browsers', CANT_PLAY);

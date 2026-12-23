@@ -76,9 +76,10 @@ test('a tap’s answer: a new address, not listed, "Not now" to its own pop-up s
     ['the same address again', { kind: 'found', audioUrl: old.replace('https:', 'http:') }, false, 'reload'],
     ['the whole feed, without it', { kind: 'not-listed' }, false, 'not-listed'],
     ['a feed it can’t be sure of', { kind: 'unsure' }, false, 'reload'],
-    // Offline, the server off in Settings, an earlier "Not now", a feed that answers 404 or 500, an Apple error.
-    ['nothing read, nobody asked', { kind: 'failed' }, false, 'reload'],
-    ['"Not now" to this tap’s pop-up', { kind: 'failed' }, true, 'stay'],
+    // Offline, a feed that answers 404 or 500, an Apple error.
+    ['nothing read, our server never in question', { kind: 'failed' }, false, 'reload'],
+    // "Not now" to this tap's pop-up, or the server off in Settings (an earlier "Not now" counts).
+    ['our server refused', { kind: 'failed' }, true, 'stay'],
   ];
   for (const [name, look, declined, expected] of rows) assert.equal(tapStep(look, old, declined).kind, expected, name);
 });
