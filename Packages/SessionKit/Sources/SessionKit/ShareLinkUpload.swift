@@ -28,10 +28,8 @@ public struct ShareLinkPreview: Codable, Equatable, Sendable {
     public var source: Source
     public var margins: [Margin]
 
-    /// True when the source has no public web page (a pasted article, a PDF, an imported file, a private feed). The
-    /// friend can't fetch the item from the link, so the share goes out as the link plus the `.spokenmargins`
-    /// file in one message (owner, 2026-10-20). The file travels through the share sheet, never our server.
-    public var needsCompanionFile: Bool { source.url == nil }
+    // Whether the `.spokenmargins` file goes beside the link is the packet's call, not the preview's: an episode with
+    // no page can still play from its audio address (`ShareLinkPacketPreview.needsCompanionFile`, #6206).
 }
 
 public enum ShareLinkPreviewBuilder {

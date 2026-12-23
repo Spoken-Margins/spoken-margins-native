@@ -412,7 +412,7 @@ func (s *Server) getLinkPacket(w http.ResponseWriter, r *http.Request) {
 	s.setAudienceHeader(w, r.PathValue("id"))
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", `attachment; filename="shared.spokenmargins"`)
-	http.ServeContent(w, r, "", time.Time{}, f)
+	http.ServeContent(s.pacedDownload(w), r, "", time.Time{}, f)
 }
 
 // Opened marks (#5275). A friend's browser or app posts the link's opened-token when they press Play or

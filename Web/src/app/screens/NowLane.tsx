@@ -3,11 +3,11 @@
 // moves a button (Cole, 2026-12-18: "never, ever have a button shift underneath someone's finger"). What each says is
 // picked in logic/now-status.ts.
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { formatClock } from '../../shared/clock.ts';
 import type { Margin } from '../../shared/model.ts';
 import { SpeakerIcon } from '../icons.tsx';
 import { contextTitle } from '../logic/arrival-card.ts';
 import { friendMargins, marginSenderName, readsAloud, speakingLine } from '../logic/arrival.ts';
+import { copyLength, inlineMarginClock } from '../logic/margin-autoplay.ts';
 import { SWAP_GUARD_MS, insideSwapGuard, statusLine, type StatusFacts } from '../logic/now-status.ts';
 import { usePlayer } from '../player.tsx';
 import { FriendHelpLink } from './FriendHelpLink.tsx';
@@ -59,7 +59,7 @@ export function ArrivedStatus({ margins }: { margins: readonly Margin[] }) {
         {line.position && <span> · {line.position}</span>}
       </p>
       <p>
-        {margin.author ? <strong>{margin.author}</strong> : null} {formatClock(margin.atSeconds)}: {words}
+        {margin.author ? <strong>{margin.author}</strong> : null} {inlineMarginClock(margin, copyLength(player.measuredDuration, player.time))}: {words}
       </p>
     </div>
   );

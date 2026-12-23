@@ -1,4 +1,5 @@
 import Foundation
+import SessionKit
 import UniformTypeIdentifiers
 import XCTest
 
@@ -33,13 +34,13 @@ final class ShareSheetRoutingTests: XCTestCase {
         XCTAssertNil(sourceAddress, "a file from Files has no page address")
     }
 
-    /// A full phone: the PDF can't be copied, so the share says it couldn't read it rather than "Sent PDF", and writes
-    /// nothing.
+    /// A folder that refuses the copy: the share says the PDF couldn't be copied (#6562), never "Sent PDF" nor the
+    /// generic "could not read this share", and writes nothing.
     func testPDFThatCannotBeCopiedIsNotSent() throws {
         let full = try readOnlyFolder("full")
         let result = try route([try fileProvider("paper.pdf", contents: Self.pdfBytes)], into: full)
 
-        assertUnsupported(result)
+        assertCopyFailed(result, kind: .pdf)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: full.path), [])
     }
 
@@ -66,12 +67,13 @@ final class ShareSheetRoutingTests: XCTestCase {
         XCTAssertTrue(files(under: destination).contains { $0.lastPathComponent == "Book.m4b" })
     }
 
-    /// An `.m4b` the phone has no room for is not reported as sent, and no part of it is left behind.
+    /// An `.m4b` that can't be copied is not reported as sent, the card says why (#6562), and no part of it is left
+    /// behind.
     func testAudiobookThatCannotBeCopiedIsNotSent() throws {
         let full = try readOnlyFolder("full")
         let result = try route([try fileProvider("Book.m4b", contents: Data(repeating: 7, count: 4_096))], into: full)
 
-        assertUnsupported(result)
+        assertCopyFailed(result, kind: .audio)
         XCTAssertEqual(files(under: full), [])
     }
 
@@ -112,6 +114,18 @@ final class ShareSheetRoutingTests: XCTestCase {
         guard case .unsupportedInput = error as? SourceLinkShareError else {
             return XCTFail("expected the could-not-read sentence, got \(error)", line: line)
         }
+    }
+
+    /// A read-only folder fails the copy with a permission error, not a full disk, so the reason is `copyFailed` (#6562).
+    private func assertCopyFailed(
+        _ result: Result<ShareSheetRouting.SharedImport, Error>, kind: ShareAttemptFailure.Kind, line: UInt = #line
+    ) {
+        guard case .failure(let error) = result else { return XCTFail("expected nothing sent, got \(result)", line: line) }
+        guard let failure = error as? ShareAttemptFailure else {
+            return XCTFail("expected the failed-copy sentence, got \(error)", line: line)
+        }
+        XCTAssertEqual(failure.kind, kind, line: line)
+        XCTAssertEqual(failure.reason, .copyFailed, line: line)
     }
 
     private func folder(_ name: String) throws -> URL {

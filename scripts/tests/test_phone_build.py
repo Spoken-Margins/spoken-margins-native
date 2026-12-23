@@ -1337,9 +1337,9 @@ class NoTestsBuildTests(unittest.TestCase):
         self.phone = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.phone)
 
-    def run_take(self, guard=None, pick_result=None):
+    def run_take(self, guard=None, pick_result=None, siri_test=False):
         module = self.module
-        args = unittest.mock.Mock(source='hosted', commit=None, if_changed=False, no_tests=True)
+        args = unittest.mock.Mock(source='hosted', commit=None, if_changed=False, no_tests=True, siri_test=siri_test)
         with unittest.mock.patch.dict(os.environ, {'SM_PHONE_DIR': str(self.phone)}), \
                 unittest.mock.patch.object(module, 'guard_reason', return_value=guard), \
                 unittest.mock.patch.object(module, 't3_pick', return_value=pick_result or ('a' * 40, '')) as pick, \
@@ -1348,6 +1348,14 @@ class NoTestsBuildTests(unittest.TestCase):
                 unittest.mock.patch.object(module, 'build', return_value=0) as build:
             code = module.take_or_build(args, 'a' * 40, 'a' * 40)
         return code, pick, hosted, build
+
+    def test_the_siri_test_keeps_the_main_t3_gate_and_passes_the_switch(self):
+        """#4814: --siri-test is --no-tests with one setting more, never a way past the gate."""
+        self.assertEqual(self.run_take(pick_result=(None, 'nothing green'), siri_test=True)[0], 1)
+        code, pick, _, build = self.run_take(siri_test=True)
+        self.assertEqual(code, 0)
+        pick.assert_called_once()
+        build.assert_called_once_with('a' * 40, no_tests=True, siri_test=True)
 
     def test_builds_a_green_tip_here_even_when_the_source_is_hosted(self):
         code, pick, hosted, build = self.run_take()

@@ -2,7 +2,8 @@ import SwiftUI
 import SessionKit
 
 /// One pack on the drawer's Packs chip (#4285 §2a): its own section of rows, so a tap on one can never reach another.
-/// Row 1 opens the Pack screen; then the pack's taster, when it has one (#6005), so tasting comes before following;
+/// Row 1 opens the Pack screen; then the pack's tasters, when it has them (an episode, #6491, then an article, #6005),
+/// so tasting comes before following;
 /// then the pack button.
 struct CatalogPackSection: View {
     @EnvironmentObject private var drawer: CatalogDrawerModel
@@ -15,7 +16,7 @@ struct CatalogPackSection: View {
             }
             .listRowBackground(Color.clear)
             .accessibilityIdentifier("catalog.pack.\(pack.id)")
-            if let listing = drawer.tasterListing(for: pack) {
+            ForEach(drawer.tasterListings(for: pack)) { listing in
                 CatalogPackTasterRow(listing: listing)
             }
             CatalogPackButton(pack: pack)
@@ -165,8 +166,8 @@ struct CatalogPackScreen: View {
             Section {
                 Text(pack.summary).font(.body)
                 Text(drawer.footnote(for: pack)).font(.footnote).foregroundStyle(AppColors.secondaryText)
-                // The same taster row as on the Packs chip, above Follow all and the source list (#6005).
-                if let listing = drawer.tasterListing(for: pack) {
+                // The same taster rows as on the Packs chip, above Follow all and the source list (#6005, #6491).
+                ForEach(drawer.tasterListings(for: pack)) { listing in
                     CatalogPackTasterRow(listing: listing)
                 }
                 CatalogPackButton(pack: pack)

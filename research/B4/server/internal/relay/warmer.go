@@ -85,7 +85,7 @@ func (w *Warmer) Run(ctx context.Context) {
 	var feeds []*feed
 	for _, raw := range w.Feeds {
 		u, err := w.Relay.Parse(raw)
-		if err != nil || !Shareable(raw) {
+		if err != nil || !Cacheable(raw) {
 			continue
 		}
 		feeds = append(feeds, &feed{u: u})
