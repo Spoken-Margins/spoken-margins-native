@@ -61,15 +61,15 @@ struct MarkQuestionsScreen: View {
                         .font(.system(.title, design: .serif))
                     Text("\(center.titles[mark.itemId] ?? "") · \(MarkText.place(mark))")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AppColors.secondaryText)
                     lines(of: mark)
                     if writing {
-                        TextField("What you meant", text: $text, axis: .vertical)
+                        AppTextField("What you meant", text: $text, axis: .vertical)
                             .textFieldStyle(.roundedBorder)
                             .lineLimit(3...8)
                             .accessibilityIdentifier("marks.question.text")
                         Button("Save") { save(mark) }
-                            .buttonStyle(.borderedProminent)
+                            .filledActionButton()
                             .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
@@ -83,7 +83,7 @@ struct MarkQuestionsScreen: View {
     @ViewBuilder
     private func lines(of mark: Interjection) -> some View {
         if let lines = mark.mark?.lines {
-            Text("Tap the line you meant").font(.caption).foregroundStyle(.secondary)
+            Text("Tap the line you meant").font(.caption).foregroundStyle(AppColors.secondaryText)
             ForEach(Array(lines.enumerated()), id: \.offset) { offset, line in
                 let chosen = offset == mark.mark?.markedLine
                 Button { model.chooseLine(offset, of: mark) } label: {
@@ -99,7 +99,7 @@ struct MarkQuestionsScreen: View {
             }
         } else {
             Text(mark.anchorContextStatus == .unavailable ? "No words for this one." : "The words aren't in yet.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(AppColors.secondaryText)
         }
     }
 
@@ -117,8 +117,7 @@ struct MarkQuestionsScreen: View {
                 Label(recording ? "Done" : "Say it", systemImage: recording ? "stop.fill" : "mic.fill")
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(AppColors.listeningAccent)
+            .filledActionButton()
             .accessibilityIdentifier("marks.question.say")
             Button { writing = true } label: {
                 Label("Write it", systemImage: "square.and.pencil").frame(maxWidth: .infinity, minHeight: 44)
@@ -152,7 +151,7 @@ struct MarkQuestionsScreen: View {
                     Text("Keep going").frame(minHeight: 44).contentShape(Rectangle())
                 }
             }
-            Button("Done", action: close).buttonStyle(.borderedProminent)
+            Button("Done", action: close).filledActionButton()
         }
         .padding(20)
         .frame(maxWidth: .infinity)

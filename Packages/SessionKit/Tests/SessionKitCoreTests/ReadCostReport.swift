@@ -92,6 +92,7 @@ struct ReadCostReport {
             ("loadFeedEntries(one source)", { _ = try store.loadFeedEntries(subscriptionId: "feed-1") }),
             ("hasLiveItem(id:)", { _ = try store.hasLiveItem(id: article) }),
             ("hasActiveInterjection()", { _ = try store.hasActiveInterjection() }),
+            ("loadUnansweredMarks()", { _ = try store.loadUnansweredMarks() }),
             ("loadItemSummary(id:)", { _ = try store.loadItemSummary(id: article) }),
             ("listDeletedItemSummaries()", { _ = try store.listDeletedItemSummaries() }),
             ("loadActiveMarginCountsByItem()", { _ = try store.loadActiveMarginCountsByItem() }),

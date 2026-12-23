@@ -113,7 +113,7 @@ final class ListenBackWeek: ObservableObject {
             return
         }
         let own = Self.ownMargins(model)
-        guard ListenBackPlanner.isEligible(createdAt: own.map(\.createdAt), now: Date()) || episodeIsUnderWay(model) else {
+        guard ListenBackPlanner.isEligible(createdAt: own.map { $0.createdAt }, now: Date()) || episodeIsUnderWay(model) else {
             if prepareTask == nil { card = .hidden }
             return
         }
@@ -772,7 +772,8 @@ final class ListenBackWeek: ObservableObject {
         for row in model.marginRows {
             let margin = row.interjection
             guard margin.status == "active", !ListenBackItem.isListenBack(itemId: margin.itemId),
-                  margin.createdAt >= window.start else { continue }
+                  // A mark answered this week counts from the answer, or it would never come up (#6854).
+                  (margin.mark?.answeredAt ?? margin.createdAt) >= window.start else { continue }
             let id = ListenBackItem.marginKey(margin)
             let words = (margin.displayText ?? margin.cleanedTranscript ?? margin.transcript)?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -846,7 +847,7 @@ final class ListenBackWeek: ObservableObject {
                 chapterTitle: row.place?.chapterName,
                 position: margin.hasPlace ? (margin.anchor.mediaTimeMs ?? margin.anchor.startChar) : nil,
                 mediaTimeMs: margin.anchor.mediaTimeMs,
-                createdAt: margin.createdAt, voice: voice, isStarred: margin.isStarredForSharing == true,
+                createdAt: margin.mark?.answeredAt ?? margin.createdAt, voice: voice, isStarred: margin.isStarredForSharing == true,
                 leadIn: leadIn, replies: replies,
                 cannotKeepListening: !inLibrary || outsideBook || margin.targetType != .item))
         }

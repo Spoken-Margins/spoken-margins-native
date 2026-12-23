@@ -438,6 +438,7 @@ final class StoreReadMeterTests: XCTestCase {
         "loadPublisherAudioChoice",           // only an item whose listener chose the app voice over its recording has one; a miss is the common answer (#4640)
         "loadReplyBoxes", "loadReplyBox",     // only a link made by a build with reply boxes has one; most Libraries have none (#4675)
         "loadClubs", "loadClub",              // only a listener in a book club has one; most Libraries have none (#1799)
+        "loadUnansweredMarks",                // only a listener who marked and has not answered has any (#6854)
         "strandedListenBackThoughts",         // read once per install at launch; only a Library with Listen Back thoughts has any (#6410)
         "untimedPublishedTranscriptText"      // only an episode whose feed published plain text has one; a timed transcript reads none (#5712)
     ]
