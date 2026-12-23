@@ -66,10 +66,10 @@ const packets: PacketPort = {
       pageMargins: read.pageMargins,
     };
   },
-  async writePacket(episode, margins, holder, sender) {
+  async writePacket(episode, margins, holder, sender, purpose) {
     // A "Shared by …" holder is not the episode's show; the packet names the show the friend's packet named (#4689).
     const show = packetShowFor(holder, episode);
-    const written = await writePacket(episode, margins, { ...(show && { show }), ...(sender && { sender }) });
+    const written = await writePacket(episode, margins, { ...(show && { show }), ...(sender && { sender }), ...(purpose && { purpose }) });
     return {
       bytes: written.bytes,
       fileName: written.fileName,

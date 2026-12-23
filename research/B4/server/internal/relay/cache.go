@@ -549,7 +549,7 @@ func (c *Cache) refresh(ctx context.Context, r *Relay, u *url.URL, key string, c
 
 // storable is every "never keep" rule in the package comment.
 func storable(up *upstreamAnswer) bool {
-	if up.status != http.StatusOK || up.result == nil || up.privateHop || !Shareable(up.result.FinalURL) {
+	if up.status != http.StatusOK || up.result == nil || up.privateHop || !Cacheable(up.result.FinalURL) {
 		return false
 	}
 	if media, _, err := mime.ParseMediaType(up.result.ContentType); err != nil || !feedTypes[media] {

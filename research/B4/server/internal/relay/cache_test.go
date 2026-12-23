@@ -785,6 +785,18 @@ func TestOftenAskedFeedIsNotKeptPastHalfAnHour(t *testing.T) {
 	}
 }
 
+// A Substack audio file is shareable by its shape, but a paid episode's looks the same and the relay has no feed to
+// ask, so it is never cached (#6555).
+func TestSubstackFileIsNeverCacheable(t *testing.T) {
+	audio := "https://api.substack.com/feed/podcast/135814349/b2eb329d905cd62c66e0a8a3367a745a.mp3"
+	if !relay.Shareable(audio) || relay.Cacheable(audio) {
+		t.Fatalf("Shareable %v, Cacheable %v; want true, false", relay.Shareable(audio), relay.Cacheable(audio))
+	}
+	if !relay.Cacheable("https://feeds.example.com/show.rss") {
+		t.Fatal("a public feed must stay cacheable")
+	}
+}
+
 // #6544: a listener's tap on refresh sends ?fresh=1, and "Checked just now"
 // must be true. A fresh ask is answered from memory only when the copy was
 // downloaded or confirmed in the last minute (by anyone); otherwise the
