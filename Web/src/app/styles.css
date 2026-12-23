@@ -2814,6 +2814,54 @@ body:not(:has(.mini-player)) .toasts {
   text-overflow: ellipsis;
 }
 
+/* What the narrow head below is measured against: the thread, not the row, so an indented reply at normal text size stays
+   on one line. The arrival preview has no threads; its rows are their own. */
+.mc-thread,
+li.mc-row {
+  container-type: inline-size;
+}
+
+/* "Playing" or "Heard". Among the head's other words until the row is narrow for its text size. */
+.mc-state {
+  display: contents;
+}
+
+/* Very large text on a phone: one line can't hold the head, and the name shrank to nothing (#6864). The name, the time and
+   the state each get a line, the state's held even when empty, so the head is as tall unheard, playing and heard (#6682). */
+@container (max-width: 17rem) {
+  .mc-head {
+    flex-wrap: wrap;
+  }
+
+  .mc-head > .mc-who,
+  .mc-head > .mc-to {
+    flex: 0 0 calc(100% - 14px);
+  }
+
+  .mc-head > span {
+    white-space: normal;
+  }
+
+  .mc-head > .mc-who,
+  .mc-head > .mc-to {
+    white-space: nowrap;
+  }
+
+  .mc-head > span:not([class]) {
+    flex-basis: 100%;
+  }
+
+  .mc-state {
+    display: flex;
+    flex-basis: 100%;
+    min-height: 1.5em;
+  }
+
+  .mc-spacer {
+    display: none;
+  }
+}
+
 .mc-who {
   color: #fff;
   font-weight: 600;
