@@ -1163,7 +1163,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         // A Margin with no time in this copy, tapped: it plays where the listener is, and nothing moves (the app's
         // `.afterOthers`). Playing, the episode pauses for it and carries on, as at any Margin. Paused or ended, it stays
         // where it is after (stayPut): playing an ended episode would start it over.
-        if (sounding && !audio.ended) {
+        // A failed episode has nothing to carry on: the Margin plays on its own, as below.
+        if (sounding && !audio.ended && !failedRef.current) {
           pendingStartRef.current = { ...start, episodeId: id, atSeconds: audio.currentTime, seekTo: audio.currentTime };
           if (audio.paused) play();
           return;
@@ -1362,7 +1363,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const left = episodeMargins.filter((m) => !comeUp.current.has(m.id));
     const due =
       how === 'ended'
-        ? crossing.current.ended(left, audio.currentTime, () => true, copyLength(longestLength.current, audio.currentTime) ?? audio.currentTime)
+        ? // The length reported now, as the rows read it: isRealEnd has already ruled out a cut-off download.
+          crossing.current.ended(left, audio.currentTime, () => true, copyLength(audio.duration, audio.currentTime) ?? audio.currentTime)
         : crossing.current.update(left, audio.currentTime, () => true, audio.duration);
     for (const m of due) comeUp.current.add(m.id);
     // Off for this listen (#5689): a crossed Margin is marked as come up, but nothing fires and no tone sounds.

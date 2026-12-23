@@ -286,6 +286,13 @@ test('only the real end plays the Margins after the others', () => {
   assert.equal(isRealEnd({ at: 180, longest: undefined, wasPlaying: true }), false);
 });
 
+test('after a length corrected downwards, a Margin past the new end plays at the end', () => {
+  const clock = new CrossingClock();
+  clock.seeking(178);
+  clock.playing(178);
+  assert.deepEqual(ids(clock.ended([margin('m', 182)], 180, () => true, 180)), ['m']);
+});
+
 test('a Margin in the last second plays at its own moment, from a tick that lands on it too', () => {
   // The Timeline tick seeks to the Margin's stored time; the next update crosses it there.
   const clock = new CrossingClock();

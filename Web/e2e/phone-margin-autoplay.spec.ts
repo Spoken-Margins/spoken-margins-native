@@ -592,3 +592,38 @@ test('tapping a Margin that plays after the others while another plays carries t
   const held = await audioTime(page);
   await expect.poll(() => audioTime(page), { timeout: 20_000 }).toBeGreaterThan(held + 1);
 });
+
+// An MP3's first length can be an estimate the browser then corrects downwards: 185 here, then the file's own 180.
+test('after the length is corrected downwards, a Margin past the new end plays at the end', async ({ page }) => {
+  test.setTimeout(150_000);
+  await watchPlays(page, false);
+  await fastEpisode(page);
+  await noAnswerOffer(page);
+  await page.addInitScript(() => {
+    const real = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'duration')!.get!;
+    let corrected = false;
+    Object.defineProperty(HTMLMediaElement.prototype, 'duration', {
+      configurable: true,
+      get(this: HTMLMediaElement) {
+        const value = real.call(this) as number;
+        return this.dataset.testid === 'audio' && !corrected && Number.isFinite(value) ? value + 5 : value;
+      },
+    });
+    document.addEventListener('playing', (event) => {
+      const audio = event.target as HTMLAudioElement;
+      if (corrected || audio.dataset.testid !== 'audio') return;
+      setTimeout(() => {
+        corrected = true;
+        audio.dispatchEvent(new Event('durationchange'));
+      }, 500);
+    }, true);
+  });
+  const trace = await traceMedia(page);
+  const nowPlaying = await openFile(page, [at('first', 30), at('past', 182)]);
+  await startAtLanding(nowPlaying);
+  await expect.poll(() => audioTime(page), { timeout: 20_000 }).toBeGreaterThan(31);
+  const endedBefore = trace.clipEnds;
+  await page.waitForTimeout((150 / EPISODE_SPEED + 3.5 + 3) * 1000);
+  await expect.poll(() => trace.clipEnds - endedBefore, { timeout: 90_000, intervals: [500] }).toBeGreaterThanOrEqual(1);
+  expect(await audioTime(page)).toBeGreaterThan(179.9);
+});
