@@ -54,10 +54,11 @@ struct SentLinksSheet: View {
                         .accessibilityIdentifier("sentLinks.done")
                 }
             }
-            .confirmationDialog(
+            // An alert, not a confirmation dialog: on iOS 26 a confirmation dialog in this sheet shows as a popover with
+            // no Cancel button (Test Desk, e240ceb), and a step that deletes for good keeps a Cancel in sight.
+            .alert(
                 "Withdraw this link?",
                 isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
-                titleVisibility: .visible,
                 presenting: confirming
             ) { row in
                 Button("Withdraw link", role: .destructive) { withdraw(row) }
@@ -92,21 +93,29 @@ struct SentLinksSheet: View {
         .padding(.bottom, 6)
     }
 
+    /// Side by side at ordinary sizes. At accessibility sizes the button goes under the words, starting at the row's
+    /// leading edge, so neither the date nor "Withdraw" is squeezed until it breaks mid-word (Test Desk, AX5).
     private func rowView(_ row: SentLinksSheetRow) -> some View {
-        HStack(alignment: .center, spacing: 12) {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+        return layout {
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.headline)
                     .font(.headline)
                     .foregroundStyle(AppColors.text)
+                    .fixedSize(horizontal: false, vertical: true)
                 detailLine(row)
             }
             .accessibilityElement(children: .combine)
-            Spacer(minLength: 8)
+            if !dynamicTypeSize.isAccessibilitySize {
+                Spacer(minLength: 8)
+            }
             if row.offersWithdraw {
                 withdrawButton(row)
             }
         }
-        .frame(minHeight: 44)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sentLinks.row.\(row.id)")
     }
@@ -138,7 +147,8 @@ struct SentLinksSheet: View {
             confirming = row
         } label: {
             ZStack {
-                Text("Withdraw").opacity(row.isWorking ? 0 : 1)
+                // Never broken mid-word: at accessibility sizes the row gives the button its own line.
+                Text("Withdraw").lineLimit(1).fixedSize().opacity(row.isWorking ? 0 : 1)
                 if row.isWorking { ProgressView() }
             }
             .foregroundStyle(AppColors.dangerText)
