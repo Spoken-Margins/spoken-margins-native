@@ -185,17 +185,15 @@ final class KeepTogetherSheetLayoutTests: XCTestCase {
 
         let ticked = try await mounted.waitForNode("the assignment's row") { $0.label == "Essay 2 prompt, Word, assignment" }
         let other = try await mounted.waitForNode("the reading's row") { $0.label == "Sunday opening, Word" }
-        // The tick's column: the row's 16 pt padding, the 24 pt circle and at least 8 pt of air before any letter.
-        let clear: CGFloat = 16 + 24 + 8
-
         let circle = try XCTUnwrap(
             columns(in: window, ticked.frame) { abs($0.r - 20) <= 8 && abs($0.g - 77) <= 8 && abs($0.b - 54) <= 8 },
             "no tick was drawn")
         XCTAssertEqual(circle.upperBound - circle.lowerBound, 24, accuracy: 1.5, "the tick is \(circle) in \(ticked.frame)")
-        for row in [ticked, other] {
-            // Only the name's near-black letters are this dark.
+        // Only the name's near-black letters are this dark. At least 8 pt of air from the tick to the first letter; the
+        // unticked row's ring is pale, so it is measured from where the 24 pt circle ends, 16 pt into the row.
+        for (row, tickEnd) in [(ticked, circle.upperBound), (other, other.frame.minX + 16 + 24)] {
             let letters = try XCTUnwrap(columns(in: window, row.frame) { max($0.r, $0.g, $0.b) < 60 }, "no name was drawn")
-            XCTAssertGreaterThanOrEqual(letters.lowerBound - row.frame.minX, clear, "\(row.label ?? ""): letters at \(letters)")
+            XCTAssertGreaterThanOrEqual(letters.lowerBound - tickEnd, 8, "\(row.label ?? ""): letters at \(letters)")
         }
     }
 
