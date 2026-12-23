@@ -286,15 +286,54 @@ def strip_comments(text):
     return [line.rstrip('\r') for line in ''.join(out).split('\n')]
 
 
+# {absolute path: (text, lines without comments)}. strip_comments is the slow part of a scope (about 15 s for the app's
+# sources and tests), and sm_status classifies every open PR in one process, so each file's text is stripped once and
+# again only when the text changed (#6444). Reading a file is cheap; comparing its text, not its modification time, keeps
+# a rewrite inside one clock tick from being missed. Callers must not change the lists they get back.
+_STRIPPED = {}
+
+
+def stripped_lines(path):
+    """strip_comments of the file at <path>, worked out again only when its text changed."""
+    text = path.read_text(errors='replace')
+    cached = _STRIPPED.get(str(path))
+    if cached and cached[0] == text:
+        return cached[1]
+    lines = strip_comments(text)
+    _STRIPPED[str(path)] = (text, lines)
+    return lines
+
+
+# Values worked out from the cached lists above, keyed by those lists' identities: a file's words and declarations, and
+# the test counts of a set of files, are worked out again only when one of the lists is new (#6444).
+_DERIVED = {}
+
+
+def derived(kind, inputs, compute):
+    """compute(), or its value from an earlier call with the same <kind> and the very same <inputs> objects."""
+    inputs = tuple(inputs)
+    key = (kind,) + tuple(map(id, inputs))
+    hit = _DERIVED.get(key)
+    if hit is not None and all(a is b for a, b in zip(hit[0], inputs)):
+        return hit[1]
+    value = compute()
+    _DERIVED[key] = (inputs, value)
+    return value
+
+
+def file_words(lines):
+    """The set of identifiers in a file's <lines>. Shared: callers must not change it."""
+    return derived('words', [lines], lambda: frozenset(WORD.findall('\n'.join(lines))))
+
+
 def swift_sources(root, prefix):
     """{path: lines without comments} for every Swift file under <prefix>."""
     found = {}
     for path in sorted((root / prefix).glob('**/*.swift')):
         try:
-            text = path.read_text(errors='replace')
+            found[str(path.relative_to(root))] = stripped_lines(path)
         except OSError:
             continue
-        found[str(path.relative_to(root))] = strip_comments(text)
     return found
 
 
@@ -332,6 +371,12 @@ def member_declarations(lines, extensions=None):
     return found
 
 
+def declarations_and_extensions(lines):
+    """(member_declarations(lines), the extensions it lists) for one file."""
+    extensions = []
+    return member_declarations(lines, extensions), extensions
+
+
 def holder_at(holders, index, indent):
     """The (index, indent, name) of the member that holds the line at <index>, indented by <indent>: the nearest
     declaration at or above it with a smaller indent. None when there is none."""
@@ -359,6 +404,10 @@ def type_around(holders, extensions, holder):
 
 def test_counts(tests):
     """{class name: number of test methods} for the XCTestCase classes in <tests> ({path: lines})."""
+    return dict(derived('test_counts', tests.values(), lambda: count_tests(tests)))
+
+
+def count_tests(tests):
     counts, current = {}, None
     for lines in tests.values():
         for line in lines:
@@ -383,9 +432,13 @@ def reaching_classes(root, changed, skip=()):
     if not changed or not tests:
         return [], []
     audio_diff = any(APP_AUDIO.search(Path(path).name) for path in changed)
-    words = {path: set(WORD.findall('\n'.join(lines))) for path, lines in {**sources, **tests}.items()}
+    words = {path: file_words(lines) for path, lines in {**sources, **tests}.items()}
     extended = {path: [] for path in sources}
-    members = {path: member_declarations(lines, extended[path]) for path, lines in sources.items()}
+    members = {}
+    for path, lines in sources.items():
+        found, extensions = derived('members', [lines], lambda: declarations_and_extensions(lines))
+        members[path] = found
+        extended[path].extend(extensions)
 
     def fanout(name):
         return sum(name in w for w in words.values())
@@ -542,7 +595,7 @@ def sessionkit_reaching_classes(root, changed, skip=(), budget=REACH_MAX_TESTS):
     names = set()
     for path in changed:
         try:
-            lines = strip_comments((root / path).read_text(errors='replace'))
+            lines = stripped_lines(root / path)
         except OSError:
             continue
         # Top-level types only: a nested `Outcome` or `Record` is too common a word to follow, and a test that uses one
@@ -550,7 +603,7 @@ def sessionkit_reaching_classes(root, changed, skip=(), budget=REACH_MAX_TESTS):
         for index, indent, name in member_declarations(lines):
             if name and indent == 0 and re.match(r'\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:\w+\s+)*(?:struct|enum|class|protocol|actor)\s', lines[index]):
                 names.add(name)
-    words = {path: set(WORD.findall('\n'.join(lines))) for path, lines in tests.items()}
+    words = {path: file_words(lines) for path, lines in tests.items()}
     names = {name for name in names if sum(name in w for w in words.values()) <= REACH_FANOUT}
     audio_diff = any(Path(path).name in SESSIONKIT_AUDIO_FILES or '/SessionKitAudio/' in path for path in changed)
     classes = []
@@ -585,7 +638,9 @@ def classify(paths, diffs=None, root=ROOT):
         if note and note not in notes:
             notes.append(note)
     reach, left_out = reaching_classes(root, [f.path for f in findings if f.path.endswith('.swift')], skip=app_tests)
-    spent = sum(test_counts(swift_sources(root, APP_TESTS)).get(name, 0) for name in reach) if reach else 0
+    # One count for the whole sum: a generator that called swift_sources per class rescanned the tests each time (#6444).
+    counts = test_counts(swift_sources(root, APP_TESTS)) if reach else {}
+    spent = sum(counts.get(name, 0) for name in reach)
     kit_reach, kit_left_out = sessionkit_reaching_classes(root, [f.path for f in findings], skip=app_tests + reach,
                                                           budget=REACH_MAX_TESTS - spent)
     if kit_reach:

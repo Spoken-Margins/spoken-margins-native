@@ -243,6 +243,10 @@ final class Gate1AppModel: ObservableObject {
                 storedSourceFollowSuggestionCandidates = []
                 sourceFollowSuggestionItemId = nil
             }
+            // Every way to an item lines up its untimed transcript, not only an open from its row (#6800 desk: Continue).
+            if oldValue.id != selectedItem.id || oldValue.transcriptKind != selectedItem.transcriptKind {
+                lineUpUntimedTranscriptIfNeeded(itemId: selectedItem.id, kind: selectedItem.transcriptKind)
+            }
             // Every way to an item (Library, Safari import, Continue listening) looks for its feed (#280).
             if oldValue.id != selectedItem.id, let store {
                 discoverFollowOfferIfEligible(itemId: selectedItem.id, store: store)
@@ -2651,7 +2655,7 @@ final class Gate1AppModel: ObservableObject {
         }
     }
 
-    nonisolated private static func fetchTranscriptLink(_ link: SourceTranscriptLink) async throws -> Data {
+    nonisolated static func fetchTranscriptLink(_ link: SourceTranscriptLink) async throws -> Data {
         guard let url = URL(string: link.url),
               ["http", "https", "file"].contains(url.scheme?.lowercased() ?? "") else {
             throw SessionKitError.persistenceFailed("source_transcript_url_unsupported")

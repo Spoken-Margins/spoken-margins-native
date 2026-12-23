@@ -127,8 +127,14 @@ class HostedPortableWorkflowTests(unittest.TestCase):
         self.assertEqual(stop['permissions'], {'actions': 'write'})
         self.assertIn("needs.portable.result == 'failure'", stop['if'])
         self.assertIn('gh run cancel', stop['steps'][0]['run'])
-        for name in ('sessionkit', 'mac-rest'):
+        for name in ('sessionkit', 'mac-group'):
             self.assertEqual(self.slow_needs(jobs[name]), [], name)
+        # #6486: the two required Mac checks also wait for `mac-group`, the merge group's one Mac job. It runs only in a
+        # merge group (there they are Linux readers of it); on a PR or a dispatch it is skipped at once, so they wait
+        # for nothing slow.
+        for name in ('mac-rest', 'app-compile'):
+            self.assertEqual(self.slow_needs(jobs[name]), ['mac-group'], name)
+        self.assertIn("github.event_name == 'merge_group'", jobs['mac-group']['if'])
         # Only `scope` (a Linux job of about 20 seconds, #2650) and `guards` may come first; any other need fails the check.
         for allowed in ('scope', ['scope'], ['scope', 'guards']):
             copy = copy_module.deepcopy(jobs['mac-rest'])
