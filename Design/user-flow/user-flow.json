@@ -4746,7 +4746,7 @@
     "design_ref": "#3880 Design 2026-11-09"
    },
    "status": "shipped",
-   "notes": "AddMarginShortcutIntent.swift:48-51. Help teaches the phrases (SpokenMarginsAppShortcuts.swift:10). A Margin filed into a quick session needs a way back to an item: see move-misfiled-margin.",
+   "notes": "AddMarginShortcutIntent.swift:48-51. Help teaches the phrases (SpokenMarginsAppShortcuts.swift:10). A Margin filed into a quick session needs a way back to an item: see move-misfiled-margin. On iOS 27, \"make a note in Spoken Margins\" reaches the same action through the system's create-note schema (MarginNoteIntent.swift, #4814); untried on a phone, so Help does not teach it.",
    "role": "step"
   },
   {
