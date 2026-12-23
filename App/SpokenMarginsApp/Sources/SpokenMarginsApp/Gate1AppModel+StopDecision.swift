@@ -1,6 +1,7 @@
 import Foundation
 import SessionKit
 import SessionKitPersistence
+import UIKit
 
 /// An assistant's decisions, put to the listener as stops they answer (#6345). The words, the states and what is sent back
 /// are `StopDecision` and `DecisionAnswers` in SessionKit; this file answers from the card, marks a decision reached and
@@ -45,7 +46,8 @@ extension Gate1AppModel {
     func answerDecisionOnCard(with choice: String) {
         guard let (record, layer) = decisionOnCard else { return }
         let asking = pinnedMarginCard
-        guard let saved = answerDecision(record, in: layer, words: choice),
+        // The card stays and says "✓ Answered: …", so no banner is drawn over its title.
+        guard let saved = answerDecision(record, in: layer, words: choice, cardSaysSo: asking?.decision != nil),
               let kept = asking?.answered(with: choice, marginId: saved.marginId) else { return }
         let token = UUID()
         DecisionAnsweredCard.shared.kept = .init(
@@ -99,8 +101,8 @@ extension Gate1AppModel {
     /// question being read stops first, and a card waiting for a tap goes; the source carries on.
     /// Returns the saved Margin's id and session, or nil when nothing was saved.
     @discardableResult
-    func answerDecision(_ record: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer, words: String)
-        -> (marginId: String, sessionId: String)? {
+    func answerDecision(_ record: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer, words: String,
+                        cardSaysSo: Bool = false) -> (marginId: String, sessionId: String)? {
         guard let engine, !rejectNavigationOrSessionMutationWhileRecording("answer_decision") else { return nil }
         let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
@@ -118,7 +120,12 @@ extension Gate1AppModel {
         refreshSelectedItemInBackground()
         refreshMarginRowsInBackground(forItem: layer.itemId)
         AppHaptics.play(.saved)
-        reportConfirmation("Answer saved: \(text)", savesMargin: true)
+        if cardSaysSo {
+            reportSuccess("Answer saved: \(text)")
+            UIAccessibility.post(notification: .announcement, argument: "Answer saved: \(text)")
+        } else {
+            reportConfirmation("Answer saved: \(text)", savesMargin: true)
+        }
         return (capture.marginId, capture.sessionId)
     }
 

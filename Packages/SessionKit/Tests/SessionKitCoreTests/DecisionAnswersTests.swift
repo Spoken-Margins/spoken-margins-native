@@ -218,6 +218,18 @@ final class DecisionAnswersTests: XCTestCase {
         return record
     }
 
+    /// Sharing with a friend starts with the listener's own Margins, not what they told an AI (#6345, Test Desk on #6850).
+    /// A star picks an answer, as it picks any Margin.
+    func testAnswersStartUnpickedInShareMargins() throws {
+        let own = answer("own", to: String(repeating: "a", count: 64), stop: 1, words: "Mine", written: true)
+        var told = answer("told", to: "ai-stops:" + String(repeating: "b", count: 64), stop: 1, words: "Yes", written: true)
+        XCTAssertNotNil(told.answersStop)
+        XCTAssertEqual(SharedMarginTextRequirement.initiallyIncluded([own, told]).map(\.id), [own.id])
+        XCTAssertEqual(SharedMarginTextRequirement.initiallyIncluded([told]).map(\.id), [], "only answers: nothing is picked")
+        told.isStarredForSharing = true
+        XCTAssertEqual(SharedMarginTextRequirement.initiallyIncluded([own, told]).map(\.id), ["told"])
+    }
+
     private func answer(_ id: String, to digest: String, stop: Int, words: String?, written: Bool = false,
                         at seconds: TimeInterval = 0, status: String = "active") -> Interjection {
         var margin = Interjection(
@@ -528,6 +540,7 @@ final class DecisionCardTests: XCTestCase {
         var card = PinnedMarginCard(
             subject: SilentMarginLanding.subject(for: layer), stage: .waitingForTap, position: "3 of 3", noun: .article)
         XCTAssertEqual(card.position, "3 of 3", "a plain stop's card keeps the stop count")
+        XCTAssertEqual(card.trailingPosition, "3 of 3")
         card.decision = decision
         XCTAssertEqual(card.position, "2 of 2")
         XCTAssertEqual(card.headline, "Claude asks \u{00B7} 2 of 2")

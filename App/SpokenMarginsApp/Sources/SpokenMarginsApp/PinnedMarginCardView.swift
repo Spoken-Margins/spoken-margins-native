@@ -191,6 +191,8 @@ struct PinnedMarginCardBody: View {
         return card.stage == .waitingForTap
     }
 
+    private var isQuestion: Bool { card.decision?.question == detail }
+
     /// The headline, the position and the detail line.
     private var words: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -211,7 +213,7 @@ struct PinnedMarginCardBody: View {
                 Spacer(minLength: 8)
                 // The kept card's Change sits where a position would (#5554 Design, Screen 4); under the detail at large sizes.
                 if !isLargeText, let change = card.headlineAction { changeButton(change) }
-                if let position = card.position {
+                if let position = card.trailingPosition {
                     Text(position)
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.85))
@@ -221,7 +223,8 @@ struct PinnedMarginCardBody: View {
             // The detail, and under an assistant's question its own status line, share one colour.
             VStack(alignment: .leading, spacing: 4) {
                 detailText
-                    .font(.footnote)
+                    // An assistant's question is set in the serif title style, as the Design's board draws it (#6345).
+                    .font(isQuestion ? .system(.title3, design: .serif).weight(.semibold) : .footnote)
                     // The transcript of a Margin waiting for a tap, or of a silent one the listener went to (#4934), is capped at every
                     // size, so Listen and Dismiss stay on the screen. An assistant's question is never capped: it is what the
                     // choices answer (#6345, audit 4 on b687538).
@@ -374,9 +377,21 @@ struct PinnedMarginCardBody: View {
 
     /// No line limit and no shrinking: a title wider than its button wraps, centred.
     private func label(_ action: PinnedMarginCard.Action, fills: Bool) -> some View {
-        Label(action.title, systemImage: Self.symbol(action.job))
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: fills ? .infinity : nil)
+        Group {
+            if case .answer = action.job {
+                // A choice carries no tick, which would read as picked. The default is filled and has a dot (#6345 board).
+                HStack(spacing: 6) {
+                    if action.prominence == .primary {
+                        Image(systemName: "circle.fill").font(.system(size: 8)).accessibilityHidden(true)
+                    }
+                    Text(action.title)
+                }
+            } else {
+                Label(action.title, systemImage: Self.symbol(action.job))
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: fills ? .infinity : nil)
     }
 
     /// The identifiers the UI tests already look for, kept on the same jobs.

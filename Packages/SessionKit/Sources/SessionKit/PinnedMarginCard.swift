@@ -312,6 +312,13 @@ public struct PinnedMarginCard: Equatable, Sendable {
 
     public static let keptInAppDetail = "Kept in your Margins tab."
 
+    /// The position drawn beside the headline: nil while an assistant's question names it in the headline
+    /// ("Claude asks · 1 of 2"), so it is never there twice.
+    public var trailingPosition: String? {
+        guard let position else { return nil }
+        return decision != nil && subject.isStop && headline.hasSuffix("asks \u{00B7} \(position)") ? nil : position
+    }
+
     /// The card's headline (it wraps rather than being cut, #5707): "Margin from Cole", "Margin from Cole in 0:08".
     public var headline: String {
         let title = subject.title
