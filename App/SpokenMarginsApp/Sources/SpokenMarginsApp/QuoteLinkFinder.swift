@@ -134,7 +134,8 @@ final class QuoteLinkArrival: ObservableObject {
 /// Listens for a quote link's first quote in the listener's own copy (#6376, `docs/quote-links.md` "How far to
 /// listen"): 30-second windows from `QuoteSearchPlan`, transcribed on the phone with the same window transcription the
 /// linked-page mapper uses (#5712), matched with `QuoteHeardMatch` after each window. Stops at the first place found,
-/// when the plan runs out, or when cancelled. Only the first stop is listened for (Default taken 3).
+/// when the plan runs out, or when cancelled. Only the first stop is listened for (Default taken 3). An ad-shifted
+/// podcast taster listens the same way, forward only (#6608).
 @MainActor
 enum QuoteLinkFinder {
     enum Result: Equatable {
@@ -147,15 +148,15 @@ enum QuoteLinkFinder {
 
     static func find(
         quote: String, audioURL: URL, itemId: String, durationMs: Int?, estimateMs: Int,
-        transcriber: any SourceTranscriptionClient,
+        transcriber: any SourceTranscriptionClient, forwardOnly: Bool = false,
         hearing: @MainActor (QuoteSearchPlan.Window?) -> Void = { _ in }
     ) async -> Result {
         // The band goes whenever the listening ends, found or not (#6505).
         defer { hearing(nil) }
-        // A link tap never raises the Speech Recognition prompt (Design "Device conditions").
+        // A link or taster tap never raises the Speech Recognition prompt (Design "Device conditions").
         guard SpeechRecognitionAccess.isAuthorized else { return .aboutHere }
         let network: QuoteSearchPlan.Network = audioURL.isFileURL ? .wifi : await QuoteLinkNetwork.current()
-        let plan = QuoteSearchPlan(estimateMs: estimateMs, durationMs: durationMs, network: network)
+        let plan = QuoteSearchPlan(estimateMs: estimateMs, durationMs: durationMs, network: network, forwardOnly: forwardOnly)
         guard !plan.windows.isEmpty else { return .aboutHere }
         let caches = LinkedPageTranscriptMapper.WindowCaches(itemId: itemId)
         defer { caches.removeTheOnesThisRunMade() }

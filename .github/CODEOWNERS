@@ -42,6 +42,7 @@
 /scripts/main_t3.py             @uncomposed
 /scripts/main_t3_bisect.py      @uncomposed
 /scripts/main_t3_gate.py        @uncomposed
+/scripts/merge_group_mac.py     @uncomposed
 /scripts/owner_tap_paths.py     @uncomposed
 /scripts/phone_build_settings.py @uncomposed
 /scripts/queue_guards.py        @uncomposed

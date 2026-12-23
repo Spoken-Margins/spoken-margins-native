@@ -32,7 +32,9 @@ extension Gate1AppModel {
         }
         endMarginMoment()
         if playingImportedCommentary != nil { stopImportedCommentaryPlayback(resumeSource: false) }
-        if snapshot.itemId != itemID || !hasActiveSession { startItem(id: itemID) }
+        if snapshot.itemId != itemID || !hasActiveSession, startItemOrHoldForTerms(id: itemID, thenAtPlace: { model, _ in
+            model.replyToSharedMargin(margin, in: layer, inWriting: inWriting)
+        }).heldForTerms { return } // the Terms sheet keeps the tap (#6762)
         guard snapshot.itemId == itemID else { return }
         switch place {
         case .media(let timeMs): guard seekMedia(toMediaTimeMs: timeMs) else { return }
@@ -91,10 +93,62 @@ extension Gate1AppModel {
 
     // MARK: A Margin recorded over a shared Margin, or just after, answers it (#473, owner 2026-10-25)
 
-    /// The shared Margin a Margin started now answers: the one playing over it or heard in the last few seconds.
+    /// The shared Margin a Margin started now answers: the one whose card is up (playing, or waiting for a tap), else the
+    /// one heard in the last few seconds while the source hasn't reached another friend's Margin since (#6350). The rule
+    /// is `SharedMarginReplyTie`.
     func sharedMarginThisMarginAnswers() -> MarginReplyDraft? {
         guard let itemId = snapshot.itemId else { return nil }
-        return marginCapture.sharedReplyMemory.reply(forItem: itemId, at: Date())
+        let cardUp = (playingImportedCommentary ?? pendingImportedCommentary).flatMap { $0.layer.itemId == itemId ? $0 : nil }
+        return SharedMarginReplyTie.reply(cardUp: cardUp, remembered: marginCapture.sharedReplyMemory.reply(forItem: itemId, at: Date()))
+    }
+
+    // MARK: A card waiting for a tap while a Margin is made (#6350)
+
+    /// A Margin is starting while a friend's card waits for a tap: the card's own auto-play or expiry stops, so the
+    /// friend's voice never starts over the recording and the card can't time out under it. `settleCardHeldByCapture`
+    /// gives it back when the Margin is done. On the owner's phone the sixth question's card waited for its reading through
+    /// a recording, lost its timer, and rose again at 100%.
+    func holdPendingCardForCapture() {
+        guard let pending = pendingImportedCommentary, marginCapture.cardHeldByCapture?.marginId != pending.id else { return }
+        importedCommentaryAutoPlayTask?.cancel()
+        importedCommentaryAutoPlayTask = nil
+        let style = sharedMarginOffers.pendingCardStyle ?? SharedMarginPromptStyle.style(
+            revealMode: effectiveRevealMode(pending), arrival: .crossed, assistiveTechnologyRunning: AssistiveTechnology.isRunning)
+        marginCapture.cardHeldByCapture = HeldMarginCard(marginId: pending.id, style: style)
+    }
+
+    /// What a friend's Margin was when Add a Margin was tapped (#6350 desk step 4b): a card waiting for a tap, a voice
+    /// (and its phase), or nothing. A screenshot can't tell a card from a voice that started a moment later.
+    func noteFriendMarginAtTap() {
+        let at = SharedCardClock.now
+        if let pending = pendingImportedCommentary {
+            diagnostics["marginReply.tapState"] = "card:\(pending.id) \(at)"
+        } else if let playing = playingImportedCommentary {
+            diagnostics["marginReply.tapState"] = "voice:\(playing.id):\(importedCommentaryPhase) \(at)"
+        } else {
+            diagnostics["marginReply.tapState"] = "none \(at)"
+        }
+    }
+
+    /// The Margin is done (saved, cancelled, or handed to writing and then done). A card it was answering goes, as the
+    /// card's Skip does, saved or not: the listener chose to answer rather than listen. Any other card it held (the listener
+    /// switched to "Stop replying") gets its own timer back: a guided card plays, a tone card waits its 12 s, a card the
+    /// listener jumped to waits for a tap. Nothing while the Margin is still being made (a recording switched to writing).
+    func settleCardHeldByCapture(answering link: MarginReplyLink?) {
+        guard !recordingNavigationIsLocked, let held = marginCapture.cardHeldByCapture else { return }
+        marginCapture.cardHeldByCapture = nil
+        guard let pending = pendingImportedCommentary else { return }
+        let parent = MarginPacketIdentity(packageDigest: pending.layer.packageDigest, packageScopedId: pending.interjection.packageScopedId)
+        switch held.settle(pendingMarginId: pending.id, answering: link, parent: parent) {
+        case .nothing:
+            return
+        case .goes:
+            diagnostics["marginReply.heldCard"] = "answered:\(pending.id)"
+            skipPendingImportedCommentary()
+        case .resumes(let style):
+            diagnostics["marginReply.heldCard"] = "resumed:\(pending.id)"
+            rearmPendingCard(pending, style: style)
+        }
     }
 
     /// Sets the suggestion for a spoken Margin unless Reply already chose one. The recording screen says whom it answers.
@@ -109,6 +163,7 @@ extension Gate1AppModel {
         noteCatchUp(.recordingStarted) // only once the recording really began (#4785)
         marginCapture.setPresentationContext(RecordingPresentationContext(snapshot: snapshot, startedAt: Date()))
         suggestSharedMarginReply()
+        holdPendingCardForCapture() // #6350
         engine?.changeReplyOfCurrentCapture(to: marginCapture.pendingReply?.link)
         startJustHeardPeek()
     }
@@ -160,4 +215,9 @@ extension Gate1AppModel {
             }
         }
     }
+}
+
+/// Seconds on the wall clock, to a tenth, for the shared-card diagnostics: two of them subtract to how long a card stayed.
+enum SharedCardClock {
+    static var now: String { "t=" + String(format: "%.1f", Date().timeIntervalSince1970) }
 }

@@ -1171,6 +1171,15 @@ class LinkTests(unittest.TestCase):
             with self.subTest(value):
                 self.assertEqual(fmt.is_shareable_link(value), expected)
 
+    def test_the_shared_link_table(self):
+        """#6555: the table the app and the web test too. This reader takes a link as written, so the private rows that
+        hide behind an escape or sit in the fragment are the app's and the web's to catch."""
+        table = json.loads((ROOT / 'Contracts/fixtures/link-policy/shareable-links.json').read_text())
+        self.assertEqual([link for link in table['shareable'] if not fmt.is_shareable_link(link)], [])
+        plain = [link for link in table['private'] if '%' not in link and '#' not in link]
+        self.assertGreater(len(plain), 150)
+        self.assertEqual([link for link in plain if fmt.is_shareable_link(link)], [])
+
 
 class DriftTests(unittest.TestCase):
     def test_every_manifest_shape_is_found_in_both_swift_readers(self):

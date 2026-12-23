@@ -88,6 +88,20 @@ final class EpisodeSearchDeduplicationTests: XCTestCase {
         SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
+    /// #6555: the row keeps the audio it was added with, so a paid copy stays marked when the public show is followed.
+    func testAPaidCopyReusedByAFollowedPublicShowStaysMarkedPrivate() throws {
+        let paid = LinkResolutionCandidate(
+            sourceLink: SourceLink(url: "https://api.substack.com/feed/podcast/424242/private/0f9e8d7c6b5a49382716051423324150.rss", role: "canonical_feed"),
+            title: Self.title, showTitle: "Hard Fork", episodeGUID: Self.guid,
+            audioURL: "https://api.substack.com/feed/podcast/171717/5b2d8e0c9a7f4e1d8c3b6a5f2e9d0c7b.mp3", confidence: 1)
+        let first = try addFromSearch(paid)
+        var followed = try addFromFollowing()
+        XCTAssertEqual(followed.id, first.id)
+        XCTAssertEqual(followed.media?.url, paid.audioURL)
+        followed.sourceURL = "https://feeds.simplecast.com/6HKOhNgS" // what the app then writes from the subscription
+        XCTAssertNil(AutomaticSourceAccess.sendableAudioLink(of: followed))
+    }
+
     // 5a
     func testSearchThenFollowingIsOneItem() throws {
         let searched = try addFromSearch()
