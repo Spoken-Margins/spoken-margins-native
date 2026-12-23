@@ -27,6 +27,8 @@ public actor GrownNotesWriter {
         var holds: [String]
         var placeholders: [String]
         var closed: Bool
+        /// The tags line written for each Margin, by Margin id (#6062): what is taken back when the picks file is gone.
+        var tags: [String: String]?
 
         var planRecord: GrownNotesPlan.Record {
             GrownNotesPlan.Record(
@@ -137,34 +139,16 @@ public actor GrownNotesWriter {
         }
     }
 
-    /// The tags line each of these Margins has in this folder's open notes, by session-scoped id: the line before the
-    /// Margin's own link, when it is only tags and note links and isn't the end of its words.
-    public func tagLines(of margins: [GrownMargin], destinationID: String, notesFolder: URL, access: URL) throws -> [String: String] {
+    /// The tags line this folder last wrote for each of these Margins, by session-scoped id. It comes from the record, not
+    /// from the note's text, so a `#word` the listener typed is never mistaken for one. Open notes are asked first.
+    public func tagLines(of margins: [GrownMargin], destinationID: String) throws -> [String: String] {
         guard !margins.isEmpty else { return [:] }
-        let records = try load().destinations[destinationID]?.values.filter { $0.written && !$0.closed } ?? []
-        let granted = AutomaticMarginWriter.beginAccess(to: access)
-        defer { if granted { AutomaticMarginWriter.endAccess(to: access) } }
-        let wanted = Set(margins.map(\.id))
-        var texts: [String: [[String]]] = [:]
-        for record in records.sorted(by: { $0.noteID < $1.noteID }) {
-            let held = wanted.intersection(record.holds + record.placeholders)
-            guard !held.isEmpty,
-                  let text = try? String(contentsOf: notesFolder.appendingPathComponent(record.fileName), encoding: .utf8)
-            else { continue }
-            let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
-            for id in held { texts[id, default: []].append(lines) }
-        }
+        let records = try load().destinations[destinationID]?.values.filter(\.written) ?? []
+        let ordered = records.sorted { ($0.closed ? 1 : 0, $0.noteID) < ($1.closed ? 1 : 0, $1.noteID) }
         var found: [String: String] = [:]
         for margin in margins {
-            let lastWords = margin.usableWords?.components(separatedBy: .newlines).last?.trimmingCharacters(in: .whitespaces)
-            for lines in texts[margin.id] ?? [] {
-                guard let link = lines.firstIndex(where: { $0.contains("](" + margin.deepLink + ")") }), link > 0 else { continue }
-                let line = lines[link - 1].trimmingCharacters(in: .whitespaces)
-                if line == lastWords, link < 2 || lines[link - 2].trimmingCharacters(in: .whitespaces) != line { continue }
-                guard VaultPick.picks(fromLine: line, vaultKeys: []) != nil else { continue }
-                found[Interjection.sessionScopedId(sessionId: margin.sessionId, id: margin.id)] = line
-                break
-            }
+            guard let line = ordered.lazy.compactMap({ $0.tags?[margin.id] }).first else { continue }
+            found[Interjection.sessionScopedId(sessionId: margin.sessionId, id: margin.id)] = line
         }
         return found
     }
@@ -342,6 +326,9 @@ public actor GrownNotesWriter {
         let holds = note.margins.filter { $0.usableWords != nil && $0.filedIn.isEmpty }.map(\.id)
         let placeholders = note.margins.filter { $0.usableWords == nil || !$0.filedIn.isEmpty }.map(\.id)
 
+        var tags: [String: String] = [:]
+        for margin in note.margins where margin.filedIn.isEmpty { tags[margin.id] = margin.tagsLine }
+        let written = tags.isEmpty ? nil : tags
         var writeError: Error?
         var skipped = false
         let coordinationError = AutomaticMarginWriter.coordinateWriting(at: file) { coordinated in
@@ -349,7 +336,8 @@ public actor GrownNotesWriter {
                 let current = AutomaticMarginWriter.textDigest(at: coordinated)
                 let exists = SpokenNoteFolderWriter.isTaken(coordinated)
                 if current == digest {
-                    if entry.written, entry.intended == digest, entry.holds == holds, entry.placeholders == placeholders {
+                    if entry.written, entry.intended == digest, entry.holds == holds, entry.placeholders == placeholders,
+                       entry.tags == written {
                         return // Already current: nothing to write or record.
                     }
                     entry.previous = entry.written ? entry.intended : current
@@ -379,6 +367,7 @@ public actor GrownNotesWriter {
                 }
                 entry.holds = holds
                 entry.placeholders = placeholders
+                entry.tags = written
                 // Saved with the pass's journal at its end; only the write itself saves before (above).
                 records[entry.noteID] = entry
             } catch { writeError = error }

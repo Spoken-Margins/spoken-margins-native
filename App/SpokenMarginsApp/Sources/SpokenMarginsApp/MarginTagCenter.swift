@@ -258,6 +258,8 @@ final class MarginTagCenter: ObservableObject {
                 key: key)
             await publishVocabulary()
         }
+        // With every folder reached, a part-read none of them made is out of date.
+        if lost == nil { try? await store.dropPartial(except: done) }
         lostVault = lost
         problem = failure
     }

@@ -380,6 +380,16 @@ public actor VaultVocabularyStore {
         try save(next)
     }
 
+    /// Drops the reads of only part of a vault that no folder made this time (a folder removed or moved), so the
+    /// "Only … is read" warning goes with them.
+    public func dropPartial(except keys: Set<String>) throws {
+        var next = contents()
+        let stale = next.vaults.filter { $0.value.partOf != nil && !keys.contains($0.key) }.map(\.key)
+        guard !stale.isEmpty else { return }
+        for key in stale { next.vaults[key] = nil }
+        try save(next)
+    }
+
     /// The last vault folder was removed: the saved vocabulary goes with it.
     public func deleteAll() throws {
         cached = Contents()

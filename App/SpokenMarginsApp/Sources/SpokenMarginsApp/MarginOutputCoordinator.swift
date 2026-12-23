@@ -1055,7 +1055,7 @@ extension MarginOutputCoordinator {
                     tagLines: extras.tagLines, filedElsewhere: extras.filed)
             }.value
             let items = try await keepingNoteTags(
-                composed, vaultKey: extras.vaultKey, destinationID: destination.id, notesFolder: notesFolder, access: access)
+                composed, vaultKey: extras.vaultKey, destinationID: destination.id)
             let writer = try currentGrownWriter()
             let report = try await writer.deliver(items: items, destination: destination, access: access, notesFolder: notesFolder)
             var fileName = report.fileByMargin[marginID]
@@ -1119,7 +1119,7 @@ extension MarginOutputCoordinator {
                             tagLines: extras.tagLines, filedElsewhere: extras.filed)
                     }.value
                     let items = try await keepingNoteTags(
-                        composed, vaultKey: extras.vaultKey, destinationID: id, notesFolder: notesFolder, access: access)
+                        composed, vaultKey: extras.vaultKey, destinationID: id)
                     fileName = try await writer.deliver(items: items, destination: current, access: access, notesFolder: notesFolder).fileByMargin[marginID]
                 }
                 if fileName == nil { fileName = try await writer.fileName(holding: marginID, destinationID: id) }
@@ -1447,7 +1447,7 @@ extension MarginOutputCoordinator {
                         tagLines: extras.tagLines, filedElsewhere: extras.filed)
                 }.value
                 let items = try await keepingNoteTags(
-                    composed, vaultKey: extras.vaultKey, destinationID: destination.id, notesFolder: notesFolder, access: access)
+                    composed, vaultKey: extras.vaultKey, destinationID: destination.id)
                 guard isCurrentGrown(destination) else { return }
                 let recreate = grownRecreate.remove(destination.id) != nil
                 let report = try await currentGrownWriter().deliver(
@@ -1704,18 +1704,17 @@ extension MarginOutputCoordinator {
         return extras
     }
 
-    /// The items with the tags lines their notes already hold put back where the picks file has nothing of the listener's
+    /// The items with the tags lines last written in their notes put back where the picks file has nothing of the listener's
     /// (a restored phone: that file is in no backup). Run before every write, so a rewrite never drops a line.
     func keepingNoteTags(
-        _ items: [GrownItem], vaultKey: String?, destinationID: String, notesFolder: URL, access: URL
+        _ items: [GrownItem], vaultKey: String?, destinationID: String
     ) async throws -> [GrownItem] {
         guard let vaultKey else { return items }
         let book = try await vaultTagsStore.load()
         let open = items.flatMap(\.margins).filter {
             $0.tagsLine == nil && book.mayTakeBack(Interjection.sessionScopedId(sessionId: $0.sessionId, id: $0.id))
         }
-        let lines = try await currentGrownWriter().tagLines(
-            of: open, destinationID: destinationID, notesFolder: notesFolder, access: access)
+        let lines = try await currentGrownWriter().tagLines(of: open, destinationID: destinationID)
         guard !lines.isEmpty else { return items }
         try await vaultTagsStore.update { tags in
             for (id, line) in lines { tags.takeBack(VaultPick.picks(fromLine: line, vaultKeys: [vaultKey]) ?? [], for: id) }

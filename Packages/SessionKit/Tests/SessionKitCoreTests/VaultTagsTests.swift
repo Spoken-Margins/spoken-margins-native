@@ -295,23 +295,37 @@ final class VaultTagsTests: XCTestCase {
                 id: "d-\(shape.rawValue)", name: "My Vault", bookmark: Data(), notesSubfolder: "Spoken Margins", linksNotes: true)
             destination.shape = shape
             let folder = notes.appendingPathComponent(shape.rawValue, isDirectory: true)
-            var margin = GrownMargin(id: "m1", sessionId: "s1", words: "Idle time\nis useful #idea", mediaTimeMs: 1_000)
+            var margin = GrownMargin(id: "m1", sessionId: "s1", words: "Idle time is useful", mediaTimeMs: 1_000)
             var spoken = GrownMargin(id: "m2", sessionId: "s1", words: nil, mediaTimeMs: 2_000)
             margin.tagsLine = "#ai/evals [[Scaling laws|laws]]"
             spoken.tagsLine = "#later"
-            let bare = GrownMargin(id: "m3", sessionId: "s1", words: "No tags\n#mine", mediaTimeMs: 3_000)
-            var item = GrownItem(id: "item-1", title: "The Quiet Engine", source: nil, publisher: nil, margins: [margin, spoken, bare])
+            // A hashtag the listener typed is words, not a tags line, also after they take it out.
+            var typed = GrownMargin(id: "m3", sessionId: "s1", words: "Read later\n#toread", mediaTimeMs: 3_000)
+            var item = GrownItem(
+                id: "item-1", title: "The Quiet Engine", source: nil, publisher: nil, margins: [margin, spoken, typed])
             _ = try await writer.deliver(items: [item], destination: destination, access: vault, notesFolder: folder)
 
             // Restored: the picks file is gone, so the Margins come back without their lines.
-            item.margins = item.margins.map { var copy = $0; copy.tagsLine = nil; return copy }
-            let found = try await writer.tagLines(
-                of: item.margins, destinationID: destination.id, notesFolder: folder, access: vault)
+            typed.words = "Read later"
+            item.margins = [margin, spoken, typed].map { var copy = $0; copy.tagsLine = nil; return copy }
+            let found = try await writer.tagLines(of: item.margins, destinationID: destination.id)
             XCTAssertEqual(found, [
                 Interjection.sessionScopedId(sessionId: "s1", id: "m1"): "#ai/evals [[Scaling laws|laws]]",
                 Interjection.sessionScopedId(sessionId: "s1", id: "m2"): "#later",
             ], shape.rawValue)
         }
+    }
+
+    func testAReadOfTheWholeVaultReplacesThePartRead() async throws {
+        let store = VaultVocabularyStore(fileURL: root.appendingPathComponent("support/VaultVocabulary.json"))
+        try await store.set(.init(name: "Inbox", partOf: "My Vault"), key: "/v/Inbox")
+        try await store.set(.init(name: "My Vault"), key: "/v")
+        var keys = await store.vaults().keys.sorted()
+        XCTAssertEqual(keys, ["/v"])
+        try await store.set(.init(name: "Old", partOf: "Other"), key: "/o/Old")
+        try await store.dropPartial(except: ["/v"])
+        keys = await store.vaults().keys.sorted()
+        XCTAssertEqual(keys, ["/v"])
     }
 
     func testANotesTagsAreTakenBackUnlessTheListenerDecided() throws {
