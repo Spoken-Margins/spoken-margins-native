@@ -112,7 +112,7 @@ test('a write the browser refuses is named, keeps the words, and is never a sile
   await shot(page, info, '31-settings-storage-note');
 });
 
-test('Back up all Margins saves one .zip that opens here and in a fresh browser, and says when', async ({ page, browser, baseURL }, info) => {
+test('Back up all Margins saves one .zip that opens here and in a fresh browser, and says when', { tag: '@mac' }, async ({ page, browser, baseURL }, info) => {
   const nowPlaying = await followAndPlay(page);
   await nowPlaying.getByRole('button', { name: 'Write a Margin' }).click();
   await nowPlaying.getByLabel(/Your Margin at/).fill('Back me up.');
