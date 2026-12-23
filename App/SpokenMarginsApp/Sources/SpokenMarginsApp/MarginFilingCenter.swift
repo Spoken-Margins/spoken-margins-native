@@ -73,7 +73,7 @@ final class MarginFilingCenter: ObservableObject {
             // delivery keeps waiting (`isBookRead` stays false), so no note is ever rebuilt from an empty book.
             isLoaded = true
             if let pending = pendingProjects { pendingProjects = nil; setProjects(pending) }
-            output?.deliverSoon() // the every-Margin folders don't wait for filings that can never be read
+            output.deliverSoon() // the every-Margin folders don't wait for filings that can never be read
             return
         }
         // Read off the main thread (scripts/main_thread_reads.py); filing and asking start once it is in.
