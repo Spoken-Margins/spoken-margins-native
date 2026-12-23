@@ -14,7 +14,8 @@ Commands (the workflow runs them in this order):
   group  Creates the group of one when it is missing: internal, automatic distribution, holding only the account
          holder. Puts the account holder back in a group that lacks them, and fails unless that reads back. Never
          removes anyone from a group that exists.
-  archive  Checks the archive: this commit, this build number, the phone build's settings.
+  archive  Checks the archive: this commit, this build number, the phone build's settings, and both Margin actions
+         marked as Siri tools (#6858).
   export-check  The export options are the upload's, not marked internal-only (an owner build stays eligible for
          external testing; nothing sends it there without the testers workflow and his Approve).
   wait   After the upload: waits until App Store Connect has processed the build, adds it to the group of one if
@@ -644,11 +645,14 @@ def archive(args):
     except (OSError, ValueError) as error:
         raise Failure(f'could not read the Siri phrases from source: {error}') from error
     problems += [f'Siri phrases: {line}' for line in app_shortcuts_bundle.problems(app, shortcuts)]
+    # The owner's builds carry the Margin actions as Siri tools (#6858); an upload without them would look like one with.
+    problems += [f'Siri tools: {line}' for line in app_shortcuts_bundle.tool_problems(app)]
     for line in problems:
         print(f'::error::{line}')
     if problems:
         return 1
-    summary(f'The archive is Build {args.build} from {args.sha[:9]}: Release with the phone build\'s settings.')
+    summary(f'The archive is Build {args.build} from {args.sha[:9]}: Release with the phone build\'s settings '
+            'and Siri\'s tool actions.')
     return 0
 
 

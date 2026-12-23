@@ -9,6 +9,7 @@ import os
 import plistlib
 import re
 import sys
+import tempfile
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -489,6 +490,21 @@ class ArchiveAndExportTests(unittest.TestCase):
 
     def test_the_phone_builds_settings_pass(self):
         self.assertEqual(to.archive_problems(self.PHONE, '39.1', GREEN), [])
+
+    def test_the_archive_check_needs_both_margin_actions_marked_as_siri_tools(self):
+        # #6858: an archive built without SM_SIRI_TOOLS=YES passes every other check, so it must fail this one.
+        import app_shortcuts_bundle as asb
+        from test_app_shortcuts_bundle import make_app
+        for tools, code in ((asb.TOOL_INTENTS, 0), ((), 1), (asb.TOOL_INTENTS[:1], 1)):
+            with tempfile.TemporaryDirectory() as root:
+                archive = Path(root) / 'SpokenMargins.xcarchive'
+                apps = archive / 'Products/Applications'
+                apps.mkdir(parents=True)
+                app = make_app(apps, tools=tools)
+                info = plistlib.loads((app / 'Info.plist').read_bytes())
+                (app / 'Info.plist').write_bytes(plistlib.dumps({**info, **self.PHONE}))
+                got = quiet(to.archive, SimpleNamespace(archive=str(archive), build='39.1', sha=GREEN))
+                self.assertEqual(got[0], code, tools)
 
     def test_a_plain_release_or_wrong_number_or_commit_fails(self):
         for change in ({'SMPhoneBuild': 'NO'}, {'SMShareLinkCreation': 'NO'}, {'CFBundleVersion': '39'},
