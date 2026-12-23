@@ -802,6 +802,11 @@ struct SettingsScreen: View, Equatable {
                 )
             }
             #endif
+            // The phone test the nod mode waits on (#6854).
+            NavigationLink("AirPods Head Motion Test") {
+                HeadMotionTestScreen().miniPlayerKeepOut()
+            }
+            .accessibilityIdentifier("settings.help.headMotionTest.link")
             Button(action: model.openHelp) {
                 Label("How Spoken Margins Works", systemImage: "questionmark.circle")
             }
