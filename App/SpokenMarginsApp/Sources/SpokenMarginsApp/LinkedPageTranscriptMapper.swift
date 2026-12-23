@@ -61,6 +61,7 @@ enum LinkedPageTranscriptMapper {
             // that settled meanwhile is not run again (`lineUpAgain` lifts the verdict for a new input).
             if PodcastTranscriptFollow.runsAgain(isVerdict: outcome.isVerdict, status: outcome.status, askedWhileRunning: asked) {
                 services.report(outcome.status)
+                settled.remove(itemId) // the verdict was on the old input
                 resume(itemId: itemId, services: services)
                 return
             }

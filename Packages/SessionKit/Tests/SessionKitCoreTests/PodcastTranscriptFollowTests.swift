@@ -66,7 +66,9 @@ final class PodcastTranscriptFollowTests: XCTestCase {
                       "asked to line up again while running: the new input is lined up once the run ends")
         XCTAssertFalse(PodcastTranscriptFollow.runsAgain(isVerdict: false, status: "waiting_for_wifi", askedWhileRunning: false),
                        "a run waiting on Wi-Fi is not started again in a loop")
-        XCTAssertFalse(PodcastTranscriptFollow.runsAgain(isVerdict: true, status: "no_match: x", askedWhileRunning: true),
+        XCTAssertTrue(PodcastTranscriptFollow.runsAgain(isVerdict: true, status: "no_match: x", askedWhileRunning: true),
+                      "a request made while the run went wins over its verdict, which was on the old input")
+        XCTAssertFalse(PodcastTranscriptFollow.runsAgain(isVerdict: true, status: "no_match: x", askedWhileRunning: false),
                        "a verdict is never run again on its own")
     }
 

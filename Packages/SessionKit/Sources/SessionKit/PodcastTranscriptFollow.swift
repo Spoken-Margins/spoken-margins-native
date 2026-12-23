@@ -188,9 +188,11 @@ public enum PodcastTranscriptFollow {
 
     /// Whether the mapper starts another run as one ends (#6800 audit): when the run's input changed under it, because a
     /// transcript arrived meanwhile or the item was asked to line up again while it ran. Then a status that reads as
-    /// "lining up" always has a run behind it. A verdict never runs again on its own.
+    /// "lining up" always has a run behind it. A request made while it ran wins over the run's verdict, which was about
+    /// the old input (#6800 audit at 109f447: a page run ending "no_match" left the untimed transcript that arrived
+    /// meanwhile never lined up). Otherwise a verdict never runs again on its own.
     public static func runsAgain(isVerdict: Bool, status: String, askedWhileRunning: Bool) -> Bool {
-        !isVerdict && (askedWhileRunning || status == arrivedMeanwhileStatus)
+        askedWhileRunning || (!isVerdict && status == arrivedMeanwhileStatus)
     }
 
     /// How much earlier than a sentence's spot-checked start a play-from starts, so the sentence isn't cut off.
