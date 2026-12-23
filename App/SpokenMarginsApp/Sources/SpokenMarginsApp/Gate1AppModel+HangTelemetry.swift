@@ -121,6 +121,10 @@ extension Gate1AppModel {
             NowPlayingArtworkFeeder.shared.playingItemChanged(activePlaybackItemId, coordinator: followedSourceCoordinator) // the card's picture (#3864)
         }
         if oldValue.itemId != snapshot.itemId { lineUpUntimedTranscriptIfNeeded(itemId: snapshot.itemId) } // any way it started (#6800)
+        if snapshot.status.isPlaybackActive, !oldValue.status.isPlaybackActive || oldValue.itemId != snapshot.itemId,
+           let itemId = snapshot.itemId, let store {
+            resumeSubstackFeedTranscript(itemId: itemId, store: store) // only once it plays: a restored session asks nothing (#6856)
+        }
         compactBeginContext.snapshotChanged(from: oldValue, to: snapshot, at: Date())
         labels.scoped("snapshot.captureWatch") {
             if oldValue.isRecording, !snapshot.isRecording {
