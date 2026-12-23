@@ -183,6 +183,27 @@ test('a backup never carries the name typed for sharing: the listener\'s own Mar
   assert.equal((await readPacket((await packetsInBackup(result.file!.bytes))[0]!.bytes)).sender, undefined);
 });
 
+test('a backup keeps the audio link of a private feed\'s episode, so the restored episode plays; a sent packet leaves it out (#6555)', async () => {
+  // The same wiring as Settings.tsx and services.ts: the backup's fifth argument reaches the writer as its purpose.
+  const purposes: unknown[] = [];
+  const wired: WritePacket = async (ep, margins, sh, sender, purpose) => {
+    purposes.push(purpose);
+    const written = await writePacket(ep, margins, { ...(sh && { show: sh }), ...(sender && { sender }), ...(purpose && { purpose }) });
+    return { bytes: written.bytes, fileName: written.fileName, mimeType: written.mimeType, contentDigest: written.contentDigest, included: written.included };
+  };
+  const paid = { ...show, feedUrl: 'https://subscribers.transistor.fm/a1b2c3d4e5f6a7' };
+  const result = await buildBackup({ episodes: [episode], shows: [paid], margins: writtenMargins() }, wired);
+  assert.deepEqual(purposes, ['backup']);
+  const restored = await readPacket((await packetsInBackup(result.file!.bytes))[0]!.bytes);
+  assert.equal(restored.episode.audioUrl, episode.audioUrl, 'the backup keeps the audio link');
+  assert.equal(restored.episode.pageUrl, episode.pageUrl);
+  assert.equal(restored.episode.guid, episode.guid);
+
+  const sent = await readPacket((await writePacket(episode, writtenMargins(), { show: paid })).bytes);
+  assert.equal(sent.episode.audioUrl, undefined, 'a packet for a friend still leaves it out');
+  assert.equal(sent.episode.pageUrl, episode.pageUrl);
+});
+
 test('a backup writes every Margin, starred or not, and carries no star: a restored Margin comes back unstarred (#4172)', async () => {
   const margins = writtenMargins().map((m, i) => (i === 0 ? { ...m, starred: true as const } : m));
   const result = await buildBackup({ episodes: [episode], shows: [show], margins }, write);

@@ -354,7 +354,9 @@ class GuardsRunBeforeTheMacs(unittest.TestCase):
 
     def test_every_mac_job_waits_for_guards_and_no_guards_result_skips_it(self):
         macs = [name for name, job in self.jobs.items() if not str(job.get('runs-on', '')).startswith('ubuntu')]
-        self.assertEqual(sorted(macs), ['app-compile', 'mac-rest', 'sessionkit'])
+        # app-compile and mac-rest choose their runner by event: a Mac on a dispatch, Linux readers of mac-group in a
+        # merge group (#6486, test_merge_group_one_mac).
+        self.assertEqual(sorted(macs), ['app-compile', 'mac-group', 'mac-rest', 'sessionkit'])
         for name in macs:
             with self.subTest(job=name):
                 job = self.jobs[name]
@@ -362,7 +364,9 @@ class GuardsRunBeforeTheMacs(unittest.TestCase):
                 condition = ' '.join(job['if'].split())
                 # !cancelled() lets the job run whatever `guards` ended with (skipped on every PR push, failed in a
                 # setup step or a test); only the run's cancel stops it, and a failed cancel leaves the Macs running.
-                self.assertTrue(condition.startswith('!cancelled() && '), condition)
+                # The two readers add `always()` in a merge group only, so a cancel leaves their checks red.
+                self.assertTrue(condition.startswith('!cancelled() && ') or condition.startswith(
+                    "((github.event_name == 'merge_group' && always()) || !cancelled()) && "), condition)
                 self.assertNotIn('needs.guards', condition)
 
     def test_only_a_failed_guard_test_step_cancels_the_run(self):

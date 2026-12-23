@@ -70,6 +70,49 @@ extension Gate1AppModel {
         }
     }
 
+    /// Write instead over a friend's voice Add a Margin held (#6777). The voice stays paused where it stopped, the source
+    /// stays paused under it, and Save or Cancel of the written Margin plays it on, as after a spoken Margin. It used to be
+    /// stopped for good here, and the hand-off had already marked it announced, so it never came back. Other voices (a
+    /// moment's, your own) stay as they are, as before.
+    func keepHeldSharedVoiceForWriting(_ held: HeldMarginVoice?) {
+        guard let held, held.kind == .shared, let playing = playingImportedCommentary else { return }
+        marginCapture.voiceHeldForWriting = held
+        diagnostics["marginReply.heldVoice"] = "keptForWriting:\(playing.id)"
+    }
+
+    /// Just before a written Margin's Save or Cancel over a friend's held voice (#6777): the item stays paused, and a
+    /// return the close owed (the item was playing, or an interruption's resume was handed to the Margin, #4831) goes to
+    /// the voice, which plays the item when it ends. Without this the close played the item, and the item playing stops a
+    /// friend's voice (`snapshot` didSet), so the card went to "Your Margin is saved" and the voice was gone (Test Desk,
+    /// #6768 at b6c972d0, step 6).
+    func handItemReturnToHeldVoice(_ engine: SessionEngine) {
+        guard marginCapture.voiceHeldForWriting != nil, playingImportedCommentary != nil, importedCommentaryIsPaused else { return }
+        let owed = engine.keepItemPausedWhenWrittenCaptureCloses()
+        diagnostics["marginReply.heldVoiceItem"] = owed ? "returnGivenToVoice" : "nothingOwed"
+        if owed { sharedMarginReturn.voiceStarted(returnToSource: true) }
+    }
+
+    /// The written Margin is done: the friend's voice it kept plays on from where it stopped (one the listener had paused
+    /// stays paused, for Play), and the source follows it when it ends, as the voice's own return claim says.
+    func playOnVoiceHeldForWriting() {
+        guard let held = marginCapture.voiceHeldForWriting else { return }
+        marginCapture.voiceHeldForWriting = nil
+        guard let playing = playingImportedCommentary, importedCommentaryIsPaused else {
+            diagnostics["marginReply.heldVoice"] = "goneBeforeWritingEnded"
+            return
+        }
+        diagnostics["marginReply.heldVoice"] = "playedOn:\(playing.id)"
+        let before = marginVoicePlayer.sharedClockLine
+        resumeHeldMarginVoice(held)
+        diagnostics["sharedVoice.playedOnAt"] = "\(before) -> \(marginVoicePlayer.sharedClockLine) \(SharedCardClock.now)"
+        // Half a second on, whether it really plays: the clock moving and the rate (#6777, desk step 6).
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let self, self.playingImportedCommentary?.id == playing.id else { return }
+            self.diagnostics["sharedVoice.halfSecondOn"] = "\(self.marginVoicePlayer.sharedClockLine) \(SharedCardClock.now)"
+        }
+    }
+
     /// The system transport while a shared voice is held for a recording: it belongs to the recording, so a headphone
     /// click or Lock Screen Play/Pause saves the Margin (#1030) as it did when Add a Margin stopped the voice. The
     /// voice takes it back when it plays on. `stopInterjectionAudioPlayback` gives the same back when the voice is let go.
@@ -98,6 +141,7 @@ extension Gate1AppModel {
             } else {
                 marginVoiceHeldForRecording = held(.shared, paused: importedCommentaryIsPaused)
                 setImportedCommentaryPaused(true)
+                diagnostics["sharedVoice.heldAt"] = "\(marginVoicePlayer.sharedClockLine) \(SharedCardClock.now)" // #6777
                 setSharedVoiceTransport(heldForRecording: true)
             }
         } else if let conductor = marginMomentConductor, conductor.isPlayingVoice {
