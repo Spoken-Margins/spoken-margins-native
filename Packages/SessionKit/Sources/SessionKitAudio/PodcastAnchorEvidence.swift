@@ -1224,7 +1224,9 @@ public enum PodcastAnchorFusionResolver {
     }
 
     /// Withdraws placements that contradict the sender's order. When a reversed pair holds a one-sided guess
-    /// (#6398) and a Margin placed by other evidence, only the guess goes; otherwise both, as before.
+    /// (#6398) and a Margin placed by other evidence, only the guess goes; otherwise both, as before. A withdrawn
+    /// guess is left plainly ambiguous, not an order conflict: the reversal is evidence against the guess only, so it
+    /// must not replace a place an earlier pass saved (`preservingVerifiedPlacement`).
     public static func enforcingMonotonicOrder(
         queries: [PodcastPortableAnchorQuery],
         resolutions: [String: ImportedAnchorResolution]
@@ -1237,7 +1239,11 @@ public enum PodcastAnchorFusionResolver {
                 id: query.packageScopedId, sender: sender, recipient: recipient,
                 rank: isOneSidedGuess(resolution) ? 0 : 1)
         }
-        return withdrawing(orderConflicts(positioned), from: resolutions)
+        let contradicted = orderConflicts(positioned)
+        let guesses = contradicted.filter { id in resolutions[id].map(isOneSidedGuess) ?? false }
+        var result = withdrawing(contradicted.subtracting(guesses), from: resolutions)
+        for id in guesses { result[id] = ambiguous() }
+        return result
     }
 
     /// One placed Margin, for the order check. In a reversed pair the lower `rank` is withdrawn alone; equal ranks

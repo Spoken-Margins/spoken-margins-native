@@ -146,7 +146,7 @@ public enum PodcastTasterStops {
               layer.isLiveStopLayer,
               let stop = try store.loadImportedCommentaryInterjections(layerId: layer.id).first
         else { return false }
-        return stop.resolution.evidenceClass == .timestampFallback
+        return stop.resolution.isApproximatePlacement
     }
 
     /// Moves a stored taster's stop to where its quote was heard. A layer the listener removed while the phone was

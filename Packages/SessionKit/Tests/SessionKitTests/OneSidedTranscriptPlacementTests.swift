@@ -194,7 +194,8 @@ final class OneSidedTranscriptPlacementTests: XCTestCase {
             queries: queries, resolutions: ["guess": guess, "audio": audio])
         XCTAssertEqual(result["audio"], audio)
         XCTAssertEqual(result["guess"]?.evidenceClass, .ambiguous)
-        XCTAssertEqual(result["guess"]?.algorithmVersion, PodcastAnchorFusionResolver.orderConflictAlgorithmVersion)
+        XCTAssertNotEqual(result["guess"]?.algorithmVersion, PodcastAnchorFusionResolver.orderConflictAlgorithmVersion,
+                          "an order conflict would replace a saved place")
 
         // Two Margins placed by other evidence both go, as before.
         let twoAudio = PodcastAnchorFusionResolver.enforcingMonotonicOrder(
@@ -302,6 +303,18 @@ final class OneSidedTranscriptPlacementTests: XCTestCase {
         var layer = self.layer(resolvedRecipientEditionSHA256: "same")
         let stored = pass([record("m", anchor: anchor, resolution: earlier)], layer: &layer, transcript: timeline)
         XCTAssertEqual(stored[0].resolution, earlier)
+    }
+
+    /// A guess the order check throws out says nothing against the place saved earlier, which is still in order.
+    func testAGuessOutOfOrderDoesNotWipeTheSavedAudioPlacement() {
+        let earlier = ImportedAnchorResolution(evidenceClass: .acousticVerified, localMediaTimeMs: 11_400, confidence: 0.92)
+        let anchor = PortableAnchorEvidence(anchorType: .media, prefix: backToShow, suffix: mattressAd, mediaTimeMs: 10_000)
+        let neighbour = ImportedAnchorResolution(evidenceClass: .acousticVerified, localMediaTimeMs: 21_000, confidence: 0.9)
+        var layer = self.layer(resolvedRecipientEditionSHA256: "same")
+        let stored = pass([record("a", anchor: anchor, resolution: earlier), record("b", senderMs: 20_000)],
+                          layer: &layer, acoustic: ["b": neighbour], transcript: timeline)
+        XCTAssertEqual(stored[0].resolution, earlier)
+        XCTAssertEqual(stored[1].resolution, neighbour)
     }
 
     // MARK: A whole pass
