@@ -1,0 +1,60 @@
+# TEMPORARY (#6858): rehearses the owner archive on Xcode 27.3 with no secrets, before the workflow change is proposed.
+# Removed from this branch before the PR.
+name: tmp-xcode273-rehearsal
+on:
+  push:
+    branches: [claude/project-thread-rdvsol]
+    paths: [.github/workflows/tmp-xcode273-rehearsal.yml]
+permissions:
+  contents: read
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+jobs:
+  rehearse:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        continue-on-error: true
+        with:
+          path: ${{ github.workspace }}/.build/spm
+          key: phone-spm-${{ hashFiles('SpokenMarginsNative.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/SessionKit/Package.resolved') }}
+          restore-keys: phone-spm-
+      - name: Fetch LFS files
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" lfs pull
+      - name: Archive twice, with and without the tools
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos
+          team=$(/usr/libexec/PlistBuddy -c 'Print :teamID' scripts/TestFlightOwnerUploadOptions.plist)
+          printf 'DEVELOPMENT_TEAM = %s\n' "$team" > Config/Local.xcconfig
+          mkdir -p out
+          for tools in YES NO; do
+            start=$(date +%s)
+            xcodebuild -project SpokenMarginsNative.xcodeproj -scheme SpokenMarginsApp -configuration Release \
+              -destination 'generic/platform=iOS' -derivedDataPath .build/dd -clonedSourcePackagesDirPath "$PWD/.build/spm" \
+              -xcconfig Config/PhoneBuild.xcconfig -archivePath "$PWD/out/$tools.xcarchive" \
+              CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES PROVISIONING_PROFILE_SPECIFIER= \
+              CURRENT_PROJECT_VERSION=39.99 "SM_BUILD_COMMIT=$GITHUB_SHA" "SM_SIRI_TOOLS=$tools" archive > "out/$tools.log" 2>&1 || true
+            echo "tools=$tools took $(( $(date +%s) - start )) s"
+            grep -aE 'error:|ARCHIVE' "out/$tools.log" | head -40 || true
+            app="out/$tools.xcarchive/Products/Applications/SpokenMarginsApp.app"
+            cp "$app/Metadata.appintents/extract.actionsdata" "out/$tools.actionsdata.json" || true
+            python3 scripts/app_shortcuts_bundle.py "$app" || true
+          done
+          test -f out/YES.actionsdata.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: xcode273-rehearsal
+          path: |
+            out/*.actionsdata.json
+            out/*.log
+          retention-days: 3
