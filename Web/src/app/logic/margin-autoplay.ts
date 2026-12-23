@@ -90,6 +90,18 @@ function afterOthers(margins: readonly Margin[], length: number | undefined): Ma
   return margins.filter((m) => playsAfterOthers(m, length));
 }
 
+/**
+ * Where a move the page was asked to make lands on a copy `length` seconds long (#6556). A move into the last second or
+ * past the end (a shared time on a copy a few seconds shorter for its ads) would leave nothing to play, and the Margin
+ * there would never be reached: it lands `leadIn` seconds before the end, so the ending plays and the Margin follows.
+ * With no known length, the asked place stands.
+ */
+export function landingWithin(at: number, length: number | undefined, leadIn: number): number {
+  const copy = copyLength(length);
+  if (copy === undefined || !(at >= copy - END_SLACK_SECONDS)) return at;
+  return Math.max(0, copy - leadIn);
+}
+
 /** True for a Margin that fires by itself during playback. */
 export function firesByItself(margin: Pick<Margin, 'author'>): boolean {
   return margin.author !== undefined && margin.author !== '';

@@ -164,6 +164,19 @@ class NotifyTests(unittest.TestCase):
                 self.assertIn('add `automerge` again', body)
                 self.assertNotIn('Failed check', body)
 
+    def test_a_removal_for_a_blocking_audit_keeps_automerge(self):
+        # #6834: the bridge's own take-out must not read as "stop", or an accepted finding never queues again.
+        def comments_of(verdict):
+            github = self.github(comments=[
+                {'body': f'**Claude audit on `{OTHER[:7]}`**\n\n{verdict}', 'author_association': 'NONE',
+                 'user': {'login': 'github-actions[bot]'}}])
+            mq.notify(github, event(reason='MANUAL'), out=io.StringIO())
+            return github
+        held = comments_of('[P1] Broken.')
+        self.assertEqual(held.deletes, [])
+        self.assertIn('`automerge` stays', held.posts[0][1]['body'])
+        self.assertEqual(comments_of('No blocking findings.').deletes, ['issues/7/labels/automerge'])
+
     def test_a_manual_removal_of_an_unlabelled_pr_removes_nothing_and_claims_nothing(self):
         # The owner's own Merge tap on a `.github/` PR carries no `automerge`.
         github = self.github()
@@ -806,7 +819,8 @@ class WorkflowTests(unittest.TestCase):
         steps = workflow['jobs']['dequeued']['steps']
         checkout = steps[0]['with']
         self.assertEqual(checkout['ref'], 'main')
-        self.assertEqual(checkout['sparse-checkout'], 'scripts/merge_queue_dequeued.py')
+        self.assertEqual(checkout['sparse-checkout'].split(),
+                         ['scripts/merge_queue_dequeued.py', 'scripts/lane_merge_rules.py', 'scripts/owner_tap_paths.py'])
         self.assertFalse(checkout['persist-credentials'])
         text = (ROOT / '.github/workflows/merge-queue-dequeued.yml').read_text()
         self.assertNotIn('github.event.pull_request.head', text)  # no PR ref checked out or interpolated

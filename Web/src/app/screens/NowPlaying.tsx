@@ -8,7 +8,7 @@ import { downloadFile } from '../download.ts';
 import { useRestoreFocus } from '../focus.ts';
 import { BackIcon, CloseIcon, DownIcon, DownloadIcon, ForwardIcon, MicIcon, PauseIcon, PenIcon, PlayIcon, ShareIcon, StopIcon } from '../icons.tsx';
 import { withCopyLength } from '../logic/copy-length.ts';
-import { arrivedLengthNote, cueFor, friendMargins, leading, marginSenderName, possessive, senderName } from '../logic/arrival.ts';
+import { LEAD_IN_SECONDS, arrivedLengthNote, cueFor, friendMargins, leading, marginSenderName, possessive, senderName } from '../logic/arrival.ts';
 import { landingOffer, type Landing } from '../logic/import.ts';
 import { marginRows, nextMargin, opensOnMarginsTab, playQueue, startFor, unheardCount, type NextMargin, type Row } from '../logic/margins-control-center.ts';
 import { nextSpeed, timelineFraction, timelinePosts } from '../logic/library.ts';
@@ -43,7 +43,7 @@ import { services } from '../services.ts';
 import { useUi } from '../ui.tsx';
 import { voicePlaceholder } from '../../shared/placeholder.ts';
 import { MarginsControlList, NextMarginPill } from './MarginsTab.tsx';
-import { copyLength, inlineMarginClock, playsAfterOthers } from '../logic/margin-autoplay.ts';
+import { copyLength, inlineMarginClock, landingWithin, playsAfterOthers } from '../logic/margin-autoplay.ts';
 import { secondListen, type SecondListen } from '../logic/quiet-listen.ts';
 import { isPlaceholder, prefillOverPlaceholder, voiceMarginOnStop, withWords } from '../logic/voice-words.ts';
 import { TranscriptionNote, useTranscription } from '../transcription.tsx';
@@ -71,6 +71,7 @@ function useLandingLabel(landing: Landing | undefined): string | undefined {
     played: playedLanding !== undefined && playedLanding === landing,
     marginArrived: player.arrived !== undefined,
     loading: player.loading,
+    length: copyLength(player.measuredDuration, player.time),
   });
   return landing && label ? label : undefined;
 }
@@ -307,6 +308,7 @@ export function NowPlaying({
     notListed: player.notListed,
     heardWithoutEpisode: player.withoutEpisode === 'done',
     measuredLengthSeconds: player.measuredLengthSeconds,
+    copyLengthSeconds: copyLength(player.measuredDuration, player.time),
   });
   const done =
     cueNow?.kind === 'after-last' &&
@@ -321,7 +323,8 @@ export function NowPlaying({
     nowCard(margins, cueNow, savedCard, flow.box ? { sender: flow.box.sender } : undefined).saved === undefined
       ? { who: cueNow.who }
       : undefined;
-  const pressAgain = (chosen: SecondListen) => player.startMargins(chosen.seekToMs / 1000, { atSeconds: chosen.atMs / 1000, queue: chosen.queue });
+  const pressAgain = (chosen: SecondListen) =>
+    player.startMargins(chosen.seekToMs / 1000, { atSeconds: chosen.atMs / 1000, queue: chosen.queue, ...(chosen.here && { here: true }) });
   const unheard = unheardCount(rows);
   const duration = player.duration;
   // The show no longer lists the episode (#6545): Play, the skips, the speed and the scrubber fade where they stand and
@@ -350,7 +353,10 @@ export function NowPlaying({
     const resume = player.interruptForRecording().resume || player.playing;
     if (kind === 'write') player.pause();
     const reply = choiceFor(friend);
-    setComposer({ kind, at: friend.atSeconds, answer: true, parent: friend, ...(reply && { reply }), ...(resume && { resume }) });
+    // A Margin with no time in this copy is answered at the nearest end of it, so the answer has a place here (#6556).
+    const length = copyLength(player.measuredDuration, player.time);
+    const at = playsAfterOthers(friend, length) ? Math.min(Math.max(0, friend.atSeconds || 0), length ?? 0) : friend.atSeconds;
+    setComposer({ kind, at, answer: true, parent: friend, ...(reply && { reply }), ...(resume && { resume }) });
   };
   const replyFromRow = (friend: Margin) => startAnswer('record', friend);
   const box = flow.box;
@@ -403,7 +409,7 @@ export function NowPlaying({
             type="button"
             className="button button-primary lane-button"
             onClick={() => {
-              if (landing) player.seek(landing.at);
+              if (landing) player.seek(landingWithin(landing.at, player.measuredDuration, LEAD_IN_SECONDS));
               player.play();
             }}
           >
@@ -1116,8 +1122,9 @@ function ReplyBoxActions({
  * No row when the Margin answers nothing.
  */
 function ReplyRow({ choice, onToggle }: { choice: ReplyChoice | undefined; onToggle: () => void }) {
+  const player = usePlayer();
   if (!choice) return null;
-  const row = replyRow(choice);
+  const row = replyRow(choice, copyLength(player.measuredDuration, player.time));
   return (
     <div className="reply-row">
       <p className="reply-row-line" role="status">

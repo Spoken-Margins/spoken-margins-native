@@ -250,6 +250,21 @@ test('with our server refused already (a kept "Not now"), Play’s first tap lea
   await first.playing.locator('.transport').getByRole('button', { name: 'Play', exact: true }).click();
   await ask.getByRole('button', { name: 'Not now' }).click();
   await expect(first.playing.getByTestId('now-status')).toContainText(CANT_PLAY);
+  // The answer is written to the page's database before the friend comes back.
+  const keptAnswer = () =>
+    first.page.evaluate(
+      () =>
+        new Promise<unknown>((resolve, reject) => {
+          const open = indexedDB.open('spoken-margins');
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const row = open.result.transaction('settings').objectStore('settings').get('relayAsked');
+            row.onsuccess = () => resolve((row.result as { value?: unknown } | undefined)?.value);
+            row.onerror = () => reject(row.error);
+          };
+        }),
+    );
+  await expect.poll(keptAnswer).toBe(true);
   // The same friend opens the link again later: the answer is kept, so the server is off with no pop-up.
   await first.page.goto(LINK);
   await startFromBeginning(first.page);

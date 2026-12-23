@@ -10,7 +10,7 @@ import { isSubstackPostUrl } from '../../sources/substack.ts';
 import { findEpisode } from './import.ts';
 import { listenState } from './library.ts';
 import { senderNameOrNone } from './reply-words.ts';
-import { firesByItself } from './margin-autoplay.ts';
+import { firesByItself, playsAfterOthers } from './margin-autoplay.ts';
 import { copyLengthNote } from './copy-length.ts';
 import { isPlaced } from './landmark-place.ts';
 import { EPISODE_NOT_LISTED } from './episode-failure.ts';
@@ -252,6 +252,8 @@ export interface EpisodeState {
   notListed?: boolean;
   /** The first length the audio reported for this load, in seconds; undefined until it reports one (`PlayerApi.measuredLengthSeconds`). */
   measuredLengthSeconds?: number;
+  /** The copy's length as the rows read it (`copyLength`): a Margin past it plays after the others. */
+  copyLengthSeconds?: number;
 }
 
 /** Margins closer than this to the playhead are "now", not upcoming: the one just crossed has fired already. */
@@ -279,7 +281,10 @@ export function cueFor(margins: readonly Margin[], time: number, sender: string 
       : { kind: 'unplayable', who, sentence: ARRIVAL_WORDS.episodeCantPlay(who), button: ARRIVAL_WORDS.hearMargins(who) };
   }
   const index = friends.findIndex((m) => m.atSeconds > time + PAST_SECONDS);
-  if (index === -1) {
+  // A Margin that plays after the others stays "ahead" by its number; once every one was heard, none is (#6556).
+  const nothingAhead =
+    index === -1 || (playsAfterOthers(friends[index], episode?.copyLengthSeconds) && friends.every((m) => m.heard === true));
+  if (nothingAhead) {
     // "That was X's last Margin" only once every one of the sender's Margins sounded on this copy (#5857): after a quiet
     // listen, tones ignored or a scrub past the end, the Margins wait unheard and the pill offers them instead.
     if (friends.some((m) => m.heard !== true)) return undefined;

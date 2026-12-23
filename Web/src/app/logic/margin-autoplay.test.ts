@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Margin } from '../../shared/model.ts';
-import { CrossingClock, dueMargins, firesByItself, GoingBack, MAX_PLAYING_STEP_SECONDS, playsAfterOthers, copyLength, isRealEnd, marginClock, AFTER_OTHERS_WORDS } from './margin-autoplay.ts';
+import { CrossingClock, dueMargins, firesByItself, GoingBack, MAX_PLAYING_STEP_SECONDS, playsAfterOthers, landingWithin, copyLength, isRealEnd, marginClock, AFTER_OTHERS_WORDS } from './margin-autoplay.ts';
 import { cueFor } from './arrival.ts';
 
 const margin = (id: string, atSeconds: number, author: string | null = 'Sam'): Margin => ({
@@ -340,4 +340,24 @@ test('a length that grows after load never moves a Margin playback already reach
   // Every screen reads the same length: where playback has got counts, so the row says 2:55, not "after the others".
   assert.equal(marginClock(m[0], copyLength(170, 175.1)), '2:55');
   assert.equal(playsAfterOthers(m[0], copyLength(180)), false);
+});
+
+// #6556: where a move the page was asked to make lands. Rows: before the start, 0, mid-episode, the last second, exactly
+// at the end, past it (less and more than a lead-in), unknown and endless lengths, a copy shorter than a lead-in.
+test('a move into the last second or past the end lands a lead-in before the end', () => {
+  const rows: Array<[number, number | undefined, number]> = [
+    [-5, 180, -5],
+    [0, 180, 0],
+    [90, 180, 90],
+    [178.9, 180, 178.9],
+    [179, 180, 160],
+    [180, 180, 160],
+    [185, 180, 160],
+    [600, 180, 160],
+    [600, undefined, 600],
+    [600, Number.POSITIVE_INFINITY, 600],
+    [600, Number.NaN, 600],
+    [30, 12, 0],
+  ];
+  for (const [at, length, lands] of rows) assert.equal(landingWithin(at, length, 20), lands, `${at} on ${length}`);
 });

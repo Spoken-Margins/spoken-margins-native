@@ -5,11 +5,11 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import type { MarginEnd } from './logic/answer-prompt.ts';
 import type { Episode, Margin, PlaybackPosition } from '../shared/model.ts';
 import { useData, type DataApi } from './data.tsx';
-import { friendMargins, readingIntro, readsAloud } from './logic/arrival.ts';
+import { LEAD_IN_SECONDS, friendMargins, readingIntro, readsAloud } from './logic/arrival.ts';
 import { clipRejection, EPISODE_FAILED, EPISODE_NOT_LISTED, failureNoticeShown, nextFailure, type FailureEvent } from './logic/episode-failure.ts';
 import { recheckSource, recheckStep, tapStep, type RecheckLook, type RecheckSource } from './logic/episode-recheck.ts';
 import { looksPrivateFeedLink, relayOnFirstRead } from './logic/relay-consent.ts';
-import { copyLength, CrossingClock, GoingBack, isRealEnd } from './logic/margin-autoplay.ts';
+import { copyLength, CrossingClock, GoingBack, isRealEnd, landingWithin } from './logic/margin-autoplay.ts';
 import { MarginTurns, endTurnWhenPlaying as endWhenPlaying, pauseUnderReading } from './logic/margin-turns.ts';
 import { arrival, hearingOf, pendingStart, seekLeaves } from './logic/margins-control-center.ts';
 import { crossing as crossingOutcome, end as endQuiet, isQuiet, start as startQuiet, type QuietEpisodes } from './logic/quiet-listen.ts';
@@ -259,6 +259,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const lastSave = useRef(0);
   const lastMirror = useRef(0);
   const pendingSeek = useRef<number | undefined>(undefined);
+  // Whether `pendingSeek` is a place the page was asked to open at, not the listener's own saved one.
+  const askedSeek = useRef(false);
   // The seek that puts a loaded source at `pendingSeek` is the page's own, not the listener's: a new copy of the same
   // episode (#6017) landing a little short of where it was is not going back over a friend's Margin there (#5714).
   const restoringSeek = useRef(false);
@@ -724,6 +726,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       apply({ kind: 'retry' });
       const at = Number.isFinite(audio.currentTime) && audio.currentTime > 0 ? audio.currentTime : undefined;
       pendingSeek.current = at;
+      askedSeek.current = false;
       setLoading(true);
       // A reload asks for the file again, and a dynamic-ad podcast can answer with another copy: measure it afresh (#4175).
       setMeasuredLengthSeconds(undefined);
@@ -943,7 +946,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     copy.current = { ...pinned, episodeId: id, original, fellBack: false };
     if (pinned.pinned) {
       const wasPlaying = !audio.paused;
-      if (pendingSeek.current === undefined && Number.isFinite(audio.currentTime) && audio.currentTime > 0) pendingSeek.current = audio.currentTime;
+      if (pendingSeek.current === undefined && Number.isFinite(audio.currentTime) && audio.currentTime > 0) {
+        pendingSeek.current = audio.currentTime;
+        askedSeek.current = false;
+      }
       // The new copy's length is measured again: its ads may make it another length.
       setMeasuredLengthSeconds(undefined);
       longestLength.current = undefined;
@@ -1052,8 +1058,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           retry(audio);
           return 'played';
         }
-        pendingStartRef.current = options.start && { ...options.start, episodeId: id, seekTo: options.at ?? audio.currentTime, anchor: anchorFor(options.start, id, true), onSenderTimes: true };
-        if (options.at !== undefined) audio.currentTime = options.at;
+        const to = options.at === undefined ? undefined : landingWithin(options.at, audio.duration, LEAD_IN_SECONDS);
+        pendingStartRef.current = options.start && { ...options.start, episodeId: id, seekTo: to ?? audio.currentTime, anchor: anchorFor(options.start, id, true), onSenderTimes: true };
+        if (to !== undefined) {
+          // Still loading: the length, and so whether this is past the end, is not known until the metadata.
+          if (!Number.isFinite(audio.duration)) {
+            pendingSeek.current = to;
+            askedSeek.current = true;
+          }
+          audio.currentTime = to;
+        }
         // Playing it again leaves a written Margin's reading behind, so the episode is never held by a reading Pause can't reach.
         if (readingHold.current) stopReading();
         if (options.paused) {
@@ -1124,6 +1138,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const resume = dataRef.current.positions.find((p) => p.episodeId === id)?.seconds;
       const finished = target.durationSeconds && resume && resume >= target.durationSeconds - FINISHED_WITHIN_SECONDS;
       pendingSeek.current = options.at ?? (finished ? 0 : resume);
+      askedSeek.current = options.at !== undefined;
       crossing.current.reset();
       // Opening it before where it was left (a finished episode starts again; "Start from the beginning") is going back.
       goingBack.current.clear();
@@ -1514,7 +1529,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       adoptedWhilePaused.current = true;
       // Pinned, so a copy that won't load falls back to the original once (onError), at the place it was.
       copy.current = { playUrl: url, pinned: true, episodeId: id, original, fellBack: false };
-      if (pendingSeek.current === undefined && Number.isFinite(audio.currentTime)) pendingSeek.current = audio.currentTime;
+      if (pendingSeek.current === undefined && Number.isFinite(audio.currentTime)) {
+        pendingSeek.current = audio.currentTime;
+        askedSeek.current = false;
+      }
       // The new copy's length is measured again: its ads may make it another length.
       setMeasuredLengthSeconds(undefined);
       longestLength.current = undefined;
@@ -1609,8 +1627,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           placeWhenLengthKnown(audio);
           if (pendingSeek.current !== undefined) {
             restoringSeek.current = true;
-            audio.currentTime = Math.min(pendingSeek.current, Number.isFinite(audio.duration) ? audio.duration : pendingSeek.current);
+            // A place the page was asked to open at, past this copy's end, is only known to be once the length is (#6556).
+            const to = askedSeek.current ? landingWithin(pendingSeek.current, audio.duration, LEAD_IN_SECONDS) : pendingSeek.current;
+            audio.currentTime = Math.min(to, Number.isFinite(audio.duration) ? audio.duration : to);
             pendingSeek.current = undefined;
+            askedSeek.current = false;
           }
         }}
         onDurationChange={(event) => {
@@ -1692,7 +1713,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             copy.current = { playUrl: loaded.original, pinned: false, episodeId: loaded.episodeId, original: loaded.original, fellBack: true };
             setCopyKey((k) => k + 1);
             dataRef.current.setPlacedTimes(new Map());
-            if (pendingSeek.current === undefined && Number.isFinite(audio.currentTime) && audio.currentTime > 0) pendingSeek.current = audio.currentTime;
+            if (pendingSeek.current === undefined && Number.isFinite(audio.currentTime) && audio.currentTime > 0) {
+              pendingSeek.current = audio.currentTime;
+              askedSeek.current = false;
+            }
             setMeasuredLengthSeconds(undefined);
             longestLength.current = undefined;
             swapSource(audio, loaded.original, dataRef.current.settings.playbackRate);

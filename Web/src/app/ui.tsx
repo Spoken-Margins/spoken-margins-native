@@ -5,7 +5,7 @@ import { useData } from './data.tsx';
 import { useRestoreFocus } from './focus.ts';
 import { NeedsRelayConsent } from './ports.ts';
 import { looksPrivateFeedLink, RELAY_PRIVATE_LINE, relayOnFirstRead, settingsAfterAnswer, whenBlocked } from './logic/relay-consent.ts';
-import { close, expired, pause, remainingMs, resume, start, toastMs } from './logic/toast-timer.ts';
+import { close, pause, resume, schedule, start, toastMs } from './logic/toast-timer.ts';
 
 // The pop-up text for the feed relay (#2977, owner 2026-10-30: "you need to use a route through our
 // server, and we don't collect data"). Settings shows the same words. What the server keeps changed on 2026-12-18 (#6458):
@@ -162,12 +162,10 @@ function InfoToast({ text, action, onDone }: { text: string; action?: ToastActio
   useEffect(() => {
     timer.current = paused ? pause(timer.current, performance.now()) : resume(timer.current, performance.now());
     if (paused) return;
-    const id = window.setTimeout(() => {
-      const result = expired(timer.current, performance.now());
-      timer.current = result.timer;
-      if (result.fire) done.current();
-    }, remainingMs(timer.current, performance.now()));
-    return () => window.clearTimeout(id);
+    return schedule(timer, () => done.current(), () => performance.now(), (run, ms) => {
+      const id = window.setTimeout(run, ms);
+      return () => window.clearTimeout(id);
+    });
   }, [paused]);
 
   const onAction = () => {

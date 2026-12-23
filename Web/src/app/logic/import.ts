@@ -233,7 +233,9 @@ export function placeImport(
   // What is stored is what the preview showed: a new reply to a Margin already here hangs under the stored copy, whose id
   // the packet's own id for it would never find (audit 2 on #4505).
   const margins = held.filter((_, i) => !stored.get(placed[i].id));
-  const landAt = placed.length ? Math.min(...placed.map((m) => m.atSeconds)) : undefined;
+  // A time before 0 is no place in this copy (the Margin plays after the others), so it is never where the file lands.
+  const times = placed.map((m) => m.atSeconds).filter((at) => at >= 0);
+  const landAt = times.length ? Math.min(...times) : placed.length ? 0 : undefined;
   const pending = read.percentMargins.map(({ margin, percent }) => ({
     percent,
     margin: { ...margin, episodeId: episode.id, ...(unnamedAuthor && !margin.author?.trim() && { author: unnamedAuthor }) },
@@ -327,8 +329,10 @@ export interface Landing {
  */
 export function landingOffer(
   landing: Landing | undefined,
-  now: { episodeId: string | undefined; playing: boolean; played: boolean; marginArrived: boolean; loading: boolean },
+  now: { episodeId: string | undefined; playing: boolean; played: boolean; marginArrived: boolean; loading: boolean; length?: number },
 ): string | undefined {
   if (!landing || now.playing || now.played || now.marginArrived || now.loading || now.episodeId !== landing.episodeId) return undefined;
+  // Past the end of this copy there is no such time here: the tap plays the ending, then the Margin (#6556).
+  if (now.length !== undefined && landing.at > now.length) return 'Play to the first Margin';
   return `Play from the first Margin, at ${formatClock(landing.at)}`;
 }
