@@ -36,6 +36,8 @@ enum LinkedPageTranscriptMapper {
         /// Saves the timeline as the item's transcript, on the main actor.
         var attach: @MainActor (TranscriptTimeline, String) async -> Void
         var report: @MainActor (String) -> Void
+        /// The item's publisher transcript on its way: the run waits for it (#6883).
+        var publisherTranscript: PublisherTranscriptHold
         /// A page's own published transcript, when it carries one (#6304): its words without the show notes and pulled
         /// quotes around them, which could line up with the wrong stretch of audio. Nil reads the page as before.
         var pageTranscriptText: @MainActor (URL) async -> String? = { _ in nil }

@@ -277,3 +277,48 @@ private final class StopCountingSpeechClient: AudioPlaybackClient, @unchecked Se
     func stop() throws { lock.withLock { stops += 1 } }
     func playbackStartStatus(targetId: String) -> PlaybackStartStatus { .pending }
 }
+
+/// While an episode's publisher transcript is on its way, its page line-up starts nothing (#6883).
+@MainActor
+final class PublisherTranscriptHoldWiringTests: XCTestCase {
+    func testTheLineUpReadsNoPageUntilThePublisherTranscriptHasEnded() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "hold-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = try SQLiteSessionStore(url: folder.appending(path: "library.sqlite"))
+        let itemId = "held-\(UUID().uuidString)"
+        try store.saveItem(Item(
+            id: itemId, title: "Episode", mediaType: "audio", text: "", externalReference: nil, status: "Ready",
+            media: ItemMedia(sourceType: .nativeMediaFile, url: folder.appending(path: "a.mp3").absoluteString, durationMs: 600_000),
+            sourceURL: "https://example.substack.com/p/episode"))
+        let hold = PublisherTranscriptHold()
+        let extractor = CountingPageExtractor()
+        var statuses: [String] = []
+        hold.begin(itemId)
+
+        LinkedPageTranscriptMapper.resume(itemId: itemId, services: .init(
+            store: store, transcriber: UnavailableSourceTranscriptionClient(), extractor: extractor,
+            attach: { _, _ in }, report: { statuses.append($0) }, publisherTranscript: hold,
+            wordsFixture: nil))
+        try await Task.sleep(for: .milliseconds(500)) // long enough for a run that doesn't wait to report
+        XCTAssertEqual(statuses, [])
+        XCTAssertEqual(extractor.requested.count, 0)
+
+        hold.end(itemId)
+        let deadline = Date().addingTimeInterval(30)
+        while statuses.count < 2, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(statuses.first, PodcastTranscriptFollow.liningUpStatus)
+        XCTAssertEqual(statuses.count, 2)
+    }
+}
+
+@MainActor
+private final class CountingPageExtractor: ReadablePageExtracting {
+    private(set) var requested: [URL] = []
+    var lastExtractor: String? { nil }
+    var contactedHosts: [String] { [] }
+    func extract(url: URL) async throws -> BrowserTextHandoff {
+        requested.append(url)
+        throw URLError(.notConnectedToInternet)
+    }
+}

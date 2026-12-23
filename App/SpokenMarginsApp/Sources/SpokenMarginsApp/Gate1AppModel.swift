@@ -502,6 +502,7 @@ final class Gate1AppModel: ObservableObject {
     private let recordingClientOverride: RecordingClient?
     let microphoneAccess: MarginMicrophoneAccess
     let sourceTranscriptionClient: SourceTranscriptionClient
+    let publisherTranscriptHold = PublisherTranscriptHold()
     let interjectionTranscriptionHandler: InterjectionTranscriptionHandler
     let alignedInterjectionTranscriptionHandler: AlignedInterjectionTranscriptionHandler?
     let preparedTextAudioPrewarmHandler: PreparedTextAudioPrewarmHandler?
@@ -2630,7 +2631,9 @@ final class Gate1AppModel: ObservableObject {
             sourceTranscriptStatus = "downloading"
             snapshot.sourceTranscriptStatus = "downloading"
         }
-        Task { [weak self, itemId, sortedLinks, durationMs = item.media?.durationMs] in
+        publisherTranscriptHold.begin(itemId) // no listening for its words while the file is on its way (#6883)
+        Task { [weak self, itemId, sortedLinks, durationMs = item.media?.durationMs, hold = publisherTranscriptHold] in
+            defer { hold.end(itemId) } // after the transcript is saved, or the download failed
             guard let self else { return }
             var lastFailure = ""
             for link in sortedLinks {
