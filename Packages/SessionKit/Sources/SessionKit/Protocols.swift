@@ -565,3 +565,8 @@ extension EpisodeMapRepository {
     /// Stores that never hold community maps have nothing to remove.
     public func removeCommunityMap(itemId: String) throws {}
 }
+
+/// Every silent mark nobody has answered, across all items (#6854). Ordinary reads ask for "active" and never see them.
+public protocol UnansweredMarkListing {
+    func loadUnansweredMarks() throws -> [Interjection]
+}

@@ -2866,6 +2866,15 @@ extension SQLiteSessionStore: InterjectionByIdReading {
     }
 }
 
+extension SQLiteSessionStore: UnansweredMarkListing {
+    public func loadUnansweredMarks() throws -> [Interjection] {
+        let rows: [StoredMarginRow] = try query(
+            "SELECT kind, id, payload FROM records WHERE kind = ? AND json_extract(payload, '$.status') = ?;",
+            ["interjection", Interjection.markStatus])
+        return StoredMarginRow.margins(in: rows).sorted { $0.createdAt < $1.createdAt }
+    }
+}
+
 /// A new Margin's id is picked and its row inserted in one transaction (#6182). The ids it counts are read from the id
 /// column, live and in quarantine, so a row that no longer decodes still holds its id and no payload is decoded.
 extension SQLiteSessionStore: NewMarginStoring {

@@ -59,6 +59,7 @@
     "captureKind": { "type": ["string", "null"], "enum": ["audio", "written", null] },
     "isStarredForSharing": { "type": ["boolean", "null"] },
     "privateSharingNote": { "type": ["string", "null"], "maxLength": 500 },
+    "mark": {"description": "A silent mark (#6854), answered or not. Local to the listener; never in a packet.", "type": ["object", "null"]},
     "paperRole": {
       "description": "The Paper note slot this Margin fills (#4340). Local to the listener; never in a packet.",
       "type": ["string", "null"],
@@ -115,7 +116,7 @@
         }
       }
     },
-    "status": { "enum": ["active", "deleted"] },
+    "status": { "enum": ["active", "deleted", "mark"] },
     "error": { "type": ["string", "null"] }
   }
 }

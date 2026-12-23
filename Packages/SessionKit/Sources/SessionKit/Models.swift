@@ -1417,6 +1417,8 @@ public struct Interjection: Codable, Equatable, Sendable {
     /// The slot of a paper's Paper note this Margin fills (#4340). Local to the listener: packets build their own Margin
     /// shape and never carry it. Optional, so Margins saved before it existed decode, and Build 29 ignores the key.
     public var paperRole: PaperNoteRole? = nil
+    /// Set on a silent mark, answered or not (#6854). Local to the listener; packets build their own Margin shape.
+    public var mark: MarginMark? = nil
     /// Where a Margin moved from a live session came from (#4233). Not in the stored row and not part of `==`: the store
     /// attaches it from a record of its own on every read, so a build that predates it still reads and saves the row
     /// unchanged. Nil for every Margin made on the item.
@@ -1436,6 +1438,7 @@ public struct Interjection: Codable, Equatable, Sendable {
         case podcastAnchorEvidenceFailureReason, isStarredForSharing, privateSharingNote, captureKind, replyTo, sharedAs
         case paperRole
         case tidyDecision
+        case mark
     }
 
     public init(
@@ -1466,7 +1469,8 @@ public struct Interjection: Codable, Equatable, Sendable {
         replyTo: MarginReplyLink? = nil,
         sharedAs: [MarginPacketIdentity]? = nil,
         paperRole: PaperNoteRole? = nil,
-        tidyDecision: MarginTidyDecision? = nil
+        tidyDecision: MarginTidyDecision? = nil,
+        mark: MarginMark? = nil
     ) {
         self.id = id
         self.itemId = itemId
@@ -1496,6 +1500,7 @@ public struct Interjection: Codable, Equatable, Sendable {
         self.sharedAs = sharedAs
         self.paperRole = paperRole
         self.tidyDecision = tidyDecision
+        self.mark = mark
     }
 }
 

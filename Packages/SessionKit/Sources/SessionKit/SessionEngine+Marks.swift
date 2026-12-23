@@ -1,0 +1,219 @@
+import Foundation
+
+/// Why a mark was not saved.
+public enum MarkRefusal: Error, Equatable {
+    /// Nothing is open, or a Margin is being recorded or written.
+    case unavailable
+}
+
+/// What a mark's lines and marked line were chosen from. Lets a reader of the store work off the main thread.
+public struct MarkLineSource: Sendable {
+    public var segments: [MediaTimelineSegment]?
+    public var text: String?
+
+    public init(segments: [MediaTimelineSegment]? = nil, text: String? = nil) {
+        self.segments = segments
+        self.text = text
+    }
+}
+
+extension SessionEngine {
+    /// Two taps closer than this are one mark: a double tap, or one press delivered twice.
+    static let markRepeatWindow: TimeInterval = 1
+
+    /// Saves the place playing now and changes nothing else: no pause, no seek, no session write, no published
+    /// status. Returns the mark, which is the last one when this tap repeats it.
+    @discardableResult
+    public func markPlace(stance: MarkStance? = nil) throws -> Interjection {
+        guard let session = currentSession, pendingWrittenInterjection == nil,
+              session.phase != .recordingInterjection,
+              !ListenBackItem.isListenBack(itemId: session.itemId) else {
+            throw MarkRefusal.unavailable
+        }
+        let time = now()
+        if let last = lastMark, last.sessionId == session.id, time.timeIntervalSince(last.createdAt) < Self.markRepeatWindow,
+           var stored = try loadInterjection(last.id, inSession: last.sessionId), stored.isUnansweredMark {
+            if let stance, stored.mark?.stance != stance {
+                stored.mark?.stance = stance
+                try repository.saveInterjection(stored)
+            }
+            return stored
+        }
+        let target = currentInterjectionTarget(for: session)
+        let anchor = buildAnchor(for: session, targetType: target.type, targetId: target.id)
+        let mark = Interjection(
+            id: "ij-mark-\(UUID().uuidString)",
+            itemId: session.itemId,
+            sessionId: session.id,
+            targetType: target.type,
+            targetId: target.id,
+            createdAt: time,
+            roughPercent: interjectionPercent(for: session, targetType: target.type, targetId: target.id, anchor: anchor),
+            anchor: anchor,
+            audioPath: nil,
+            audioStatus: "discarded",
+            transcriptionStatus: "transcribed",
+            transcript: nil,
+            cleanedTranscript: nil,
+            displayText: nil,
+            status: Interjection.markStatus,
+            anchorContextStatus: anchor.mediaTimeMs == nil ? .ready : Interjection.contextStatus(for: anchor),
+            captureKind: .written,
+            mark: MarginMark(stance: stance, tappedAtMs: anchor.mediaTimeMs,
+                             tappedAtChar: anchor.mediaTimeMs == nil ? anchor.startChar : nil)
+        )
+        try repository.saveInterjection(mark)
+        lastMark = mark
+        return mark
+    }
+
+    /// The marks of one item still unanswered, for the player's lists.
+    public func unansweredMarks(sessionId: String) throws -> [Interjection] {
+        try repository.loadInterjections(sessionId: sessionId).filter(\.isUnansweredMark)
+    }
+
+    public func setMarkStance(_ stance: MarkStance?, id: String, sessionId: String) throws {
+        try updateInterjection(id, sessionId: sessionId) { $0.mark?.stance = stance }
+    }
+
+    /// Fills the passage of a mark from words read off the main thread. A line the listener chose stays chosen.
+    public func fillMarkLines(id: String, sessionId: String, from source: MarkLineSource, delayMs: Int = MarkPassage.defaultDelayMs) throws {
+        try updateInterjection(id, sessionId: sessionId) { interjection in
+            interjection.fillMarkLines(from: source, delayMs: delayMs)
+        }
+    }
+
+    /// The listener tapped the line they meant. The Margin's place moves to it. Returns how long after that line
+    /// ended the tap came, which teaches the next guess.
+    @discardableResult
+    public func chooseMarkLine(_ index: Int, id: String, sessionId: String) throws -> Int? {
+        var delay: Int?
+        try updateInterjection(id, sessionId: sessionId) { interjection in
+            guard let lines = interjection.mark?.lines, lines.indices.contains(index) else { return }
+            interjection.mark?.listenerChoseLine = true
+            interjection.moveMark(to: index)
+            if let tapped = interjection.mark?.tappedAtMs, let end = lines[index].endMs, tapped >= end {
+                delay = tapped - end
+            }
+        }
+        return delay
+    }
+
+    /// "Don't ask about this one". The mark stays where it is.
+    public func leaveMark(id: String, sessionId: String) throws {
+        let time = now()
+        try updateInterjection(id, sessionId: sessionId) { $0.mark?.leftAt = time }
+    }
+
+    /// The listener wrote what they meant: the same record becomes an ordinary Margin.
+    public func answerMark(id: String, sessionId: String, text: String) throws {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw SessionKitError.invalidCommandForState("answerMark")
+        }
+        let time = now()
+        try updateInterjection(id, sessionId: sessionId) { interjection in
+            guard interjection.isUnansweredMark else { return }
+            interjection.status = "active"
+            interjection.transcript = text
+            interjection.displayText = text
+            interjection.mark?.answeredAt = time
+        }
+    }
+}
+
+extension Interjection {
+    mutating func fillMarkLines(from source: MarkLineSource, delayMs: Int) {
+        guard var record = mark, record.listenerChoseLine != true else { return }
+        let found: (lines: [MarkLine], guess: Int?)
+        if let segments = source.segments, let tapped = record.tappedAtMs {
+            let lines = MarkPassage.lines(in: segments, tappedAtMs: tapped)
+            found = (lines, MarkPassage.guess(lines, tappedAtMs: tapped, delayMs: delayMs))
+        } else if let text = source.text, let offset = record.tappedAtChar {
+            found = MarkPassage.lines(inText: text, at: offset)
+        } else {
+            return
+        }
+        guard !found.lines.isEmpty, let guess = found.guess else { return }
+        record.lines = found.lines
+        mark = record
+        moveMark(to: guess)
+    }
+
+    /// Makes line `index` the marked one: the anchor's place and the words either side of it.
+    mutating func moveMark(to index: Int) {
+        guard let lines = mark?.lines, lines.indices.contains(index) else { return }
+        mark?.markedLine = index
+        let line = lines[index]
+        anchor.anchorBefore = lines[..<index].map(\.text).joined(separator: " ")
+        anchor.anchorAfter = lines[index...].map(\.text).joined(separator: " ")
+        if let startMs = line.startMs {
+            anchor.anchorType = .transcript
+            anchor.mediaTimeMs = startMs
+        }
+        if let startChar = line.startChar {
+            anchor.startChar = startChar
+            anchor.endChar = startChar + line.text.count
+        }
+        anchorContextStatus = .ready
+    }
+}
+
+extension Interjection {
+    /// A mark answered by voice: the same record, now a spoken Margin waiting for its words.
+    mutating func takeSpokenAnswer(audioRef: String, at time: Date) {
+        status = "active"
+        captureKind = .audio
+        audioPath = audioRef
+        audioStatus = "saved"
+        transcriptionStatus = "pending"
+        mark?.answeredAt = time
+    }
+}
+
+extension SessionEngine {
+    /// Starts recording what the listener meant by a mark. Needs no open item. The caller pauses whatever plays.
+    public func beginMarkAnswer(id: String, sessionId: String) throws {
+        guard answeringMark == nil, pendingWrittenInterjection == nil,
+              currentSession?.phase != .recordingInterjection,
+              let mark = try loadInterjection(id, inSession: sessionId), mark.isUnansweredMark else {
+            throw MarkRefusal.unavailable
+        }
+        do {
+            try recorder.beginRecording()
+        } catch {
+            try? recorder.cancelRecording()
+            throw error
+        }
+        var draft = RecordingDraft(
+            sessionId: mark.sessionId, itemId: mark.itemId, targetType: mark.targetType, targetId: mark.targetId,
+            createdAt: now(), roughPercent: mark.roughPercent, anchor: mark.anchor,
+            audioRef: recorder.recordingInProgressRef())
+        draft.answersMarkId = mark.id
+        answeringMark = draft
+        try? recordingDraftJournal?.write(draft)
+    }
+
+    /// Ends the answer and returns the Margin the mark became. A failed save keeps the draft, so a launch recovers it.
+    @discardableResult
+    public func finishMarkAnswer() throws -> Interjection {
+        guard var draft = answeringMark, let markId = draft.answersMarkId else { throw MarkRefusal.unavailable }
+        let ref = try recorder.finishRecording(audioRef: nil)
+        draft.audioRef = ref
+        draft.state = .closed
+        answeringMark = draft
+        try? recordingDraftJournal?.write(draft)
+        let time = now()
+        try updateInterjection(markId, sessionId: draft.sessionId) { $0.takeSpokenAnswer(audioRef: ref, at: time) }
+        answeringMark = nil
+        try? recordingDraftJournal?.remove(id: draft.id)
+        guard let saved = try loadInterjection(markId, inSession: draft.sessionId) else { throw MarkRefusal.unavailable }
+        return saved
+    }
+
+    public func cancelMarkAnswer() throws {
+        guard let draft = answeringMark else { return }
+        answeringMark = nil
+        try? recordingDraftJournal?.remove(id: draft.id)
+        try recorder.cancelRecording()
+    }
+}

@@ -524,3 +524,9 @@ extension InMemorySessionRepository: SessionRecordCounting {
 extension InMemorySessionRepository: ItemRevisionReading {
     public func itemRevision(id: String) -> Int { itemWrites }
 }
+
+extension InMemorySessionRepository: UnansweredMarkListing {
+    public func loadUnansweredMarks() throws -> [Interjection] {
+        interjections.values.filter(\.isUnansweredMark).sorted { $0.createdAt < $1.createdAt }
+    }
+}

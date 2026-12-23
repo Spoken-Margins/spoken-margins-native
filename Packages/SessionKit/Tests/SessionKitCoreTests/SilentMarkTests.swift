@@ -1,0 +1,167 @@
+import Foundation
+import XCTest
+@testable import SessionKit
+@testable import SessionKitPersistence
+
+/// #6854: a silent mark saves a place without touching playback, stays out of every reader of Margins until it is
+/// answered, and keeps the passage around a late tap.
+final class SilentMarkTests: XCTestCase {
+    private var paths: [String] = []
+
+    override func tearDown() {
+        for path in paths {
+            for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + suffix) }
+        }
+        paths = []
+        super.tearDown()
+    }
+
+    private final class Clock: @unchecked Sendable {
+        var time = 1_000.0
+        func now() -> Date { Date(timeIntervalSince1970: time) }
+    }
+
+    private let text = "We study how robots learn by doing. Data is the hard part of it. "
+        + "More robots always beats a better model. Nobody has shown the opposite yet."
+
+    private func makeStore() throws -> SQLiteSessionStore {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("marks-\(UUID().uuidString).sqlite").path
+        paths.append(path)
+        return try SQLiteSessionStore(path: path)
+    }
+
+    private func playingEngine(_ store: SQLiteSessionStore, clock: Clock) throws -> (SessionEngine, String) {
+        let engine = SessionEngine(
+            profile: RuntimeCapabilityProfile(
+                id: "phone-tablet-online", displayName: "Phone",
+                capabilities: ["sync": ["canonical_persistence"], "playback": ["realtime_tts"], "timeline": ["chapter_timing"]]),
+            repository: store, now: { clock.now() })
+        try store.saveItem(Item(id: "article", title: "Robots", mediaType: "article", text: text,
+                                 externalReference: nil, status: "ready"))
+        let snapshot = try engine.startSession(itemId: "article")
+        return (engine, try XCTUnwrap(snapshot.sessionId))
+    }
+
+    func testAMarkSavesWithoutPausingAndNoReaderOfMarginsSeesIt() throws {
+        let store = try makeStore(), clock = Clock()
+        let (engine, sessionId) = try playingEngine(store, clock: clock)
+        let before = engine.snapshot
+        let mark = try engine.markPlace()
+
+        XCTAssertEqual(engine.snapshot.status, before.status, "a mark never pauses")
+        XCTAssertEqual(engine.snapshot.phase, before.phase)
+        XCTAssertEqual(try store.activeInterjectionCount(sessionId: sessionId), 0)
+        XCTAssertEqual(try store.loadInterjections(sessionId: sessionId).filter { $0.status == "active" }, [])
+        XCTAssertEqual(try store.loadUnansweredMarks().map(\.id), [mark.id])
+        XCTAssertFalse(mark.hasWordsForTest)
+    }
+
+    func testTwoTapsWithinASecondAreOneMarkAndTwoApartStayTwo() throws {
+        let store = try makeStore(), clock = Clock()
+        let (engine, _) = try playingEngine(store, clock: clock)
+        let first = try engine.markPlace()
+        clock.time += 0.5
+        XCTAssertEqual(try engine.markPlace(stance: .agree).id, first.id)
+        XCTAssertEqual(try store.loadUnansweredMarks().first?.mark?.stance, .agree)
+        clock.time += 5
+        XCTAssertNotEqual(try engine.markPlace().id, first.id)
+        XCTAssertEqual(try store.loadUnansweredMarks().count, 2)
+    }
+
+    func testAWrittenAnswerFillsTheSameRecordAndDeleteThenUndoKeepsAMarkAMark() throws {
+        let store = try makeStore(), clock = Clock()
+        let (engine, sessionId) = try playingEngine(store, clock: clock)
+        let mark = try engine.markPlace(stance: .disagree)
+
+        try engine.deleteInterjection(interjectionId: mark.id, sessionId: sessionId)
+        XCTAssertEqual(try store.loadUnansweredMarks(), [])
+        try engine.restoreInterjection(interjectionId: mark.id, sessionId: sessionId)
+        XCTAssertEqual(try store.loadUnansweredMarks().map(\.id), [mark.id])
+
+        clock.time += 100
+        try engine.answerMark(id: mark.id, sessionId: sessionId, text: "A better model needs fewer robots.")
+        let saved = try XCTUnwrap(store.loadInterjections(sessionId: sessionId).first)
+        XCTAssertEqual(saved.id, mark.id)
+        XCTAssertEqual(saved.status, "active")
+        XCTAssertEqual(saved.displayText, "A better model needs fewer robots.")
+        XCTAssertEqual(saved.mark?.stance, .disagree)
+        XCTAssertEqual(saved.createdAt, mark.createdAt)
+        XCTAssertEqual(saved.mark?.answeredAt, clock.now())
+        XCTAssertEqual(try store.loadUnansweredMarks(), [])
+    }
+
+    func testAMarkDecodesWithoutItsStanceWhenALaterBuildAddsOne() throws {
+        let record = try JSONDecoder().decode(MarginMark.self, from: Data(#"{"stance":"unsure","tappedAtMs":5}"#.utf8))
+        XCTAssertNil(record.stance)
+        XCTAssertEqual(record.stanceValue, "unsure", "and keeps it when saved again")
+    }
+
+    // MARK: - The passage around a late tap
+
+    private func segment(_ id: String, _ start: Int, _ end: Int, _ text: String) -> MediaTimelineSegment {
+        MediaTimelineSegment(id: id, startMs: start, endMs: end, text: text)
+    }
+
+    private var segments: [MediaTimelineSegment] {
+        [segment("a", 0, 3_000, "one two three four five"),
+         segment("b", 3_000, 6_000, "six seven eight nine ten"),
+         segment("c", 6_000, 7_000, "Yeah, right."),
+         segment("d", 7_000, 10_000, "eleven twelve thirteen fourteen fifteen"),
+         segment("e", 10_000, 13_000, "sixteen seventeen eighteen nineteen twenty"),
+         segment("f", 13_000, 16_000, "the line being spoken right now"),
+         segment("g", 16_000, 19_000, "a line nobody has heard yet")]
+    }
+
+    func testThePassageKeepsFourFullLinesAndTheOneBeingSpoken() {
+        let lines = MarkPassage.lines(in: segments, tappedAtMs: 14_000)
+        XCTAssertEqual(lines.map(\.startMs), [0, 3_000, 7_000, 10_000, 13_000], "the filler line is not one of the four")
+    }
+
+    func testTheGuessIsTheLastFullLineThatEndedBeforeTheDelay() {
+        for (late, expected) in [(13_500, 7_000), (14_000, 10_000), (15_000, 10_000)] {
+            let lines = MarkPassage.lines(in: segments, tappedAtMs: late)
+            let guess = MarkPassage.guess(lines, tappedAtMs: late)
+            XCTAssertEqual(guess.map { lines[$0].startMs }, expected, "tap at \(late)")
+        }
+        let early = MarkPassage.lines(in: segments, tappedAtMs: 1_000)
+        XCTAssertEqual(MarkPassage.guess(early, tappedAtMs: 1_000), 0, "only the line being spoken")
+        XCTAssertNil(MarkPassage.guess([], tappedAtMs: 1_000))
+    }
+
+    func testAChosenLineSurvivesLateWordsAndTeachesTheDelay() throws {
+        let store = try makeStore(), clock = Clock()
+        let (engine, sessionId) = try playingEngine(store, clock: clock)
+        let mark = try engine.markPlace()
+        try engine.fillMarkLines(id: mark.id, sessionId: sessionId, from: MarkLineSource(text: text))
+        var stored = try XCTUnwrap(store.loadUnansweredMarks().first)
+        XCTAssertFalse(try XCTUnwrap(stored.mark?.lines).isEmpty)
+
+        try engine.chooseMarkLine(0, id: mark.id, sessionId: sessionId)
+        try engine.fillMarkLines(id: mark.id, sessionId: sessionId, from: MarkLineSource(text: text))
+        stored = try XCTUnwrap(store.loadUnansweredMarks().first)
+        XCTAssertEqual(stored.mark?.markedLine, 0)
+        XCTAssertEqual(stored.anchor.startChar, stored.mark?.lines?.first?.startChar)
+
+        XCTAssertEqual(MarkPassage.learnedDelayMs(from: []), MarkPassage.defaultDelayMs)
+        XCTAssertEqual(MarkPassage.learnedDelayMs(from: [3_000, 9_000_000, 4_000]), 4_000)
+    }
+
+    func testTheRoundAsksAtMostFiveDisagreementsAndQuestionsFirstOnceAWeek() throws {
+        let store = try makeStore(), clock = Clock()
+        let (engine, _) = try playingEngine(store, clock: clock)
+        var made: [Interjection] = []
+        for stance in [MarkStance?.none, .agree, .disagree, nil, .question, .agree, nil] {
+            clock.time += 10
+            made.append(try engine.markPlace(stance: stance))
+        }
+        let now = clock.now()
+        XCTAssertEqual(MarkRound.offered(made, now: now, lastFinished: nil).map(\.id),
+                       [made[4], made[2], made[5], made[1], made[6]].map(\.id))
+        XCTAssertEqual(MarkRound.offered(made, now: now, lastFinished: now.addingTimeInterval(-6 * 86_400)), [])
+        XCTAssertEqual(MarkRound.waiting(made, now: now.addingTimeInterval(29 * 86_400)), [], "four weeks")
+    }
+}
+
+private extension Interjection {
+    var hasWordsForTest: Bool { !(displayText ?? transcript ?? "").isEmpty }
+}
