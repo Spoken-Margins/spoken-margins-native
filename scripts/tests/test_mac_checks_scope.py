@@ -132,7 +132,7 @@ class MacChecksRequiredTests(unittest.TestCase):
 
     def test_a_workflow_with_only_linux_jobs_needs_no_mac(self):
         # #4724 held a hosted Mac for ~30 minutes for a workflow whose one job runs on ubuntu-latest.
-        for path in ('.github/workflows/merge-policy.yml', '.github/workflows/merge-queue-dequeued.yml',
+        for path in ('.github/workflows/merge-policy.yml', '.github/workflows/merge-queue-label-bridge.yml',
                      '.github/workflows/signoff-check.yml'):
             with self.subTest(path=path):
                 self.assertEqual(self.required(path), (False, 'Mac checks not required: no Swift inputs'))
