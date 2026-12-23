@@ -23,3 +23,14 @@ test('a word slug with a number in it is shareable, a hyphenated token is not', 
     assert.equal(shareableLink(link), undefined, link);
   }
 });
+
+// #6458: the relay's Go port (research/B4/server/internal/relay/shareable.go) reads the same table, so the server
+// never keeps a link the web would call private.
+test('every row of the shared link-policy table', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const table = JSON.parse(
+    await readFile(new URL('../../../Contracts/fixtures/link-policy/shareable-links.json', import.meta.url), 'utf8'),
+  ) as { shareable: string[]; private: string[] };
+  for (const link of table.shareable) assert.equal(shareableLink(link), link, `shareable: ${link}`);
+  for (const link of table.private) assert.equal(shareableLink(link), undefined, `private: ${link}`);
+});

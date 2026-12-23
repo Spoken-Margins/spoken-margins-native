@@ -85,6 +85,31 @@
               "startPercent": {"type": "integer", "minimum": 0, "maximum": 100, "description": "Where the passage sits in the article."}
             },
             "additionalProperties": false
+          },
+          "podcastTaster": {
+            "type": "object",
+            "description": "One episode of a pack show that publishes its transcript, opening at its best moment (#6491). The app finds `quote` in the episode's own transcript; it drops an invalid podcast taster and keeps its pack; older readers ignore this field.",
+            "required": ["url", "title", "source", "quote", "note", "minutes", "startPercent", "episode"],
+            "properties": {
+              "url": {"type": "string", "pattern": "^https://[^/?#]+", "maxLength": 2048, "description": "The episode's page."},
+              "title": {"type": "string", "minLength": 1, "maxLength": 120, "description": "The episode's title."},
+              "source": {"type": "string", "minLength": 1, "maxLength": 80, "description": "The show's display name."},
+              "quote": {"type": "string", "minLength": 24, "maxLength": 1000, "description": "Words from the episode's published transcript, as it has them; the passage starts where they start."},
+              "note": {"type": "string", "minLength": 1, "maxLength": 120, "description": "The one-line AI note shown at the stop."},
+              "minutes": {"type": "integer", "minimum": 1, "maximum": 600, "description": "The whole episode's length."},
+              "startPercent": {"type": "integer", "minimum": 0, "maximum": 100, "description": "Where the passage sits in the episode; the app's guess when the transcript can't place it."},
+              "episode": {
+                "type": "object",
+                "required": ["feedURL", "guid", "adsShiftTimes"],
+                "properties": {
+                  "feedURL": {"type": "string", "pattern": "^https://[^/?#]+", "maxLength": 2048, "description": "The show's feed, as its pack entry gives it."},
+                  "guid": {"type": "string", "minLength": 1, "maxLength": 512, "description": "The item's GUID, exactly as the feed gives it."},
+                  "adsShiftTimes": {"type": "boolean", "description": "The host serves each listener a file with its own ads, so the transcript's times can run early: the stop is 'about here'."}
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
           }
         },
         "additionalProperties": false

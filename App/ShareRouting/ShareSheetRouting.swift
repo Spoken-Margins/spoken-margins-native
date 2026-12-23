@@ -129,23 +129,23 @@ struct ShareSheetRouting: Sendable {
         // The walk is shared with the app's tests (#1049): it hands off the first content any candidate
         // yields, a link only once no file, PDF or page result is left to try (#271), and shared text
         // only once nothing else is left (#662).
-        // A file refused with its own sentence doesn't end the walk (#6446, #6477): a PDF over the size limit, or a text
-        // file too large or unreadable. A web PDF's link or a readable attachment in another candidate still wins, and the
-        // refusal is said only when nothing else was found.
-        let refusals = SharedFileRefusals()
+        // A file that is refused or can't be copied doesn't end the walk (#6446, #6477, #6562): a PDF over the size limit,
+        // a text file too large or unreadable, or a copy that failed. A web PDF's link or another representation still
+        // wins. Why each attempt failed is kept, and said only when nothing else was found.
+        let failures = ShareFailureLog()
         ShareSheetCandidateWalk.run(
             ordered,
             identifier: \.identifier,
             load: { (candidate: ProviderCandidate, report: @escaping CandidateReport) in
                 self.loadCandidate(candidate, detail: { trace.note(detail: $0, for: candidate.identifier) }) { outcome in
                     trace.record(outcome, for: candidate.identifier)
-                    report(self.keepingRefusal(outcome, in: refusals))
+                    report(outcome.keepingFailure(failures.carriesOn(after:)))
                 }
             },
             resume: { next in DispatchQueue.main.async(execute: next) },
             completion: { (result: Result<SharedImport, Error>?) in
                 guard let result else {
-                    if let refusal = refusals.first {
+                    if let refusal = failures.refusal {
                         completion(.failure(refusal))
                         return
                     }
@@ -156,14 +156,6 @@ struct ShareSheetRouting: Sendable {
                 completion(result)
             }
         )
-    }
-
-    /// A file's own refusal is kept for the end of the walk and reported as nothing, so the walk goes on (#6446, #6477).
-    private func keepingRefusal(
-        _ outcome: ShareSheetCandidateOutcome<SharedImport>, in refusals: SharedFileRefusals
-    ) -> ShareSheetCandidateOutcome<SharedImport> {
-        guard case .failed(let error) = outcome, refusals.keep(error) else { return outcome }
-        return .nothing
     }
 
     typealias CandidateReport = @Sendable (ShareSheetCandidateOutcome<SharedImport>) -> Void
@@ -207,9 +199,10 @@ struct ShareSheetRouting: Sendable {
     ) {
         let candidateType = UTType(candidate.identifier)
         if isSpokenMarginsPackage(candidate) {
-            candidate.provider.loadFileRepresentation(forTypeIdentifier: candidate.identifier) { url, error in
+            candidate.provider.loadFileRepresentation(forTypeIdentifier: candidate.identifier) { url, _ in
                 guard let url else {
-                    report(.failed(error ?? SourceLinkShareError.unsupportedInput()))
+                    report(.failed(ShareAttemptFailure(
+                        kind: .packet, reason: .providerGaveNothing, fileName: candidate.provider.suggestedName)))
                     return
                 }
                 do {
@@ -218,8 +211,11 @@ struct ShareSheetRouting: Sendable {
                         suggestedFilename: candidate.provider.suggestedName
                     )
                     report(.content(.spokenMarginsPackage))
+                } catch let refusal as SpokenMarginsPackageHandoffStoreError {
+                    report(.failed(refusal))
                 } catch {
-                    report(.failed(error))
+                    // The copy itself failed: a full disk says so (#6562).
+                    report(.failed(copyFailure(error, kind: .packet, fileName: candidate.provider.suggestedName)))
                 }
             }
             return
@@ -230,16 +226,11 @@ struct ShareSheetRouting: Sendable {
                     // Over the share's limit (#6446): kept by the walk, which still tries a link; never "could not read this share".
                     if let tooLarge = pdfTooLarge(fileURL: url, suggestedName: candidate.provider.suggestedName) {
                         report(.failed(tooLarge))
-                    } else if let sharedImport = persistedPDFImport(
-                        from: url,
-                        suggestedName: candidate.provider.suggestedName
-                    ) {
-                        report(.content(sharedImport))
                     } else {
-                        // The file exists but couldn't be copied. Loading the
-                        // same bytes into the extension's memory won't help, so
-                        // fall back to the next representation, such as the URL.
-                        report(.nothing)
+                        // A file that exists but couldn't be copied is kept with its reason (#6562). Loading the same
+                        // bytes into the extension's memory won't help, so the walk goes on to the next
+                        // representation, such as the URL.
+                        report(persistedPDFCopy(from: url, suggestedName: candidate.provider.suggestedName).outcome)
                     }
                 } else {
                     loadCandidateItem(candidate, detail: detail, report: report)
@@ -339,21 +330,34 @@ struct ShareSheetRouting: Sendable {
             let pdfFallbackLink = isPDFCandidate
                 ? SourceLinkShareRepresentation.pdfFallbackLink(from: item).map { SharedImport.remotePDF($0.absoluteString) }
                 : nil
+            // A PDF file or bytes are copied here, so a failed copy keeps its reason (#6562). A PDF file under another
+            // representation (`public.file-url`) is copied under its own name, as before.
+            let itemFileURL = SourceLinkShareRepresentation.url(from: item).flatMap { $0.isFileURL ? $0 : nil }
+            let pdfCopy: PDFCopy
+            if isPDFCandidate {
+                pdfCopy = sharedPDFCopy(from: item, suggestedName: candidate.provider.suggestedName)
+            } else if let itemFileURL, itemFileURL.pathExtension.lowercased() == "pdf" {
+                pdfCopy = persistedPDFCopy(from: itemFileURL)
+            } else {
+                pdfCopy = .notPDF
+            }
             let sharedImport: SharedImport?
-            do {
-                sharedImport = try isPDFCandidate
-                    ? sharedPDFImport(from: item, suggestedName: candidate.provider.suggestedName)
-                    : self.sharedImport(
+            if isPDFCandidate || pdfCopy.isPDF {
+                sharedImport = pdfCopy.sharedImport
+            } else {
+                do {
+                    sharedImport = try self.sharedImport(
                         from: item,
                         identifier: candidate.identifier,
                         presentsPDF: presentsPDF,
                         suggestedName: candidate.provider.suggestedName
                     )
-            } catch {
-                // A text file by address that is too large or in an encoding the decoder won't read (#6477): kept by the
-                // walk, which still tries the share's other attachments and says this sentence only if none is usable.
-                report(.failed(error))
-                return
+                } catch {
+                    // A text file by address that is too large or in an encoding the decoder won't read (#6477): kept by
+                    // the walk, which still tries the share's other attachments and says this sentence only if none is usable.
+                    report(.failed(error))
+                    return
+                }
             }
             if let sharedImport, case .sharedText = sharedImport {
                 // A file, PDF, page or link elsewhere in the share wins over its text (#662).
@@ -367,18 +371,22 @@ struct ShareSheetRouting: Sendable {
                         // No web link to fall back to: refused, kept by the walk, which says the size sentence only if
                         // nothing else in the share is found (#6446).
                         report(.failed(tooLarge))
-                    } else if let data,
-                       let sharedImport = persistedPDFImport(
-                           from: data,
-                           suggestedName: candidate.provider.suggestedName
-                       ) {
+                        return
+                    }
+                    let dataCopy = data.map { persistedPDFCopy(from: $0, suggestedName: candidate.provider.suggestedName) } ?? .notPDF
+                    if let sharedImport = dataCopy.sharedImport {
                         report(.content(sharedImport))
                     } else if let pdfFallbackLink {
                         report(.link(pdfFallbackLink))
+                    } else if let failure = dataCopy.failure ?? pdfCopy.failure {
+                        // Kept by the walk with its reason (#6562).
+                        report(.failed(failure))
                     } else {
                         report(.nothing)
                     }
                 }
+            } else if let failure = pdfCopy.failure {
+                report(.failed(failure))
             } else {
                 report(.nothing)
             }
@@ -502,7 +510,9 @@ struct ShareSheetRouting: Sendable {
         return TranscriptHandoffFolder.isTranscriptFile(named: fileURL.lastPathComponent) ? fileURL.lastPathComponent : nil
     }
 
-    /// Copies a transcript file into the App Group. Over 10 MB stops the share with its sentence; any other failure lets the next representation try.
+    /// Copies a transcript file into the App Group. A failure is reported with its reason (over 10 MB, a full disk, a
+    /// failed copy), which the walk keeps while it goes on (#6562): another representation of the same file may still
+    /// copy (a typed one after an address), and the sentence is said only if nothing else is found.
     private func transcriptOutcome(copying url: URL, name: String) -> ShareSheetCandidateOutcome<SharedImport> {
         do {
             let folder = TranscriptHandoffFolder(baseDirectory: try destination.handoffs().rootDirectory)
@@ -510,9 +520,13 @@ struct ShareSheetRouting: Sendable {
             return .content(.transcriptFile(name: name))
         } catch let message as TranscriptImportMessage where message.kind == .tooLarge {
             return .failed(message)
-        } catch {
-            // Another representation of the same file may still copy (a typed one after an address), so the walk goes on.
+        } catch let message as TranscriptImportMessage where message.kind == .unsupportedType {
+            // Not a transcript after all: not a failure, the next representation tries.
             return .nothing
+        } catch let failure as ShareAttemptFailure {
+            return .failed(failure)
+        } catch {
+            return .failed(copyFailure(error, kind: .transcript, fileName: name))
         }
     }
 
@@ -535,7 +549,8 @@ struct ShareSheetRouting: Sendable {
     }
 
     /// Copies an audio file into the App Group under the name the share gave it. Anything that isn't one of the app's audio
-    /// files (a `.wav`, say) or that can't be copied lets the next representation try.
+    /// files (a `.wav`, say) lets the next representation try. A file that can't be copied is reported with its reason
+    /// (a full disk, an empty file, a failed copy), which the walk keeps while the next representation tries (#6562).
     /// Also the several-file share's audio copy (#6406), in the controller.
     func audioOutcome(copying url: URL, candidate: ProviderCandidate) -> ShareSheetCandidateOutcome<SharedImport> {
         guard let name = SharedAudioHandoffFolder.fileName(
@@ -546,20 +561,35 @@ struct ShareSheetRouting: Sendable {
             let folder = SharedAudioHandoffFolder(baseDirectory: try destination.handoffs().rootDirectory)
             try folder.save(from: url, fileName: name)
             return .content(.audioFile(name: name))
-        } catch {
+        } catch SharedAudioHandoffFolder.SaveError.unsupportedType {
             return .nothing
+        } catch SharedAudioHandoffFolder.SaveError.emptyFile {
+            return .failed(TranscriptImportMessage(.empty, fileName: name))
+        } catch SharedAudioHandoffFolder.SaveError.noSpace {
+            return .failed(ShareAttemptFailure(kind: .audio, reason: .noSpace, fileName: name))
+        } catch {
+            return .failed(copyFailure(error, kind: .audio, fileName: name))
         }
     }
 
+    /// A failed copy with its reason (#6562). An App Group that can't be opened is no fault of the file, so it gets the
+    /// generic failure line rather than "try sharing it again".
+    private func copyFailure(_ error: Error, kind: ShareAttemptFailure.Kind, fileName: String?) -> ShareAttemptFailure {
+        if let storeError = error as? SourceLinkHandoffStoreError, case .appGroupUnavailable = storeError {
+            return ShareAttemptFailure(kind: kind, reason: .appGroupUnavailable, fileName: fileName)
+        }
+        return ShareAttemptFailure.copy(error, kind: kind, fileName: fileName)
+    }
+
     /// A PDF representation's item: a copied file or bytes, never a link.
-    private func sharedPDFImport(from item: Any?, suggestedName: String?) -> SharedImport? {
+    private func sharedPDFCopy(from item: Any?, suggestedName: String?) -> PDFCopy {
         if let url = SourceLinkShareRepresentation.url(from: item), url.isFileURL {
-            return persistedPDFImport(from: url, suggestedName: suggestedName)
+            return persistedPDFCopy(from: url, suggestedName: suggestedName)
         }
         if let data = item as? Data {
-            return persistedPDFImport(from: data, suggestedName: suggestedName)
+            return persistedPDFCopy(from: data, suggestedName: suggestedName)
         }
-        return nil
+        return .notPDF
     }
 
     private func sharedURLImport(_ url: URL, forcePDF: Bool = false) -> SharedImport {
@@ -589,21 +619,67 @@ struct ShareSheetRouting: Sendable {
         return SharedPDFTooLarge.refusal(byteCount: size, fileName: suggestedName ?? url.lastPathComponent)
     }
 
-    private func persistedPDFImport(
-        from url: URL,
-        suggestedName: String? = nil
-    ) -> SharedImport? {
+    /// A shared PDF's copy into the App Group: the import, why the copy failed (#6562), or not a PDF at all.
+    private enum PDFCopy: Sendable {
+        case copied(SharedImport)
+        case failed(ShareAttemptFailure)
+        case notPDF
+
+        var sharedImport: SharedImport? {
+            guard case .copied(let sharedImport) = self else { return nil }
+            return sharedImport
+        }
+
+        var failure: ShareAttemptFailure? {
+            guard case .failed(let failure) = self else { return nil }
+            return failure
+        }
+
+        var isPDF: Bool {
+            guard case .notPDF = self else { return true }
+            return false
+        }
+
+        /// As one candidate's outcome: a failure is reported for the walk to keep.
+        var outcome: ShareSheetCandidateOutcome<SharedImport> {
+            switch self {
+            case .copied(let sharedImport): return .content(sharedImport)
+            case .failed(let failure): return .failed(failure)
+            case .notPDF: return .nothing
+            }
+        }
+    }
+
+    private func persistedPDFCopy(from url: URL, suggestedName: String? = nil) -> PDFCopy {
         let didAccess = url.startAccessingSecurityScopedResource()
         defer {
             if didAccess { url.stopAccessingSecurityScopedResource() }
         }
-        guard let copiedURL = try? destination.handoffs().savePDF(
-            from: url,
-            suggestedFilename: suggestedName
-        ) else {
-            return nil
+        do {
+            let copiedURL = try destination.handoffs().savePDF(from: url, suggestedFilename: suggestedName)
+            return .copied(.localPDF(copiedURL.absoluteString, sourceAddress: nil))
+        } catch {
+            return .failed(copyFailure(error, kind: .pdf, fileName: suggestedName ?? url.lastPathComponent))
         }
-        return .localPDF(copiedURL.absoluteString, sourceAddress: nil)
+    }
+
+    private func persistedPDFCopy(
+        from data: Data,
+        suggestedName: String? = nil,
+        sourceAddress: String? = nil
+    ) -> PDFCopy {
+        // Bytes that aren't a PDF aren't one to copy; that refusal comes before any write.
+        guard SourceLinkShareRepresentation.isPDFData(data) else { return .notPDF }
+        do {
+            let copiedURL = try destination.handoffs().savePDF(data: data, suggestedFilename: suggestedName)
+            return .copied(.localPDF(copiedURL.absoluteString, sourceAddress: sourceAddress))
+        } catch {
+            return .failed(copyFailure(error, kind: .pdf, fileName: suggestedName))
+        }
+    }
+
+    private func persistedPDFImport(from url: URL, suggestedName: String? = nil) -> SharedImport? {
+        persistedPDFCopy(from: url, suggestedName: suggestedName).sharedImport
     }
 
     private func persistedPDFImport(
@@ -611,13 +687,7 @@ struct ShareSheetRouting: Sendable {
         suggestedName: String? = nil,
         sourceAddress: String? = nil
     ) -> SharedImport? {
-        guard let copiedURL = try? destination.handoffs().savePDF(
-            data: data,
-            suggestedFilename: suggestedName
-        ) else {
-            return nil
-        }
-        return .localPDF(copiedURL.absoluteString, sourceAddress: sourceAddress)
+        persistedPDFCopy(from: data, suggestedName: suggestedName, sourceAddress: sourceAddress).sharedImport
     }
 
     private func browserPayloadFromFile(

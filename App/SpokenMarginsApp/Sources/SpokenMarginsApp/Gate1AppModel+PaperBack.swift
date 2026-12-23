@@ -51,7 +51,7 @@ extension Gate1AppModel {
         run { engine in
             written = try engine.fixMarginWords(interjectionId: margin.id, sessionId: margin.sessionId, text: text, basedOn: basedOn)
         }
-        if written { refreshMarginRowsInBackground(forItem: margin.itemId) }
+        if written { marginWordsChanged(itemId: margin.itemId) }
         return written
     }
 

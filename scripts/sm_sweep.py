@@ -16,8 +16,10 @@ It looks for twenty things:
      and stop notes (ops/dial/dial_gate.py's own reading), with the ready issues to start; Codex workers are
      counted against Codex's box and never against Claude's
   2. the Mac idle while Mac-only `ready` issues exist: no `where:mac` issue is in progress and not stale
-  3. stale claims: an open `in-progress` issue with no comment, no open PR, no commit on a `ws/<n>-` branch and no
-     newly added label inside 6 hours, and whose claiming thread isn't active (owner's housekeeping call 2026-10-14)
+  3. stale claims: an open `in-progress` issue with no comment, no commit on a `ws/<n>-` branch and no newly added
+     label inside 6 hours, and whose claiming thread isn't active (owner's housekeeping call 2026-10-14). An open PR
+     naming it keeps it on its own only when armed or labelled `owner-tap`/`needs-owner-tap`; any other open PR
+     (a `needs-mac` one too) counts only by a commit, comment or Mac finisher step inside the 6 hours (#5699)
   4. armed PRs red on their head (from the PR snapshot, scripts/sm_status.py)
   5. open PRs with a `/lane T4` request unanswered for over an hour, or the Mac tick's `Test Desk: GO`, with no
      Test Desk seen working for an hour
@@ -115,6 +117,7 @@ issues with their last three comments (100 a page), one page of PRs merged into 
 a hold names, and at most DRIFT_READ_CAP issue-comment reads for reverts; what the cap leaves out is printed.
 Rule 16 adds one page of open PRs, one commit read per unarmed PR, one issue read per issue a stalled PR names and one
 timeline read per stalled PR with no issue of its own
+Rule 3 adds one commit read per unarmed PR that names a claim nothing else proved active (#5699; none on 2026-12-13).
 (about 10 calls on 2026-12-02); --apply files at most three issues, each with three more writes and two reads.
 """
 from __future__ import annotations
@@ -297,26 +300,72 @@ def claim_state(evidence, now, window=STALE_AFTER):
     Active wins over unknown: a sign of life is certain even when another read failed. Unknown never releases.
     """
     seen = [t for t in (evidence.get('last_comment_at'), evidence.get('label_since'),
-                        evidence.get('branch_commit_at')) if t]
+                        evidence.get('branch_commit_at'), evidence.get('pr_activity_at')) if t]
     last = max(seen) if seen else None
     if evidence.get('open_pr'):
-        return 'active', f'open PR #{evidence["open_pr"]}', last
+        return 'active', f'open PR #{evidence["open_pr"]} {evidence.get("open_pr_why") or "is open"}', last
     if evidence.get('thread_active'):
         return 'active', f'its thread "{evidence["thread_active"]}" is active', last
     if last and now - when(last) < window:
         return 'active', f'a sign of life {ago(now, when(last))} ago', last
     if evidence.get('unknown'):
         return 'unknown', '; '.join(evidence['unknown']), last
-    return 'stale', (f'nothing since {last} ({ago(now, when(last))} ago)' if last else 'no sign of life on record'), last
+    quiet = evidence.get('quiet_prs') or []
+    held = (f'; open PR {", ".join(f"#{n}" for n in quiet)} {"is" if len(quiet) == 1 else "are"} neither armed nor '
+            'moving') if quiet else ''
+    return 'stale', (f'nothing since {last} ({ago(now, when(last))} ago)' if last else 'no sign of life on record') + held, last
+
+
+def pr_holds_claim(row):
+    """Why an open PR keeps its issue's claim alive on its own, or '' (#5699). Armed, or labelled as waiting on the
+    owner's tap: the labels rule 16 calls unarmed on purpose (UNARMED_ON_PURPOSE), so never one of its stalled kinds.
+    Any other open PR (unarmed, a draft, dropped by the queue, with the Mac finisher, an unlabelled owner-tap diff)
+    counts only through a commit, comment or finisher step inside the window, so a throwaway or dropped PR no longer
+    holds an issue `in-progress` for weeks (#3713 by #4695, #4438 by #4441). The owner-tap scope flag doesn't count on
+    its own: it is set only when the diff was readable, so one failed read would flip a claim (audit on 9bed581)."""
+    if row.get('draft'):
+        return ''
+    if row.get('armed'):
+        return 'is armed'
+    if row.get('tapped') or row.get('tap_listed'):
+        return "waits on the owner's tap"
+    return ''
+
+
+def pr_signs_of_life(row, last_comment):
+    """A quiet PR's dated signs of life the snapshot already holds: its newest comment, and for a `needs-mac` PR the
+    hand-off and the finisher's last step (sm_status.mac_handoff)."""
+    mac = row.get('mac') or {}
+    return [t for t in (last_comment.get(row['number']), mac.get('since'), mac.get('finisher_active_at')) if t]
 
 
 def gather_claim(api, number, now, ctx):
     """Collect the signs of life for one claimed issue, cheapest first, stopping at the first that proves it active."""
+    prs = ctx.get('prs_for_issue', {}).get(number) or []
+    live = [(row, pr_holds_claim(row)) for row in prs if pr_holds_claim(row)]
+    quiet = [row for row in prs if not pr_holds_claim(row)]
+    pr_comments = [t for row in quiet for t in pr_signs_of_life(row, ctx['last_comment'])]
     evidence = {'number': number, 'last_comment_at': ctx['last_comment'].get(number),
-                'open_pr': ctx['pr_for_issue'].get(number), 'thread_active': ctx['thread_for_issue'].get(number),
+                'open_pr': live[0][0]['number'] if live else None, 'open_pr_why': live[0][1] if live else None,
+                'quiet_prs': [row['number'] for row in quiet],
+                'pr_activity_at': max([t for t in pr_comments if t], default=None),
+                'thread_active': ctx['thread_for_issue'].get(number),
                 'label_since': None, 'branch_commit_at': None, 'unknown': []}
     if not ctx['comments_complete']:
         evidence['unknown'].append('the repo-wide comment read was incomplete')
+    if claim_state(evidence, now)[0] == 'active':
+        return evidence
+    for row in quiet:    # a quiet PR's head commit, read only when nothing cheaper proved the claim active
+        if not row.get('head'):
+            continue
+        try:
+            commit = api.get(f'commits/{row["head"]}')
+            date = ((commit.get('commit') or {}).get('committer') or {}).get('date')
+        except (sm_status.GitHubError, AttributeError) as error:
+            evidence['unknown'].append(f'PR #{row["number"]} head commit unreadable: {error}')
+            continue
+        if date and (not evidence['pr_activity_at'] or date > evidence['pr_activity_at']):
+            evidence['pr_activity_at'] = date
     if claim_state(evidence, now)[0] == 'active':
         return evidence
     try:
@@ -339,6 +388,15 @@ def gather_claim(api, number, now, ctx):
     return evidence
 
 
+def prs_by_issue(rows):
+    """{issue: [open PR rows that name it]} from the snapshot, for rule 3's claim check (#5699)."""
+    found = {}
+    for row in rows:
+        for n in (row.get('issues') or ([row['issue']] if row.get('issue') else [])):
+            found.setdefault(n, []).append(row)
+    return found
+
+
 def release_note(issue, why, window=STALE_AFTER):
     hours = int(window.total_seconds() // 3600)
     held = sorted(set(issue['labels']) & HOLD_LABELS)
@@ -351,7 +409,7 @@ def release_note(issue, why, window=STALE_AFTER):
                 f'If code is still owed, take `{PROOF_LABEL}` off and say what is missing (#5443).')
     else:
         back = 'Back on the queue as `ready`.'
-    return (f'Released by scripts/sm_sweep.py: this claim has had no commit, open PR or comment for {hours} hours '
+    return (f'Released by scripts/sm_sweep.py: this claim has had no commit, armed PR or comment for {hours} hours '
             f'({why}). {back} (Owner\'s housekeeping call, 2026-10-14.) A thread that is still working on it can '
             f'claim it again.')
 
@@ -1227,6 +1285,7 @@ def collect(api, now, snapshot=None, ops_api=None):
     ctx = {'last_comment': last_comment, 'comments_complete': comments_complete,
            'pr_for_issue': {n: row['number'] for row in snapshot['prs']
                             for n in (row.get('issues') or ([row['issue']] if row.get('issue') else []))},
+           'prs_for_issue': prs_by_issue(snapshot['prs']),
            'thread_for_issue': {n: t['title'] for t in active + codex_active for n in t['issues']}}
     ctx['now'] = now
     ctx['proved'] = proof_reader(api)

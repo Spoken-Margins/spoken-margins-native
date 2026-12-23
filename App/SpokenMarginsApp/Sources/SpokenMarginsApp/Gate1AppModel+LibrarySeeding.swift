@@ -62,7 +62,7 @@ extension Gate1AppModel {
             case .firstRun: try store.reset() // then the launch goes on as a new install's does
             case .fixture: resetAndSeed(); return nil
             case .importedPDF: resetAndSeed(); try importObsidianMarkdownFiles(urls: [UITestingLaunchSeedWriter.writePDF()]); return nil
-            case .text, .offlinePodcast:
+            case .text, .offlinePodcast, .publisherVoiceArticle:
                 let seeded = try UITestingLaunchSeedWriter.write(seed, into: store)
                 try UITestingLaunchSeedWriter.seedFollowedShowIfRequested(into: store)
                 try seedUITesting(store: store, item: seeded); return nil

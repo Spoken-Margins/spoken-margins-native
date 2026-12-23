@@ -4,6 +4,26 @@ import SessionKitPersistence
 import SwiftUI
 import UIKit
 
+/// What "Play from here" does on the Now tab (#5936): the strip beside a sentence and its VoiceOver action both call this,
+/// and so does the app-hosted test (#6744), so the test runs the handler the listener does. It seeks to the sentence's start,
+/// keeping the play state as every other seek does, and moves the scene as the listener's own control before playback's
+/// next offset arrives, so even a jump one sentence ahead while playing turns following on and Back to playing goes.
+/// Nothing happens with no pivot (marks hidden), on the playing sentence itself, while a Margin is recorded or written, or
+/// when the engine refuses the seek. True when playback moved.
+@MainActor
+enum NowSentenceJumpAction {
+    @discardableResult
+    static func perform(toSentence start: Int, pivot: Int?, model: Gate1AppModel, scene: NowSceneController,
+                        margins: [PlaybackLivePassage.Margin]) -> Bool {
+        guard let pivot, start != pivot,
+              !model.rejectNavigationOrSessionMutationWhileRecording("play_from_sentence") else { return false }
+        let moved = MainThreadOperationLabels.shared.scoped("now.sentenceJump") { model.seekText(toCharOffset: start) }
+        guard moved else { return false }
+        scene.move(offset: start, margins: margins, byListenerControl: true)
+        return true
+    }
+}
+
 /// What the Now tab's scene is doing, shared by the playback screen (which sees the scroll) and the passage (which
 /// draws the scene): the scene state and which sentences are on screen (#4453).
 ///
@@ -460,12 +480,9 @@ struct PlaybackLivePassageView: View {
     /// play state as every other seek does. The scene is moved as the listener's own control before playback's next
     /// offset arrives, so even a jump one sentence ahead while playing turns following on and Back to playing goes.
     private func jump(toSentence start: Int) {
-        guard jumpPivot != nil, start != jumpPivot,
-              !model.rejectNavigationOrSessionMutationWhileRecording("play_from_sentence") else { return }
-        let moved = MainThreadOperationLabels.shared.scoped("now.sentenceJump") { model.seekText(toCharOffset: start) }
         // A refused seek changes nothing: no haptic, no focus move, following as it was.
-        guard moved else { return }
-        scene.move(offset: start, margins: margins, byListenerControl: true)
+        guard NowSentenceJumpAction.perform(toSentence: start, pivot: jumpPivot, model: model, scene: scene, margins: margins)
+        else { return }
         jumps &+= 1
         if voiceOverEnabled { focusedSentence = start }
     }

@@ -17,6 +17,7 @@ import { plainError } from '../logic/messages.ts';
 import { firesByItself } from '../logic/margin-autoplay.ts';
 import { replyMarginName } from '../logic/reply-words.ts';
 import type { SecondListen } from '../logic/quiet-listen.ts';
+import { againParts } from '../logic/now-status.ts';
 import { shownStar, starTapWrites } from '../logic/star.ts';
 import { NotSavedError } from '../logic/storage.ts';
 import { useUi } from '../ui.tsx';
@@ -195,8 +196,15 @@ function MarginRowView({ row, parent, props }: { row: Row; parent: Row | undefin
             Reply
           </button>
         )}
-        {!playing && row.startHereMs !== null && (
-          <button type="button" className="mc-start" onClick={() => props.onStart(row)}>
+        {/* While its Margin plays, the start keeps its room, hidden and out of reach, so Reply beside it never moves (#6682). */}
+        {row.startHereMs !== null && (
+          <button
+            type="button"
+            className="mc-start"
+            // Hidden this way, it can't be tapped, focused or read, and its room stays.
+            style={playing ? { visibility: 'hidden' } : undefined}
+            onClick={() => props.onStart(row)}
+          >
             {props.context === 'arrival' ? <PlayIcon size={18} /> : ahead ? <SkipIcon /> : <SkipBackIcon />}
             {LABELS.rowStart[props.context]}
           </button>
@@ -324,11 +332,17 @@ export function NextMarginPill({
     );
   }
   if (again) {
+    const parts = againParts(again.whose, again.minutes);
     return (
       <div className="mc-pill mc-pill-again" data-testid="margins-pill">
-        <button type="button" className="mc-pill-main" onClick={() => onAgain(again)} data-testid="skip-to-margins">
+        <button type="button" className="mc-pill-main" aria-label={again.label} onClick={() => onAgain(again)} data-testid="skip-to-margins">
           <BubbleIcon size={20} />
-          {again.label}
+          {/* One line: a long name alone gives way with "…", in one span with "’s Margins" (#6682). */}
+          <span className="mc-done-words">
+            <span className="mc-done-fixed">{parts.before.replace(/ $/, '\u00a0')}</span>
+            {parts.name !== undefined && <span className="mc-done-who">{parts.name}</span>}
+            <span className="mc-done-fixed">{parts.after}</span>
+          </span>
         </button>
       </div>
     );

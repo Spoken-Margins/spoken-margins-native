@@ -45,9 +45,50 @@ public struct ImportInboxShareLabel: Equatable, Sendable {
         } else {
             title = Self.oneLine("Link from \(host)")
         }
-        // Host and path only: never a user name, password, query or fragment, which can carry a token (review, #6461).
+        source = Self.hostAndPath(url, readableHost: readable)
+    }
+
+    /// The row for a web page captured in Safari or the share sheet that could not be added (#6750): the page's own
+    /// title, and a source line only when the page has a web address. Safari's error page has a `data:text/html,`
+    /// address, and `about:`, `blob:` and `file:` addresses name nothing a listener could open either, so those rows
+    /// show no source line rather than the raw address.
+    public init(pageURL: String, pageTitle: String) {
+        let input = pageURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        var host = ""
+        if let url = URL(string: input), let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+           let rawHost = url.host, !rawHost.isEmpty {
+            let readable = Self.unicodeHost(rawHost.lowercased())
+            host = readable.hasPrefix("www.") ? String(readable.dropFirst(4)) : readable
+            source = Self.hostAndPath(url, readableHost: readable)
+        } else {
+            source = ""
+        }
+        let shown = Self.titleLine(pageTitle)
+        title = shown.isEmpty ? (host.isEmpty ? "Shared page" : Self.oneLine("Page from \(host)")) : shown
+    }
+
+    /// A page's title on one line, as the page wrote it otherwise (review, #6750): only control characters (Cc), such as
+    /// a newline or a tab, become spaces, so a joined emoji, a soft hyphen or a Persian or Indic joiner stays whole.
+    static func titleLine(_ text: String, limit: Int = 200) -> String {
+        var cleaned = ""
+        var lastWasSpace = true
+        for scalar in text.unicodeScalars {
+            let isSpace = scalar.properties.generalCategory == .control || scalar.properties.isWhitespace
+            if isSpace {
+                if !lastWasSpace { cleaned.unicodeScalars.append(" ") }
+            } else {
+                cleaned.unicodeScalars.append(scalar)
+            }
+            lastWasSpace = isSpace
+        }
+        if cleaned.hasSuffix(" ") { cleaned.removeLast() }
+        return cleaned.count > limit ? String(cleaned.prefix(limit - 1)) + "\u{2026}" : cleaned
+    }
+
+    /// Host and path only: never a user name, password, query or fragment, which can carry a token (review, #6461).
+    static func hostAndPath(_ url: URL, readableHost: String) -> String {
         let path = url.path.removingPercentEncoding ?? url.path
-        source = Self.oneLine(readable + (path == "/" ? "" : path), limit: 200)
+        return oneLine(readableHost + (path == "/" ? "" : path), limit: 200)
     }
 
     /// A host as a listener reads it: each `xn--` label decoded from Punycode (RFC 3492), so "xn--r8jz45g.jp" reads

@@ -730,7 +730,10 @@ extension Gate1AppModel {
             return .refused(.noAudio)
         }
         endMarginMoment(); stopInterjectionAudioPlayback() // one Margin voice at a time: a paused one of yours mustn't take the resume below (#1672)
-        if snapshot.itemId != itemID || !hasActiveSession { startItem(id: itemID) }
+        if snapshot.itemId != itemID || !hasActiveSession,
+           startItemOrHoldForTerms(id: itemID, thenAtPlace: { model, _ in _ = model.startSharedMarginMoment(row) }).heldForTerms {
+            return .waiting(.termsUnanswered) // the Terms sheet keeps the tap (#6762)
+        }
         guard snapshot.itemId == itemID else { return .refused(.itemDidNotOpen) } // startItem reported why
         // The moment plays this voice; the automatic shared-Margin prompt mustn't play it again.
         sharedMarginOffers.markAnnounced(row.interjection.id)
