@@ -43,6 +43,7 @@ import { services } from '../services.ts';
 import { useUi } from '../ui.tsx';
 import { voicePlaceholder } from '../../shared/placeholder.ts';
 import { MarginsControlList, NextMarginPill } from './MarginsTab.tsx';
+import { copyLength, inlineMarginClock, playsAfterOthers } from '../logic/margin-autoplay.ts';
 import { secondListen, type SecondListen } from '../logic/quiet-listen.ts';
 import { isPlaceholder, prefillOverPlaceholder, voiceMarginOnStop, withWords } from '../logic/voice-words.ts';
 import { TranscriptionNote, useTranscription } from '../transcription.tsx';
@@ -278,7 +279,7 @@ export function NowPlaying({
   if (!episode) return null;
   const show = data.shows.find((s) => s.id === episode.showId);
   const margins = data.margins.filter((m) => m.episodeId === episode.id).sort((a, b) => a.atSeconds - b.atSeconds);
-  const rows = marginRows(margins);
+  const rows = marginRows(margins, copyLength(player.measuredDuration, player.time));
   // Off for this listen, it opens on Now (#5689), and so it does after a start pressed on the arrival (#5801).
   let tab: PlaybackTab = opensOnMarginsTab(rows) && !player.quiet && !openOnNow ? 'margins' : 'now';
   if (pinnedTab?.episodeId === episode.id) tab = pinnedTab.tab;
@@ -291,7 +292,7 @@ export function NowPlaying({
   // Every move here is a button the listener pressed: the row's Jump and the Next Margin pill. Nothing moves by itself.
   const startRow = (row: Row) => {
     const start = startFor(row, rows, autoplay, player.now() * 1000);
-    if (start) player.startMargins(start.seekToMs / 1000, { atSeconds: start.atMs / 1000, queue: start.queue });
+    if (start) player.startMargins(start.seekToMs / 1000, { atSeconds: start.atMs / 1000, queue: start.queue, ...(start.here && { here: true }) });
   };
   const pressNext = (pressed: NextMargin) =>
     player.startMargins(pressed.destinationMs / 1000, { atSeconds: pressed.marginTimeMs / 1000, queue: playQueue(rows, pressed.firstToPlayId, autoplay) });
@@ -464,7 +465,7 @@ export function NowPlaying({
       },
     }),
     ...(offer && {
-      answer: { who: leading(flow.who), at: formatClock(offer.margin.atSeconds), words: offer.margin.text ?? 'A spoken Margin' },
+      answer: { who: leading(flow.who), at: inlineMarginClock(offer.margin, copyLength(player.measuredDuration, player.time)), words: offer.margin.text ?? 'A spoken Margin' },
     }),
     ...(sent && { sent: sent.rest }),
     ...(savedSentence !== undefined && { saved: savedSentence }),
@@ -547,7 +548,8 @@ export function NowPlaying({
               from its moment; reading both would say every Margin twice. */}
           {margins.length > 0 && (
             <div className="timeline-ticks" aria-hidden="true">
-              {timelinePosts(margins, duration, 44 / Math.max(trackWidth, 44)).map((post) => (
+              {/* A Margin that plays after the others has no place on the track (as in the app, which gives it no time). */}
+              {timelinePosts(margins.filter((m) => !playsAfterOthers(m, copyLength(player.measuredDuration, player.time))), duration, 44 / Math.max(trackWidth, 44)).map((post) => (
                 <button
                   key={post.margins[0].id}
                   type="button"

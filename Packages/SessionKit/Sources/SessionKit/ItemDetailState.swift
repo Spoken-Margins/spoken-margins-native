@@ -64,6 +64,8 @@ public struct ItemDetailState: Equatable, Sendable {
         id == itemId ? text : nil
     }
     public var isNativeAudio = false
+    /// What a podcast's stored transcript is, for its words on Now (#6800). `.none` for anything that isn't recorded audio.
+    public var transcriptKind = PodcastTranscriptFollow.Kind.none
     /// A new session on this item starts on media, not on live speech (#5409): a media type, media with a file or stream
     /// (finished prepared narration among them), or the publisher's recording, which the engine adopts only at the
     /// start. Read with the detail, off the screen's render, so the shared-Margin offer knows which clock its review

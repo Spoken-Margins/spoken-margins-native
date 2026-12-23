@@ -3019,9 +3019,24 @@ class VerificationTests(unittest.TestCase):
             resource = Path(temporary) / 'broken.js'
             resource.write_text('var unrelated = {};')
             result = subprocess.run(['node', str(SCRIPTS / 'check-share-preprocessor.cjs'), str(resource)],
-                                    capture_output=True, text=True, timeout=15)
+                                    capture_output=True, text=True, timeout=180)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('AssertionError', result.stderr)
+
+    def test_the_built_preprocessor_check_has_ceilings_a_booting_simulator_cannot_reach(self):
+        # #6547: on hosted Macs at load 120 to 270 the 15 s (Python) and 5 s (vm) limits ended runs as runner faults.
+        bundle_spec = importlib.util.spec_from_file_location('verify_bundle', SCRIPTS / 'verify-bundle.py')
+        bundle = importlib.util.module_from_spec(bundle_spec)
+        bundle_spec.loader.exec_module(bundle)
+        self.assertGreaterEqual(bundle.PREPROCESSOR_CHECK_CEILING_SECONDS, 120)
+        script = (SCRIPTS / 'check-share-preprocessor.cjs').read_text()
+        limits = [int(value) for value in re.findall(r'CEILING_MS = (\d+)', script)]
+        self.assertEqual(len(limits), 1)
+        self.assertGreaterEqual(limits[0], 60000)
+        self.assertEqual(script.count('{ timeout: CEILING_MS }'), 2)
+        self.assertLess(limits[0] / 1000 * 2, bundle.PREPROCESSOR_CHECK_CEILING_SECONDS)  # vm stops first, with its error
+        step_budget = inspect.signature(verification.Run.command).parameters['timeout'].default
+        self.assertLess(bundle.PREPROCESSOR_CHECK_CEILING_SECONDS, step_budget)  # bundle-contracts passes no timeout
 
     def test_zero_infrastructure_tests_are_not_a_pass(self):
         with tempfile.TemporaryDirectory() as temporary:
