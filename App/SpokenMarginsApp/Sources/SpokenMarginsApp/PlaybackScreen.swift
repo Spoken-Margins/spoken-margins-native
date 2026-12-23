@@ -519,6 +519,8 @@ struct PlaybackScreen: View {
             // The whole stack, the follow card and the tag included, stays within the pane's visible height and scrolls
             // past it: in a short window it rose past the pane's top, under the bar (audit on a3656c9).
             FloatingStackCap(cap: floatingPaneRoom > 0 ? floatingPaneRoom - floatingCardsLift : nil) { floatingCards }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("playback.floatingCards")
                 // Opaque, so the passage never shows through their words (#5016), with a soft edge above so they read as
                 // over the page. Outside the scroll, so its clip never cuts the edge.
                 .background(AppColors.listeningBackground)
