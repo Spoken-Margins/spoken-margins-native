@@ -119,7 +119,6 @@ function podcastEpisode(post: Json): SubstackVoice | undefined {
   return voice;
 }
 
-
 /**
  * The post's playable audio: a podcast post's own episode, else the author's completed voiceover, else Substack's
  * completed automatic narration, else null.
@@ -164,5 +163,4 @@ export function inspectSubstackPost(html: string, options: FindVoiceOptions = {}
   const paidAudience = typeof post.audience === 'string' && PAID_AUDIENCES.has(post.audience);
   return { voice: null, paidOnly: paywalled || paidAudience };
 }
-
 

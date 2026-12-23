@@ -31,11 +31,6 @@ export type ReadReason = 'listener-tap' | 'sender-share-check' | 'feed-refresh' 
 /** The reasons that may read a Substack post page: each is a tap the listener made. */
 export const mayReadPostPage = (reason: ReadReason | undefined): boolean => reason === 'listener-tap' || reason === 'sender-share-check';
 
-
-
-
-
-
 /** The relay's error code from its JSON `{"error": "<code>"}` body, or undefined. */
 async function relayErrorCode(response: Response): Promise<string | undefined> {
   try {
@@ -46,8 +41,6 @@ async function relayErrorCode(response: Response): Promise<string | undefined> {
     return undefined;
   }
 }
-
-
 
 export interface ReadOptions {
   /** Injected in tests: a browser-style `fetch`. Without it (and without `transport`) the read path picks one. */

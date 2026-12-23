@@ -6,7 +6,6 @@ import { FeedParseError } from './errors.ts';
 import { child, childText, childrenNamed, parseXml } from './xml.ts';
 import type { XmlElement } from './xml.ts';
 
-
 export { FeedParseError };
 
 export interface ParseFeedOptions {
