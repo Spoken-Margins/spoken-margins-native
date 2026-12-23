@@ -14,7 +14,9 @@ extension SQLiteSessionStore {
     private func invalidateImportedPodcastPlacementsUnderWriteLock(itemId: String, editionSHA256 digest: String) throws {
         for var layer in try loadImportedCommentaryLayers(itemId: itemId)
         where layer.deletedAt == nil && layer.itemIdentity.itemType == .podcast
-            && layer.resolvedRecipientEditionSHA256 != digest {
+            && layer.resolvedRecipientEditionSHA256 != digest
+            // A podcast taster's stop is placed by its own time, not by an edition's transcript (#6491).
+            && !PodcastTasterStops.isTimePlaced(layer) {
             layer.sourceResolutionStatus = .pending
             layer.resolvedRecipientEditionSHA256 = nil
             try saveImportedCommentaryLayer(layer)

@@ -11,6 +11,8 @@ struct PlaybackMarginsView: View {
     @EnvironmentObject private var model: Gate1AppModel
     @State private var filter: PlaybackMarginsList.Filter = .all
     @State private var playbackTick = 0 // the jump icons follow the playhead (#2074)
+    /// The item the filing holds (#6061) were made for, so they are cleared for that item, not whatever is selected now.
+    @State private var drawnItemID: String?
 
     var body: some View {
         let _ = playbackTick
@@ -40,6 +42,10 @@ struct PlaybackMarginsView: View {
                 }
                 MarginsFilterControls(filter: $filter, count: header.count, from: header.from,
                                       showsAutoplay: header.autoplay == .countLine)
+                // File all (#6061), under the count line, on the item's own Margins; not in Listen Back's week.
+                if weekRow == nil {
+                    MarginFilingBarView(screen: Self.filingScreen(source.itemId), marginIDs: Self.ownMarginIDs(shown), surface: .listening)
+                }
                 if header.showsFilterEmptyLine {
                     Text(MarginsPaneHeader.filterEmptyLine)
                         .foregroundStyle(AppColors.watchSecondary)
@@ -65,10 +71,29 @@ struct PlaybackMarginsView: View {
             .padding(.bottom, 18)
             .frame(maxWidth: 620)
             .frame(maxWidth: .infinity)
+            // The filing chips show for the whole visit or not at all (#6061, #6478).
+            .environment(\.marginFilingScreen, Self.filingScreen(source.itemId))
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("margins.screen")
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
+        // Another item on the same screen is a new visit: the old item's holds go, and they go for the item drawn.
+        .task(id: source.itemId) {
+            if let old = drawnItemID, old != source.itemId { MarginFilingCenter.shared.screenLeft(Self.filingScreen(old)) }
+            drawnItemID = source.itemId
+        }
+        .onDisappear { MarginFilingCenter.shared.screenLeft(Self.filingScreen(drawnItemID ?? source.itemId)) }
+    }
+
+    /// The File all bar's hold (#6061) is per item: a newly loaded item decides again.
+    static func filingScreen(_ itemId: String) -> String { "player|\(itemId)" }
+
+    /// The session-scoped ids of your own Margins among the shown threads: what File all may file (#6061).
+    static func ownMarginIDs(_ threads: [MarginsTabList.Thread]) -> [String] {
+        threads.flatMap(\.entries).compactMap { entry in
+            guard entry.row.isYours, !entry.row.isStop, case .local(let id) = entry.row.reference else { return nil }
+            return id
+        }
     }
 }
 

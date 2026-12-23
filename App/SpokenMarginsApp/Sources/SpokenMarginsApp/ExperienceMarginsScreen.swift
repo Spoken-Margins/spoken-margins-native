@@ -146,7 +146,9 @@ struct ExperienceMarginsScreen: View, Equatable {
                     filterBar(inputs)
                         .padding(.bottom, 8)
                     orderCaption(inputs)
-                    if inputs.query.filter == .shared { sharedCollection(inputs) } else { collection(inputs) }
+                    if inputs.query.filter == .shared { sharedCollection(inputs) } else {
+                        collection(inputs).environment(\.marginFilingScreen, "marginsTab") // chips per visit (#6061)
+                    }
                 }
                 .padding(.horizontal, horizontalSizeClass == .regular ? 28 : 16)
                 .padding(.vertical, 12)
@@ -162,7 +164,10 @@ struct ExperienceMarginsScreen: View, Equatable {
             .onChange(of: model.marginCollectionQuery.text) { old, new in
                 if old.isEmpty, !new.isEmpty { SpeechAskController.shared.reachedForText(on: .margins) }
             }
-            .onDisappear { SpeechAskController.shared.surfaceLeft(.margins) }
+            .onDisappear {
+                SpeechAskController.shared.surfaceLeft(.margins)
+                MarginFilingCenter.shared.screenLeft("marginsTab") // the File all bar and chips decide again next visit (#6061)
+            }
             .fileShareSheet($markdownFileURL)
             .navigationTitle("Margins")
             .navigationBarTitleDisplayMode(.inline)
@@ -472,6 +477,9 @@ struct ExperienceMarginsScreen: View, Equatable {
     @ViewBuilder
     private func collection(_ inputs: Inputs) -> some View {
         if inputs.query.filter == .all, let news = inputs.newFromFriends { newFromFriendsRow(news) }
+        // File all (#6061): every suggestion in the shown list, which search, scope and filter narrow.
+        MarginFilingBarView(screen: "marginsTab", marginIDs: inputs.groups.flatMap { $0.rows.map(\.id) }, surface: .page)
+            .padding(.vertical, 8)
         if inputs.privateRowCount == 0 {
             SMExperienceEmptyState(
                 systemImage: "quote.bubble",
@@ -522,6 +530,7 @@ struct ExperienceMarginsScreen: View, Equatable {
     /// under the text, so the words keep their width.
     @ViewBuilder
     private func marginRow(_ row: MarginRow, itemTitle: String, repair: MarginRowRepair) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
         Group {
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 0) {
@@ -543,6 +552,11 @@ struct ExperienceMarginsScreen: View, Equatable {
                     marginRowChevron(row, itemTitle: itemTitle)
                 }
             }
+        }
+            // Its project (#6061): under the words, lined up with them, outside the row's play button.
+            MarginFilingChip(marginID: row.id, surface: .page)
+                .padding(.leading, 40)
+                .padding(.bottom, 6)
         }
         .overlay(alignment: .bottom) {
             Rectangle().fill(AppColors.border.opacity(0.75)).frame(height: 1)

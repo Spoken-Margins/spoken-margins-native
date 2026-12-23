@@ -126,8 +126,13 @@ export type RefreshOutcome =
 export interface RefreshRun {
   shows: readonly Show[];
   /** Reads one feed. `relayAllowed` is the listener's standing answer; the reader never asks. */
-  readFeed: (feedUrl: string, options: { relayAllowed: boolean }) => Promise<FeedRead>;
+  readFeed: (feedUrl: string, options: { relayAllowed: boolean; fresh?: boolean }) => Promise<FeedRead>;
   relayAllowed: boolean;
+  /**
+   * The listener tapped refresh (#6544): each read asks the server for a copy confirmed in the last minute, so
+   * "Checked just now" and the toast are true. Automatic runs leave it off and may read the server's memory.
+   */
+  fresh?: boolean;
   /** Tells a needs-relay refusal (`NeedsRelayConsent`) from any other failure. */
   needsRelay: (error: unknown) => boolean;
   concurrency?: number;
@@ -143,7 +148,7 @@ export async function runRefresh(run: RefreshRun): Promise<RefreshOutcome[]> {
     for (let show = queue.shift(); show; show = queue.shift()) {
       let outcome: RefreshOutcome;
       try {
-        outcome = { showId: show.id, status: 'read', read: await run.readFeed(show.feedUrl, { relayAllowed: run.relayAllowed }) };
+        outcome = { showId: show.id, status: 'read', read: await run.readFeed(show.feedUrl, { relayAllowed: run.relayAllowed, ...(run.fresh && { fresh: true }) }) };
       } catch (error) {
         outcome = run.needsRelay(error) ? { showId: show.id, status: 'needs-relay' } : { showId: show.id, status: 'failed', error };
       }

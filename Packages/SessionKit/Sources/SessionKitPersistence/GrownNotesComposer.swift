@@ -9,9 +9,13 @@ public enum GrownNotesComposer {
     /// `sessionIds` nil reads every session; a set reads only those. `marginsSince` keeps only Margins recorded from then
     /// on, except the Margins in `earlierMargins` (ids an older per-source folder switched over still owed, #5551), which
     /// are kept. `onlyItemID` gathers just that item (the first note, written before delivery is switched on).
+    /// `onlyMargins` keeps only those Margins, by `sessionScopedId`: a project's filed ones (#6061). An item note that held
+    /// one the listener has since moved is rewritten without it while the note is open. An item left with none of them is
+    /// not returned at all, so its note is left as it was (Design rule 8), and a pass that runs before the filings are
+    /// read can't take a note away.
     public static func items(
         store: SQLiteSessionStore, sessionIds: Set<String>? = nil, marginsSince: Date? = nil, onlyItemID: String? = nil,
-        earlierMargins: Set<String> = []
+        earlierMargins: Set<String> = [], onlyMargins: Set<String>? = nil
     ) throws -> [GrownItem] {
         let engine = SessionEngine(
             profile: RuntimeCapabilityProfile(id: "grown-notes", displayName: "Grown notes", capabilities: [:]),
@@ -49,6 +53,7 @@ public enum GrownNotesComposer {
                     let words = margin.cleanedTranscript ?? margin.transcript
                     guard SessionExportMarkdownRenderer.writesMarginNote(captureKind: margin.captureKind, text: words) else { continue }
                     if let marginsSince, margin.recordedAt(in: session) < marginsSince, !earlierMargins.contains(margin.id) { continue }
+                    if let onlyMargins, !onlyMargins.contains(margin.sessionScopedId) { continue }
                     let exportedMargin = exported[margin.id]
                     let grown = GrownMargin(
                         id: margin.id, sessionId: session.id, words: words, hasPlace: margin.hasPlace,
@@ -70,7 +75,7 @@ public enum GrownNotesComposer {
             }.map(\.margin) + unplaced + onReplies
             guard !ordered.isEmpty else { continue }
             items.append(GrownItem(
-                id: item.id, title: item.title, source: item.externalReference,
+                id: item.id, title: item.title, source: AutomaticSourceAccess.sendableLink(item.externalReference, of: item),
                 publisher: VaultNoteNames.publisher(showTitle: item.showTitle, sourceTitle: item.sourceTitle, externalReference: item.externalReference),
                 margins: ordered
             ))

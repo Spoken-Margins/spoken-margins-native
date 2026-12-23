@@ -17,8 +17,10 @@ class FakeGitHub:
     """The GitHub class's calls, answered from a dict of PRs. `merge_answer` and `disable_answer` are gh's
     (code, text) for `pr merge` and `pr merge --disable-auto`."""
 
-    def __init__(self, prs, merge_answer=(0, ''), disable_answer=(0, ''), comments='', fail_list=False):
+    def __init__(self, prs, merge_answer=(0, ''), disable_answer=(0, ''), comments='', fail_list=False, audits=()):
         self.prs = prs
+        self.audits = [{'body': body, 'author_association': 'NONE', 'user': {'login': 'github-actions[bot]'}}
+                       for body in audits]
         self.merge_answer = merge_answer
         self.disable_answer = disable_answer
         self.existing_comments = comments
@@ -35,6 +37,9 @@ class FakeGitHub:
 
     def comments(self, number):
         return self.existing_comments
+
+    def audit_comments(self, number):
+        return self.audits
 
     def comment(self, number, body):
         self.posted.append((number, body))
@@ -144,6 +149,37 @@ class QueueTests(unittest.TestCase):
         github = FakeGitHub({7: pr(7)})
         self.assertEqual(run(github, '--pr', '7', '--action', 'labeled', '--label', 'needs-fix')[0], 0)
         self.assertEqual(github.merged, [])
+
+
+class BlockingAuditTests(unittest.TestCase):
+    HEAD = 'a' * 40
+    BLOCKED = '**Claude audit on `aaaaaaa`**\n\n[P1] Broken.'
+    CLEAN = '**Claude audit on `aaaaaaa`**\n\nNo blocking findings.'
+
+    def queued(self, audits, **kw):
+        found = dict(pr(7, **kw), headRefOid=self.HEAD)
+        github = FakeGitHub({7: found}, audits=audits)
+        return github, run(github, '--pr', '7', '--action', 'edited')
+
+    def test_a_blocking_audit_takes_a_queued_pr_out_and_keeps_the_label(self):
+        github, _ = self.queued([self.BLOCKED], queued=True)
+        self.assertEqual((github.dequeued, github.disabled, github.merged, github.removed), (['PR_7'], [7], [], []))
+
+    def test_a_merge_tapped_by_hand_is_taken_out_too(self):
+        github, _ = self.queued([self.BLOCKED], armed=False, queued=True)
+        self.assertEqual(github.dequeued, ['PR_7'])
+
+    def test_the_sweep_does_not_queue_a_blocked_head(self):
+        found = dict(pr(7, armed=True, auto=False), headRefOid=self.HEAD)
+        github = FakeGitHub({7: found}, audits=[self.BLOCKED])
+        run(github, '--sweep')
+        self.assertEqual(github.merged, [])
+
+    def test_a_later_clean_audit_or_an_audit_of_another_head_queues_it(self):
+        for audits in ([self.BLOCKED, self.CLEAN], [self.BLOCKED.replace('aaaaaaa', 'bbbbbbb')], []):
+            with self.subTest(audits=audits):
+                github, _ = self.queued(audits)
+                self.assertEqual((github.merged, github.dequeued), ([7], []))
 
 
 class NeedsFixTests(unittest.TestCase):
@@ -769,8 +805,8 @@ class WorkflowTests(unittest.TestCase):
         checkout = self.workflow['jobs']['bridge']['steps'][0]
         self.assertEqual(checkout['with']['ref'], 'main')
         self.assertEqual(checkout['with']['sparse-checkout'].split(),
-                         ['scripts/merge_queue_label_bridge.py', 'scripts/owner_review_tap.py',
-                          'scripts/owner_tap_paths.py'])
+                         ['scripts/merge_queue_label_bridge.py', 'scripts/lane_merge_rules.py',
+                          'scripts/owner_review_tap.py', 'scripts/owner_tap_paths.py'])
         self.assertFalse(checkout['with']['persist-credentials'])
         self.assertNotIn('github.head_ref', self.text)
         self.assertNotIn('pull_request.head.ref', self.text)

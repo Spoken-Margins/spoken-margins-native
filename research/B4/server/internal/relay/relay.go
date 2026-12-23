@@ -205,7 +205,7 @@ func (r *Relay) init() {
 				// A hop through a private-looking link keeps the answer
 				// out of the cache (cache.go), whatever the final URL is.
 				if flag, ok := req.Context().Value(privateHopKey{}).(*atomic.Bool); ok {
-					if !Shareable(req.URL.String()) || !Shareable(via[len(via)-1].URL.String()) {
+					if !Cacheable(req.URL.String()) || !Cacheable(via[len(via)-1].URL.String()) {
 						flag.Store(true)
 					}
 				}
@@ -474,7 +474,7 @@ func (r *Relay) Fetch(ctx context.Context, raw string) (*Result, error) {
 		return nil, err
 	}
 	defer func() { <-r.slots }()
-	if r.Cache != nil && Shareable(raw) && Shareable(u.String()) {
+	if r.Cache != nil && Cacheable(raw) && Cacheable(u.String()) {
 		return r.Cache.fetch(ctx, r, u)
 	}
 	up, err := r.upstream(ctx, u, nil)
@@ -662,7 +662,12 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	h := w.Header()
-	res, err := r.Fetch(req.Context(), req.URL.Query().Get("url"))
+	ctx := req.Context()
+	// ?fresh=1: a listener tapped refresh (#6544, cache.go).
+	if req.URL.Query().Get("fresh") == "1" {
+		ctx = WithFresh(ctx)
+	}
+	res, err := r.Fetch(ctx, req.URL.Query().Get("url"))
 	if err != nil {
 		var re *Error
 		if !errors.As(err, &re) {
