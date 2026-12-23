@@ -141,6 +141,11 @@ struct MarginTagPicker: View {
     @State private var query = ""
     /// The order is fixed when the sheet opens: tags found during a first read join the end.
     @State private var order: [String] = []
+    /// Fixed when the sheet opens too: nothing that arrives by itself may move a row (#6478).
+    @State private var suggestions: [VaultPick] = []
+    @State private var missing: Set<String> = []
+    @State private var found: [VaultVocabularyIndex.Choice] = []
+    @Environment(\.dynamicTypeSize) private var typeSize
     @StateObject private var presenter = ListRowPresenter()
 
     private var picks: [VaultPick] { center.book.picks(marginID) }
@@ -175,6 +180,20 @@ struct MarginTagPicker: View {
         .onAppear {
             center.pickerOpened()
             order = center.index.tags.map(\.name)
+            suggestions = center.book.margins[marginID].flatMap { $0.state == .open ? $0.suggestions : nil } ?? []
+            missing = center.lastRead == nil ? [] : Set(picks.filter { !known($0) }.map(\.id))
+            found = center.index.search(query)
+        }
+        .onChange(of: query) { _, query in found = center.index.search(query) }
+        .onChange(of: center.index) { _, index in
+            let listed = Set(order)
+            order += index.tags.map(\.name).filter { !listed.contains($0) }
+            // Rows already shown stay where they are; new matches join the end.
+            let matches = index.search(query)
+            let latest = Dictionary(matches.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let kept = found.compactMap { latest[$0.id] }
+            let keptIDs = Set(kept.map(\.id))
+            found = kept + matches.filter { !keptIDs.contains($0.id) }
         }
     }
 
@@ -197,30 +216,41 @@ struct MarginTagPicker: View {
         .listRowBackground(Color.clear)
     }
 
-    /// One fixed shape whatever it says, so it never pushes the list.
+    /// One fixed shape whatever it says: the warning and its button keep their room when there is nothing to warn of,
+    /// so a read that ends never pushes the list (#6478).
     private var readCard: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let warns = center.problem != nil || center.partialFolder != nil
+        let large = typeSize.isAccessibilitySize
+        return VStack(alignment: .leading, spacing: 4) {
             Text(readLine).font(.footnote).foregroundStyle(AppColors.secondaryText)
+                .lineLimit(large ? 3 : 1, reservesSpace: true)
             ProgressView(value: Double(center.reading?.read ?? 0), total: Double(max(center.reading?.total ?? 1, 1)))
                 .tint(AppColors.evergreen)
                 .opacity(center.reading == nil ? 0 : 1)
-            if center.partialFolder != nil || center.problem != nil {
+            Group {
                 if let problem = center.problem {
-                    FailureMessageLabel(problem).font(.footnote)
-                } else if let folder = center.partialFolder {
-                    Label("Only \(folder) is read.", systemImage: "exclamationmark.triangle.fill")
-                        .font(.footnote)
+                    FailureMessageLabel(problem)
+                } else {
+                    Label("Only \(center.partialFolder ?? "") is read.", systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(AppColors.ochreText)
                 }
-                Button("Choose \(center.vaultLabel ?? "your vault")") {
-                    presenter.pickFolder { result in
-                        if case .success(let url) = result { center.chooseVault(url) }
-                    }
-                }
-                .font(.footnote.weight(.semibold))
-                .buttonStyle(.borderless)
-                .accessibilityIdentifier("marginTags.chooseVault")
             }
+            .font(.footnote)
+            .lineLimit(large ? 4 : 2, reservesSpace: true)
+            .opacity(warns ? 1 : 0)
+            .accessibilityHidden(!warns)
+            Button("Choose \(center.vaultToChoose ?? "your vault")") {
+                presenter.pickFolder { result in
+                    if case .success(let url) = result { center.chooseVault(url) }
+                }
+            }
+            .font(.footnote.weight(.semibold))
+            .buttonStyle(.borderless)
+            .lineLimit(1)
+            .opacity(warns ? 1 : 0)
+            .disabled(!warns)
+            .accessibilityHidden(!warns)
+            .accessibilityIdentifier("marginTags.chooseVault")
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("marginTags.readCard")
@@ -238,14 +268,13 @@ struct MarginTagPicker: View {
 
     @ViewBuilder
     private var sections: some View {
-        let suggestions = center.book.margins[marginID].flatMap { $0.state == .open ? $0.suggestions : nil } ?? []
         let other = picks.filter { pick in !suggestions.contains { $0.id == pick.id } }
         if !suggestions.isEmpty {
             Section { ForEach(suggestions) { row($0, detail: "") } } header: { Label("Suggested", systemImage: "sparkles") }
         }
         if !other.isEmpty {
             Section("On this Margin") {
-                ForEach(other) { pick in row(pick, detail: known(pick) ? "" : "Not in \(center.vaultLabel ?? "your vaults") now") }
+                ForEach(other) { pick in row(pick, detail: missing.contains(pick.id) ? "Not in \(center.vaultLabel ?? "your vaults") now" : "") }
             }
         }
         let position = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
@@ -274,7 +303,6 @@ struct MarginTagPicker: View {
 
     @ViewBuilder
     private var results: some View {
-        let found = center.index.search(query)
         Section {
             if found.isEmpty {
                 Text("Nothing in \(center.vaultLabel ?? "your vaults") called “\(query)”.").foregroundStyle(AppColors.secondaryText)

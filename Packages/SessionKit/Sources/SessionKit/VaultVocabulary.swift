@@ -26,10 +26,16 @@ public enum VaultVocabulary {
         public var bookmark: Data?
         /// When the last full read finished; nil while one is unfinished.
         public var readAt: Date?
+        /// Set when only a folder of a vault could be read: the whole vault's name.
+        public var partOf: String?
         /// By path inside the vault, with `.md`.
         public var files: [String: FileRecord]
 
-        public init(name: String, bookmark: Data? = nil, readAt: Date? = nil, files: [String: FileRecord] = [:]) {
+        public init(
+            name: String, bookmark: Data? = nil, readAt: Date? = nil, partOf: String? = nil,
+            files: [String: FileRecord] = [:]
+        ) {
+            self.partOf = partOf
             self.name = name
             self.bookmark = bookmark
             self.readAt = readAt
@@ -60,10 +66,12 @@ public enum VaultVocabulary {
     /// Reads every note under `root`: names first (for the count), then the text of the notes that changed since
     /// `previous`. Hidden files and folders and symbolic links are skipped, a note iCloud hasn't downloaded counts by
     /// name and is never downloaded, and the app's own notes are left out. `shouldStop` ends the read between notes;
-    /// what was read so far is returned with `finished` false, and the next read carries on from it.
+    /// what was read so far is returned with `finished` false, and the next read carries on from it. `soFar` gets the
+    /// notes read up to then, at widening steps, so a long first read can already be picked from.
     public static func scan(
         root: URL, previous: [String: FileRecord] = [:], shouldStop: () -> Bool = { false },
-        progress: (_ read: Int, _ total: Int) -> Void = { _, _ in }
+        progress: (_ read: Int, _ total: Int) -> Void = { _, _ in },
+        soFar: (_ files: [String: FileRecord]) -> Void = { _ in }
     ) -> (files: [String: FileRecord], finished: Bool) {
         guard let enumerator = FileManager.default.enumerator(
             at: root, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey],
@@ -94,6 +102,7 @@ public enum VaultVocabulary {
         found.sort { $0.path < $1.path }
         found = Array(found.prefix(maxFiles))
         var files: [String: FileRecord] = [:]
+        var nextHandover = 25
         for (index, note) in found.enumerated() {
             if shouldStop() {
                 for rest in found[index...] where files[rest.path] == nil { files[rest.path] = previous[rest.path] }
@@ -107,6 +116,10 @@ public enum VaultVocabulary {
                 files[note.path] = record
             }
             progress(index + 1, found.count)
+            if index + 1 == nextHandover {
+                soFar(files)
+                nextHandover += min(nextHandover, 1_000)
+            }
         }
         return (files, true)
     }

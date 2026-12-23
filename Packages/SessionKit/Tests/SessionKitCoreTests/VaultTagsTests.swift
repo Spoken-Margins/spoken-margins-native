@@ -264,4 +264,26 @@ final class VaultTagsTests: XCTestCase {
             (id: "in", name: "House", place: places["in"]!, notesFolder: house, held: [])
         ]), [:])
     }
+
+    func testALongFirstReadHandsOverWhatItHasSoFar() throws {
+        for index in 0..<60 { try write("Vault/n\(index).md", "#t\(index)") }
+        var sizes: [Int] = []
+        let result = VaultVocabulary.scan(root: vault, soFar: { sizes.append($0.count) })
+        XCTAssertEqual(sizes, [25, 50])
+        XCTAssertEqual(result.files.count, 60)
+    }
+
+    func testAProjectPathALinkCannotHoldLeavesTheWordsInBothNotes() {
+        var filings = MarginFilingBook()
+        filings.file(marginID: "s1::m1", sessionID: "s1", itemID: "item-1", in: "in")
+        let held = [GrownNotesWriter.Held(itemID: "item-1", marginID: "m1", fileName: "Engine.md")]
+        for folder in ["C# notes", "A|B", "x^y", "[old]"] {
+            let every = GrownVaultPlace(key: "/v", root: "/v")
+            let projects = [(
+                id: "in", name: "House", place: every,
+                notesFolder: URL(fileURLWithPath: "/v/" + folder, isDirectory: true), held: held)]
+            XCTAssertEqual(
+                GrownVaultPlace.filedElsewhere(for: every, filings: filings, projects: projects), [:], folder)
+        }
+    }
 }

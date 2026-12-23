@@ -27,8 +27,7 @@ public struct VaultPick: Codable, Equatable, Hashable, Sendable, Identifiable {
 }
 
 /// Every Margin's tags and links, and the phone's suggestions, by session-scoped Margin id.
-/// Kept in `MarginVaultTags.json`: never in SQLite or a packet. It is backed up with the phone, unlike the saved vocabulary:
-/// without it a restored phone would take the tags out of the listener's notes.
+/// Kept in `MarginVaultTags.json`: never in SQLite, a packet or iCloud backup, since it names the listener's notes.
 public struct MarginVaultTags: Codable, Equatable, Sendable {
     public enum Suggestion: String, Codable, Sendable {
         /// Offered and not answered.
@@ -159,6 +158,7 @@ public actor MarginVaultTagsStore {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         try encoder.encode(Contents(margins: next.margins)).write(to: fileURL, options: .atomic)
+        BackupExclusion.exclude(fileURL)
         cached = next
         return next
     }

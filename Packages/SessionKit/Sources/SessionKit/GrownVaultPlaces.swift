@@ -91,7 +91,9 @@ public struct GrownVaultPlace: Equatable, Sendable {
                 for filing in filings.filings.values.sorted(by: { $0.marginID < $1.marginID })
                 where filing.filedProjectID == project.id && filing.itemID == held.itemID
                     && filing.marginID == Interjection.sessionScopedId(sessionId: filing.sessionID, id: held.marginID) {
-                    guard let path = project.place.linkPath(to: held.fileName, notesFolder: project.notesFolder, from: place)
+                    // A path a `[[…]]` can't hold gives no link, so the words stay in this note too.
+                    guard let path = project.place.linkPath(to: held.fileName, notesFolder: project.notesFolder, from: place),
+                          path.rangeOfCharacter(from: CharacterSet(charactersIn: "[]#^|")) == nil
                     else { continue }
                     links[filing.marginID, default: []].append(
                         GrownFiledLink(label: project.name, path: path, holdsWords: held.holdsWords))

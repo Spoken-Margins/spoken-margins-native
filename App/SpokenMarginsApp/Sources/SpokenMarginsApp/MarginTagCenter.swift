@@ -22,8 +22,12 @@ final class MarginTagCenter: ObservableObject {
     @Published private(set) var index = VaultVocabularyIndex()
     @Published private(set) var reading: Reading?
     @Published private(set) var lastRead: Date?
-    /// Set when only part of a vault can be read: the folder that is read.
+    /// Set when only part of a vault can be read: the folder that is read, and the vault it is in.
     @Published private(set) var partialFolder: String?
+    private var partialVault: String?
+    /// The vault a folder that can't be opened writes into.
+    private var lostVault: String?
+    private var saving: Task<Void, Never>?
     /// Why the vault couldn't be read, or why a chosen folder isn't the vault.
     @Published private(set) var problem: String?
 
@@ -97,6 +101,9 @@ final class MarginTagCenter: ObservableObject {
         return names.count == 1 ? names.first : nil
     }
 
+    /// The vault "Choose …" asks for.
+    var vaultToChoose: String? { partialVault ?? lostVault ?? vaultLabel }
+
     // MARK: - What the app tells it
 
     /// The listener's own Margin rows, rebuilt.
@@ -131,7 +138,10 @@ final class MarginTagCenter: ObservableObject {
         let before = book.margins[marginID]
         edit(&book)
         let store = output.vaultTagsStore
-        Task {
+        // Saved in the order tapped, so a quick tick and untick can't land the other way round.
+        let previous = saving
+        saving = Task {
+            await previous?.value
             try? await store.update(edit)
             output.deliverSoon()
         }
@@ -147,7 +157,7 @@ final class MarginTagCenter: ObservableObject {
     /// The picker opened: the first time, the vault is read now; after that a list older than an hour is read again for
     /// next time, when the phone is up to it.
     func pickerOpened() {
-        if lastRead == nil {
+        if lastRead == nil || output?.vaultReadTargets().contains(where: { $0.access == nil }) == true {
             readVaults()
         } else if let lastRead, Date().timeIntervalSince(lastRead) > 3_600, conditions().allowsModel {
             readVaults()
@@ -169,73 +179,124 @@ final class MarginTagCenter: ObservableObject {
     private func read(_ output: MarginOutputCoordinator) async {
         let store = output.vaultVocabularyStore
         let saved = await store.vaults()
-        var partial: String?
         var failure: String?
+        var lost: String?
         var done: Set<String> = []
         for target in output.vaultReadTargets() {
+            // A vault the listener chose: the one holding this folder's notes, or by name when the folder can't be opened.
             let chosen = saved.first { key, vault in
-                vault.bookmark != nil && (VaultVocabulary.key(for: target.notesFolder) + "/").hasPrefix(key + "/")
+                guard vault.bookmark != nil else { return false }
+                guard let notes = target.notesFolder else { return vault.name == target.vaultName }
+                return (VaultVocabulary.key(for: notes) + "/").hasPrefix(key + "/")
             }
             var root = target.access
             var name = target.name
             var bookmark: Data?
-            if let chosen, let data = chosen.value.bookmark, let url = output.resolveVaultBookmark(data) {
-                root = url
-                name = chosen.value.name
-                bookmark = data
+            if let chosen, let data = chosen.value.bookmark {
+                if let url = output.resolveVaultBookmark(data) {
+                    root = url
+                    name = chosen.value.name
+                    bookmark = data
+                } else {
+                    failure = "Couldn't read \(chosen.value.name): the folder can't be opened."
+                    lost = chosen.value.name
+                }
             }
-            let access = root
-            let notesFolder = target.notesFolder
+            guard let access = root else {
+                let vault = target.vaultName ?? target.name
+                failure = target.failure.map {
+                    $0 is MarginOutputCoordinator.NeedsFolderAccess
+                        ? "Couldn't read \(vault): the folder can't be opened."
+                        : ListenerErrorText.line(prefix: "Couldn't read \(vault):", error: $0)
+                }
+                lost = vault
+                continue
+            }
+            let notesFolder = target.notesFolder ?? access
             let insideVault = target.vaultName != nil && bookmark == nil
             let granted = access.startAccessingSecurityScopedResource()
             defer { if granted { access.stopAccessingSecurityScopedResource() } }
             // The vault's own top, when this folder's access can see it.
-            let found = await Task.detached(priority: .utility) { () -> (root: URL, visible: Bool, readable: Bool) in
+            let found = await Task.detached(priority: .utility) { () -> (root: URL, visible: Bool, error: (any Error)?) in
                 let top = NotesPlace.vaultRoot(of: notesFolder)
                 let visible = top.map { (VaultVocabulary.key(for: $0) + "/").hasPrefix(VaultVocabulary.key(for: access) + "/") } ?? false
-                let readable = (try? FileManager.default.contentsOfDirectory(atPath: access.path)) != nil
-                return (visible ? top! : access, visible, readable)
+                do {
+                    _ = try FileManager.default.contentsOfDirectory(atPath: access.path)
+                    return (visible ? top! : access, visible, nil)
+                } catch {
+                    return (access, visible, error)
+                }
             }.value
-            guard found.readable else {
-                failure = "Couldn't read \(target.vaultName ?? name): the folder can't be opened."
+            if let error = found.error {
+                let vault = target.vaultName ?? name
+                failure = ListenerErrorText.line(prefix: "Couldn't read \(vault):", error: error)
+                lost = vault
                 continue
             }
+            var partOf: String?
             if found.visible {
                 name = found.root.lastPathComponent
             } else if insideVault {
-                partial = access.lastPathComponent
-                name = target.vaultName ?? name
+                // Named for the folder read: that is all a search finds.
+                name = access.lastPathComponent
+                partOf = target.vaultName
             }
             let key = VaultVocabulary.key(for: found.root)
             guard done.insert(key).inserted else { continue }
-            let previous = saved[key]?.files ?? [:]
-            reading = Reading(vaultName: name, read: 0, total: 0)
-            let readName = name
-            let scanRoot = found.root
-            let progress: @Sendable (Int, Int) -> Void = { [weak self] read, total in
-                guard read % 25 == 0 || read == total else { return }
-                Task { @MainActor [weak self] in
-                    guard self?.readTask != nil else { return }
-                    self?.reading = Reading(vaultName: readName, read: read, total: total)
-                }
-            }
-            let scan = Task.detached(priority: .userInitiated) {
-                VaultVocabulary.scan(root: scanRoot, previous: previous, shouldStop: { Task.isCancelled }, progress: progress)
-            }
-            let result = await withTaskCancellationHandler { await scan.value } onCancel: { scan.cancel() }
+            let result = await scan(found.root, key: key, name: name, previous: saved[key])
             try? await store.set(
-                .init(name: name, bookmark: bookmark, readAt: result.finished ? Date() : saved[key]?.readAt, files: result.files),
+                .init(
+                    name: name, bookmark: bookmark, readAt: result.finished ? Date() : saved[key]?.readAt,
+                    partOf: partOf, files: result.files),
                 key: key)
             await publishVocabulary()
         }
-        partialFolder = partial
+        lostVault = lost
         problem = failure
+    }
+
+    /// Reads one vault. During its first read the tags found so far are listed as it goes.
+    private func scan(
+        _ root: URL, key: String, name: String, previous: VaultVocabulary.Vault?
+    ) async -> (files: [String: VaultVocabulary.FileRecord], finished: Bool) {
+        reading = Reading(vaultName: name, read: 0, total: 0)
+        let progress: @Sendable (Int, Int) -> Void = { [weak self] read, total in
+            guard read % 25 == 0 || read == total else { return }
+            Task { @MainActor [weak self] in
+                guard self?.readTask != nil else { return }
+                self?.reading = Reading(vaultName: name, read: read, total: total)
+            }
+        }
+        let (handovers, continuation) = AsyncStream.makeStream(
+            of: [String: VaultVocabulary.FileRecord].self, bufferingPolicy: .bufferingNewest(1))
+        let files = previous?.files ?? [:]
+        let scan = Task.detached(priority: .userInitiated) {
+            defer { continuation.finish() }
+            return VaultVocabulary.scan(
+                root: root, previous: files, shouldStop: { Task.isCancelled }, progress: progress,
+                soFar: { continuation.yield($0) })
+        }
+        return await withTaskCancellationHandler {
+            for await soFar in handovers where previous?.readAt == nil {
+                guard let store = output?.vaultVocabularyStore else { break }
+                var vaults = await store.vaults()
+                vaults[key] = .init(name: name, files: soFar)
+                let shown = vaults
+                index = await Task.detached(priority: .userInitiated) { VaultVocabularyIndex(vaults: shown) }.value
+            }
+            return await scan.value
+        } onCancel: {
+            scan.cancel()
+        }
     }
 
     private func publishVocabulary() async {
         guard let store = output?.vaultVocabularyStore else { return }
         let vaults = await store.vaults()
         lastRead = vaults.values.compactMap(\.readAt).max()
+        let partial = vaults.values.first { $0.partOf != nil }
+        partialFolder = partial?.name
+        partialVault = partial?.partOf
         index = await Task.detached(priority: .userInitiated) { VaultVocabularyIndex(vaults: vaults) }.value
     }
 
@@ -256,8 +317,11 @@ final class MarginTagCenter: ObservableObject {
         defer { if granted { picked.stopAccessingSecurityScopedResource() } }
         let targets = output.vaultReadTargets()
         let pickedKey = VaultVocabulary.key(for: picked) + "/"
-        guard NotesPlace.isVault(picked),
-              targets.contains(where: { (VaultVocabulary.key(for: $0.notesFolder) + "/").hasPrefix(pickedKey) }),
+        let holdsNotes = targets.contains { target in
+            guard let notes = target.notesFolder else { return target.vaultName == picked.lastPathComponent }
+            return (VaultVocabulary.key(for: notes) + "/").hasPrefix(pickedKey)
+        }
+        guard NotesPlace.isVault(picked), holdsNotes,
               let bookmark = output.makeVaultBookmark(picked) else {
             problem = "That isn't the vault \(partialFolder ?? "your notes folder") is in."
             return

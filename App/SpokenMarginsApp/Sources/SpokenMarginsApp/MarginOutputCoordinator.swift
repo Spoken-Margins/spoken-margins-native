@@ -1617,20 +1617,25 @@ private final class BackgroundWork {
 // MARK: - Vault tags (#5552, #6062)
 
 extension MarginOutputCoordinator {
-    /// A vault a folder writes into, with its access.
+    /// A vault a folder writes into, with its access, or why that folder can't be opened.
     struct VaultReadTarget {
         var name: String
         var vaultName: String?
-        var access: URL
-        var notesFolder: URL
+        var access: URL?
+        var notesFolder: URL?
+        var failure: (any Error)?
     }
 
     func vaultReadTargets() -> [VaultReadTarget] {
-        everyMarginFolders.filter(\.linksNotes).compactMap { destination in
-            guard let access = try? resolveGrownFolder(of: destination) else { return nil }
-            return VaultReadTarget(
-                name: destination.name, vaultName: destination.vaultName, access: access,
-                notesFolder: destination.notesFolder(in: access))
+        everyMarginFolders.filter(\.linksNotes).map { destination in
+            do {
+                let access = try resolveGrownFolder(of: destination)
+                return VaultReadTarget(
+                    name: destination.name, vaultName: destination.vaultName, access: access,
+                    notesFolder: destination.notesFolder(in: access))
+            } catch {
+                return VaultReadTarget(name: destination.name, vaultName: destination.vaultName, failure: error)
+            }
         }
     }
 
@@ -1645,7 +1650,7 @@ extension MarginOutputCoordinator {
     }
 
     /// Nil when the pass must wait: a project in the same vault and the listener's filings not read yet, so a filed
-    /// Margin's words would be written back. Throws when the tags file can't be read, so no tag is taken out of a note.
+    /// Margin's words would be written back. Filings that can't be read at all don't hold the folder: the words go in. Throws when the tags file can't be read, so no tag is taken out of a note.
     func grownExtras(for destination: GrownNotesDestination) async throws -> GrownExtras? {
         let folders: [GrownVaultPlace.Folder] = grownDestinations.filter { $0.isEnabled || $0.id == destination.id }.compactMap { each in
             guard let access = try? resolveGrownFolder(of: each) else { return nil }
@@ -1667,8 +1672,8 @@ extension MarginOutputCoordinator {
                 folder.destination.filedOnly
                     && places[folder.destination.id]?.linkPath(to: "x.md", notesFolder: folder.notesFolder, from: place) != nil
             }
-            if !sameVault.isEmpty {
-                let center = MarginFilingCenter.shared
+            let center = MarginFilingCenter.shared
+            if !sameVault.isEmpty, !center.isBookUnreadable {
                 guard center.isBookRead else { return nil }
                 let writer = try currentGrownWriter()
                 var projects: [(id: String, name: String, place: GrownVaultPlace, notesFolder: URL, held: [GrownNotesWriter.Held])] = []
