@@ -482,9 +482,13 @@ struct PlaybackScreen: View {
                 if !nowHeaderGivesWayToCard {
                     playbackHeader
                 }
-                if nowLayout == .audio { podcastTranscriptCard }
+                // Under a card on its side the auto-play row is the one page row kept clear of Next Margin (#5490 Design
+                // ruling, sixth amendment), so the Transcript card (#6800) follows it there and scrolls under the pill like
+                // the rows after it; it moves at the same moments the header gives way. Everywhere else it leads.
+                if nowLayout == .audio && !nowHeaderGivesWayToCard { podcastTranscriptCard }
                 capturePermissionRecovery
                 importedCommentaryControl
+                if nowLayout == .audio && nowHeaderGivesWayToCard { podcastTranscriptCard }
                 switch nowLayout {
                 case .audio:
                     PlaybackNowView()
