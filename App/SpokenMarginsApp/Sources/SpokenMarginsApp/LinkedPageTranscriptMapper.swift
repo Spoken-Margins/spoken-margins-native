@@ -10,7 +10,8 @@ import SessionKitPersistence
 /// reads (ForeCast's "[Article]" episodes) or a post that holds the episode's text (a Substack voiceover).
 ///
 /// It runs when the listener opens an episode that has no transcript yet and links a page that could hold its words
-/// (`EpisodeLinkedTextPage`). It reads up to three such pages with the app's readable-page extractor, transcribes
+/// (`EpisodeLinkedTextPage`), or whose transcript is a published one with no times (`text/plain`, as 80,000 Hours
+/// publishes on Transistor), which is then lined up instead of any page. It reads up to three such pages with the app's readable-page extractor, transcribes
 /// 30-second windows of the episode on the device (`SpotCheckAligner.firstPassStarts`, then more where the pace is
 /// off), and keeps the page whose sentences line up. The result is saved as the item's transcript, so the Timeline,
 /// Skim and the Listening Map read the page's real sentences. When no page lines up, nothing changes.
@@ -38,17 +39,45 @@ enum LinkedPageTranscriptMapper {
         /// A page's own published transcript, when it carries one (#6304): its words without the show notes and pulled
         /// quotes around them, which could line up with the wrong stretch of audio. Nil reads the page as before.
         var pageTranscriptText: @MainActor (URL) async -> String? = { _ in nil }
+        /// A Debug build's stand-in for the recogniser (#6800): words heard elsewhere, for a simulator whose recogniser
+        /// fails. Nil in every Release build and every ordinary launch.
+        var wordsFixture: SpotCheckWordsFixture? = nil
     }
+
+    /// Items asked to line up again while a run was going: their input changed under that run (#6800 audit).
+    private static var rerunAfterRun = Set<String>()
 
     static func resume(itemId: String, services: Services) {
         guard !running.contains(itemId), !settled.contains(itemId) else { return }
         running.insert(itemId)
+        services.report(PodcastTranscriptFollow.liningUpStatus) // a run is going from here until its outcome is reported
         Task {
             let outcome = await run(itemId: itemId, services: services)
             running.remove(itemId)
             if outcome.isVerdict { settled.insert(itemId) }
+            let asked = rerunAfterRun.remove(itemId) != nil
+            // Every run that ends with its input changed starts the next itself: a status that says "lining up" (the
+            // arrived-meanwhile one does, PodcastTranscriptFollow.state) is never left with no run behind it. An item
+            // that settled meanwhile is not run again (`lineUpAgain` lifts the verdict for a new input).
+            if PodcastTranscriptFollow.runsAgain(isVerdict: outcome.isVerdict, status: outcome.status, askedWhileRunning: asked) {
+                services.report(outcome.status)
+                settled.remove(itemId) // the verdict was on the old input
+                resume(itemId: itemId, services: services)
+                return
+            }
             services.report(outcome.status)
         }
+    }
+
+    /// Lines the item up again, past a verdict from earlier in this launch: a published transcript with no times was just
+    /// saved (`finishDiscoveredSourceTranscript`), so "no linked page" no longer holds; or the listener allowed Speech
+    /// Recognition, came back to Wi-Fi or tapped Try again on the Transcript card (#6800). A run already going is left.
+    static func lineUpAgain(itemId: String, services: Services) {
+        settled.remove(itemId)
+        // A run already going read the old input: it is run again once it ends, so the new input is lined up (#6800 audit:
+        // an untimed transcript saved during a page run was left at "Lining up" with nothing running).
+        if running.contains(itemId) { rerunAfterRun.insert(itemId) }
+        resume(itemId: itemId, services: services)
     }
 
     struct Outcome {
@@ -61,22 +90,33 @@ enum LinkedPageTranscriptMapper {
         guard let item = try? await reader.read({ try $0.loadItem(id: itemId) }) else {
             return Outcome(status: "skipped: not in the library", isVerdict: true)
         }
-        guard item.transcriptId == nil else { return Outcome(status: "skipped: has transcript", isVerdict: true) }
+        // A published transcript with no times (80,000 Hours' `transcript.txt`) is the episode's own words in one block
+        // that spans the whole episode, so nothing can follow it while it plays. It is lined up like a page, and wins
+        // over every page: it is the publisher's transcript, with no show notes around it, and costs no page read.
+        var publishedText: String?
+        if item.transcriptId != nil {
+            guard let untimed = (try? await reader.read({ try $0.untimedPublishedTranscriptText(itemId: itemId) })) ?? nil else {
+                return Outcome(status: "skipped: has transcript", isVerdict: true)
+            }
+            publishedText = untimed
+        }
         guard let media = item.media, media.sourceType == .remoteStream || media.sourceType == .nativeMediaFile,
               let audioAddress = media.url, let audioURL = URL(string: audioAddress) else {
             return Outcome(status: "skipped: not an episode", isVerdict: true)
         }
-        let pages = EpisodeLinkedTextPage.candidates(for: item)
+        let pages = publishedText == nil ? EpisodeLinkedTextPage.candidates(for: item) : [PublishedTranscript.verdictKey]
         guard !pages.isEmpty else { return Outcome(status: "skipped: no linked page", isVerdict: true) }
         // A launch before already found that none of these pages is the episode's text: hear nothing again.
         if NoMatchVerdicts.holds(itemId: itemId, pages: pages) {
             return Outcome(status: "skipped: no page lined up before", isVerdict: true)
         }
         // Never prompt for Speech Recognition from here: the listener allows it elsewhere, and the next open tries.
-        guard SpeechRecognitionAccess.isAuthorized else { return Outcome(status: "waiting_for_speech_recognition", isVerdict: false) }
+        guard SpeechRecognitionAccess.isAuthorized || services.wordsFixture != nil else { return Outcome(status: "waiting_for_speech_recognition", isVerdict: false) }
         if !audioURL.isFileURL, await !NetworkPath.isUnmetered() {
             return Outcome(status: "waiting_for_wifi", isVerdict: false)
         }
+        // The player's Transcript card says the words are being lined up from here (#6800).
+        services.report(PodcastTranscriptFollow.liningUpStatus)
         let durationMs: Int
         if let known = media.durationMs, known > 0 {
             durationMs = known
@@ -87,22 +127,26 @@ enum LinkedPageTranscriptMapper {
         }
 
         // The pages first: a page that can't be read costs no transcription.
-        var texts: [(page: URL, text: String)] = []
-        for page in pages {
+        var readTexts: [(page: URL, text: String)] = []
+        if let publishedText { readTexts.append((PublishedTranscript.verdictKey, publishedText)) }
+        for page in pages where publishedText == nil {
             if let transcript = await services.pageTranscriptText(page) {
-                texts.append((page, transcript))
+                readTexts.append((page, transcript))
                 continue
             }
             guard let handoff = try? await services.extractor.extract(url: page) else { continue }
             let text = handoff.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !text.isEmpty { texts.append((page, text)) }
+            if !text.isEmpty { readTexts.append((page, text)) }
         }
+        // Sent to detached work below, so a constant, not the var the reads built.
+        let texts = readTexts
         guard !texts.isEmpty else { return Outcome(status: "skipped: no page could be read", isVerdict: true) }
 
         var windows: [SpotCheckWindow] = []
         let windowCaches = WindowCaches(itemId: itemId)
         defer { windowCaches.removeTheOnesThisRunMade() }
         let transcriber = services.transcriber
+        let wordsFixture = services.wordsFixture
         func collect(_ starts: [Int]) async throws -> [SpotCheckWindow] {
             try await SpotCheckAligner.collectWindows(
                 starts: starts,
@@ -110,7 +154,8 @@ enum LinkedPageTranscriptMapper {
                 stopsTheRun: { OfflineFailure.isConnectivity($0) },
                 attempted: { windowCaches.willTranscribe(start: $0) }
             ) { start, lengthMs in
-                try await transcriber.transcribeSourceAudioWindow(
+                if let wordsFixture { return wordsFixture.timeline(startMs: start, lengthMs: lengthMs, durationMs: durationMs) }
+                return try await transcriber.transcribeSourceAudioWindow(
                     url: audioURL, itemId: itemId, anchorMediaTimeMs: start, durationMs: durationMs,
                     windowBeforeMs: 0, windowAfterMs: lengthMs, for: .sourceWindow
                 )
@@ -127,6 +172,11 @@ enum LinkedPageTranscriptMapper {
                 texts.contains { SpotCheckAligner.align(articleText: $0.text, windows: probe, durationMs: durationMs).alignment.anchoredWindows > 0 }
             }.value
             guard anyPageHeard else {
+                // Every window failed to transcribe (the simulator's recogniser, #6800): not a verdict on the text.
+                // Only the error's domain and code (`SpotCheckAligner.failureName`), never its text.
+                if let domainAndCode = SpotCheckAligner.recognitionFailure(in: probe) {
+                    return Outcome(status: "\(PodcastTranscriptFollow.recognitionFailedPrefix)\(domainAndCode)", isVerdict: false)
+                }
                 let unheard = probe.filter { !$0.heardWords }.count
                 return noMatch(
                     status: "no_match: no page holds the first \(probe.count) windows\(unheard > 0 ? "; \(unheard) heard nothing" : "")",
@@ -150,6 +200,9 @@ enum LinkedPageTranscriptMapper {
             return (entry.0.text, entry.1, anchored)
         }.max { $0.anchored < $1.anchored }
         guard var chosen = best else {
+            if let domainAndCode = SpotCheckAligner.recognitionFailure(in: firstPass) {
+                return Outcome(status: "\(PodcastTranscriptFollow.recognitionFailedPrefix)\(domainAndCode)", isVerdict: false)
+            }
             let statuses = ranked.map(\.1.alignment.status).joined(separator: "; ")
             let heard = firstPass.filter(\.heardWords).count
             let bestAnchored = ranked.map(\.1.alignment.anchoredWindows).max() ?? 0
@@ -183,12 +236,19 @@ enum LinkedPageTranscriptMapper {
             return Outcome(status: result.alignment.status, isVerdict: true)
         }
 
-        // A feed transcript or a full transcription may have landed meanwhile; it wins.
+        // A feed transcript or a full transcription may have landed meanwhile; it wins. A published transcript lined up
+        // here is replaced only while it is still the untimed one this run read.
         if let latest = try? await reader.read({ try $0.loadItem(id: itemId) }), latest.transcriptId != nil {
-            return Outcome(status: "skipped: transcript arrived meanwhile", isVerdict: true)
+            let stillUntimed = (try? await reader.read({ try $0.untimedPublishedTranscriptText(itemId: itemId) })) ?? nil
+            guard let publishedText, stillUntimed == publishedText else {
+                // An untimed published transcript that landed meanwhile is lined up on the next open, not settled.
+                let untimedArrived = publishedText == nil && stillUntimed != nil
+                return Outcome(status: PodcastTranscriptFollow.arrivedMeanwhileStatus, isVerdict: !untimedArrived)
+            }
         }
         await services.attach(timeline, itemId)
-        return Outcome(status: "attached: \(result.alignment.status)", isVerdict: true)
+        let source = publishedText == nil ? "" : "published transcript "
+        return Outcome(status: "attached: \(source)\(result.alignment.status)", isVerdict: true)
     }
 
     /// No page lined up. That settles the item for this launch whatever the windows heard, so music or a failed read
@@ -201,6 +261,11 @@ enum LinkedPageTranscriptMapper {
         case .thisLaunch:
             return Outcome(status: "\(status); this launch only", isVerdict: true)
         }
+    }
+
+    /// The episode's own untimed published transcript, standing where a page would in a no-match verdict.
+    enum PublishedTranscript {
+        nonisolated static let verdictKey = URL(string: "spokenmargins-published-transcript:untimed")!
     }
 
     /// Items whose linked pages were heard and none lined up, kept across launches with the pages tried, so the same

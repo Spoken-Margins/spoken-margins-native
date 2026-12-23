@@ -4,6 +4,26 @@ import SessionKitPersistence
 import SwiftUI
 import UIKit
 
+/// What "Play from here" does on the Now tab (#5936): the strip beside a sentence and its VoiceOver action both call this,
+/// and so does the app-hosted test (#6744), so the test runs the handler the listener does. It seeks to the sentence's start,
+/// keeping the play state as every other seek does, and moves the scene as the listener's own control before playback's
+/// next offset arrives, so even a jump one sentence ahead while playing turns following on and Back to playing goes.
+/// Nothing happens with no pivot (marks hidden), on the playing sentence itself, while a Margin is recorded or written, or
+/// when the engine refuses the seek. True when playback moved.
+@MainActor
+enum NowSentenceJumpAction {
+    @discardableResult
+    static func perform(toSentence start: Int, pivot: Int?, model: Gate1AppModel, scene: NowSceneController,
+                        margins: [PlaybackLivePassage.Margin]) -> Bool {
+        guard let pivot, start != pivot,
+              !model.rejectNavigationOrSessionMutationWhileRecording("play_from_sentence") else { return false }
+        let moved = MainThreadOperationLabels.shared.scoped("now.sentenceJump") { model.seekText(toCharOffset: start) }
+        guard moved else { return false }
+        scene.move(offset: start, margins: margins, byListenerControl: true)
+        return true
+    }
+}
+
 /// What the Now tab's scene is doing, shared by the playback screen (which sees the scroll) and the passage (which
 /// draws the scene): the scene state and which sentences are on screen (#4453).
 ///
@@ -178,6 +198,23 @@ struct PlaybackLivePassageView: View {
     var noteRevision = 0
     /// Opens a Margin's detail sheet, by the Margin's id (a note's Margin row).
     var openMargin: (String) -> Void = { _ in }
+    /// A podcast's transcript on Now (#6800): what its stored transcript is. Its words always show, lit and followed
+    /// only once they have times; a tap plays from a sentence through the media clock. Nil is an article, PDF or note.
+    var podcastKind: PodcastTranscriptFollow.Kind? = nil
+    /// Where the podcast transcript's segment starts come from: the store, off the main actor. A test supplies its own,
+    /// to have them arrive after the open as they do in the app.
+    var podcastStartsSource: (@MainActor (String) async -> PodcastTranscriptFollow.SegmentStarts?)? = nil
+    /// Where the podcast transcript's segments start, read off the main actor when its scene is built.
+    @State private var podcastStarts: PodcastTranscriptFollow.SegmentStarts?
+    /// The podcast transcript's chapters, placed by time once its starts are read (`PodcastTranscriptFollow.textChapters`).
+    @State private var podcastChapters: [Chapter] = []
+    /// For which item the podcast transcript's starts (and so its chapters) were read. A transcript with times is built
+    /// only once they are, so its scene is built once, split as it will stay (#6800 desk: a scene built whole and then
+    /// split by chapters shrank under the scroll, which ended past its end, "End of this scene").
+    @State private var podcastStartsReadFor: String?
+    private var waitsForPodcastStarts: Bool {
+        podcastKind?.follows == true && podcastStartsReadFor != model.selectedItem.id
+    }
     @State private var sourceIndex = PlaybackLivePassage.SourceIndex(TimelineSourceContent(text: ""))
     @State private var sourceVersion = 0
     /// The item's footnote markers as shown (#5109), scanned once per text.
@@ -203,6 +240,8 @@ struct PlaybackLivePassageView: View {
     /// Each Margin row's preview text, by Margin id, so a row draws without searching the model's Margins.
     @State private var noteMarginPreviewByID: [String: String] = [:]
     @State private var marginRevision = 0
+    /// Bumped by each jump that moved playback (#5936): the selection haptic's trigger.
+    @State private var jumps = 0
 
     /// The row offset last fed to the scene, the clock's last media time, and whether the next change is the listener's
     /// own (a tap on a sentence).
@@ -221,8 +260,9 @@ struct PlaybackLivePassageView: View {
     private var input: Input {
         // A note's scene is its own words: an item refresh (a seek refreshes the item) never rebuilds it.
         if noteWords != nil { return Input(itemID: model.selectedItem.id, text: "", chapters: [], noteRevision: noteRevision) }
-        return Input(itemID: model.selectedItem.id, text: model.selectedItem.text, chapters: model.selectedItem.chapters,
-                     noteRevision: 0)
+        // A podcast's map chapters are placeholders on its text; its transcript is split by its own chapters' times (#6800).
+        let chapters = podcastKind == nil ? model.selectedItem.chapters : podcastChapters
+        return Input(itemID: model.selectedItem.id, text: model.selectedItem.text, chapters: chapters, noteRevision: 0)
     }
     private var isNoteSessionItem: Bool { model.snapshot.itemId == model.selectedItem.id }
     /// The note is the session's item and its own audio is what plays (not a Margin on it).
@@ -260,6 +300,12 @@ struct PlaybackLivePassageView: View {
     private var sourceOffset: Int? {
         // A note's lit row comes from the clock and its own timeline, never the engine's text offset (#4780).
         guard noteWords == nil else { return nil }
+        // A podcast's words light only once they have times: an untimed block's offset is 0 for the whole episode (#6800).
+        if let podcastKind {
+            guard podcastKind.follows else { return nil }
+            return PlaybackLivePassage.sourceOffset(snapshot: model.snapshot, itemID: model.selectedItem.id,
+                                                    isNativeAudio: false, textLength: scene.state?.characterCount ?? 0)
+        }
         return PlaybackLivePassage.sourceOffset(snapshot: model.snapshot, itemID: model.selectedItem.id,
                                          isNativeAudio: model.selectedItem.isNativeAudio,
                                          textLength: scene.state?.characterCount ?? 0)
@@ -270,10 +316,27 @@ struct PlaybackLivePassageView: View {
         // A note's words show whenever there are any, lit or not (#4780).
         // Only a scene built for this note: the shared controller may still hold the last item's for one pass.
         if noteWords != nil { return builtInput == input && !(scene.state?.isEmpty ?? true) }
+        // A podcast's transcript was opened to read: its words show whatever plays (#6800).
+        if podcastKind != nil { return builtInput == input && !(scene.state?.isEmpty ?? true) }
         guard let state = scene.state, !state.isEmpty, model.snapshot.itemId == model.selectedItem.id else { return false }
         return sourceOffset != nil || state.litSentence != nil
     }
     private static let litAnchor = UnitPoint(x: 0.5, y: 0.33)
+
+    /// Where playback is, for the rewind and fast-forward marks beside each sentence (#5936): the playing sentence's start
+    /// (`NowSceneJump.pivot`). Nil hides every mark: while a Margin is recorded or written, while a Margin's voice (on its
+    /// own or inside a Margin moment) or a summary plays, and on a spoken note, whose rows already play on a tap. A moment's
+    /// source lead-in keeps the marks: a jump there is a seek like the scrubber's, which tells the moment the source moved.
+    private var jumpPivot: Int? {
+        let voiceOrSummary = model.playingImportedCommentary != nil || model.playingInterjectionAudioId != nil
+            || model.marginMomentConductor?.isPlayingVoice == true || model.snapshot.skimBridgeState != nil
+        guard NowSceneJump.marksShown(sourcePlaying: sourceOffset != nil, voiceOrSummaryPlaying: voiceOrSummary,
+                                      capturing: model.recordingNavigationIsLocked, isNote: noteWords != nil),
+              let state = scene.state else { return nil }
+        return NowSceneJump.pivot(playingSentenceStart: state.playingSentenceID,
+                                  shownSceneStart: state.shownScene.sentences.first?.start,
+                                  shownIsPlaying: !state.isReadingAnotherScene)
+    }
 
     /// What a note's scene adds to the list; nil for an article or PDF.
     private var noteList: NowSceneList.Note? {
@@ -296,6 +359,7 @@ struct PlaybackLivePassageView: View {
                         cards: scene.cards, clipsVersion: scene.clipsVersion, visibleHeight: scene.visibleHeight,
                         focus: $focusedSentence, openReader: openCurrentSentence,
                         openClip: { selectedClip = $0 },
+                        jumpPivot: jumpPivot, jump: jump(toSentence:),
                         note: note, noteDrawKey: note?.drawKey
                     )
                     .equatable()
@@ -304,13 +368,13 @@ struct PlaybackLivePassageView: View {
             }
             .onAppear {
                 // Back from the picture viewer: the scene, the cards and the listener's place are as they were left.
-                guard builtInput != input || scene.state == nil else { return }
+                guard builtInput != input || scene.state == nil, !waitsForPodcastStarts else { return }
                 rebuild()
                 // Opening Now always starts with following on, at the lit sentence, without a scroll animation, once
                 // its rows are laid out.
                 Task { @MainActor in scrollToLit(animated: false) }
             }
-            .onChange(of: input) { _, _ in rebuild() }
+            .onChange(of: input) { _, _ in if !waitsForPodcastStarts, builtInput != input { rebuild() } }
             .onChange(of: model.selectedItem.timelineSource) { _, value in
                 guard noteWords == nil else { return } // a note's rows are its own words
                 sourceIndex = PlaybackLivePassage.SourceIndex(value, footnotes: footnotes)
@@ -345,6 +409,7 @@ struct PlaybackLivePassageView: View {
             // The tables and figures of a PDF with a picture to show. Found off the main actor, and again when the item's
             // clips are saved; until then there are no cards and the scene is its text, as it always was (#4588).
             .task(id: clipsInput) { await findClips() }
+            .task(id: podcastStartsInput) { await readPodcastStarts() }
             .onReceive(NotificationCenter.default.publisher(for: PDFClipStore.didSaveClipsNotification)
                 .receive(on: DispatchQueue.main)) { notice in
                 if notice.userInfo?[PDFClipStore.itemIdKey] as? String == input.itemID { clipsSaved &+= 1 }
@@ -353,6 +418,7 @@ struct PlaybackLivePassageView: View {
                 TimelineClipViewer(selection: clip)
             }
             .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
+            .sensoryFeedback(.selection, trigger: jumps)
     }
 
     private func rebuild() {
@@ -368,6 +434,9 @@ struct PlaybackLivePassageView: View {
         sourceIndex = PlaybackLivePassage.SourceIndex(model.selectedItem.timelineSource, footnotes: footnotes)
         sourceVersion &+= 1
         updateMargins()
+        // A podcast's transcript is built once its starts are read, after the view appeared: it opens at the lit
+        // sentence, without animation, in its own scroll view (#6800).
+        if podcastKind != nil { Task { @MainActor in scrollToLit(animated: false) } }
     }
 
     /// A note's scene: its sentences as rows, no footnotes or structure, then lit at the clock's time when the note is
@@ -437,6 +506,77 @@ struct PlaybackLivePassageView: View {
         if voiceOverEnabled { focusedSentence = id }
     }
 
+    /// A tap on the strip beside a sentence, or its VoiceOver action (#5936): play from the sentence's start, keeping the
+    /// play state as every other seek does. The scene is moved as the listener's own control before playback's next
+    /// offset arrives, so even a jump one sentence ahead while playing turns following on and Back to playing goes.
+    private func jump(toSentence start: Int) {
+        if let podcastKind {
+            guard jumpPivot != nil, start != jumpPivot,
+                  !model.rejectNavigationOrSessionMutationWhileRecording("play_from_sentence") else { return }
+            // A recording can't seek by text (`seekText` refuses it): the sentence's time, a little early when the
+            // times are spot-checked. It lights when the clock gets there, not before (#6800).
+            guard let startMs = podcastStarts?.startMs(atCharacter: start) else { return }
+            let target = PodcastTranscriptFollow.jumpStartMs(segmentStartMs: startMs, kind: podcastKind)
+            let moved = MainThreadOperationLabels.shared.scoped("now.podcastSentenceJump") { model.seekMedia(toMediaTimeMs: target) }
+            guard moved else { return }
+            jumps &+= 1
+            if voiceOverEnabled { focusedSentence = start }
+            return
+        }
+        // A refused seek changes nothing: no haptic, no focus move, following as it was.
+        guard NowSentenceJumpAction.perform(toSentence: start, pivot: jumpPivot, model: model, scene: scene, margins: margins)
+        else { return }
+        jumps &+= 1
+        if voiceOverEnabled { focusedSentence = start }
+    }
+
+    private struct PodcastStartsInput: Equatable {
+        let itemID: String
+        let kind: PodcastTranscriptFollow.Kind?
+        let textLength: Int
+    }
+    private var podcastStartsInput: PodcastStartsInput {
+        PodcastStartsInput(itemID: model.selectedItem.id, kind: podcastKind, textLength: model.selectedItem.text.utf16.count)
+    }
+
+    /// Where a podcast transcript's segments start, for play-from and its Margins (#6800). Two integer lists cut out by
+    /// SQLite off the main actor; nothing for an article, a note or an untimed block.
+    private func readPodcastStarts() async {
+        let store = model.store
+        guard let podcastKind, podcastKind.follows, store != nil || podcastStartsSource != nil else {
+            if podcastStarts != nil { podcastStarts = nil }
+            // A transcript with times but no store to read them from (a test's model) is built as it is, unsplit.
+            if podcastKind?.follows == true { startsWereRead(for: model.selectedItem.id) }
+            return
+        }
+        let itemID = model.selectedItem.id
+        let starts: PodcastTranscriptFollow.SegmentStarts?
+        if let podcastStartsSource {
+            starts = await podcastStartsSource(itemID)
+        } else if let store {
+            starts = (try? await StoreReader(store).read { try $0.transcriptSegmentStarts(itemId: itemID) }) ?? nil
+        } else {
+            starts = nil
+        }
+        guard !Task.isCancelled, model.selectedItem.id == itemID else { return }
+        podcastStarts = starts
+        // Character offsets, as the scene counts them: read once per load, not per draw.
+        let chapters = PodcastTranscriptFollow.textChapters(
+            mediaChapters: model.selectedItem.mediaChapters, starts: starts, textLength: model.selectedItem.text.count)
+        if chapters != podcastChapters { podcastChapters = chapters }
+        startsWereRead(for: itemID)
+    }
+
+    /// The transcript's starts and chapters are known: its scene is built now, once, or its Margins placed again.
+    private func startsWereRead(for itemID: String) {
+        podcastStartsReadFor = itemID
+        if builtInput != input || scene.state == nil {
+            rebuild()
+        } else {
+            updateMargins()
+        }
+    }
+
     private func updateMargins() {
         if let words = noteWords {
             // A note's Margins are rows after their sentences, placed by segment id; no diamonds (#4780).
@@ -454,6 +594,14 @@ struct PlaybackLivePassageView: View {
             return
         }
         let length = scene.state?.characterCount ?? 0
+        if let podcastKind {
+            // A podcast's own Margins by their media time, once the words have times; friends' wait for #6804 (#6800).
+            margins = podcastKind.follows ? podcastStarts.map { starts in
+                model.marginRows.compactMap { PlaybackLivePassage.Margin(own: $0.interjection, itemID: input.itemID, starts: starts) }
+            } ?? [] : []
+            follow()
+            return
+        }
         // A written-over text's missing passages are not marked; a moved one at its new place (#5523).
         margins = model.selectedItem.drafts.placedForPositions(model.marginRows.map(\.interjection)).compactMap {
             PlaybackLivePassage.Margin(own: $0, itemID: input.itemID, textLength: length)
@@ -467,7 +615,14 @@ struct PlaybackLivePassageView: View {
     private func follow() {
         guard let offset = sourceOffset else {
             // A Margin or summary plays: the scene stays as it was. A change of Margins still needs the last offset.
-            if let lastOffset { scene.move(offset: lastOffset, margins: margins) }
+            if let lastOffset { scene.move(offset: lastOffset, margins: margins); return }
+            // A podcast's transcript was opened to read while its words aren't playing (paused after a relaunch, another
+            // item, an untimed block): its scene is drawn only once moved, so it goes to where the episode is (#6800).
+            if podcastKind != nil {
+                let mediaTimeMs = model.snapshot.itemId == model.selectedItem.id ? model.playbackClock.position.mediaTimeMs : nil
+                let opening = PodcastTranscriptFollow.openingOffset(playingOffset: nil, starts: podcastStarts, mediaTimeMs: mediaTimeMs)
+                scene.move(offset: opening, margins: margins, byListenerControl: true)
+            }
             return
         }
         lastOffset = offset
@@ -541,6 +696,9 @@ private struct NowSceneList: View, Equatable {
     let focus: AccessibilityFocusState<Int?>.Binding
     let openReader: () -> Void
     let openClip: (TimelineClipSelection) -> Void
+    /// The playing sentence's start, for each row's mark (#5936); nil shows no marks.
+    let jumpPivot: Int?
+    let jump: (Int) -> Void
     /// A spoken note's scene (#4780); nil for an article or PDF.
     let note: Note?
     /// `note`'s drawing key, kept apart so `==` reads only Sendable values.
@@ -575,7 +733,7 @@ private struct NowSceneList: View, Equatable {
     nonisolated static func == (lhs: NowSceneList, rhs: NowSceneList) -> Bool {
         lhs.revision == rhs.revision && lhs.lit == rhs.lit && lhs.sourceVersion == rhs.sourceVersion
             && lhs.clipsVersion == rhs.clipsVersion && lhs.visibleHeight == rhs.visibleHeight
-            && lhs.noteDrawKey == rhs.noteDrawKey
+            && lhs.noteDrawKey == rhs.noteDrawKey && lhs.jumpPivot == rhs.jumpPivot
     }
 
     private var hint: String {
@@ -604,7 +762,10 @@ private struct NowSceneList: View, Equatable {
                         } else {
                             NowSceneRow(
                                 sentence: sentence, fragments: sourceIndex.fragments(for: sentence), isLit: sentence.id == litID,
-                                focus: focus, isTappable: true, hint: hint, onTap: { _ in openReader() }
+                                focus: focus, isTappable: true, hint: hint, onTap: { _ in openReader() },
+                                jump: sentence.id == litID ? nil
+                                    : NowSceneJump.direction(rowStart: sentence.start, playingSentenceStart: jumpPivot),
+                                onJump: jump
                             )
                         }
                     case .clip(_, let id):
@@ -661,6 +822,26 @@ private struct NowSceneRow: View {
     let hint: String
     /// Called with the sentence's id: an article opens the reader, a note plays from the sentence.
     let onTap: (Int) -> Void
+    /// Which way a jump to this sentence moves playback (#5936); nil draws no mark and the strip does nothing.
+    var jump: NowSceneJump.Direction? = nil
+    var onJump: (Int) -> Void = { _ in }
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.colorSchemeContrast) private var contrast
+    /// The mark's size, at most 16 pt so it always fits the 18 pt gutter.
+    @ScaledMetric(relativeTo: .caption) private var markSize: CGFloat = 11
+    /// The body text's line height, scaled with Dynamic Type: the diamonds and the mark are centred in it, below the
+    /// text's own padding, so they sit on the sentence's first line at every size (#5936).
+    @ScaledMetric(relativeTo: .body) private var firstLineHeight: CGFloat = 22
+    /// The diamonds' size: a caption glyph's, scaled with Dynamic Type, capped at 16 pt so it stays in the 18 pt gutter.
+    @ScaledMetric(relativeTo: .caption) private var diamondSize: CGFloat = 12
+    /// The height a gutter glyph is laid in (the mark's frame), for centring both on the first line.
+    @ScaledMetric(relativeTo: .caption) private var glyphHeight: CGFloat = 13
+    private var gutterGlyphHeight: CGFloat { min(glyphHeight, 17) }
+    /// The strip is held down: the mark shows at full strength.
+    @State private var stripPressed = false
+    /// Full strength under Increase Contrast or while pressed; otherwise 60%, which is 3.4:1 on the listening surface,
+    /// above the 3:1 a control's glyph needs (#5936 Design).
+    private var markIsStrong: Bool { contrast == .increased || stripPressed }
 
     var body: some View {
         #if DEBUG
@@ -668,16 +849,27 @@ private struct NowSceneRow: View {
         #endif
         HStack(alignment: .top, spacing: 10) {
             VStack(spacing: 5) {
+                if sentence.diamonds.isEmpty, let jump {
+                    // A row with Margins shows only its diamonds; its strip still plays from it (#5936).
+                    Image(systemName: NowSceneJump.symbol(jump))
+                        .font(.system(size: min(markSize, 16), weight: .semibold))
+                        .foregroundStyle(AppColors.watchSecondary.opacity(markIsStrong ? 1 : 0.6))
+                        .frame(height: gutterGlyphHeight)
+                        .accessibilityHidden(true)
+                }
                 ForEach(sentence.diamonds) { diamond in
                     Image(systemName: diamond.origin == .own ? "diamond.fill" : "diamond")
-                        .font(.caption.weight(.semibold))
+                        // Capped like the mark: at AX5 a caption diamond grew to about 48 pt, out of the gutter and over
+                        // the lit sentence's bar (#5936 before captures).
+                        .font(.system(size: min(diamondSize, 16), weight: .semibold))
                         .foregroundStyle(diamond.origin == .own ? AppColors.listeningAccent : Color.blue)
                         .accessibilityLabel(diamond.origin == .own ? "Your Margin" : "Shared Margin")
                         .accessibilityIdentifier("playback.now.passage.margin.\(diamond.id)")
                 }
             }
+            .allowsHitTesting(false)
             .frame(width: 18)
-            .padding(.top, 12)
+            .padding(.top, 10 + max(0, (firstLineHeight - gutterGlyphHeight) / 2))
             Button { onTap(sentence.id) } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(fragments) { fragment in
@@ -710,7 +902,48 @@ private struct NowSceneRow: View {
             .accessibilityRemoveTraits(isTappable ? [] : .isButton)
             .accessibilityFocused(focus, equals: sentence.id)
             .accessibilityIdentifier("playback.now.passage.sentence.\(sentence.id)")
+            .accessibilityActions {
+                if let jump {
+                    Button(NowSceneJump.actionName(jump)) { onJump(sentence.id) }
+                }
+            }
         }
+        // Behind the row, so the strip is the row's full height; the gutter above it lets taps through.
+        .background(alignment: .leading) {
+            if let jump { jumpStrip(jump) }
+        }
+    }
+
+    /// The strip that plays from this sentence (#5936): the gutter, the spacing after it and the page margin to its left,
+    /// the row's full height (rows are at least 44 pt), ending where the sentence's own button begins, so the two never
+    /// overlap. Hidden from VoiceOver, which has the row's action instead.
+    private func jumpStrip(_ jump: NowSceneJump.Direction) -> some View {
+        // The page margin (22 compact, 36 regular) less 6 pt kept clear of the screen edge.
+        let reach: CGFloat = horizontalSizeClass == .regular ? 30 : 16
+        return Button { onJump(sentence.id) } label: {
+            Color.clear
+                .frame(width: 18 + 10 + reach)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(NowSceneJumpStripStyle(pressed: $stripPressed))
+        .padding(.leading, -reach)
+        .accessibilityHidden(true)
+        .accessibilityShowsLargeContentViewer {
+            Label("Play from here", systemImage: NowSceneJump.symbol(jump))
+        }
+        .accessibilityIdentifier("playback.now.passage.jump.\(sentence.id)")
+    }
+}
+
+/// The strip draws nothing of its own; while it is pressed the row's mark goes to full strength, as the Design asks, so
+/// the finger sees the target.
+private struct NowSceneJumpStripStyle: ButtonStyle {
+    @Binding var pressed: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .onChange(of: configuration.isPressed) { _, isPressed in pressed = isPressed }
     }
 }
 

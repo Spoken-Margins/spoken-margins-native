@@ -88,7 +88,9 @@ extension Gate1AppModel {
     /// and those words are saved as the written answer there.
     func answerDecisionAtItsPlace(_ record: ImportedCommentaryInterjection, in layer: ImportedCommentaryLayer, words: String) {
         guard !rejectNavigationOrSessionMutationWhileRecording("answer_decision"), layer.isStopLayer, record.decision != nil,
-              moveToReplyPlace(of: record, in: layer) else { return }
+              moveToReplyPlace(of: record, in: layer, whenTermsAccepted: { model in
+                  model.answerDecisionAtItsPlace(record, in: layer, words: words)
+              }) else { return }
         answerDecision(record, in: layer, words: words)
     }
 

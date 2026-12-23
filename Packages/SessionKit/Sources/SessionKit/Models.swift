@@ -1021,6 +1021,12 @@ public enum MediaTimelineAnchorResolver {
             .sorted { $0.startMs < $1.startMs }
             .last
         let segmentIndex = segment.flatMap { selected in sortedSegments.firstIndex(where: { $0.id == selected.id }) }
+        // An untimed published transcript is one block for the whole episode: no words at all beat wrong ones (#6800).
+        if SourceTranscriptParsing.isUntimedBlock(segmentId: segment?.id) {
+            return MediaResolvedAnchor(
+                mediaTimeMs: clampedTime, chapterId: chapter?.id, transcriptSegmentId: segment?.id,
+                startChar: 0, endChar: 0, anchorBefore: "", anchorAfter: "", playbackRateObserved: playbackRateObserved)
+        }
         let nextSegmentText = segmentIndex.flatMap { index -> String? in
             guard sortedSegments.indices.contains(index + 1) else { return nil }
             return sortedSegments[index + 1].text

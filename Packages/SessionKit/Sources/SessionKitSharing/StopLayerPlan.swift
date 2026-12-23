@@ -372,6 +372,14 @@ public enum StopLayerPlan {
             return "Replaces the \(count == 1 ? "stop" : "\(count) stops") from \(contributorName)."
         }
 
+        /// What the listener told their AI about reading the stops (#6476), above Add: "Claude's notes are read aloud
+        /// when you reach them." or "Claude's notes show with a tone when you reach them.". Nil when the reply doesn't say
+        /// (the set follows the item's Autoplay), or when there is nothing to add.
+        public var readingLine: String? {
+            guard hasStopsToAdd, let readAloud = reply.readAloud else { return nil }
+            return StopLayerPlan.readingLine(readAloud: readAloud, contributor: contributorName)
+        }
+
         /// "5 stops added. Skim forward goes to the next one."
         public var addedAnnouncement: String {
             "\(rows.count == 1 ? "1 stop" : "\(rows.count) stops") added. Skim forward goes to the next one."
@@ -405,6 +413,12 @@ public enum StopLayerPlan {
         public func addedSummary(itemTitle: String) -> String {
             "\(rows.count == 1 ? "1 stop" : "\(rows.count) stops") added to \(StopLayerPlan.quotedTitle(itemTitle))."
         }
+    }
+
+    /// "Claude's notes are read aloud when you reach them.", "Your AI's notes show with a tone when you reach them."
+    public static func readingLine(readAloud: Bool, contributor: String) -> String {
+        let owner = contributor == "your AI" ? "Your AI's" : contributor == "a friend" ? "Your friend's" : "\(contributor)'s"
+        return readAloud ? "\(owner) notes are read aloud when you reach them." : "\(owner) notes show with a tone when you reach them."
     }
 
     public static func setTitle(count: Int, contributor: String, decisions: Int = 0) -> String {
@@ -548,7 +562,9 @@ public enum StopLayerPlan {
     /// (`QuoteLinkStops.isTimePlaced`, #6376) are their own set: they share the AI's maker and `by`, but a list's stops
     /// must neither be skipped because of them nor replace them.
     private static func sameContributor(_ layer: ImportedCommentaryLayer, _ reply: StopLayerReply) -> Bool {
-        !QuoteLinkStops.isTimePlaced(layer) && layer.stopMaker == reply.madeBy && (layer.displayLabel ?? "") == (reply.by ?? "")
+        // A podcast taster's set (#6491) is the app's own: a pasted list "by Spoken Margins" never replaces it.
+        !PodcastTasterStops.isTimePlaced(layer) && !QuoteLinkStops.isTimePlaced(layer)
+            && layer.stopMaker == reply.madeBy && (layer.displayLabel ?? "") == (reply.by ?? "")
     }
 
     static func stopNumber(_ record: ImportedCommentaryInterjection) -> Int {
@@ -566,7 +582,7 @@ public enum StopLayerPlan {
             itemIdentity: identity, displayLabel: preview.reply.by, importedAt: now,
             integrityStatus: .integrityCheckedUnsigned,
             sourceResolutionStatus: preview.nothingFound ? .unavailable : .resolved,
-            isEnabled: true, resolvedRecipientEditionSHA256: preview.editionSHA256)
+            isEnabled: true, revealMode: preview.reply.revealMode, resolvedRecipientEditionSHA256: preview.editionSHA256)
         let stops = zip(preview.entry.stops, preview.resolutions).enumerated().map { index, pair in
             stopRecord(layerId: layerId, number: index + 1, stop: pair.0, resolution: pair.1, now: now)
         }
@@ -610,6 +626,8 @@ public enum StopLayerPlan {
             if same.isLiveStopLayer { return .alreadyThere(layerId: same.id) }
             same.deletedAt = nil
             same.isEnabled = true
+            // The listener's latest word to their AI on reading wins; a reply that says nothing keeps the set's own.
+            if let mode = preview.reply.revealMode { same.revealMode = mode }
             try store.saveImportedCommentaryLayer(same)
             try removeOthers(of: preview, keeping: same.id, store: store, now: now)
             return .restored(layerId: same.id)
@@ -668,7 +686,7 @@ public enum StopLayerPlan {
         let layer = ImportedCommentaryLayer(
             id: newLayerId, itemId: itemId, packageDigest: digest, packageId: digest, itemIdentity: identity,
             displayLabel: reply.by, importedAt: now, integrityStatus: .integrityCheckedUnsigned,
-            sourceResolutionStatus: .pending, isEnabled: true)
+            sourceResolutionStatus: .pending, isEnabled: true, revealMode: reply.revealMode)
         let stops = entry.stops.enumerated().map { index, stop in
             stopRecord(layerId: newLayerId, number: index + 1, stop: stop, resolution: ImportedAnchorResolution(evidenceClass: .unresolved), now: now)
         }
@@ -683,7 +701,10 @@ public enum StopLayerPlan {
     /// Whether a stored set needs placing against `textEditionSHA256` (the item's text now): it is waiting for its text,
     /// or it was placed on another edition of the text.
     public static func needsPlacement(_ layer: ImportedCommentaryLayer, textEditionSHA256: String?) -> Bool {
-        guard layer.isStopLayer, layer.deletedAt == nil, !QuoteLinkStops.isTimePlaced(layer), let textEditionSHA256 else { return false }
+        // A podcast taster's stop (#6491) and a quote link's kept notes (#6376) are placed by time in the audio: a
+        // transcript that later becomes the item's text must not re-place them by characters, which would drop their time.
+        guard layer.isStopLayer, layer.deletedAt == nil, !PodcastTasterStops.isTimePlaced(layer), !QuoteLinkStops.isTimePlaced(layer),
+              let textEditionSHA256 else { return false }
         if layer.sourceResolutionStatus == .pending { return true }
         return layer.resolvedRecipientEditionSHA256 != textEditionSHA256
     }

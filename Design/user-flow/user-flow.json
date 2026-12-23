@@ -1815,7 +1815,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "The tile's help line tells a new listener about 'A Listening Edition collection (.json) or a Margins packet (.spokenmargins)' (ExperienceAddSourceFlow.swift:401), expert-only formats on a first-day screen.",
+   "notes": "The tile's help line tells a new listener about 'A Listening Edition collection (.json) or a Margins packet (.spokenmargins)' (ExperienceAddSourceFlow.swift:401), expert-only formats on a first-day screen. A picked folder names what it left out (#6518): its collection ends with a Not added group, each file to fix with its fix (LibraryFolderSkip), pictures and other files named in folded lines, and Choose the folder again.",
    "role": "step",
    "distinct_because": "starts from a file in Files, not a link"
   },
@@ -2030,10 +2030,12 @@
     "terminal": null
    },
    "feeds": [
+    "essay-page",
     "now-playing-player",
     "play-queue"
    ],
    "fed_by": [
+    "assignment-keep-together",
     "following-collections",
     "link-list-arrival",
     "quick-folder"
@@ -3072,7 +3074,7 @@
     "design_ref": "#5689 Design 2026-12-02; #5637 Design 2026-12-02"
    },
    "status": "shipped",
-   "notes": "NextMarginPill.swift:4-7. Same job as Skip to your Margins on the item screen; the two sit on different screens. #5803: over the compact dock on Timeline and Margins the pill has a lane of its own, so the list ends above it; it still floats over Now. #5623: on its side, on Timeline and Margins, the pill has a lane in the controls column when it fits whole; it floats over Now, and over the pane when the column has no room. On its side, on Timeline and Margins, the pill outranks the title for the column's room (#5623). Web (#5857): after the last of a sender's Margins, once every one was heard, the pill says 'That was X's last Margin'; a tap hides it, and it waits for the answer row and the app card.",
+   "notes": "NextMarginPill.swift:4-7. Same job as Skip to your Margins on the item screen; the two sit on different screens. #5803: over the compact dock on Timeline and Margins the pill has a lane of its own, so the list ends above it; it still floats over Now. #5623: on its side, on Timeline and Margins, the pill has a lane in the controls column when it fits whole; it floats over Now, and over the pane when the column has no room. On its side, on Timeline and Margins, the pill outranks the title for the column's room (#5623). Web (#5857): after the last of a sender's Margins, once every one was heard, the pill says 'That was X's last Margin'; a tap hides it, and it waits for the answer row and the app card. Web (#6682): the pill no longer floats; it sits in a lane at the top of the bottom dock whose room is always kept, on Now and Margins, taking turns with the answer row and Sent.",
    "role": "step"
   },
   {
@@ -3225,6 +3227,54 @@
    "notes": "Closed issue. #5552: the source note has no back link into the app, so pkm.linked (back into the app) is not reached. #5553: switches hidden behind a status-looking row.",
    "role": "step",
    "distinct_because": "a different destination: an Obsidian vault with links"
+  },
+  {
+   "id": "margin-project-filing",
+   "name": "File each Margin in a project (on-device suggestions)",
+   "job": "get margins into my notes",
+   "use_cases": [
+    "meetings",
+    "pkm"
+   ],
+   "stage": "expert",
+   "shown_from": "expert",
+   "needs": [
+    "c.first_margin"
+   ],
+   "before": "pkm.destination_set",
+   "after": "pkm.note_written",
+   "entry": {
+    "screen": "PlaybackMarginsView",
+    "taps_from_launch": 2,
+    "cite": "MarginFilingViews.swift:18"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "each filed Margin written into its project's folder, one note per item holding only that project's Margins (the #6004 writer)",
+    "returns_via": null,
+    "terminal": "the project's folder IS the destination; the chip on each Margin says where it went and re-files it"
+   },
+   "feeds": [],
+   "fed_by": [
+    "record-margin-button"
+   ],
+   "siblings": [
+    "notes-folder-destination",
+    "obsidian-linked-notes"
+   ],
+   "origin": {
+    "issue": "#6061",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "https://github.com/Spoken-Margins/spoken-margins-native/issues/6061#issuecomment-7849040438"
+   },
+   "status": "armed",
+   "notes": "A project is a grown notes folder with filedOnly, saved in ProjectFolders.json. Suggestions from FoundationModels on the phone only; no chip until a project exists. New Project in Settings > Notes & Files and in the chip's menu.",
+   "role": "step",
+   "passes": [
+    "pkm.note_written"
+   ],
+   "distinct_because": "sorts each Margin among the listener's own notes folders; it writes through the same grown notes writer, not a new way out"
   },
   {
    "id": "offline-storage",
@@ -4872,7 +4922,8 @@
    ],
    "siblings": [
     "footnote-card",
-    "timeline-and-pictures"
+    "timeline-and-pictures",
+    "now-text-jump"
    ],
    "origin": {
     "issue": "#1547 (bug fix; feature predates it)",
@@ -4883,6 +4934,55 @@
    "status": "shipped",
    "notes": "Two doors: tap a passage on the Now pane (PlaybackScreen.swift:268) or the Text icon inside Listening options (PlaybackScreen.swift:1254). Find in text sits only on the Timeline pane's toolbar (PlaybackScreen.swift:476).",
    "role": "control"
+  },
+  {
+   "id": "now-text-jump",
+   "name": "Play from a sentence on Now",
+   "job": "find a place in an item",
+   "use_cases": [
+    "articles",
+    "papers"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "c.first_sound"
+   ],
+   "before": "art.listening",
+   "after": "art.listening",
+   "entry": {
+    "screen": "PlaybackScreen",
+    "taps_from_launch": 1,
+    "cite": "PlaybackLivePassageView.swift (NowSceneRow.jumpStrip)"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "playback moves to a sentence",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "record-margin-button",
+    "written-margin"
+   ],
+   "fed_by": [
+    "now-playing-player"
+   ],
+   "siblings": [
+    "source-text-peek",
+    "timeline-and-pictures",
+    "footnote-card"
+   ],
+   "origin": {
+    "issue": "#5936",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#5936 Design 2026-12-21 (https://claude.ai/artifact/Rs3tafyK9SkgFiv4YYoLtr)"
+   },
+   "status": "merged-unproven",
+   "notes": "A rewind or fast-forward mark in the gutter of every sentence but the playing one; a tap on that strip seeks to the sentence's start and keeps the play state. A row with a Margin shows its diamond instead. The sentence tap still opens the reader.",
+   "role": "control",
+   "distinct_because": "the only door at sentence grain from the text being read"
   },
   {
    "id": "spoken-note",
@@ -5258,7 +5358,7 @@
    },
    "output": {
     "kind": "in_app",
-    "what": "spoken Margin (or Lock Screen Mark) filed onto the live session, the playing item or a quick session",
+    "what": "spoken Margin (or Lock Screen Mark, or a Watch Mark) filed onto the live session, the playing item or a quick session",
     "returns_via": null,
     "terminal": null
    },
@@ -5455,7 +5555,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Link opens app.spokenmargins.com (flow-map WebArrivalOpening Arrival.tsx:286); listen-here card for articles/PDFs (#5265, ArrivalListen.tsx:252); Report this link on every arrival (s039). On an audience link (#6012, server header X-SM-Link-Audience) every answer composer says the creator and Spoken Margins hear the answer before Send. Guess: issue that created the web listener predates the shallow git history.",
+   "notes": "Link opens app.spokenmargins.com (flow-map WebArrivalOpening Arrival.tsx:286); listen-here card for articles/PDFs (#5265, ArrivalListen.tsx:252); Report this link on every arrival (s039). On an audience link (#6012, server header X-SM-Link-Audience) every answer composer says the creator and Spoken Margins hear the answer before Send. #6417: a tapped start whose Margin placement finds behind the playhead plays it at once, never moving the playhead. Guess: issue that created the web listener predates the shallow git history.",
    "role": "step",
    "distinct_because": "a friend with no app, in a browser"
   },
@@ -5962,6 +6062,96 @@
    "notes": "One tap on a link the AI wrote in the chat (https://spokenmargins.com/q#episode=...&quote=...), docs/quote-links.md. A fifth door for this job (F4), with its reason: the other four (Your AI's Paste row, rules-paste-reply, pasted-assistant-response, the Library's AI reply card) carry whole lists that need a copy step; this one is one tap in the chat for one episode at one second, which no paste can match on a phone. Not a new format: a one-entry link list with stops (QuoteLink.linkListJSON). Behind SM_QUOTE_LINKS (Debug on, Release off); a build without it hands the link to the web listener (Gate1AppModel+QuoteLink.swift). The card is PlaybackQuoteLinkCard.swift in the Now tab's Nearby Margins slot (PlaybackNowView.swift).",
    "role": "step",
    "distinct_because": "one tap on a link in the AI's chat, for one moment in one episode, with no copy or paste"
+  },
+  {
+   "id": "assignment-keep-together",
+   "name": "Keep these together? (several documents picked at once)",
+   "job": "add something to my library",
+   "use_cases": [
+    "papers"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "pap.none"
+   ],
+   "before": "pap.none",
+   "after": "pap.added",
+   "entry": {
+    "screen": "AssignmentKeepTogetherSheet",
+    "taps_from_launch": 3,
+    "cite": "AssignmentKeepTogetherSheet.swift:1"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "one Library collection named for the assignment, the assignment first and marked; first run plays it"
+   },
+   "feeds": [
+    "library-collections",
+    "essay-page"
+   ],
+   "fed_by": [
+    "import-from-files",
+    "first-run-pick"
+   ],
+   "siblings": [
+    "import-from-files"
+   ],
+   "origin": {
+    "issue": "#6007",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#6007 Design 2026-12-18"
+   },
+   "status": "shipped",
+   "notes": "Only when a pick saves two or more documents; Add them separately is today's result. The assignment guess reads file names (AssignmentPick).",
+   "role": "step"
+  },
+  {
+   "id": "essay-page",
+   "name": "Your page to write from (collection screen, Word file)",
+   "job": "get margins into my notes",
+   "use_cases": [
+    "papers"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "pap.answered"
+   ],
+   "before": "pap.answered",
+   "after": "pap.exported",
+   "entry": {
+    "screen": "LibraryCollectionScreen",
+    "taps_from_launch": 2,
+    "cite": "EssayPageCard.swift:1"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "one .docx of the collection's Margins in the listener's own words, each under its quoted, cited passage, via share sheet",
+    "returns_via": "revised-drafts-reimport",
+    "terminal": "the student writes the essay in their own tool"
+   },
+   "feeds": [],
+   "fed_by": [
+    "assignment-keep-together",
+    "library-collections"
+   ],
+   "siblings": [
+    "margins-export-menu",
+    "batch-export-sessions",
+    "pdf-word-comment-export"
+   ],
+   "origin": {
+    "issue": "#6007",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#6007 Design 2026-12-18"
+   },
+   "status": "shipped",
+   "notes": "The only door that gathers one assignment's Margins from several items into one Word page with each passage quoted and cited; #5874's one export door should take it as a destination. Never the tidy text; Margins without words are counted, not written.",
+   "role": "step",
+   "distinct_because": "One assignment's Margins from several items in one Word page, each under its quoted, cited passage, for writing an essay; no other door gathers by assignment or writes Word (#6007)."
   }
  ],
  "new_listener_path": {

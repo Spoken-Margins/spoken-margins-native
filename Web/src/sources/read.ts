@@ -1,6 +1,6 @@
 // The read path for feeds and pages (owner, 2026-10-30): the browser's own `fetch` first. Only when that fails
 // because the site doesn't allow browser reads (CORS) or the network refuses, ask the listener once and then
-// read through the Spoken Margins server's relay, which keeps nothing.
+// read through the Spoken Margins server's relay, which keeps a public feed for up to half an hour and never a link that looks private (#6458).
 //
 // A Substack post page is read only when the listener taps that post (owner, 2026-10-21), so `readUrl` refuses a
 // post page unless the caller passes `reason: 'listener-tap'`.
@@ -125,6 +125,12 @@ export interface ReadOptions {
   reason?: ReadReason;
   /** Largest body to accept. Default 4 MiB for a page, like the iPhone app. */
   maxBytes?: number;
+  /**
+   * A read the listener asked for by tapping refresh (#6544): through the relay it sends `fresh=1`, so the server
+   * answers from its feed memory only when that copy was confirmed in the last minute, and otherwise asks the
+   * publisher. Every other read leaves it off and may get a copy up to half an hour old.
+   */
+  fresh?: boolean;
 }
 
 export interface ReadResult {
@@ -154,8 +160,8 @@ function relayFinalUrl(response: Response): string | undefined {
 
 export const DEFAULT_MAX_BYTES = 4 * 1024 * 1024;
 
-export function relayUrl(relayBase: string, target: string): string {
-  return `${relayBase.replace(/\/+$/, '')}/api/v1/relay?url=${encodeURIComponent(target)}`;
+export function relayUrl(relayBase: string, target: string, options: { fresh?: boolean } = {}): string {
+  return `${relayBase.replace(/\/+$/, '')}/api/v1/relay?url=${encodeURIComponent(target)}${options.fresh ? '&fresh=1' : ''}`;
 }
 
 async function readBody(response: Response, maxBytes: number): Promise<string> {
@@ -198,7 +204,7 @@ export async function readUrl(url: string, options: ReadOptions = {}): Promise<R
   if (!options.relayBase) throw new RelayNotConfigured();
   let relayed: Response;
   try {
-    relayed = await doFetch(relayUrl(options.relayBase, url), { credentials: 'omit' });
+    relayed = await doFetch(relayUrl(options.relayBase, url, { fresh: options.fresh }), { credentials: 'omit' });
   } catch {
     throw new RelayUnreachable();
   }

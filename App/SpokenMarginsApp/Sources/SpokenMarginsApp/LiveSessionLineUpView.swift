@@ -182,7 +182,8 @@ struct LiveSessionLineUpView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if hearURL != nil {
                 Button { hear(placed.offsetMs) } label: {
-                    Image(systemName: "play.fill").frame(width: 44, height: 44)
+                    // The card's text colour, not the app's evergreen tint, which turns pale in dark mode (#6739).
+                    Image(systemName: "play.fill").foregroundStyle(AppColors.interjectText).frame(width: 44, height: 44)
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel("Hear the recording at \(LiveSessionPositionMap.clock(placed.offsetMs))")

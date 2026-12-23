@@ -15,7 +15,8 @@ struct ListenBackNowView: View {
         let at = model.snapshot.currentMediaTimeMs ?? 0
         VStack(alignment: .leading, spacing: 16) {
             if let episode = week.episode {
-                if model.snapshot.phase == .finished || at >= episode.durationMs - 1_000 {
+                // The opening's file ends in silence while the rest is made: its end is not the week's (#6498).
+                if !week.isOpeningInPlayer, model.snapshot.phase == .finished || at >= episode.durationMs - 1_000 {
                     end(episode)
                 } else {
                     margin(episode, at: at)
@@ -103,7 +104,7 @@ struct ListenBackNowView: View {
                     Text(meta(row, episode: episode, number: number, at: at))
                 }
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(AppColors.ochreText)
+                .foregroundStyle(AppColors.captureOchreText)
                 Text(words.isEmpty ? MarginsReadingView.wordsComing : words)
                     .font(.system(size: 18, design: .serif))
                     .foregroundStyle(AppColors.interjectText)
@@ -111,7 +112,7 @@ struct ListenBackNowView: View {
                 if week.thoughtAnswering == ListenBackItem.marginKey(row.interjection) {
                     Text("✓ Thought saved")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(AppColors.evergreen)
+                        .foregroundStyle(AppColors.captureEvergreen)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                         .accessibilityIdentifier("listenBack.thoughtSaved")
                 }
@@ -198,7 +199,7 @@ struct ListenBackNowView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text([row.itemTitle, row.interjection.hasPlace ? row.placeDescription() : "", "today"]
                                 .filter { !$0.isEmpty }.joined(separator: " · "))
-                            .font(.footnote.weight(.semibold)).foregroundStyle(AppColors.ochreText)
+                            .font(.footnote.weight(.semibold)).foregroundStyle(AppColors.captureOchreText)
                         Text(row.fullText.isEmpty ? MarginsReadingView.wordsComing : row.fullText)
                             .font(.system(.body, design: .serif)).foregroundStyle(AppColors.interjectText)
                             .fixedSize(horizontal: false, vertical: true)
@@ -254,7 +255,7 @@ struct ListenBackNowView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text([row.itemTitle, row.interjection.hasPlace ? row.placeDescription() : ""]
                             .filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.footnote.weight(.semibold)).foregroundStyle(AppColors.ochreText)
+                        .font(.footnote.weight(.semibold)).foregroundStyle(AppColors.captureOchreText)
                     Text(row.fullText.isEmpty ? MarginsReadingView.wordsComing : row.fullText)
                         .font(.system(.body, design: .serif)).foregroundStyle(AppColors.interjectText)
                         .fixedSize(horizontal: false, vertical: true)
