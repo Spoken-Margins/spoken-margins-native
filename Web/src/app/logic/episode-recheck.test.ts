@@ -3,9 +3,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Episode, Margin, Show } from '../../shared/model.ts';
-import { readPacket } from '../../packet/read.ts';
-import { writePacket } from '../../packet/write.ts';
-import { writtenMargins } from '../../packet/fixtures.ts';
 import type { PacketRead } from '../ports.ts';
 import { cueFor } from './arrival.ts';
 import { EPISODE_NOT_LISTED } from './episode-failure.ts';
@@ -69,19 +66,4 @@ test('the packet’s feed is kept on a friend’s episode, and on a copy already
   const has = placeImport(packet, [holder], [{ ...kept, sourceFeedUrl: 'https://feeds.example/first.rss' }], 'NOW');
   assert.equal(has.newEpisode, false);
   assert.equal(has.episode.sourceFeedUrl, 'https://feeds.example/first.rss');
-});
-
-test('a reply from a friend’s episode names the feed their packet named, and the reader keeps it', async () => {
-  const episode: Episode = { id: 'shared:Sam#g1', showId: 'shared:Sam', title: 'Ep 1', guid: 'g1', audioUrl: 'https://cdn.example/new.mp3', audioOrigin: 'podcast-enclosure', sourceFeedUrl: 'https://feeds.example/show.rss' };
-  const written = await writePacket(episode, writtenMargins(), {});
-  const back = await readPacket(written.bytes);
-  assert.equal(back.item.source?.canonicalURL, 'https://feeds.example/show.rss');
-  assert.equal(back.item.source?.sourceType, 'podcast_feed');
-  assert.equal(back.episode.sourceFeedUrl, 'https://feeds.example/show.rss');
-  // A followed show's own feed wins.
-  const own = await readPacket((await writePacket(episode, writtenMargins(), { show: followed })).bytes);
-  assert.equal(own.episode.sourceFeedUrl, followed.feedUrl);
-  // A private-looking feed link is never written into a packet.
-  const privateFeed = await readPacket((await writePacket({ ...episode, sourceFeedUrl: 'https://feeds.example/show.rss?token=abcdef0123456789abcdef' }, writtenMargins(), {})).bytes);
-  assert.equal(privateFeed.item.source, undefined);
 });

@@ -13,8 +13,8 @@ const vector = JSON.parse(
   readFileSync(fileURLToPath(new URL('../../research/B4/contracts/fixtures/share-link-sealing-vector.json', import.meta.url)), 'utf8'),
 );
 const KEY: string = vector.keyFragment;
-// vectorvoice01's packet names its audio at https://example.com/podcast/episode-1.mp3 and its show's feed at FEED.
-const LINK = `${STUB}/l/vectorvoice01#${KEY}`;
+// vectorfeedmv's packet names its audio at https://example.com/podcast/episode-1.mp3 and its show's feed at FEED.
+const LINK = `${STUB}/l/vectorfeedmv#${KEY}`;
 const APPLE_LINK = `${STUB}/l/vectorapplemv#${KEY}`;
 const EPISODE = 'Episode 1 (example episode)';
 const APPLE_TITLE = 'People, Parks, and Policy with RFF’s Margaret Walls';

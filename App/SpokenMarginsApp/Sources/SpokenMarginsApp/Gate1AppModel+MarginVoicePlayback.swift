@@ -103,6 +103,7 @@ extension Gate1AppModel {
         importedCommentaryAutoPlayTask?.cancel()
         importedCommentaryAutoPlayTask = nil
         pendingImportedCommentary = nil
+        diagnostics["sharedCard.left"] = "\(dismissed.id) \(SharedCardClock.now)" // with sharedCard.armed: how long it stayed (#6350)
         let returnsSource = sharedMarginReturn.promptDismissed()
         if returnsSource, snapshot.status == .paused {
             resumePlayback(returningFromMargin: true)
@@ -264,8 +265,13 @@ extension Gate1AppModel {
         refreshMarginRowsInBackground()
     }
 
-    func stopImportedCommentaryPlayback(resumeSource: Bool) {
+    func stopImportedCommentaryPlayback(resumeSource: Bool, file: StaticString = #fileID, line: UInt = #line) {
+        // Who stopped a friend's voice, and the item's state then (#6777): a voice gone from the card can be traced to one call.
+        if let playing = playingImportedCommentary {
+            diagnostics["sharedVoice.stopped"] = "\(playing.id) by \(file):\(line) source:\(snapshot.status.rawValue) \(SharedCardClock.now)"
+        }
         if marginVoiceHeldForRecording?.kind == .shared { marginVoiceHeldForRecording = nil } // nothing is held once the voice is gone (#1672)
+        marginCapture.voiceHeldForWriting = nil // nor kept for after a written Margin (#6777)
         let returnsSource = sharedMarginReturn.returnsSourceWhenVoiceEnds(resumeSource: resumeSource)
         stopInterjectionAudioPlayback()
         marginVoicePlayer.forgetSharedMargin()
@@ -274,6 +280,7 @@ extension Gate1AppModel {
     }
 
     func reconcileImportedCommentary(previous: SessionSnapshot, current: SessionSnapshot) {
+        noteSharedMarginsReached(previous: previous, current: current) // before an offer below starts a voice and the memory with it (#6350)
         // Margins crossed together are offered one after another (#918). None is offered over a review of new
         // Margins (#474): its lead-ins cross Margins already heard, and an offer would pause the review.
         let nothingElseIsGoing = playingImportedCommentary == nil
@@ -320,6 +327,7 @@ extension Gate1AppModel {
             revealMode: effectiveRevealMode(prompt), arrival: arrival, assistiveTechnologyRunning: AssistiveTechnology.isRunning)
         FeedbackBannerHold.marginCard.setTouched(false) // a touch on the card before can't carry over; focus stays where it is
         sharedMarginOffers.toneOnlyCardID = style.isToneOnly && style.expiresAfterMs == nil ? prompt.id : nil
+        sharedMarginOffers.pendingCardStyle = style
         let pausesSource = sourceWasPlaying && style.pausesSource
         sharedMarginReturn.promptShown(sourceWasPlaying: pausesSource)
         if pausesSource, snapshot.status.isPlaybackActive { pause() }
@@ -327,21 +335,49 @@ extension Gate1AppModel {
         silentMarginLanding = nil // a Margin that sounds, or waits to, takes the silent one's card (#4934)
         noteStopTrailCrossing(prompt.interjection.id) // a trail stop's card counts the trail (#5872)
         pendingImportedCommentary = prompt
+        armCardTimer(prompt, style: style)
+    }
+
+    /// A card a Margin held while it was made gets its own timer back (#6350).
+    func rearmPendingCard(_ prompt: ImportedCommentaryPrompt, style: SharedMarginPromptStyle) {
+        guard pendingImportedCommentary?.id == prompt.id else { return }
+        armCardTimer(prompt, style: style)
+    }
+
+    /// The source reached shared Margins' places (#6350): the Margin heard before them is no longer the one a new Margin
+    /// answers. Every tick, and the tap's own pause, which no tick sees. Reads nothing unless a Margin was heard.
+    func noteSharedMarginsReached(previous: SessionSnapshot, current: SessionSnapshot) {
+        guard let itemId = current.itemId, itemId == selectedItem.id,
+              marginCapture.sharedReplyMemory.reply(forItem: itemId, at: Date()) != nil else { return }
+        let reached = SharedMarginPrompts.crossed(prompts: importedCommentaryPrompts(includeAnnounced: true), previous: previous, current: current)
+        if !reached.isEmpty { marginCapture.sourceReached(reached) }
+    }
+
+    /// The card's auto-play delay, or a tone-only card's time to be tapped: one task for both.
+    private func armCardTimer(_ prompt: ImportedCommentaryPrompt, style: SharedMarginPromptStyle) {
         importedCommentaryAutoPlayTask?.cancel()
         importedCommentaryAutoPlayTask = nil
-        // One task for both: the auto-play delay, or the tone-only card's time to be tapped.
         let autoPlays = style.autoPlayAfterMs != nil
+        diagnostics["sharedCard.armed"] = "\(prompt.id) \(style.autoPlayAfterMs.map { "plays:\($0)" } ?? style.expiresAfterMs.map { "expires:\($0)" } ?? "waits") \(SharedCardClock.now)"
         if let waitMs = style.autoPlayAfterMs ?? style.expiresAfterMs {
             importedCommentaryAutoPlayTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(waitMs))
                 guard !Task.isCancelled, let self,
                       self.pendingImportedCommentary?.id == prompt.id else { return }
                 if autoPlays {
+                    // A Margin started in the auto-play's moment owns the sound: the friend's voice never starts over the
+                    // recording. The Margin holds the card and gives it back when it is done (#6350).
+                    guard !self.recordingNavigationIsLocked else {
+                        // Not a silent return: the Margin being started holds the card, so its end settles it (#6350 audit).
+                        self.holdPendingCardForCapture()
+                        return
+                    }
                     self.hangTelemetry.labels.scoped("importedCommentaryAutoPlay") { self.listenToPendingImportedCommentary(byListener: false) }
                 } else {
                     // A listener still touching the card, or with focus on it, keeps it (#3720).
                     try? await FeedbackBannerHold.marginCard.waitWhileHeld()
                     guard !Task.isCancelled, self.pendingImportedCommentary?.id == prompt.id else { return }
+                    self.diagnostics["sharedCard.expired"] = "\(prompt.id) \(SharedCardClock.now)"
                     self.skipPendingImportedCommentary()
                 }
             }
@@ -541,6 +577,7 @@ extension Gate1AppModel: MarginVoicePlayerHost {
     }
 
     func marginVoiceSharedPlaybackEnded() {
+        diagnostics["sharedVoice.endedAt"] = "\(marginVoicePlayer.sharedClockLine) \(SharedCardClock.now)" // #6777
         stopImportedCommentaryPlayback(resumeSource: true)
         offerNextMarginWaitingForTheEnd()
     }
@@ -730,7 +767,10 @@ extension Gate1AppModel {
             return .refused(.noAudio)
         }
         endMarginMoment(); stopInterjectionAudioPlayback() // one Margin voice at a time: a paused one of yours mustn't take the resume below (#1672)
-        if snapshot.itemId != itemID || !hasActiveSession { startItem(id: itemID) }
+        if snapshot.itemId != itemID || !hasActiveSession,
+           startItemOrHoldForTerms(id: itemID, thenAtPlace: { model, _ in _ = model.startSharedMarginMoment(row) }).heldForTerms {
+            return .waiting(.termsUnanswered) // the Terms sheet keeps the tap (#6762)
+        }
         guard snapshot.itemId == itemID else { return .refused(.itemDidNotOpen) } // startItem reported why
         // The moment plays this voice; the automatic shared-Margin prompt mustn't play it again.
         sharedMarginOffers.markAnnounced(row.interjection.id)

@@ -12,7 +12,7 @@ import SessionKitPersistence
 /// name it without a discovery.
 extension Gate1AppModel {
     static let tasterStopsBy = "Spoken Margins"
-    static let tasterUnavailable = "Couldn't get that article. Try again."
+    static let tasterUnavailable = CatalogTasterFailure.article
     /// How long a playing taster may go without its stop in Skim's list before it is left to play from where it is.
     static let tasterStopCeiling: Duration = .seconds(8)
     /// How long a taster may wait to start at all, unless the Terms sheet is holding it.
@@ -21,7 +21,19 @@ extension Gate1AppModel {
     /// Adds a taster's article to the Library (or finds it there) and attaches its one stop. Returns the item id; the
     /// caller starts it with `startTaster`, once its sheet has closed. A second tap adds no second item and no second
     /// stop set (the set's digest makes it one).
+    /// Every failure reads as the row's one line for its kind (`CatalogTasterFailure`) and is recorded in diagnostics.
     func addTaster(_ listing: CatalogTasterListing) async throws -> String {
+        do {
+            if let episode = listing.taster.episode { return try await addPodcastTaster(listing, episode: episode) }
+            return try await addArticleTaster(listing)
+        } catch {
+            guard let shown = CatalogTasterFailure.replacement(for: error, isEpisode: listing.isEpisode) else { throw error }
+            diagnostics["lastTasterAdded"] = "\(listing.id):failed:\(type(of: error))"
+            throw shown
+        }
+    }
+
+    private func addArticleTaster(_ listing: CatalogTasterListing) async throws -> String {
         let taster = listing.taster
         let itemId: String
         if let existing = libraryItems.first(where: { Self.sameAddress($0.sourceURL, taster.url) }) {
@@ -55,7 +67,7 @@ extension Gate1AppModel {
     func startTaster(itemId: String, listing: CatalogTasterListing) {
         // No handle is kept (the model file doesn't grow): an earlier taster's wait ends by itself once another item
         // plays ("moved_on") or its ceiling passes.
-        let note = listing.taster.note, packId = listing.pack.id
+        let note = listing.taster.note, packId = listing.id
         Task { [weak self] in
             // Waits on state, never on a clock alone; each look is labelled for the hang probe (#2255).
             var wait = TasterLandingWait(clock: ContinuousClock(), startCeiling: Self.tasterStartCeiling)
@@ -139,6 +151,17 @@ extension Gate1AppModel {
             return nil
         }
         let title = showTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? feed.title : showTitle
+        guard let itemId = try await addUnfollowedEpisode(entry, feedURL: url, showTitle: title, surface: "catalog_listen_unfollowed") else {
+            return nil
+        }
+        diagnostics["lastUnfollowedListen"] = "added:\(itemId)"
+        return itemId
+    }
+
+    /// Adds one feed episode to the Library without following its show (#6005, #6491) and seeds the item page's Follow
+    /// offer with the feed. Returns the item id, nil when the import found nothing to play. The same episode added twice
+    /// is one item (the episode identity search's play uses, #5449).
+    func addUnfollowedEpisode(_ entry: FeedEntry, feedURL url: URL, showTitle title: String, surface: String) async throws -> String? {
         // A show the item names, never saved: no subscription is stored, so nothing is followed.
         let show = FeedSubscription(
             id: SharedEpisodeFeedEntry.subscriptionId,
@@ -148,7 +171,7 @@ extension Gate1AppModel {
         let handoff = SourceLinkHandoff(
             id: "catalog-listen-\(UUID().uuidString)",
             inputURL: entry.audioURL ?? entry.canonicalURL,
-            sourceSurface: "catalog_listen_unfollowed",
+            sourceSurface: surface,
             startSession: false
         )
         guard let itemId = try await importSourceLinkInBackground(handoff, feedEntry: entry, subscription: show, declaredAudio: entry.audioURL != nil) else {
@@ -158,7 +181,6 @@ extension Gate1AppModel {
         let identityChanged = try await StoreReader(store).read { try $0.completeEpisodeIdentity(itemId: itemId, entry: entry, showTitle: title) }
         if identityChanged { try await reloadLibraryRowsOffMain(store: store) }
         await seedFollowOffer(itemId: itemId, feedURL: url.absoluteString, title: title, kind: .podcastFeed)
-        diagnostics["lastUnfollowedListen"] = "added:\(itemId)"
         return itemId
     }
 

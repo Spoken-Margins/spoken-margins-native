@@ -17,6 +17,8 @@
 //   vectorapple02  the same page-only shape as the owner's 2026-11-22 share of a 2019 episode: Apple's lookup of the show does not
 //                  list it, so its audio is found only in the show's feed (#4783)
 //   vectorapplemv  vectorapple01's Apple page with an audio address too, as the app writes it: the address moves (#6545)
+//   vectorfeedmv   vectorvoice01's packet naming its show's feed (item.source), as web packets did before #6555: the
+//                  address moves and the page reads that feed (#6545)
 //   vectorpdf001   a PDF's Margins (#5265): web-voice's Margins moved onto the PDF's words, no address (recipient supplied)
 //   vectorbook01   a book's (EPUB) Margins, from web-written, the same way
 //   vectortext01   a pasted text's Margins, from web-written, the same way
@@ -98,6 +100,16 @@ const voicePacketOfLength = (durationMs: number): Promise<Uint8Array> =>
 links.set('vectorvoice01', {
   preview: await sealPart(b64(vector.preview.plaintextBase64), PART.preview, vectorKey),
   packet: await sealPart(await voicePacketOfLength(SERVED_EPISODE_MS), PART.packet, vectorKey),
+});
+links.set('vectorfeedmv', {
+  preview: await sealPart(b64(vector.preview.plaintextBase64), PART.preview, vectorKey),
+  packet: await sealPart(
+    await withLayer(await voicePacketOfLength(SERVED_EPISODE_MS), () => {}, (manifest) => {
+      manifest.item = { ...(manifest.item as Record<string, unknown>), source: { sourceType: 'podcast_feed', canonicalURL: 'https://example.com/podcast/feed.xml', title: 'Example Show' } };
+    }),
+    PART.packet,
+    vectorKey,
+  ),
 });
 // The same packet from a copy 33 seconds longer than the one served (about 15% of the longer copy): the note shows (#4614).
 links.set('vectorvoice33', {

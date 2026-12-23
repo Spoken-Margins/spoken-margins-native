@@ -70,7 +70,7 @@ public enum GrownNotesComposer {
             }.map(\.margin) + unplaced + onReplies
             guard !ordered.isEmpty else { continue }
             items.append(GrownItem(
-                id: item.id, title: item.title, source: item.externalReference,
+                id: item.id, title: item.title, source: AutomaticSourceAccess.sendableLink(item.externalReference, of: item),
                 publisher: VaultNoteNames.publisher(showTitle: item.showTitle, sourceTitle: item.sourceTitle, externalReference: item.externalReference),
                 margins: ordered
             ))

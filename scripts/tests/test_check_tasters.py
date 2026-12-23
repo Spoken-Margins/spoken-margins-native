@@ -70,3 +70,86 @@ class RunTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+FEED = """<?xml version="1.0"?><rss xmlns:podcast="https://podcastindex.org/namespace/1.0"><channel><title>Show</title>
+<item><guid>other</guid><enclosure url="https://audio.example.com/other.mp3"/></item>
+<item><guid>ep-42</guid><enclosure url="https://audio.example.com/42.mp3"/>
+<podcast:transcript url="https://t.example.com/42.html" type="text/html"/>
+<podcast:transcript url="https://t.example.com/42.vtt" type="text/vtt"/></item>
+</channel></rss>"""
+
+VTT = """WEBVTT
+
+0:28:17.100 --> 0:28:22.890
+<v Speaker 1>she did. But that's not quite the end of the story.
+
+0:28:24.270 --> 0:28:27.690
+<v Speaker 1>Let's go back to that crucial moment when Vice Admiral
+
+0:28:27.770 --> 0:28:31.690
+<v Speaker 1>Fleming and Captain Surfering Hansen stood in front of the
+"""
+
+EPISODE_QUOTE = "Let’s go back to that crucial moment when Vice Admiral Fleming and Captain Surfering Hansen stood"
+
+
+def episode_taster(guid="ep-42", ads=False, quote=EPISODE_QUOTE):
+    return {"quote": quote, "episode": {"feedURL": "https://feeds.example.com/show.xml", "guid": guid, "adsShiftTimes": ads}}
+
+
+def getter(lengths=(1000, 1000), feed=FEED, vtt=VTT):
+    served = list(lengths)
+
+    def get(url, headers=None):
+        if url.endswith("show.xml"):
+            return feed.encode(), {}
+        if url.endswith(".vtt"):
+            return vtt.encode(), {}
+        if url.endswith(".mp3"):
+            return b"ab", {"Content-Range": f"bytes 0-1/{served.pop(0) if served else 1000}"}
+        raise OSError(f"unexpected fetch {url}")
+    return get
+
+
+class EpisodeTasterTests(unittest.TestCase):
+    def test_a_placed_quote_with_steady_audio_passes(self):
+        self.assertEqual(check_tasters.check_episode("p", episode_taster(), getter()), [])
+
+    def test_the_quote_is_placed_where_the_app_places_it(self):
+        segments = check_tasters.transcript_segments(VTT, "text/vtt")
+        self.assertEqual(check_tasters.quote_start_ms(EPISODE_QUOTE, segments), 1_704_270)
+        self.assertEqual(check_tasters.quote_start_ms("Let's go back to that critical moment when Vice Admiral Fleming", segments),
+                         1_704_270, "one word may differ")
+        self.assertIsNone(check_tasters.quote_start_ms("Let's come back to that critical moment when Vice Admiral Fleming", segments))
+        self.assertIsNone(check_tasters.quote_start_ms("too short here", segments))
+
+    def test_an_episode_gone_from_the_feed_fails(self):
+        problems = check_tasters.check_episode("p", episode_taster(guid="gone"), getter())
+        self.assertEqual(len(problems), 1)
+        self.assertIn("no longer in its feed", problems[0])
+
+    def test_an_episode_past_the_apps_item_limit_fails(self):
+        items = "".join(f"<item><guid>g{i}</guid></item>" for i in range(check_tasters.FEED_ITEM_LIMIT))
+        feed = FEED.replace("<item><guid>other</guid>", items + "<item><guid>other</guid>")
+        problems = check_tasters.check_episode("p", episode_taster(), getter(feed=feed))
+        self.assertIn("past the 200", problems[0])
+
+    def test_a_quote_not_in_the_transcript_fails(self):
+        problems = check_tasters.check_episode("p", episode_taster(quote="Words this episode never says out loud at any point"), getter())
+        self.assertIn("quote not placed", problems[0])
+
+    def test_audio_that_changes_length_needs_the_ads_flag(self):
+        problems = check_tasters.check_episode("p", episode_taster(ads=False), getter(lengths=(1000, 1200)))
+        self.assertIn("adsShiftTimes is false", problems[0])
+        self.assertEqual(check_tasters.check_episode("p", episode_taster(ads=True), getter(lengths=(1000, 1200))), [])
+
+    def test_main_counts_episode_tasters_and_fails_on_one(self):
+        data = {"packs": [{"id": "p", "podcastTaster": episode_taster(guid="gone")}]}
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
+            json.dump(data, handle)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = check_tasters.main(["--catalog", handle.name], fetcher=lambda url: "", getter=getter())
+        self.assertEqual(code, 1)
+        self.assertIn("0 of 1 episode tasters placed", out.getvalue())

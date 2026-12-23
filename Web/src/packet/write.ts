@@ -26,7 +26,7 @@ import { landmarkArtifact, type LandmarkEntry } from './landmarks.ts';
 import type {
   ArtifactDescriptor, AssetDescriptor, ConversationReply, ItemIdentity, Manifest, MarginRecord,
 } from './format.ts';
-import { shareableEpisodeGUID, shareableLink } from './links.ts';
+import { sendableEpisodeLinks, shareableEpisodeGUID, shareableLink } from './links.ts';
 import { NotAacError, normalizeM4a } from './m4a.ts';
 import { characterCount, swiftFractionalDate, swiftJSON, swiftTrim, swiftWholeSecondDate } from './swift.ts';
 import { packetTitle } from './title.ts';
@@ -44,6 +44,12 @@ export interface WritePacketOptions {
   createdAt?: Date;
   /** Conversation ids of imported Margins (readPacket's `conversationIds`), so a reply to a reply stays in its thread. */
   conversationIds?: Readonly<Record<string, string>>;
+  /**
+   * `'backup'` for the listener's own backup ("Back up all Margins"), which goes back to the listener, not to a friend:
+   * the episode's links are kept as the link check allows, the audio link of a private feed's episode too, as before
+   * #6555, so a restored episode still plays. Anything sent or shared is `'send'`, the default, and withholds them.
+   */
+  purpose?: 'send' | 'backup';
 }
 
 export interface WrittenPacket {
@@ -66,10 +72,7 @@ const pad = (n: number): string => String(n).padStart(4, '0');
 /** The name the writer gives the Margin at this position (0-based) in `included`: `margin-0001`, `margin-0002`, ... */
 export const scopedMarginId = (index: number): string => `margin-${pad(index + 1)}`;
 
-const httpsShareable = (value: string | undefined): string | undefined => {
-  const link = shareableLink(value);
-  return link && link.startsWith('https://') ? link : undefined;
-};
+const httpsOnly = (link: string | undefined): string | undefined => (link?.startsWith('https://') ? link : undefined);
 
 /**
  * MarginReplyLink.conversationId(rootedAt:): "conversation-" and the first 16 bytes of SHA-256(digest \n id), for a
@@ -137,12 +140,14 @@ export async function writePacket(episode: Episode, margins: readonly Margin[], 
   const durationMs = (newestCopy && copyMs(newestCopy))
     ?? (episode.durationSeconds !== undefined && episode.durationSeconds > 0 ? Math.round(episode.durationSeconds * 1000) : undefined);
   const show = options.show;
-  const canonicalURL = httpsShareable(episode.pageUrl) ?? httpsShareable(episode.audioUrl);
-  const enclosureURL = httpsShareable(episode.audioUrl);
-  // The holder of a friend's episode has no feed of its own; the feed their packet named goes on (#6545).
-  const showFeed = httpsShareable(show?.feedUrl);
-  const feedURL = showFeed ?? (episode.audioOrigin === undefined || episode.audioOrigin === 'podcast-enclosure' ? httpsShareable(episode.sourceFeedUrl) : undefined);
-  const guid = shareableEpisodeGUID(episode.guid);
+  // The show's feed link never goes in (`item.source`): no reader uses it to find the episode, and a paid feed the link
+  // check doesn't recognise would travel whole (#6555). The app's own packets never carried it.
+  const links = options.purpose === 'backup'
+    ? { pageUrl: shareableLink(episode.pageUrl), audioUrl: shareableLink(episode.audioUrl), guid: shareableEpisodeGUID(episode.guid) }
+    : sendableEpisodeLinks(episode, show?.feedUrl);
+  const enclosureURL = httpsOnly(links.audioUrl);
+  const canonicalURL = httpsOnly(links.pageUrl) ?? enclosureURL;
+  const guid = links.guid;
   const item: ItemIdentity = {
     itemType: 'podcast',
     title,
@@ -153,13 +158,6 @@ export async function writePacket(episode: Episode, margins: readonly Margin[], 
     ...(show?.author && characterCount(show.author) <= 300 && { publisher: show.author }),
     ...(durationMs !== undefined && { durationMs }),
     ...(episode.publishedAt && characterCount(episode.publishedAt) <= 100 && { publishedAt: episode.publishedAt }),
-    ...(feedURL && {
-      source: {
-        sourceType: showFeed && show?.kind === 'substack' ? 'newsletter' : 'podcast_feed',
-        canonicalURL: feedURL,
-        ...(show?.title && characterCount(show.title) <= 500 && { title: show.title }),
-      },
-    }),
   };
 
   const records: MarginRecord[] = [];
