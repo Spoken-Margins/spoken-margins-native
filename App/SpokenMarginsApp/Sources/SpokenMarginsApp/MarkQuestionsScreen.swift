@@ -4,6 +4,7 @@ import SwiftUI
 /// "What did you mean?" (#6854): one mark at a time, its passage, and two ways to answer.
 struct MarkQuestionsScreen: View {
     @EnvironmentObject private var model: Gate1AppModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject var center: MarkCenter
     let round: MarkCenter.Round
     let close: () -> Void
@@ -68,21 +69,41 @@ struct MarkQuestionsScreen: View {
                         .font(.subheadline)
                         .foregroundStyle(AppColors.secondaryText)
                     lines(of: mark)
-                    if writing {
-                        AppTextField("What you meant", text: $text, axis: .vertical)
-                            .textFieldStyle(.roundedBorder)
-                            .lineLimit(3...8)
-                            .accessibilityIdentifier("marks.question.text")
-                        Button("Save") { save(mark) }
-                            .filledActionButton()
-                            .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
+                    // At the largest sizes pinned buttons would cover the question, so they scroll with it.
+                    if dynamicTypeSize.isAccessibilitySize, !writing { actions(mark) }
                 }
                 .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            actions(mark)
+            // Writing takes the buttons' place, so the field and Save sit whole above the keyboard.
+            if writing {
+                composer(mark)
+            } else if !dynamicTypeSize.isAccessibilitySize {
+                actions(mark)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 12)
+            }
         }
+    }
+
+    private func composer(_ mark: Interjection) -> some View {
+        VStack(spacing: 8) {
+            AppTextField("What you meant", text: $text, axis: .vertical)
+                .textFieldStyle(.roundedBorder)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? 1...3 : 3...6)
+                .accessibilityIdentifier("marks.question.text")
+            HStack {
+                Button { writing = false } label: {
+                    Text("Cancel").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+                Spacer()
+                Button("Save") { save(mark) }
+                    .filledActionButton()
+                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 8)
     }
 
     @ViewBuilder
@@ -115,19 +136,20 @@ struct MarkQuestionsScreen: View {
                 model.quietForMarkQuestions()
                 passage.play(mark.mark?.lines ?? [], mediaURL: model.markMediaURL(mark))
             } label: {
-                Label("Hear the passage", systemImage: "play.fill").frame(maxWidth: .infinity, minHeight: 44)
+                WholeTitleLabel("Hear the passage", systemImage: "play.fill")
+                    .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.bordered)
             .disabled(mark.mark?.lines == nil || recording || starting)
             Button { sayIt(mark) } label: {
-                Label(recording ? "Done" : "Say it", systemImage: recording ? "stop.fill" : "mic.fill")
+                WholeTitleLabel(recording ? "Done" : "Say it", systemImage: recording ? "stop.fill" : "mic.fill")
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
             .filledActionButton()
             .disabled(starting)
             .accessibilityIdentifier("marks.question.say")
             Button { writing = true } label: {
-                Label("Write it", systemImage: "square.and.pencil").frame(maxWidth: .infinity, minHeight: 44)
+                WholeTitleLabel("Write it", systemImage: "square.and.pencil").frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.bordered)
             .disabled(recording || starting)
@@ -135,12 +157,12 @@ struct MarkQuestionsScreen: View {
                 model.leaveMark(mark)
                 next()
             } label: {
-                Text("Don't ask about this one").frame(minHeight: 44).contentShape(Rectangle())
+                Text("Don't ask about this one").multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: 44).contentShape(Rectangle())
             }
             .disabled(recording || starting)
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 12)
     }
 
     private var end: some View {

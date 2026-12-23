@@ -240,7 +240,7 @@ extension Gate1AppModel {
         // its words wait for a transcript.
         if interjection.mark != nil, !SpeechRecognitionAccess.isAuthorized { return }
         // A written Margin never asks either; with no answer yet its row says there are no words, not "coming".
-        if interjection.keepsSourceWords == true, !SpeechRecognitionAccess.isAuthorized {
+        if interjection.keepsSourceWords == true, !reportsResult, !SpeechRecognitionAccess.isAuthorized {
             markSourceWindowUnavailable(interjection, diagnostic: "skipped:speech_not_authorized")
             return
         }

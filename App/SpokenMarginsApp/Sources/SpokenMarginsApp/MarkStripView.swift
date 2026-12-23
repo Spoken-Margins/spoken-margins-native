@@ -48,6 +48,8 @@ struct MarkStripSlot: View {
                 choices(stacked: false, height: 44, compact: true)
             }
         }
+        // It floats over the pane, so it stops growing before its words break (the largest sizes cut them to a letter).
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(12)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
         .shadow(radius: 6, y: 2)
@@ -71,6 +73,7 @@ struct MarkStripSlot: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.bordered)
+                .accessibilityShowsLargeContentViewer()
                 .accessibilityIdentifier("playback.mark.\(stance.rawValue).button")
             }
         }

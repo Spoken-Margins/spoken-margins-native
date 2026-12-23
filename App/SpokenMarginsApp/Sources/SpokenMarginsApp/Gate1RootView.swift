@@ -472,6 +472,12 @@ private func anchorContextStatusLabel(_ interjection: Interjection) -> String {
     if interjection.captureKind == .written, interjection.keepsSourceWords != true {
         return interjection.anchor.anchorBefore.isEmpty && interjection.anchor.anchorAfter.isEmpty ? "Unavailable" : "Ready"
     }
+    // A typed Margin's audio may be right there; what it lacks is permission to read it (#6854).
+    if interjection.keepsSourceWords == true, interjection.anchorContextStatus == .unavailable {
+        return SpeechRecognitionAccess.isAuthorized
+            ? "Not read yet. You can retry."
+            : "Not read yet. Retry asks for Speech Recognition."
+    }
     if let status = interjection.anchorContextStatus {
         switch status {
         case .pending: return "Pending"
