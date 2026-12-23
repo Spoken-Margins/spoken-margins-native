@@ -80,22 +80,32 @@ struct SplitPaneHeightBound: ViewModifier {
 /// pane's top this way, whatever arrives together (audit on a3656c9: under the bar in a short window). One copy of the
 /// content in a scroll view that stays put, so the cards' state is never drawn twice and never rebuilt when the stack
 /// starts or stops scrolling.
+///
+/// Its height is worked out in the layout, from the content as it is now. It was a height measured earlier and kept in
+/// state, and in the landscape split at accessibility5 it stayed 46 pt taller than the card: an empty opaque band over the
+/// title (the look on 53db996).
 struct FloatingStackCap<Content: View>: View {
     let cap: CGFloat?
     @ViewBuilder let content: () -> Content
-    @State private var natural: CGFloat = 0
 
     var body: some View {
-        let limit = cap.map { max($0, 0) }
-        let fits = limit.map { natural <= $0 + 0.5 } ?? true
-        ScrollView(.vertical) {
-            content()
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { natural = $0 }
+        // Offered no height, a scroll view is as tall as its content, so the layout reads the content's own height. With no
+        // cap yet the stack takes that height; a nil cap here would let the scroll view fill the pane.
+        PinnedSlotHeightCap(maxHeight: cap ?? .greatestFiniteMagnitude) {
+            ScrollView(.vertical) { content() }
+                .scrollBounceBehavior(.basedOnSize)
+                .defaultScrollAnchor(.bottom)
         }
-        .scrollDisabled(fits)
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollIndicators(fits ? .hidden : .automatic)
-        .defaultScrollAnchor(.bottom)
-        .frame(height: limit.map { min(natural, $0) } ?? natural)
+    }
+}
+
+/// The least height a floating card's headline and its two stacked buttons take at a text size, from the fonts
+/// `PinnedMarginCardBody` draws them in (`PlayerSplitLayout.pinnedCardFloor`, #6512).
+@MainActor
+enum PinnedCardTextFloor {
+    static func points(at size: DynamicTypeSize) -> Double {
+        let headline = Double(PlayerSplitColumnTitle.font(.headline, size: size, weight: .semibold, serif: false).lineHeight)
+        let quiet = Double(PlayerSplitColumnTitle.font(.subheadline, size: size, weight: .semibold, serif: false).lineHeight)
+        return PlayerSplitLayout.pinnedCardFloor(headlineLine: headline, loudLine: headline, quietLine: quiet)
     }
 }

@@ -39,12 +39,27 @@ public struct FloatingCardsLift: Equatable, Sendable {
     /// The lift in points.
     /// - `pillLane` is Next Margin's lane, 0 when the pill has no place over the pane.
     /// - `paneRoom` is the pane's visible height, 0 before it is measured.
-    /// - `cardFloor` is the least a card needs to keep its headline and buttons whole. In a window too short for the bands
-    ///   and that floor, the card keeps the floor and covers part of the band: every floating card can be put away, while a
-    ///   card squeezed to nothing could not be answered.
+    /// - `cardFloor` is the least a card needs to keep its headline and buttons whole at the text size in use
+    ///   (`PlayerSplitLayout.pinnedCardFloor(headlineLine:loudLine:quietLine:)`). In a window too short for the lift and that
+    ///   floor, the card keeps the floor and covers part of the band or of Next Margin: every floating card can be put away,
+    ///   while a card whose Dismiss is cut off could not be. Next Margin's lane gives way too: held at 60 pt in a 173 pt
+    ///   pane at accessibility5, it cut Listen in half (the look on 53db996).
     public func points(pillLane: Double, paneRoom: Double, cardFloor: Double) -> Double {
-        let lane = max(pillLane, 0)
-        guard paneRoom > 0 else { return max(lane, heldBands) }
-        return max(lane, min(heldBands, paneRoom - max(cardFloor, 0)))
+        let wanted = max(pillLane, heldBands, 0)
+        guard paneRoom > 0 else { return wanted }
+        return min(wanted, max(paneRoom - max(cardFloor, 0), 0))
+    }
+
+    /// The tallest the cards may be, padding included, once the stack is lifted by `lift`: `slotCap` (their share of the
+    /// pane), and no more than the room left over the lift and `others`, the follow card and the feedback tag in the same
+    /// stack. The cards are told this height, so their words give way and Listen and Dismiss stay whole. Told only
+    /// `slotCap`, a card filled the whole pane and the lifted stack cut off its bottom, Dismiss included, on an iPhone 17
+    /// at accessibility3 with Back to playing up and at accessibility5 without it (the look on 53db996).
+    ///
+    /// Never under `cardFloor` while the pane has it: the follow card and the tag scroll away before a card's buttons go.
+    public static func cardsCap(slotCap: Double, paneRoom: Double, lift: Double, others: Double, cardFloor: Double) -> Double {
+        let slot = max(slotCap, 0)
+        let room = paneRoom > 0 ? max(paneRoom - max(lift, 0), 0) : slot
+        return max(min(slot, room - max(others, 0)), min(cardFloor, slot, room))
     }
 }

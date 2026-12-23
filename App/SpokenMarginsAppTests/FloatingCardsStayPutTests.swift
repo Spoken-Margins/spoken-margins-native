@@ -14,6 +14,10 @@ import XCTest
 ///    220 pt.
 /// 4. On an article scrolled away from the playing sentence, the card stands above Back to playing and never on it, and
 ///    stays there when following resumes and Back to playing goes (audit on 3a07e6b).
+/// 5. In every window shape Listen and Dismiss are whole inside the part of the stack in view, and the stack is no taller
+///    than its cards. On 53db996 the stack cut Dismiss off on an iPhone 17 at accessibility3 over Back to playing and at
+///    accessibility5 without it, and drew 46 pt of empty band over the title in landscape. The accessibility frames of a
+///    button in a scroll view run on past its edge, so the other tests passed.
 /// The footnote card, the speech ask and the "what changed" card float in the same slot; the follow card, the feedback
 /// tag and the Library's copied-link card share the end room and the stack's cap (`FloatingEndRoomProbeTests`).
 @MainActor
@@ -181,6 +185,65 @@ final class FloatingCardsStayPutTests: XCTestCase {
             XCTAssertEqual(try XCTUnwrap(after["marginCard"]).maxY, card.maxY, accuracy: 0.5,
                            "\(place): the card moved when Back to playing went")
         }
+    }
+
+    // MARK: - 5. Every button inside the part of the stack in view
+
+    func testUprightTheFriendsCardsButtonsAreWholeInTheStacksVisiblePart() async throws {
+        for (name, size) in [("iPhone 17", Self.iPhone17), ("iPhone SE", CGSize(width: 375, height: 667))] {
+            for textSize in [DynamicTypeSize.large, .accessibility3, .accessibility5] {
+                try await checkButtonsInView("\(name) upright, \(textSize)", size: size, textSize: textSize, article: false)
+            }
+        }
+        try await checkButtonsInView("a short upright window, accessibility5", size: CGSize(width: 375, height: 560),
+                                     textSize: .accessibility5, article: false)
+    }
+
+    func testOnItsSideTheFriendsCardsButtonsAreWholeInTheStacksVisiblePart() async throws {
+        for (name, size) in [("iPhone 17", CGSize(width: 874, height: 402)), ("iPhone SE", CGSize(width: 667, height: 375))] {
+            for textSize in [DynamicTypeSize.large, .accessibility3, .accessibility5] {
+                try await checkButtonsInView("\(name) on its side, \(textSize)", size: size, textSize: textSize, article: false)
+            }
+        }
+    }
+
+    func testOverBackToPlayingTheFriendsCardsButtonsAreWholeInTheStacksVisiblePart() async throws {
+        for (name, size) in [("iPhone 17", Self.iPhone17), ("iPhone SE", CGSize(width: 375, height: 667)),
+                             ("iPhone 17 on its side", CGSize(width: 874, height: 402))] {
+            for textSize in [DynamicTypeSize.accessibility3, .accessibility5] {
+                try await checkButtonsInView("an article, \(name), \(textSize)", size: size, textSize: textSize, article: true)
+            }
+        }
+    }
+
+    private func checkButtonsInView(_ place: String, size: CGSize, textSize: DynamicTypeSize, article: Bool) async throws {
+        let model = article ? makeArticleModel() : makePodcastModelWithNearbyMargins(count: 3)
+        let scene = NowSceneController()
+        let mounted = try mount(model, size: size, textSize: textSize, scene: scene)
+        defer { mounted.close() }
+        let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
+        if article { try await pollUntil(timeout: .seconds(20)) { scene.state?.playingSentenceID != nil } }
+        model.pendingImportedCommentary = friendsPrompt(model)
+        _ = try await tree.waitForNode("the friend's card, \(place)") { $0.identifier == "marginCard" }
+        if article {
+            var steady = 0
+            try await pollUntil(timeout: .seconds(20), pollEvery: .milliseconds(50)) {
+                if scene.state?.offersBackToPlaying != true { scene.listenerScrolled() }
+                steady = tree.nodes().contains { $0.identifier == "playback.now.passage.back" } ? steady + 1 : 0
+                return steady >= 5
+            }
+        }
+        let ids = ["playback.floatingCards", "marginCard", "importedCommentary.listen", "importedCommentary.dismiss"]
+        let frames = try await steadyFrames(of: ids, in: tree, place: place)
+        let stack = try XCTUnwrap(frames[ids[0]]), card = try XCTUnwrap(frames[ids[1]])
+        print("Floating in view: \(place): stack \(stack), card \(card)")
+        for id in ids.dropFirst(2) {
+            let button = try XCTUnwrap(frames[id])
+            XCTAssertTrue(stack.insetBy(dx: -0.5, dy: -0.5).contains(button),
+                          "\(place): \(id) at \(button) is cut off by the stack's visible part \(stack)")
+        }
+        // The card sits 8 pt inside its own background, above and below.
+        XCTAssertLessThanOrEqual(stack.height, card.height + 16 + 1.5, "\(place): the stack \(stack) is taller than its card \(card)")
     }
 
     // MARK: - Reading frames
@@ -352,8 +415,8 @@ final class FloatingCardsStayPutTests: XCTestCase {
         let host = UIHostingController(rootView: AnyView(
             (nowScene.map { PlaybackScreen(nowScene: $0) } ?? PlaybackScreen()).environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))
                 .environment(\.dynamicTypeSize, textSize)
-                .environment(\.verticalSizeClass, .regular)))
-        host.traitOverrides.verticalSizeClass = .regular
+                .environment(\.verticalSizeClass, size.width > size.height ? .compact : .regular)))
+        host.traitOverrides.verticalSizeClass = size.width > size.height ? .compact : .regular
         host.safeAreaRegions = []
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: size)

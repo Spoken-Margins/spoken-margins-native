@@ -156,6 +156,14 @@ public enum PlayerSplitLayout {
     /// The least height of the card's words and buttons: a headline line and a stacked pair of 44 pt buttons.
     public static let pinnedCardFloor: Double = 120
 
+    /// `pinnedCardFloor` at the text size in use: a headline line, a loud button (Listen) and a quiet one (Dismiss) on rows
+    /// of their own, 8 pt apart, from the line heights of their labels. At accessibility5 the two buttons alone are 130 pt,
+    /// so the fixed 120 pt kept neither the headline nor Dismiss (the look on 53db996, #6512).
+    public static func pinnedCardFloor(headlineLine: Double, loudLine: Double, quietLine: Double) -> Double {
+        let tapTarget = BoundedDockHeight.tapTarget
+        return max(pinnedCardFloor, headlineLine + 8 + max(loudLine, tapTarget) + 8 + max(quietLine, tapTarget))
+    }
+
     /// Upright, the tallest the card's words and buttons may be when `visiblePane` is the height between the top of the
     /// panes and the top of the dock (#5707). The card is pinned in the pane's top safe-area inset, which SwiftUI offers
     /// the pane's whole height, the dock's part included, so the card's own 380 pt cap was the only limit: on an iPhone SE

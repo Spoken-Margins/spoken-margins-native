@@ -519,6 +519,9 @@ struct PlaybackScreen: View {
             // The whole stack, the follow card and the tag included, stays within the pane's visible height and scrolls
             // past it: in a short window it rose past the pane's top, under the bar (audit on a3656c9).
             FloatingStackCap(cap: floatingPaneRoom > 0 ? floatingPaneRoom - floatingCardsLift : nil) { floatingCards }
+                // The part of the stack in view, so a test can tell a button that is drawn from one the stack cuts off.
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("playback.floatingCards")
                 // Opaque, so the passage never shows through their words (#5016), with a soft edge above so they read as
                 // over the page. Outside the scroll, so its clip never cuts the edge.
                 .background(AppColors.listeningBackground)
@@ -538,8 +541,13 @@ struct PlaybackScreen: View {
         let lane = pillFloatsOverPane && !timelineDock.hidesDock ? NextMarginPillClearance.points : 0
         guard selectedPane == .now else { return CGFloat(lane) }
         return CGFloat(floatingLift.points(
-            pillLane: lane, paneRoom: Double(floatingPaneRoom),
-            cardFloor: PlayerSplitLayout.pinnedCardFloor + PlayerSplitLayout.pinnedCardPadding))
+            pillLane: lane, paneRoom: Double(floatingPaneRoom), cardFloor: floatingCardFloor))
+    }
+
+    /// The least a floating card needs at this text size, padding included, and never more than the slot may take.
+    private var floatingCardFloor: Double {
+        let floor = PinnedCardTextFloor.points(at: dynamicTypeSize) + PlayerSplitLayout.pinnedCardPadding
+        return min(floor, pinnedSlotCap.map { Double($0) } ?? floor)
     }
 
     /// Whether the follow card's place is in the floating stack: Now, once the item is finished (#6512).
@@ -547,17 +555,24 @@ struct PlaybackScreen: View {
         selectedPane == .now && model.snapshot.phase == .finished && !ListenBackItem.isListenBack(itemId: model.selectedItem.id)
     }
 
-    /// The cards' cap inside the floating stack (#6512): the slot's cap less the lift above Next Margin and the follow
-    /// card's and the tag's room, never below the card's floor. Where the floor and the rest outgrow the pane, the whole
-    /// stack scrolls in `FloatingStackCap`, so it never rises under the bar.
+    /// The cards' cap inside the floating stack (#6512, `FloatingCardsLift.cardsCap`): the slot's cap, held to the room the
+    /// lift, the follow card and the tag leave, never below the card's floor. Where the floor and the rest outgrow the
+    /// pane, the whole stack scrolls in `FloatingStackCap`, so it never rises under the bar.
     private var floatingCardsCap: CGFloat? {
         pinnedSlotCap.map { cap in
-            let lift = floatingCardsLift
             let follow = followCardFloats ? floatingFollowHeight : 0
             let tag = !model.recordingNavigationIsLocked && model.playbackFeedbackTag != nil ? floatingTagHeight : 0
-            return max(cap - lift - follow - tag,
-                       CGFloat(PlayerSplitLayout.pinnedCardFloor + PlayerSplitLayout.pinnedCardPadding))
+            return CGFloat(FloatingCardsLift.cardsCap(
+                slotCap: Double(cap), paneRoom: Double(floatingPaneRoom), lift: Double(floatingCardsLift),
+                others: Double(follow + tag), cardFloor: floatingCardFloor))
         }
+    }
+
+    /// What a card is told its words and buttons may take (`pinnedCardCap` in the environment): the floating cap inside the
+    /// card's padding, so the words scroll and the buttons stay whole. Whole points, so rounding never tips the slot into
+    /// its scroll.
+    private var floatingCardContentCap: CGFloat? {
+        floatingCardsCap.map { max($0 - CGFloat(PlayerSplitLayout.pinnedCardPadding), 0).rounded(.down) }
     }
 
     /// The cards and the feedback tag that float over the pane's bottom (#6512). The cards as a whole are held to the
@@ -585,6 +600,9 @@ struct PlaybackScreen: View {
                         AnyView(pinnedSlotCards)
                     }
                     .scrollBounceBehavior(.basedOnSize)
+                    // A card with more buttons than the slot holds starts at its last one, the way out; the footnote
+                    // card's ✕ is at its top.
+                    .defaultScrollAnchor(model.footnoteCard == nil ? .bottom : .top)
                 }
             }
             // Under the cards and outside their cap, so a card at its cap never pushes the tag out of sight (#430).
@@ -653,7 +671,7 @@ struct PlaybackScreen: View {
                             // Held per key from the first confirmed plan, so the pane's title line never comes back
                             // while the listener reads (#5623 Design, audit on 81b9ff5).
                             .environment(\.marginsPaneColumnNamesItem, marginsPaneTitleInColumn)
-                            .environment(\.pinnedCardCap, pinnedCardCap)
+                            .environment(\.pinnedCardCap, floatingCardContentCap)
                             // In the split the content starts level with Back, where the switch was before #5803.
                             .safeAreaInset(edge: .top, spacing: 0) {
                                 if activeSplit != nil {
