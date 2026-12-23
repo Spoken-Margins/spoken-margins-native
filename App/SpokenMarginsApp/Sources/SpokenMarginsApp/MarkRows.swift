@@ -19,6 +19,8 @@ struct MarkRowView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
+            // The player paints its own dark green in both appearances, so `.primary` there is black on it.
+            .foregroundStyle(fromPlayer ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
         }
         .buttonStyle(.plain)
         .contextMenu { actions }
