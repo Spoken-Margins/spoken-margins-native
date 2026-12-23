@@ -168,10 +168,25 @@ test('a tapped start waits for its Margin where placement put it in this copy, n
   assert.equal(mcc.startStep(300, anchor, 300, 300), 'play');
   assert.equal(mcc.startStep(300, anchor, undefined, 300), 'play');
   assert.equal(mcc.startStep(300, undefined, undefined, 300), 'play');
-  // Placement puts it behind the playhead already (4:30 with the playhead at 4:40): what should happen is open
-  // (#6417), so the start keeps the moment it was tapped for, as before.
-  assert.equal(mcc.startStep(300, anchor, 270, 280), 'wait');
-  assert.equal(mcc.startStep(300, anchor, 270, 300), 'play');
+});
+
+test('a tapped start whose Margin placement puts behind the playhead plays at once, never dropped (#6417)', () => {
+  // Tapped for the sender's 5:00, the start lands at 4:40; placement then finds the Margin at 4:30 (30 s fewer ads).
+  const anchor = { id: 'm', atSeconds: 300 };
+  // Still ahead: waits for its placed time (#6416, unchanged).
+  assert.equal(mcc.startStep(300, anchor, 330, 320), 'wait');
+  // Within grace of its placed time: plays.
+  assert.equal(mcc.startStep(300, anchor, 270, 271), 'play');
+  // 10 s behind (the playhead at 4:40): plays now, not 30 s later at the sender's 5:00.
+  assert.equal(mcc.startStep(300, anchor, 270, 280), 'play');
+  // Placed 3 min behind: still plays at once; a placed start has no distance limit.
+  assert.equal(mcc.startStep(300, anchor, 120, 300), 'play');
+  assert.equal(mcc.startStep(300, { id: 'r', atSeconds: 312 }, 132, 300), 'play');
+  // Unplaced and 10 s past its moment: dropped, as before (the listener moved on).
+  assert.equal(mcc.startStep(300, anchor, undefined, 310), 'drop');
+  assert.equal(mcc.startStep(300, anchor, 300, 310), 'drop');
+  assert.equal(mcc.startStep(300, undefined, undefined, 310), 'drop');
+  assert.equal(mcc.startStep(300, anchor, Number.NaN, 310), 'drop');
 });
 
 test('a tapped start is left behind by any seek but its own (audit 5 on #4505)', () => {
@@ -213,6 +228,33 @@ test('hearing of a web Margin: yours, heard, unheard', () => {
   assert.equal(mcc.hearingOf({ ...base, id: 'o' }), 'yours');
   assert.equal(mcc.hearingOf({ ...base, id: 'h', author: 'Sam', heard: true }), 'heard');
   assert.equal(mcc.hearingOf({ ...base, id: 'u', author: 'Sam' }), 'unheard');
+});
+
+test('a Margin that plays after the others has no time in the rows: it sorts last and Next Margin passes it (#6556)', () => {
+  const at = (id: string, atSeconds: number): Margin => ({ id, episodeId: 'e', atSeconds, createdAt: '2026-12-18T10:00:00Z', author: 'Sam', text: id });
+  const list = [at('past', 185), at('mid', 90), at('end', 180), at('before', -2)];
+  const rows = mcc.marginRows(list, 180);
+  assert.deepEqual(rows.map((r) => [r.id, r.timeMs]), [['mid', 90000], ['end', 180000], ['past', null], ['before', null]]);
+  // After the Margin at the end, nothing is ahead: the ones after the others play when the episode ends.
+  assert.equal(mcc.nextMargin(180000, rows, 'unheard'), null);
+  assert.equal(mcc.nextMargin(100000, rows, 'unheard')?.firstToPlayId, 'end');
+  // With the length unknown, only one before 0 has no time.
+  assert.deepEqual(mcc.marginRows(list).map((r) => r.timeMs), [90000, 180000, 185000, null]);
+});
+
+test('a Margin with no time in this copy plays where the listener is when tapped, and only that Margin (#6556)', () => {
+  const at = (id: string, atSeconds: number): Margin => ({ id, episodeId: 'e', atSeconds, createdAt: '2026-12-18T10:00:00Z', author: 'Sam', text: id });
+  const rows = mcc.marginRows([at('mid', 90), at('past', 185)], 180);
+  const past = rows.find((r) => r.id === 'past');
+  assert.ok(past);
+  assert.deepEqual(mcc.startFor(past, rows, 'all', 42_000), { seekToMs: 42_000, atMs: 42_000, queue: ['past'], here: true });
+  // A Margin with a time still starts at its lead-in.
+  const mid = rows.find((r) => r.id === 'mid');
+  assert.ok(mid);
+  assert.equal(mcc.startFor(mid, rows, 'all', 0)?.here, undefined);
+  // Your own Margin keeps its time, even past the end.
+  const own: Margin = { id: 'own', episodeId: 'e', atSeconds: 185, createdAt: '2026-12-18T10:00:00Z', text: 'own' };
+  assert.equal(mcc.marginRows([own], 180)[0]?.timeMs, 185_000);
 });
 
 test('a start tapped on a link’s first open finds its Margin once the friend’s Margins are stored (#6416)', () => {

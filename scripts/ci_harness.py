@@ -451,7 +451,10 @@ class TimedWorld(M.World):
 
     def is_mac(self, file, job_id, ctx=None):
         runs_on = str(self.raw_job(file, job_id).get('runs-on', ''))
-        if ctx is not None and '${{' in runs_on:   # a runner chosen per event (#6486: Linux in a merge group)
+        if 'matrix.' in runs_on:   # one job, several runners (#6840: hosted web): a Mac job if any leg is
+            legs = ((self.raw_job(file, job_id).get('strategy') or {}).get('matrix') or {}).get('include') or []
+            runs_on = ' '.join(str(leg.get('runner', '')) for leg in legs)
+        elif ctx is not None and '${{' in runs_on:   # a runner chosen per event (#6486: Linux in a merge group)
             runs_on = M.render(runs_on, ctx)
         return 'xcode' in runs_on or 'macos' in runs_on
 

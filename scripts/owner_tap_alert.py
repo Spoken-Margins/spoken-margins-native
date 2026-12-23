@@ -275,9 +275,19 @@ def alert_body(pr: dict, tap: list[str], mention: str, audited: bool) -> str:
     head = pr['head']['sha']
     shown = ', '.join(f'`{p}`' for p in tap[:5]) + (f' and {len(tap) - 5} more' if len(tap) > 5 else '')
     audit = ('the Claude audit of this head found no blocking findings' if audited else NO_AUDIT_TEXT)
+    # His tap is the label or an approving review (merge_policy.py), never the merge button, which `merge policy` blocks
+    # until one of them is there (#6832). GitHub refuses an approval of one's own PR, so it is not offered on one.
+    own = ((pr.get('user') or {}).get('login') or '').casefold() == mention.casefold()
+    approve = '' if own else f' Or approve head `{head[:7]}` in a review; a later push needs a new approval.'
+    # The bridge's sweep queues it, not the label event; `needs-fix` (a failed queue run) stops the sweep.
+    stuck = any(label.get('name') == 'needs-fix' for label in pr.get('labels') or [])
+    then = ('It still will not queue: it carries `needs-fix` from a failed queue run, which needs a fix first.' if stuck
+            else 'The merge queue then picks it up by itself, usually within about 15 minutes, with no merge button '
+                 'to press.')
     return (f'@{mention} ready for your merge tap. This PR touches {shown}, which only you merge. '
             f'On head `{head[:7]}` it merges cleanly, its checks passed, and {audit}. '
-            'Tap **Merge pull request** below.\n\n'
+            f'Your tap: add the `{OWNER_TAP_LABEL}` label (it also covers later pushes to this PR).{approve} '
+            f'{then}\n\n'
             '_Posted by the owner-tap alert (scripts/owner_tap_alert.py, #2047): one alert per head._\n'
             + MARKER.format(sha=head))
 

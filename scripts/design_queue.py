@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """Design queue (#3866): which `needs-design` issues the design pass takes next, as one batch. Stdlib, Python 3.9+.
 
-An issue that changes what a listener sees or hears carries `needs-design` until an Opus pass posts its **Design**
+An issue that changes what a listener sees or hears carries `needs-design` until a design pass posts its **Design**
 comment (owner, 2026-11-09). On 2026-11-12 the backlog comb found 56 such issues and not one Design comment: the
 routine #3866 asked for had never been built past its label. The Claude Mac worker (ops/claude/sm_claude_worker.py)
 now runs a design pass when it has no PR or Mac issue to work on, and this script picks what that pass designs.
 
   scripts/design_queue.py           print the next batch and what is waiting; change nothing
   scripts/design_queue.py --json    the same for scripts
-  scripts/design_queue.py --cloud   the batch a cloud Opus thread takes: only issues labelled over CLOUD_AFTER ago
+  scripts/design_queue.py --cloud   the batch a cloud thread takes: only issues labelled over CLOUD_AFTER ago
 
 Who designs (2026-11-29): the Mac worker takes a batch only when it has no PR or `where:mac` issue to work on, and on
 2026-11-28 eight `where:mac` issues kept it from ever reaching 21 `needs-design` issues. So the hourly dispatch also
-runs `--cloud` and starts one cloud Opus thread on the batch it prints (.claude/skills/dispatch/SKILL.md, step 4,
+runs `--cloud` and starts one cloud thread on the batch it prints (.claude/skills/dispatch/SKILL.md, step 4,
 with ops/claude/design-pass-brief.md). An issue becomes cloud work once its `needs-design` label is CLOUD_AFTER old
 and the Mac has not taken it; the cloud thread claims each member with `in-progress`, which the Mac worker skips.
 

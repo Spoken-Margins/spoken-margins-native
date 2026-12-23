@@ -102,8 +102,9 @@ import comment_trust
 import design_queue  # #3866: what counts as an issue's Design comment (one definition)
 import owner_tap_alert
 import required_checks  # noqa: E402  (#6822)
-from lane_audit_policy import PERSISTENCE_PATTERNS, NEVER_RISKY_RE
+from lane_audit_policy import NEVER_RISKY_RE, RISKY_PATTERNS, path_areas
 import lane_inherited_holds as inherited
+import lane_merge_rules
 import owner_tap_paths as owner_tap_list  # the one owner-tap list (#6113)
 
 # ---------------------------------------------------------------------------
@@ -184,40 +185,7 @@ FOOTER = (  # the legacy Codex footer, kept for build_comment(reviewer="Codex")
     "Codex's own, not re-checked by Claude."
 )
 
-# Risky areas, from the SKILL.md of the scheduled task this replaces.
-# Matched case-insensitively against each changed path. Docs, research and
-# test-only files never make a PR risky on their own (a test-only diff has
-# been judged "no Codex audit due" by the threads, e.g. #418).
-RISKY_PATTERNS = {
-    "sharing": [
-        r"(^|/)SessionKitSharing/",
-        r"packet",
-        r"^Contracts/fixtures/(sharing|interjection-packages)/",
-    ],
-    "persistence": PERSISTENCE_PATTERNS,
-    "audio": [
-        r"(^|/)SessionKitAudio/",
-        r"audio ?session",
-        r"playbackcoordinator",
-        r"player",
-        r"supertonic",
-        r"^Contracts/fixtures/audio/",
-    ],
-    # The lane itself (owner rule 2026-10-01): a copy of LANE_PREFIXES and
-    # LANE_FILES in the repo's scripts/test-scope.py, which the runner uses
-    # for its hold. Keep the two in step. scripts/tests/ stays off (tests).
-    "lane": [
-        r"^\.github/workflows/",
-        r"^scripts/lane",
-        r"^scripts/(xcodebuild-lane|host-test-lane|install-lane-guard\.py|test-scope\.py"
-        r"|hot_file_ratchet\.py|merge_audit\.py|merge_policy\.py|signoff_check\.py|verify-tests\.py|trunk\.py"
-        r"|required_checks\.py|dispatch_required_check\.py"
-        r"|owner_review_tap\.py|real_use_proof\.py"
-        r"|parallel_unittest\.py|runner_test_seconds\.json|ci_step_budgets\.json)$",
-        r"^TestPlans/(AppBehavior|AudioAdapters)\.xctestplan$",
-    ],
-}
-_RISKY_RE = {k: [re.compile(p, re.I) for p in v] for k, v in RISKY_PATTERNS.items()}
+# The risky areas by path are lane_audit_policy.RISKY_PATTERNS, which merge policy reads too (#6834).
 
 # The merge policy holds a PR for an audit by test-scope.py's category (lane-runner.py merge_blockers: AUDITED), which is
 # wider than the hand-kept list above: an app file is audio when its NAME matches APP_AUDIO and packets when it matches
@@ -449,14 +417,7 @@ def changed_paths(files: list[dict] | None) -> list[str]:
 
 
 def risky_areas(paths: list[str]) -> list[str]:
-    areas = []
-    for area, pats in _RISKY_RE.items():
-        for p in paths:
-            if _NEVER_RISKY_RE.search(p):
-                continue
-            if any(r.search(p) for r in pats):
-                areas.append(area)
-                break
+    areas = path_areas(paths)
     areas += [a for a in scope_areas(paths) if a not in areas]  # what the merge policy holds (#4843)
     return areas
 
@@ -1383,6 +1344,14 @@ def rerun_merge_policy(head: str) -> str:
         f"merge policy re-run failed: {done.stderr.strip()[:80]}"
 
 
+def request_dequeue(number: int) -> str:
+    """Start the merge queue bridge for this PR, which takes a PR with a blocking audit out of the queue (#6834): the
+    re-run above only reaches the PR's own check, and a merge group that already passed it would still merge. A failure
+    is only logged: the bridge's sweep does the same within 15 minutes."""
+    problem = dispatch_workflow("merge-queue-label-bridge.yml", f"pr={number}")
+    return f"dequeue request failed: {problem[:80]}" if problem else "dequeue requested"
+
+
 def request_tap_check(number: int) -> str:
     """Re-add owner-tap-check so a fresh `labeled` event starts the alert check; a failure is only logged. In a workflow
     a label change starts no run, so it dispatches the alert check instead."""
@@ -1629,6 +1598,8 @@ def audit_batch(batch: list[dict]) -> None:
                 clear_failure(n)
                 if in_a_workflow():
                     results.append(f"#{n} {rerun_merge_policy(head)}")
+                    if lane_merge_rules.blocking_audit([{"body": body}], head):
+                        results.append(f"#{n} {request_dequeue(n)}")
                 if touches_owner_tap(c.get("files")):
                     results.append(f"#{n} {request_tap_check(n)}")
             else:  # the head is still unaudited, so count it or every tick pays for the same audit again (#1456)
