@@ -468,7 +468,9 @@ struct PlaybackScreen: View {
 
     private func nowScrollView(proxy: ScrollViewProxy) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Self.nowStackSpacing) {
+            // The page behind its own `AnyView` (#5993): the scroll view's long modifier chain and the page's own stack are
+            // then two shallow builds, not one deep one.
+            AnyView(VStack(alignment: .leading, spacing: Self.nowStackSpacing) {
                 // The week's Listen Back (#5630) draws its own Now: the Margin being heard, not the text and Nearby Margins.
                 if ListenBackItem.isListenBack(itemId: model.selectedItem.id) {
                     ListenBackNowView()
@@ -546,7 +548,7 @@ struct PlaybackScreen: View {
             // laid out, so it keeps its place and doesn't reflow when the card goes.
             .opacity(nowPageGivesWayToCard ? 0 : 1)
             .allowsHitTesting(!nowPageGivesWayToCard)
-            .accessibilityHidden(nowPageGivesWayToCard)
+            .accessibilityHidden(nowPageGivesWayToCard))
         }
         .scrollDisabled(nowPageGivesWayToCard)
         .scrollBounceBehavior(.always)
@@ -772,11 +774,13 @@ struct PlaybackScreen: View {
         .contentMargins(.bottom, pillFloatsOverPane ? CGFloat(NextMarginPillClearance.bottom(
             dockHidden: timelineDock.hidesDock, onNow: selectedPane == .now)) : 0, for: .scrollContent)
         .overlay(alignment: .bottomTrailing) {
-            ZStack(alignment: .bottomTrailing) {
+            // Behind its own `AnyView`, like the pane's other deep subtrees (#5993): with the pills' measuring copies the
+            // player went over its stack budget on an iPhone SE (Test Desk on 43ffc4ae4, ScreenStackBudgetTests, +55 KB).
+            AnyView(ZStack(alignment: .bottomTrailing) {
                 // The pills' measuring copies on its side: the slot's room (`splitRoomAbovePill`).
                 if activeSplit != nil { pillMeasures }
                 if pillDrawnOverPane { NextMarginPill() }
-            }
+            })
         }
         .onChange(of: model.pinnedMarginCard?.phase, initial: true) { chooseCountedPill() }
         #if DEBUG
@@ -785,7 +789,8 @@ struct PlaybackScreen: View {
         // Pinned above every pane, not inside the Now pane's scrolling header: a failure about this
         // listen hides the top banner, so the tag must stay in sight on Timeline and Margins too (#430).
         .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) {
+            // The whole pinned stack behind its own `AnyView` (#5993), with its measuring and fold modifiers.
+            AnyView(VStack(spacing: 0) {
                 // The cards as a whole are held to the card cap and scroll past it (#6352): a card with no cap of its own
                 // (the speech ask, before it had one) filled the pane on its side at accessibility-large and pushed Back,
                 // the switch and Record off the screen. The scroll is there only while the cards overflow, so the Now
@@ -844,7 +849,7 @@ struct PlaybackScreen: View {
             // The fold lasts until that card leaves or its next Margin comes up; then the card opens whole (#5490 Design
             // ruling, sixth amendment). Here, on the pinned stack that is always laid out, and not in the playback body's
             // long chain, which the compiler could no longer type-check in time (Test Desk build of b16e010).
-            .onChange(of: cardFoldKey) { (_: CardFoldKey, _: CardFoldKey) in cardFolded = false }
+            .onChange(of: cardFoldKey) { (_: CardFoldKey, _: CardFoldKey) in cardFolded = false })
         }
     }
 
