@@ -29,6 +29,10 @@ extension Gate1AppModel {
         compactBeginContext.noteCommand(command, origin: origin) // before any guard below, so a dropped command still counts (#4414)
         // Every Now Playing command that reaches here while a Margin records, before a guard below can drop it, so
         // the export tells "never arrived" from "arrived and ignored" (#3650).
+        if engine?.isAnsweringMark == true {
+            recordDeveloperDiagnostic("transport.ignored_while_answering_mark", ["command": command.rawValue, "origin": origin])
+            return
+        }
         if snapshot.isRecording, origin.hasPrefix("now_playing") {
             recordDeveloperDiagnostic("transport.dispatch_during_recording", [
                 "command": command.rawValue, "origin": origin, "recordingMs": String(captureWatcher.elapsedMs),

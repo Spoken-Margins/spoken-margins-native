@@ -174,3 +174,19 @@ extension SilentMarkTests {
         XCTAssertEqual(lines.guess.map { lines.lines[$0].text }, "Data is the hard part of it.", "barely into the next one")
     }
 }
+
+extension SilentMarkTests {
+    func testAnAnswerByVoiceFlagsTheMicrophoneAndCountsFromTheAnswer() throws {
+        let store = try makeStore(), clock = Clock()
+        let (engine, sessionId) = try playingEngine(store, clock: clock)
+        let mark = try engine.markPlace()
+        clock.time += 3 * 86_400
+        try engine.beginMarkAnswer(id: mark.id, sessionId: sessionId)
+        XCTAssertTrue(engine.isAnsweringMark)
+        let saved = try engine.finishMarkAnswer()
+        XCTAssertFalse(engine.isAnsweringMark)
+        XCTAssertEqual(saved.status, "active")
+        XCTAssertEqual(saved.countedAt, clock.now())
+        XCTAssertEqual(saved.createdAt, mark.createdAt)
+    }
+}

@@ -14,6 +14,9 @@ extension Interjection {
     public static let markStatus = "mark"
 
     public var isUnansweredMark: Bool { status == Self.markStatus }
+
+    /// When this became a Margin, for "this week": the answer for a mark, else when it was made.
+    public var countedAt: Date { mark?.answeredAt ?? createdAt }
 }
 
 /// The passage a mark keeps: the last four full lines before the tap and the line being spoken. The listener reacts

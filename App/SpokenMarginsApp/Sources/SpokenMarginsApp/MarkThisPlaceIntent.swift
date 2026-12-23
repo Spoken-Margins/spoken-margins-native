@@ -2,11 +2,11 @@ import AppIntents
 
 /// What the listener thinks, when a Shortcut says so in one step (#6854).
 enum MarkShortcutStance: String, AppEnum {
-    case none, agree, disagree, question
+    case plain, agree, disagree, question
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Stance"
     static let caseDisplayRepresentations: [MarkShortcutStance: DisplayRepresentation] = [
-        .none: "Just mark it", .agree: "Agree", .disagree: "Disagree", .question: "Question",
+        .plain: "Just mark it", .agree: "Agree", .disagree: "Disagree", .question: "Question",
     ]
 }
 
@@ -18,12 +18,12 @@ struct MarkThisPlaceIntent: LiveActivityIntent {
     static let openAppWhenRun = false
     static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
-    @Parameter(title: "Stance", default: .none)
+    @Parameter(title: "Stance", default: .plain)
     var stance: MarkShortcutStance
 
     func perform() async throws -> some IntentResult {
         let base = Gate2CompactApplicationCommand.markFromShortcut
-        let command = stance == .none ? base : "\(base).\(stance.rawValue)"
+        let command = stance == .plain ? base : "\(base).\(stance.rawValue)"
         guard Gate2CompactCommandQueue.enqueue(command: command, chapterId: nil) else {
             throw MarkThisPlaceError.unavailable
         }

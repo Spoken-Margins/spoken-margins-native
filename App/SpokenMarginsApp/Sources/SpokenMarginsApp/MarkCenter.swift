@@ -13,6 +13,10 @@ final class MarkCenter: ObservableObject {
     /// Every mark nobody has answered, oldest first.
     @Published private(set) var unanswered: [Interjection] = []
     @Published private(set) var titles: [String: String] = [:]
+    /// False until the first read, so an empty list is not taken to mean no marks.
+    @Published private(set) var loaded = false
+    /// Something was playing when the questions paused it: it starts again when they close.
+    var resumeAfterQuestions = false
     /// The questions on screen, when they are.
     @Published var round: Round?
 
@@ -43,6 +47,7 @@ final class MarkCenter: ObservableObject {
     func publish(_ marks: [Interjection], titles: [String: String]) {
         if unanswered != marks { unanswered = marks }
         if self.titles != titles { self.titles = titles }
+        if !loaded { loaded = true }
         if let strip, let now = marks.first(where: { $0.id == strip.id }), now != strip { self.strip = now }
     }
 
@@ -100,8 +105,5 @@ enum MarkLockScreenCard {
     static var mark: Interjection?
     /// The stance just chosen, or that the save failed, shown for a moment where the state word is.
     static var word: String?
-    /// The week's episode is open: its audio is the listener's own Margins.
-    static var sourceCannotBeMarked = false
-
     static func picks(sessionId: String?) -> Bool { mark != nil && mark?.sessionId == sessionId }
 }

@@ -944,7 +944,9 @@ final class Gate2LiveActivityController: Gate2LiveActivityControlling {
             skimForwardDestinationMs: snapshot.skimForwardDestinationMs,
             skimBackwardDestinationMs: snapshot.skimBackwardDestinationMs,
             marginStartOpensApp: marginStartOpensApp,
-            offersMark: snapshot.sessionId != nil && !snapshot.isRecording && !MarkLockScreenCard.sourceCannotBeMarked,
+            // The week's episode is the listener's own Margins: there is nothing of a source to mark.
+            offersMark: snapshot.sessionId != nil && !snapshot.isRecording
+                && !(snapshot.itemId.map(ListenBackItem.isListenBack(itemId:)) ?? false),
             picksMarkStance: MarkLockScreenCard.picks(sessionId: snapshot.sessionId),
             markWord: MarkLockScreenCard.word
         )

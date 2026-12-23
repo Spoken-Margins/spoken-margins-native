@@ -5,6 +5,9 @@ import SessionKit
 /// so what is open in the app keeps its place; it never plays a Margin.
 @MainActor
 final class MarkPassagePlayer: ObservableObject {
+    /// The questions screen that owns this has closed. Read by work that finishes after it.
+    var screenGone = false
+
     private var player: AVPlayer?
     private let speech = AVSpeechSynthesizer()
 

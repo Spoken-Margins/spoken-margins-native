@@ -63,6 +63,8 @@ extension Gate1AppModel {
     private func awaitHeardSourceWindow(for interjection: Interjection) {
         let key = Self.marginIdentity(interjection)
         diagnostics[Self.marginDiagnosticKey("sourceWindowTranscription", interjection)] = "waiting:heard_audio"
+        // A mark keeps no heard audio (#6854): it stays pending for a transcript instead of giving up after four minutes.
+        if interjection.isUnansweredMark { return }
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(240))
             guard let self, self.heardSourceWindows.segments(for: key) == nil,

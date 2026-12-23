@@ -175,6 +175,9 @@ extension Interjection {
 }
 
 extension SessionEngine {
+    /// The microphone is taking what the listener meant by a mark: nothing may play or record until it ends.
+    public var isAnsweringMark: Bool { answeringMark != nil }
+
     /// Starts recording what the listener meant by a mark. Needs no open item. The caller pauses whatever plays.
     public func beginMarkAnswer(id: String, sessionId: String) throws {
         guard answeringMark == nil, pendingWrittenInterjection == nil,
@@ -201,14 +204,14 @@ extension SessionEngine {
     @discardableResult
     public func finishMarkAnswer() throws -> Interjection {
         guard var draft = answeringMark, let markId = draft.answersMarkId else { throw MarkRefusal.unavailable }
+        // However this ends, the recording is over: a failure must not block the next one.
+        defer { answeringMark = nil }
         let ref = try recorder.finishRecording(audioRef: nil)
         draft.audioRef = ref
         draft.state = .closed
-        answeringMark = draft
         try? recordingDraftJournal?.write(draft)
         let time = now()
         try updateInterjection(markId, sessionId: draft.sessionId) { $0.takeSpokenAnswer(audioRef: ref, at: time) }
-        answeringMark = nil
         try? recordingDraftJournal?.remove(id: draft.id)
         guard let saved = try loadInterjection(markId, inSession: draft.sessionId) else { throw MarkRefusal.unavailable }
         return saved

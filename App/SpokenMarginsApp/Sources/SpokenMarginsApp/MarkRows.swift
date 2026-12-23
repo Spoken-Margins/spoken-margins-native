@@ -104,16 +104,21 @@ struct MarkRoundHost: ViewModifier {
         content
             .onAppear {
                 decided = false
+                decide()
                 model.refreshMarks()
             }
-            .onChange(of: center.unanswered) { _, _ in
-                guard !decided else {
-                    offered = offered.compactMap { kept in center.unanswered.first { $0.id == kept.id && $0.mark?.leftAt == nil } }
-                    return
-                }
-                decided = true
-                offered = center.offeredRound
+            .onChange(of: center.loaded) { _, _ in decide() }
+            .onChange(of: center.unanswered) { _, marks in
+                guard decided else { return }
+                offered = offered.compactMap { kept in marks.first { $0.id == kept.id && $0.mark?.leftAt == nil } }
             }
+    }
+
+    /// Once per visit, on the first draw when the marks are already read.
+    private func decide() {
+        guard !decided, center.loaded else { return }
+        decided = true
+        offered = center.offeredRound
     }
 }
 

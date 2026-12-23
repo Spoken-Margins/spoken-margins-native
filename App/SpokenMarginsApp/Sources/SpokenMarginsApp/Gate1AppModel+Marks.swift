@@ -92,20 +92,16 @@ extension Gate1AppModel {
         return saved
     }
 
-    /// Starts recording what the listener meant. Whatever was playing pauses; true says it should start again after.
-    func beginSpokenAnswer(to mark: Interjection) async -> (started: Bool, resume: Bool) {
+    /// Starts recording what the listener meant. The questions screen has paused whatever played.
+    func beginSpokenAnswer(to mark: Interjection) async -> Bool {
         guard await requestMicrophonePermission() else {
             reportWarning("Allow the microphone for Spoken Margins in Settings to say it. You can write it instead.")
-            return (false, false)
+            return false
         }
-        let wasPlaying = snapshot.status.isPlaybackActive
-        if wasPlaying { pause() }
-        let started = run { try $0.beginMarkAnswer(id: mark.id, sessionId: mark.sessionId) }
-        if !started, wasPlaying { resumePlayback() }
-        return (started, wasPlaying)
+        return run { try $0.beginMarkAnswer(id: mark.id, sessionId: mark.sessionId) }
     }
 
-    func finishSpokenAnswer(to mark: Interjection, resume: Bool) -> Bool {
+    func finishSpokenAnswer(to mark: Interjection) -> Bool {
         var saved: Interjection?
         run { saved = try $0.finishMarkAnswer() }
         if let saved {
@@ -113,14 +109,25 @@ extension Gate1AppModel {
             // Recorded away from the source, so no fingerprint of the source is taken for it.
             scheduleTranscription(for: saved, capturesAnchorEvidence: false)
         }
-        if resume { resumePlayback() }
         refreshAfterAnswer(mark)
         return saved != nil
     }
 
-    func cancelSpokenAnswer(resume: Bool) {
+    func cancelSpokenAnswer() {
         run { try $0.cancelMarkAnswer() }
-        if resume { resumePlayback() }
+    }
+
+    /// Pauses what plays under the questions, once; `resumeAfterQuestions` starts it again when they close.
+    func quietForMarkQuestions() {
+        guard snapshot.status.isPlaybackActive else { return }
+        pause()
+        markCenter.resumeAfterQuestions = true
+    }
+
+    func resumeAfterMarkQuestions() {
+        guard markCenter.resumeAfterQuestions else { return }
+        markCenter.resumeAfterQuestions = false
+        resumePlayback()
     }
 
     private func refreshAfterAnswer(_ mark: Interjection) {

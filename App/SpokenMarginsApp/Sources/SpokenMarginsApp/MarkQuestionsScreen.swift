@@ -14,7 +14,8 @@ struct MarkQuestionsScreen: View {
     @State private var writing = false
     @State private var text = ""
     @State private var recording = false
-    @State private var resumeAfter = false
+    /// Waiting on the microphone: a second tap would start a second recording.
+    @State private var starting = false
 
     private var mark: Interjection? {
         guard round.marks.indices.contains(index) else { return nil }
@@ -33,7 +34,10 @@ struct MarkQuestionsScreen: View {
         .background(AppColors.bone)
         .onDisappear {
             passage.stop()
-            if recording { model.cancelSpokenAnswer(resume: resumeAfter) }
+            passage.screenGone = true
+            if recording { model.cancelSpokenAnswer() }
+            // "Keep going" swaps one round for the next; the source waits until the last closes.
+            if center.round == nil { model.resumeAfterMarkQuestions() }
         }
     }
 
@@ -45,6 +49,7 @@ struct MarkQuestionsScreen: View {
                 Button(action: close) {
                     Text("Later").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                 }
+                .disabled(recording || starting)
             }
             .padding(.horizontal, 20)
             ScrollView {
@@ -107,30 +112,32 @@ struct MarkQuestionsScreen: View {
     private func actions(_ mark: Interjection) -> some View {
         VStack(spacing: 8) {
             Button {
+                model.quietForMarkQuestions()
                 passage.play(mark.mark?.lines ?? [], mediaURL: model.markMediaURL(mark))
             } label: {
                 Label("Hear the passage", systemImage: "play.fill").frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.bordered)
-            .disabled(mark.mark?.lines == nil || recording)
+            .disabled(mark.mark?.lines == nil || recording || starting)
             Button { sayIt(mark) } label: {
                 Label(recording ? "Done" : "Say it", systemImage: recording ? "stop.fill" : "mic.fill")
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
             .filledActionButton()
+            .disabled(starting)
             .accessibilityIdentifier("marks.question.say")
             Button { writing = true } label: {
                 Label("Write it", systemImage: "square.and.pencil").frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.bordered)
-            .disabled(recording)
+            .disabled(recording || starting)
             Button {
                 model.leaveMark(mark)
                 next()
             } label: {
                 Text("Don't ask about this one").frame(minHeight: 44).contentShape(Rectangle())
             }
-            .disabled(recording)
+            .disabled(recording || starting)
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 12)
@@ -162,16 +169,25 @@ struct MarkQuestionsScreen: View {
         passage.stop()
         if recording {
             recording = false
-            if model.finishSpokenAnswer(to: mark, resume: resumeAfter) {
+            if model.finishSpokenAnswer(to: mark) {
                 answered += 1
                 next()
             }
             return
         }
+        guard !starting else { return }
+        starting = true
+        model.quietForMarkQuestions()
         Task {
-            let result = await model.beginSpokenAnswer(to: mark)
-            recording = result.started
-            resumeAfter = result.resume
+            let started = await model.beginSpokenAnswer(to: mark)
+            starting = false
+            // Closed while the permission question was up: nothing may keep the microphone on.
+            if passage.screenGone {
+                if started { model.cancelSpokenAnswer() }
+                model.resumeAfterMarkQuestions()
+            } else {
+                recording = started
+            }
         }
     }
 
