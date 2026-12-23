@@ -76,6 +76,10 @@ try:  # the workflow checks out this file and owner_review_tap.py; without the l
     import owner_review_tap
 except ImportError:  # pragma: no cover
     owner_review_tap = None
+try:  # the audit's verdict (#6834); the workflow checks it out, and merge policy holds the PR without it too
+    import lane_merge_rules
+except ImportError:  # pragma: no cover
+    lane_merge_rules = None
 
 LABEL = 'automerge'
 OWNER_TAP = 'owner-tap'  # the owner's tap on a PR only he merges; it arms like `automerge` (#4939)
@@ -217,6 +221,14 @@ class GitHub:
             raise Failed(out.strip()[-300:])
         return out
 
+    def audit_comments(self, number):
+        """The comments an audit verdict may be read from: those of the lane's trusted authors."""
+        code, out = self.call('read', ['api', f'repos/{self.repo}/issues/{number}/comments', '--paginate', '--jq', '.[]'])
+        if code:
+            raise Failed(out.strip()[-300:])
+        found = [json.loads(line) for line in out.splitlines() if line.strip()]
+        return [c for c in found if lane_merge_rules.trusted_comment(c)]
+
     def comment(self, number, body):
         code, out = self.call('comment', ['pr', 'comment', str(number), '--repo', self.repo, '--body', body])
         if code:
@@ -346,6 +358,12 @@ def hold_commit(github, pr, out):
     print(f'#{number}: commit {head[:7]} failed alone {OWN_FAILURE_LIMIT} times; held until a new push', file=out)
 
 
+def audit_blocks(github, pr):
+    """Whether the newest audit of the PR's head has blocking findings."""
+    return bool(lane_merge_rules) and bool(
+        lane_merge_rules.blocking_audit(github.audit_comments(pr['number']), pr.get('headRefOid') or ''))
+
+
 def queue(github, pr, out=sys.stdout, rearmed=False):
     """Queue one armed PR. True when it is queued, set to merge, or rightly left alone."""
     number = pr['number']
@@ -370,6 +388,11 @@ def queue(github, pr, out=sys.stdout, rearmed=False):
                                    'queue will not take this PR until that changes and the label is added again.')
         print(f'#{number}: not queued, {why}', file=out)
         return ok
+    if audit_blocks(github, pr):
+        # A merge group that passed `merge policy` before the audit posted would still merge (#6834). The label stays,
+        # so a clean audit of this head (an accepted finding) queues it again.
+        print(f'#{number}: the audit of its head has blocking findings, not queued', file=out)
+        return take_out(github, pr, out)
     if FIX_LABEL in labels(pr):
         if not rearmed:
             print(f'#{number}: carries `{FIX_LABEL}`, not queued until `{LABEL}` is added again', file=out)
