@@ -508,6 +508,12 @@ public enum AppColorContrastAudit {
                 name: "watch \(plate.rawValue) header text", foreground: color(WatchPlatePalette.headerText(plate)),
                 background: black, minimumRatio: 4.5))
         }
+        // The recording screen's secondary words and the Waiting row's icons (#6527, #6525).
+        let circle = color(WatchPlatePalette.iconCircle).composited(over: black, alpha: WatchPlatePalette.iconCircleAlpha)
+        pairs.append(.init(name: "watch secondary text on black", foreground: color(WatchPlatePalette.secondaryText), background: black, minimumRatio: 4.5))
+        pairs.append(.init(name: "watch retry icon on its circle", foreground: color(WatchPlatePalette.focusRing), background: circle, minimumRatio: 3))
+        pairs.append(.init(name: "watch delete icon on its circle", foreground: color(WatchPlatePalette.danger), background: circle, minimumRatio: 3))
+        pairs.append(.init(name: "watch focus ring on black", foreground: color(WatchPlatePalette.focusRing), background: black, minimumRatio: 3))
         return pairs
     }()
 

@@ -29,8 +29,11 @@ export interface SourcesPort {
   searchPodcasts(term: string): Promise<Show[]>;
   /** Shows and episodes matching a name (#5510); one search failing leaves the other's results. */
   searchShowsAndEpisodes(term: string): Promise<ShowsAndEpisodes>;
-  /** Reads a feed. Throws `NeedsRelayConsent` when the browser can't and `relayAllowed` is false. */
-  readFeed(feedUrl: string, options: { relayAllowed: boolean }): Promise<FeedRead>;
+  /**
+   * Reads a feed. Throws `NeedsRelayConsent` when the browser can't and `relayAllowed` is false. `fresh` is for a
+   * refresh the listener tapped: through the server it asks for a copy no more than a minute old (#6544).
+   */
+  readFeed(feedUrl: string, options: { relayAllowed: boolean; fresh?: boolean }): Promise<FeedRead>;
   /**
    * Finds a Substack post's own voice. Called only when the listener taps the post (owner, 2026-10-21),
    * which is why the reason is part of the call.

@@ -559,7 +559,8 @@ final class Gate1AppModel: ObservableObject {
     lazy var streamedPodcastLandmarks = makeStreamedPodcastLandmarks() // friends' Margins placed in a streamed copy (#6017)
     var importedPodcastRecipientLocalURLs: [String: URL] = [:]
     var pendingTermsVoiceSelection: AppTTSVoiceSelection?
-    var pendingPlaybackAfterTerms: PendingPlaybackAfterTerms?
+    var pendingPlaybackAfterTerms: PendingPlaybackAfterTerms? { didSet { termsHeldStart = nil } } // a new or answered sheet drops an older held tap (#6762)
+    var termsHeldStart: TermsHeldStart?
     private let preparedTextAudioStarterDurationMs = 30_000
     static let startupAudioChunkCount = LibraryRowBuilder.startupAudioChunkCount
     var preparationSeams = PreparationPassSeams()
@@ -774,8 +775,7 @@ final class Gate1AppModel: ObservableObject {
             reportFailure(SpokenMarginsTermsError.bundledTermsUnavailable, context: "Terms acceptance failed")
             return
         }
-        let pendingPlayback = pendingPlaybackAfterTerms
-        pendingPlaybackAfterTerms = nil
+        let pendingPlayback = takePendingPlaybackAfterTerms()
         SpokenMarginsTerms.recordAcceptance()
         hasAcceptedCurrentTerms = true
         acceptedTermsVersion = SpokenMarginsTerms.currentVersion
@@ -795,8 +795,7 @@ final class Gate1AppModel: ObservableObject {
     }
 
     func declineCurrentTerms() {
-        let pendingPlayback = pendingPlaybackAfterTerms
-        pendingPlaybackAfterTerms = nil
+        let pendingPlayback = takePendingPlaybackAfterTerms()
         pendingTermsVoiceSelection = nil
         UserDefaults.standard.removeObject(forKey: Self.supertonicVoicePendingTermsKey)
         isTermsOfUsePresented = false
@@ -804,30 +803,6 @@ final class Gate1AppModel: ObservableObject {
         saveSpeechSettings()
         reportSuccess("The iOS system voice remains enabled.")
         continuePlaybackAfterTerms(pendingPlayback)
-    }
-
-    private func continuePlaybackAfterTerms(_ action: PendingPlaybackAfterTerms?) {
-        guard let action else { return }
-        switch action {
-        case .startItem(let itemId): if activeItemId == itemId { start() } else { startNewSession(id: itemId) } // #5547
-        case .resumeSession(let sessionId):
-            guard let session = try? store?.loadSession(id: sessionId) else {
-                reportFailure("The listening session could not be restored after choosing a voice.")
-                return
-            }
-            resumeSession(session)
-        case .jumpToChapter(let chapterId, let fromTimeline):
-            if let chapter = selectedItem.chapters.first(where: { $0.id == chapterId }) {
-                jumpToChapter(chapter, fromTimeline: fromTimeline)
-            } else if let chapter = selectedItem.mediaChapters.first(where: { $0.id == chapterId }) {
-                jumpToMediaChapter(chapter, fromTimeline: fromTimeline)
-            } else {
-                reportFailure("The selected chapter could not be restored after choosing a voice.")
-            }
-        case .playSourceFromBeginning(let fromTimeline):
-            playSourceFromBeginning(fromTimeline: fromTimeline)
-        case .playFootnote(let label, let fromTimeline): playFootnote(label: label, fromTimeline: fromTimeline)
-        }
     }
 
     var aiSummaryExperienceAvailable: Bool {
@@ -2676,7 +2651,7 @@ final class Gate1AppModel: ObservableObject {
         }
     }
 
-    nonisolated private static func fetchTranscriptLink(_ link: SourceTranscriptLink) async throws -> Data {
+    nonisolated static func fetchTranscriptLink(_ link: SourceTranscriptLink) async throws -> Data {
         guard let url = URL(string: link.url),
               ["http", "https", "file"].contains(url.scheme?.lowercased() ?? "") else {
             throw SessionKitError.persistenceFailed("source_transcript_url_unsupported")

@@ -55,7 +55,7 @@ extension Gate1AppModel {
                 }
             }
             recordDeveloperDiagnostic("margin.endTail.remove", ["result": removal == nil ? "failed" : "removed"])
-            refreshMarginRowsInBackground(forItem: margin.itemId)
+            marginWordsChanged(itemId: margin.itemId)
             done(removal)
         }
     }
@@ -77,10 +77,10 @@ extension Gate1AppModel {
                     _ = writeMarginEndTailWordsBack(margin, removal: removal)
                 }
                 removal.cancelUndo()
-                refreshMarginRowsInBackground(forItem: margin.itemId)
+                marginWordsChanged(itemId: margin.itemId)
                 return done(false)
             }
-            refreshMarginRowsInBackground(forItem: margin.itemId)
+            marginWordsChanged(itemId: margin.itemId)
             done(true)
         }
     }

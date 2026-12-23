@@ -86,6 +86,31 @@ final class CollectionImportAppTests: XCTestCase {
         XCTAssertNil(model.libraryCollections.importCapture)
     }
 
+    /// #6518: a folder whose files all need a fix still makes its collection, because that is where the listener reads
+    /// which files and what to do. Its screen's group names the file with its reason; pictures are named, not counted.
+    func testAFolderOfOnlyFilesToFixMakesACollectionThatNamesThem() async throws {
+        let model = try makeModel()
+        let folder = try makeDirectory("Slides")
+        try write("not really slides", to: folder.appending(path: "Week 3 slides.pages"))
+        try Data([0x89, 0x50, 0x4E, 0x47]).write(to: folder.appending(path: "diagram.png"))
+
+        _ = await model.importFolderAsCollection(folder)
+
+        let collection = try XCTUnwrap(model.libraryCollections.collections.first { $0.name == "Slides" })
+        XCTAssertEqual(collection.itemIDs, [])
+        let record = try XCTUnwrap(model.libraryCollections.folders.first { $0.id == collection.id })
+        XCTAssertEqual(record.notAdded.map(\.name), ["Week 3 slides.pages"])
+        XCTAssertEqual(record.notAdded.first?.reason, LibraryFolderSkip.pagesReason)
+        XCTAssertEqual(record.leftOut.map(\.name), ["diagram.png"])
+        XCTAssertEqual(record.skippedOtherCount, 1)
+        let row = try XCTUnwrap(model.libraryCollectionRows.first { $0.collectionID == collection.id })
+        XCTAssertEqual(row.progress.notAddedRows.map(\.name), ["Week 3 slides.pages"])
+        XCTAssertEqual(row.progress.leftOutGroups.map(\.title), ["1 picture left out"])
+        XCTAssertTrue(row.progress.showsNotAddedGroup)
+        XCTAssertEqual(row.progress.detailLine, "1 not added")
+        XCTAssertNil(model.libraryCollections.importCapture)
+    }
+
     /// A pick while another import runs is turned away with a line the listener sees. The running import's capture must
     /// not swallow it, nor take it as the reason its current file failed (#3769 audit).
     func testTheBusyLineIsShownAndNotHeldByTheRunningImport() async throws {
@@ -114,7 +139,7 @@ final class CollectionImportAppTests: XCTestCase {
 
         let summary = await model.importLinkListAsCollection(url, list: list, title: "Week 3 listening")
 
-        XCTAssertEqual(summary?.message, "Made “Week 3 listening” with 2 items. 1 couldn't be added.")
+        XCTAssertEqual(summary?.message, "Made “Week 3 listening” with 2 items. 1 not added.")
         XCTAssertEqual(summary?.kind, .warning)
         XCTAssertEqual(model.feedbackEvent?.message, summary?.message)
         let collection = try XCTUnwrap(model.libraryCollections.collections.first { $0.name == "Week 3 listening" })

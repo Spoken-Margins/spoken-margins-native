@@ -56,7 +56,8 @@ extension Gate1AppModel {
         dismissPendingImportedCommentary()
         endMarginMoment(); stopInterjectionAudioPlayback()
         silentMarginLanding = nil
-        if snapshot.itemId != itemID || !hasActiveSession { startItem(id: itemID) }
+        if snapshot.itemId != itemID || !hasActiveSession,
+           startItemOrHoldForTerms(id: itemID, thenAtPlace: { model, _ in model.goToSilentSharedMargin(row) }).heldForTerms { return } // the Terms sheet keeps the tap (#6762)
         guard snapshot.itemId == itemID else { return }
         guard let landing = SilentMarginLanding(
             going: row.interjection, in: row.layer, itemId: itemID,

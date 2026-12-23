@@ -224,6 +224,57 @@ final class MarginDuringSystemInterruptionTests: XCTestCase {
         XCTAssertFalse(rig.client.playing, "the first Margin's deferred resume is spent")
     }
 
+    // MARK: #6777: a friend's voice held over the written Margin plays first
+
+    /// The voice's recording took the audio, so iOS handed the item's resume to the open written Margin; Save would play the
+    /// item under the friend's voice, and the app stops that voice when the item plays (Test Desk, #6768 at b6c972d0).
+    func testAHeldVoiceKeepsTheItemPausedOnSaveAndTakesTheDeferredResume() throws {
+        let rig = try rig(item: article)
+        try siriPausesIt(rig)
+        let capture = try rig.engine.beginWrittenInterjection()
+        XCTAssertTrue(rig.engine.deferResumeToWrittenCapture())
+
+        XCTAssertTrue(rig.engine.keepItemPausedWhenWrittenCaptureCloses(), "the resume is owed, and goes to the voice")
+        let snapshot = try rig.engine.saveWrittenInterjection(captureId: capture.id, text: "An answer")
+
+        XCTAssertFalse(rig.client.playing, "nothing plays under the friend's voice")
+        XCTAssertFalse(snapshot.status.isPlaybackActive)
+    }
+
+    func testAHeldVoiceKeepsAPlayingItemPausedOnCancel() throws {
+        let rig = try rig(item: episode)
+        let capture = try rig.engine.beginWrittenInterjection()
+        XCTAssertTrue(capture.wasPlaying)
+
+        XCTAssertTrue(rig.engine.keepItemPausedWhenWrittenCaptureCloses(), "it was playing, so the voice owes it back")
+        let snapshot = try rig.engine.cancelWrittenInterjection(captureId: capture.id)
+
+        XCTAssertFalse(rig.client.playing)
+        XCTAssertFalse(snapshot.status.isPlaybackActive)
+    }
+
+    func testAPausedItemOwesNothingToAHeldVoice() throws {
+        let rig = try rig(item: episode)
+        _ = try rig.engine.pause()
+        let capture = try rig.engine.beginWrittenInterjection()
+
+        XCTAssertFalse(rig.engine.keepItemPausedWhenWrittenCaptureCloses())
+        _ = try rig.engine.saveWrittenInterjection(captureId: capture.id, text: "Mine")
+        XCTAssertFalse(rig.client.playing)
+    }
+
+    func testKeepingOneMarginPausedDoesNotCarryToTheNext() throws {
+        let rig = try rig(item: episode)
+        let first = try rig.engine.beginWrittenInterjection()
+        _ = rig.engine.keepItemPausedWhenWrittenCaptureCloses()
+        _ = try rig.engine.saveWrittenInterjection(captureId: first.id, text: "One")
+        _ = try rig.engine.resumePlayback()
+
+        let second = try rig.engine.beginWrittenInterjection()
+        _ = try rig.engine.saveWrittenInterjection(captureId: second.id, text: "Two")
+        XCTAssertTrue(rig.client.playing, "the next Margin on a playing item plays it again on Save")
+    }
+
     // MARK: #4926: a Shortcut dictates, then adds a Margin; the export has to say which of the two paused the item
 
     private func traceState(_ rig: (engine: SessionEngine, client: Client)) -> AddMarginPlaybackTrace.State {
