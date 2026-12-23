@@ -21,8 +21,14 @@ extension Gate1AppModel {
         let sheet = makeGoodPartsSheet(item: item, phase: .ask)
         if let live = liveStopSet(in: item, layerId: layerId) {
             let managed = StopLayerPlan.managed(layer: live.layer, records: live.records, item: goodPartsItemText(item))
-            goodParts.sheet = GoodPartsModel.Sheet(sheet, phase: .manage(managed))
-            loadDecisionAnswers(for: live.layer, itemId: item.id) // its decisions, read off the main thread (#6345)
+            let managing = GoodPartsModel.Sheet(sheet, phase: .manage(managed))
+            goodParts.answers = nil
+            // A set that asks shows once its answers are read, so no row grows under Ask again and Remove (#6345, #6478).
+            if managed.hasDecisions {
+                showManageSheet(managing, withAnswersTo: live.layer)
+            } else {
+                goodParts.sheet = managing
+            }
         } else if let ask = GoodPartsAsk.recent(itemId: item.id) {
             goodParts.sheet = GoodPartsModel.Sheet(sheet, phase: .paste(askedAt: ask.askedAt))
         } else {

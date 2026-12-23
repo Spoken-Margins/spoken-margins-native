@@ -39,7 +39,6 @@
         "type": "object",
         "required": [
           "id",
-          "question",
           "state"
         ],
         "additionalProperties": false,
@@ -68,12 +67,14 @@
             "items": {
               "type": "object",
               "required": [
+                "words",
                 "kind"
               ],
               "additionalProperties": false,
               "properties": {
                 "words": {
-                  "type": "string"
+                  "type": ["string", "null"],
+                  "description": "Null while wordsPending."
                 },
                 "kind": {
                   "enum": [

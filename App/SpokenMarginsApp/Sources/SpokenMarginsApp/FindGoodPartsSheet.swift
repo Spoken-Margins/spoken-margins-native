@@ -365,18 +365,18 @@ private struct GoodPartsStopRow: View {
         case .ring?:
             ringed(StrokeStyle(lineWidth: 1.5))
         case .heavyRing?:
-            ringed(StrokeStyle(lineWidth: 3))
+            ringed(StrokeStyle(lineWidth: 3), color: AppColors.dangerText) // the Design's red ring; its weight says it too
         case .dashedRing?:
             ringed(StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
         }
     }
 
-    private func ringed(_ style: StrokeStyle) -> some View {
+    private func ringed(_ style: StrokeStyle, color: Color = AppColors.plum) -> some View {
         Text("\(row.number)")
             .font(.footnote.weight(.bold))
             .foregroundStyle(AppColors.plum)
             .frame(width: 26, height: 26)
-            .overlay(Circle().inset(by: style.lineWidth / 2).stroke(AppColors.plum, style: style))
+            .overlay(Circle().inset(by: style.lineWidth / 2).stroke(color, style: style))
     }
 }
 

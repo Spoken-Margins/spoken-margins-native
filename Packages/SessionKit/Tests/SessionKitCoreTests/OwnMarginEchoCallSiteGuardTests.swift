@@ -56,7 +56,7 @@ final class OwnMarginEchoCallSiteGuardTests: XCTestCase {
             "places each stop set (#5475) still waiting for its text; it returns only the ids of items that changed, no Margins"),
         "Gate1AppModel+StopDecision.swift markDecisionReached": (.readsToWrite,
             "saves one stop record's reached mark by id (#6345)"),
-        "Gate1AppModel+StopDecision.swift loadDecisionAnswers": (.notAListenerSurface,
+        "Gate1AppModel+StopDecision.swift showManageSheet": (.notAListenerSurface,
             "reads only the assistant's stop sets (no friend's layer) to list its decisions on the Manage sheet (#6345); own copies can't be among them"),
         "Gate1AppModel+PodcastTasters.swift storePodcastTasterStop": (.readsToWrite,
             "a podcast taster's stop set (#6491): finds the same set by digest to add it once or put it back; it shows no Margins"),

@@ -151,12 +151,15 @@ extension Gate1AppModel {
 
     // MARK: Send answers (the Manage sheet)
 
-    /// Reads the decisions of `layer` and what was answered, for the Manage sheet (#6345). Every stop set of the same
-    /// contributor on the item counts, removed ones too, so a set the assistant re-sent keeps answers to questions that kept
-    /// their id. Off the main thread; the sheet shows the rows when they land, if it still manages `layer`.
-    func loadDecisionAnswers(for layer: ImportedCommentaryLayer, itemId: String) {
-        goodParts.answers = nil
-        guard let store, layer.isStopLayer else { return }
+    /// Reads the decisions of `layer` and what was answered, then shows the Manage sheet with them (#6345). Every stop set
+    /// of the same contributor on the item counts, removed ones too, so a set the assistant re-sent keeps answers to
+    /// questions that kept their id. Off the main thread. The sheet comes up complete: rows that grew after it was drawn
+    /// moved the buttons under them (#6478). A failed read still shows it, with Send answers off. Nothing shows if the
+    /// listener moved on or another sheet came up meanwhile.
+    func showManageSheet(_ sheet: GoodPartsModel.Sheet, withAnswersTo layer: ImportedCommentaryLayer) {
+        guard let store else { return goodParts.sheet = sheet }
+        let itemId = sheet.itemId
+        let showing = goodParts.sheet?.id
         let margins = decisionAnswerMargins
         let subject = SilentMarginLanding.subject(for: layer)
         let by = DecisionAnswers.askerName(layer)
@@ -164,7 +167,6 @@ extension Gate1AppModel {
         Task { [weak self] in
             let rows = try? await reader.read(priority: .userInitiated) { store -> [DecisionAnswers.Row] in
                 let records = try store.loadImportedCommentaryInterjections(layerId: layer.id)
-                guard records.contains(where: { $0.decision != nil }) else { return [] }
                 var related: [String: [ImportedCommentaryInterjection]] = [:]
                 for other in try store.loadImportedCommentaryLayers(itemId: itemId)
                 where other.isStopLayer && SilentMarginLanding.subject(for: other) == subject {
@@ -173,9 +175,11 @@ extension Gate1AppModel {
                 related[layer.packageDigest] = records
                 return DecisionAnswers.rows(records: records, related: related, margins: margins)
             }
-            guard let self, let rows, !rows.isEmpty,
-                  case .manage(let managed)? = self.goodParts.sheet?.phase, managed.layerId == layer.id else { return }
-            self.goodParts.answers = GoodPartsModel.Answers(layerId: layer.id, by: by, rows: rows)
+            guard let self, self.selectedItem.id == itemId, self.goodParts.sheet?.id == showing else { return }
+            if let rows, !rows.isEmpty {
+                self.goodParts.answers = GoodPartsModel.Answers(layerId: layer.id, by: by, rows: rows)
+            }
+            self.goodParts.sheet = sheet
         }
     }
 

@@ -30,7 +30,8 @@ extension StopDecision {
         }
         var options: [String] = []
         for rawOption in (fields["options"] as? [Any]) ?? [] {
-            guard let option = (rawOption as? String).flatMap({ clean($0, max: maxOptionCharacters) }),
+            // A choice over the limit is left out, never cut: a cut one goes back as words the assistant never offered.
+            guard let option = (rawOption as? String).flatMap({ clean($0, max: .max) }), option.count <= maxOptionCharacters,
                   !options.contains(where: { key($0) == key(option) }) else { continue }
             guard options.count < maxOptions else { break }
             options.append(option)

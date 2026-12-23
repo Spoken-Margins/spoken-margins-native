@@ -210,6 +210,14 @@ public enum DecisionAnswers {
             var words: String?
             var kind: Kind
             var wordsPending: Bool?
+
+            /// `words` is written as `null` while a voice answer isn't written out (Design "What Send answers sends").
+            func encode(to encoder: Encoder) throws {
+                var fields = encoder.container(keyedBy: CodingKeys.self)
+                try fields.encode(words, forKey: .words)
+                try fields.encode(kind, forKey: .kind)
+                try fields.encodeIfPresent(wordsPending, forKey: .wordsPending)
+            }
         }
         struct Decision: Codable, Equatable {
             var id: String

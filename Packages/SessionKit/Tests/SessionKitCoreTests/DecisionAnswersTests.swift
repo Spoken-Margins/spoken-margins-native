@@ -61,8 +61,10 @@ final class StopDecisionFormatTests: XCTestCase {
             Row(name: "default not a choice", decision: #"{ "id": "q", "options": ["A", "B"], "default": "C" }"#, id: "q", options: ["A", "B"], fallback: nil),
             Row(name: "default with no choices", decision: #"{ "id": "q", "default": "I'll pick the EU" }"#, id: "q", options: [], fallback: "I'll pick the EU"),
             Row(name: "empty default", decision: #"{ "id": "q", "options": ["A", "B"], "default": "" }"#, id: "q", options: ["A", "B"], fallback: nil),
-            Row(name: "long option cut at a word", decision: #"{ "id": "q", "options": ["Hold the launch until every screenshot shows the new tab bar", "Ship"] }"#,
-                id: "q", options: ["Hold the launch until every screenshot…", "Ship"], fallback: nil),
+            Row(name: "long option left out", decision: #"{ "id": "q", "options": ["Hold the launch until every screenshot shows the new tab bar", "Ship", "Wait"] }"#,
+                id: "q", options: ["Ship", "Wait"], fallback: nil),
+            Row(name: "exactly 40 characters is kept", decision: "{ \"id\": \"q\", \"options\": [\"\(String(repeating: "a", count: 40))\", \"No\"] }",
+                id: "q", options: [String(repeating: "a", count: 40), "No"], fallback: nil),
             Row(name: "unknown keys", decision: #"{ "id": "q", "options": ["A", "B"], "why": "x", "weight": 3 }"#, id: "q", options: ["A", "B"], fallback: nil),
         ]
         for row in rows {
@@ -317,6 +319,7 @@ final class DecisionAnswersTests: XCTestCase {
         XCTAssertEqual(decisions.compactMap { $0["state"] as? String }, ["answered", "default_taken", "answered", "not_reached"])
         XCTAssertEqual(decisions[1]["default"] as? String, "Ship Friday")
         let pending = try XCTUnwrap((decisions[2]["answers"] as? [[String: Any]])?.first)
+        XCTAssertTrue(pending["words"] is NSNull, "written as null, not left out")
         XCTAssertEqual(pending["wordsPending"] as? Bool, true)
         XCTAssertFalse(text.contains("2026"), "no times leave the phone")
     }
