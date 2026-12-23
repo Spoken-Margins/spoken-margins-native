@@ -223,7 +223,7 @@ class YieldToTheMergeQueueTests(unittest.TestCase):
             self.merge_run('.github/workflows/hosted-portable.yml', [
                 mac_queued, {'status': 'in_progress', 'labels': ['xcode-27']},
                 {'status': 'queued', 'labels': ['ubuntu-latest']}]),
-            self.merge_run('.github/workflows/hosted-web.yml@refs/heads/gh-readonly-queue/main/pr-1', [mac_queued]),
+            self.merge_run('.github/workflows/hosted-web.yml@refs/heads/gh-readonly-queue/main/pr-1', [{'status': 'queued', 'labels': ['macos-26']}]),
             self.merge_run('.github/workflows/merge-policy.yml', [mac_queued]),
             self.merge_run('.github/workflows/hosted-portable.yml', [mac_queued], status='completed'),
         ]
@@ -299,8 +299,9 @@ class YieldToTheMergeQueueTests(unittest.TestCase):
         for path in sorted((ROOT / '.github/workflows').glob('*.yml')):
             data = yaml.safe_load(path.read_text())
             triggers = data.get('on', data.get(True)) or {}
-            runners = json.dumps([job.get('runs-on') for job in (data.get('jobs') or {}).values()])
-            if 'merge_group' in triggers and B.MAC_LABEL in runners:
+            runners = json.dumps([[job.get('runs-on'), ((job.get('strategy') or {}).get('matrix') or {}).get('include')]
+                                  for job in (data.get('jobs') or {}).values()])
+            if 'merge_group' in triggers and any(label in runners for label in B.MAC_LABELS):
                 found.add(f'.github/workflows/{path.name}')
         self.assertEqual(found, set(B.MERGE_MAC_WORKFLOWS))
 

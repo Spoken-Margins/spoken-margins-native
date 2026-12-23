@@ -42,7 +42,8 @@ STATES = ('success', 'failure', 'error')
 # ---- Yielding hosted Macs to the merge queue (#6482) ----
 # On 2026-12-18 twelve branch-t3 runs in 2.5 hours took hosted Macs while merge-group Mac jobs waited a median of
 # 16 and up to 94 minutes: GitHub hands runners out first come, first served. A branch run now waits on Linux first.
-MAC_LABEL = 'xcode-27'
+# Every label a merge group's Mac job asks for; they share the account's Macs. hosted web asks for macos-26 (#6840).
+MAC_LABELS = ('xcode-27', 'macos-26')
 # The merge-group workflows that hold a Mac job (test_branch_t3.py keeps this equal to the workflow files).
 MERGE_MAC_WORKFLOWS = ('.github/workflows/hosted-portable.yml', '.github/workflows/hosted-web.yml')
 TEST_JOB = 'branch-t3: app tests on the branch'
@@ -120,7 +121,7 @@ def merge_mac_jobs_waiting(runs: list, jobs_of) -> int:
         if str(run.get('path') or '').split('@')[0] not in MERGE_MAC_WORKFLOWS or run.get('status') == 'completed':
             continue
         count += sum(1 for job in jobs_of(run)
-                     if job.get('status') in NOT_STARTED and MAC_LABEL in (job.get('labels') or []))
+                     if job.get('status') in NOT_STARTED and set(MAC_LABELS) & set(job.get('labels') or []))
     return count
 
 
