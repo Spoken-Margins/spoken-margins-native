@@ -327,6 +327,9 @@ export function NowPlaying({
   // ignore taps, since nothing can play it. Nothing moves; the lane keeps "Hear <sender>'s Margins".
   const gone = player.notListed;
   const goneClass = gone ? ' is-gone' : '';
+  // Play stays live while the friend's Margins play over the missing episode, so the listener can pause them (#6545).
+  const playGone = gone && !player.playing && player.withoutEpisode !== 'playing';
+  const playGoneClass = playGone ? ' is-gone' : '';
   const remaining = duration ? Math.max(0, duration - player.time) : undefined;
   // A Margin begun while a friend's plays or shows, or within 20 seconds after, answers it (owner 2026-10-25, #473).
   // Record stops a playing friend clip first, so the microphone does not record it; Write lets it play on.
@@ -601,11 +604,11 @@ export function NowPlaying({
           <button
             ref={playRef}
             type="button"
-            className={`play-button${player.loading ? ' is-loading' : ''}${goneClass}`}
+            className={`play-button${player.loading ? ' is-loading' : ''}${playGoneClass}`}
             aria-label={player.playing ? 'Pause' : 'Play'}
             aria-busy={player.loading || undefined}
-            aria-disabled={gone || undefined}
-            onClick={() => !gone && player.toggle()}
+            aria-disabled={playGone || undefined}
+            onClick={() => !playGone && player.toggle()}
           >
             {player.playing ? <PauseIcon size={30} /> : <PlayIcon size={30} />}
           </button>
@@ -717,7 +720,7 @@ export function NowPlaying({
                   <button type="button" className={`icon-button transport-skip${goneClass}`} aria-disabled={gone || undefined} aria-label={`Back ${skipSeconds} seconds`} onClick={() => !gone && player.skip(-skipSeconds)}>
                     <BackIcon seconds={skipSeconds} />
                   </button>
-                <button ref={playRef} type="button" className={`mc-dock-play${goneClass}`} aria-disabled={gone || undefined} aria-label={player.playing ? 'Pause' : 'Play'} onClick={() => !gone && player.toggle()}>
+                <button ref={playRef} type="button" className={`mc-dock-play${playGoneClass}`} aria-disabled={playGone || undefined} aria-label={player.playing ? 'Pause' : 'Play'} onClick={() => !playGone && player.toggle()}>
                   {player.playing ? <PauseIcon size={24} /> : <PlayIcon size={24} />}
                 </button>
                   <button type="button" className={`icon-button transport-skip${goneClass}`} aria-disabled={gone || undefined} aria-label={`Forward ${skipSeconds} seconds`} onClick={() => !gone && player.skip(skipSeconds)}>
@@ -1770,6 +1773,7 @@ function RecordMargin({
 export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
   const player = usePlayer();
   if (!player.episode) return null;
+  const miniGone = player.notListed && !player.playing && player.withoutEpisode !== 'playing';
   return (
     <div className="mini-player">
       <span className="mini-progress" aria-hidden="true">
@@ -1781,10 +1785,10 @@ export function MiniPlayer({ onOpen }: { onOpen: () => void }) {
       </button>
       <button
         type="button"
-        className={`icon-button${player.notListed ? ' is-gone' : ''}`}
-        aria-disabled={player.notListed || undefined}
+        className={`icon-button${miniGone ? ' is-gone' : ''}`}
+        aria-disabled={miniGone || undefined}
         aria-label={player.playing ? 'Pause' : 'Play'}
-        onClick={() => !player.notListed && player.toggle()}
+        onClick={() => !miniGone && player.toggle()}
       >
         {player.playing ? <PauseIcon /> : <PlayIcon />}
       </button>

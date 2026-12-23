@@ -37,7 +37,8 @@ export interface EpisodeIdentity {
 /**
  * Where the episode stands in a feed's items: `found` (exactly one item is it), `ambiguous` (more than one could be, so
  * none is), or `none` (no item has its guid or its title). The guid wins when exactly one item carries it; otherwise the
- * title must name exactly one item, of the same day when the packet says one.
+ * title must name exactly one item, of the same day when the packet says one. A title found only on other days is
+ * `ambiguous`, never `none`: a host may re-date an episode.
  */
 export type FeedMatch = { kind: 'found'; episode: Episode } | { kind: 'ambiguous' } | { kind: 'none' };
 
@@ -56,11 +57,16 @@ export function matchInFeed(episodes: readonly Episode[], identity: EpisodeIdent
   const sameKey = (a: string, b: string): boolean => titleKey(a) === titleKey(b);
   let same = episodes.filter((episode) => titlesAgree(episode.title, identity.title, sameKey));
   const day = utcDay(identity.publishedAt);
-  if (day !== undefined && same.length > 1) same = same.filter((episode) => utcDay(episode.publishedAt) === day);
   if (same.length === 0) return { kind: 'none' };
+  // The same title on another day is a lookalike (a rerun, next week's part two) or this episode re-dated by its host:
+  // never it, and never proof that the feed dropped it (#6545 audit).
+  if (day !== undefined) {
+    const sameDay = same.filter((episode) => utcDay(episode.publishedAt) === day || utcDay(episode.publishedAt) === undefined);
+    if (sameDay.length !== 1 || !sameDay[0]) return { kind: 'ambiguous' };
+    if (same.length > 1 && utcDay(sameDay[0].publishedAt) === undefined) return { kind: 'ambiguous' };
+    return { kind: 'found', episode: sameDay[0] };
+  }
   if (same.length > 1 || !same[0]) return { kind: 'ambiguous' };
-  // One title on another day is a lookalike (a rerun, next week's part two), not this episode.
-  if (day !== undefined && utcDay(same[0].publishedAt) !== undefined && utcDay(same[0].publishedAt) !== day) return { kind: 'none' };
   return { kind: 'found', episode: same[0] };
 }
 

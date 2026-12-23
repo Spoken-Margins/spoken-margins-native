@@ -175,6 +175,15 @@ test('the show’s whole feed no longer lists it: the line says so, Play and the
   // The Margins still play without the episode, and the sentence stays after them.
   await playing.getByTestId('np-lane').getByRole('button', { name: HEAR }).click();
   await expect(playing.getByTestId('arrived-margin')).toContainText('1 of 2');
+  // While they play, Play is live again and pauses them (#6545 audit); paused mid-run, it stays live to go on with them.
+  const playOrPause = playing.locator('.transport .play-button');
+  await expect(playOrPause).toHaveAccessibleName('Pause');
+  await expect(playOrPause).not.toHaveAttribute('aria-disabled', 'true');
+  await playOrPause.click();
+  await expect(playOrPause).toHaveAccessibleName('Play');
+  await expect(playOrPause).not.toHaveAttribute('aria-disabled', 'true');
+  await playOrPause.click();
+  await expect(playOrPause).toHaveAccessibleName('Pause');
   await after.context.close();
 });
 
@@ -190,13 +199,42 @@ test('a feed cut short, or one the browser can’t read with our server not allo
   await refused.page.waitForTimeout(500);
   await expect(ask).toHaveCount(0);
   expect(refused.asked.relay).toBe(0);
-  // The friend's Play retries, and the read that needs our server asks first.
+  // The friend's Play looks the episode up again first (Design step 5), and the read that needs our server asks: the old
+  // address is not loaded again before the answer.
+  const reloads: string[] = [];
+  refused.page.on('request', (r) => {
+    if (r.url().startsWith('https://example.com/podcast/') && r.url() !== FEED) reloads.push(r.url());
+  });
   await refused.playing.locator('.transport').getByRole('button', { name: 'Play', exact: true }).click();
   await expect(ask).toBeVisible();
+  expect(reloads).toEqual([]);
   await ask.getByRole('button', { name: 'Not now' }).click();
   await expect(refused.playing.getByTestId('now-status')).toContainText(CANT_PLAY);
   await refused.page.waitForTimeout(500);
   await expect(refused.page.locator('.toast-problem')).toHaveCount(0);
   expect(refused.asked.relay).toBe(0);
   await refused.context.close();
+});
+
+test('a Margin tapped while the episode is looked up plays on its own, and the new address waits at its place', async ({ page }) => {
+  await movedPage(page, 'missing');
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let feedAsked = false;
+  await page.route(FEED, async (route) => {
+    feedAsked = true;
+    await held;
+    return route.fulfill({ status: 200, body: rss(anotherEpisode + thisEpisode(MOVED)), headers: { 'content-type': 'application/rss+xml', 'access-control-allow-origin': '*' } });
+  });
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await expect.poll(() => feedAsked).toBe(true);
+  // The look-up is under way: the friend taps the Next Margin pill, and the Margin is heard now, not dropped.
+  await playing.getByTestId('next-margin').click();
+  await expect(playing.getByTestId('arrived-margin')).toContainText('1 of', { timeout: 10_000 });
+  release();
+  // The new address comes in and waits where the Margin is, without playing over it.
+  await expect.poll(async () => (await audio(page)).src, { timeout: 15_000 }).toBe(MOVED);
+  await expect(playing.getByTestId('now-status')).not.toContainText(CANT_PLAY);
 });

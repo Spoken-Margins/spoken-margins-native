@@ -26,7 +26,7 @@ test('the matcher finds an episode by guid first, else by one title (of the same
     ['guid gone, title still listed', { title: 'Ep 2', guid: 'old-guid' }, 'found:Ep 2'],
     ['title NFC vs NFD', { title: 'Cafe\u0301 talk' }, 'found:Café talk'],
     ['title in another case and spacing', { title: '  ep   1 ' }, 'found:Ep 1'],
-    ['lookalike title on another day', { title: 'Ep 1', publishedAt: '2026-12-02T10:00:00Z' }, 'none'],
+    ['lookalike title on another day', { title: 'Ep 1', publishedAt: '2026-12-02T10:00:00Z' }, 'ambiguous'],
     ['same day, another hour', { title: 'Ep 1', publishedAt: '2026-12-01T23:00:00Z' }, 'found:Ep 1'],
     ['empty title: nothing compared, never "not listed"', { title: '' }, 'ambiguous'],
     ['punctuation-only title', { title: '?!' }, 'ambiguous'],
@@ -34,6 +34,7 @@ test('the matcher finds an episode by guid first, else by one title (of the same
     ['two items with one title, no day', { title: 'Twin' }, 'ambiguous'],
     ['two items with one title, the day tells them apart', { title: 'Twin', publishedAt: 'Sun, 08 Nov 2026 22:00:00 GMT' }, 'found:Twin'],
     ['an RFC 822 day of a listed item', { title: 'Ep 2', publishedAt: 'Tue, 08 Dec 2026 01:00:00 +0000' }, 'found:Ep 2'],
+    ['two items with one title, neither on the day', { title: 'Twin', publishedAt: '2026-10-01T10:00:00Z' }, 'ambiguous'],
     ['not in the feed at all', { title: 'Ep 3', guid: 'abc-3' }, 'none'],
   ];
   for (const [name, identity, expected] of rows) {
