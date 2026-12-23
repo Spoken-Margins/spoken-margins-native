@@ -69,9 +69,8 @@ public final class SentLinkStatus: ObservableObject {
         save()
     }
 
-    /// Withdraws one of the sender's links (#6274). Only the server's own "withdrawn" says it no longer opens: that
-    /// forgets the record and its secret, so the line under the heading counts only links still live. Any other answer
-    /// keeps both and says what happened; a tap while one is running does nothing. The step stays for the sheet.
+    /// Withdraws one of the sender's links (#6274). Only the server's own "withdrawn" says it no longer opens. It and
+    /// "Can't" forget the record and its secret; any other answer keeps both and says what happened; a tap while one is running does nothing. The step stays for the sheet.
     @discardableResult
     public func withdraw(_ id: String) async -> ShareLinkWithdrawal.Outcome? {
         await load()
@@ -81,15 +80,13 @@ public final class SentLinkStatus: ObservableObject {
         let outcome = await withdrawClient?.withdraw(id: id, secret: secret) ?? .couldNotConnect
         withdrawSteps[id] = .done(outcome)
         switch outcome {
-        case .withdrawn:
+        case .withdrawn, .cantWithdraw:
+            // The Design: the record goes when the withdrawal succeeds or reads "Can't", so the line under the heading
+            // counts only links the sender can still act on. A "Can't" link still opens and ends on its own day.
             records.removeAll { $0.id == id }
             secrets[id] = nil
             save()
-        case .cantWithdraw:
-            // The server keeps no hash for it: the link stays live and ends on its own day, never withdrawable.
-            secrets[id] = nil
-            save()
-        case .noRoute, .tooManyTries, .switchedOff, .couldNotConnect:
+        case .tooManyTries, .couldNotConnect:
             break
         }
         return outcome

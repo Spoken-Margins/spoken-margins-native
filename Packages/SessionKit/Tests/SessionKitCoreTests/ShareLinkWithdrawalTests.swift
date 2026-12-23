@@ -98,11 +98,11 @@ final class ShareLinkWithdrawalTests: XCTestCase {
             (200, "<html>Sign in to Wi-Fi</html>", .couldNotConnect),
             (200, "", .couldNotConnect),
             (404, #"{"error":"not_found"}"#, .cantWithdraw),
-            (404, "404 page not found\n", .noRoute),
-            (405, "Method Not Allowed", .noRoute),
+            (404, "404 page not found\n", .cantWithdraw),
+            (405, "Method Not Allowed", .cantWithdraw),
             (429, #"{"error":"rate_limited"}"#, .tooManyTries),
             (500, #"{"error":"internal"}"#, .couldNotConnect),
-            (503, #"{"error":"disabled"}"#, .switchedOff),
+            (503, #"{"error":"disabled"}"#, .couldNotConnect),
             (502, "Bad Gateway", .couldNotConnect),
             (410, #"{"error":"withdrawn"}"#, .couldNotConnect),
         ]
@@ -193,7 +193,7 @@ final class ShareLinkWithdrawalTests: XCTestCase {
         let rows = SentLinksSheetRow.rows(records: records.load(now: now), itemID: "item", withdrawable: [], steps: [:],
                                           receiptsOn: true, now: now, calendar: calendar, locale: locale)
         XCTAssertEqual(rows.map(\.offersWithdraw), [false])
-        XCTAssertEqual(rows.first?.detail, "ends Jan 20", "no Withdraw and no words about withdrawing")
+        XCTAssertEqual(rows.first?.detail, "ends Jan 20 · can't be withdrawn", "no Withdraw button (Design)")
     }
 
     // MARK: The sheet's rows
@@ -215,10 +215,10 @@ final class ShareLinkWithdrawalTests: XCTestCase {
                                           receiptsOn: true, now: now, calendar: calendar, locale: locale)
         XCTAssertEqual(rows.map(\.id), [id, otherID, "cccccccccccccccccccccccccccccccc"])
         XCTAssertEqual(rows.map { plain($0.headline)! }, ["Yesterday, 9:14 PM", "Yesterday, 8:50 AM", "Dec 2, 6:05 PM"])
-        XCTAssertEqual(rows.map(\.detail), ["Opened · ends Jan 20", "ends Jan 20", "ends Jan 1"])
+        XCTAssertEqual(rows.map(\.detail), ["Opened · ends Jan 20", "ends Jan 20", "ends Jan 1 · can't be withdrawn"])
         XCTAssertEqual(rows.map(\.showsOpenedIcon), [true, false, false])
         XCTAssertEqual(rows.map(\.offersWithdraw), [true, true, false])
-        XCTAssertEqual(plain(rows.first?.withdrawAccessibilityLabel), "Withdraw the link sent yesterday at 9:14 PM")
+        XCTAssertEqual(plain(rows.first?.withdrawAccessibilityLabel), "Withdraw the link sent yesterday")
         let receiptsOff = SentLinksSheetRow.rows(records: records, itemID: "item", withdrawable: [id], steps: [:],
                                                  receiptsOn: false, now: now, calendar: calendar, locale: locale)
         XCTAssertEqual(receiptsOff.first?.detail, "ends Jan 20", "Opened only while the switch is on")
@@ -230,7 +230,9 @@ final class ShareLinkWithdrawalTests: XCTestCase {
     func testEachStepSaysWhatHappenedAndOnlyWithdrawnSaysItNoLongerOpens() {
         let now = date(2026, 12, 22, 21, 30)
         let rec = record(id, sent: date(2026, 12, 21, 21, 14), ends: date(2027, 1, 20, 21, 14), opened: true)
-        XCTAssertTrue(SentLinksSheetRow.confirmMessage.contains("deleted from the server for good"), "said before the tap")
+        XCTAssertEqual(SentLinksSheetRow.confirmMessage,
+                       "It stops opening, for everyone. Anyone who already opened it, or got the file with it, keeps what they have.",
+                       "the Design's words, kept by Cole's ruling of 2026-12-22")
         func row(_ step: SentLinksSheetRow.Step) -> SentLinksSheetRow {
             SentLinksSheetRow.make(record: rec, canWithdraw: true, step: step, receiptsOn: true, now: now, calendar: calendar, locale: locale)
         }
@@ -240,9 +242,7 @@ final class ShareLinkWithdrawalTests: XCTestCase {
             (.done(.withdrawn), "Withdrawn · no longer opens", .withdrawn, false, false),
             (.done(.couldNotConnect), "Couldn't connect. Try again.", .warning, true, false),
             (.done(.tooManyTries), "Too many tries. Try again in an hour.", .warning, true, false),
-            (.done(.switchedOff), "Links are switched off for now. Try again later.", .warning, true, false),
             (.done(.cantWithdraw), "Can't be withdrawn · ends Jan 20", .plain, false, false),
-            (.done(.noRoute), "Couldn't connect. Try again.", .warning, true, false),
         ]
         for (step, detail, tone, offers, working) in table {
             let r = row(step)
@@ -340,24 +340,21 @@ final class SentLinkStatusWithdrawTests: XCTestCase {
         XCTAssertNil(again, "nothing left to withdraw")
     }
 
-    func testTheServersNotFoundForgetsTheSecretButKeepsTheLiveLink() async throws {
+    func testCantForgetsTheRecordAndSecretOfThatLinkOnly() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         let answer = Answer()
         let (status, file) = status(answer, dir: dir)
         status.add(record(id), secret: .random())
         status.add(record(otherID), secret: .random())
-        answer.next = (404, Data("404 page not found\n".utf8))
-        let noRoute = await status.withdraw(otherID)
-        XCTAssertEqual(noRoute, .noRoute)
-        XCTAssertTrue(status.withdrawableIDs.contains(otherID), "a server without the route keeps the secret for later")
         answer.next = (404, Data(#"{"error":"not_found"}"#.utf8))
         let cant = await status.withdraw(id)
         XCTAssertEqual(cant, .cantWithdraw)
-        XCTAssertTrue(status.records.contains { $0.id == id }, "the link still opens, so its line stays")
+        XCTAssertFalse(status.records.contains { $0.id == id }, "the Design: the record goes on Can't")
         XCTAssertFalse(status.withdrawableIDs.contains(id))
+        XCTAssertTrue(status.withdrawableIDs.contains(otherID), "the other link is untouched")
         await status.waitForSaves()
-        XCTAssertEqual(Set(file.load(now: Date()).map(\.id)), [id, otherID])
+        XCTAssertEqual(Set(file.load(now: Date()).map(\.id)), [otherID])
         // A relaunch reads the same.
         let (relaunched, _) = self.status(answer, dir: dir)
         await relaunched.load()

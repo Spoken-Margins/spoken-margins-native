@@ -1290,15 +1290,9 @@ private struct SentLinkLineView: View {
 
     var body: some View {
         Button(action: open) {
-            HStack(spacing: 4) {
-                words
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.bold))
-                    .foregroundStyle(AppColors.secondaryText)
-                    .accessibilityHidden(true)
-            }
-            .frame(minHeight: 44, alignment: .leading)
-            .contentShape(Rectangle())
+            words
+                .frame(minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .font(.footnote)
@@ -1310,19 +1304,15 @@ private struct SentLinkLineView: View {
         .accessibilityIdentifier("margins.sentLink.\(itemID)")
     }
 
-    @ViewBuilder
-    private var words: some View {
-        HStack(spacing: 4) {
-            if line.showsOpenedIcon, let split = line.text.range(of: " · ") {
-                Text(line.text[..<split.lowerBound])
-                Text("·")
-                Image(systemName: "envelope.open")
-                    .foregroundStyle(AppColors.accent)
-                    .accessibilityHidden(true)
-                Text(line.text[split.upperBound...])
-            } else {
-                Text(line.text)
-            }
+    /// One Text, symbols inline, so at accessibility sizes the line wraps between words like a sentence and never
+    /// breaks inside one ("opene/d" at AX5 when the words were separate views beside the chevron, #6274).
+    private var words: Text {
+        let chevron = Text(Image(systemName: "chevron.right")).font(.footnote.weight(.bold)).foregroundStyle(AppColors.secondaryText)
+        if line.showsOpenedIcon, let split = line.text.range(of: " · ") {
+            let sent = String(line.text[..<split.lowerBound]), opened = String(line.text[split.upperBound...])
+            let envelope = Text(Image(systemName: "envelope.open")).foregroundStyle(AppColors.accent)
+            return Text("\(sent) · \(envelope) \(opened)\u{00A0}\(chevron)")
         }
+        return Text("\(line.text)\u{00A0}\(chevron)")
     }
 }

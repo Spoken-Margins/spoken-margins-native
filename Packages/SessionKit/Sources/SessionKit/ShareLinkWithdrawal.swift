@@ -69,17 +69,12 @@ public enum ShareLinkWithdrawal {
     public enum Outcome: Equatable, Sendable {
         /// 200 `{"withdrawn":true}`: the server ended the link (or had already). It no longer opens.
         case withdrawn
-        /// The server's own 404 (`{"error":"not_found"}`): it keeps no hash for this link (made before #6274 reached
-        /// the server) or not this secret. The link is untouched and ends on its own day.
+        /// A 404 or 405 (the Design's "Can't"): the server keeps no hash for this link or not this secret, or has no
+        /// withdraw route. The link is untouched and ends on its own day; the row reads "Can't be withdrawn".
         case cantWithdraw
-        /// Any other 404 or a 405: no withdraw route there (a server from before #6274, or something in between). The
-        /// same words as `cantWithdraw`, but the secret is kept, so it can be tried again once the server knows the route.
-        case noRoute
         /// 429: the per-network hour is used up.
         case tooManyTries
-        /// 503: share links are switched off on the server for now. Nothing changed.
-        case switchedOff
-        /// No answer, a timeout, a 5xx, or anything else the phone can't read as the server's own answer. Nothing is
+        /// No answer, a timeout, a 5xx (503 included), or anything else the phone can't read as the server's own answer. Nothing is
         /// claimed: the link may still open.
         case couldNotConnect
     }
@@ -91,14 +86,10 @@ public enum ShareLinkWithdrawal {
             struct Answer: Decodable { let withdrawn: Bool }
             // A 200 that isn't the server's answer (a captive portal's page) is never read as done.
             return (try? JSONDecoder().decode(Answer.self, from: body))?.withdrawn == true ? .withdrawn : .couldNotConnect
-        case 404:
-            return errorCode(body) == "not_found" ? .cantWithdraw : .noRoute
-        case 405:
-            return .noRoute
+        case 404, 405:
+            return .cantWithdraw
         case 429:
             return .tooManyTries
-        case 503:
-            return .switchedOff
         default:
             return .couldNotConnect
         }
@@ -220,11 +211,10 @@ public struct SentLinksSheetRow: Equatable, Sendable, Identifiable {
     public let withdrawAccessibilityLabel: String
 
     public static let withdrawnWords = "Withdrawn · no longer opens"
-    /// The confirmation's message: the link stops opening and its content is deleted for good, said before the tap.
-    public static let confirmMessage = "It stops opening, for everyone, and what it holds is deleted from the server for good. Anyone who already opened it, or got the file with it, keeps what they have."
+    /// The confirmation's message, said before the tap: the Design's words, kept by Cole's ruling of 2026-12-22 (point 5).
+    public static let confirmMessage = "It stops opening, for everyone. Anyone who already opened it, or got the file with it, keeps what they have."
     public static let couldNotConnectWords = "Couldn't connect. Try again."
     public static let tooManyTriesWords = "Too many tries. Try again in an hour."
-    public static let switchedOffWords = "Links are switched off for now. Try again later."
 
     public static func make(record: SentShareLink, canWithdraw: Bool, step: Step, receiptsOn: Bool, now: Date,
                             calendar: Calendar = .current, locale: Locale = .current) -> SentLinksSheetRow {
@@ -237,26 +227,21 @@ public struct SentLinksSheetRow: Equatable, Sendable, Identifiable {
         var detail = plain, tone = Tone.plain, offers = canWithdraw, icon = opened
         switch step {
         case .ready, .working:
-            // A link with no secret was made on a server that keeps no hash for it: no button, and no words
-            // about withdrawing at all, so the row reads as the line did before (#6274).
-            break
+            // A link with no secret (an older build, or a server that kept no hash for it): no button (Design).
+            if !canWithdraw { detail = "\(plain) · can't be withdrawn" }
         case .done(.withdrawn):
             (detail, tone, offers, icon) = (withdrawnWords, .withdrawn, false, false)
         case .done(.cantWithdraw):
             (detail, offers, icon) = ("Can't be withdrawn · \(ends)", false, false)
-        case .done(.couldNotConnect), .done(.noRoute):
-            // No route: the server that stored the hash no longer knows withdrawals (rolled back). The secret is
-            // kept, so the row says try again, never a lasting "can't".
+        case .done(.couldNotConnect):
             (detail, tone, icon) = (couldNotConnectWords, .warning, false)
         case .done(.tooManyTries):
             (detail, tone, icon) = (tooManyTriesWords, .warning, false)
-        case .done(.switchedOff):
-            (detail, tone, icon) = (switchedOffWords, .warning, false)
         }
         return SentLinksSheetRow(
             id: record.id, headline: headline, detail: detail, tone: tone, showsOpenedIcon: icon,
             offersWithdraw: offers, isWorking: offers && step == .working,
-            withdrawAccessibilityLabel: "Withdraw the link sent \(spoken) at \(time)"
+            withdrawAccessibilityLabel: "Withdraw the link sent \(spoken)"
         )
     }
 

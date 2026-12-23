@@ -28,6 +28,9 @@ struct SentLinksSheet: View {
     /// The item's records when the sheet opened; nil until the file is read.
     @State private var shown: [SentShareLink]?
     @State private var confirming: SentLinksSheetRow?
+    /// The rows that had a Withdraw button when the sheet opened. Their button's room and their detail lines' room stay
+    /// while the sheet is open, so no row changes height and no button moves when an answer arrives (#6478).
+    @State private var hadWithdraw: Set<String> = []
 
     private var rows: [SentLinksSheetRow] {
         SentLinksSheetRow.rows(records: shown ?? [], itemID: target.itemID, withdrawable: sentLinks.withdrawableIDs,
@@ -71,7 +74,11 @@ struct SentLinksSheet: View {
         }
         .task {
             await sentLinks.load()
-            if shown == nil { shown = sentLinks.records.filter { $0.itemID == target.itemID } }
+            if shown == nil {
+                let mine = sentLinks.records.filter { $0.itemID == target.itemID }
+                hadWithdraw = Set(mine.map(\.id)).intersection(sentLinks.withdrawableIDs)
+                shown = mine
+            }
         }
         .onDisappear { sentLinks.clearFinishedWithdrawSteps() }
         .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
@@ -105,7 +112,7 @@ struct SentLinksSheet: View {
                     .font(.headline)
                     .foregroundStyle(AppColors.text)
                     .fixedSize(horizontal: false, vertical: true)
-                detailLine(row)
+                detailLine(row, reservesRoom: hadWithdraw.contains(row.id))
             }
             .accessibilityElement(children: .combine)
             if !dynamicTypeSize.isAccessibilitySize {
@@ -113,6 +120,9 @@ struct SentLinksSheet: View {
             }
             if row.offersWithdraw {
                 withdrawButton(row)
+            } else if hadWithdraw.contains(row.id) {
+                // The button went (withdrawn, or Can't): its room stays, empty, so nothing below moves.
+                withdrawButton(row).hidden().disabled(true).accessibilityHidden(true)
             }
         }
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -121,7 +131,7 @@ struct SentLinksSheet: View {
     }
 
     @ViewBuilder
-    private func detailLine(_ row: SentLinksSheetRow) -> some View {
+    private func detailLine(_ row: SentLinksSheetRow, reservesRoom: Bool) -> some View {
         HStack(spacing: 4) {
             switch row.tone {
             case .plain:
@@ -138,7 +148,9 @@ struct SentLinksSheet: View {
             }
         }
         .font(.footnote)
-        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+        // One line at ordinary sizes, as the Design says. At accessibility sizes a row that can still change keeps
+        // room for its longest answer ("Too many tries. Try again in an hour.") from the start, so it never grows.
+        .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1, reservesSpace: dynamicTypeSize.isAccessibilitySize && reservesRoom)
     }
 
     /// A plain red label, no fill. While the request runs, a spinner takes the label's place in the same frame.
