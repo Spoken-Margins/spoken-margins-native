@@ -121,6 +121,14 @@ struct MarginWayTipSlot: View {
             }
         }
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
+        // A card can leave on its own time with nothing published (the saved card, while paused), and the clock is
+        // still then, so a waiting or showing tip looks again each second.
+        .task(id: controller.isArmed || controller.current != nil) {
+            while controller.isArmed || controller.current != nil {
+                guard (try? await Task.sleep(for: .seconds(1))) != nil else { return }
+                playbackTick &+= 1
+            }
+        }
         // A moment of quiet first, so a tip never flashes ahead of the save's own play-back or cards.
         .task(id: calm && controller.isArmed) {
             guard calm, controller.isArmed else { return }
