@@ -172,8 +172,8 @@ jobs:
             npx playwright install chromium webkit
             if [ -d "/Applications/Google Chrome.app" ]; then echo "Google Chrome is installed."; else npx playwright install chrome; fi
           else
-            npx playwright install --with-deps chromium
-            if command -v google-chrome > /dev/null; then echo "Google Chrome is installed."; else npx playwright install --with-deps chrome; fi
+            npx playwright install chromium  # no --with-deps: an apt mirror outage would read as the PR's own red
+            if command -v google-chrome > /dev/null; then echo "Google Chrome is installed."; else npx playwright install chrome; fi
           fi
       # transcribe.spec.ts fills this folder from Hugging Face once per machine (the pinned model, about 32 MB); keyed
       # by the catalog that pins its revision, so a new model fetches once and is then reused.

@@ -21,9 +21,9 @@ const csp = testPolicies('http://127.0.0.1:4174');
 const side = process.env.SM_E2E_SIDE;
 if (side && side !== 'linux' && side !== 'mac') throw new Error(`SM_E2E_SIDE is "${side}"; it is linux, mac or unset.`);
 const MAC_PROJECTS = ['phone-webkit', 'chrome-transcribe'];
-function onThisSide(projects: Project[]): Project[] {
-  if (!side) return projects;
-  return projects.flatMap((project) => {
+function onThisSide(every: Project[]): Project[] {
+  if (!side) return every;
+  return every.flatMap((project) => {
     if (MAC_PROJECTS.includes(project.name!)) return side === 'mac' ? [project] : [];
     return [{ ...project, ...(side === 'mac' ? { grep: /@mac/ } : { grepInvert: /@mac/ }) }];
   });

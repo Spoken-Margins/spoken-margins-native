@@ -97,6 +97,8 @@ test('a write the browser refuses is named, keeps the words, and is never a sile
   }
   await expect(page.getByRole('alert').getByText(`Your place in “${EPISODE_3}” wasn’t saved.`, { exact: false })).toHaveCount(1);
   await failStore(page, undefined);
+  // It stays until closed, and how many lines it wraps to depends on the machine's fonts: it can cover the button below.
+  await page.getByRole('alert').filter({ hasText: 'Your place in' }).getByRole('button', { name: 'Close' }).click();
 
   // A second Margin doesn't ask again.
   await nowPlaying.getByRole('button', { name: 'Write a Margin' }).click();
