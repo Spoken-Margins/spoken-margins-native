@@ -61,7 +61,8 @@ private struct SpeechAskCardSlotContent: View {
             friendsMarginCardShowing: model.pinnedMarginCard != nil,
             footnoteCardShowing: model.footnoteCard != nil,
             recordingIsLocked: model.recordingNavigationIsLocked,
-            guidedStartEnding: guidedStartEnding
+            guidedStartEnding: guidedStartEnding,
+            draftChangesCardShowing: model.draftChanges != nil
         ).isFreeForSpeechAsk
     }
 }

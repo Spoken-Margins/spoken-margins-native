@@ -1,0 +1,17 @@
+{
+  "about": "Pairs of Margins on different items and whether SimilarMargins.goTogether joins them (#6353). Read by SimilarMarginsTests (Swift) and scripts/tests/test_week_grouping_trial.py, so the trial sizes the same rule the phone runs.",
+  "pairs": [
+    {"name": "same topic, different words around it", "a": "The middle class didn't shrink, it moved into salaried management. That's the part nobody prices in.", "b": "Every AI startup is selling to the salaried middle managers, not replacing them.", "together": true},
+    {"name": "plurals and tenses", "a": "Tariffs work like a tax at the checkout", "b": "So the tariff is a checkout tax again", "together": true},
+    {"name": "case and punctuation", "a": "INFLATION expectations... anchored?", "b": "inflation, expectations, anchored!", "together": true},
+    {"name": "accents folded", "a": "The café economy and résumé padding", "b": "cafe economy resume padding again", "together": true},
+    {"name": "curly apostrophe", "a": "Kahneman\u2019s noise audit of judges", "b": "Kahneman's noise in sentencing judges", "together": true},
+    {"name": "unrelated", "a": "Sourdough starter needs feeding twice a day", "b": "The Fed held rates steady this quarter", "together": false},
+    {"name": "only common words shared", "a": "I think this is really something I want to know more about", "b": "I really want to think about something more", "together": false},
+    {"name": "one shared word only", "a": "Chess openings for beginners", "b": "Beginners should learn to swim", "together": false},
+    {"name": "empty", "a": "", "b": "Tariffs work like a tax at the checkout", "together": false},
+    {"name": "short words only", "a": "AI is not it", "b": "AI is it now", "together": false},
+    {"name": "long Margin sharing two words with a short one", "a": "Long walk today and I kept thinking about how the housing market in small towns is shaped by remote work, school districts, zoning boards, interest rates, the cost of lumber, the cost of labour, insurance premiums after the floods, and how nobody on the podcast mentioned any of it except zoning at the very end", "b": "zoning boards decide everything", "together": true},
+    {"name": "long Margins sharing few words", "a": "The history of the printing press shows how information spread through Europe, sparking reformation, literacy and new kinds of argument between scholars across many countries", "b": "Information overload on social media sparks argument and outrage between strangers on the internet every single evening without fail", "together": false}
+  ]
+}

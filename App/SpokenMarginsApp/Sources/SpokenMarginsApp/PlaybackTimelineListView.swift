@@ -142,7 +142,7 @@ extension PlaybackTimelineListView {
     /// The photo of the listener's own Margin card (`.margin`); a friend's (`.sharedMargin`) and every other card get none.
     fileprivate func ownMarginPhoto(_ entry: TimelineRailEntry) -> LiveSessionPhoto? {
         guard case .margin(let row) = entry.action else { return nil }
-        return photoIndex.photo(forMarginId: row.interjection.id)?.photo
+        return photoIndex.photo(for: row.interjection)?.photo
     }
 }
 

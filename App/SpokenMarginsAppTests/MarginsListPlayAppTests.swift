@@ -92,15 +92,45 @@ final class MarginsListPlayAppTests: XCTestCase {
         XCTAssertEqual(model.screen, .playback)
     }
 
-    func testATapOnAMarginOfAnotherItemSaysSoAndMovesNothing() {
-        let (model, row) = articleModelWithFriendMargin()
-        var elsewhere = row.layer
-        elsewhere.itemId = "some-other-item"
-        model.playSharedMarginFromMarginsList(SharedMarginRow(interjection: row.interjection, layer: elsewhere, itemTitle: "Elsewhere"))
+    /// Audit on 70c2f70 (#6425): the listener plays one article and opens another's page without pressing Play. A tap on a
+    /// friend's Margin matched in the open page's text went to the passage by pausing and seeking the session it found, the
+    /// first article's, to the second's character offset; the friend's card then played over the wrong article. The
+    /// passage route now starts the Margin's own item first, as the moment route always did.
+    func testATapOnAMarginOfAPageThatIsNotPlayingStartsThatItemAndLeavesTheOtherAlone() throws {
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient())
+        model.resetAndSeed()
+        model.declineCurrentTerms() // the voice Terms sheet would hold startItem when this class runs alone
+        let store = try XCTUnwrap(model.store)
+        let text = String(repeating: "The harbour shelters fishing boats. Gulls circle the old pier at dawn. ", count: 6)
+        try store.saveItem(Item(id: "item-harbour", title: "A harbour", mediaType: "text", text: text,
+                                externalReference: "https://example.com/harbour", status: "ready"))
+        var layer = ImportedCommentaryLayer(
+            id: "layer-harbour", itemId: "item-harbour", packageDigest: String(repeating: "c", count: 64), packageId: "package-harbour",
+            itemIdentity: SharedItemIdentity(itemType: .text, title: "A harbour"), displayLabel: "Cole",
+            importedAt: Date(timeIntervalSince1970: 42), sourceResolutionStatus: .resolved, isMuted: true, revealMode: .companion
+        )
+        layer.isEnabled = true
+        let record = ImportedCommentaryInterjection(
+            id: "received-harbour-1", layerId: layer.id, packageScopedId: "harbour-1", createdAt: Date(timeIntervalSince1970: 43),
+            anchorEvidence: PortableAnchorEvidence(anchorType: .text, startChar: 120, endChar: 140, mediaTimeMs: 95_000),
+            approvedTranscript: "Remember this part.",
+            resolution: ImportedAnchorResolution(evidenceClass: .articleTextVerified, localStartChar: 120, localEndChar: 140, confidence: 1)
+        )
+        try store.saveImportedCommentaryLayer(layer)
+        try store.saveImportedCommentaryInterjection(record)
 
-        XCTAssertNotNil(model.lastError)
-        XCTAssertNil(model.pendingImportedCommentary)
-        XCTAssertEqual(tapLines(model), ["shared/refused/item_did_not_open"])
+        model.startItem(id: "item-pill")
+        XCTAssertEqual(model.snapshot.itemId, "item-pill", "precondition: the first article is playing")
+        model.openItem(id: "item-harbour")
+        XCTAssertEqual(model.selectedItem.id, "item-harbour", "precondition: the second article's page is open")
+        XCTAssertEqual(model.snapshot.itemId, "item-pill", "precondition: opening the page did not start it")
+
+        model.playSharedMarginMoment(SharedMarginRow(interjection: record, layer: layer, itemTitle: "A harbour"))
+
+        XCTAssertEqual(model.snapshot.itemId, "item-harbour", "the Margin's own article started, not the one that was playing")
+        XCTAssertEqual(model.pendingImportedCommentary?.id, record.id, "it went to the passage and offered the Margin")
+        XCTAssertEqual(model.diagnostics["lastSharedMarginNavigation"], "opened:received-harbour-1")
+        XCTAssertFalse(tapLines(model).contains { $0.contains("refused") }, "the tap was not turned down: \(tapLines(model))")
     }
 
     func testAFriendsMarginOnALayerTurnedOffHasNoPlayAndATapSaysWhy() {

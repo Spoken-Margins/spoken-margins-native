@@ -165,6 +165,18 @@ public actor NotForMeStore {
         return items.filter { $0.feedKey == feedKey }
     }
 
+    /// Every marked episode of every feed, newest first (#5875: Rules › Episodes passed on, the learner, Send my
+    /// listening). A later mark wins a tie, as `capped` keeps it.
+    public func allMarkedItems() -> [MarkedItem] {
+        loadIfNeeded()
+        return items.enumerated()
+            .sorted { lhs, rhs in
+                if lhs.element.hiddenAt != rhs.element.hiddenAt { return lhs.element.hiddenAt > rhs.element.hiddenAt }
+                return lhs.offset > rhs.offset
+            }
+            .map(\.element)
+    }
+
     public func snapshot() -> NotForMeSnapshot {
         loadIfNeeded()
         return Self.snapshot(sources: sources, items: items)
@@ -187,6 +199,14 @@ public actor NotForMeStore {
         guard let key = Self.feedKey(for: feedURL) else { return }
         guard sources.contains(where: { $0.feedKey == key }) else { return }
         try commit(sources: sources.filter { $0.feedKey != key }, items: items)
+    }
+
+    /// "Show again" by the key a hide was stored under (Rules › Hidden shows, #5875, which lists hides by their record
+    /// and has no feed address to normalize again).
+    public func showAgain(feedKey: String) throws {
+        loadIfNeeded()
+        guard sources.contains(where: { $0.feedKey == feedKey }) else { return }
+        try commit(sources: sources.filter { $0.feedKey != feedKey }, items: items)
     }
 
     /// A followed source is never hidden: drops every hide that matches a live subscription, by feed key or by
@@ -223,6 +243,14 @@ public actor NotForMeStore {
         guard let feedKey = Self.feedKey(for: feedURL) else { return }
         let keys = Set(Self.entryKeys(guid: guid, canonicalURL: canonicalURL, audioURL: audioURL))
         let next = items.filter { !($0.feedKey == feedKey && keys.contains($0.entryKey)) }
+        guard next.count != items.count else { return }
+        try commit(sources: sources, items: next)
+    }
+
+    /// Takes off the mark stored under exactly this feed and entry key (Rules › Episodes passed on › Bring back, #5875).
+    public func unmarkItem(feedKey: String, entryKey: String) throws {
+        loadIfNeeded()
+        let next = items.filter { !($0.feedKey == feedKey && $0.entryKey == entryKey) }
         guard next.count != items.count else { return }
         try commit(sources: sources, items: next)
     }

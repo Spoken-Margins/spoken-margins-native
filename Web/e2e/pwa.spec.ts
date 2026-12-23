@@ -103,8 +103,9 @@ test('the offline precache leaves out the transcription worker, which is kept on
   // (#6183: 642 bytes back, the same pixels) when keeping a friend's Margins the friend's needed about 450. Search, feed
   // reading and voice lookups then moved out of the shell (#6248, src/app/online-sources.ts), taking it to about 0.627 MB
   // with #6184's clip matching in. The share-link page and the Follow sheet then loaded on demand (#6248, src/app/on-demand.ts),
-  // and the test builds' silence script stopped counting, taking it to about 0.599 MB. 0.63 MB still fails long before a worker gets in.
-  expect(bytes).toBeLessThan(630_000);
+  // and the test builds' silence script stopped counting, taking it to about 0.599 MB, and later work to about 0.63 MB. The link check's
+  // new rules (#6555) run at the moment of sending, so they stay in the shell: 0.632 MB. 0.65 MB still fails long before a worker gets in.
+  expect(bytes).toBeLessThan(650_000);
   expect(optIn).toHaveLength(1);
   expect(optIn[0]).toMatch(/^\.\/assets\/opt-in\/worker-[\w-]+\.js$/);
   const worker = optIn[0] as string;

@@ -71,6 +71,13 @@ final class PlaybackWaysOutTests: XCTestCase {
     /// Test Desk on 5917961: on an iPhone SE at accessibility3 to 5 the end line cut "Mark complete" to "Mark comp…" in
     /// 212 pt. VoiceOver reads the whole label either way, so only the frame can see the cut: the button must be as wide
     /// as its words on one line, or tall enough to hold them on two.
+    ///
+    /// The words are measured at the size the line draws them, not a fixed one (#6671). Since #6646 (#5970) the line stops
+    /// growing at the largest of accessibility1, 2 and 3 where the words fit one line beside the icons; this test still
+    /// measured them at accessibility3 (286 pt on an iPhone 16) against a button drawn whole at accessibility1 (203 pt),
+    /// and main-t3 went red on ad3a3ea with nothing cut. The drawn size comes from the screen's own rule for the dock's
+    /// width (upright: the window, at most 620 pt, less the dock's 22 pt sides); the frame is SwiftUI's, so a rule that
+    /// picked a size too large for the room still fails here.
     func testMarkCompleteReadsWholeOnTheEndLineAtLargeText() async throws {
         for phone in Self.phones {
             for typeSize: DynamicTypeSize in [.accessibility3, .accessibility4, .accessibility5] {
@@ -78,15 +85,15 @@ final class PlaybackWaysOutTests: XCTestCase {
                 let mounted = try mount(makeModel(phase: .itemPlayback, session: true), size: phone.size, typeSize: typeSize)
                 defer { mounted.close() }
                 let mark = try await mounted.waitForNode("Mark complete in \(name)") { $0.identifier == "playback.markComplete.button" }
-                // The end line stops growing at accessibility3, so that is the size its words are drawn at.
+                let drawn = PlaybackEndLineTextSize.cap(rowWidth: Double(min(phone.size.width, 620) - 44)).size
                 let oneLine = UIHostingController(rootView: Label("Mark complete", systemImage: "checkmark.circle")
                     .minimumTapTarget()
                     .font(.subheadline.weight(.medium))
                     .lineLimit(1)
                     .fixedSize()
-                    .environment(\.dynamicTypeSize, .accessibility3))
+                    .environment(\.dynamicTypeSize, drawn))
                     .sizeThatFits(in: CGSize(width: 2_000, height: 2_000))
-                print("PlaybackWaysOut Mark complete \(name): frame \(mark.frame.size), one line needs \(oneLine)")
+                print("PlaybackWaysOut Mark complete \(name): frame \(mark.frame.size), one line at \(drawn) needs \(oneLine)")
                 let fitsOnOneLine = mark.frame.width + 0.5 >= oneLine.width * 0.8 // the line's 0.8 scale floor
                 let wraps = mark.frame.height >= oneLine.height * 1.4
                 XCTAssertTrue(fitsOnOneLine || wraps,

@@ -58,12 +58,17 @@ public struct LiveSessionRecord: Codable, Equatable, Sendable {
         /// Where it sits in the recording, for an audio item.
         public var mediaTimeMs: Int?
         public var createdAt: Date
+        /// The Margin's session. A record's links name only Margins in the item's live-session session
+        /// (`LiveSessionMarginPlacer.placed`), so a Margin of another session that shares a bare id is never taken
+        /// for the linked one (#6435). Nil means unknown and matches by id alone.
+        public var sessionId: String?
 
-        public init(id: String, text: String, mediaTimeMs: Int?, createdAt: Date) {
+        public init(id: String, text: String, mediaTimeMs: Int?, createdAt: Date, sessionId: String? = nil) {
             self.id = id
             self.text = text
             self.mediaTimeMs = mediaTimeMs
             self.createdAt = createdAt
+            self.sessionId = sessionId
         }
 
         /// An active Margin of the item; nil for one that was deleted, and for a moved Margin with no place on the item
@@ -73,7 +78,9 @@ public struct LiveSessionRecord: Codable, Equatable, Sendable {
             let text = [margin.cleanedTranscript, margin.transcript, margin.displayText]
                 .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .first { !$0.isEmpty }
-            self.init(id: margin.id, text: text ?? "", mediaTimeMs: margin.anchor.mediaTimeMs, createdAt: margin.createdAt)
+            self.init(
+                id: margin.id, text: text ?? "", mediaTimeMs: margin.anchor.mediaTimeMs, createdAt: margin.createdAt,
+                sessionId: margin.sessionId)
         }
     }
 
@@ -83,7 +90,9 @@ public struct LiveSessionRecord: Codable, Equatable, Sendable {
     /// the ordinary export instead of a stale one.
     public func current(_ margins: [CurrentMargin]) -> LiveSessionRecord? {
         guard let savedMarginIds else { return nil }
-        let byId = Dictionary(margins.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let placerSession = LiveSessionMarginPlacer.sessionId(itemId: itemId)
+        func isPlaced(_ margin: CurrentMargin) -> Bool { margin.sessionId == nil || margin.sessionId == placerSession }
+        let byId = Dictionary(margins.filter(isPlaced).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var result = self
         (result.session, result.placed) = Self.currentPart(session, placed, links: savedMarginIds, byId: byId)
         var linked = Set(savedMarginIds.values)
@@ -98,7 +107,7 @@ public struct LiveSessionRecord: Codable, Equatable, Sendable {
                 }
                 return part
             }
-            for added in margins where !linked.contains(added.id) {
+            for added in margins where !(isPlaced(added) && linked.contains(added.id)) {
                 let text = added.text.isEmpty ? "Spoken Margin, no words yet" : added.text
                 var placed = LiveSessionAlignment.Placed(id: added.id, text: text, offsetMs: added.mediaTimeMs ?? 0)
                 placed.estimateMs = nil
@@ -110,7 +119,7 @@ public struct LiveSessionRecord: Codable, Equatable, Sendable {
             }
             return result
         }
-        for added in margins where !linked.contains(added.id) {
+        for added in margins where !(isPlaced(added) && linked.contains(added.id)) {
             let text = added.text.isEmpty ? "Spoken Margin, no words yet" : added.text
             result.session.margins.append(LiveSessionMargin(id: added.id, text: text, markedAt: added.createdAt))
             var placed = LiveSessionAlignment.Placed(id: added.id, text: text, offsetMs: added.mediaTimeMs ?? 0)

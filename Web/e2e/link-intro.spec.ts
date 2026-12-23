@@ -67,7 +67,7 @@ test('an introduction link: the saved card and Share say the Margins stay here a
   const context = await newContext(browser);
   const page = await friendPage(context);
   const playing = await openAndWrite(page, 'introvoice01');
-  await expect(playing.getByTestId('margin-cue')).toContainText(INTRO_SAVED);
+  await expect(playing.getByTestId('now-status')).toContainText(INTRO_SAVED);
   await expectIntroWords(playing);
   // The friend's row is never offered; theirs is, ticked, and Save as a file still works with today's toast and no "Send to".
   await expect(playing.locator('.reply-back li')).toHaveCount(1);
@@ -102,7 +102,7 @@ test('an introduction mark wins over a reply part: no Send to, nothing posted (#
   const { box } = await (await page.request.get(`${STUB}/__stub/reply/introreply01`)).json();
   const before = ((await (await page.request.get(`${STUB}/__stub/box/${box}`)).json()).posts as string[]).length;
   const playing = await openAndWrite(page, 'introreply01');
-  await expect(playing.getByTestId('margin-cue')).toContainText(INTRO_SAVED);
+  await expect(playing.getByTestId('now-status')).toContainText(INTRO_SAVED);
   await expectIntroWords(playing);
   const after = ((await (await page.request.get(`${STUB}/__stub/box/${box}`)).json()).posts as string[]).length;
   expect(after).toBe(before);

@@ -231,7 +231,7 @@ The whole loop (#3222, part of #3216), with an eye on the human side: how many t
    - Pass: the banner says "Nothing new: these are your own Margins". The item screen shows no friend intro and no layer card for the sender. The Margins tab lists each of the sender's Margins once, under Mine, and none under Shared. Following has no row for the sender. The friend's replies from step 7 still count, still thread under the sender's Margins on the Margins tab, and on the Timeline still say which Margin they answer.
 
 **Browser friend variant (#4675, [reply mailbox](design/reply-mailbox.md)).** Run it from a build with `SM_LINK_REPLIES` on (it follows `SM_SHARE_LINK_CREATION`) against a server with the `replies` switch on. In step 3 the sender taps Share link; the friend opens that link in a phone browser (Safari, or Playwright WebKit at phone width) instead of the app.
-- 6a. The friend hears the sender's first Margin end (#5802). Pass: under the sender's words, "Answer <sender>" shows with **Aa** and a mic for about 8 seconds while the episode plays on, and nothing on the arrival screen before it. The friend taps the mic, speaks, and taps **Send to <sender>** (it replaces "Stop and save" on a link that takes answers): the episode doesn't jump back, "Sent to <sender>. They'll get it the next time they open Spoken Margins." shows in the sender's card, and playback resumes. On a fresh browser where the friend never answers, the card "Leave Margins on your own podcasts and articles" with **See what it does** and **Get the app** shows once after the sender's last Margin; See what it does plays the four ink animations.
+- 6a. The friend hears the sender's first Margin end (#5802). Pass: "Answer <sender>" shows with **Aa** and a mic in the bar above Write and Record for about 8 seconds while the episode plays on, with the sender's words in the line under Play, and nothing on the arrival screen before it. The friend taps the mic, speaks, and taps **Send to <sender>** (it replaces "Stop and save" on a link that takes answers): the episode doesn't jump back, "Sent to <sender>" shows in that bar with "They'll get it the next time they open Spoken Margins." in the line under Play, and playback resumes. On a fresh browser where the friend never answers, the card "Leave Margins on your own podcasts and articles" with **See what it does** and **Get the app** shows once after the sender's last Margin, in place of that bar and Write and Record; See what it does plays the four ink animations. Nothing that arrives on its own moves a button on Now or Margins (#6682).
 - 6b. The friend records one Margin and writes one, ticks both and taps "Send to <sender>". Pass: the button reads "Sending…", then "Sent to <sender>. They'll get it the next time they open Spoken Margins.", and each row that went carries **Sent**. "Send as a file instead" stays offered. Reloading the page keeps the **Sent** tags.
 - 7b. The sender brings Spoken Margins to the front (or pulls to refresh on Following); a sender who only shares podcasts, or chose "Use iOS Voice", has never accepted the voice Terms, and that must not matter. Pass: within a few seconds the top banner reads "<name> answered you on <title>" with Open, playback is untouched, and Open shows the item, headed "Replies from <name>" ("from a friend" with no name), where the big button ("Hear <name's> reply first · N min", or "Hear the reply first" with no name, as the Test Desk saw it) plays each answer after the Margin it answers. The friend card offers no "Tell <name> you got it" for an answer that came through the link. On the answer's card, About offers "Stop answers through this link" and "Report this answer". After Stop Answers, a second send from the browser shows "This link can't take answers any more. Send them to <sender> as a file instead." with the file button. Report with its toggle on hides the answer on the phone.
 - With the server unreachable at 7b, nothing shows; the next time the app comes to the front (after 2 minutes) the answer arrives (see J10).
@@ -390,7 +390,7 @@ A listener made Margins in a live session (a quick session from the Watch or the
 12. On the finish card of a live session with Margins, tap **Move Margins to an Item…** (`liveSession.finish.move.button`).
     - Pass: the same sheet, with a **Cancel** button. With no Margins left, Line Up and Save as Notes are dimmed.
 
-Not testable in a simulator: a Margin spoken on the Watch while the phone played, and a move interrupted by force-quitting the app (the next launch removes the moved Margins from the session before the Watch inbox is filed). The owner's check is on the issue.
+Not testable in a simulator: a Margin spoken on the Watch while the phone played, and a move interrupted by force-quitting the app (the next launch removes the moved Margins from the session before the Watch inbox is filed). The owner's check is on the issue. What the Watch side has and lacks in tests: [What no journey covers: the Watch app](#what-no-journey-covers-the-watch-app).
 
 The script for this journey is not written: scripts follow breaks found on the phone.
 
@@ -404,10 +404,10 @@ A listener asks their own AI (Claude, ChatGPT or another) for a crash course and
    - Pass: "What should your AI help with?" over four tiles: New shows, Crash course, For a friend (plum), and Tidy my shows dimmed with "Follow a few shows first" (`yourAI.job.tidy`, not a button). Under them, "Bring it back": **Paste your AI's reply** with no "Last" line, **Choose a file**, and Quick Folder reading "Not chosen". The footnote reads "Nothing goes to an AI unless you copy or share it."
 2. Tap **Crash course** (`yourAI.job.crashCourse`).
    - Pass: a sheet on "What do you want to learn?" with example chips; Next (`aiBrief.next`) is off while the field is blank; three progress dots.
-3. Tap the "Soil" chip, Next. On "Where are you starting?" Next stays off until a pick; tap **Know the basics**, Next, keep **All at once**, Next.
-   - Pass: the brief reads "You'll get back", a panel of three numbered lines, "Crash course: Soil", "About an hour, in order · a collection in your Library". There is no listening-history Share.
-4. Tap **Copy brief to my AI** (`aiBrief.copy`).
-   - Pass: the first circle reads "Copied", and the button becomes **Paste your AI's reply** (`aiBrief.paste`).
+3. Tap the "Soil" chip (under the field: "Or attach a syllabus in your AI's chat."), Next. On "Where are you starting?" Next stays off until a pick; tap **Know the basics**, Next. On "How much time do you have?" keep **About an hour** (the others: An afternoon, A long day, Every morning), Next.
+   - Pass: the brief reads "Your crash course brief", then one panel: "Soil" with its level and time ("… · about an hour"), **What you've heard** reading "Nothing heard yet" on a fresh install, and the **My Margins' words** switch, off (#5872). The buttons are **Send to My AI** (`aiBrief.send`) and **Paste your AI's reply** (`aiBrief.paste`); the toolbar's ⋯ (`aiBrief.more`) holds **Copy Brief Only**.
+4. Tap ⋯ (`aiBrief.more`), then **Copy Brief Only** (`aiBrief.copy`).
+   - Pass: **Paste your AI's reply** (`aiBrief.paste`) is the main button, with **Copy brief again** under it.
 5. Put a valid titled reply on the pasteboard (typed into Notes, then Select All and Copy; simulator `pbcopy` doesn't reach the app), and tap **Paste your AI's reply**. Allow Paste if iOS asks.
    - Pass: "Reading your AI's reply…", then "In your Library" with the collection row, its first three entries numbered, and a pinned **Play All** (`aiBrief.playAll`); no banner shows behind the sheet. **Play All** starts the first item and closes the sheet; back on Your AI, the Paste row reads "Last: <title> · today".
 6. Copy the brief itself (Copy brief again) and tap **Paste your AI's reply** on Your AI.
@@ -417,6 +417,11 @@ A listener asks their own AI (Claude, ChatGPT or another) for a crash course and
 
 7. With Settings › About › Labs › **Find the good parts with your AI** on (`labs.goodParts`), open a text item of 20 minutes or more (`Contracts/fixtures/link-list/long-essay-with-appendices.txt` brought in as text) and tap ⋯ › **Find the good parts** (`item.menu.findGoodParts`). Tap **Ask your AI** and close the share sheet, then copy `Contracts/fixtures/link-list/brief-with-stops.json` (its one entry with stops applies to the open item) and **Paste your AI's reply** (`goodParts.paste`) (#5475).
    - Pass: the sheet goes large with "3 stops from Claude", the strip with three dots, three rows (`goodParts.stop.1` to `.3`), and two under "Not found in this copy". **Add 3 stops** (`goodParts.add`) closes it; ❯❯ on Now lands on stop 1 with the card "Stop from Claude is here" and "1 of 3", and the scrubber shows three ticks. Playback and the listener's own Margins are unchanged.
+
+8. Research stops (#5872). Copy `Contracts/fixtures/link-list/research-with-stops.json` and **Paste your AI's reply**, then open the collection it makes in the Library.
+   - Pass: the detail line ends "· N stops from Claude"; the header's first button is **Play the Stops** (`library.collection.playStops`), then Play All; Add to Queue is in ⋯; each source with stops has dots and "2 stops · 1 heard before" under it; the foot reads **What next?** (`library.collection.whatNext`).
+   - Tap **Play the Stops**. Pass: the first source opens at its first stop with the card "Stop from Claude is here", "Stop 1 of N" and **Next Stop** (`stopCard.nextStop`); the mini-player reads "Stop 1 of N". Tap **Next Stop** until the last stop of the first source, then once more: the next source opens at its first stop. A podcast stop's card says "is about here". On the last stop there is no Next Stop and the count ends "· Last stop". Doing nothing keeps the source playing.
+   - Tap **What next?**: the sheet "The next round" shows the sources line, "Your N Margins here" with its switch on, "Stops you skipped", and **Send to My AI** (`whatNext.send`).
 
 Not testable in a simulator: what a real AI does with the prompt (asks first, then lists) and which share targets take the prompt and the file together. The owner's real-use proof is on the issue.
 
@@ -572,7 +577,7 @@ A listener hears an audiobook in another app or reads a paper book, makes Margin
 11. ⋯ › "Delete Book" and confirm.
     - Pass: the book leaves the Library and Pick up; the other book stays.
 
-Not testable in a simulator: a photo of a page taken on the phone, and Margins spoken on the Watch. The owner's check is on the issue.
+Not testable in a simulator: a photo of a page taken on the phone, and Margins spoken on the Watch. The owner's check is on the issue. For the Watch side, see [What no journey covers: the Watch app](#what-no-journey-covers-the-watch-app).
 
 The script for this journey is not written: scripts follow breaks found on the phone.
 
@@ -597,6 +602,45 @@ Not testable in a simulator: the cue and fade by ear, and real locked background
 
 The script for this journey is not written: scripts follow breaks found on the phone.
 
+## J23 — Hear less of a followed show
+
+A listener triaging a followed show's episodes says what they want less of from one **Hear less…** control, and finds every choice listed in Rules with its undo (#5875). Manual: no scripted test.
+
+**Starting state:** two followed shows, A with at least three unplayed episodes whose titles share one word of four or more letters (say "crypto") and B with any episodes. Neither show is Quiet and no rule skips that word.
+
+1. Following › New: long-press an episode of A about the word › **Hear less…** › **Not this episode**. Do the same for a second one (or swipe left and tap **Hear less…**).
+   - Pass: the sheet closes at each tap; the episode leaves New; the top banner reads "Not this episode: <title>." with **Undo**.
+2. Open **Hear less…** on the third episode about the word.
+   - Pass: the sheet shows four rows, smallest first: Not this episode, Skip episodes about with up to three word chips, Quiet A, No more A. When the learner has suggested the word, its chip comes first with an ochre dot and the line "You passed on N about <word>" (else any word will do). Tap that chip: the sheet closes and the banner reads "Skipping A episodes about “<word>”." with **Undo**; A's screen gains "Skipped by your rules (N)".
+3. Open **Hear less…** on any episode of A › **Quiet A**.
+   - Pass: banner "A is Quiet." with **Undo**; A moves to Following's Quiet group. A's screen's **Hear less** row reads "Quiet · skipping “<word>”".
+4. Following › the Collections button › **Rules**.
+   - Pass: Talk it over and Suggested are above a **Hear less** group listing Quiet shows (1, A) and Episodes passed on (2, "Newest: <title>"); the word rule is in On. Open Episodes passed on, tap **Bring back** on one: it leaves the list. Back, open Quiet shows, tap **Hear as usual**: the list empties and pops back; A leaves Following's Quiet group.
+5. On an episode of B: **Hear less…** › **No more B**.
+   - Pass: banner "No more B." with **Undo**; B leaves Following. Rules › Hear less › Hidden shows lists B with **Show again**. Tap **Undo** on the banner instead (repeat the step to try it): B is followed again, back in its collections, and is not in Hidden shows.
+
+Not testable in a simulator: a real followed show's feed over days (the owner's real-use proof on the issue).
+
+The script for this journey is not written: scripts follow breaks found on the phone.
+
+## What no journey covers: the Watch app
+
+No journey or scripted journey runs the Watch app, and it has no test target of its own (#6526). What a host test reaches, and what still needs a real Watch paired with a real phone, is named here so it isn't left implied.
+
+Host-tested in SessionKit, on the code the Watch app compiles by path:
+- Which held Margins are handed to WatchConnectivity, and that one whose recording file is missing is skipped and keeps its row (`WatchRecordingFolder.sendable`, `WatchLinkGlueTests`).
+- Adopting leftover recordings at launch, and never adopting one the Watch said didn't save or the listener deleted (`WatchRecordingFolder.adopt` and `orphanCandidates`, `WatchLinkGlueTests`, `WatchRecordingFolderTests`).
+- The saved state's read, part by part (`WatchLinkStateFileTests`), and the ledger and board decisions (`WatchContractTests` and the other `Watch*Tests`).
+- A scan that every WatchConnectivity callback and key-value observation is `@Sendable` and every delegate method `nonisolated` (`WatchCallbackIsolationGuardTests`). It checks the words, not the wake itself.
+- `WatchLinkGlueTests` also fails if `WatchLink` makes those two decisions inline again.
+
+Not covered by any test; only a person with a paired Watch shows these:
+- Recording on the Watch microphone, the "speak now" and stop haptics, and the level bars.
+- A recording across an interruption (a call arriving, Siri, another app taking audio). `WatchMarginCapture` has no interruption handler, so what the file holds afterwards is unknown.
+- The two WatchConnectivity lanes end to end: a file transfer, the phone's "filed" answer and the recording's removal, the fast lane's reply and clock, and a hello after the phone comes back in reach.
+- A background wake (`hasContentPending`) finishing its refresh task once the delivered answers are saved.
+- The watch-face complication's one tap, and a phone Live Activity opening the Watch app from the Smart Stack.
+
 ## Writing scripted journeys
 
 The Test Desk keeps this guide. Threads writing a first pass follow it, and the desk corrects it when a script teaches it something.
@@ -604,6 +648,6 @@ The Test Desk keeps this guide. Threads writing a first pass follow it, and the 
 - **One script per journey.** Name the class after the journey (for example `J3RecordAndRejoinJourneyUITests`) and follow the journey's steps in order, one `XCTContext.runActivity` per step, so a failure names the step.
 - **Find controls by identifier.** Use the app's `accessibilityIdentifier`s (`home.screen`, `playback.screen`, `playback.play.button`, and so on, dot-separated with the area first), never visible text, which changes with copy edits. If a control has no identifier, add one in the same PR.
 - **Wait, don't sleep.** Use `waitForExistence(timeout:)` or an `XCTNSPredicateExpectation` on the state you need, with a timeout of a few seconds and a message that says what didn't appear. No fixed `sleep` except to prove that something does *not* change, such as a paused clock.
-- **Starting state.** The hooks exist only in Debug builds; a Release build ignores `--ui-testing` (#517). A script launched with `--ui-testing` resets the app's library and seeds its own, so the desk runs scripts before building the journey library. Seed only through the `SPOKEN_MARGINS_UI_TEST_*` hooks, which `UITestingLaunchSeed` in SessionKit lists: `SOURCE_TEXT` for an article, `PODCAST=1` for a downloaded 25-minute episode, `PDF=1` for a generated PDF imported through the Files import, `RECORDING=1` for a recorder that saves a real tone file and a fixed transcript, `KEEP_LIBRARY=1` on a relaunch that must keep what the first launch left, and `COOP=1` on that relaunch to import one new Margin from a friend ("Sam", five minutes in) onto the seeded podcast, `PODCAST_PLACE=<seconds>` and `PODCAST_COMPLETED=1` beside `PODCAST=1` for a listener with history on the episode, a saved place or marked complete by hand (J14), and `FIRST_RUN=1` for a fresh install that seeds nothing: the app's defaults and the Library are wiped, and the first-run flow (Welcome sample, pick screen, Terms, first Margin prompt) runs as shipped instead of being kept out of the way (J11).
+- **Starting state.** The hooks exist only in Debug builds; a Release build ignores `--ui-testing` (#517). A script launched with `--ui-testing` resets the app's library and seeds its own, so the desk runs scripts before building the journey library. Seed only through the `SPOKEN_MARGINS_UI_TEST_*` hooks, which `UITestingLaunchSeed` in SessionKit lists: `SOURCE_TEXT` for an article, `PODCAST=1` for a downloaded 25-minute episode, `PDF=1` for a generated PDF imported through the Files import, `PUBLISHER_VOICE=1` for an article that plays its publisher's own recording (a downloaded tone, "Harbour at dawn (publisher voice)") through a map that leaves its third and fourth sentences out, where a "Play from here" jump on a left-out sentence must light that sentence (#6744; the tone has no words, so this checks the light, not what is heard), `RECORDING=1` for a recorder that saves a real tone file and a fixed transcript, `KEEP_LIBRARY=1` on a relaunch that must keep what the first launch left, and `COOP=1` on that relaunch to import one new Margin from a friend ("Sam", five minutes in) onto the seeded podcast, `PODCAST_PLACE=<seconds>` and `PODCAST_COMPLETED=1` beside `PODCAST=1` for a listener with history on the episode, a saved place or marked complete by hand (J14), and `FIRST_RUN=1` for a fresh install that seeds nothing: the app's defaults and the Library are wiped, and the first-run flow (Welcome sample, pick screen, Terms, first Margin prompt) runs as shipped instead of being kept out of the way (J11).
 - **What to assert.** What a listener could see: the screen, the item or Margin that is playing, a clock that advances or holds, a control that is there and enabled. Not audio, not exact times or percentages, not layout pixels, and not anything that "looks wrong" but isn't a state; those stay with the agent run and the owner.
 - **Keep it short.** A script should finish in a few minutes. A long soak test is not a journey script.

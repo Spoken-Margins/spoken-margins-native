@@ -1,13 +1,21 @@
 // Package relay fetches one public feed or web page for the web app, which a
 // browser can't read directly when the publisher sends no CORS header
-// (#2985). It keeps nothing.
+// (#2985). It keeps a public feed in memory for up to half an hour so it
+// doesn't ask the publisher twice (cache.go, #6458), never keeps a link that
+// looks private, and keeps no record of who asked.
 //
 // Rules this file enforces, not just documents:
 //   - Nothing is logged here, and the URL is never written anywhere. The
 //     request log names the route only (api.logRoute), never the query.
-//   - No cache past the request, no cookie jar, and no header from the
+//   - Nothing on disk. The only memory past the request is cache.go's:
+//     public feeds (not pages) for up to half an hour, dropped 15 minutes
+//     after the last ask by a sweep that runs every minute (the standing
+//     list's are the warmer's to keep), never a private-looking link, plus, for a host that answered 429 or 503 with
+//     Retry-After, the time it may be asked again (at most an hour). No cookie jar, and no header from the
 //     listener's request reaches the publisher: the outgoing request carries
-//     only a fixed User-Agent and Accept. Only the content type comes back.
+//     only a fixed User-Agent and Accept (and, from the cache, the
+//     publisher's own ETag and Last-Modified back). Only the content type
+//     comes back.
 //   - SSRF: http and https only, ports 80 and 443 only, and every address a
 //     name resolves to must be public. The dialer resolves the name itself,
 //     checks every answer, and connects to the address it checked, so a
@@ -16,7 +24,8 @@
 //     Every redirect hop goes through the same dialer, and there are at most
 //     five.
 //   - Abuse: 10 s for the whole fetch, 5 MB of body, feed and HTML content
-//     types only, and a cap on fetches in flight. The per-client hourly
+//     types only, and a cap on fetches in flight; a fetch that finds the cap
+//     full waits a few seconds for a slot before it answers busy. The per-client hourly
 //     limit is the API's (api.relayWindow).
 package relay
 
@@ -33,6 +42,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -42,6 +52,17 @@ const (
 	DefaultMaxBytes      = 5 << 20
 	DefaultMaxRedirects  = 5
 	DefaultMaxConcurrent = 4
+	// DefaultSlotWait is how long a fetch waits for one of the
+	// MaxConcurrent slots before it answers busy (#6541). One listener's
+	// refresh reads up to three feeds at once (Web refresh.ts), so two
+	// listeners refreshing together, or a link open during someone's
+	// refresh, would otherwise find the four slots full and fail at once.
+	// A feed read usually takes about a second, so a few seconds clears the
+	// overlap. The wait plus DefaultTimeout (13 s) leaves the web app's
+	// 15 s feed timeout (Web sources/apple.ts FEED_TIMEOUT_MS) about two
+	// seconds for its own request and the body, so a slot that comes late
+	// still leaves the fetch its whole time.
+	DefaultSlotWait = 3 * time.Second
 	// MaxURLLength bounds the query parameter before anything parses it.
 	MaxURLLength = 2048
 
@@ -102,6 +123,10 @@ type Relay struct {
 	MaxRedirects  int
 	MaxConcurrent int
 
+	// Cache keeps public answers in memory for a short time (cache.go). Nil
+	// keeps nothing.
+	Cache *Cache
+
 	// Ports overrides the allowed ports (80 and 443). Tests only.
 	Ports []int
 	// Allowed overrides PublicAddr. Tests only, to reach an httptest server
@@ -109,10 +134,18 @@ type Relay struct {
 	Allowed func(netip.Addr) bool
 	// Lookup overrides DNS resolution. Tests only.
 	Lookup func(ctx context.Context, host string) ([]netip.Addr, error)
+	// SlotWait is how long a fetch waits for a free slot before ErrBusy
+	// (DefaultSlotWait when zero). A negative value never waits.
+	SlotWait time.Duration
 
 	once   sync.Once
 	client *http.Client
 	slots  chan struct{}
+
+	// The quote finder's range reads (audio.go): the same transport and
+	// redirect check with a timeout of their own.
+	audioOnce   sync.Once
+	audioClient *http.Client
 }
 
 func (r *Relay) init() {
@@ -128,6 +161,9 @@ func (r *Relay) init() {
 		}
 		if r.MaxConcurrent == 0 {
 			r.MaxConcurrent = DefaultMaxConcurrent
+		}
+		if r.SlotWait == 0 {
+			r.SlotWait = DefaultSlotWait
 		}
 		if r.Allowed == nil {
 			r.Allowed = PublicAddr
@@ -166,6 +202,13 @@ func (r *Relay) init() {
 				// request headers, this leaves the hop carrying only what
 				// the first request did.
 				req.Header.Del("Referer")
+				// A hop through a private-looking link keeps the answer
+				// out of the cache (cache.go), whatever the final URL is.
+				if flag, ok := req.Context().Value(privateHopKey{}).(*atomic.Bool); ok {
+					if !Shareable(req.URL.String()) || !Shareable(via[len(via)-1].URL.String()) {
+						flag.Store(true)
+					}
+				}
 				return nil
 			},
 		}
@@ -418,19 +461,51 @@ type Result struct {
 // Access-Control-Expose-Headers, so a cross-origin fetch() can read it.
 const FinalURLHeader = "X-Final-URL"
 
-// Fetch gets one URL under every rule above. Errors are always *Error.
+// Fetch gets one URL under every rule above. Errors are always *Error. A
+// shareable URL goes through r.Cache when there is one (cache.go); a
+// private-looking one never does.
 func (r *Relay) Fetch(ctx context.Context, raw string) (*Result, error) {
 	r.init()
 	u, err := r.Parse(raw)
 	if err != nil {
 		return nil, err
 	}
-	select {
-	case r.slots <- struct{}{}:
-		defer func() { <-r.slots }()
-	default:
-		return nil, ErrBusy
+	if err := r.takeSlot(ctx); err != nil {
+		return nil, err
 	}
+	defer func() { <-r.slots }()
+	if r.Cache != nil && Shareable(raw) && Shareable(u.String()) {
+		return r.Cache.fetch(ctx, r, u)
+	}
+	up, err := r.upstream(ctx, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	if up.result == nil {
+		return nil, ErrUpstreamStatus
+	}
+	return up.result, nil
+}
+
+// upstreamAnswer is one answer from the publisher. result is set for a 2xx;
+// a 304, 429 or 503 carries only the status and headers, for the cache.
+type upstreamAnswer struct {
+	status int
+	header http.Header
+	result *Result
+	// privateHop is true when any redirect hop was a private-looking link.
+	privateHop bool
+	// host answered: the last redirect hop's, which a Retry-After is about.
+	host string
+}
+
+type privateHopKey struct{}
+
+// upstream makes one request, conditional when cond is set. A status other
+// than 2xx, 304, 429 or 503 is ErrUpstreamStatus.
+func (r *Relay) upstream(ctx context.Context, u *url.URL, cond *validators) (*upstreamAnswer, error) {
+	var privateHop atomic.Bool
+	ctx = context.WithValue(ctx, privateHopKey{}, &privateHop)
 	ctx, cancel := context.WithTimeout(ctx, r.Timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
@@ -439,12 +514,29 @@ func (r *Relay) Fetch(ctx context.Context, raw string) (*Result, error) {
 	}
 	req.Header.Set("User-Agent", UserAgent)
 	req.Header.Set("Accept", accept)
+	if cond != nil {
+		if cond.etag != "" {
+			req.Header.Set("If-None-Match", cond.etag)
+		}
+		if cond.lastModified != "" {
+			req.Header.Set("If-Modified-Since", cond.lastModified)
+		}
+	}
 	resp, err := r.client.Do(req)
 	if err != nil {
 		return nil, classify(ctx, err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+	ans := &upstreamAnswer{status: resp.StatusCode, header: resp.Header, host: u.Hostname()}
+	if resp.Request != nil && resp.Request.URL != nil {
+		ans.host = resp.Request.URL.Hostname()
+	}
+	switch {
+	case resp.StatusCode == http.StatusNotModified && cond != nil,
+		resp.StatusCode == http.StatusTooManyRequests,
+		resp.StatusCode == http.StatusServiceUnavailable:
+		return ans, nil
+	case resp.StatusCode < 200 || resp.StatusCode > 299:
 		return nil, ErrUpstreamStatus
 	}
 	media, params, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
@@ -469,7 +561,34 @@ func (r *Relay) Fetch(ctx context.Context, raw string) (*Result, error) {
 	if resp.Request != nil && resp.Request.URL != nil {
 		final = resp.Request.URL.String()
 	}
-	return &Result{ContentType: contentType, Body: body, FinalURL: final}, nil
+	ans.result = &Result{ContentType: contentType, Body: body, FinalURL: final}
+	ans.privateHop = privateHop.Load()
+	return ans, nil
+}
+
+// takeSlot waits up to SlotWait for one of the MaxConcurrent slots. Waiting
+// callers hold no slot and no connection, only a goroutine, and the API's
+// per-client limit bounds how many can wait. A caller that goes away while
+// waiting stops waiting.
+func (r *Relay) takeSlot(ctx context.Context) error {
+	select {
+	case r.slots <- struct{}{}:
+		return nil
+	default:
+	}
+	if r.SlotWait < 0 {
+		return ErrBusy
+	}
+	timer := time.NewTimer(r.SlotWait)
+	defer timer.Stop()
+	select {
+	case r.slots <- struct{}{}:
+		return nil
+	case <-timer.C:
+		return ErrBusy
+	case <-ctx.Done():
+		return ErrBusy
+	}
 }
 
 func classify(ctx context.Context, err error) error {

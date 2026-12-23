@@ -132,6 +132,8 @@ struct SpokenMarginsApp: App {
         ListeningEditionShortcutBridge.model = model
         #endif
         OutsideBookBridge.model = model // Resume takes a book session back off its book (#1989)
+        // Before the app delegate files a Watch transfer that woke the app, so an "On this episode" Margin reaches its item (#6522).
+        PlayerRunController.attach(model)
         #if SM_LOCKED_MARGIN_SPIKE
         model.installLockedMarginIntentBridge() // phone builds only (#3086)
         #endif
@@ -307,6 +309,10 @@ struct SpokenMarginsApp: App {
                 #endif
                 .task {
                     MainThreadOperationLabels.shared.scoped("launch.sourceLinkHandoffs") { model.importPendingSourceLinkHandoffs() }
+                    // A share sent while the app stays in front, beside Safari on an iPad, arrives without leaving it (#6529).
+                    ExtensionHandoffWatch.shared.start { [weak model] in
+                        MainThreadOperationLabels.shared.scoped("extensionHandoff.signal") { model?.importPendingSourceLinkHandoffs() }
+                    }
                     SpeechAskController.shared.reconcile(model: model)
                     #if DEBUG
                     // The screen tour's packets (#3237) open the way a listener's tap does.

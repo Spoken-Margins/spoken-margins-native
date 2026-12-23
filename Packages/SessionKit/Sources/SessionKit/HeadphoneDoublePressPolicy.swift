@@ -17,6 +17,14 @@ public enum HeadphoneDoublePressAction: String, CaseIterable, Equatable, Sendabl
     public init(storedValue: String?) {
         self = storedValue.flatMap(HeadphoneDoublePressAction.init(rawValue:)) ?? .default
     }
+
+    /// The setting as an on/off switch, for "Without the screen" (#5877): on adds a Margin, off skips forward. It is
+    /// the same stored value Settings' picker writes, shown as one control in a second place.
+    public init(addsMargin: Bool) {
+        self = addsMargin ? .addMargin : .skipForward
+    }
+
+    public var addsMargin: Bool { self == .addMargin }
 }
 
 /// Which remote signal arrived. A headphone double-press is the system "next track" command; the Lock

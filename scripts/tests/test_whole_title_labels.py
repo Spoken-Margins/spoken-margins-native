@@ -66,7 +66,8 @@ class WholeTitleLabelTests(unittest.TestCase):
         text = _code(SOURCES / "LibraryCollectionScreen.swift")
         start = text.index("func headerButtons")
         body = text[start: text.index("func entryRow", start)]
-        self.assertEqual(len(re.findall(r"WholeTitleLabel\(", body)), 2, "Play All and Add to Queue use WholeTitleLabel (#6404)")
+        # Play All and Add to Queue, plus Play the Stops and its Play All on a collection with stops (#5872).
+        self.assertEqual(len(re.findall(r"WholeTitleLabel\(", body)), 4, "every header button uses WholeTitleLabel (#6404)")
         self.assertIsNone(re.search(r"(?<![\w.])Label\(", body), "a system Label is back in the collection header (#6404)")
 
     def test_whole_title_label_wraps_at_accessibility_sizes(self):

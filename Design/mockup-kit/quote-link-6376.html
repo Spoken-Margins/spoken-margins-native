@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open a podcast at an AI's quote (#6376)</title>
+<link rel="stylesheet" href="kit.css">
+<style>
+.ptitle { font: 700 30px/1.12 var(--serif); margin: 6px 0 0; }
+.show { font: 400 15px var(--sans); color: var(--secondary); margin-top: 6px; }
+.sect { font: 600 15px var(--sans); color: var(--secondary); margin: 18px 0 8px; }
+.quote { background: var(--panel); border: .75px solid var(--border); border-radius: 18px; padding: 14px 16px 12px; margin-top: 16px; position: relative; }
+.quote .by { font: 700 12px var(--sans); letter-spacing: 1.15px; text-transform: uppercase; color: var(--evergreen); display:flex; justify-content:space-between; align-items:center; }
+.quote .kp { min-height: 36px; padding: 0 14px; border-radius: 16px; background: var(--soft-green); color: var(--evergreen); display:inline-flex; align-items:center; font: 600 15px var(--sans); text-transform:none; letter-spacing:0; margin-right: 8px; }
+.quote .hdr { display:flex; align-items:center; }
+.more { display:flex; gap:8px; align-items:center; font: 500 15px var(--sans); color: var(--evergreen); margin-top: 10px; padding-top: 10px; border-top: .5px solid var(--border); }
+.more .gl2 { width: 11px; height: 11px; border: 1.5px solid var(--evergreen); transform: rotate(45deg); }
+.big .quote .kp { font-size: 22px; min-height: 44px; }
+.quote .x { box-shadow: 0 0 0 8px transparent; width: 32px; height: 32px; border-radius: 14px; background: var(--soft-green); display:grid; place-items:center; color: var(--text); font: 600 13px var(--sans); text-transform:none; letter-spacing:0; }
+.quote .q { font: italic 400 19px/1.3 var(--serif); margin-top: 8px; padding-left: 12px; border-left: 3px solid var(--evergreen); }
+.quote .n { font: 400 15px/1.33 var(--sans); color: var(--secondary); margin-top: 8px; }
+.state { display:flex; gap: 8px; align-items: center; font: 600 15px var(--sans); margin-top: 12px; min-height: 22px; }
+.state .ic { width: 22px; height: 22px; border-radius: 11px; display:grid; place-items:center; font: 700 13px var(--sans); flex:none; }
+.state.found .ic { background: var(--evergreen); color: var(--on-evergreen); }
+.state.about .ic { border: 2px dashed var(--secondary); color: var(--secondary); width: 20px; height: 20px; }
+.state.about { color: var(--text); font-weight: 500; }
+.state .t { font-variant-numeric: tabular-nums; }
+.wv { display:inline-flex; gap:2px; align-items:center; height:16px; color: var(--evergreen); } .wv i{display:block;width:3px;background:currentColor;border-radius:2px; animation: pulse 1.1s ease-in-out infinite;}
+.wv i:nth-child(2){animation-delay:.15s}.wv i:nth-child(3){animation-delay:.3s}.wv i:nth-child(4){animation-delay:.45s}
+@keyframes pulse { 0%,100%{transform:scaleY(.45)} 50%{transform:scaleY(1)} }
+@media (prefers-reduced-motion: reduce) { .wv i { animation: none; } }
+.notes2 { margin-top: 10px; }
+.lnote { display:flex; gap: 10px; align-items:flex-start; padding: 9px 0; border-top: .5px solid var(--border); }
+.lnote .tm { font: 600 13px var(--sans); color: var(--secondary); min-width: 54px; padding-top: 2px; font-variant-numeric: tabular-nums; }
+.lnote .tx { font: 400 15px/1.33 var(--sans); }
+.lnote .gl { width: 18px; height: 18px; border: 1.5px solid var(--evergreen); border-radius: 4px; transform: rotate(45deg) scale(.6); flex:none; margin-top: 2px; }
+.keep { display:flex; gap:10px; margin-top: 12px; }
+.keep .btn { flex: 1; min-height: 44px; border-radius: 12px; display:grid; place-items:center; font: 600 16px var(--sans); }
+.keep .k { background: var(--soft-green); color: var(--evergreen); }
+.player { position:absolute; left:0; right:0; bottom:0; padding: 10px 16px 30px; background: var(--bone); border-top: .5px solid var(--border); }
+.seg { display:flex; background: var(--soft-green); border-radius: 12px; padding: 3px; }
+.seg span { flex:1; text-align:center; font: 600 15px var(--sans); padding: 7px 0; border-radius: 9px; }
+.seg .on { background: var(--panel); }
+.bar { display:flex; align-items:center; gap: 10px; margin-top: 14px; font: 400 13px var(--sans); color: var(--secondary); font-variant-numeric: tabular-nums; }
+.bar .track { flex:1; height: 6px; background: var(--border); border-radius: 3px; position: relative; }
+.bar .knob { position:absolute; top:-7px; z-index:1; width: 30px; height: 20px; border-radius: 10px; background: var(--panel); box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.bar .tick { position:absolute; top:-2px; width: 10px; height: 10px; z-index:2; border: 1.5px solid var(--evergreen); transform: rotate(45deg); background: var(--bone); }
+.ctl { display:flex; justify-content:center; align-items:center; gap: 34px; margin-top: 14px; }
+.ctl .s { width: 52px; height: 52px; border-radius: 26px; background: var(--soft-green); display:grid; place-items:center; font: 700 14px var(--sans); }
+.ctl .p { width: 72px; height: 72px; border-radius: 36px; background: var(--primary); color: #fff; display:grid; place-items:center; font-size: 26px; }
+.row3 { display:flex; justify-content: space-around; margin-top: 12px; font: 500 15px var(--sans); }
+.add { display:flex; gap: 10px; margin-top: 12px; }
+.add .a { flex:1; background: var(--capture-bg); color: var(--capture-text); border-radius: 12px; min-height: 48px; display:grid; place-items:center; font: 600 17px var(--sans); }
+.add .w { width: 56px; background: var(--capture-bg); color: var(--capture-text); border-radius: 12px; display:grid; place-items:center; }
+.toast { position:absolute; left: 16px; right: 16px; bottom: 318px; background: var(--listening-bg); color: #fff; border-radius: 14px; padding: 12px 14px; display:flex; justify-content:space-between; font: 500 15px var(--sans); box-shadow: var(--shadow); }
+.toast b { color: var(--listening-accent); }
+.mrow { padding: 10px 0; border-top: .5px solid var(--border); }
+.mrow .m { font: 600 13px var(--sans); color: var(--secondary); display:flex; gap:6px; align-items:center; }
+.mrow .w2 { font: 400 16px/1.31 var(--sans); margin-top: 3px; }
+.big .quote .q { font-size: 30px; } .big .quote .by { font-size: 19px; } .big .state { font-size: 24px; } .big .ptitle { font-size: 40px; }
+.big .quote .x { width: 44px; height: 44px; border-radius: 22px; font-size: 20px; }
+/* web listener */
+.web .wtop { display:flex; align-items:center; justify-content:space-between; margin-top: 4px; }
+.web .wbtn { width: 44px; height: 44px; border-radius: 22px; border: 2px solid var(--evergreen); display:grid; place-items:center; color: var(--evergreen); }
+.web .wt { font: 600 17px var(--sans); color: var(--secondary); }
+.web .wctl { display:flex; justify-content:center; align-items:center; gap: 40px; margin-top: 14px; }
+.web .wctl .p { width: 72px; height: 72px; border-radius: 36px; background: var(--evergreen); color: var(--on-evergreen); display:grid; place-items:center; font-size: 26px; }
+.allow { margin-top: 10px; display:flex; gap: 10px; }
+.allow .btn { flex:1; min-height: 44px; border-radius: 12px; display:grid; place-items:center; font: 600 15px var(--sans); background: var(--soft-green); color: var(--evergreen); }
+.fn { font: 400 13px/1.38 var(--sans); color: var(--secondary); margin-top: 6px; }
+</style>
+</head>
+<body>
+
+<!-- 1. Today -->
+<div>
+<div class="phone" data-shot="1-today">
+  <div class="island"></div><div class="status">9:41</div>
+  <div class="content">
+    <div class="nav"><div class="glass-btn">‹</div></div>
+    <div class="ptitle">The Grid Keeps Surprising Us</div>
+    <div class="show">Harbor Energy Hour</div>
+    <div class="sect">Nearby Margins</div>
+    <div class="footnote" style="font-size:15px">Record or write a Margin as you listen. Your notes and shared Margins appear here.</div>
+  </div>
+  <div class="player">
+    <div class="seg"><span class="on">Now</span><span>Timeline</span><span>Margins</span></div>
+    <div class="bar">0:00<div class="track"><div class="knob" style="left:0"></div></div>−58:20</div>
+    <div class="ctl"><div class="s">15</div><div class="p">▶</div><div class="s">15</div></div>
+    <div class="row3"><span>Library</span><span>1.00×</span><span>⇪</span><span>⋯ More</span></div>
+    <div class="add"><div class="a">🎙 Add a Margin</div><div class="w">✎</div></div>
+  </div>
+  <div class="home-indicator"></div>
+</div>
+<div class="caption-under">Today (reconstructed from the capture 5622-rerun-now-default at 7b5f86e, with fixture names). A quote link has no reader: the AI can only send the episode, and the listener scrubs for the passage. The empty Nearby Margins slot is where the new card goes.</div>
+</div>
+
+<!-- 2. Finding -->
+<div>
+<div class="phone" data-shot="2-finding">
+  <div class="island"></div><div class="status">9:41</div>
+  <div class="content">
+    <div class="nav"><div class="glass-btn">‹</div></div>
+    <div class="ptitle">The Grid Keeps Surprising Us</div>
+    <div class="show">Harbor Energy Hour</div>
+    <div class="quote rise">
+      <div class="by"><span>Says it's from Claude</span><span class="x">✕</span></div>
+      <div class="q">“Nobody expected the batteries to carry Texas that winter. The grid operators had written them off as a rounding error.”</div>
+      <div class="state"><span class="wv"><i style="height:6px"></i><i style="height:12px"></i><i style="height:16px"></i><i style="height:9px"></i></span><span>Finding these words…</span></div>
+    </div>
+  </div>
+  <div class="player">
+    <div class="seg"><span class="on">Now</span><span>Timeline</span><span>Margins</span></div>
+    <div class="bar">23:10<div class="track"><div style="position:absolute;left:30%;width:14%;top:-2px;height:10px;border-radius:5px;background:var(--evergreen);opacity:.35"></div><div class="knob" style="left:36%"></div></div>−35:10</div>
+    <div class="ctl"><div class="s">15</div><div class="p">▶</div><div class="s">15</div></div>
+    <div class="row3"><span>Library</span><span>1.00×</span><span>⇪</span><span>⋯ More</span></div>
+    <div class="add"><div class="a">🎙 Add a Margin</div><div class="w">✎</div></div>
+  </div>
+  <div class="home-indicator"></div>
+</div>
+<div class="caption-under">Tap the link: the episode opens paused, cued at the AI's guess (23:10). The quote sits where Nearby Margins was; the wave moves while the phone listens to a minute around the guess. Play works at once: tapping it stops the search and plays from the guess.</div>
+</div>
+
+<!-- 3. Found -->
+<div>
+<div class="phone" data-shot="3-found">
+  <div class="island"></div><div class="status">9:41</div>
+  <div class="content">
+    <div class="nav"><div class="glass-btn">‹</div></div>
+    <div class="ptitle">The Grid Keeps Surprising Us</div>
+    <div class="show">Harbor Energy Hour</div>
+    <div class="quote">
+      <div class="by"><span>Says it's from Claude</span><span class="hdr"><span class="kp">Keep</span><span class="x">✕</span></span></div>
+      <div class="q">“Nobody expected the batteries to carry Texas that winter. The grid operators had written them off as a rounding error.”</div>
+      <div class="n">The turn the whole episode builds to.</div>
+      <div class="state found"><span class="ic">✓</span><span>Starts at <span class="t">24:52</span></span></div>
+      <div class="more"><span class="gl2"></span>2 more link notes · 31:05, 47:40</div>
+    </div>
+  </div>
+  <div class="player">
+    <div class="seg"><span class="on">Now</span><span>Timeline</span><span>Margins</span></div>
+    <div class="bar">24:52<div class="track"><div class="knob" style="left:39%"></div><div class="tick" style="left:41.2%;top:-16px"></div><div class="tick" style="left:53%"></div><div class="tick" style="left:81%"></div></div>−33:28</div>
+    <div class="ctl"><div class="s">15</div><div class="p">▶</div><div class="s">15</div></div>
+    <div class="row3"><span>Library</span><span>1.00×</span><span>⇪</span><span>⋯ More</span></div>
+    <div class="add"><div class="a">🎙 Add a Margin</div><div class="w">✎</div></div>
+  </div>
+  <div class="home-indicator"></div>
+</div>
+<div class="caption-under">Found: the cue moves to where the words really start in this copy (24:52, ads included), and the card says so with a check, not a colour. The AI's other notes are one line (their times) and hollow diamonds on the bar, a shape no Margin uses; that line opens them in the Margins tab. Play is the next tap; nothing plays by itself.</div>
+</div>
+
+<!-- 4. About here -->
+<div>
+<div class="phone" data-shot="4-about-here">
+  <div class="island"></div><div class="status">9:41</div>
+  <div class="content">
+    <div class="nav"><div class="glass-btn">‹</div></div>
+    <div class="ptitle">The Grid Keeps Surprising Us</div>
+    <div class="show">Harbor Energy Hour</div>
+    <div class="quote">
+      <div class="by"><span>Says it's from Claude</span><span class="hdr"><span class="kp">Keep</span><span class="x">✕</span></span></div>
+      <div class="q">“Nuclear fusion will power every home in Europe within the next decade, according to our guest.”</div>
+      <div class="state about"><span class="ic"></span><span>About here. I couldn't hear these words.</span></div>
+    </div>
+  </div>
+  <div class="player">
+    <div class="seg"><span class="on">Now</span><span>Timeline</span><span>Margins</span></div>
+    <div class="bar">23:10<div class="track"><div class="knob" style="left:36%"></div><div class="tick" style="left:38.2%;top:-16px;border-style:dashed"></div></div>−35:10</div>
+    <div class="ctl"><div class="s">15</div><div class="p">▶</div><div class="s">15</div></div>
+    <div class="row3"><span>Library</span><span>1.00×</span><span>⇪</span><span>⋯ More</span></div>
+    <div class="add"><div class="a">🎙 Add a Margin</div><div class="w">✎</div></div>
+  </div>
+  <div class="home-indicator"></div>
+</div>
+<div class="caption-under">Not heard (an invented quote, a line said twice, Low Data Mode, or Play tapped first): the cue stays at the AI's guess and the card says so plainly, with a dashed circle where the check was. The quote stays on screen so the listener can judge for themselves.</div>
+</div>
+
+<!-- 5. Kept -->
+<div>
+<div class="phone" data-shot="5-kept">
+  <div class="island"></div><div class="status">9:41</div>
+  <div class="content">
+    <div class="nav"><div class="glass-btn">‹</div></div>
+    <div class="ptitle">The Grid Keeps Surprising Us</div>
+    <div class="show">Harbor Energy Hour</div>
+    <div class="sect">Nearby Margins</div>
+    <div class="mrow"><div class="m"><span class="gl" style="width:14px;height:14px;border:1.5px solid var(--evergreen);transform:rotate(45deg) scale(.6);display:inline-block"></span>24:52 · Link note</div><div class="w2">The turn the whole episode builds to.</div><div class="footnote" style="font-style:italic;margin-top:2px">“Nobody expected the batteries to carry Texas that winter…”</div></div>
+    <div class="mrow"><div class="m"><span class="gl" style="width:14px;height:14px;border:1.5px solid var(--evergreen);transform:rotate(45deg) scale(.6);display:inline-block"></span>about 31:05 · Link note</div><div class="w2">Where the guest disagrees with her own 2019 paper.</div></div>
+    <div class="mrow"><div class="m"><span class="gl" style="width:14px;height:14px;border:1.5px solid var(--evergreen);transform:rotate(45deg) scale(.6);display:inline-block"></span>about 47:40 · Link note</div><div class="w2">Skip the sponsor talk; the Texas story starts here.</div></div>
+  </div>
+  <div class="toast rise"><span>3 link notes kept</span><b>Undo</b></div>
+  <div class="player">
+    <div class="seg"><span class="on">Now</span><span>Timeline</span><span>Margins</span></div>
+    <div class="bar">25:20<div class="track"><div class="knob" style="left:40%"></div><div class="tick" style="left:42%"></div><div class="tick" style="left:53%"></div><div class="tick" style="left:81%"></div></div>−33:00</div>
+    <div class="ctl"><div class="s">15</div><div class="p">❚❚</div><div class="s">15</div></div>
+    <div class="row3"><span>Library</span><span>1.00×</span><span>⇪</span><span>⋯ More</span></div>
+    <div class="add"><div class="a">🎙 Add a Margin</div><div class="w">✎</div></div>
+  </div>
+  <div class="home-indicator"></div>
+</div>
+<div class="caption-under">Keep: the card folds away and the notes become a layer of their own on this episode, listed with Nearby Margins under "From Claude" with the hollow diamond, and in the Margins tab with the AI's other stops. They are never read in a voice, never sent in a share, and Undo takes them back. ✕ instead drops the card and the notes.</div>
+</div>
+
+<!-- 6. AX5 -->
+<div>
+<div class="phone big" data-shot="6-found-ax5">
+  <div class="island"></div><div class="status">9:41</div>
+  <div class="content">
+    <div class="nav"><div class="glass-btn">‹</div></div>
+    <div class="quote" style="margin-top:4px">
+      <div class="by"><span>Says it's from Claude</span><span class="hdr"><span class="kp">Keep</span><span class="x">✕</span></span></div>
+      <div class="q">“Nobody expected the batteries to carry Texas that winter. The grid operators had written them off as a rounding error.”</div>
+      <div class="state found"><span class="ic">✓</span><span>Starts at <span class="t">24:52</span></span></div>
+      <div class="more" style="font-size:22px"><span class="gl2"></span>2 more link notes</div>
+    </div>
+  </div>
+  <div class="player" style="padding-bottom:26px">
+    <div class="bar" style="font-size:20px">24:52<div class="track"><div class="knob" style="left:39%"></div><div class="tick" style="left:41.2%;top:-16px"></div></div></div>
+    <div class="ctl" style="margin-top:10px"><div class="s" style="width:60px;height:60px">15</div><div class="p" style="width:84px;height:84px">▶</div><div class="s" style="width:60px;height:60px">15</div></div>
+    <div class="add"><div class="a" style="font-size:24px;min-height:64px">🎙 Add a Margin</div></div>
+  </div>
+  <div class="home-indicator"></div>
+</div>
+<div class="caption-under">Largest text (AX5): the card scrolls in the Now tab as Nearby Margins does today; the quote, the state and the more-notes line come first, Keep and ✕ stay in its top row. The player below is today's AX5 compact dock (#5803), unchanged: bar with the cue, Play, Add a Margin.</div>
+</div>
+
+<!-- 7. Web found -->
+<div>
+<div class="phone web" data-shot="7-web-found">
+  <div class="island"></div><div class="status">9:41</div>
+  <div class="content">
+    <div class="wtop"><div class="wbtn">⌄</div><div class="wt">Now Playing</div><div style="width:44px"></div></div>
+    <div class="ptitle" style="font-size:28px;margin-top:10px">The Grid Keeps Surprising Us</div>
+    <div class="show">Harbor Energy Hour</div>
+    <div class="quote">
+      <div class="by"><span>Says it's from Claude</span><span class="hdr"><span class="kp">Keep</span><span class="x">✕</span></span></div>
+      <div class="q">“Nobody expected the batteries to carry Texas that winter. The grid operators had written them off as a rounding error.”</div>
+      <div class="n">The turn the whole episode builds to.</div>
+      <div class="state found"><span class="ic">✓</span><span>Starts at <span class="t">24:52</span></span></div>
+    </div>
+    <div class="bar" style="margin-top:18px">24:52<div class="track"><div class="knob" style="left:39%"></div><div class="tick" style="left:41.2%;top:-16px"></div><div class="tick" style="left:53%"></div><div class="tick" style="left:81%"></div></div>−33:28</div>
+    <div class="wctl"><div class="s" style="width:52px;height:52px;border-radius:26px;border:2px solid var(--text);display:grid;place-items:center;font-weight:700">15</div><div class="p">▶</div><div class="s" style="width:52px;height:52px;border-radius:26px;border:2px solid var(--text);display:grid;place-items:center;font-weight:700">15</div></div>
+    <div class="sect" style="color:var(--text);font-size:20px;margin-top:22px;font-family:var(--serif);font-weight:700">Link notes</div>
+    <div class="lnote"><span class="gl"></span><span class="tm">about 31:05</span><span class="tx">Where the guest disagrees with her own 2019 paper.</span></div>
+    <div class="lnote"><span class="gl"></span><span class="tm">about 47:40</span><span class="tx">Skip the sponsor talk; the Texas story starts here.</span></div>
+  </div>
+  <div class="home-indicator"></div>
+</div>
+<div class="caption-under">The same link on a phone without the app (spokenmargins.com/q opens app.spokenmargins.com/q). The browser plays its own copy; Spoken Margins' server hears up to four minutes of that same copy and answers the time. Same card; the AI's other notes list where the web shows an episode's Margins. Keep on the web keeps them in this browser, on this episode, like the web's own Margins.</div>
+</div>
+
+<!-- 8. Web, server not allowed -->
+<div>
+<div class="phone web" data-shot="8-web-not-allowed">
+  <div class="island"></div><div class="status">9:41</div>
+  <div class="content">
+    <div class="wtop"><div class="wbtn">⌄</div><div class="wt">Now Playing</div><div style="width:44px"></div></div>
+    <div class="ptitle" style="font-size:28px;margin-top:10px">The Grid Keeps Surprising Us</div>
+    <div class="show">Harbor Energy Hour</div>
+    <div class="quote">
+      <div class="by"><span>Says it's from Claude</span><span class="hdr"><span class="kp">Keep</span><span class="x">✕</span></span></div>
+      <div class="q">“Nobody expected the batteries to carry Texas that winter. The grid operators had written them off as a rounding error.”</div>
+      <div class="state about"><span class="ic"></span><span>About here. I couldn't hear these words.</span></div>
+      <div class="allow"><div class="btn">Find the exact spot</div></div>
+    </div>
+    <div class="bar" style="margin-top:18px">23:10<div class="track"><div class="knob" style="left:36%"></div><div class="tick" style="left:38.2%;top:-16px;border-style:dashed"></div></div>−35:10</div>
+    <div class="wctl"><div class="s" style="width:52px;height:52px;border-radius:26px;border:2px solid var(--text);display:grid;place-items:center;font-weight:700">15</div><div class="p">▶</div><div class="s" style="width:52px;height:52px;border-radius:26px;border:2px solid var(--text);display:grid;place-items:center;font-weight:700">15</div></div>
+    <div class="sect" style="color:var(--text);font-size:20px;margin-top:22px;font-family:var(--serif);font-weight:700">Link notes</div>
+    <div class="lnote"><span class="gl"></span><span class="tm">about 31:05</span><span class="tx">Where the guest disagrees with her own 2019 paper.</span></div>
+    <div class="fn" style="margin-top:14px;color:var(--evergreen);font-weight:600;font-size:15px">Open in the Spoken Margins app ›</div>
+  </div>
+  <div class="home-indicator"></div>
+</div>
+<div class="caption-under">Only for shows whose tracker link a browser can't follow (The Daily, Hard Fork): our server must follow that hop, which needs the web's existing one-time consent for reading feeds and pages. "Find the exact spot" opens that same consent; after it, the card turns to Finding, then Found. "Open in the Spoken Margins app" is the other way.</div>
+</div>
+
+<div>
+<div class="phone" data-shot="9-note-reached">
+  <div class="island"></div><div class="status">9:41</div>
+  <div class="content">
+    <div class="nav"><div class="glass-btn">‹</div></div>
+    <div class="ptitle">The Grid Keeps Surprising Us</div>
+    <div class="show">Harbor Energy Hour</div>
+    <div class="quote rise">
+      <div class="by"><span>Link note · about 31:05</span><span class="hdr"><span class="x">✕</span></span></div>
+      <div class="callout" style="margin-top:8px;font-size:17px">Where the guest disagrees with her own 2019 paper.</div>
+    </div>
+  </div>
+  <div class="player">
+    <div class="seg"><span class="on">Now</span><span>Timeline</span><span>Margins</span></div>
+    <div class="bar">31:07<div class="track"><div class="tick" style="left:42%"></div><div class="knob" style="left:51%"></div><div class="tick" style="left:53.2%;top:-16px"></div><div class="tick" style="left:81%"></div></div>−27:13</div>
+    <div class="ctl"><div class="s">15</div><div class="p">❚❚</div><div class="s">15</div></div>
+    <div class="row3"><span>Library</span><span>1.00×</span><span>⇪</span><span>⋯ More</span></div>
+    <div class="add"><div class="a">🎙 Add a Margin</div><div class="w">✎</div></div>
+  </div>
+  <div class="home-indicator"></div>
+</div>
+<div class="caption-under">Playing on: when the episode reaches one of the AI's other notes, the silent-stop card (#4934's, the one AI stops already use) shows it for 30 seconds. Nothing is read aloud and nothing pauses. Before Keep and after it alike.</div>
+</div>
+
+<div>
+<div class="phone" data-shot="10-refused">
+  <div class="island"></div><div class="status">9:41</div>
+  <div class="content" style="opacity:.35">
+    <div class="eyebrow" style="margin-top:20px">Library</div><h1 class="large-title">Library</h1>
+  </div>
+  <div class="sheet" style="position:absolute;left:0;right:0;bottom:0;background:var(--panel);border-radius:22px 22px 0 0;padding:24px 20px 40px">
+    <div class="title3">Couldn't open this link</div>
+    <div class="callout" style="margin-top:10px">This link doesn't say which episode to open.</div>
+    <div class="footnote" style="margin-top:10px;word-break:break-all">spokenmargins.com/q#at=23:10&amp;quote=Nobody+expected…</div>
+    <div class="btn primary wide" style="margin-top:18px;min-height:50px;border-radius:14px;background:var(--primary);color:#fff;display:grid;place-items:center;font:600 17px var(--sans)">OK</div>
+  </div>
+  <div class="home-indicator"></div>
+</div>
+<div class="caption-under">A link the app can't use (no episode, not https, over 2,000 characters, or an episode that won't load): the open-failure sheet share links already use, with one plain sentence and the link as text. Nothing is added.</div>
+</div>
+
+<div class="notes">
+<h3>What changes</h3>
+<ol>
+<li>One new card, in the slot Nearby Margins already uses: who sent it with Keep and ✕, the quote and its note, one state line (finding, found, about here), and one line for the AI's other notes. Nothing else on the player moves.</li>
+<li>The state line carries meaning with a shape and words (wave, check, dashed circle), never colour alone.</li>
+<li>Link notes have their own mark, a hollow diamond, on the bar and in lists, so they are never mistaken for the listener's Margins (cream) or a friend's (plum).</li>
+<li>The link cues and waits. Play is the existing big button.</li>
+</ol>
+</div>
+</body>
+</html>

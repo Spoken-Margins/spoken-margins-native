@@ -20,6 +20,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('follow a show, play, write a Margin, find it in Margins, and resume after a reload', async ({ page }, info) => {
+  // Seconds of real playback: a hosted Mac's media clock has run at 0.38x (#6568).
+  test.setTimeout(90_000);
   await page.goto('./');
   await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
   await shot(page, info, '01-empty-library');
@@ -49,7 +51,7 @@ test('follow a show, play, write a Margin, find it in Margins, and resume after 
   const nowPlaying = page.getByRole('dialog', { name: 'Episode 3: No link, GUID and audio' });
   await expect(nowPlaying).toBeVisible();
   await expect(nowPlaying.getByRole('button', { name: 'Pause' })).toBeVisible();
-  await expect.poll(() => elapsed(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => elapsed(page), { timeout: 30_000 }).toBeGreaterThanOrEqual(2);
 
   // Skip forward 15 seconds, then back 15. Bounded both ways, so a skip of the wrong size or direction fails.
   const audioTime = () => page.getByTestId('audio').evaluate((a: HTMLAudioElement) => a.currentTime);
@@ -76,7 +78,7 @@ test('follow a show, play, write a Margin, find it in Margins, and resume after 
   expect(anchor).toBeGreaterThanOrEqual(17);
   // Playback runs on while the listener types. Save only once it is well past the tap, so a Margin
   // anchored at save time instead of tap time lands somewhere else and fails below.
-  await expect.poll(() => elapsed(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(anchor + 3);
+  await expect.poll(() => elapsed(page), { timeout: 30_000 }).toBeGreaterThanOrEqual(anchor + 3);
   await nowPlaying.getByLabel(/Your Margin at/).fill('The guest’s point about tides is the one to send Sam.');
   await shot(page, info, '05-writing-margin');
   await nowPlaying.getByRole('button', { name: 'Save Margin' }).click();
@@ -121,7 +123,7 @@ test('follow a show, play, write a Margin, find it in Margins, and resume after 
   await expect.poll(() => elapsed(page)).toBeGreaterThanOrEqual(anchor);
   await expect.poll(() => elapsed(page)).toBeLessThan(anchor + 5);
   // Let it play on, so the place saved when the listener pauses differs from the one saved at the seek.
-  await expect.poll(() => elapsed(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(anchor + 3);
+  await expect.poll(() => elapsed(page), { timeout: 30_000 }).toBeGreaterThanOrEqual(anchor + 3);
 
   // Pause, reload: the Library offers to resume, and reopening resumes there.
   await page.getByRole('button', { name: 'Pause' }).click();
@@ -180,7 +182,7 @@ test('record a voice Margin with the microphone', async ({ page }, info) => {
   await page.getByRole('dialog', { name: 'Find a show or episode' }).getByRole('button', { name: 'Follow' }).click();
   await page.getByRole('button', { name: /Play the newest episode/ }).click();
   const nowPlaying = page.getByRole('dialog', { name: /Episode 3/ });
-  await expect.poll(() => elapsed(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
+  await expect.poll(() => elapsed(page), { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
 
   await nowPlaying.getByRole('button', { name: 'Record a Margin' }).click();
   await expect(nowPlaying.getByRole('status').filter({ hasText: 'Recording' })).toBeVisible();
@@ -252,7 +254,7 @@ test('a feed the browser cannot read asks once before using the server', async (
   await page.getByRole('dialog', { name: 'Find a show or episode' }).getByRole('button', { name: 'Follow' }).click();
   const ask = page.getByRole('dialog', { name: 'Read this feed through our server?' });
   await expect(ask).toBeVisible();
-  await expect(ask).toContainText('keeps nothing');
+  await expect(ask).toContainText('no record of who asked');
   await shot(page, info, '12-relay-question');
   await ask.getByRole('button', { name: 'Not now' }).click();
   await expect(page.getByRole('alert')).toContainText('can only be read through our server');
@@ -325,7 +327,7 @@ test('every control has a name and a target of at least 44 px, in every state', 
   await page.locator('.back-button').click();
 
   await page.getByRole('button', { name: /Play the newest episode/ }).click();
-  await expect.poll(() => elapsed(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
+  await expect.poll(() => elapsed(page), { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
   await page.getByRole('button', { name: 'Write a Margin' }).click();
   await page.getByLabel(/Your Margin at/).fill('A note.');
   expect(await checkControls(page), 'Now Playing, writing').toEqual([]);
@@ -407,7 +409,7 @@ test('lock-screen and notification controls drive the player', async ({ page }) 
   await page.getByLabel('Name of a show or episode, or a feed link').fill(FEED);
   await page.getByRole('dialog', { name: 'Find a show or episode' }).getByRole('button', { name: 'Follow' }).click();
   await page.getByRole('button', { name: /Play the newest episode/ }).click();
-  await expect.poll(() => elapsed(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
+  await expect.poll(() => elapsed(page), { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
   expect(await page.evaluate(() => navigator.mediaSession.metadata?.title)).toBe('Episode 3: No link, GUID and audio');
   expect(await page.evaluate(() => navigator.mediaSession.playbackState)).toBe('playing');
 

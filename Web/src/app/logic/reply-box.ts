@@ -10,6 +10,7 @@
 //   additional data the header then the 16 box id bytes, posted raw to `POST <origin>/api/v1/clubs/<box>/posts` with
 //   `Authorization: Bearer <post proof>`.
 import { PART, openPart } from '../../packet/share-link.ts';
+import type { Margin } from '../../shared/model.ts';
 import type { ShareLinkRef } from './share-link.ts';
 
 /** The share-link part numbers with the reply part, which the landing page's own module doesn't know about. */
@@ -276,21 +277,56 @@ async function errorCode(response: Response): Promise<string | undefined> {
 }
 
 /**
+ * What makes two tries the same answer (#6538): the Margins it holds, as the packet writes them, and the name it is
+ * signed with. A friend who changes a tick, a word or their name is sending a new answer. Ids alone would not do: a
+ * Margin edited between tries must go as it now reads.
+ */
+export function answerRetryKey(
+  margins: ReadonlyArray<Pick<Margin, 'id' | 'atSeconds' | 'text' | 'replyToId' | 'readAloud' | 'voice'>>,
+  senderName: string,
+): string {
+  const rows = [...margins]
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map((m) => [m.id, m.atSeconds, m.text ?? null, m.replyToId ?? null, m.readAloud ?? null, m.voice ? [m.voice.blob.size, m.voice.durationSeconds] : null]);
+  return JSON.stringify([senderName, rows]);
+}
+
+/**
+ * Sealed answers kept after a try whose outcome this page never learnt (#6538), by box and answer: a network failure,
+ * no answer by the ceiling, or a server error. The post may have been stored all the same, so "Try again" sends these
+ * very bytes, and the server answers a byte-equal post with the number it already gave instead of keeping it twice
+ * (research/B4/server/internal/clubs/clubs.go, samePost): the seal's fresh nonce is the client-made id. Only this
+ * page's memory holds them; a reload writes the answer afresh.
+ */
+const unconfirmedSeals = new Map<string, Uint8Array>();
+
+/**
  * Seals `packet` and posts it into the box. Any 2xx is sent (the body's fields are not relied on); a network failure or
- * no answer within `ceilingMs` is `retry`. Never throws.
+ * no answer within `ceilingMs` is `retry`. Never throws. With `retryKey` (see `answerRetryKey`), a try after a `retry`
+ * for the same box and key sends the first try's sealed bytes instead of sealing `packet` again.
  */
 export async function postAnswer(
   box: ReplyBox,
   packet: Uint8Array,
   fetchImpl: typeof fetch = fetch,
   ceilingMs: number = REPLY_POST_CEILING_MS,
+  retryKey?: string,
 ): Promise<ReplyPostResult> {
+  const kept = retryKey === undefined ? undefined : `${box.origin} ${box.box} ${retryKey}`;
   let sealed: Uint8Array;
   try {
-    sealed = await sealAnswer(packet, box);
+    sealed = (kept !== undefined ? unconfirmedSeals.get(kept) : undefined) ?? (await sealAnswer(packet, box));
   } catch {
     return { kind: 'failed', failure: 'retry' };
   }
+  if (kept !== undefined) unconfirmedSeals.set(kept, sealed);
+  const result = await postSealed(box, sealed, fetchImpl, ceilingMs);
+  // Kept only while the box may hold it unconfirmed; an answer the server took or refused is settled.
+  if (kept !== undefined && !(result.kind === 'failed' && result.failure === 'retry')) unconfirmedSeals.delete(kept);
+  return result;
+}
+
+function postSealed(box: ReplyBox, sealed: Uint8Array, fetchImpl: typeof fetch, ceilingMs: number): Promise<ReplyPostResult> {
   const retry: ReplyPostResult = { kind: 'failed', failure: 'retry' };
   return withCeiling(
     async (signal) => {

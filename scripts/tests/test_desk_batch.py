@@ -118,6 +118,20 @@ class ParsingTests(unittest.TestCase):
         self.assertTrue(desk.is_desk_report('**Lane report (T4): FAIL · PR #644 journeys-batch fix**'))
         self.assertTrue(desk.is_desk_report('Lane report t4-1 — PASS (integration-test of share)'))
 
+    def test_the_desks_own_first_lines_answer_a_request(self):
+        # #6724: real first lines from #6168 (12-14) and #6503/#6504 (12-19) that the old pattern missed
+        for body in ('**Lane report: T4 look on `85df9fa`: PASS**\n\nSimulator iPhone 17',
+                     '**Lane report: T4 · PASS** on `a2dbacb` (desk, 2026-12-19)',
+                     '**Lane report: T4 · FAIL** on `a2dbacb`',
+                     'Lane report: T5 look on `85df9fa` — INCONCLUSIVE',
+                     'Lane report t4-bb00725-335 — PASS', '**Lane report (T4): FAIL · PR #644**'):
+            self.assertTrue(desk.is_desk_report(body), body)
+        for body in ('Lane report: in progress', 'Lane report: T4 hand-off', 'Lane report: T4 hand-off — PASS on 2 of 4',
+                     'Lane report: T4 in progress: PASS so far', 'Lane report: T4 look on `85df9fa`: pass so far',
+                     'Lane report pr335-r36657095336 — PASS', '**Lane report: T4 partial · PASS** on `a2dbacb`',
+                     'Lane report: T4 check 2 of 3: FAIL', 'Lane report: T4 continued later: PASS soon'):
+            self.assertFalse(desk.is_desk_report(body), body)
+
     def test_journey_steps_counts_numbered_top_level_steps(self):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / 'docs').mkdir()
@@ -238,8 +252,39 @@ class BatchTests(unittest.TestCase):
         self.assertEqual([b['steps'] for b in batches], [20, 20])
 
     def test_check_cap_splits_a_group(self):
-        batches = desk.make_batches([check(n, 'next tip', 2, f'2026-10-13T0{n}:00:00Z') for n in range(1, 7)], max_checks=4)
+        batches = desk.make_batches([check(n, 'next tip', 3, f'2026-10-13T0{n}:00:00Z') for n in range(1, 7)], max_checks=4)
         self.assertEqual([len(b['checks']) for b in batches], [4, 2])
+
+    def test_small_checks_fill_a_batch_of_eight(self):
+        # #6724: 2-step checks came 4 to a desk, 8 steps of a 24-step budget
+        batches = desk.make_batches([check(n, 'next tip', 2, f'2026-10-13T{n:02d}:00:00Z') for n in range(1, 11)])
+        self.assertEqual([len(b['checks']) for b in batches], [8, 2])
+        batches = desk.make_batches([check(n, 'next tip', 1, f'2026-10-13T{n:02d}:00:00Z') for n in range(1, 11)], max_small=5)
+        self.assertEqual([len(b['checks']) for b in batches], [5, 5])
+        batches = desk.make_batches([check(n, 'next tip', 2, f'2026-10-13T{n:02d}:00:00Z') for n in range(1, 9)], max_checks=2)
+        self.assertEqual([len(b['checks']) for b in batches], [2, 2, 2, 2])
+
+    def test_one_larger_check_keeps_the_batch_at_four(self):
+        checks = [check(1, 'next tip', 3, '2026-10-13T01:00:00Z')] + \
+                 [check(n, 'next tip', 2, f'2026-10-13T{n:02d}:00:00Z') for n in range(2, 8)]
+        batches = desk.make_batches(checks)
+        self.assertEqual([len(b['checks']) for b in batches], [4, 3])
+        self.assertEqual([b['steps'] for b in batches], [9, 6])
+
+    def test_small_checks_still_keep_to_the_budget(self):
+        batches = desk.make_batches([check(n, 'next tip', 2, f'2026-10-13T{n:02d}:00:00Z') for n in range(1, 9)], budget=10)
+        self.assertEqual([len(b['checks']) for b in batches], [5, 3])
+
+    def test_the_mix_of_2026_12_21_makes_eight_batches_not_twelve(self):
+        # desk-batch.py --json at 2026-12-21 18:30Z, the three answered checks (#6168, #6503, #6504) left out:
+        # 45 checks, 115 steps, oldest first, all on the trunk's tip. Four to a batch makes 12.
+        steps = [4, 8, 4, 5, 2, 5, 6, 2, 3, 3, 2, 3, 2, 3, 3, 2, 2] + [2] * 28
+        checks = [check(n, 'next tip', units, f'2026-12-{1 + n // 24:02d}T{n % 24:02d}:00:00Z') for n, units in enumerate(steps)]
+        self.assertEqual((len(checks), sum(steps)), (45, 115))
+        self.assertEqual(len(desk.make_batches(checks, max_small=4)), 12)
+        batches = desk.make_batches(checks)
+        self.assertEqual(len(batches), 8)
+        self.assertTrue(all(b['steps'] <= desk.BUDGET for b in batches))
 
     def test_one_oversize_check_gets_its_own_batch(self):
         batches = desk.make_batches([check(1, 'next tip', 40), check(2, 'next tip', 3, '2026-10-13T11:00:00Z')], budget=24)

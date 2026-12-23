@@ -324,6 +324,26 @@ final class StopLayerPlanTests: XCTestCase {
         XCTAssertEqual(moved.first, try XCTUnwrap(managed.rows.first?.offset) + 31)
     }
 
+    /// A podcast taster's stop is placed by time (#6491). When the episode's transcript later becomes its text, the text
+    /// pass must leave it alone: re-placing it by characters would drop its time and the player could no longer land.
+    func testAPodcastTastersTimePlacedStopIsNeverReplacedByText() throws {
+        let store = InMemorySessionRepository()
+        let item = try LongEssay.item(id: "episode")
+        let taster = SourceCatalogTaster(
+            url: "https://show.example.com/42", title: "Episode 42", source: "Show", quote: "A passage long enough to be a quote here.",
+            note: "Why this moment.", minutes: 40, startPercent: 50,
+            episode: SourceCatalogTasterEpisode(feedURL: "https://show.example.com/feed.xml", guid: "42"))
+        let made = PodcastTasterStops.records(
+            itemId: item.id, identity: SharedItemIdentity(itemType: .podcast, canonicalURL: "https://show.example.com/feed.xml", title: "Episode 42"),
+            taster: taster, resolution: PodcastTasterPlacement.resolution(transcriptMs: 1_200_000, adsShiftTimes: false, durationMs: nil, startPercent: 50),
+            layerId: "T", now: Date())
+        _ = try store.importCommentaryLayer(made.layer, interjections: made.stops)
+        let layer = try XCTUnwrap(try store.loadImportedCommentaryLayer(id: "T"))
+        XCTAssertFalse(StopLayerPlan.needsPlacement(layer, textEditionSHA256: "any-edition"))
+        XCTAssertEqual(try StopLayerPlan.placePending(itemId: item.id, item: item, store: store), 0)
+        XCTAssertEqual(try store.loadImportedCommentaryInterjections(layerId: "T").first?.resolution.localMediaTimeMs, 1_200_000)
+    }
+
     /// A set waiting for its article's text is titled by its stops, on the item screen's card and in Manage: it read
     /// "0 stops from Claude", as if the AI had found nothing.
     func testAWaitingSetIsTitledByItsStops() throws {
@@ -563,6 +583,29 @@ final class StopLayerImportTests: XCTestCase {
         try StopLayerPlan.add(preview, identity: identity, store: store, now: now, newLayerId: "S2")
         XCTAssertEqual(Set(try store.loadImportedCommentaryLayers(itemId: item.id).filter(\.isLiveStopLayer).map(\.id)), ["S1", "S2"])
         XCTAssertEqual(try XCTUnwrap(try store.loadImportedCommentaryLayer(id: "S2")).stopMaker, .person)
+    }
+
+    /// #6376 audit: a quote link's kept notes share the AI's maker and `by` with a list's stop set, but they are their
+    /// own set. A brief's stops are not skipped because of them, and Find the good parts' Add does not remove them.
+    func testAQuoteLinksKeptNotesAreNotTheSameContributorsSet() throws {
+        let item = try LongEssay.item()
+        let reply = try LongEssay.briefReply()
+        let by = try XCTUnwrap(reply.by)
+        guard case .success(let link) = QuoteLink.parse(fragment: "episode=https%3A%2F%2Fa.example%2Fep.mp3&at=90&note=Why&by="
+            + by.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!) else { return XCTFail("parse refused") }
+        _ = try QuoteLinkStops.keep(link: link, itemId: item.id, identity: identity, first: .init(mediaTimeMs: 90_000, heard: false),
+                                    store: store, now: now, newLayerId: "Q")
+        XCTAssertEqual(try XCTUnwrap(try store.loadImportedCommentaryLayer(id: "Q")).stopMaker, reply.madeBy, "the case this guards")
+
+        XCTAssertTrue(try StopLayerPlan.attachPending(reply: reply, entry: reply.entries[0], itemId: item.id, identity: identity,
+                                                      store: store, now: now, newLayerId: "L1"), "the brief's stops are not skipped")
+        try StopLayerPlan.remove(layerId: "L1", store: store, now: now)
+        var fewer = reply.entries[0]
+        fewer.stops = Array(fewer.stops.prefix(2))
+        let preview = StopLayerPlan.preview(reply: reply, entry: fewer, item: item, existing: try existing(item.id))
+        XCTAssertEqual(preview.variant, .new, "nothing to replace")
+        try StopLayerPlan.add(preview, identity: identity, store: store, now: now, newLayerId: "S1")
+        XCTAssertEqual(Set(try store.loadImportedCommentaryLayers(itemId: item.id).filter(\.isLiveStopLayer).map(\.id)), ["Q", "S1"])
     }
 
     /// The Library's grouped reads count friends' Margins in SQL, not through `friendLayers`: a stop set adds nothing to

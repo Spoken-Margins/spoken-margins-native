@@ -5,12 +5,15 @@ import SwiftUI
 struct PlaybackMarginTranscriptionStatusView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let status: PlaybackMarginTranscriptionStatus
+    /// One line at every size: the Now pane's header on its side as the one pane line (#5490 Design, Screen 1).
+    var singleLine = false
 
     var body: some View {
         if let text = status.words {
             Label {
                 Text(text)
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .lineLimit(singleLine || !dynamicTypeSize.isAccessibilitySize ? 1 : nil)
+                    .truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
                 Image(systemName: status.attentionCount > 0 ? "exclamationmark.circle" : "clock")

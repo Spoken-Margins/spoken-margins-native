@@ -14,32 +14,58 @@ final class ScannedPDFTextTests: XCTestCase {
     private let stamp = "This material may be protected by copyright law (Title 17 U.S. Code). Licensed to one student."
 
     func testAPDFOfOnlyPicturesIsReadOnEveryPage() {
-        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [nil, "", " \n"]), [0, 1, 2])
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [nil, "", " \n"], drawsPictureByPage: [true, true, true]), [0, 1, 2])
     }
 
     func testAStampOverEachScanStillCountsAsAPicture() {
         XCTAssertLessThan(ScannedPDFText.textLayerCharacterCount(stamp), ScannedPDFText.minimumTextLayerCharacters)
-        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [stamp, stamp + " 2", stamp]), [0, 1, 2])
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [stamp, stamp + " 2", stamp], drawsPictureByPage: [true, true, true]), [0, 1, 2])
     }
 
     func testATypedCoverPageBeforeAScanReadsOnlyTheScannedPages() {
-        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [page, "", stamp, stamp]), [1, 2, 3])
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [page, "", stamp, stamp], drawsPictureByPage: [false, true, true, true]), [1, 2, 3])
     }
 
     func testAPDFOfTextWithAFewFigurePagesKeepsItsTextLayer() {
-        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [page, "Figure 2", page, page, ""]), [])
-        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [page]), [])
-        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: []), [])
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [page, "Figure 2", page, page, ""], drawsPictureByPage: [false, true, false, false, true]), [])
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [page], drawsPictureByPage: [false]), [])
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [], drawsPictureByPage: []), [])
     }
 
     func testShortPagesOfTheirOwnWordsAreTextNotPictures() {
         // A slide deck or a book of poems: every page short, each in its own words.
         let slides = ["Why we sleep", "Memory and the hippocampus", "Naps help 1", "Questions?"]
-        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: slides), [])
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: slides, drawsPictureByPage: slides.map { _ in true }), [])
+    }
+
+    func testShortPagesThatDifferOnlyByNumberAreTextWhenTheyDrawNoPicture() {
+        // A collection with a printed contents page, then one short page per story: "Story 1" to "Story 20" read alike
+        // once their numbers are taken out, but no page draws a picture, so none is a scan (#6603).
+        let contents = "Collected Stories " + (1...20).map { "Story \($0)" }.joined(separator: " ")
+        let stories = (1...20).map { "Story \($0) This is the readable body of Story \($0), with enough ordinary prose." }
+        let texts = [contents] + stories
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: texts, drawsPictureByPage: texts.map { _ in false }), [])
+        // The same pages over scans are stamped scans, and are read.
+        XCTAssertEqual(
+            ScannedPDFText.pagesToRecognize(textLayerByPage: texts, drawsPictureByPage: [false] + stories.map { _ in true }),
+            Array(1...20))
+    }
+
+    func testAStampWithNoPictureUnderItIsText() {
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [stamp, stamp, stamp], drawsPictureByPage: [false, false, false]), [])
+    }
+
+    func testTypedShortPagesAmongStampedScansDontHideTheScans() {
+        // Two bare scans, two stamped scans and three short typed pages: the typed pages must not raise the bar.
+        let typed = ["Contents", "Preface", "Index"]
+        XCTAssertEqual(
+            ScannedPDFText.pagesToRecognize(
+                textLayerByPage: ["", "", stamp, stamp] + typed, drawsPictureByPage: [true, true, true, true, false, false, false]),
+            [0, 1, 2, 3])
     }
 
     func testHalfPicturesIsRead() {
-        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [page, nil]), [1])
+        XCTAssertEqual(ScannedPDFText.pagesToRecognize(textLayerByPage: [page, nil], drawsPictureByPage: [false, false]), [1])
     }
 
     func testCharacterCountIgnoresSpacesAndLineBreaks() {
@@ -110,6 +136,71 @@ final class ScannedPDFTextTests: XCTestCase {
         let roles = ScannedPDFText.documentLines(recognizedPages: pages).map(\.role)
         XCTAssertEqual(roles.filter { $0 == .pageHeader }.count, 4)
         XCTAssertEqual(roles.last, .body)
+    }
+
+    // A two-page scan (#6519): a repeat can only be on two pages, so both must carry the same words at the same edge.
+    private let head = "Chapter 3 · Memory and Sleep"
+
+    func testARunningHeadOnBothPagesOfATwoPageScanIsFurniture() {
+        let lines = ScannedPDFText.documentLines(recognizedPages: [
+            0: [line("\(head) 41", y: 0.95), line("Body one.", y: 0.5), line("41", x: 0.48, y: 0.03, width: 0.04)],
+            1: [line("\(head) 42", y: 0.95), line("Body two.", y: 0.5), line("42", x: 0.48, y: 0.03, width: 0.04)],
+        ])
+        XCTAssertEqual(lines.map(\.role), [.pageHeader, .body, .pageFooter, .pageHeader, .body, .pageFooter])
+    }
+
+    func testARunningFooterOnBothPagesOfATwoPageScanIsFurniture() {
+        let lines = ScannedPDFText.documentLines(recognizedPages: [
+            0: [line("Body one.", y: 0.5), line("Licensed to one student", y: 0.03)],
+            1: [line("Body two.", y: 0.5), line("Licensed to one student", y: 0.03)],
+        ])
+        XCTAssertEqual(lines.map(\.role), [.body, .pageFooter, .body, .pageFooter])
+    }
+
+    func testTwoPageScanEdgeLinesThatDifferOrSwitchEdgesAreBody() {
+        // Different top lines: each page opens with its own words.
+        let differ = ScannedPDFText.documentLines(recognizedPages: [
+            0: [line("The first page opens here.", y: 0.95)],
+            1: [line("The second page opens here.", y: 0.95)],
+        ])
+        XCTAssertEqual(differ.map(\.role), [.body, .body])
+        // The same words at the top of one page and the bottom of the other are not a running head.
+        let switched = ScannedPDFText.documentLines(recognizedPages: [
+            0: [line(head, y: 0.95), line("Body one.", y: 0.5)],
+            1: [line("Body two.", y: 0.5), line(head, y: 0.03)],
+        ])
+        XCTAssertEqual(switched.map(\.role), [.body, .body, .body, .body])
+        // The same words twice at the top of one page of two: still one page, not a repeat.
+        let onePageTwice = ScannedPDFText.documentLines(recognizedPages: [
+            0: [line(head, y: 0.97), line(head, y: 0.93), line("Body one.", y: 0.5)],
+            1: [line("Body two.", y: 0.5)],
+        ])
+        XCTAssertEqual(onePageTwice.map(\.role), [.body, .body, .body, .body])
+        // Short top lines (under four letters) are too little to call a repeat.
+        let short = ScannedPDFText.documentLines(recognizedPages: [
+            0: [line("Ok.", y: 0.95)],
+            1: [line("Ok.", y: 0.95)],
+        ])
+        XCTAssertEqual(short.map(\.role), [.body, .body])
+    }
+
+    func testAOnePageScanHasNoRunningHead() {
+        let lines = ScannedPDFText.documentLines(recognizedPages: [
+            0: [line(head, y: 0.95), line("Body.", y: 0.5), line("7", x: 0.48, y: 0.03, width: 0.04)],
+        ])
+        XCTAssertEqual(lines.map(\.role), [.body, .body, .pageFooter])
+    }
+
+    func testOnThreePagesAHeadOnOnlyTwoIsStillBodyAndEitherEdgeCounts() {
+        // Three or more pages behave as before: a repeat needs three pages, at either edge.
+        let two = ScannedPDFText.documentLines(recognizedPages: [
+            0: [line(head, y: 0.95)], 1: [line(head, y: 0.95)], 2: [line("Body three.", y: 0.5)],
+        ])
+        XCTAssertEqual(two.map(\.role), [.body, .body, .body])
+        let mixed = ScannedPDFText.documentLines(recognizedPages: [
+            0: [line(head, y: 0.95)], 1: [line(head, y: 0.03)], 2: [line(head, y: 0.95)],
+        ])
+        XCTAssertEqual(mixed.map(\.role), [.pageHeader, .pageFooter, .pageHeader])
     }
 
     func testANumberInTheMiddleOfThePageIsBody() {

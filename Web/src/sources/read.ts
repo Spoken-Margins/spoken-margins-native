@@ -1,6 +1,6 @@
 // The read path for feeds and pages (owner, 2026-10-30): the browser's own `fetch` first. Only when that fails
 // because the site doesn't allow browser reads (CORS) or the network refuses, ask the listener once and then
-// read through the Spoken Margins server's relay, which keeps nothing.
+// read through the Spoken Margins server's relay, which keeps a public feed for up to half an hour and never a link that looks private (#6458).
 //
 // A Substack post page is read only when the listener taps that post (owner, 2026-10-21), so `readUrl` refuses a
 // post page unless the caller passes `reason: 'listener-tap'`.

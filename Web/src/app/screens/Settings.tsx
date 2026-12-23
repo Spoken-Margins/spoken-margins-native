@@ -47,7 +47,7 @@ export function Settings() {
             }}
           />
         </label>
-        <p>Only for feeds your browser can’t read. The server keeps nothing.</p>
+        <p>Only for feeds your browser can’t read. The server keeps a public feed for up to half an hour, and no record of who asked.</p>
         <details className="more">
           <summary>How this works</summary>
           <p>{RELAY_BODY}</p>
@@ -61,7 +61,7 @@ export function Settings() {
 
       <section className="settings-section">
         <h2>Privacy</h2>
-        <p>Your shows, your place in each episode and your Margins stay in this browser, and there is no account. A name you type when sharing stays here too, and goes only into the files you share. Our server reads a feed for you only when your browser can’t and you’ve said yes, and it keeps nothing about it. Opening a shared link fetches its locked copy from our server, which can’t read it.</p>
+        <p>Your shows, your place in each episode and your Margins stay in this browser, and there is no account. A name you type when sharing stays here too, and goes only into the files you share. Our server reads a feed for you only when your browser can’t and you’ve said yes. It keeps a public feed for up to half an hour so it doesn’t ask the publisher twice, never keeps a link that looks private, and keeps no record of who asked. Opening a shared link fetches its locked copy from our server, which can’t read it.</p>
         <label className="switch-row">
           <span>
             <span className="switch-label">Tell friends when I open Margins they sent by link</span>

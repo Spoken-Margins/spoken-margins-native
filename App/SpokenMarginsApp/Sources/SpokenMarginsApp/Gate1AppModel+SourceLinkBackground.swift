@@ -155,9 +155,13 @@ extension Gate1AppModel {
             identified.sourceURL = subscription?.source.canonicalURL ?? identified.sourceURL
             identified.externalReference = feedEntry.canonicalURL
             identified.author = feedEntry.author ?? identified.author
-            feedEntry.fillEpisodeIdentity(of: &identified, showTitle: subscription?.source.title)
+            let wasBlocked = identified.publisherBlocked == true
+            // An entry's "no block" lifts one only on the listener's own add, never on an automatic add (#6109).
+            feedEntry.fillEpisodeIdentity(of: &identified, showTitle: subscription?.source.title, liftsFeedBlock: listenerAdded)
             let identifiedItem = identified
             try await StoreReader(store).read { try $0.saveItem(identifiedItem) } // off the main actor (#2509)
+            // The playing copy takes a lift too, so no later save of it puts the block back (#6109).
+            if wasBlocked, identifiedItem.publisherBlocked != true { engine.heldItemTookFeedBlockLift(itemId: identifiedItem.id) }
             if item.media?.url == result.selectedCandidate?.audioURL,
                try store.listeningMapId(itemId: item.id) == nil, // whether there is one, not the map (#2506)
                // The notes as the feed wrote them first (#6304); an entry stored before keeps the one-line summary.

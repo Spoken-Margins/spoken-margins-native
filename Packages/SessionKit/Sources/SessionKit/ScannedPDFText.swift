@@ -19,22 +19,29 @@ public enum ScannedPDFText {
         }
     }
 
-    /// The pages to read from their pictures, given each page's text layer. A page is a picture when its text layer
-    /// is empty, or is short and the same short text sits on other short pages too (a stamp over every scan). A short
-    /// page of its own words (a slide, a poem, a chapter opener) is text. A PDF is read this way only when half or more
-    /// of its pages are pictures, so a PDF of text with a few figure pages keeps its exact text, and a scan with a
-    /// typed cover page is still read. Empty means: use the text layer as it is.
-    public static func pagesToRecognize(textLayerByPage texts: [String?]) -> [Int] {
+    /// The pages to read from their pictures, given each page's text layer and whether the page draws a picture. A page
+    /// is a picture when its text layer is empty, or when it draws a picture and its short text is the same short text
+    /// that sits on other short pages too (a stamp over every scan). A short page of its own words (a slide, a poem, a
+    /// chapter opener) is text, and so is a short page with no picture under its words, however alike its neighbours
+    /// read: a collection whose story pages differ only by their numbers was read as a scan and lost its chapters
+    /// (#6603). A PDF is read this way only when half or more of its pages are pictures, so a PDF of text with a few
+    /// figure pages keeps its exact text, and a scan with a typed cover page is still read. Empty means: use the text
+    /// layer as it is.
+    public static func pagesToRecognize(textLayerByPage texts: [String?], drawsPictureByPage pictures: [Bool]) -> [Int] {
         guard !texts.isEmpty else { return [] }
         let counts = texts.map(textLayerCharacterCount)
+        func drawsPicture(_ index: Int) -> Bool { index < pictures.count && pictures[index] }
         let short = texts.indices.filter { counts[$0] < minimumTextLayerCharacters }
+        // Only short pages that are empty or draw a picture can be scans; typed short pages don't raise the bar a stamp
+        // must clear, or a scan with a few typed pages among it would go unread.
+        let candidates = short.filter { counts[$0] == 0 || drawsPicture($0) }
         var stampPages: [String: Int] = [:]
-        for index in short where counts[index] > 0 { stampPages[stampKey(texts[index]), default: 0] += 1 }
-        let pictures = short.filter { index in
-            counts[index] == 0 || (stampPages[stampKey(texts[index])] ?? 0) >= max(2, (short.count + 1) / 2)
+        for index in candidates where counts[index] > 0 { stampPages[stampKey(texts[index]), default: 0] += 1 }
+        let picturePages = candidates.filter { index in
+            counts[index] == 0 || (stampPages[stampKey(texts[index])] ?? 0) >= max(2, (candidates.count + 1) / 2)
         }
-        guard pictures.count * 2 >= texts.count else { return [] }
-        return pictures
+        guard picturePages.count * 2 >= texts.count else { return [] }
+        return picturePages
     }
 
     /// A short text layer with its numbers and spacing taken out, so the same stamp on pages 3 and 4 matches.
@@ -85,16 +92,31 @@ public enum ScannedPDFText {
     /// The document lines of the read pages, keyed by page index, in page order. Within a page the lines are in
     /// reading order. A line at the top or bottom edge of its page that is only a page number, or whose words repeat
     /// at the edge of several pages (a running head, a copy-shop stamp), is page furniture and stays silent.
+    ///
+    /// How many pages a repeat needs: on three or more read pages, at least three (and a fifth of the pages on a long
+    /// scan), at either edge. On two read pages (a two-page chapter scan, #6519) a repeat can only be two, so both
+    /// pages must carry the same words at the same edge: a running head on both tops is furniture, while the same words
+    /// at the top of one page and the bottom of the other are left as body. Two pages of one scan opening with the same
+    /// four or more letters in the top tenth of the page is page furniture far more often than prose. One read page has
+    /// no repeats.
     public static func documentLines(recognizedPages: [Int: [RecognizedLine]]) -> [StructuredDocumentLine] {
         let pages = recognizedPages.keys.sorted().map { (index: $0, lines: readingOrder(recognizedPages[$0] ?? [])) }
+        let twoPages = pages.count == 2
+        // On two pages the edge is part of the key, so a match must sit at the same edge of both.
+        func repeatKey(_ text: String, _ edge: Edge) -> String {
+            let key = furnitureKey(text)
+            guard !key.isEmpty else { return "" }
+            return twoPages ? "\(edge == .top ? "top" : "bottom")|\(key)" : key
+        }
         var edgeKeyPages: [String: Set<Int>] = [:]
         for page in pages {
-            for line in page.lines where edge(of: line) != nil {
-                let key = furnitureKey(line.text)
+            for line in page.lines {
+                guard let lineEdge = edge(of: line) else { continue }
+                let key = repeatKey(line.text, lineEdge)
                 if !key.isEmpty { edgeKeyPages[key, default: []].insert(page.index) }
             }
         }
-        let repeatsOn = max(3, (pages.count + 4) / 5)
+        let repeatsOn = twoPages ? 2 : max(3, (pages.count + 4) / 5)
         var result: [StructuredDocumentLine] = []
         for page in pages {
             for line in page.lines {
@@ -102,7 +124,7 @@ public enum ScannedPDFText {
                 guard !text.isEmpty else { continue }
                 var role = StructuredDocument.Role.body
                 if let edge = edge(of: line) {
-                    let key = furnitureKey(text)
+                    let key = repeatKey(text, edge)
                     if isPageNumber(text) || (!key.isEmpty && (edgeKeyPages[key]?.count ?? 0) >= repeatsOn) {
                         role = edge == .top ? .pageHeader : .pageFooter
                     }

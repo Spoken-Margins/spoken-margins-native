@@ -74,6 +74,9 @@ public struct AddedToLibraryConfirmation: Equatable, Sendable {
         case .asked(_, let otherAddedAt):
             guard let otherAddedAt else { return "Added \(title). Same title as one already in your Library." }
             return "Added \(title). Same title as one from \(dayWords(otherAddedAt, now: now, calendar: calendar, locale: locale))."
+        case .askedSimilar(_, let otherTitle):
+            guard !otherTitle.isEmpty else { return "Added \(title). It reads like a new draft of one in your Library." }
+            return "Added \(title). It reads like a new draft of \(otherTitle)."
         }
     }
 
@@ -87,7 +90,7 @@ public struct AddedToLibraryConfirmation: Equatable, Sendable {
         switch outcome {
         case .added: return nil
         case .newDraft: return .keepSeparate
-        case .alreadyHere, .asked: return .open
+        case .alreadyHere, .asked, .askedSimilar: return .open
         }
     }
 
@@ -97,7 +100,7 @@ public struct AddedToLibraryConfirmation: Equatable, Sendable {
         case .added: return nil
         case .newDraft: return "doc.on.doc"
         case .alreadyHere: return "equal.circle"
-        case .asked: return "doc.text"
+        case .asked, .askedSimilar: return "doc.text"
         }
     }
 

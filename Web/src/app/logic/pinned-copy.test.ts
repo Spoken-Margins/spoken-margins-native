@@ -100,7 +100,9 @@ test('a CORS refusal, an error status, a timeout or a strange address plays the 
   ];
   for (const [name, fetchImpl, url] of cases) {
     const pinned = await pinCopy(url ?? ORIGINAL, fetchImpl, 30);
-    assert.deepEqual(pinned, { playUrl: url ?? ORIGINAL, pinned: false }, name);
+    // Only a refusal says so (a quote link's placement then offers the relay, #6376).
+    const want = name === 'cors' ? { playUrl: ORIGINAL, pinned: false, blocked: true } : { playUrl: url ?? ORIGINAL, pinned: false };
+    assert.deepEqual(pinned, want, name);
   }
 });
 

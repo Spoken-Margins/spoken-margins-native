@@ -269,8 +269,13 @@ def status_payload(state: str, run_url: str, text: str) -> dict:
 
 
 def last_green(nodes: list, exclude: str = '') -> str | None:
-    """The newest commit in a history listing whose main-t3 status is a success (GraphQL: oid, status.context.state)."""
-    for node in nodes:
+    """The nearest commit on a history listing's first-parent line whose main-t3 status is a success (GraphQL: oid,
+    parents, status.context.state). Nearest by ancestry, never by commit date, which is how GitHub lists it (#6721)."""
+    if str(ROOT / 'scripts') not in sys.path:
+        sys.path.insert(0, str(ROOT / 'scripts'))
+    import main_t3_gate
+    line, _ = main_t3_gate.first_parent_line(nodes, exclude)
+    for node in line:
         context = ((node.get('status') or {}).get('context') or {})
         if node.get('oid') != exclude and context.get('state') == 'SUCCESS':
             return node['oid']
@@ -391,19 +396,21 @@ def set_status(sha: str, payload: dict) -> None:
 HISTORY_QUERY = '''query($owner: String!, $name: String!, $expr: String!, $after: String) {
   repository(owner: $owner, name: $name) { object(expression: $expr) { ... on Commit {
     history(first: 100, after: $after) { pageInfo { hasNextPage endCursor }
-      nodes { oid status { context(name: "%s") { state } } } } } } } }''' % CONTEXT
+      nodes { oid parents(first: 1) { nodes { oid } } status { context(name: "%s") { state } } } } } } } }''' % CONTEXT
 
 
 def find_last_green(sha: str) -> str | None:
     owner, name = repo().split('/', 1)
     after = None
+    nodes = []
     for _ in range(HISTORY_PAGES):
         args = ['api', 'graphql', '-f', f'query={HISTORY_QUERY}', '-f', f'owner={owner}', '-f', f'name={name}',
                 '-f', f'expr={sha}']
         if after:
             args += ['-f', f'after={after}']
         history = json.loads(gh(*args))['data']['repository']['object']['history']
-        found = last_green(history['nodes'], exclude=sha)
+        nodes += history['nodes']  # the pages come by commit date, so the first-parent line is walked over all of them
+        found = last_green(nodes, exclude=sha)
         if found or not history['pageInfo']['hasNextPage']:
             return found
         after = history['pageInfo']['endCursor']

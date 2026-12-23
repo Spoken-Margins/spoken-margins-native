@@ -125,6 +125,7 @@ public enum SkimStopRouting {
         silentSharedMargins: [ImportedCommentaryInterjection] = [],
         silentOwnMargins: [Interjection] = [],
         unit: SkimStops.PositionUnit,
+        sharedClock: SharedMarginClock? = nil,
         prefersMarginStops: Bool = false
     ) -> SkimStops {
         let chapters: [SkimStop]
@@ -135,8 +136,8 @@ public enum SkimStopRouting {
         let margins = ownMargins.compactMap { SkimStop.margin($0, unit: unit) }
             // Skim stops where the phone will sound: a recording, or a written Margin that will be read aloud. A written
             // Margin the sender or the listener turned reading off for is a silent stop (#4934; it was passed, 2026-11-05, #3427).
-            + sharedMargins.filter(SharedMarginAudio.canOffer).compactMap { SkimStop.margin($0, unit: unit) }
-        let silent = silentStops(silentSharedMargins, besides: chapters + margins, unit: unit)
+            + sharedMargins.filter(SharedMarginAudio.canOffer).compactMap { SkimStop.margin($0, unit: unit, clock: sharedClock) }
+        let silent = silentStops(silentSharedMargins, besides: chapters + margins, unit: unit, clock: sharedClock)
         // Worked out after a friend's, so on a tie the friend's stop is kept and the listener's own note is dropped (#4938, Default 7).
         let ownWritten = ownWrittenStops(silentOwnMargins, besides: chapters + margins + silent, unit: unit)
         return SkimStops(chapters: chapters, margins: margins + silent + ownWritten, unit: unit, prefersMarginStops: prefersMarginStops)
@@ -169,12 +170,13 @@ public enum SkimStopRouting {
     }
 
     private static func silentStops(
-        _ margins: [ImportedCommentaryInterjection], besides others: [SkimStop], unit: SkimStops.PositionUnit
+        _ margins: [ImportedCommentaryInterjection], besides others: [SkimStop], unit: SkimStops.PositionUnit,
+        clock: SharedMarginClock?
     ) -> [SkimStop] {
         let tolerance = tieTolerance(unit)
         var kept: [SkimStop] = []
         let candidates = margins.filter { !SharedMarginAudio.canOffer($0) }
-            .compactMap { SkimStop.silentMargin($0, unit: unit) }
+            .compactMap { SkimStop.silentMargin($0, unit: unit, clock: clock) }
             .sorted { lhs, rhs in lhs.position != rhs.position ? lhs.position < rhs.position : lhs.id < rhs.id }
         for candidate in candidates {
             let tied = (others + kept).contains { $0.id != candidate.id && abs($0.position - candidate.position) <= tolerance }

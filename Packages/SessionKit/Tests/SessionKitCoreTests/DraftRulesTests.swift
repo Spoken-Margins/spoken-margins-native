@@ -66,7 +66,12 @@ final class DraftRulesTests: XCTestCase {
     }
 
     func testNoMatchingNameIsSeparate() {
-        XCTAssertEqual(decide(b, title: "Other", file: "other", [candidate("x", text: a)]), .separate)
+        XCTAssertEqual(decide(DraftReimportTests.unrelated, title: "Other", file: "other", [candidate("x", text: a)]), .separate)
+    }
+
+    /// #6006: the same words under another name ask, never link silently.
+    func testNoMatchingNameButTheSameWordsAsks() {
+        XCTAssertEqual(decide(b, title: "Other", file: "other", [candidate("x", text: a)]), .askSimilar(about: "x"))
     }
 
     func testEmptyTextIsSeparate() {

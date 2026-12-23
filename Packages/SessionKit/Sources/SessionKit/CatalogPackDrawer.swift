@@ -123,24 +123,30 @@ public enum CatalogPackWords {
         sourceCount > artworkStripLimit ? "+\(sourceCount - artworkStripLimit)" : nil
     }
 
-    /// The last row of every chip once something is hidden: "Not for me (3)".
-    public static func notForMeRowTitle(hidden: Int) -> String { "Not for me (\(hidden))" }
+    /// The last row of every chip once something is hidden: "Hidden shows (3)" (was "Not for me (3)", #5875).
+    public static func notForMeRowTitle(hidden: Int) -> String { "\(HearLessWords.hiddenShows) (\(hidden))" }
 
     // MARK: Pack screen
 
-    public static let packScreenFooter = "Not for me hides a show from every pack on this iPhone and moves similar ones down."
+    public static let packScreenFooter = "No more hides a show from every pack on this iPhone and moves similar ones down."
     public static let packEmptyTitle = "Nothing left in this pack"
-    public static let packEmptyDescription = "Everything here is marked Not for me. You can show them again from Not for me at the bottom of the list."
+    public static let packEmptyDescription = "Everything here is hidden. You can show them again from Hidden shows at the bottom of the list."
     public static let moreActionsLabel = "More actions"
     public static let unfollowTitle = "Unfollow"
 
     /// The drawer's toast after a Pack-row Unfollow: "Unfollowed Hard Fork."
     public static func unfollowedToast(title: String) -> String { "Unfollowed \(title)." }
 
-    /// The toast after a Pack-row Not for me, and the banner after Not for me on a show: "Hard Fork won't be suggested again."
+    /// The toast after a Pack-row No more, and the banner after Hear less › No more on a show: "No more Hard Fork." (#5875)
     public static func hiddenMessage(title: String) -> String {
-        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return name.isEmpty ? "It won't be suggested again." : "\(name) won't be suggested again."
+        let name = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return name.isEmpty ? "Hidden." : HearLessWords.noMoreBanner(show: name)
+    }
+
+    /// A Pack row's one-result Hear less (#5875): "No more Hard Fork".
+    public static func noMoreTitle(source: String) -> String {
+        let name = source.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return name.isEmpty ? HearLessWords.noMoreConfirm : HearLessWords.noMore(name)
     }
 
     /// How long a drawer toast stays before the summary comes back.
@@ -148,7 +154,7 @@ public enum CatalogPackWords {
 
     // MARK: Not for me screen
 
-    public static let notForMeScreenTitle = "Not for me"
+    public static let notForMeScreenTitle = HearLessWords.hiddenShows
     public static let showAgainTitle = "Show again"
     public static let notForMeScreenFooter = "These aren't suggested again on this iPhone. Searching by name still finds them."
 
@@ -163,8 +169,9 @@ public enum CatalogPackWords {
     public static let showNotForMeIdentifier = "show.notForMe"
     public static let showNotForMeHint = "Unfollows this show and stops suggesting it on this iPhone. Everything already in your Library is kept. You can undo right after."
 
-    /// VoiceOver's Undo on the show banner: "Undo Not for me, Hard Fork".
+    /// VoiceOver's Undo on the show banner: "Undo No more, Hard Fork".
     public static func showUndoAccessibilityLabel(showTitle: String) -> String {
-        FollowingDismissMessages.notForMeUndoAccessibilityLabel(title: showTitle)
+        let name = showTitle.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return name.isEmpty ? "Undo No more" : "Undo No more, \(name)"
     }
 }

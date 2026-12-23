@@ -1,0 +1,220 @@
+{
+ "about": "Quote link parse table (#6376, docs/quote-links.md). Read by SessionKit (QuoteLinkTests) and the web (quote-link.test.ts).",
+ "cases": [
+  {
+   "name": "one stop with plus spaces",
+   "link": "https://spokenmargins.com/q#episode=https%3A%2F%2Fpodcasts.apple.com%2Fus%2Fpodcast%2Fthe-grid%2Fid123%3Fi%3D456&at=23:10&quote=the+case+for+a+fast+takeoff+rests+almost+entirely+on+one+assumption&note=The+claim+the+episode+defends&by=Claude",
+   "expect": {
+    "episode": "https://podcasts.apple.com/us/podcast/the-grid/id123?i=456",
+    "by": "Claude",
+    "stops": [
+     {
+      "number": 1,
+      "atMs": 1390000,
+      "quote": "the case for a fast takeoff rests almost entirely on one assumption",
+      "note": "The claim the episode defends"
+     }
+    ]
+   }
+  },
+  {
+   "name": "percent-twenty spaces and seconds",
+   "link": "https://spokenmargins.com/q#episode=https%3A%2F%2Fpodcasts.apple.com%2Fus%2Fpodcast%2Fthe-grid%2Fid123%3Fi%3D456&at=1390.5&quote=the%20case%20for%20a%20fast%20takeoff%20rests%20almost%20entirely%20on%20one%20assumption",
+   "expect": {
+    "episode": "https://podcasts.apple.com/us/podcast/the-grid/id123?i=456",
+    "stops": [
+     {
+      "number": 1,
+      "atMs": 1390500,
+      "quote": "the case for a fast takeoff rests almost entirely on one assumption"
+     }
+    ]
+   }
+  },
+  {
+   "name": "numbered stops with a gap",
+   "link": "https://spokenmargins.com/q#episode=https%3A%2F%2Fpodcasts.apple.com%2Fus%2Fpodcast%2Fthe-grid%2Fid123%3Fi%3D456&at=1:00&quote=the+case+for+a+fast+takeoff+rests+almost+entirely+on+one+assumption&at3=1:02:03&note3=Hour+mark&note2=No+quote+no+time",
+   "expect": {
+    "episode": "https://podcasts.apple.com/us/podcast/the-grid/id123?i=456",
+    "stops": [
+     {
+      "number": 1,
+      "atMs": 60000,
+      "quote": "the case for a fast takeoff rests almost entirely on one assumption"
+     },
+     {
+      "number": 2,
+      "note": "No quote no time"
+     },
+     {
+      "number": 3,
+      "atMs": 3723000,
+      "note": "Hour mark"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a sixth stop is ignored",
+   "link": "https://spokenmargins.com/q#episode=https%3A%2F%2Fpodcasts.apple.com%2Fus%2Fpodcast%2Fthe-grid%2Fid123%3Fi%3D456&note=a&note2=b&note3=c&note4=d&note5=e&note6=f",
+   "expect": {
+    "episode": "https://podcasts.apple.com/us/podcast/the-grid/id123?i=456",
+    "stops": [
+     {
+      "number": 1,
+      "note": "a"
+     },
+     {
+      "number": 2,
+      "note": "b"
+     },
+     {
+      "number": 3,
+      "note": "c"
+     },
+     {
+      "number": 4,
+      "note": "d"
+     },
+     {
+      "number": 5,
+      "note": "e"
+     }
+    ]
+   }
+  },
+  {
+   "name": "a quote too short is refused but the stop stays",
+   "link": "https://spokenmargins.com/q#episode=https%3A%2F%2Fpodcasts.apple.com%2Fus%2Fpodcast%2Fthe-grid%2Fid123%3Fi%3D456&at=90&quote=fast+takeoff",
+   "expect": {
+    "episode": "https://podcasts.apple.com/us/podcast/the-grid/id123?i=456",
+    "stops": [
+     {
+      "number": 1,
+      "atMs": 90000,
+      "quoteRefused": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "a quote too long is refused",
+   "link": "https://spokenmargins.com/q#episode=https%3A%2F%2Fpodcasts.apple.com%2Fus%2Fpodcast%2Fthe-grid%2Fid123%3Fi%3D456&quote=word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word+word",
+   "expect": {
+    "episode": "https://podcasts.apple.com/us/podcast/the-grid/id123?i=456",
+    "stops": [
+     {
+      "number": 1,
+      "quoteRefused": true
+     }
+    ]
+   }
+  },
+  {
+   "name": "a long note is cut at a word",
+   "link": "https://spokenmargins.com/q#episode=https%3A%2F%2Fpodcasts.apple.com%2Fus%2Fpodcast%2Fthe-grid%2Fid123%3Fi%3D456&note=listen+listen+listen+listen+listen+listen+listen+listen+listen+listen+listen+listen+listen+listen+listen+listen+listen+listen+listen+listen+listen+listen+listen+listen+listen+listen+listen+listen+listen+listen",
+   "expect": {
+    "episode": "https://podcasts.apple.com/us/podcast/the-grid/id123?i=456",
+    "stops": [
+     {
+      "number": 1,
+      "note": "listen listen listen listen listen listen listen listen listen listen listen listen listen listen listen listen listen listen listen…"
+     }
+    ]
+   }
+  },
+  {
+   "name": "bad times are ignored",
+   "link": "https://spokenmargins.com/q#episode=https%3A%2F%2Fpodcasts.apple.com%2Fus%2Fpodcast%2Fthe-grid%2Fid123%3Fi%3D456&at=12:75&note=x&at2=-5&note2=y&at3=soon&note3=z",
+   "expect": {
+    "episode": "https://podcasts.apple.com/us/podcast/the-grid/id123?i=456",
+    "stops": [
+     {
+      "number": 1,
+      "note": "x"
+     },
+     {
+      "number": 2,
+      "note": "y"
+     },
+     {
+      "number": 3,
+      "note": "z"
+     }
+    ]
+   }
+  },
+  {
+   "name": "the first of a repeated key wins",
+   "link": "https://spokenmargins.com/q#episode=https%3A%2F%2Fpodcasts.apple.com%2Fus%2Fpodcast%2Fthe-grid%2Fid123%3Fi%3D456&note=first&note=second",
+   "expect": {
+    "episode": "https://podcasts.apple.com/us/podcast/the-grid/id123?i=456",
+    "stops": [
+     {
+      "number": 1,
+      "note": "first"
+     }
+    ]
+   }
+  },
+  {
+   "name": "only an episode",
+   "link": "https://spokenmargins.com/q#episode=https%3A%2F%2Fpodcasts.apple.com%2Fus%2Fpodcast%2Fthe-grid%2Fid123%3Fi%3D456",
+   "expect": {
+    "episode": "https://podcasts.apple.com/us/podcast/the-grid/id123?i=456",
+    "stops": []
+   }
+  },
+  {
+   "name": "trailing slash path",
+   "link": "https://spokenmargins.com/q/#episode=https%3A%2F%2Fpodcasts.apple.com%2Fus%2Fpodcast%2Fthe-grid%2Fid123%3Fi%3D456",
+   "expect": {
+    "episode": "https://podcasts.apple.com/us/podcast/the-grid/id123?i=456",
+    "stops": []
+   }
+  },
+  {
+   "name": "no episode",
+   "link": "https://spokenmargins.com/q#at=10&note=hi",
+   "refused": "noEpisode"
+  },
+  {
+   "name": "an http episode",
+   "link": "https://spokenmargins.com/q#episode=http%3A%2F%2Fexample.com%2Fa.mp3",
+   "refused": "noEpisode"
+  },
+  {
+   "name": "a link over 2,000 characters",
+   "link": "https://spokenmargins.com/q#episode=https%3A%2F%2Fpodcasts.apple.com%2Fus%2Fpodcast%2Fthe-grid%2Fid123%3Fi%3D456&note=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "refused": "tooLong"
+  },
+  {
+   "name": "exactly 2,000 characters as written on the site host, longer on another host",
+   "link": "https://spokenmargins.proximitytoprogress.com/q/#episode=https%3A%2F%2Fpodcasts.apple.com%2Fus%2Fpodcast%2Fthe-grid%2Fid123%3Fi%3D456&note=Why&pad=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "expect": {
+    "episode": "https://podcasts.apple.com/us/podcast/the-grid/id123?i=456",
+    "stops": [
+     {
+      "number": 1,
+      "note": "Why"
+     }
+    ]
+   }
+  },
+  {
+   "name": "2,001 characters as written on the site host",
+   "link": "https://spokenmargins.com/q#episode=https%3A%2F%2Fpodcasts.apple.com%2Fus%2Fpodcast%2Fthe-grid%2Fid123%3Fi%3D456&note=Why&pad=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "refused": "tooLong"
+  },
+  {
+   "name": "another host",
+   "link": "https://example.com/q#episode=https%3A%2F%2Fpodcasts.apple.com%2Fus%2Fpodcast%2Fthe-grid%2Fid123%3Fi%3D456",
+   "refused": "notAQuoteLink"
+  },
+  {
+   "name": "a share link path",
+   "link": "https://spokenmargins.com/l/abc#episode=https%3A%2F%2Fpodcasts.apple.com%2Fus%2Fpodcast%2Fthe-grid%2Fid123%3Fi%3D456",
+   "refused": "notAQuoteLink"
+  }
+ ]
+}

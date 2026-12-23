@@ -10,7 +10,8 @@ import AppIntents
 /// The first two phrases are the ones Help teaches: "in" worked on the owner's phone (#3880), and the name-first form
 /// is the fallback. "Add a Margin to/with <app>" is registered because that is how listeners naturally say it (#4814),
 /// but Help does not teach it: on 2026-11-09 Siri gave "to" to Reminders even though it was registered (#3893), and
-/// "with" has never been tried on a phone. A phrase moves into Help only after a phone check shows Siri asks "What
+/// "with" has never been tried on a phone. "Interject" (2026-12-17, owner's idea) is a verb no other app claims, which
+/// may keep Siri from handing it elsewhere; it is untried on a phone and may be misheard. A phrase moves into Help only after a phone check shows Siri asks "What
 /// should the Margin say?" for it.
 ///
 /// Every phrase must contain the application name, and a phrase can't hold a free-text parameter, so the
@@ -27,6 +28,8 @@ struct SpokenMarginsAppShortcuts: AppShortcutsProvider {
                 "Margin in \(.applicationName)",
                 "Add a Margin to \(.applicationName)",
                 "Add a Margin with \(.applicationName)",
+                "Interject in \(.applicationName)",
+                "\(.applicationName) interject",
             ],
             shortTitle: "Add Margin",
             systemImageName: "text.bubble"

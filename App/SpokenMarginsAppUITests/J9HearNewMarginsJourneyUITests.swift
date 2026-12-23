@@ -515,8 +515,13 @@ final class J9HearNewMarginsJourneyUITests: XCTestCase {
     private func tap(_ identifier: String) {
         let control = app.buttons[identifier].firstMatch
         XCTAssertTrue(control.waitForExistence(timeout: 5), "Missing control: \(identifier)")
-        for _ in 0..<4 where !control.isHittable { app.swipeUp() }
-        XCTAssertTrue(control.isHittable, "Control can't be tapped: \(identifier)")
+        // Ask isHittable only until it holds: a `where` clause asked it on all four turns, a second each on the hosted Mac (#6738).
+        var swipes = 0
+        while !control.isHittable, swipes < 4 {
+            app.swipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(swipes < 4 || control.isHittable, "Control can't be tapped: \(identifier)")
         control.tap()
     }
 

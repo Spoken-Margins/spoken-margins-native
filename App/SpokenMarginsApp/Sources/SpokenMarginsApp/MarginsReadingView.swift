@@ -208,7 +208,7 @@ struct MarginsReadingView: View {
         }
             ?? MarginsReadingSections.friendPlaceLine(name: row.shownName, timeMs: row.timeMs, placeText: source.placeText(row))
         let attention = source.attention(row)
-        let photo = own.flatMap { photoIndex.photo(forMarginId: $0.interjection.id) }
+        let photo = own.flatMap { photoIndex.photo(for: $0.interjection) }
         return HStack(alignment: .top, spacing: 0) {
             RoundedRectangle(cornerRadius: 1.5)
                 .fill(Self.barFill(isYours: row.isYours))

@@ -104,6 +104,7 @@ struct PinnedMarginCardView: View {
         case .listen: model.listenToPendingImportedCommentary()
         case .dismiss: model.skipPendingImportedCommentary()
         case .dismissSilentMargin: model.dismissSilentMarginLanding()
+        case .nextStop: model.goToNextTrailStop()
         case .startEarlier: model.startMarginEarlier()
         case .letFriendKnow:
             if case .caughtUp(_, _, let text, _) = model.pinnedMarginCard?.stage { caughtUpShare = PlainTextShare(text: text) }
@@ -372,6 +373,7 @@ struct PinnedMarginCardBody: View {
         case .listen: "importedCommentary.listen"
         case .dismiss: "importedCommentary.dismiss"
         case .dismissSilentMargin: "marginCard.silent.dismiss"
+        case .nextStop: "stopCard.nextStop"
         case .startEarlier: "marginCard.startEarlier"
         case .letFriendKnow: "pinnedCard.letFriendKnow"
         case .dismissCaughtUp: "pinnedCard.dismissCaughtUp"
@@ -390,6 +392,7 @@ struct PinnedMarginCardBody: View {
         // A message, not Margins: the share arrow means only Share Margins on the player (#5601).
         case .letFriendKnow: "paperplane"
         case .changeMarginDestination: "tray.full"
+        case .nextStop: "forward.end.fill"
         }
     }
 }

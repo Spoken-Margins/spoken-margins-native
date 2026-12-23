@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// The **Export Listening Signals** button (#4050), in Settings › Privacy & Legal. It was on the Your AI screen too (#4683)
-/// until #5472, where "Include my listening signals" with Share with Your AI replaced it. It says "Export Listening
-/// Signals", or "Nothing Recorded Yet" once an export found nothing, and is disabled while it exports.
+/// The **Export Research Log** button (#4050), in Settings › Help & Diagnostics since #5872 (it was in Privacy & Legal,
+/// and on the Your AI screen until #5472). It exports the raw listening-signals log for research and support; your AI
+/// gets the readable what-I've-heard file from Your AI instead. It says "Export Research Log", or "Nothing Recorded Yet"
+/// once an export found nothing, and is disabled while it exports.
 struct ExportListeningSignalsButton: View {
     /// Builds the export file, or nil when nothing is recorded yet.
     let exportFileURL: @MainActor () async -> URL?
@@ -23,7 +24,7 @@ struct ExportListeningSignalsButton: View {
             }
         } label: {
             Label(
-                hasNoListeningSignals ? "Nothing Recorded Yet" : "Export Listening Signals",
+                hasNoListeningSignals ? "Nothing Recorded Yet" : "Export Research Log",
                 systemImage: "doc.text"
             )
             // A borderless button in a `Form` row only takes taps on its label's own size (#1436).

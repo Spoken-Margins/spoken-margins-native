@@ -135,6 +135,15 @@ public struct SourceLinkHandoffStore: @unchecked Sendable {
     /// test that injects a store with a temporary folder moves them all.
     public var rootDirectory: URL { baseDirectory }
 
+    /// The folder each shared PDF is copied into, one `<uuid>/` folder per share, and the folders of the pending and
+    /// failed records that name them: what the app's leftover sweep reads (#6530).
+    public var pdfHandoffsDirectory: URL { baseDirectory.appendingPathComponent(Self.pdfDirectoryName, isDirectory: true) }
+    public var handoffRecordDirectories: [URL] {
+        [Self.payloadDirectoryName, Self.failedPayloadDirectoryName].map {
+            baseDirectory.appendingPathComponent($0, isDirectory: true)
+        }
+    }
+
     public static func appGroup(fileManager: FileManager = .default) throws -> SourceLinkHandoffStore {
         guard let containerURL = fileManager.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier) else {
             throw SourceLinkHandoffStoreError.appGroupUnavailable(appGroupIdentifier)
@@ -159,10 +168,9 @@ public struct SourceLinkHandoffStore: @unchecked Sendable {
         guard !id.isEmpty else {
             throw SourceLinkHandoffStoreError.invalidPayload("payloadId is empty")
         }
-        let url = baseDirectory
-            .appendingPathComponent(Self.payloadDirectoryName, isDirectory: true)
-            .appendingPathComponent(id)
-            .appendingPathExtension("json")
+        guard let url = payloadURL(payloadID: id) else {
+            throw SourceLinkHandoffStoreError.invalidPayload("payloadId is not a hand-off id")
+        }
         guard fileManager.fileExists(atPath: url.path) else {
             throw SourceLinkHandoffStoreError.missingPayload(id)
         }
@@ -194,16 +202,15 @@ public struct SourceLinkHandoffStore: @unchecked Sendable {
         let sorted = dated.sorted { lhs, rhs in
             lhs.date == rhs.date ? lhs.url.lastPathComponent < rhs.url.lastPathComponent : lhs.date < rhs.date
         }
+        // A file whose name the id rule refuses was never written by a hand-off writer and can't be read or deleted
+        // by id, so it is left out rather than retried on every drain (#6536).
         return sorted.map { (id: $0.url.deletingPathExtension().lastPathComponent, fileDate: $0.date) }
+            .filter { HandoffPayloadID.validated($0.id) == $0.id }
     }
 
+    /// Nothing to delete for an id `save` would refuse (#6536).
     public func deletePayload(payloadID: String) throws {
-        let id = payloadID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !id.isEmpty else { return }
-        let url = baseDirectory
-            .appendingPathComponent(Self.payloadDirectoryName, isDirectory: true)
-            .appendingPathComponent(id)
-            .appendingPathExtension("json")
+        guard let url = payloadURL(payloadID: payloadID) else { return }
         try? fileManager.removeItem(at: url)
     }
 
@@ -307,7 +314,7 @@ public struct SourceLinkHandoffStore: @unchecked Sendable {
     public func retryFailed(payloadID: String) throws {
         let failed = try failedHandoff(payloadID: payloadID)
         try save(failed.handoff)
-        try? fileManager.removeItem(at: failedPayloadURL(payloadID: payloadID))
+        if let url = failedPayloadURL(payloadID: payloadID) { try? fileManager.removeItem(at: url) }
     }
 
     public func deleteFailed(payloadID: String) throws {
@@ -316,22 +323,35 @@ public struct SourceLinkHandoffStore: @unchecked Sendable {
            let fileURL = URL(string: failed.handoff.inputURL) {
             deleteManagedPDF(at: fileURL)
         }
-        try? fileManager.removeItem(at: failedPayloadURL(payloadID: payloadID))
+        if let url = failedPayloadURL(payloadID: payloadID) { try? fileManager.removeItem(at: url) }
     }
 
     private func failedHandoff(payloadID: String) throws -> FailedSourceLinkHandoff {
         let id = payloadID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let url = failedPayloadURL(payloadID: id)
-        guard !id.isEmpty, fileManager.fileExists(atPath: url.path) else {
+        guard let url = failedPayloadURL(payloadID: id) else {
+            throw SourceLinkHandoffStoreError.invalidPayload("payloadId is not a hand-off id")
+        }
+        guard fileManager.fileExists(atPath: url.path) else {
             throw SourceLinkHandoffStoreError.missingPayload(id)
         }
         return try JSONDecoder().decode(FailedSourceLinkHandoff.self, from: Data(contentsOf: url))
     }
 
-    private func failedPayloadURL(payloadID: String) -> URL {
-        baseDirectory
-            .appendingPathComponent(Self.failedPayloadDirectoryName, isDirectory: true)
-            .appendingPathComponent(payloadID)
+    /// The file a pending or failed payload id names, or nil when the id fails `HandoffPayloadID` and so could
+    /// name a path outside its folder: every path built from an id goes through these two (#6536).
+    private func payloadURL(payloadID: String) -> URL? {
+        payloadFileURL(folder: Self.payloadDirectoryName, payloadID: payloadID)
+    }
+
+    private func failedPayloadURL(payloadID: String) -> URL? {
+        payloadFileURL(folder: Self.failedPayloadDirectoryName, payloadID: payloadID)
+    }
+
+    private func payloadFileURL(folder: String, payloadID: String) -> URL? {
+        guard let id = HandoffPayloadID.validated(payloadID) else { return nil }
+        return baseDirectory
+            .appendingPathComponent(folder, isDirectory: true)
+            .appendingPathComponent(id)
             .appendingPathExtension("json")
     }
 
@@ -341,6 +361,9 @@ public struct SourceLinkHandoffStore: @unchecked Sendable {
         let sourceSurface = handoff.sourceSurface.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !id.isEmpty else {
             throw SourceLinkHandoffStoreError.invalidPayload("id is required")
+        }
+        guard HandoffPayloadID.validated(id) != nil else {
+            throw SourceLinkHandoffStoreError.invalidPayload("id is not a hand-off id")
         }
         guard !inputURL.isEmpty, URL(string: inputURL) != nil else {
             throw SourceLinkHandoffStoreError.invalidPayload("inputURL is required")

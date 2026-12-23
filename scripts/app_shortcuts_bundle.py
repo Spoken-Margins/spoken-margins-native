@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Check that a built SpokenMarginsApp.app carries the Siri phrases the source registers (#4814).
+"""Check that a built SpokenMarginsApp.app carries the Siri phrases the source registers (#4814), and that no App
+Intents text in it, or in an extension, contains "siri", which App Store Connect refuses (ITMS-90626, #6701).
 
 Siri can only match "Add a Margin in Spoken Margins" if the build wrote the App Shortcuts into the app:
 `Metadata.appintents/extract.actionsdata` (the shortcuts and their phrases) and `Metadata.appintents/nlu` (Siri's
@@ -41,10 +42,44 @@ def source_shortcuts(text):
     return found
 
 
+FORBIDDEN_WORD = re.compile(r"siri", re.I)
+
+
+def siri_mentions(app):
+    """Lines naming each App Intents metadata string, in the app or an extension, that contains "siri" (#6701).
+
+    App Store Connect refuses such an upload (ITMS-90626, "Invalid Siri Support"); Build 39.1 was refused on
+    2026-12-21 for one intent description. Only string values are read, never keys.
+    """
+    app = Path(app)
+    found = []
+
+    def walk(value, where, file):
+        if isinstance(value, str):
+            if FORBIDDEN_WORD.search(value):
+                found.append(f"{file} {where or '/'} says {value[:100]!r}: App Store Connect refuses \"siri\" "
+                             "in App Intent text (ITMS-90626)")
+        elif isinstance(value, dict):
+            for key, item in value.items():
+                walk(item, f"{where}/{key}", file)
+        elif isinstance(value, list):
+            for index, item in enumerate(value):
+                walk(item, f"{where}/{index}", file)
+
+    for path in sorted(app.rglob("Metadata.appintents/extract.actionsdata")):
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError) as error:
+            found.append(f"cannot read {path.relative_to(app)}: {error}")
+            continue
+        walk(data, "", str(path.relative_to(app)))
+    return found
+
+
 def problems(app, expected):
     """What is wrong with the built app's App Shortcuts, as plain lines; empty when it carries every phrase."""
     app = Path(app)
-    found = []
+    found = siri_mentions(app)
     try:
         with (app / "Info.plist").open("rb") as source:
             info = plistlib.load(source)
@@ -86,7 +121,7 @@ def main(argv=None):
         print(f"::error::Siri phrases: {line}")
     if lines:
         return 1
-    print("Built app Siri phrases (App Shortcuts metadata and training): passed")
+    print("Built app Siri phrases (App Shortcuts metadata and training, no \"siri\" in intent text): passed")
     return 0
 
 

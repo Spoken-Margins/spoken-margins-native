@@ -214,3 +214,23 @@ test('hearing of a web Margin: yours, heard, unheard', () => {
   assert.equal(mcc.hearingOf({ ...base, id: 'h', author: 'Sam', heard: true }), 'heard');
   assert.equal(mcc.hearingOf({ ...base, id: 'u', author: 'Sam' }), 'unheard');
 });
+
+test('a start tapped on a link’s first open finds its Margin once the friend’s Margins are stored (#6416)', () => {
+  // The arrival stores the friend's Margins after the tap; until then the start has no anchor and keeps its moment.
+  const friend = { id: 'f', episodeId: 'e', atSeconds: 604 } as Margin;
+  assert.equal(mcc.startAnchor(['f'], [], 'e', true), undefined);
+  // Stored, then placed 17 s later in this copy: on the sender's times the anchor is still the tapped-for moment, so
+  // the start moves with placement (startStep), as it does for a start whose Margin was stored at the tap.
+  const placed = { ...friend, atSeconds: 621, senderAtSeconds: 604 } as Margin;
+  for (const margins of [[friend], [placed]]) {
+    const anchor = mcc.startAnchor(['f'], margins, 'e', true);
+    assert.deepEqual(anchor, { id: 'f', atSeconds: 604 });
+    assert.equal(mcc.startStep(600, anchor, 621, 604.2), 'wait');
+    assert.equal(mcc.startStep(600, anchor, 621, 617), 'play');
+  }
+  // On this copy's times (a start tapped in Now Playing) it is the Margin's moment now.
+  assert.deepEqual(mcc.startAnchor(['f'], [placed], 'e', false), { id: 'f', atSeconds: 621 });
+  // Another episode's Margin, or an empty queue, is no anchor.
+  assert.equal(mcc.startAnchor(['f'], [placed], 'other', true), undefined);
+  assert.equal(mcc.startAnchor([], [placed], 'e', true), undefined);
+});

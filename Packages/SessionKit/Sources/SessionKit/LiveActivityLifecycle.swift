@@ -4,7 +4,8 @@ import Foundation
 ///
 /// Testers took a Live Activity that outlived playback for a broken app. These rules keep it honest:
 /// - While listening or recording, the activity has no stale date, so playback publishes nothing extra.
-/// - While paused, it carries a stale date at the idle deadline and is ended once the deadline passes.
+/// - While paused, it carries a stale date at the idle deadline and is ended once the deadline passes:
+///   five minutes after the listener's own pause, thirty after one an interruption caused (#6708).
 /// - When an audio interruption ends without permission to resume (another app kept the audio), a
 ///   paused activity ends at once. An ordinary interruption such as a phone call only pauses, so the
 ///   activity stays and the listener can resume afterwards.
@@ -16,9 +17,15 @@ import Foundation
 ///   is handed to iOS after a short grace, so the card goes on time even if the app never runs
 ///   again. Pauses caused by an interruption (a phone call, another app) never hand off.
 public struct LiveActivityLifecycle: Equatable, Sendable {
-    /// Thirty minutes covers a coffee break or a phone call, and is short enough that a listener
-    /// who has moved on doesn't find a paused card on the Lock Screen for the rest of the day.
-    public static let pausedIdleLimit: TimeInterval = 30 * 60
+    /// How long a card the listener paused stays (#6708). Five minutes keeps it through a quick
+    /// pause (a question, a doorbell), and is short enough that a listener who stopped for good, say
+    /// with a minute of ads left, doesn't keep a card that the Lock Screen and the Watch treat as
+    /// listening. Was thirty minutes until 2026-12-21. The Watch drops a paused item after the same
+    /// time (`WatchContract.pausedItemShownFor`), whatever caused the pause.
+    public static let pausedIdleLimit: TimeInterval = 5 * 60
+    /// How long a card paused by an interruption (a phone call, Siri, an alarm) stays: thirty
+    /// minutes covers a call, after which the listener comes back to resume (#3321).
+    public static let interruptedPauseLimit: TimeInterval = 30 * 60
     /// A quick pause and resume with the phone locked keeps the card. iOS gives a background
     /// task about 30 seconds, so the hand-off must happen well inside that.
     public static let lockedPauseGrace: TimeInterval = 20
@@ -54,7 +61,12 @@ public struct LiveActivityLifecycle: Equatable, Sendable {
     /// When the paused activity should end, if it is paused and still showing.
     public var idleDeadline: Date? {
         guard endReason == nil, let pausedSince else { return nil }
-        return pausedSince.addingTimeInterval(Self.pausedIdleLimit)
+        return pausedSince.addingTimeInterval(pauseLimit)
+    }
+
+    /// The listener's own pause gets the short limit; a pause an interruption caused, the long one.
+    public var pauseLimit: TimeInterval {
+        pauseCausedByInterruption ? Self.interruptedPauseLimit : Self.pausedIdleLimit
     }
 
     /// Call for every state the Live Activity would publish.
@@ -87,13 +99,17 @@ public struct LiveActivityLifecycle: Equatable, Sendable {
     /// Call when `AVAudioSession` reports that an interruption ended. Returns `.end` when a paused
     /// activity should go now, or nil when nothing changes.
     public mutating func audioInterruptionEnded(_ end: InterruptionEnd) -> Decision? {
+        // An interruption that came and went with nothing paused leaves no mark, or the listener's next pause by hand
+        // would get the call's thirty minutes and no hand-off (#6708 audit).
+        if pausedSessionId == nil { pauseCausedByInterruption = false }
         guard !end.iosAllowsAudioToStart, pausedSessionId != nil, endReason == nil else { return nil }
         endReason = .interruptionWithoutResume
         return .end(.interruptionWithoutResume)
     }
 
     /// An audio interruption began (a phone call, or another app took the audio). The pause it
-    /// causes never hands off to iOS, so the card is there to resume after a call.
+    /// causes never hands off to iOS, so the card is there to resume after a call, and it keeps the
+    /// long limit (`interruptedPauseLimit`), also when the call came during the listener's own pause.
     public mutating func audioInterruptionBegan() {
         pauseCausedByInterruption = true
         handOffAt = nil

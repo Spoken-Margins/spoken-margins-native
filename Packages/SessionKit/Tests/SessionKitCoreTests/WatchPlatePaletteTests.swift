@@ -51,6 +51,7 @@ final class WatchPlatePaletteTests: XCTestCase {
         XCTAssertEqual(rgb(WatchPlatePalette.label(.session)), AppSemanticColorRGB.watchBackground.dark)
         XCTAssertEqual(rgb(WatchPlatePalette.fill(.discard).color), AppSystemColorRGB.red.dark)
         XCTAssertEqual(rgb(WatchPlatePalette.fill(.session).color), AppSystemColorRGB.orange.dark)
+        XCTAssertEqual(rgb(WatchPlatePalette.danger), AppSemanticColorRGB.watchDanger.dark)
     }
 
     func testAPressedPlateStillShowsThePress() {

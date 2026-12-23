@@ -27,9 +27,13 @@ struct PlaybackNowView: View {
         // Until the Shorter pauses file's clock is read, own rows wait rather than count down on the recording's clock.
         let ownOnPlayingClock = clockRead || !SpokenNoteCleanFiles.namesCleanAudio(playingURL) ? own : []
         // A written-over text's missing passages count down to nothing; a moved one at its new place (#5523).
+        let sharedClock = model.engine?.sharedMarginClock(itemId: model.selectedItem.id) ?? .media
         let candidates = model.selectedItem.drafts.placedForPositions(ownOnPlayingClock.map(\.interjection))
             .compactMap { PlaybackNowMargins.Margin(own: $0, itemID: model.selectedItem.id, clock: clock) }
-            + shared.compactMap { PlaybackNowMargins.Margin(shared: $0.interjection, layer: $0.layer, itemID: model.selectedItem.id) }
+            + shared.compactMap {
+                // On an article's narration a friend's text Margin counts down to its passage there (#6459).
+                PlaybackNowMargins.Margin(shared: $0.interjection, layer: $0.layer, itemID: model.selectedItem.id, clock: sharedClock)
+            }
         // A generated response has its own clock. Never count down episode Margins against it.
         let isSourceClock = model.snapshot.itemId == model.selectedItem.id
             && (model.snapshot.targetType == TargetType.transcriptBackedMedia.rawValue
@@ -56,6 +60,8 @@ struct PlaybackNowView: View {
                     .accessibilityIdentifier("playback.now.sceneSummary")
                     .padding(.bottom, 12)
             }
+            // A quote link's card (#6376) takes the Nearby Margins slot, above its rows.
+            QuoteLinkCardSlot(arrival: model.quoteLink)
             Text("Nearby Margins")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(AppColors.watchSecondary)

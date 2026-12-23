@@ -16,8 +16,10 @@ It looks for twenty things:
      and stop notes (ops/dial/dial_gate.py's own reading), with the ready issues to start; Codex workers are
      counted against Codex's box and never against Claude's
   2. the Mac idle while Mac-only `ready` issues exist: no `where:mac` issue is in progress and not stale
-  3. stale claims: an open `in-progress` issue with no comment, no open PR, no commit on a `ws/<n>-` branch and no
-     newly added label inside 6 hours, and whose claiming thread isn't active (owner's housekeeping call 2026-10-14)
+  3. stale claims: an open `in-progress` issue with no comment, no commit on a `ws/<n>-` branch and no newly added
+     label inside 6 hours, and whose claiming thread isn't active (owner's housekeeping call 2026-10-14). An open PR
+     naming it keeps it on its own only when armed or labelled `owner-tap`/`needs-owner-tap`; any other open PR
+     (a `needs-mac` one too) counts only by a commit, comment or Mac finisher step inside the 6 hours (#5699)
   4. armed PRs red on their head (from the PR snapshot, scripts/sm_status.py)
   5. open PRs with a `/lane T4` request unanswered for over an hour, or the Mac tick's `Test Desk: GO`, with no
      Test Desk seen working for an hour
@@ -69,7 +71,9 @@ It looks for twenty things:
   18. a blocked-by link whose blockers are all done: closed, or open with a validation label and a merged
      Closes/Part-of PR (code landed, only a check is owed). Issues whose blockers finished over 30 days ago are
      listed, never labelled. --apply adds `ready`, or `needs-design` when the issue's newest Design comment is
-     older than its blocker finished (the design may predate what that work changed), and drops `blocked`
+     older than its blocker finished (the design may predate what that work changed), and drops `blocked`. An
+     issue with `in-progress`, or named by Closes/Part of in an open non-draft PR, is only listed (`unblocked-held`):
+     on 2026-12-19 #6519 got `ready` on top of its claim while PR #6592 built it (#6616)
   19. a `tracker` issue that got a Design comment in the last 24 hours (#5696): an approved design gets its own build
      issue the same day, in a listener area so it closes only with real-use proof; work hanging off a tracker has
      nothing for a thread to claim
@@ -113,6 +117,7 @@ issues with their last three comments (100 a page), one page of PRs merged into 
 a hold names, and at most DRIFT_READ_CAP issue-comment reads for reverts; what the cap leaves out is printed.
 Rule 16 adds one page of open PRs, one commit read per unarmed PR, one issue read per issue a stalled PR names and one
 timeline read per stalled PR with no issue of its own
+Rule 3 adds one commit read per unarmed PR that names a claim nothing else proved active (#5699; none on 2026-12-13).
 (about 10 calls on 2026-12-02); --apply files at most three issues, each with three more writes and two reads.
 """
 from __future__ import annotations
@@ -197,6 +202,7 @@ QUEUELESS_MARK = '<!-- sm-sweep:queueless -->'
 UNBLOCKED_MARK = '<!-- sm-sweep:unblocked -->'
 QUEUELESS_COMMENT_CAP = 10                     # rule 17: comments written per --apply run
 UNBLOCK_HOLD = HOLD_LABELS - {'blocked'}       # rule 18: `blocked` is the old hand label; the link replaces it
+CLAIMED = 'in-progress'                        # rule 18 (#6616): a claimed issue is listed, never made `ready` again
 PRIORITY_LABELS = ('priority', 'owner-asked', 'found-on-phone')
 OWNER_ASKED = 'owner-asked'                    # rule 21: the owner asked for it himself (file-issue skill)
 OWNER_DESIGN_MARK = '<!-- sm-sweep:owner-ask-design -->'
@@ -294,26 +300,72 @@ def claim_state(evidence, now, window=STALE_AFTER):
     Active wins over unknown: a sign of life is certain even when another read failed. Unknown never releases.
     """
     seen = [t for t in (evidence.get('last_comment_at'), evidence.get('label_since'),
-                        evidence.get('branch_commit_at')) if t]
+                        evidence.get('branch_commit_at'), evidence.get('pr_activity_at')) if t]
     last = max(seen) if seen else None
     if evidence.get('open_pr'):
-        return 'active', f'open PR #{evidence["open_pr"]}', last
+        return 'active', f'open PR #{evidence["open_pr"]} {evidence.get("open_pr_why") or "is open"}', last
     if evidence.get('thread_active'):
         return 'active', f'its thread "{evidence["thread_active"]}" is active', last
     if last and now - when(last) < window:
         return 'active', f'a sign of life {ago(now, when(last))} ago', last
     if evidence.get('unknown'):
         return 'unknown', '; '.join(evidence['unknown']), last
-    return 'stale', (f'nothing since {last} ({ago(now, when(last))} ago)' if last else 'no sign of life on record'), last
+    quiet = evidence.get('quiet_prs') or []
+    held = (f'; open PR {", ".join(f"#{n}" for n in quiet)} {"is" if len(quiet) == 1 else "are"} neither armed nor '
+            'moving') if quiet else ''
+    return 'stale', (f'nothing since {last} ({ago(now, when(last))} ago)' if last else 'no sign of life on record') + held, last
+
+
+def pr_holds_claim(row):
+    """Why an open PR keeps its issue's claim alive on its own, or '' (#5699). Armed, or labelled as waiting on the
+    owner's tap: the labels rule 16 calls unarmed on purpose (UNARMED_ON_PURPOSE), so never one of its stalled kinds.
+    Any other open PR (unarmed, a draft, dropped by the queue, with the Mac finisher, an unlabelled owner-tap diff)
+    counts only through a commit, comment or finisher step inside the window, so a throwaway or dropped PR no longer
+    holds an issue `in-progress` for weeks (#3713 by #4695, #4438 by #4441). The owner-tap scope flag doesn't count on
+    its own: it is set only when the diff was readable, so one failed read would flip a claim (audit on 9bed581)."""
+    if row.get('draft'):
+        return ''
+    if row.get('armed'):
+        return 'is armed'
+    if row.get('tapped') or row.get('tap_listed'):
+        return "waits on the owner's tap"
+    return ''
+
+
+def pr_signs_of_life(row, last_comment):
+    """A quiet PR's dated signs of life the snapshot already holds: its newest comment, and for a `needs-mac` PR the
+    hand-off and the finisher's last step (sm_status.mac_handoff)."""
+    mac = row.get('mac') or {}
+    return [t for t in (last_comment.get(row['number']), mac.get('since'), mac.get('finisher_active_at')) if t]
 
 
 def gather_claim(api, number, now, ctx):
     """Collect the signs of life for one claimed issue, cheapest first, stopping at the first that proves it active."""
+    prs = ctx.get('prs_for_issue', {}).get(number) or []
+    live = [(row, pr_holds_claim(row)) for row in prs if pr_holds_claim(row)]
+    quiet = [row for row in prs if not pr_holds_claim(row)]
+    pr_comments = [t for row in quiet for t in pr_signs_of_life(row, ctx['last_comment'])]
     evidence = {'number': number, 'last_comment_at': ctx['last_comment'].get(number),
-                'open_pr': ctx['pr_for_issue'].get(number), 'thread_active': ctx['thread_for_issue'].get(number),
+                'open_pr': live[0][0]['number'] if live else None, 'open_pr_why': live[0][1] if live else None,
+                'quiet_prs': [row['number'] for row in quiet],
+                'pr_activity_at': max([t for t in pr_comments if t], default=None),
+                'thread_active': ctx['thread_for_issue'].get(number),
                 'label_since': None, 'branch_commit_at': None, 'unknown': []}
     if not ctx['comments_complete']:
         evidence['unknown'].append('the repo-wide comment read was incomplete')
+    if claim_state(evidence, now)[0] == 'active':
+        return evidence
+    for row in quiet:    # a quiet PR's head commit, read only when nothing cheaper proved the claim active
+        if not row.get('head'):
+            continue
+        try:
+            commit = api.get(f'commits/{row["head"]}')
+            date = ((commit.get('commit') or {}).get('committer') or {}).get('date')
+        except (sm_status.GitHubError, AttributeError) as error:
+            evidence['unknown'].append(f'PR #{row["number"]} head commit unreadable: {error}')
+            continue
+        if date and (not evidence['pr_activity_at'] or date > evidence['pr_activity_at']):
+            evidence['pr_activity_at'] = date
     if claim_state(evidence, now)[0] == 'active':
         return evidence
     try:
@@ -336,6 +388,15 @@ def gather_claim(api, number, now, ctx):
     return evidence
 
 
+def prs_by_issue(rows):
+    """{issue: [open PR rows that name it]} from the snapshot, for rule 3's claim check (#5699)."""
+    found = {}
+    for row in rows:
+        for n in (row.get('issues') or ([row['issue']] if row.get('issue') else [])):
+            found.setdefault(n, []).append(row)
+    return found
+
+
 def release_note(issue, why, window=STALE_AFTER):
     hours = int(window.total_seconds() // 3600)
     held = sorted(set(issue['labels']) & HOLD_LABELS)
@@ -348,7 +409,7 @@ def release_note(issue, why, window=STALE_AFTER):
                 f'If code is still owed, take `{PROOF_LABEL}` off and say what is missing (#5443).')
     else:
         back = 'Back on the queue as `ready`.'
-    return (f'Released by scripts/sm_sweep.py: this claim has had no commit, open PR or comment for {hours} hours '
+    return (f'Released by scripts/sm_sweep.py: this claim has had no commit, armed PR or comment for {hours} hours '
             f'({why}). {back} (Owner\'s housekeeping call, 2026-10-14.) A thread that is still working on it can '
             f'claim it again.')
 
@@ -452,9 +513,10 @@ def merged_fixes(pulls, ready, ctx):
     return found
 
 
-def merged_work(pulls):
-    """{issue: {pr, merged_at}}: the newest merged trunk PR that closes an issue or says `Part of #N` (#5443). None
-    when the closed-PR read failed, so a release then falls back to plain `ready`, as before."""
+def merged_work(pulls, api):
+    """{issue: {pr, merged_at}}, read with .get or []: the newest merged trunk PR that closes an issue or says
+    `Part of #N` (#5443) and changed more than documentation (#6619). None when the closed-PR read failed, so a release
+    then falls back to plain `ready`, as before."""
     if pulls is None:
         return None
     found = {}
@@ -463,9 +525,45 @@ def merged_work(pulls):
             continue
         text = f'{pull.get("title") or ""}\n{pull.get("body") or ""}'
         for number in {int(n) for n in sm_status.CLOSING.findall(text) + PART_OF.findall(text)}:
-            if number not in found or pull['merged_at'] > found[number]['merged_at']:
-                found[number] = {'pr': pull['number'], 'merged_at': pull['merged_at']}
-    return found
+            found.setdefault(number, []).append({'pr': pull['number'], 'merged_at': pull['merged_at']})
+    return LandedWork(api, found)
+
+
+def docs_only(files):
+    """Whether a PR's changed files are all documentation: under docs/ or ending in .md."""
+    names = [f.get('filename') or '' for f in files]
+    return bool(names) and all(name.startswith('docs/') or name.endswith('.md') for name in names)
+
+
+class LandedWork:
+    """merged_work's answer. A decisions PR says `Part of #N` and changes only docs/decisions.md (#6381 for #6376 on
+    2026-12-18), so the newest PR naming an issue is not its code: rule 18 set `ready` on #6608 because #6381 "merged
+    #6376's code". Each issue's PRs are read newest first, and the first that changed more than documentation is its
+    work. Files are read only for the issues asked about (claims and open blockers), one call per PR, cached; a PR
+    whose files can't be read doesn't count."""
+
+    def __init__(self, api, candidates):
+        self._api, self._candidates, self._answers, self._docs = api, candidates, {}, {}
+
+    def _is_docs(self, number):
+        if number not in self._docs:
+            try:
+                self._docs[number] = docs_only(self._api.get(f'pulls/{number}/files?per_page=100') or [])
+            except (sm_status.GitHubError, AttributeError, TypeError):
+                self._docs[number] = True
+        return self._docs[number]
+
+    def get(self, number, default=None):
+        if number not in self._answers:
+            newest_first = sorted(self._candidates.get(number, []), key=lambda c: c['merged_at'], reverse=True)
+            self._answers[number] = next((c for c in newest_first if not self._is_docs(c['pr'])), None)
+        return self._answers[number] if self._answers[number] is not None else default
+
+    def __getitem__(self, number):
+        found = self.get(number)
+        if found is None:
+            raise KeyError(number)
+        return found
 
 
 # ---- Drift between GitHub and the code (rules 9 to 11 and 13, report only) --------------------------------------------
@@ -654,12 +752,17 @@ def owner_asks_in_design(issues):
     return sorted(rows, key=lambda row: (row['created_at'], row['number']))
 
 
-def unblocked(api, issues, landed, now):
+def unblocked(api, issues, landed, now, built_by=None):
     """Rule 18: issues with blocked-by links whose blockers are all done, and nothing else holds them. A blocker is
     done when it is closed, or open with `agent-verify` (its code merged; only the real-use run is owed, which would
     otherwise hold the next issue for days). Open blockers count only with a merged Closes/Part-of PR and one of
     CODE_DONE_LABELS (#5474 waited on #5472, whose code merged on 2026-12-01 and which stays open for an owner check). Returns rows with `recheck` set when the newest Design comment is
-    older than the moment the last blocker finished."""
+    older than the moment the last blocker finished.
+
+    An issue a thread has claimed (`in-progress`) or an open non-draft PR builds (`built_by`: issue -> PR, from the
+    snapshot's Closes/Part-of reading) is returned with `held` set and is never labelled (#6616: #6519 got `ready` on
+    top of `in-progress` while PR #6592 was armed for it, and a second thread was started on it)."""
+    built_by = built_by or {}
     found = []
     for row in issues:
         labels = set(row['labels'])
@@ -685,8 +788,10 @@ def unblocked(api, issues, landed, now):
             designs = [c['created_at'] for c in comments if DESIGN_COMMENT.search(c.get('body') or '')]
             design_at = max(designs) if designs else None
             finished = max(b['at'] for b in done)
+            held = ('claimed (`in-progress`)' if CLAIMED in labels
+                    else f'built by PR #{built_by[row["number"]]}' if row['number'] in built_by else None)
             found.append({'number': row['number'], 'title': row['title'], 'labels': sorted(labels),
-                          'blockers': done, 'design_at': design_at, 'finished_at': finished,
+                          'blockers': done, 'design_at': design_at, 'finished_at': finished, 'held': held,
                           'recheck': bool(design_at and finished and design_at < finished),
                           'old': bool(finished and (now - when(finished)) > FRESH)})
     return found
@@ -924,7 +1029,9 @@ def unblock(api, row):
     try:
         current = api.get(f'issues/{number}')
         names = {label['name'] for label in current.get('labels', [])}
-        if current.get('state') != 'open' or names & ({'ready'} | UNBLOCK_HOLD):
+        if row.get('held'):
+            return f'skipped: {row["held"]}'
+        if current.get('state') != 'open' or names & ({'ready', CLAIMED} | UNBLOCK_HOLD):
             return 'skipped: the issue changed while the sweep ran'
         if row.get('old'):
             return 'skipped: its blockers finished over 30 days ago, so triage decides, not the sweep'
@@ -1178,6 +1285,7 @@ def collect(api, now, snapshot=None, ops_api=None):
     ctx = {'last_comment': last_comment, 'comments_complete': comments_complete,
            'pr_for_issue': {n: row['number'] for row in snapshot['prs']
                             for n in (row.get('issues') or ([row['issue']] if row.get('issue') else []))},
+           'prs_for_issue': prs_by_issue(snapshot['prs']),
            'thread_for_issue': {n: t['title'] for t in active + codex_active for n in t['issues']}}
     ctx['now'] = now
     ctx['proved'] = proof_reader(api)
@@ -1208,13 +1316,13 @@ def collect(api, now, snapshot=None, ops_api=None):
         drafts = stalled_prs(api, now)
     except (sm_status.GitHubError, KeyError, TypeError, ValueError):
         drafts = None
-    landed = merged_work(trunk_pulls) or {}
+    landed = merged_work(trunk_pulls, api) or {}
     claims = []
     for issue in in_progress:
         evidence = gather_claim(api, issue['number'], now, ctx)
         state, why, last = claim_state(evidence, now)
         # Only a PR merged since this claim began says its work landed: an older slice may be why it was claimed.
-        since_claim = landed.get(issue['number'])
+        since_claim = landed.get(issue['number']) if state == 'stale' else None   # only a release reads it
         if since_claim and not (evidence.get('label_since') and since_claim['merged_at'] >= evidence['label_since']):
             since_claim = None
         claims.append(dict(issue, state=state, why=why, last_seen=last, merged_pr=since_claim))
@@ -1226,7 +1334,9 @@ def collect(api, now, snapshot=None, ops_api=None):
     if open_rows is not None:
         queue_less = queueless(open_rows)
         try:
-            free = unblocked(api, open_rows, landed, now)
+            built_by = {n: row['number'] for row in snapshot['prs'] if not row.get('draft')
+                        for n in (row['builds'] if 'builds' in row else row.get('closes') or [])}
+            free = unblocked(api, open_rows, landed, now, built_by)
         except (sm_status.GitHubError, KeyError, TypeError) as error:
             free = None
 
@@ -1328,7 +1438,14 @@ def decide(facts, window=STALE_AFTER):
     if facts.get('queueless') is not None and facts.get('unblocked') is None:
         act('unblock-unreadable', LOOK, 'rule 18 could not read the blocked-by links, so a finished blocker would not '
             'show: an issue may be waiting on work that is done.')
+    held = [row for row in facts.get('unblocked') or [] if row.get('held')]
+    if held:
+        act('unblocked-held', LOOK, 'every blocker is done, but already taken, so no label changes: ' +
+            '; '.join(f'#{row["number"]} {row["held"]}' for row in held) + '.',
+            issues=[row['number'] for row in held])
     for row in facts.get('unblocked') or []:
+        if row.get('held'):
+            continue
         done = ', '.join(f'#{b["number"]} ({b["how"]})' for b in row['blockers'])
         to = ('`needs-design`: its Design (' + row['design_at'][:10] + ') is older than the work it waited on, so '
               'a pass checks it first' if row['recheck'] else '`ready`')

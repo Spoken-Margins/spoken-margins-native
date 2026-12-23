@@ -431,6 +431,9 @@ struct SettingsScreen: View, Equatable {
                     }
                     .accessibilityIdentifier("settings.headphoneDoublePress.picker")
                 }
+                // #5877: every way to make a Margin away from the screen, next to the headphone setting.
+                NavigationLink { MarginsAwayHelp().miniPlayerKeepOut() } label: { Text("Margins without the screen") }
+                    .accessibilityIdentifier("settings.marginsAway.link")
                 SettingsExplained(
                     topic: .marginEndPhrase, info: $info,
                     explanation: "Say \u{201C}stop margin\u{201D} or \u{201C}end margin\u{201D} when you\u{2019}re done. It\u{2019}s heard on this iPhone only. Silence never ends a Margin."
@@ -624,17 +627,6 @@ struct SettingsScreen: View, Equatable {
                     }
                 }
                 .accessibilityIdentifier("settings.openedReceipts.toggle")
-                #if canImport(UIKit)
-                SettingsExplained(
-                    topic: .listeningSignals, info: $info,
-                    explanation: "A private log of listening time, Margins, shares and finishes for everything you listen to, from followed shows or added yourself: titles, times and counts, never Margin text, audio or links. It stays on this device unless you export it."
-                ) {
-                    ExportListeningSignalsButton(
-                        exportFileURL: { [model] in await model.listeningSignals.exportFileURL() },
-                        accessibilityIdentifier: "settings.exportListeningSignals.button"
-                    )
-                }
-                #endif
                 Link("Privacy Policy", destination: AppLinks.privacy)
                 Link("Content Policy", destination: AppLinks.contentPolicy)
                 Link("Copyright and DMCA", destination: AppLinks.copyright)
@@ -796,6 +788,17 @@ struct SettingsScreen: View, Equatable {
                 .buttonStyle(.borderless)
                 .disabled(isPreparingDiagnostics)
                 .accessibilityIdentifier("settings.help.shareDiagnostics.button")
+            }
+            // The raw listening log is a research and support file, not a door to your AI (#5872): your AI gets
+            // the readable "what I've heard" file from Your AI's Send to My AI instead.
+            SettingsExplained(
+                topic: .listeningSignals, info: $info,
+                explanation: "A private log of listening time, Margins, shares and finishes for everything you listen to, from followed shows or added yourself: titles, times and counts, never Margin text, audio or links. It is raw data for research and support. To tell your AI what you've heard, use Your AI's Send to My AI. It stays on this device unless you export it."
+            ) {
+                ExportListeningSignalsButton(
+                    exportFileURL: { [model] in await model.listeningSignals.exportFileURL() },
+                    accessibilityIdentifier: "settings.exportListeningSignals.button"
+                )
             }
             #endif
             Button(action: model.openHelp) {

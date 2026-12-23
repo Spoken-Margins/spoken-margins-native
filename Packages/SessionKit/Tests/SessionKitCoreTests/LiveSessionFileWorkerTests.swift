@@ -206,7 +206,7 @@ final class LiveSessionFileWorkerTests: XCTestCase {
         XCTAssertEqual(after.flatMap(\.margins).map(\.audioPath), [transfer.audioPath])
     }
 
-    func testTheItemTakingTheMarginClearsTheRecordingAndAnswersWhatWasPlaying() async throws {
+    func testTheItemTakingTheMarginClearsTheRecordingAndAnswersThisEpisode() async throws {
         let worker = LiveSessionFileWorker(clock: { .distantPast }, root: root)
         _ = try dropInInbox(worker, id: "pod", at: 100)
         let run = LiveSessionFiling.PlayerRun(itemId: "ep", startedAt: t0, endedAt: t0.addingTimeInterval(200), startPositionMs: 5_000, rate: 1)
@@ -216,7 +216,8 @@ final class LiveSessionFileWorkerTests: XCTestCase {
         let answer = await worker.completePlacement(placement)
 
         XCTAssertEqual(answer?.outcome, .filed)
-        XCTAssertEqual(answer?.filedIn, "what was playing")
+        // Aimed at the session, it landed on the item: "this episode" is the news, the Watch's own words (#6552).
+        XCTAssertEqual(answer?.filedIn, "this episode")
         XCTAssertEqual(answer?.positionMs, 105_000)
         let landing = try XCTUnwrap(worker.inboxDirectory)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: landing.path), [])

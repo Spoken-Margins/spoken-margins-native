@@ -17,7 +17,7 @@
 
 **M1: Self-cleaning** (target: Build 30).
 - Done when:
-  - While paused, the activity carries a stale date and ends itself after a documented idle period. The owner suggested 30 minutes; the agent may argue for another number.
+  - While paused, the activity carries a stale date and ends itself after a documented idle period. The owner suggested 30 minutes; since 2026-12-21 (#6708, owner ask) a pause the listener made ends after 5 minutes and the Watch drops the item with it, while a pause an interruption caused (a call) keeps 30.
   - When another app takes the audio session and the interruption says not to resume, the activity ends. During an ordinary interruption such as a phone call, it stays.
   - An orphaned activity from a killed process is ended on the next launch.
   - The stale state looks intentional ("Paused — tap to resume") rather than frozen.

@@ -64,7 +64,7 @@ final class LiveSessionItemLineUpTests: XCTestCase {
     }
 
     private func placed(for record: LiveSessionRecord, in store: SQLiteSessionStore) throws -> [LiveSessionAlignment.Placed] {
-        let active = Set(try margins(store, itemId: record.itemId).filter { $0.status == "active" }.map(\.id))
+        let active = Set(try margins(store, itemId: record.itemId).filter { $0.status == "active" }.map(\.sessionScopedId))
         let live = LiveSessionItemLineUp.session(of: record, activeMarginIds: active)
         return TranscriptAlignment.align(session: live, transcript: transcript()).placed
     }
@@ -162,6 +162,91 @@ final class LiveSessionItemLineUpTests: XCTestCase {
         }
         _ = try LiveSessionItemLineUp.undo(applied.undo, record: applied.record, repository: store)
         XCTAssertEqual(try margins(store, itemId: item.id).map(\.anchor.mediaTimeMs), before.map(\.anchor.mediaTimeMs))
+    }
+
+    /// Margin ids are numbered per session, so another session of the item can hold a Margin with a linked Margin's
+    /// bare id (#6435). Line Up moves only the placer's Margins, and a deleted linked Margin stays out even when the
+    /// other session's same-id Margin is active.
+    func testAnotherSessionsMarginWithTheSameIdIsNeverLinedUp() throws {
+        let store = try makeStore()
+        let (record, item) = try savedRecording(in: store)
+        let links = try XCTUnwrap(record.savedMarginIds)
+        let placerSession = LiveSessionMarginPlacer.sessionId(itemId: item.id)
+        var other = try XCTUnwrap(store.loadSessions(itemId: item.id).first { $0.id == placerSession })
+        other.id = "session-\(item.id)-other"
+        try store.saveSession(other)
+        for margin in try store.loadInterjections(sessionId: placerSession) {
+            var copy = margin
+            copy.sessionId = other.id
+            copy.anchor.mediaTimeMs = 5_000
+            try store.saveInterjection(copy)
+        }
+        var gone = try XCTUnwrap(try store.loadInterjections(sessionId: placerSession).first { $0.id == links["m2"] })
+        gone.status = "deleted"
+        try store.saveInterjection(gone)
+
+        let placed = try placed(for: record, in: store)
+        XCTAssertEqual(Set(placed.map(\.id)), ["m0", "m1"], "a deleted linked Margin stays out though another session's same id is active")
+        let applied = try LiveSessionItemLineUp.apply(transcript: transcript(), placed: placed, record: record, repository: store)
+
+        XCTAssertEqual(applied.linedUp, 2)
+        let others = try store.loadInterjections(sessionId: other.id)
+        XCTAssertEqual(others.count, 3)
+        XCTAssertTrue(others.allSatisfy { $0.anchor.mediaTimeMs == 5_000 }, "another session's Margin was moved")
+        let own = try store.loadInterjections(sessionId: placerSession)
+        for spot in placed {
+            XCTAssertEqual(try XCTUnwrap(own.first { $0.id == links[spot.id] }).anchor.mediaTimeMs, spot.offsetMs)
+        }
+    }
+
+    /// A Margin the listener adds to a notes item after the line-up has its place in the transcript; Undo moves it in
+    /// proportion into the notes text, never leaving it pointing past the notes or at the transcript's words.
+    func testUndoMovesAMarginAddedAfterTheLineUpIntoTheNotes() throws {
+        let store = try makeStore()
+        let record = try savedNotesItem(in: store)
+        let notesLength = try XCTUnwrap(try store.loadItem(id: record.itemId).text).count
+        let applied = try LiveSessionItemLineUp.apply(
+            transcript: transcript(), placed: try placed(for: record, in: store), record: record, repository: store)
+        let transcriptLength = try XCTUnwrap(try store.loadItem(id: record.itemId).text).count
+        let placerSession = LiveSessionMarginPlacer.sessionId(itemId: record.itemId)
+        var added = try XCTUnwrap(try store.loadInterjections(sessionId: placerSession).first)
+        added.id = "ij-added-after"
+        added.anchor.startChar = transcriptLength - 1
+        try store.saveInterjection(added)
+
+        _ = try LiveSessionItemLineUp.undo(applied.undo, record: applied.record, repository: store)
+
+        let undone = try XCTUnwrap(try store.loadInterjections(sessionId: placerSession).first { $0.id == added.id })
+        XCTAssertLessThan(undone.anchor.startChar, notesLength, "the added Margin points inside the notes")
+        XCTAssertNotEqual(undone.anchor.startChar, added.anchor.startChar, "the added Margin was moved, not left on the transcript's place")
+        XCTAssertGreaterThan(undone.anchor.startChar, notesLength / 2, "it keeps its place in proportion: near the end")
+    }
+
+    /// Two sessions of a text item each hold a Margin with the same bare id at different places; Undo gives each its
+    /// own place back (#6435).
+    func testUndoGivesEachSessionsSameIdMarginItsOwnPlace() throws {
+        let store = try makeStore()
+        let record = try savedNotesItem(in: store)
+        let placerSession = LiveSessionMarginPlacer.sessionId(itemId: record.itemId)
+        var other = try XCTUnwrap(store.loadSessions(itemId: record.itemId).first { $0.id == placerSession })
+        other.id = "session-\(record.itemId)-other"
+        try store.saveSession(other)
+        for margin in try store.loadInterjections(sessionId: placerSession) {
+            var copy = margin
+            copy.sessionId = other.id
+            copy.anchor.startChar = 3
+            try store.saveInterjection(copy)
+        }
+        let beforeOwn = try store.loadInterjections(sessionId: placerSession).map(\.anchor)
+        let beforeOther = try store.loadInterjections(sessionId: other.id).map(\.anchor)
+        XCTAssertNotEqual(beforeOwn.map(\.startChar), beforeOther.map(\.startChar))
+
+        let applied = try LiveSessionItemLineUp.apply(
+            transcript: transcript(), placed: try placed(for: record, in: store), record: record, repository: store)
+        _ = try LiveSessionItemLineUp.undo(applied.undo, record: applied.record, repository: store)
+
+        XCTAssertEqual(try store.loadInterjections(sessionId: placerSession).map(\.anchor), beforeOwn, "the placer's Margins are back")
+        XCTAssertEqual(try store.loadInterjections(sessionId: other.id).map(\.anchor), beforeOther, "the other session's Margins are back")
     }
 
     func testTheListenersPlaceAndAFinishedSessionAreKept() throws {

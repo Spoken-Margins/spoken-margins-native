@@ -35,6 +35,7 @@ READS = (
     'App/GoogleDocSteps/',
     'App/SpokenMarginsBrowserTextExtension/',
     'App/SpokenMarginsShareExtension/',
+    'App/ShareRouting/',
     'App/SpokenMarginsGate2Widget/',
     'App/SpokenMarginsWatch/',
     'App/SpokenMarginsWatchApp/',
