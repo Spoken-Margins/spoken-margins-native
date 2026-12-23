@@ -34,6 +34,16 @@ enum EpisodePageFetch {
     }
 
     nonisolated private static func fetch(_ url: URL) async -> EpisodePageExtras? {
+        guard let data = await download(url, accept: "text/html", type: "html",
+                                        maximumBytes: EpisodePageReader.maximumPageBytes) else { return nil }
+        let html = String(decoding: data, as: UTF8.self)
+        return await Task.detached(priority: .utility) {
+            EpisodePageReader.read(html: html, itemId: "page", durationMs: nil)
+        }.value
+    }
+
+    /// One https GET under the page read's limits, nil for any failure, another content type or a longer body.
+    nonisolated static func download(_ url: URL, accept: String, type: String, maximumBytes: Int) async -> Data? {
         guard url.scheme?.lowercased() == "https" else { return nil }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieAcceptPolicy = .never
@@ -44,22 +54,19 @@ enum EpisodePageFetch {
         defer { session.finishTasksAndInvalidate() }
         var request = URLRequest(url: url)
         request.setValue("SpokenMargins/0.1", forHTTPHeaderField: "User-Agent")
-        request.setValue("text/html", forHTTPHeaderField: "Accept")
+        request.setValue(accept, forHTTPHeaderField: "Accept")
         do {
             let (bytes, response) = try await session.bytes(for: request)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
                   http.url?.scheme?.lowercased() == "https",
-                  (http.mimeType ?? "text/html").lowercased().contains("html"),
-                  http.expectedContentLength <= Int64(EpisodePageReader.maximumPageBytes) else { return nil }
+                  (http.mimeType ?? type).lowercased().contains(type),
+                  http.expectedContentLength <= Int64(maximumBytes) else { return nil }
             var data = Data()
             for try await byte in bytes {
                 data.append(byte)
-                if data.count > EpisodePageReader.maximumPageBytes { return nil }
+                if data.count > maximumBytes { return nil }
             }
-            let html = String(decoding: data, as: UTF8.self)
-            return await Task.detached(priority: .utility) {
-                EpisodePageReader.read(html: html, itemId: "page", durationMs: nil)
-            }.value
+            return data
         } catch {
             return nil
         }
@@ -79,7 +86,52 @@ private struct EpisodeState: Sendable {
     var hasChapters: Bool
 }
 
+/// The podcast feeds already asked this launch for an episode's transcript, so one open does not ask twice.
+@MainActor
+private enum SubstackTranscriptLookups {
+    static var asked: Set<String> = []
+}
+
 extension Gate1AppModel {
+    /// An episode of a Substack show added from its post, or followed through the publication's post feed, has no
+    /// transcript link; the show's podcast feed has it (`SubstackPodcastTranscript`). Asked when the listener opens or
+    /// plays the episode, never in the background. A failed read is asked again at the next open.
+    func resumeSubstackFeedTranscript(itemId: String, store: SQLiteSessionStore) {
+        guard SubstackTranscriptLookups.asked.insert(itemId).inserted else { return }
+        Task { [weak self] in
+            guard let summary = try? await StoreReader(store).read({ try $0.loadItemSummary(id: itemId) }),
+                  let lookup = SubstackPodcastTranscript.lookup(for: summary) else {
+                SubstackTranscriptLookups.asked.remove(itemId) // nothing was sent; a later change may give a page
+                return
+            }
+            guard let page = await EpisodePageFetch.download(
+                lookup.page, accept: "text/html", type: "html", maximumBytes: EpisodePageReader.maximumPageBytes) else {
+                SubstackTranscriptLookups.asked.remove(itemId)
+                return
+            }
+            let feeds = await Task.detached(priority: .utility) {
+                SubstackPodcastTranscript.feedURLs(pageHTML: String(decoding: page, as: UTF8.self), postId: lookup.postId)
+            }.value
+            var links: [SourceTranscriptLink] = []
+            for feed in feeds where links.isEmpty {
+                guard let data = await EpisodePageFetch.download(
+                    feed, accept: "application/rss+xml", type: "xml",
+                    maximumBytes: FeedParserLimits.defaultMaximumBytes) else {
+                    SubstackTranscriptLookups.asked.remove(itemId)
+                    continue
+                }
+                links = await Task.detached(priority: .utility) {
+                    SubstackPodcastTranscript.transcriptLinks(feedData: data, postId: lookup.postId)
+                }.value
+            }
+            guard let self else { return }
+            self.hangTelemetry.labels.scoped("substackFeedTranscript") {
+                self.diagnostics["substackFeedTranscript"] = "\(itemId): \(links.count) from the podcast feed"
+                self.scheduleSourceTranscriptImportIfAvailable(links, itemId: itemId)
+            }
+        }
+    }
+
     /// Opening an episode with no chapters reads its page's chapter list (#6304): an episode added before Following
     /// kept show-notes chapters, and shows that list chapters only on the page, get them this way.
     func resumeEpisodePageChapters(itemId: String, store: SQLiteSessionStore) {

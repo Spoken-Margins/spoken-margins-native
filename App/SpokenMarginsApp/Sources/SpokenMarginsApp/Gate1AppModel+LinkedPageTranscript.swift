@@ -22,7 +22,11 @@ extension Gate1AppModel {
     /// verdict (`LinkedPageTranscriptMapper.resume`). A selection that is known not to be a podcast with an untimed
     /// transcript skips the call.
     func lineUpUntimedTranscriptIfNeeded(itemId: String?, kind: PodcastTranscriptFollow.Kind? = nil) {
-        guard let itemId, !itemId.isEmpty, let store, kind == nil || kind == .untimed else { return }
+        guard let itemId, !itemId.isEmpty, let store else { return }
+        if kind == nil || kind == PodcastTranscriptFollow.Kind.none { // no transcript yet: a Substack show's feed may have one
+            resumeSubstackFeedTranscript(itemId: itemId, store: store)
+        }
+        guard kind == nil || kind == .untimed else { return }
         resumeLinkedPageTranscript(itemId: itemId, store: store)
     }
 
