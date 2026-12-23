@@ -522,7 +522,7 @@ extension Gate1AppModel {
         // A friend's voice Add a Margin held, switched to writing (#6777), stays where it is: the written Margin opens at its
         // place (the hand-off moved the source there) and answers it, and the voice plays on after.
         let voiceStaysHeld = playingImportedCommentary != nil && marginCapture.voiceHeldForWriting != nil
-        if explicitReply == nil, !voiceStaysHeld, let playing = playingImportedCommentary, !playing.layer.isStopLayer {
+        if explicitReply == nil, !voiceStaysHeld, let playing = playingImportedCommentary, !playing.layer.isStopLayer || playing.interjection.decision != nil {
             return replyToSharedMargin(playing.interjection, in: playing.layer, inWriting: true)
         }
         guard snapshot.skimBridgeState == nil, playingImportedCommentary == nil || voiceStaysHeld else {
