@@ -245,11 +245,12 @@ public enum GoodPartsSheetWords {
         return "Asked your AI at \(formatter.string(from: date))"
     }
 
-    /// The file name of the app's text of a brought-in item: "<title>.txt", safe for a file name.
+    /// The file name of the app's text of a brought-in item: "<title> (text).txt", safe for a file name. Never the
+    /// title alone, which for a .txt item is its own file's name, so saving it would offer to replace that file (#6885).
     public static func textFileName(title: String) -> String {
         let cleaned = title.trimmingCharacters(in: .whitespacesAndNewlines).map { "/\\:?*\"<>|\n\r\t".contains($0) ? "-" : $0 }
         let trimmed = String(cleaned)
         let base = trimmed.isEmpty ? "Article" : String(trimmed.prefix(80))
-        return base + ".txt"
+        return base + " (text).txt"
     }
 }

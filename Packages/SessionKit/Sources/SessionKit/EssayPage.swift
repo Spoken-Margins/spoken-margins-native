@@ -59,6 +59,8 @@ public struct EssayPage: Equatable, Sendable {
     public var sections: [Section]
     /// Spoken Margins left off because they have no words yet, in collection order.
     public var unwritten: [String]
+    /// Every item kept together, with or without Margins on it: the names the made file must not take (#6885).
+    public var sourceTitles: [String]
 
     public var marginCount: Int { sections.reduce(0) { $0 + $1.entries.count } }
     public var sourceCount: Int { sections.count }
@@ -95,7 +97,8 @@ public struct EssayPage: Equatable, Sendable {
                 citeName: citeName(source.item, title: title), reference: reference(source.item, title: title),
                 entries: entries))
         }
-        return EssayPage(title: title, madeOn: madeOn, sections: sections, unwritten: unwritten)
+        return EssayPage(title: title, madeOn: madeOn, sections: sections, unwritten: unwritten,
+                         sourceTitles: sources.map { displayTitle($0.item) })
     }
 
     // MARK: - Words
@@ -234,10 +237,29 @@ public struct EssayPage: Equatable, Sendable {
         section.isAssignment ? "The assignment: \(section.title)" : section.title
     }
 
-    /// The file's name: the collection's name with characters Files refuses replaced, plus ".docx".
-    public static func fileName(title: String) -> String {
-        let cleaned = collapse(title.map { "/:\\".contains($0) ? "-" : String($0) }.joined())
-        return (cleaned.isEmpty ? "My notes" : String(cleaned.prefix(120))) + ".docx"
+    /// The made file's name without ".docx": the collection's name, with characters Files refuses replaced, and
+    /// "(my Margins)". A collection is often named from the assignment's file, so the name alone would offer to replace
+    /// that file when saved beside it (#6885). Where an item kept together already has this name (an earlier page brought
+    /// back in), it counts up instead.
+    public var fileStem: String {
+        let cleaned = Self.fileSafe(title)
+        // Trimmed after the cut, which can end on a space that a source's cleaned title would not have.
+        let base = cleaned.isEmpty ? "My page" : Self.collapse(String(cleaned.prefix(120)))
+        // A title is its file's name without the extension, or with it: neither may be the made file's.
+        let taken = Set(sourceTitles.map { Self.fileSafe($0).lowercased() })
+        var stem = "\(base) (my Margins)"
+        var number = 2
+        while taken.contains(stem.lowercased()) || taken.contains("\(stem).docx".lowercased()) {
+            stem = "\(base) (my Margins \(number))"
+            number += 1
+        }
+        return stem
+    }
+
+    public var fileName: String { fileStem + ".docx" }
+
+    private static func fileSafe(_ name: String) -> String {
+        collapse(name.map { "/:\\".contains($0) ? "-" : String($0) }.joined())
     }
 
     static func collapse(_ text: String) -> String {
