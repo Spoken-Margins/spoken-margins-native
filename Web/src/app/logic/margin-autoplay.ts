@@ -67,15 +67,22 @@ export function inlineMarginClock(margin: Pick<Margin, 'atSeconds' | 'author'>, 
 /** How near a known length the episode must be for its `ended` to count as the end (the app's 100%, ItemFinishedRule). */
 export const END_SLACK_SECONDS = 1;
 
+/** A length reported at the end this much of the longest one known is a corrected estimate, not a cut-off download. */
+export const CORRECTED_LENGTH_SHARE = 0.9;
+
 /**
  * Whether an `ended` is the episode's real end, which plays the Margins after the others: the episode was playing, and
- * it stopped within a second of the longest length this load has known. A download cut off at 20:00 of 60:00 fires
- * `ended` too, as can a seek onto the end while paused (reopening a finished episode); neither is the end.
+ * it stopped within a second of the longest length this load has known. Or within a second of the length the browser
+ * reports now, when that is only a little shorter (an estimate corrected downwards). A download cut off at 20:00 of
+ * 60:00 fires `ended` too, as can a seek onto the end while paused (reopening a finished episode); neither is the end.
  */
-export function isRealEnd(end: { at: number; longest: number | undefined; wasPlaying: boolean }): boolean {
+export function isRealEnd(end: { at: number; longest: number | undefined; duration?: number; wasPlaying: boolean }): boolean {
   if (!end.wasPlaying || !Number.isFinite(end.at)) return false;
   const longest = copyLength(end.longest);
-  return longest !== undefined && end.at >= longest - END_SLACK_SECONDS;
+  if (longest === undefined) return false;
+  if (end.at >= longest - END_SLACK_SECONDS) return true;
+  const now = copyLength(end.duration);
+  return now !== undefined && now >= longest * CORRECTED_LENGTH_SHARE && end.at >= now - END_SLACK_SECONDS;
 }
 
 /** The Margins that play after the others, in the order they were left (the app gives them one position, `.max`). */

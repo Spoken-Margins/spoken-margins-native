@@ -575,3 +575,20 @@ test('a written Margin that plays after the others is paused and carried on by t
   expect((await plays(page)).slice(before).filter((p) => p.kind === 'episode')).toHaveLength(0);
   expect(Math.abs((await audioTime(page)) - here)).toBeLessThan(1);
 });
+
+// Tapped while a friend's voice is sounding over the held episode: the listener was listening, so the episode carries
+// on after the tapped Margin (#6556).
+test('tapping a Margin that plays after the others while another plays carries the episode on', async ({ page }) => {
+  test.setTimeout(90_000);
+  await watchPlays(page, false);
+  await noAnswerOffer(page);
+  const nowPlaying = await openFile(page, [at('first', 30), at('past', 185)]);
+  const tab = nowPlaying.getByRole('tab', { name: /Margins/ });
+  await startAtLanding(nowPlaying);
+  await expect.poll(async () => (await plays(page)).filter((p) => p.kind === 'clip').length, { timeout: 20_000 }).toBe(1);
+  if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
+  await nowPlaying.getByTestId('mc-row').filter({ hasText: 'Margin past.' }).getByRole('button', { name: 'Play this Margin' }).click();
+  await expect.poll(async () => (await plays(page)).filter((p) => p.kind === 'clip').length, { timeout: 10_000 }).toBe(2);
+  const held = await audioTime(page);
+  await expect.poll(() => audioTime(page), { timeout: 20_000 }).toBeGreaterThan(held + 1);
+});

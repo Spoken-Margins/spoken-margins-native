@@ -44,7 +44,7 @@ export function LaneAnswer({
   const words = answerWords(who);
   return (
     <section className="answer-lane" aria-label={words.title} data-testid="answer-card" data-counts-after={ANSWER_OFFER_COUNTS_AFTER_MS}>
-      <AnswerOfferRow who={who} suffix={withMoment ? ` · ${inlineMarginClock(margin, copyLength(player.duration, player.time))}` : undefined} onSpeak={onSpeak} onType={onType} onLeave={onLeave} />
+      <AnswerOfferRow who={who} suffix={withMoment ? ` · ${inlineMarginClock(margin, copyLength(player.measuredDuration, player.time))}` : undefined} onSpeak={onSpeak} onType={onType} onLeave={onLeave} />
     </section>
   );
 }
@@ -161,7 +161,7 @@ export function AnsweredCard({ margin, who }: { margin: Margin; who: string }) {
   return (
     <section ref={ref} className="answer-card answer-card-still answer-card-answered" aria-label={`${name}’s Margin, being answered`} data-testid="answered-card">
       <p className="answer-card-words">
-        <strong>{name}</strong> {inlineMarginClock(margin, copyLength(player.duration, player.time))}: {margin.text ?? 'A spoken Margin'}
+        <strong>{name}</strong> {inlineMarginClock(margin, copyLength(player.measuredDuration, player.time))}: {margin.text ?? 'A spoken Margin'}
       </p>
     </section>
   );

@@ -278,6 +278,10 @@ test('only the real end plays the Margins after the others', () => {
   assert.equal(isRealEnd({ at: 1200, longest: 3600, wasPlaying: true }), false);
   // A seek onto the end of a finished episode while paused (reopening it).
   assert.equal(isRealEnd({ at: 180, longest: 180, wasPlaying: false }), false);
+  // The estimate was corrected downwards, 185 to 180: that is the end.
+  assert.equal(isRealEnd({ at: 180, longest: 185, duration: 180, wasPlaying: true }), true);
+  // A cut-off download whose reported length drops with it is still not the end.
+  assert.equal(isRealEnd({ at: 1200, longest: 3600, duration: 1200, wasPlaying: true }), false);
   // No known length: no end to compare with.
   assert.equal(isRealEnd({ at: 180, longest: undefined, wasPlaying: true }), false);
 });

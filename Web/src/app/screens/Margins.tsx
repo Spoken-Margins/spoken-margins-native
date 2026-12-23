@@ -180,7 +180,7 @@ export function MarginRow({
   const { toast } = useUi();
   // The copy's length as the player knows it for this episode, else as the episode says (one rule: playsAfterOthers).
   const length =
-    player.episode?.id === margin.episodeId ? copyLength(player.duration, player.time) : copyLength(data.episodes.find((e) => e.id === margin.episodeId)?.durationSeconds);
+    player.episode?.id === margin.episodeId ? copyLength(player.measuredDuration, player.time) : undefined;
   const afterOthers = playsAfterOthers(margin, length);
   const label = margin.text ? margin.text : `Voice Margin, ${formatClock(margin.voice?.durationSeconds ?? 0)} long`;
   const replyLine = margin.author === undefined ? rowLine(margin, parent) : undefined;

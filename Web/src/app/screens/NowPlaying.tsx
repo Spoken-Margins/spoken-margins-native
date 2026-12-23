@@ -279,7 +279,7 @@ export function NowPlaying({
   if (!episode) return null;
   const show = data.shows.find((s) => s.id === episode.showId);
   const margins = data.margins.filter((m) => m.episodeId === episode.id).sort((a, b) => a.atSeconds - b.atSeconds);
-  const rows = marginRows(margins, copyLength(player.duration, player.time));
+  const rows = marginRows(margins, copyLength(player.measuredDuration, player.time));
   // Off for this listen, it opens on Now (#5689), and so it does after a start pressed on the arrival (#5801).
   let tab: PlaybackTab = opensOnMarginsTab(rows) && !player.quiet && !openOnNow ? 'margins' : 'now';
   if (pinnedTab?.episodeId === episode.id) tab = pinnedTab.tab;
@@ -465,7 +465,7 @@ export function NowPlaying({
       },
     }),
     ...(offer && {
-      answer: { who: leading(flow.who), at: inlineMarginClock(offer.margin, copyLength(player.duration, player.time)), words: offer.margin.text ?? 'A spoken Margin' },
+      answer: { who: leading(flow.who), at: inlineMarginClock(offer.margin, copyLength(player.measuredDuration, player.time)), words: offer.margin.text ?? 'A spoken Margin' },
     }),
     ...(sent && { sent: sent.rest }),
     ...(savedSentence !== undefined && { saved: savedSentence }),
@@ -549,7 +549,7 @@ export function NowPlaying({
           {margins.length > 0 && (
             <div className="timeline-ticks" aria-hidden="true">
               {/* A Margin that plays after the others has no place on the track (as in the app, which gives it no time). */}
-              {timelinePosts(margins.filter((m) => !playsAfterOthers(m, copyLength(duration, player.time))), duration, 44 / Math.max(trackWidth, 44)).map((post) => (
+              {timelinePosts(margins.filter((m) => !playsAfterOthers(m, copyLength(player.measuredDuration, player.time))), duration, 44 / Math.max(trackWidth, 44)).map((post) => (
                 <button
                   key={post.margins[0].id}
                   type="button"

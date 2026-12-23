@@ -59,7 +59,7 @@ export function ArrivedStatus({ margins }: { margins: readonly Margin[] }) {
         {line.position && <span> · {line.position}</span>}
       </p>
       <p>
-        {margin.author ? <strong>{margin.author}</strong> : null} {inlineMarginClock(margin, copyLength(player.duration, player.time))}: {words}
+        {margin.author ? <strong>{margin.author}</strong> : null} {inlineMarginClock(margin, copyLength(player.measuredDuration, player.time))}: {words}
       </p>
     </div>
   );
