@@ -550,8 +550,6 @@ extension Gate1AppModel {
         case .refuse(.returnToSource):
             reportFailure("Return to the source before writing a Margin.")
             return
-            reportFailure("Return to the source before writing a Margin.")
-            return
         case .refuse(.sourceNotInLibrary): // the Reply path's own words, so both entries refuse alike
             reportFailure("The source for this shared Margin isn't in your Library.")
             return
