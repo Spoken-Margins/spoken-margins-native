@@ -1319,7 +1319,8 @@ def b_bridge(world, run, job, ctx, cause):
     args = ['--repo', REPO]
     if ctx['github']['event_name'] == 'pull_request_target':
         args += ['--pr', '1', '--action', event['action'], '--label', (event.get('label') or {}).get('name') or '']
-    elif (ctx.get('inputs') or {}).get('pr'):
+    elif (ctx.get('inputs') or {}).get('pr') and \
+            '--pr "$PR"' in (world.tree.root / '.github/workflows/merge-queue-label-bridge.yml').read_text():
         args += ['--pr', '1', '--action', 'edited']
     else:
         args += ['--sweep']

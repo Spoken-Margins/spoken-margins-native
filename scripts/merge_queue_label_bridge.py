@@ -610,10 +610,9 @@ def sweep(github, out):
     pulls = github.open_pulls()
     waiting = [pr for pr in pulls if armed(pr)]
     print(f'{len(waiting)} open PRs carry `{LABEL}` or `{OWNER_TAP}` (or the owner\'s approval)', file=out)
-    # With no `unlabeled` event any more (#6453), a PR whose arming label came off after it was set to merge.
-    # Since #6453 the sweep also repeats a hand-off's take-out (lane_conflicts.py's one-PR dispatch can be lost), by the
-    # same rule as queue(): `membership`.
-    leaving = [pr for pr in pulls if membership(membership_facts(pr))[0] == 'take-out']
+    # And every unarmed PR that is set to merge: one whose arming label came off or was handed off after that (#6453,
+    # `membership` in queue() decides), and a Merge tapped by hand, which a blocking audit must still take out (#6834).
+    leaving = [pr for pr in pulls if not armed(pr) and (pr.get('mergeQueueEntry') or pr.get('autoMergeRequest'))]
     results = []
     for pr in waiting + leaving:
         try:

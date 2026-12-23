@@ -169,6 +169,12 @@ class BlockingAuditTests(unittest.TestCase):
         github, _ = self.queued([self.BLOCKED], armed=False, queued=True)
         self.assertEqual(github.dequeued, ['PR_7'])
 
+    def test_the_sweep_takes_out_a_blocked_merge_tapped_by_hand(self):
+        found = dict(pr(7, armed=False, queued=True), headRefOid=self.HEAD)
+        github = FakeGitHub({7: found}, audits=[self.BLOCKED])
+        run(github, '--sweep')
+        self.assertEqual(github.dequeued, ['PR_7'])
+
     def test_the_sweep_does_not_queue_a_blocked_head(self):
         found = dict(pr(7, armed=True, auto=False), headRefOid=self.HEAD)
         github = FakeGitHub({7: found}, audits=[self.BLOCKED])
@@ -198,9 +204,11 @@ class NeedsFixTests(unittest.TestCase):
         code, out = run(github, '--pr', '7', '--action', 'labeled')
         self.assertEqual((code, github.removed, github.merged), (0, [(7, 'needs-fix')], [7]))
 
-    def test_a_dispatch_for_one_pr_does_not_count_as_re_arming(self):
+    def test_every_run_sweeps_so_a_replaced_pending_run_loses_nothing(self):
+        # One concurrency group: a later dispatch replaces a pending one, which may be an audit's take-out (#6834).
         text = (ROOT / '.github/workflows/merge-queue-label-bridge.yml').read_text()
-        self.assertIn('--pr "$PR" --action edited', text)
+        self.assertIn('--repo "$GH_REPO" --sweep', text)
+        self.assertNotIn('--pr "$PR"', text)
 
     def test_automerge_added_after_needs_fix_is_a_re_arm_the_sweep_reads_from_the_timeline(self):
         # #6453: the `labeled` event no longer starts a run, so the sweep reads the re-arm from the label events.
@@ -717,10 +725,10 @@ class WorkflowTests(unittest.TestCase):
         # A red mark step does not stop the queue step: the bridge holds every unmarked PR itself.
         self.assertEqual(steps[queue]['if'], '${{ !cancelled() }}')
 
-    def test_a_dispatch_for_one_pr_takes_a_number_and_does_not_count_as_re_arming(self):
+    def test_a_dispatch_for_one_pr_takes_only_a_number_and_sweeps(self):
         run = next(step['run'] for step in self.job['steps'] if step.get('name') == 'Queue or unqueue')
         self.assertIn("*[!0-9]*) echo", run)
-        self.assertIn('--pr "$PR" --action edited', run)
+        self.assertIn('--repo "$GH_REPO" --sweep', run)
         self.assertEqual(self.workflow[True]['workflow_dispatch']['inputs']['pr']['default'], '')
 
     def test_no_check_finishing_starts_a_sweep(self):

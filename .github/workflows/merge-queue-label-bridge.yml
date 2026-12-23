@@ -38,7 +38,8 @@
 # So the sweep is the only path. The VPS (ops/dispatch-backstop/) fires `workflow_dispatch` when no run began in the
 # last 15 minutes, and the one daily tick is the last resort, so a PR is queued within about 15 minutes of being armed,
 # not seconds. A shorter cadence is a follow-up that changes the backstop together with its deploy. The script reads
-# from each PR's timeline what the PR events used to say: a re-arm, and a label taken off a PR set to merge. A dispatch with `pr` checks that one PR (lane_conflicts.py's hand-off uses it). There is no
+# from each PR's timeline what the PR events used to say: a re-arm, and a label taken off a PR set to merge. A dispatch with `pr` (the audit and lane_conflicts.py send one) sweeps like any other
+# run. There is no
 # `workflow_run` start: a sweep when any PR's check finishes would race GitHub's removal of a failed group.
 #
 # Second start (#6453 review). A 20-minute cron runs beside the VPS so a PR is still queued, late, when the VPS is
@@ -99,7 +100,8 @@ jobs:
     name: merge queue label bridge
     if: vars.MERGE_QUEUE == 'on'
     # One group for every run: two runs never mark the same removal twice. A pending run is replaced by a newer one,
-    # and a sweep does everything a one-PR run does (a hand-off's label swap is a label taken off a PR set to merge).
+    # so every run does the whole sweep, whatever `pr` says: a replaced run then loses nothing. The audit counts on it
+    # to take a PR with a blocking audit out (#6834), and a one-PR run would also count as the sweep the backstop owes.
     concurrency:
       group: merge-queue-label-bridge
       cancel-in-progress: false
@@ -158,7 +160,7 @@ jobs:
           PR: ${{ inputs.pr }}
         run: |
           case "$PR" in
-            '') python3 scripts/merge_queue_label_bridge.py --repo "$GH_REPO" --sweep ;;
             *[!0-9]*) echo "::error::the pr input must be a PR number"; exit 1 ;;
-            *) python3 scripts/merge_queue_label_bridge.py --repo "$GH_REPO" --pr "$PR" --action edited ;;
           esac
+          if [ -n "$PR" ]; then echo "Dispatched for #$PR; sweeping every PR."; fi
+          python3 scripts/merge_queue_label_bridge.py --repo "$GH_REPO" --sweep
