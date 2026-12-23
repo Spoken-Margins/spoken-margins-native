@@ -104,6 +104,39 @@ public actor GrownNotesWriter {
         try load().destinations[destinationID]?.values.contains { $0.written } ?? false
     }
 
+    /// One Margin a note of this folder holds, and the note's file.
+    public struct Held: Equatable, Sendable {
+        public var itemID: String
+        public var marginID: String
+        public var fileName: String
+        /// Its words are in the note, not only its "Hear this Margin" line.
+        public var holdsWords: Bool
+
+        public init(itemID: String, marginID: String, fileName: String, holdsWords: Bool = true) {
+            self.itemID = itemID
+            self.marginID = marginID
+            self.fileName = fileName
+            self.holdsWords = holdsWords
+        }
+    }
+
+    /// Every Margin this folder's notes hold (#6062): what another folder of the same vault may point at instead of
+    /// writing the words again. In a note the listener has changed, only the Margins whose link is still in it.
+    public func held(destinationID: String, notesFolder: URL, access: URL) throws -> [Held] {
+        let records = try load().destinations[destinationID]?.values.filter(\.written) ?? []
+        let granted = AutomaticMarginWriter.beginAccess(to: access)
+        defer { if granted { AutomaticMarginWriter.endAccess(to: access) } }
+        return records.sorted { $0.noteID < $1.noteID }.flatMap { record -> [Held] in
+            let file = notesFolder.appendingPathComponent(record.fileName)
+            guard let text = try? String(contentsOf: file, encoding: .utf8) else { return [] }
+            let digest = ListeningEdition.digest(text)
+            let still: Set<String>? = digest == record.intended || digest == record.previous ? nil : Set(Self.marginIDs(in: text))
+            return (record.holds.map { ($0, true) } + record.placeholders.map { ($0, false) })
+                .filter { still?.contains($0.0) ?? true }
+                .map { Held(itemID: record.itemID, marginID: $0.0, fileName: record.fileName, holdsWords: $0.1) }
+        }
+    }
+
     /// The file that holds `marginID` in this folder, for "Open in Obsidian" and "Show in Files".
     public func fileName(holding marginID: String, destinationID: String) throws -> String? {
         let records = try load().destinations[destinationID]?.values ?? [:].values
@@ -175,7 +208,13 @@ public actor GrownNotesWriter {
                     linksNotes: destination.linksNotes
                 )
                 var adopted = false
-                for note in planned {
+                // A source note lists the Margin notes, so it is written after them (#5552). A lost record's note under
+                // its name is still taken over first, or the Margins it holds would be written again (rule 10).
+                if let source = planned.first(where: \.asSource), records[source.noteID] == nil,
+                   adopt(source, item: item, folder: notesFolder, records: &records) {
+                    continue
+                }
+                for note in planned.filter({ !$0.asSource }) + planned.filter(\.asSource) {
                     do {
                         let outcome = try write(note, item: item, destination: destination, folder: notesFolder, records: &records, journal: &journal, report: &report)
                         if outcome == .adopted {
@@ -217,7 +256,9 @@ public actor GrownNotesWriter {
         switch note.part {
         case .item:
             markdown = note.asSource
-                ? GrownNote.sourceNote(item: item, holding: note.margins, linksNotes: destination.linksNotes)
+                ? GrownNote.sourceNote(
+                    item: item, holding: note.margins, listing: Self.listing(item: item, records: records, folder: folder),
+                    linksNotes: destination.linksNotes)
                 : GrownNote.itemNote(item: item, margins: note.margins, linksNotes: destination.linksNotes)
             stem = GrownNote.itemStem(title: item.title)
         case .more:
@@ -247,13 +288,7 @@ public actor GrownNotesWriter {
             if SpokenNoteFolderWriter.isTaken(plain), let text = try? String(contentsOf: plain, encoding: .utf8),
                ListeningEdition.digest(text) != digest {
                 if Self.ownerID(in: text) == note.noteID {
-                    // The app's own note from a lost record (a folder removed and added again, a reinstall): it can't be
-                    // told from one the listener edited, so it is closed, holding the Margins it names. No copy (rule 10).
-                    records[note.noteID] = Record(
-                        noteID: note.noteID, itemID: item.id, part: note.part, moreIndex: note.moreIndex, marginID: note.marginID,
-                        fileName: stem + ".md", nameFromWords: true, intended: ListeningEdition.digest(text), previous: nil,
-                        written: true, holds: Self.marginIDs(in: text), placeholders: [], closed: true
-                    )
+                    records[note.noteID] = Self.adoptedRecord(note, item: item, stem: stem, text: text)
                     return .adopted
                 }
                 if note.asSource {
@@ -271,8 +306,9 @@ public actor GrownNotesWriter {
         }
         guard var entry = record else { return .done }
         let file = folder.appendingPathComponent(entry.fileName)
-        let holds = note.margins.filter { $0.usableWords != nil }.map(\.id)
-        let placeholders = note.margins.filter { $0.usableWords == nil }.map(\.id)
+        // A note holds a Margin's words only when they are in it: not while it says where the Margin was filed instead.
+        let holds = note.margins.filter { $0.usableWords != nil && $0.filedIn.isEmpty }.map(\.id)
+        let placeholders = note.margins.filter { $0.usableWords == nil || !$0.filedIn.isEmpty }.map(\.id)
 
         var writeError: Error?
         var skipped = false
@@ -326,6 +362,37 @@ public actor GrownNotesWriter {
         report.saved += 1
         for id in holds + placeholders { report.fileByMargin[id] = entry.fileName }
         return .done
+    }
+
+    /// The app's own note from a lost record (a folder removed and added again, a reinstall): it can't be told from one
+    /// the listener edited, so it is closed, holding the Margins it names. No copy (rule 10).
+    static func adoptedRecord(_ note: GrownNotesPlan.Note, item: GrownItem, stem: String, text: String) -> Record {
+        Record(
+            noteID: note.noteID, itemID: item.id, part: note.part, moreIndex: note.moreIndex, marginID: note.marginID,
+            fileName: stem + ".md", nameFromWords: true, intended: ListeningEdition.digest(text), previous: nil,
+            written: true, holds: marginIDs(in: text), placeholders: [], closed: true
+        )
+    }
+
+    private func adopt(_ note: GrownNotesPlan.Note, item: GrownItem, folder: URL, records: inout [String: Record]) -> Bool {
+        let stem = GrownNote.itemStem(title: item.title)
+        let plain = folder.appendingPathComponent(stem + ".md")
+        guard SpokenNoteFolderWriter.isTaken(plain), let text = try? String(contentsOf: plain, encoding: .utf8),
+              Self.ownerID(in: text) == note.noteID else { return false }
+        records[note.noteID] = Self.adoptedRecord(note, item: item, stem: stem, text: text)
+        return true
+    }
+
+    /// The item's Margin notes that are on disk, in listening order: the open one of a Margin with two.
+    static func listing(item: GrownItem, records: [String: Record], folder: URL) -> [GrownNote.ListEntry] {
+        item.margins.compactMap { margin in
+            let own = records.values
+                .filter { $0.part == .margin && $0.marginID == margin.id && $0.written }
+                .filter { SpokenNoteFolderWriter.isTaken(folder.appendingPathComponent($0.fileName)) }
+                .sorted { ($0.closed ? 1 : 0, $1.noteID) < ($1.closed ? 1 : 0, $0.noteID) }
+                .first
+            return own.map { GrownNote.ListEntry(stem: String($0.fileName.dropLast(3)), margin: margin) }
+        }
     }
 
     /// The first free name for a note: `stem.md`, then `stem 2.md`, … skipping names another record of this folder

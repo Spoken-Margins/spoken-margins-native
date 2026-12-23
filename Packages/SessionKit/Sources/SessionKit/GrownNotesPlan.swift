@@ -69,7 +69,9 @@ public enum GrownNotesPlan {
         // without words stays a placeholder in the closed note (its link still works) and waits.
         for record in records where record.closed {
             for id in record.placeholders where present.contains(id) && holder[id] == nil {
-                if margins.first(where: { $0.id == id })?.usableWords == nil { holder[id] = record.noteID }
+                // So does one filed elsewhere in the vault: its words are in the project's note.
+                let margin = margins.first { $0.id == id }
+                if margin?.usableWords == nil || margin?.filedIn.isEmpty == false { holder[id] = record.noteID }
             }
         }
 
