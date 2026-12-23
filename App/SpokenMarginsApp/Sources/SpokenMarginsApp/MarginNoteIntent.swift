@@ -106,8 +106,10 @@ struct MarginNoteFolderEntity {
 
     var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
 
-    struct MarginNoteFolderQuery: EntityQuery {
+    /// The build refuses the create-note schema unless its folder can be looked up by name.
+    struct MarginNoteFolderQuery: EntityStringQuery {
         func entities(for identifiers: [MarginNoteFolderEntity.ID]) async throws -> [MarginNoteFolderEntity] { [] }
+        func entities(matching string: String) async throws -> [MarginNoteFolderEntity] { [] }
     }
 }
 
