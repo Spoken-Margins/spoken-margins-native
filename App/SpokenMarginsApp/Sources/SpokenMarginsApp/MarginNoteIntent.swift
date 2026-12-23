@@ -2,15 +2,16 @@
 import AppIntents
 import Foundation
 import SessionKit
+import UniformTypeIdentifiers
 
 /// "Make a note in Spoken Margins that says ..." adds a Margin (#4814).
 ///
-/// The App Shortcut phrases need Siri to match a registered sentence, and on the owner's phone (iOS 27.2.1) Siri answered
-/// "Spoken Margins interject" with a description of the app instead. Apple's other route needs no registered sentence:
-/// an intent that adopts one of the system's schemas, which Siri matches to whatever way the listener says it. A Margin is
-/// a short note, so it adopts the notes domain's create-note schema, available from iOS 27.0 with no developer preview
-/// ("App schema domains" and "createNote", Apple). Adopting a schema leaves the App Shortcut phrases in place; only a tool
-/// intent takes them away (`SiriToolTest.swift`).
+/// An App Shortcut phrase works only when Siri matches a registered sentence, and on the owner's phone it has not. Apple's
+/// other route has no registered sentence: an intent that adopts one of the system's schemas, which Siri is meant to
+/// match to a request in the listener's own wording. A Margin is a short note, so this adopts the notes domain's
+/// create-note schema, available from iOS 27.0 outside the Siri AI developer preview ("App schema domains" and
+/// "createNote", Apple). Apple says only a tool intent takes the App Shortcut phrases away (`SiriToolTest.swift`), so they
+/// stay.
 ///
 /// It writes through the same action as Add Margin, so the Margin lands in the running live session, else on what is
 /// playing, else in a quick session. It asks for no unlock (the default policy) and never opens the app.
@@ -20,7 +21,8 @@ import SessionKit
 struct CreateMarginNoteIntent {
     static let openAppWhenRun = false
 
-    /// The schema requires a title, and Siri may make one up: `SiriMarginRoute.noteWords` prefers the body.
+    /// The schema requires a title, and Siri may make one up: `SiriMarginRoute.noteWords` prefers the body. A title that
+    /// was really said is then left out, so the diagnostic says when the two differed.
     var name: AttributedString
     var content: AttributedString?
     var attachments: [IntentFile]
@@ -36,8 +38,14 @@ struct CreateMarginNoteIntent {
         guard let model = await ListeningEditionShortcutBridge.settledModel() else {
             throw AddMarginShortcutError.libraryUnavailable
         }
+        model.recordDeveloperDiagnostic("margin.note_intent", [
+            "hasTitle": String(!name.characters.isEmpty), "hasBody": String(content?.characters.isEmpty == false),
+            "titleInWords": String(words.localizedCaseInsensitiveContains(String(name.characters))),
+        ])
+        // A Margin keeps one picture, so the first one that is a picture is offered.
+        let picture = attachments.first { $0.type?.conforms(to: .image) == true }
         let filed = try await AddMarginShortcutAction.perform(
-            text: words, toItemId: nil, picture: attachments.first.map(ShortcutPicture.init(file:)), in: model
+            text: words, toItemId: nil, picture: picture.map(ShortcutPicture.init(file:)), in: model
         )
         let note = MarginNoteEntity(words: words)
         MarginNoteEntity.recent.append(note)
