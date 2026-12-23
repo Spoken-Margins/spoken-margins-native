@@ -101,6 +101,21 @@ test('#6490: once every Margin is heard and nothing is asked, “A good part nex
   expect(tasterBox!.y).toBeLessThan(offerBox!.y);
   await tasters.scrollIntoViewIfNeeded();
   await shot(page, info, 'cannot-play-6490-tasters');
+  // Hear them again, then the run ends on its own: the section comes back in the room it kept, so the app card under
+  // it never moves (#6478, audit on c822c92). Measured from the bottom of the step card just above the section, so the
+  // status line's own wording (taller while it says how to answer) doesn't count.
+  const above = card.locator('.listen-next');
+  const offerFromRow = async () => {
+    const box = (await above.boundingBox())!;
+    return (await offer.boundingBox())!.y - (box.y + box.height);
+  };
+  const settled = await offerFromRow();
+  await card.getByRole('button', { name: 'Hear them again' }).click();
+  await expect(tasters).toHaveCount(0);
+  expect(await offerFromRow()).toBeCloseTo(settled, 0);
+  await expect(card.getByTestId('listen-status')).toContainText('That was Web fixture’s last Margin.', { timeout: 40_000 });
+  await expect(tasters).toBeVisible();
+  expect(await offerFromRow()).toBeCloseTo(settled, 0);
 });
 
 test('the voice reads the source’s words before each Margin, then the Margin', async ({ page }) => {

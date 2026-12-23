@@ -9,6 +9,13 @@ public enum FriendEndTasters {
     /// How many are offered.
     public static let count = 2
 
+    /// Whether `itemId` is a friend's item: it holds a live layer a friend sent. A stop layer (AI or a person's stops,
+    /// which every taster and "Find the good parts" item carries) is no friend, and nor is a layer the listener removed,
+    /// as `ReplyBackOffer.make` and `friendLayers` read them; the item's end offers a taster only on a friend's item.
+    public static func isFriendItem(_ itemId: String, layers: [ImportedCommentaryLayer]) -> Bool {
+        layers.contains { $0.itemId == itemId && $0.deletedAt == nil && !$0.isStopLayer }
+    }
+
     /// Up to `count` tasters, in a stable rotation of `listings` keyed by `seed` (the item's id, or the link's on the
     /// web), so different friends meet different pairs and one friend meets the same pair each time.
     ///

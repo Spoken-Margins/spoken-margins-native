@@ -65,4 +65,27 @@ final class FriendEndTastersTests: XCTestCase {
         XCTAssertEqual(FriendEndTasters.pick(from: four, seed: "s", itemURL: nil, haveURLs: four.map(\.taster.url)), [])
         XCTAssertEqual(FriendEndTasters.pick(from: [], seed: "s", itemURL: nil, haveURLs: []), [])
     }
+
+    /// Audit on c822c92: a taster's own AI stop layer (and "Find the good parts") made every taster's end offer "A good
+    /// part next". Only a live layer a friend sent makes a friend's item.
+    func testOnlyALiveLayerAFriendSentMakesAFriendsItem() {
+        func layer(_ digest: String, item: String = "item", removed: Bool = false) -> ImportedCommentaryLayer {
+            var layer = ImportedCommentaryLayer(
+                id: digest, itemId: item, packageDigest: digest, packageId: "packet",
+                itemIdentity: SharedItemIdentity(itemType: .podcast, title: "A"),
+                displayLabel: "Dee (synthetic)", importedAt: Date(timeIntervalSince1970: 0))
+            if removed { layer.deletedAt = Date(timeIntervalSince1970: 1) }
+            return layer
+        }
+        let friend = layer("friend-digest")
+        let aiStops = layer(ImportedCommentaryLayer.aiStopsDigestPrefix + "taster")
+        let personStops = layer(ImportedCommentaryLayer.personStopsDigestPrefix + "list")
+        XCTAssertTrue(FriendEndTasters.isFriendItem("item", layers: [friend]))
+        XCTAssertTrue(FriendEndTasters.isFriendItem("item", layers: [aiStops, friend]))
+        XCTAssertFalse(FriendEndTasters.isFriendItem("item", layers: [aiStops]), "a taster's own stops are no friend")
+        XCTAssertFalse(FriendEndTasters.isFriendItem("item", layers: [personStops]))
+        XCTAssertFalse(FriendEndTasters.isFriendItem("item", layers: [layer("friend-digest", removed: true)]), "a removed layer")
+        XCTAssertFalse(FriendEndTasters.isFriendItem("item", layers: [layer("friend-digest", item: "other")]), "another item's")
+        XCTAssertFalse(FriendEndTasters.isFriendItem("item", layers: []))
+    }
 }

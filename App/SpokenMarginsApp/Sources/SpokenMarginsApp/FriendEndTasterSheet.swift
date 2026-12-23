@@ -13,9 +13,9 @@ enum FriendEndTasterOffer {
         // At the end first: the pill draws on every playback tick, and only the end needs the rest.
         guard QuietListen.reachedEnd(progressPercent: model.snapshot.currentPlaybackProgressPercent),
               let itemId = model.snapshot.itemId, !model.connectivity.isOffline,
-              // A friend's item: it holds a friend's Margins layer (as `replyBackOffer` reads them), whether or not the
-              // listener answered any.
-              model.sharedMarginRows.contains(where: { $0.layer.itemId == itemId }) else { return [] }
+              // A friend's item: a live layer a friend sent, whether or not the listener answered any. Stop layers (every
+              // taster's own, "Find the good parts") and removed layers are no friend's (`FriendEndTasters.isFriendItem`).
+              FriendEndTasters.isFriendItem(itemId, layers: model.sharedMarginRows.map(\.layer)) else { return [] }
         let all = drawer.tasterListings
         guard !all.isEmpty else { return [] }
         let itemURL = model.libraryItems.first(where: { $0.id == itemId })?.sourceURL

@@ -6,8 +6,8 @@
 import './FriendEndTasters.css';
 import { FRIEND_END_TITLE, OPEN_AT_PART, minutesFromStop, passageUrl, pickTasters } from '../logic/friend-end-tasters.ts';
 
-export function FriendEndTasters(props: { seed: string; itemUrl?: string | undefined; onOpen?: () => void }) {
-  const tasters = pickTasters(props.seed, props.itemUrl);
+export function FriendEndTasters(props: { seed: string; itemUrl?: string | undefined; haveUrls?: readonly string[]; onOpen?: () => void }) {
+  const tasters = pickTasters(props.seed, props.itemUrl, props.haveUrls);
   if (tasters.length === 0) return null;
   return (
     <section className="friend-tasters" aria-labelledby="friend-tasters-title" data-testid="friend-tasters">
