@@ -1730,7 +1730,7 @@
   },
   {
    "id": "margins-away-help",
-   "name": "Help: Without the screen (every way to make a Margin away from the screen)",
+   "name": "Help: Ways to add a Margin (the four kinds and every way to make one)",
    "job": "learn how the app works",
    "use_cases": [
     "podcasts",
@@ -1750,7 +1750,7 @@
    },
    "output": {
     "kind": "in_app",
-    "what": "one page naming each way to make a Margin away from the screen",
+    "what": "one page naming the kinds of Margin and each way to make one",
     "returns_via": null,
     "terminal": null
    },
@@ -1775,7 +1775,53 @@
    "status": "built",
    "notes": "Help › Margins and Settings › Listening (under Headphone double-press). Landing picture: live session, else what's playing, else a quick session. Rows: Siri, Action Button or Back Tap, Headphones (same stored setting as Settings), Lock Screen, Apple Watch (paired only), Margins from screenshots, Your own shortcut.",
    "role": "control",
-   "distinct_because": "the ways to make Margins away from the screen; the tour and welcome teach the first Margin on screen"
+   "distinct_because": "every kind and way in one place; the tour and welcome teach only the first Margin on screen"
+  },
+  {
+   "id": "margin-way-tip",
+   "name": "Tip after a save: one other way to make a Margin",
+   "job": "learn how the app works",
+   "use_cases": [
+    "podcasts",
+    "all"
+   ],
+   "stage": "familiar",
+   "shown_from": "familiar",
+   "needs": [
+    "pod.answered"
+   ],
+   "before": "pod.answered",
+   "after": "pod.listening",
+   "entry": {
+    "screen": "PlaybackScreen",
+    "taps_from_launch": 1,
+    "cite": "App/SpokenMarginsApp/Sources/SpokenMarginsApp/PlaybackMarginWayTipCard.swift:1"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "a dismissible card naming one other way, with a link to the page or the set-up steps",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "margins-away-help"
+   ],
+   "fed_by": [
+    "record-margin-button"
+   ],
+   "siblings": [
+    "margins-away-help"
+   ],
+   "origin": {
+    "issue": "#6809",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#6809 Design 2026-12-22"
+   },
+   "status": "built",
+   "notes": "Never after the first Margin; at most one new tip a day; retired by its close button, its link, use of that way, or three showings. No Siri tip (#4814).",
+   "role": "step",
+   "distinct_because": "offers one way at the moment it is useful; the page lists them all"
   },
   {
    "id": "hidden-senders",

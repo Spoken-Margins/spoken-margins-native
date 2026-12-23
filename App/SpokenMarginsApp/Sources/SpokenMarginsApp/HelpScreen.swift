@@ -129,7 +129,7 @@ struct HelpScreen: View {
                     Text("Hands-free ending: say \"stop margin\" or \"end margin\" when you're done. Pauses never end a Margin.")
                     // #5877: Siri, the Action Button, headphones, the Lock Screen, the Watch, screenshots and your own
                     // shortcut, with where the Margin lands, are one page now.
-                    NavigationLink { MarginsAwayHelp().miniPlayerKeepOut() } label: { Text("Margins without the screen") }
+                    NavigationLink { MarginsAwayHelp().miniPlayerKeepOut() } label: { Text(MarginsAwayHelp.title) }
                         .accessibilityIdentifier("help.marginsAway.link")
                 }
                 if WatchMarginReceiver.watchSupported {
