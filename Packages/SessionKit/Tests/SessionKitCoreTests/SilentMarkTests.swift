@@ -190,3 +190,13 @@ extension SilentMarkTests {
         XCTAssertEqual(saved.createdAt, mark.createdAt)
     }
 }
+
+extension SilentMarkTests {
+    func testTheAnswerPicksALineOnlyWhenOneClearlyFits() {
+        let lines = [MarkLine(text: "Data is the hard part of learning."), MarkLine(text: "More robots always beats a better model.")]
+        XCTAssertEqual(MarkPassage.line(matching: "I doubt MORE ROBOTS help", in: lines), 1)
+        XCTAssertNil(MarkPassage.line(matching: "robots", in: lines), "one shared word is not enough")
+        XCTAssertNil(MarkPassage.line(matching: "hard data, more robots", in: lines), "a tie picks nothing")
+        XCTAssertNil(MarkPassage.line(matching: "", in: lines))
+    }
+}

@@ -402,13 +402,13 @@ struct InterjectionDetailView: View {
                     LabeledContent("Nearby words", value: anchorContextStatusLabel(current))
                     Text("Before")
                         .font(.headline)
-                    Text(anchorContextText(current.anchor.anchorBefore, status: current.captureKind == .written ? .unavailable : current.anchorContextStatus))
+                    Text(anchorContextText(current.anchor.anchorBefore, status: current.captureKind == .written && current.keepsSourceWords != true ? .unavailable : current.anchorContextStatus))
                         .textSelection(.enabled)
                     Text("After")
                         .font(.headline)
-                    Text(anchorContextText(current.anchor.anchorAfter, status: current.captureKind == .written ? .unavailable : current.anchorContextStatus))
+                    Text(anchorContextText(current.anchor.anchorAfter, status: current.captureKind == .written && current.keepsSourceWords != true ? .unavailable : current.anchorContextStatus))
                         .textSelection(.enabled)
-                    if current.captureKind != .written, current.anchorContextStatus == .unavailable {
+                    if current.captureKind != .written || current.keepsSourceWords == true, current.anchorContextStatus == .unavailable {
                         Button("Retry Finding Source Words") {
                             model.retryAnchorContext(current)
                         }

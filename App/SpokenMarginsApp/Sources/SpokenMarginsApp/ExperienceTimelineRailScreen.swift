@@ -151,6 +151,11 @@ struct ExperienceTimelineRailScreen: View {
                     refreshClips(for: model.selectedItem)
                 }
             }
+            .onReceive(model.markCenter.$unanswered.dropFirst().receive(on: DispatchQueue.main)) { _ in
+                rebuildRows(from: model.selectedItem)
+            }
+            // Standing alone there is no player to present the questions.
+            .modifier(MarkQuestionsCover(center: model.markCenter, fromPlayer: true, enabled: onReturnToPlayback == nil))
             .onChange(of: model.selectedItem.id) { _, _ in
                 // A new item starts again: only its playing chapter open, no hand toggles carried over (#4586).
                 folding = TimelineChapterFolding()
@@ -570,6 +575,17 @@ struct ExperienceTimelineRailScreen: View {
                 )
             )
         }
+        // Silent marks sit beside the words they were made on (#6854).
+        for mark in model.markCenter.unanswered where mark.itemId == item.id && mark.targetType == .item {
+            let position = InterjectionPositionPresentation.sortPercent(for: mark, durationMs: item.mediaDurationMs)
+            result.append(TimelineRailEntry(
+                id: "mark.\(mark.id)", position: position, rank: 1, provenance: .myMargin,
+                title: mark.mark?.markedText.map { "“\($0)”" } ?? "The words aren't in yet.",
+                detail: "", action: .mark(mark),
+                precisePosition: preciseSourcePosition(mark, in: item, durationMs: knownDuration),
+                positionLabel: TimelinePositionLabel.label(kind: kind, startMs: mark.anchor.mediaTimeMs, percent: position),
+                kindLabel: MarkText.name(mark.mark?.stance), kindSystemImage: MarkText.glyph(mark.mark?.stance)))
+        }
         result = threadingReplies(in: result, item: item)
 
         var children: [String: [TimelineRailEntry]] = [:]
@@ -891,6 +907,8 @@ struct ExperienceTimelineRailScreen: View {
         case .margin(let row):
             model.recordTimelineInterjectionViewed(interjectionId: row.interjection.id)
             selectedMargin = row
+        case .mark(let mark):
+            model.openQuestions([mark], countsAsRound: false, fromPlayer: true)
         case .turn(let turn):
             model.playTurn(turn, fromTimeline: true)
         case .turnChapter(let turn, let chapter):
@@ -900,6 +918,9 @@ struct ExperienceTimelineRailScreen: View {
 
     @ViewBuilder
     private func details(for action: TimelineRailEntry.Action) -> some View {
+        if case .mark(let mark) = action {
+            Button("Delete mark", systemImage: "trash", role: .destructive) { model.deleteMark(mark) }
+        }
         if case .sharedMargin(let row) = action {
             Button("Shared Margin details", systemImage: "info.circle") { selectedSharedMargin = row }
         }
@@ -1024,6 +1045,7 @@ struct TimelineRailEntry: Identifiable, Equatable {
         /// A note read where it is cited (#3777).
         case footnote(FootnoteTimelineEntry)
         case margin(MarginRow)
+        case mark(Interjection)
         case sharedMargin(SharedMarginRow)
         case turn(ConversationTurn)
         case turnChapter(ConversationTurn, Chapter)
@@ -1139,7 +1161,7 @@ struct TimelineRailEntry: Identifiable, Equatable {
         case .sourceElement(let element): .sourceElement(kind: element.kind, linkHost: element.timelineLinkHost)
         case .linkRun(let run): .linkRun(count: run.elements.count, sharedHost: run.sharedHost)
         case .turnChapter: .turnChapter
-        case .sourceText, .footnote, .listeningMapScene, .margin, .sharedMargin, .turn: .full
+        case .sourceText, .footnote, .listeningMapScene, .margin, .mark, .sharedMargin, .turn: .full
         }
     }
 
@@ -1147,6 +1169,7 @@ struct TimelineRailEntry: Identifiable, Equatable {
         switch action {
         case .sharedMargin(let row): "timeline.sharedMargin.\(row.id)"
         case .margin(let row): "timeline.interjection.\(row.interjection.id)"
+        case .mark(let mark): "timeline.mark.\(mark.id)"
         case .turn(let turn): "timeline.turn.play.\(turn.id)"
         case .turnChapter(let turn, let chapter): "timeline.turnChapter.jump.\(turn.id).\(chapter.id)"
         case .chapter(let chapter): "timeline.chapter.jump.\(chapter.id)"

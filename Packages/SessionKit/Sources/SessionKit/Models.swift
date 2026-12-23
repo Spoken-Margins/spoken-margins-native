@@ -1484,6 +1484,9 @@ public struct Interjection: Codable, Equatable, Sendable {
     public var paperRole: PaperNoteRole? = nil
     /// Set on a silent mark, answered or not (#6854). Local to the listener; packets build their own Margin shape.
     public var mark: MarginMark? = nil
+    /// A written Margin made since #6854 asks for the source's words around it, as a spoken one does. Older written
+    /// Margins carry nothing and are left alone, or they would all start transcribing at once.
+    public var keepsSourceWords: Bool? = nil
     /// Where a Margin moved from a live session came from (#4233). Not in the stored row and not part of `==`: the store
     /// attaches it from a record of its own on every read, so a build that predates it still reads and saves the row
     /// unchanged. Nil for every Margin made on the item.
@@ -1504,6 +1507,7 @@ public struct Interjection: Codable, Equatable, Sendable {
         case paperRole
         case tidyDecision
         case mark
+        case keepsSourceWords
     }
 
     public init(

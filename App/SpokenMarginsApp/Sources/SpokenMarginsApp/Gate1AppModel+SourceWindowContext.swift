@@ -239,6 +239,11 @@ extension Gate1AppModel {
         // A silent mark never raises the speech-recognition question (#3793, #6854): without an answer already given,
         // its words wait for a transcript.
         if interjection.mark != nil, !SpeechRecognitionAccess.isAuthorized { return }
+        // A written Margin never asks either; with no answer yet its row says there are no words, not "coming".
+        if interjection.keepsSourceWords == true, !SpeechRecognitionAccess.isAuthorized {
+            markSourceWindowUnavailable(interjection, diagnostic: "skipped:speech_not_authorized")
+            return
+        }
         let transcriptionURL = (item.media?.sourceType == .nativeMediaFile ? resolvedOwnedAudiobookURL(for: item) : nil)
             ?? importedPodcastRecipientLocalURLs[item.id]
             ?? podcastDownloadCoordinator?.validatedLocalURL(for: item.id)

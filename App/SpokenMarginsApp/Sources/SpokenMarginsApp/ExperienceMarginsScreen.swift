@@ -153,6 +153,8 @@ struct ExperienceMarginsScreen: View, Equatable {
                     if inputs.query.filter == .shared { sharedCollection(inputs) } else {
                         collection(inputs).environment(\.marginFilingScreen, "marginsTab") // chips per visit (#6061)
                     }
+                    // After the Margins, so a new mark never pushes anything above it (#6478).
+                    if inputs.query == MarginCollectionQuery() { AllMarksSection(center: model.markCenter) }
                 }
                 .padding(.horizontal, horizontalSizeClass == .regular ? 28 : 16)
                 .padding(.vertical, 12)

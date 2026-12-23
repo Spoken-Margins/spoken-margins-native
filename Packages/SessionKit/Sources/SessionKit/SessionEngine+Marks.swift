@@ -67,8 +67,17 @@ extension SessionEngine {
             mark.fillMarkLines(from: MarkLineSource(text: text), delayMs: markDelayMs)
         }
         try repository.saveInterjection(mark)
+        keepHeardWords(for: mark)
         lastMark = mark
         return mark
+    }
+
+    /// A stream can't be cut after the fact, so the player is asked to keep the audio around this place (#6854).
+    func keepHeardWords(for interjection: Interjection) {
+        guard interjection.targetType == .item, let anchorMs = interjection.anchor.mediaTimeMs else { return }
+        _ = audio.captureHeardAudio(PostResumeAudioSampleRequest(
+            interjectionId: interjection.id, sessionId: interjection.sessionId, itemId: interjection.itemId,
+            anchorMediaTimeMs: anchorMs, targetDurationMs: 60_000))
     }
 
     /// The marks of one item still unanswered, for the player's lists.
@@ -121,6 +130,7 @@ extension SessionEngine {
             interjection.transcript = text
             interjection.displayText = text
             interjection.mark?.answeredAt = time
+            interjection.takeLineFromAnswer(text)
         }
     }
 }
@@ -141,6 +151,13 @@ extension Interjection {
         record.lines = found.lines
         mark = record
         moveMark(to: guess)
+    }
+
+    /// What the listener said moves the highlight to the line it is about. A line they tapped stays.
+    mutating func takeLineFromAnswer(_ answer: String) {
+        guard let record = mark, record.answeredAt != nil, record.listenerChoseLine != true, let lines = record.lines,
+              let index = MarkPassage.line(matching: answer, in: lines) else { return }
+        moveMark(to: index)
     }
 
     /// Makes line `index` the marked one: the anchor's place and the words either side of it.

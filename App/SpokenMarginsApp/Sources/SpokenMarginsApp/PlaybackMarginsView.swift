@@ -73,7 +73,6 @@ struct PlaybackMarginsView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("margins.screen")
-        .modifier(MarkQuestionsCover(center: model.markCenter, fromPlayer: true))
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
         // Another item on the same screen is a new visit: the old item's holds go, and they go for the item drawn.
         .task(id: source.itemId) {

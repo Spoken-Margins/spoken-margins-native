@@ -66,6 +66,19 @@ public enum MarkPassage {
         return (lines, intoSpoken || lines.count == 1 ? lines.count - 1 : lines.count - 2)
     }
 
+    /// The line the listener's own answer is about, or nil unless one line clearly fits: it shares at least two words
+    /// of four letters or more with the answer, and more than any other line does.
+    public static func line(matching answer: String, in lines: [MarkLine]) -> Int? {
+        func words(_ text: String) -> Set<String> {
+            Set(text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+                .split { !$0.isLetter && !$0.isNumber }.filter { $0.count >= 4 }.map(String.init))
+        }
+        let said = words(answer)
+        let scores = lines.map { words($0.text).intersection(said).count }
+        guard let best = scores.max(), best >= 2, scores.filter({ $0 == best }).count == 1 else { return nil }
+        return scores.firstIndex(of: best)
+    }
+
     /// The delay the listener's own corrections show: the middle of the last twenty.
     public static func learnedDelayMs(from corrections: [Int]) -> Int {
         let recent = corrections.suffix(20).sorted()

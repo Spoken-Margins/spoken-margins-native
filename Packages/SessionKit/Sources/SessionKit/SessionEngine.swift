@@ -64,7 +64,7 @@ public final class SessionEngine {
     /// `publisherAudioRetryInterval` (the network may be back) or when the record names another recording.
     private var publisherAudioUnavailable: [String: (audioURL: String, failedAt: Date)] = [:]
     private static let publisherAudioRetryInterval: TimeInterval = 10 * 60
-    private let audio: AudioPlaybackClient
+    let audio: AudioPlaybackClient
     let recorder: RecordingClient
     private var marginCaptureTiming: MarginCaptureTiming?
     private let transcriber: TranscriptionClient
@@ -2348,6 +2348,9 @@ public final class SessionEngine {
     /// How long after a line ends this listener's taps come, learned from the lines they corrected.
     public var markDelayMs = MarkPassage.defaultDelayMs
 
+    /// The written Margin the last Save stored, so the app can ask for its source words.
+    public private(set) var lastSavedWrittenInterjection: Interjection?
+
     @discardableResult
     public func saveWrittenInterjection(captureId: String, text: String) throws -> SessionSnapshot {
         playbackRequestedAt = now(); defer { playbackRequestedAt = nil } // the resume's first audio counts from here (#357)
@@ -2378,13 +2381,23 @@ public final class SessionEngine {
             status: "active",
             // Written capture does not schedule transcription. A missing
             // cached context is unavailable, never pending background work.
+            // A place in audio with no words cached asks for them, as a spoken Margin does (#6854).
             anchorContextStatus: capture.anchor.mediaTimeMs == nil
                 || !capture.anchor.anchorBefore.isEmpty
-                || !capture.anchor.anchorAfter.isEmpty ? .ready : .unavailable,
+                || !capture.anchor.anchorAfter.isEmpty ? .ready : .pending,
             captureKind: .written,
             replyTo: capture.replyTo
         )
-        try repository.saveInterjection(marginRedirect?(interjection) ?? interjection)
+        var written = interjection
+        if written.anchorContextStatus == .pending, written.targetType == .item {
+            written.keepsSourceWords = true
+        } else if written.anchorContextStatus == .pending {
+            written.anchorContextStatus = .unavailable
+        }
+        let stored = marginRedirect?(written) ?? written
+        try repository.saveInterjection(stored)
+        if stored.keepsSourceWords == true { keepHeardWords(for: stored) }
+        lastSavedWrittenInterjection = stored
         return closeWrittenCapture(capture, session: session)
     }
 
@@ -3587,6 +3600,7 @@ public final class SessionEngine {
             interjection.cleanedTranscript = nil
             interjection.tidyDecision = nil // new words, so a new proposal may be offered (#4339)
             interjection.displayText = transcript
+            interjection.takeLineFromAnswer(transcript)
         }
         return snapshot
     }
@@ -3605,6 +3619,7 @@ public final class SessionEngine {
             interjection.cleanedTranscript = nil
             interjection.tidyDecision = nil // new words, so a new proposal may be offered (#4339)
             interjection.displayText = alignedTranscript.text
+            interjection.takeLineFromAnswer(alignedTranscript.text)
         }
         return snapshot
     }

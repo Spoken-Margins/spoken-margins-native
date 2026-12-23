@@ -619,6 +619,10 @@ extension Gate1AppModel {
             marginCapture.closeDraft()
             clearWrittenMarginJournal(captureId: draft.capture.id)
             if draft.priorWasPlaying { streamingSpeechQueue.resumeAfterInterjection() }
+            // A written Margin on audio with no words cached asks for them, as a spoken one does (#6854).
+            if let made = engine.lastSavedWrittenInterjection, made.keepsSourceWords == true {
+                scheduleSourceWindowContextIfNeeded(for: made)
+            }
             refreshSelectedItemInBackground()
             refreshMarginRowsInBackground(forItem: draft.capture.itemId)
             recordLandmarkClipsForNewestMargin() // #6017

@@ -5,9 +5,11 @@ import SwiftUI
 struct MarkRowView: View {
     @EnvironmentObject private var model: Gate1AppModel
     let mark: Interjection
+    /// False on the Margins tab, which the player covers: only one of the two presents the questions.
+    var fromPlayer = true
 
     var body: some View {
-        Button { model.openQuestions([mark], countsAsRound: false, fromPlayer: true) } label: {
+        Button { model.openQuestions([mark], countsAsRound: false, fromPlayer: fromPlayer) } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Label("\(MarkText.name(mark.mark?.stance)) · \(MarkText.place(mark))", systemImage: MarkText.glyph(mark.mark?.stance))
                     .font(.caption.weight(.semibold))
@@ -32,7 +34,7 @@ struct MarkRowView: View {
                 else { _ = model.seekText(toCharOffset: mark.anchor.startChar) }
             }
         }
-        Button("Say what you meant") { model.openQuestions([mark], countsAsRound: false, fromPlayer: true) }
+        Button("Say what you meant") { model.openQuestions([mark], countsAsRound: false, fromPlayer: fromPlayer) }
         Menu("Change to…") {
             ForEach(MarkStance.allCases, id: \.self) { stance in
                 if stance != mark.mark?.stance {
@@ -58,6 +60,45 @@ struct ItemMarksSection: View {
             ForEach(marks, id: \.id) { MarkRowView(mark: $0) }
         }
         .onAppear { model.refreshMarks() }
+    }
+}
+
+/// The marks near the playhead, under Nearby Margins.
+struct NearbyMarks: View {
+    static let reachMs = 120_000
+    static let limit = 2
+
+    @ObservedObject var center: MarkCenter
+    let itemId: String
+    let playheadMs: Int
+
+    var body: some View {
+        let near = center.unanswered
+            .filter { $0.itemId == itemId && abs(($0.anchor.mediaTimeMs ?? Int.max / 2) - playheadMs) <= Self.reachMs }
+            .sorted { abs(($0.anchor.mediaTimeMs ?? 0) - playheadMs) < abs(($1.anchor.mediaTimeMs ?? 0) - playheadMs) }
+        ForEach(near.prefix(Self.limit), id: \.id) { MarkRowView(mark: $0) }
+    }
+}
+
+/// Every unanswered mark, at the end of the Margins tab's own list.
+struct AllMarksSection: View {
+    @ObservedObject var center: MarkCenter
+
+    var body: some View {
+        if !center.unanswered.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Marks").font(.headline).accessibilityAddTraits(.isHeader)
+                ForEach(center.unanswered.reversed(), id: \.id) { mark in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(center.titles[mark.itemId] ?? "").font(.caption).foregroundStyle(AppColors.secondaryText)
+                        MarkRowView(mark: mark, fromPlayer: false)
+                    }
+                }
+            }
+            .padding(.top, 20)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("margins.marks.list")
+        }
     }
 }
 
@@ -126,11 +167,13 @@ struct MarkRoundHost: ViewModifier {
 struct MarkQuestionsCover: ViewModifier {
     @ObservedObject var center: MarkCenter
     let fromPlayer: Bool
+    /// False where another view on screen already presents for this side.
+    var enabled = true
 
     func body(content: Content) -> some View {
         content.trackedFullScreenCover(item: Binding(
-            get: { center.round?.fromPlayer == fromPlayer ? center.round : nil },
-            set: { if $0 == nil { center.round = nil } }
+            get: { enabled && center.round?.fromPlayer == fromPlayer ? center.round : nil },
+            set: { if $0 == nil, enabled { center.round = nil } }
         )) { round in
             MarkQuestionsScreen(center: center, round: round, close: { center.round = nil }).id(round.id)
         }

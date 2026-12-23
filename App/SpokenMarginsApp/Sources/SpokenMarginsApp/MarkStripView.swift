@@ -19,6 +19,8 @@ struct MarkStripSlot: View {
                     .padding(.bottom, 8 + lift)
             }
         }
+        // The player's questions are presented here: mounted on every pane (Now, Timeline and Margins rows open them).
+        .modifier(MarkQuestionsCover(center: center, fromPlayer: true))
         // Opening the player takes the words off the Lock Screen card: the choice is here now.
         .onAppear { if MarkLockScreenCard.mark != nil { model.showOnMarkCard(nil) } }
         .onChange(of: model.snapshot.itemId) {
