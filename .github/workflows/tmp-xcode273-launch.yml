@@ -1,0 +1,53 @@
+# TEMPORARY (#6858): does a Release app built by Xcode 27.3 with the Siri tools still launch on older iOS?
+# No secrets. Removed again once it has run.
+name: tmp-xcode273-launch
+on:
+  push:
+    branches: [claude/project-thread-rdvsol]
+    paths: [.github/workflows/tmp-xcode273-launch.yml]
+permissions:
+  contents: read
+env:
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+jobs:
+  launch:
+    runs-on: xcode-27
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        continue-on-error: true
+        with:
+          path: ${{ github.workspace }}/.build/spm
+          key: phone-spm-${{ hashFiles('SpokenMarginsNative.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved', 'Packages/SessionKit/Package.resolved') }}
+          restore-keys: phone-spm-
+      - name: Fetch LFS files
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" lfs pull
+      - run: bash scripts/ci-xcodegen.sh tmp
+      - name: Build with the tools on, launch on iOS 27.x then 26
+        env:
+          SM_SPM_DIR: ${{ github.workspace }}/.build/spm
+        run: |
+          sed -i '' 's/^    SM_SIRI_TOOLS: NO$/    SM_SIRI_TOOLS: YES/' project.yml
+          grep -n 'SM_SIRI_TOOLS:' project.yml
+          xcrun simctl list runtimes
+          SM_LANE_IOS_MAJOR=27 python3 scripts/release_launch.py run --part build --sha "$GITHUB_SHA" --out out27.json --evidence "$PWD/out/27" || true
+          cat out27.json || true
+          bash scripts/ci-ios-runtime.sh tmp || true
+          SM_LANE_IOS_MAJOR=26 python3 scripts/release_launch.py run --part build --sha "$GITHUB_SHA" --out out26.json --evidence "$PWD/out/26" || true
+          cat out26.json || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: xcode273-launch
+          path: |
+            out27.json
+            out26.json
+            out/
+          retention-days: 3
