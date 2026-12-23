@@ -84,6 +84,17 @@ public enum SiriMarginRoute: Equatable, Sendable {
         [confirmation(named: name), picture.sentence].compactMap { $0 }.joined(separator: " ")
     }
 
+    /// The Margin's words out of a note Siri wrote (#4814). The system's note action always fills in a title, often one it
+    /// made up, so the body is the Margin whenever there is one; "add a note in Spoken Margins: check the 1970s chart" can
+    /// also arrive as a title with no body, and then the title is what was said. Nil when both are blank.
+    public static func noteWords(title: String, body: String?) -> String? {
+        for candidate in [body ?? "", title] {
+            let words = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !words.isEmpty { return words }
+        }
+        return nil
+    }
+
     public static let emptyText = "The Margin was empty, so nothing was saved."
     public static let writingInProgress = "You're already writing a Margin in Spoken Margins. Save or cancel it, then ask again."
     /// Only for the narrow case where the player's session ended between the decision and the save: the route itself no

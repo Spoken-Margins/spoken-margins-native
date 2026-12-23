@@ -1,30 +1,28 @@
 import Foundation
 import XCTest
+import SessionKitTestInputs
 @testable import SessionKit
 
-/// `Contracts/fixtures/link-policy/shareable-links.json` holds the links ShareableLinkPolicy keeps and the ones it
-/// leaves out. The web port (`Web/src/packet/links.ts`) and the relay's Go port
-/// (`research/B4/server/internal/relay/shareable.go`, which decides what the relay may cache) read the same table, so
-/// the three can't drift (#6458).
+/// #6458, #6555: one table of links for every port of the rule (`Contracts/fixtures/link-policy/shareable-links.json`).
+/// The web test, the packet reader's test and the relay's Go port (`research/B4/server/internal/relay/shareable.go`,
+/// which decides what the relay may cache) read the same file, so a homemade public podcast or a paid feed reads the
+/// same in all of them.
 final class ShareableLinkPolicySharedTableTests: XCTestCase {
     private struct Table: Decodable {
-        var shareable: [String]
-        var `private`: [String]
+        let shareable: [String]
+        let `private`: [String]
     }
 
     func testEveryRowOfTheSharedTable() throws {
-        let url = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Contracts/fixtures/link-policy/shareable-links.json")
-        let table = try JSONDecoder().decode(Table.self, from: Data(contentsOf: url))
-        XCTAssertFalse(table.shareable.isEmpty)
-        XCTAssertFalse(table.private.isEmpty)
+        let data = try Data(contentsOf: TestInputs.url(.contracts, "fixtures/link-policy/shareable-links.json"))
+        let table = try JSONDecoder().decode(Table.self, from: data)
+        XCTAssertGreaterThan(table.shareable.count, 100)
+        XCTAssertGreaterThan(table.private.count, 200)
         for link in table.shareable {
-            XCTAssertEqual(ShareableLinkPolicy.shareableLink(link), link, "shareable: \(link)")
+            XCTAssertEqual(ShareableLinkPolicy.shareableLink(link), link, "a public link was withheld")
         }
         for link in table.private {
-            XCTAssertNil(ShareableLinkPolicy.shareableLink(link), "private: \(link)")
+            XCTAssertNil(ShareableLinkPolicy.shareableLink(link), "a private link was let through: \(link)")
         }
     }
 }

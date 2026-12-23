@@ -32,7 +32,6 @@ import re
 import sys
 import unicodedata
 import urllib.parse
-import uuid
 import zipfile
 import zlib
 
@@ -319,23 +318,46 @@ def is_https_url(value):
 # ShareableLinkPolicy (SessionKit): the exporter drops a link that carries an access secret or names a paid feed.
 # The importer does not re-check, so a packet holding one still opens; this reader warns.
 PRIVATE_HOST_SUFFIXES = ('patreon.com', 'patreonusercontent.com', 'supercast.com', 'supercast.tech',
-                         'supportingcast.fm', 'memberful.com', 'memberfulcontent.com')
+                         'supportingcast.fm', 'memberful.com', 'memberfulcontent.com',
+                         'subscribers.transistor.fm', 'subscribe.transistor.fm')
 PRIVATE_PATH_MARKERS = frozenset({'private', 'premium', 'paid', 'subscriber', 'subscribers', 'member', 'members',
                                   'patron', 'patrons', 'supporter', 'supporters'})
 CREDENTIAL_QUERY_FRAGMENTS = ('token', 'auth', 'key', 'secret', 'sig', 'hash', 'pass', 'pwd', 'session',
                               'credential', 'jwt', 'expire', 'policy', 'hmac', 'access')
 PUBLIC_HEX_IDENTIFIER_FEED_HOSTS = ('rss.amperwave.net',)
+# The false-alarm rules of #6555, as ShareableLinkPolicy.swift explains them. All ports are tested on
+# Contracts/fixtures/link-policy/shareable-links.json. This one reads a link as written: no percent-decoding, no fragment.
+ORDINARY_NAME_WORDS = frozenset({
+    'keyword', 'keywords', 'keyboard', 'keyboards', 'keynote', 'keynotes', 'keyframe', 'keyframes',
+    'monkey', 'monkeys', 'turkey', 'donkey', 'hockey', 'jockey', 'whiskey',
+    'author', 'authors', 'passage', 'passages', 'passenger', 'passengers', 'compass', 'passion',
+    'hashtag', 'hashtags', 'design', 'designs', 'designer', 'designers', 'insight', 'insights', 'signal', 'signals',
+    'accessibility', 'accessory', 'accessories'})
+PUBLIC_SHARE_PARAMETERS = (
+    (('dropbox.com', 'www.dropbox.com', 'dl.dropboxusercontent.com'), ('scl',), ('rlkey',)),
+    (('drive.google.com', 'docs.google.com', 'drive.usercontent.google.com'), ('uc', 'open', 'download', 'file'),
+     ('id', 'resourcekey')),
+    (tuple(f'f00{n}.backblazeb2.com' for n in range(6)), ('b2api',), ('fileid',)),
+    (('open.spotify.com',), ('episode', 'show'), ('si',)),
+)
+LABEL_WORDS = ('e', 'ep', 'eps', 'episode', 's', 'season', 'series', 'pt', 'part', 'v', 'ver', 'version', 'vol', 'volume',
+               'ch', 'chapter', 'no', 'num', 'number', 'day', 'week', 'take', 'track', 'mix', 'edit', 'draft', 'final', 'mp')
+_NUMBERED_LABEL = re.compile(
+    r'(?:(?:' + '|'.join(LABEL_WORDS) + r')[0-9]{1,4}|[0-9]{1,5}(?:st|nd|rd|th|am|pm|s|m|h|min|mins|k|kb|kbps|hz|khz)'
+    r'|s[0-9]{1,3}e[0-9]{1,3}|[0-9]{2}t[0-9]{2})', re.IGNORECASE)
+# A query name whose value is a title in words; any other name's value stays under the plain shape rule.
+TITLE_QUERY_NAMES = ('title',)
+# Query names whose hex value is a file's version, put there to refresh a cache (`episode.mp3?v=<hash>`, #6555).
+VERSION_QUERY_NAMES = ('v', 'ver', 'version')
+_HEX_NAME = re.compile(r'[0-9a-f]{32,64}', re.ASCII)
+_HEX_NAMED_MEDIA_FILE = re.compile(r'[0-9a-f]{32,64}\.(?:mp3|m4a|aac|ogg|oga|opus|wav|flac|mp4|m4v|webm|vtt|srt)', re.IGNORECASE | re.ASCII)
 
 
 def _looks_like_secret(value, allows_word_slug=False):
     trimmed = value.strip('=')
-    if len(trimmed) < 32:
+    # Only a hyphenated UUID is excused, as in Swift; uuid.UUID() also takes 32 bare hex digits, a common token shape.
+    if len(trimmed) < 32 or re.fullmatch(r'[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}', trimmed):
         return False
-    try:
-        uuid.UUID(trimmed)
-        return False
-    except ValueError:
-        pass
     if not re.fullmatch(r'[A-Za-z0-9_-]+', trimmed):
         return False
     if allows_word_slug and _is_word_slug(trimmed):
@@ -345,14 +367,100 @@ def _looks_like_secret(value, allows_word_slug=False):
 
 def _is_word_slug(value):
     """An article's address words, such as `analyzing-sb-27-keeping-human-control` (#6277): three or more parts split
-    by `-` or `_`, each all letters or all digits. The same rule as
-    ShareableLinkPolicy.swift's isWordSlug; path segments only."""
+    by `-` or `_`, each all letters, all digits or an episode label (`ep01`), or two with no long number. The same rule
+    as ShareableLinkPolicy.swift's isWordSlug; path segments only."""
     parts = [part for part in re.split(r'[-_]', value) if part]
-    return len(parts) >= 3 and all(re.fullmatch(r'[A-Za-z]+', p) or re.fullmatch(r'[0-9]+', p) for p in parts)
+    if len(parts) == 1:
+        return _is_camel_case_label(parts[0])
+    if len(parts) < 2 or (len(parts) == 2 and any(
+            re.fullmatch(r'[0-9]{15,}', p) or (re.fullmatch(r'[A-Za-z]+', p) and _camel_case_words(p) is None) for p in parts)):
+        return False
+    return all(re.fullmatch(r'[A-Za-z]+|[0-9]+', p) or _NUMBERED_LABEL.fullmatch(p) or _is_camel_case_label(p) for p in parts)
+
+
+def _camel_case_words(letters):
+    """Words of two or more letters, a capital only at a word's start, each with a vowel (`y` counts); else None."""
+    if not re.fullmatch(r'[A-Za-z][a-z]+(?:[A-Z][a-z]+)*', letters):
+        return None
+    words = re.findall(r'[A-Za-z][a-z]+', letters)
+    return words if all(re.search(r'[aeiouy]', w, re.IGNORECASE) for w in words) else None
+
+
+def _is_camel_case_label(part):
+    """`ConversationsWithGrandmaEpisode12`: camel-case words ending in a numbered label and up to four digits."""
+    match = re.fullmatch(r'([A-Za-z]+)([0-9]{1,4})', part)
+    words = _camel_case_words(match.group(1)) if match else None
+    return words is not None and len(words) >= 2 and words[-1].lower() in LABEL_WORDS
+
+
+def _name_holds_credential(name):
+    """True when a parameter name holds a credential fragment once its ordinary words are taken out."""
+    def excused(match):
+        return ' ' if match.group().lower() in ORDINARY_NAME_WORDS else match.group()
+
+    def without_words(match):
+        whole = excused(match)
+        return whole if whole == ' ' else re.sub(r'[A-Z]*[a-z0-9]+|[A-Z]+', excused, whole)
+
+    rest = re.sub(r'[A-Za-z0-9]+', without_words, name).lower()
+    return any(fragment in rest for fragment in CREDENTIAL_QUERY_FRAGMENTS)
+
+
+def _is_public_identifier(segments, index, host):
+    """A long path segment a public service puts in every link of its kind: a Drive file id, a commit, a Spotify page."""
+    segment = segments[index]
+    # A homemade show's file named by its hash (#6555 Design item 3); Substack's own are left to the feed's verdict.
+    bare_host = host.rstrip('.')  # `api.substack.com.` is the same host: the dot can't skip a Substack file's feed check.
+    if (index == len(segments) - 1 and bare_host != 'substack.com' and not bare_host.endswith('.substack.com')
+            and _HEX_NAMED_MEDIA_FILE.fullmatch(segment) and _HEX_NAME.fullmatch(segment.split('.', 1)[0])):
+        return True
+    if host == 'drive.google.com':
+        return index == 2 and segments[:2] == ['file', 'd'] and re.fullmatch(r'[A-Za-z0-9_-]+', segment) is not None
+    if host == 'raw.githubusercontent.com':
+        return index == 2 and re.fullmatch(r'[0-9a-fA-F]{40}', segment) is not None
+    if host == 'github.com':
+        return index == 3 and segments[2] in ('raw', 'blob') and re.fullmatch(r'[0-9a-fA-F]{40}', segment) is not None
+    if host == 'medium.com' or host.endswith('.medium.com'):
+        match = re.fullmatch(r'(.+)-[0-9a-f]{8,12}', segment) if index == len(segments) - 1 else None
+        return (match is not None and match.group(1).lower() not in PRIVATE_PATH_MARKERS
+                and not _looks_like_secret(match.group(1), allows_word_slug=True))
+    if host == 'static.wixstatic.com':
+        return (index == 1 and len(segments) == 2 and segments[0] == 'mp3'
+                and re.fullmatch(r'[0-9a-f]{6}_[0-9a-f]{32}\.mp3', segment) is not None)
+    if host in ('gist.githubusercontent.com', 'gist.github.com'):
+        if index == 1:
+            return re.fullmatch(r'[0-9a-f]{32}', segment) is not None and (len(segments) == 2 or segments[2] == 'raw')
+        return (index == 3 and segments[2] == 'raw' and re.fullmatch(r'[0-9a-f]{32}', segments[1]) is not None
+                and re.fullmatch(r'[0-9a-f]{40}', segment) is not None)
+    if host in ('podcasters.spotify.com', 'creators.spotify.com', 'anchor.fm') and index > 0 and segments[index - 1] == 'episodes':
+        match = re.fullmatch(r'(.*)-e[A-Za-z0-9]{4,9}', segment)
+        return (match is not None and match.group(1).lower() not in PRIVATE_PATH_MARKERS
+                and not _looks_like_secret(match.group(1), allows_word_slug=True))
+    return False
+
+
+# A Substack audio or transcript file (ShareableLinkPolicy.needsFeedVerdict): the hex is the file's name on a public feed,
+# and a paid feed's look the same. The exporter sends one only when the show's feed is known and public.
+_SUBSTACK_FILE = re.compile(r'/feed/podcast/(?:[0-9]+/[0-9a-f]{32}\.mp3|transcript/[0-9]+/[0-9a-f]{32}\.vtt)')
+
+
+def _is_ambiguous_address(value):
+    """An address URL readers disagree on (a `\\`, control character or space as written, or a `\\` or control
+    character once decoded): a browser reads `\\` as `/` and drops tabs, so the reader calls it private (#6555)."""
+    decoded = value
+    for _ in range(3):
+        step = urllib.parse.unquote(decoded, errors='replace')
+        if step == decoded:
+            break
+        decoded = step
+    return (re.search(r'[\\\x00-\x20\x7f]', value) is not None
+            or re.search(r'[\\\x00-\x1f\x7f]', decoded) is not None)
 
 
 def is_shareable_link(value):
     """True when the exporter would keep this link in a packet (no access secret in it)."""
+    if not isinstance(value, str) or _is_ambiguous_address(value):
+        return False
     parts = urllib.parse.urlsplit(value)
     host = (parts.hostname or '').lower()
     if parts.scheme.lower() not in ('http', 'https') or not host or parts.username or parts.password:
@@ -360,7 +468,11 @@ def is_shareable_link(value):
     if any(host == s or host.endswith('.' + s) for s in PRIVATE_HOST_SUFFIXES):
         return False
     allows_hex = host in PUBLIC_HEX_IDENTIFIER_FEED_HOSTS
-    for segment in (s for s in parts.path.split('/') if s):
+    segments = [s for s in parts.path.split('/') if s]
+    substack_file = host == 'api.substack.com' and _SUBSTACK_FILE.fullmatch(parts.path) is not None
+    for index, segment in enumerate(() if substack_file else segments):
+        if _is_public_identifier(segments, index, host):
+            continue
         stem = segment.split('.', 1)[0]
         if stem.lower() in PRIVATE_PATH_MARKERS:
             return False
@@ -368,10 +480,16 @@ def is_shareable_link(value):
             continue
         if _looks_like_secret(stem, allows_word_slug=True):
             return False
+    share_names = next((names for hosts, firsts, names in PUBLIC_SHARE_PARAMETERS
+                        if host in hosts and segments and segments[0] in firsts), ())
     for name, item_value in urllib.parse.parse_qsl(parts.query, keep_blank_values=True):
-        if any(fragment in name.lower() for fragment in CREDENTIAL_QUERY_FRAGMENTS):
+        if name.lower() in share_names:
+            continue
+        if _name_holds_credential(name):
             return False
-        if _looks_like_secret(item_value):
+        if name.lower() in VERSION_QUERY_NAMES and _HEX_NAME.fullmatch(item_value):
+            continue
+        if _looks_like_secret(item_value, allows_word_slug=name.lower() in TITLE_QUERY_NAMES):
             return False
     return True
 

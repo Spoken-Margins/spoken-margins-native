@@ -59,7 +59,7 @@ enum RecordMarginShortcutAction {
 struct RecordMarginShortcutIntent: AppIntent {
     static let title: LocalizedStringResource = "Record a Margin"
     static let description = IntentDescription(
-        "Opens Spoken Margins and starts recording a spoken Margin: on your running live session if there is one, else on whatever is playing, else in a quick session in your Library. Use Add Margin instead to dictate a text Margin without opening the app."
+        "Opens Spoken Margins and starts recording a spoken Margin: on your running live session if there is one, else on whatever is playing, else in a quick session in your Library. It needs the phone unlocked. Use Add Margin instead to interject or to dictate a text Margin without opening the app, as when driving."
     )
     static let openAppWhenRun = true
 

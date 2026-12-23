@@ -156,6 +156,53 @@
  },
  "features": [
   {
+   "id": "vault-tags-on-margins",
+   "name": "Vault tags and note links on a Margin",
+   "job": "get margins into my notes",
+   "use_cases": [
+    "pkm"
+   ],
+   "stage": "expert",
+   "shown_from": "expert",
+   "needs": [
+    "c.first_margin",
+    "pkm.destination_set"
+   ],
+   "before": "pkm.destination_set",
+   "after": "pkm.linked",
+   "entry": {
+    "screen": "MarginsScreen",
+    "taps_from_launch": 3,
+    "cite": "MarginTagViews.swift:30"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "the vault's own tags and note links on a Margin, picked by hand or suggested on the phone, written under its words",
+    "returns_via": null,
+    "terminal": "the vault IS the destination; each Margin's place links back into the app"
+   },
+   "feeds": [
+    "notes-folder-destination"
+   ],
+   "fed_by": [
+    "notes-folder-destination"
+   ],
+   "siblings": [
+    "notes-folder-destination",
+    "obsidian-linked-notes"
+   ],
+   "origin": {
+    "issue": "#6062",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#5552 and #6062 Design 2026-12-20"
+   },
+   "status": "merged-unproven",
+   "notes": "Chip in a fixed second slot beside the project chip.",
+   "role": "step",
+   "distinct_because": "brings the vault's vocabulary in; the other doors only write notes out"
+  },
+  {
    "id": "add-paste-and-go",
    "name": "Paste or type a link (Add sheet bar)",
    "job": "add something to my library",
@@ -3100,7 +3147,7 @@
    },
    "output": {
     "kind": "leaves_app",
-    "what": "readable Markdown notes in the chosen folder or a Spoken Margins folder inside it: a note per source that grows, or one per Margin, written as each Margin is made; older folders switch with one tap and can rename their older notes",
+    "what": "readable Markdown notes in the chosen folder or a Spoken Margins folder inside it: a note per source that grows, or one per Margin with the item note listing them, written as each Margin is made, with the vault's tags and links on each Margin; older folders switch with one tap and can rename their older notes",
     "returns_via": null,
     "terminal": "the notes folder IS the destination; the listener reads and links there"
    },
@@ -3206,7 +3253,7 @@
    },
    "output": {
     "kind": "leaves_app",
-    "what": "notes with links to source, publisher and people for Obsidian's graph",
+    "what": "older folders: notes with links to source, publisher and people for Obsidian's graph, unchanged; the switch card leads to the grown notes",
     "returns_via": null,
     "terminal": "the vault IS the destination; links point inside the vault"
    },
@@ -3227,6 +3274,54 @@
    "notes": "Closed issue. #5552: the source note has no back link into the app, so pkm.linked (back into the app) is not reached. #5553: switches hidden behind a status-looking row.",
    "role": "step",
    "distinct_because": "a different destination: an Obsidian vault with links"
+  },
+  {
+   "id": "margin-project-filing",
+   "name": "File each Margin in a project (on-device suggestions)",
+   "job": "get margins into my notes",
+   "use_cases": [
+    "meetings",
+    "pkm"
+   ],
+   "stage": "expert",
+   "shown_from": "expert",
+   "needs": [
+    "c.first_margin"
+   ],
+   "before": "pkm.destination_set",
+   "after": "pkm.note_written",
+   "entry": {
+    "screen": "PlaybackMarginsView",
+    "taps_from_launch": 2,
+    "cite": "MarginFilingViews.swift:18"
+   },
+   "output": {
+    "kind": "leaves_app",
+    "what": "each filed Margin written into its project's folder, one note per item holding only that project's Margins (the #6004 writer)",
+    "returns_via": null,
+    "terminal": "the project's folder IS the destination; the chip on each Margin says where it went and re-files it"
+   },
+   "feeds": [],
+   "fed_by": [
+    "record-margin-button"
+   ],
+   "siblings": [
+    "notes-folder-destination",
+    "obsidian-linked-notes"
+   ],
+   "origin": {
+    "issue": "#6061",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "https://github.com/Spoken-Margins/spoken-margins-native/issues/6061#issuecomment-7849040438"
+   },
+   "status": "armed",
+   "notes": "A project is a grown notes folder with filedOnly, saved in ProjectFolders.json. Suggestions from FoundationModels on the phone only; no chip until a project exists. New Project in Settings > Notes & Files and in the chip's menu.",
+   "role": "step",
+   "passes": [
+    "pkm.note_written"
+   ],
+   "distinct_because": "sorts each Margin among the listener's own notes folders; it writes through the same grown notes writer, not a new way out"
   },
   {
    "id": "offline-storage",
@@ -4744,7 +4839,7 @@
     "design_ref": "#3880 Design 2026-11-09"
    },
    "status": "shipped",
-   "notes": "AddMarginShortcutIntent.swift:48-51. Help teaches the phrases (SpokenMarginsAppShortcuts.swift:10). A Margin filed into a quick session needs a way back to an item: see move-misfiled-margin.",
+   "notes": "AddMarginShortcutIntent.swift:48-51. Help teaches the phrases (SpokenMarginsAppShortcuts.swift:10). A Margin filed into a quick session needs a way back to an item: see move-misfiled-margin. On iOS 27, \"make a note in Spoken Margins\" reaches the same action through the system's create-note schema (MarginNoteIntent.swift, #4814); untried on a phone, so Help does not teach it.",
    "role": "step"
   },
   {
@@ -5507,7 +5602,7 @@
     "design_ref": null
    },
    "status": "shipped",
-   "notes": "Link opens app.spokenmargins.com (flow-map WebArrivalOpening Arrival.tsx:286); listen-here card for articles/PDFs (#5265, ArrivalListen.tsx:252); Report this link on every arrival (s039). On an audience link (#6012, server header X-SM-Link-Audience) every answer composer says the creator and Spoken Margins hear the answer before Send. Guess: issue that created the web listener predates the shallow git history.",
+   "notes": "Link opens app.spokenmargins.com (flow-map WebArrivalOpening Arrival.tsx:286); listen-here card for articles/PDFs (#5265, ArrivalListen.tsx:252); Report this link on every arrival (s039). On an audience link (#6012, server header X-SM-Link-Audience) every answer composer says the creator and Spoken Margins hear the answer before Send. #6417: a tapped start whose Margin placement finds behind the playhead plays it at once, never moving the playhead. Guess: issue that created the web listener predates the shallow git history.",
    "role": "step",
    "distinct_because": "a friend with no app, in a browser"
   },

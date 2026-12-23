@@ -183,7 +183,10 @@ public struct TranscriptTimelinePersister: Sendable {
         item.transcriptId = transcriptId
         item.text = normalized.text
         if item.status == "ready" || item.status == "needs_transcript" || item.status == "audio_ready" {
-            item.status = "needs_listening_map"
+            // A transcript that replaces another (an untimed published one lined up, #5712) keeps a map already made,
+            // as the prepared-audio attach above does; only an item with no map is left waiting for one.
+            let keepsMap = item.status == "ready" ? try repository.loadListeningMap(itemId: item.id) != nil : false
+            item.status = keepsMap ? "ready" : "needs_listening_map"
         }
         try repository.saveItem(storedItem(item, publisher: publisher))
         return PersistedTranscriptTimeline(item: item)

@@ -116,8 +116,10 @@ struct PlaybackScreen: View {
     @StateObject private var nowScene: NowSceneController
 
     /// `nowScene` lets a layout test mount the real screen with a scene it can scroll away (#5457). The app passes nothing.
-    init(nowScene: @autoclosure @escaping () -> NowSceneController = NowSceneController()) {
+    /// `podcastTranscriptOpen` lets a test mount it with a podcast's transcript open (#6800).
+    init(nowScene: @autoclosure @escaping () -> NowSceneController = NowSceneController(), podcastTranscriptOpen: Bool = false) {
         _nowScene = StateObject(wrappedValue: nowScene())
+        _podcastTranscriptOpen = State(initialValue: podcastTranscriptOpen)
     }
 
     /// A spoken note's own words for Now, read off the main actor (#4780).
@@ -125,6 +127,10 @@ struct PlaybackScreen: View {
     /// The note's own screen, opened from the no-words card or the part-missing line.
     @State private var openedNote: SpokenNoteOpening?
     @State private var firstMarginPromptAnnounced = false // said once per showing (#5036)
+    /// A podcast's transcript open on Now (#6800), for this visit: Done, another item or another pane closes it.
+    @State private var podcastTranscriptOpen = false
+    /// The line-up's reports, for the Transcript card's words (#6800).
+    @ObservedObject private var podcastTranscriptFollow = PodcastTranscriptFollowStore.shared
 
     /// Back to the Library while playback goes on. The Library label lower down stays; this one is where a listener
     /// looks first: the top-left corner on every tab (#5329).
@@ -153,6 +159,68 @@ struct PlaybackScreen: View {
         SpokenNoteNowPassage.NowLayout.choose(
             isNativeAudio: model.selectedItem.isNativeAudio, isSpokenNote: isSpokenNote,
             availability: noteIsLoaded ? noteTranscript.availability : .loading)
+    }
+
+    /// The podcast's transcript fills Now (#6800).
+    private var showsPodcastTranscript: Bool { podcastTranscriptOpen && nowLayout == .audio }
+
+    /// The Transcript card on a podcast's Now (#6800): its room is there for every episode, from the first draw.
+    private var podcastTranscriptCard: some View {
+        PodcastTranscriptCard(
+            state: model.podcastTranscriptState(follow: podcastTranscriptFollow),
+            sentence: model.podcastSpokenSentence,
+            open: {
+                podcastTranscriptOpen = true
+                // One tap from the card asks for Speech Recognition when it was never asked (#6800 desk): the card says
+                // why, and the system's own prompt is the answer. Refused before, the top row's Allow opens Settings.
+                if model.podcastTranscriptState(follow: podcastTranscriptFollow) == .needsSpeechRecognition(fixable: true),
+                   SpeechRecognitionAccess.state == .notDetermined {
+                    model.fixPodcastTranscript(.allowSpeechRecognition)
+                }
+            })
+    }
+
+    /// The open transcript's top row, pinned above the page (#6800): its status and fix, and Done.
+    private var podcastTranscriptTopRow: some View {
+        PodcastTranscriptTopRow(
+            state: model.podcastTranscriptState(follow: podcastTranscriptFollow),
+            fix: { model.fixPodcastTranscript($0) },
+            done: { podcastTranscriptOpen = false })
+            .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 22)
+            .padding(.vertical, 6)
+            .frame(maxWidth: 620)
+            .frame(maxWidth: .infinity)
+            .background(AppColors.listeningBackground)
+    }
+
+    /// The open transcript's scroll view, new for each item and each open, so it starts at its own top and its passage
+    /// scrolls it to the lit sentence once its scene is built (#6800).
+    private var podcastTranscriptScrollView: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: Self.nowStackSpacing) {
+                    PodcastTranscriptScrollingStatus(
+                        state: model.podcastTranscriptState(follow: podcastTranscriptFollow),
+                        fix: { model.fixPodcastTranscript($0) })
+                    podcastTranscriptPane(proxy: proxy)
+                }
+                .padding(.horizontal, horizontalSizeClass == .regular ? 36 : 22)
+                .padding(.vertical, 18)
+                .padding(.bottom, CGFloat(NextMarginPillClearance.pageEnd(dockHidden: timelineDock.hidesDock, onNow: true)))
+                .frame(maxWidth: 620)
+                .frame(maxWidth: .infinity, alignment: .top)
+            }
+            .scrollBounceBehavior(.always)
+            .accessibilityIdentifier("playback.now.transcriptScroll")
+        }
+        .id("podcast-transcript-\(model.selectedItem.id)")
+    }
+
+    /// The transcript on Now (#6800): the words, lit and followed once they have times; its top row is pinned above.
+    @ViewBuilder
+    private func podcastTranscriptPane(proxy: ScrollViewProxy) -> some View {
+        PlaybackLivePassageView(scene: nowScene, proxy: proxy, openReader: { _ in },
+                                podcastKind: model.selectedItem.transcriptKind)
     }
 
     private func reloadNoteWords() {
@@ -288,7 +356,7 @@ struct PlaybackScreen: View {
 
     private var nowBandShowsBackToPlaying: Bool {
         NowBackToPlayingBand.shows(
-            scene: nowScene, isText: nowLayout == .text, isNoteWords: nowLayout == .noteWords,
+            scene: nowScene, isText: nowLayout == .text || showsPodcastTranscript, isNoteWords: nowLayout == .noteWords,
             isThisItem: model.snapshot.itemId == model.selectedItem.id)
     }
 
@@ -301,9 +369,70 @@ struct PlaybackScreen: View {
         // the scroll view, as the dock is: its coming and going changes the content's insets and never the scroll
         // view's frame. With the band standing under the scroll view instead, in a stack
         // or in a layout of our own, the app or its layout test hung while the scene's lazy list placed rows.
-        nowScrollView(proxy: proxy)
+        // A podcast's open transcript is its own scroll view, in the page's place (#6800 desk): inside the page's, it
+        // took the page's scroll offset (the transcript opened past its scene's end) and left its own behind on Done (Now
+        // blank above the controls). Each comes up at its own start and neither moves the other.
+        Group {
+            if showsPodcastTranscript { podcastTranscriptScrollView } else { nowScrollView(proxy: proxy) }
+        }
+        // Each of the two scroll views reports the listener's scrolling and the rows on screen, and pulls into Timeline.
+        // A spoken note's words: read when Now appears, and again whenever the note may have changed (#4780).
+        .onAppear { reloadNoteWords() }
+        .onChange(of: model.selectedItem.id) { _, _ in
+            reloadNoteWords()
+            podcastTranscriptOpen = false
+        }
+        // Words waiting for Speech Recognition or Wi-Fi try again when the app comes back or the network changes (#6800).
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            model.retryPodcastTranscriptIfWaiting()
+        }
+        .onReceive(model.connectivity.$isExpensive.removeDuplicates().dropFirst()) { _ in
+            model.retryPodcastTranscriptIfWaiting()
+        }
+        .onChange(of: model.snapshot.itemId == model.selectedItem.id) { _, isThisItem in
+            if isThisItem { reloadNoteWords() }
+        }
+        .onChange(of: model.openSessionMediaURL) { _, _ in reloadNoteWords() }
+        .onReceive(NotificationCenter.default.publisher(for: .spokenNoteChanged)
+            .receive(on: DispatchQueue.main)) { _ in reloadNoteWords() }
+        .trackedFullScreenCover(item: $openedNote, onDismiss: { reloadNoteWords() }) { opening in
+            SpokenNoteRecordingView(opening: opening).environmentObject(model)
+        }
+        // The sentences on screen, and the listener's own scrolling (a drag or a fling; a scroll the
+        // view makes itself reports `.animating`), which stops the scene following playback (#4453).
+        .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.1) { nowScene.sentencesOnScreen($0) }
+        .onScrollPhaseChange { _, phase in
+            // Only a finger still on the screen can pull past the bottom into Timeline (#4816).
+            timelinePull.tracker.dragChanged(isDragging: phase == .interacting)
+            switch phase {
+            case .interacting, .decelerating: nowScene.listenerScrolled()
+            case .idle: nowScene.scrollCameToRest()
+            default: break
+            }
+        }
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            // ScrollGeometry's container is the inset content viewport.
+            // The offset calculation below expects the whole viewport.
+            TimelinePullPresentation.overscrollDistance(
+                contentOffsetY: geometry.contentOffset.y,
+                contentHeight: geometry.contentSize.height,
+                containerHeight: geometry.containerSize.height
+                    + geometry.contentInsets.top + geometry.contentInsets.bottom,
+                bottomInset: geometry.contentInsets.bottom,
+                topInset: geometry.contentInsets.top
+            )
+        } action: { _, distance in
+            // A bounce after a fling, a scene that gets shorter, or the view scrolling itself never
+            // counts: scrolling to the bottom of Now must not change the tab (#4816).
+            if timelinePull.tracker.overscrollChanged(distance) { openTimeline() }
+        }
             // The first-Margin prompt in a text scene: above the page, where following the text can't move it (#5694).
             .safeAreaInset(edge: .top, spacing: 0) { pinnedFirstMarginPrompt }
+            // A podcast's open transcript keeps its status and Done above the page, so a scroll to the lit sentence never
+            // takes Done off screen (#6800 desk: Done was scrolled off the top on open).
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if showsPodcastTranscript { podcastTranscriptTopRow }
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 0) {
                     // The week's Keep and Next, or "Make a note" at its end, pinned above the dock (#6353); nothing for
@@ -311,7 +440,7 @@ struct PlaybackScreen: View {
                     ListenBackSortBand()
                     // Only for this item's own scene: not for a podcast, nor while another item plays.
                     NowBackToPlayingBand(
-                        scene: nowScene, isText: nowLayout == .text, isNoteWords: nowLayout == .noteWords,
+                        scene: nowScene, isText: nowLayout == .text || showsPodcastTranscript, isNoteWords: nowLayout == .noteWords,
                         isThisItem: model.snapshot.itemId == model.selectedItem.id)
                 }
             }
@@ -333,6 +462,7 @@ struct PlaybackScreen: View {
                     ArrivalFollowCard() // draws the "Finished" line too: its watchers hang on it (#6255)
                 }
                 playbackHeader
+                if nowLayout == .audio { podcastTranscriptCard }
                 capturePermissionRecovery
                 importedCommentaryControl
                 switch nowLayout {
@@ -388,46 +518,6 @@ struct PlaybackScreen: View {
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .scrollBounceBehavior(.always)
-        // A spoken note's words: read when Now appears, and again whenever the note may have changed (#4780).
-        .onAppear { reloadNoteWords() }
-        .onChange(of: model.selectedItem.id) { _, _ in reloadNoteWords() }
-        .onChange(of: model.snapshot.itemId == model.selectedItem.id) { _, isThisItem in
-            if isThisItem { reloadNoteWords() }
-        }
-        .onChange(of: model.openSessionMediaURL) { _, _ in reloadNoteWords() }
-        .onReceive(NotificationCenter.default.publisher(for: .spokenNoteChanged)
-            .receive(on: DispatchQueue.main)) { _ in reloadNoteWords() }
-        .trackedFullScreenCover(item: $openedNote, onDismiss: { reloadNoteWords() }) { opening in
-            SpokenNoteRecordingView(opening: opening).environmentObject(model)
-        }
-        // The sentences on screen, and the listener's own scrolling (a drag or a fling; a scroll the
-        // view makes itself reports `.animating`), which stops the scene following playback (#4453).
-        .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.1) { nowScene.sentencesOnScreen($0) }
-        .onScrollPhaseChange { _, phase in
-            // Only a finger still on the screen can pull past the bottom into Timeline (#4816).
-            timelinePull.tracker.dragChanged(isDragging: phase == .interacting)
-            switch phase {
-            case .interacting, .decelerating: nowScene.listenerScrolled()
-            case .idle: nowScene.scrollCameToRest()
-            default: break
-            }
-        }
-        .onScrollGeometryChange(for: CGFloat.self) { geometry in
-            // ScrollGeometry's container is the inset content viewport.
-            // The offset calculation below expects the whole viewport.
-            TimelinePullPresentation.overscrollDistance(
-                contentOffsetY: geometry.contentOffset.y,
-                contentHeight: geometry.contentSize.height,
-                containerHeight: geometry.containerSize.height
-                    + geometry.contentInsets.top + geometry.contentInsets.bottom,
-                bottomInset: geometry.contentInsets.bottom,
-                topInset: geometry.contentInsets.top
-            )
-        } action: { _, distance in
-            // A bounce after a fling, a scene that gets shorter, or the view scrolling itself never
-            // counts: scrolling to the bottom of Now must not change the tab (#4816).
-            if timelinePull.tracker.overscrollChanged(distance) { openTimeline() }
-        }
     }
 
     /// The tallest a friend's card's words and buttons may be, measured from the player as drawn; nil until it is.
@@ -831,7 +921,7 @@ struct PlaybackScreen: View {
         .onChange(of: selectedPane) { _, pane in
             // Now's scroll view is built fresh each time, so a drag or overscroll from the last one is stale (#4816).
             timelinePull.tracker = TimelinePullTracker()
-            if pane == .now { model.noteFriendListen() }
+            if pane == .now { model.noteFriendListen() } else { podcastTranscriptOpen = false } // per visit (#6800)
         }
     }
 

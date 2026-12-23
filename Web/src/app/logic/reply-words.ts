@@ -79,7 +79,7 @@ export function replyingCaption(senderLabel: string | undefined, parentText: str
 }
 
 /** "Reply to Cole’s Margin at 1:45": a saved reply's line, and the spoken name of the Reply button on that Margin. */
-export function replyMarginName(parent: { author?: string; atSeconds: number }): string {
+export function replyMarginName(parent: { author?: string; atSeconds?: number }): string {
   return `Reply to ${replyPossessive(parent.author)} Margin${atClock(parent.atSeconds)}`;
 }
 
@@ -90,7 +90,7 @@ export function replyMarginName(parent: { author?: string; atSeconds: number }):
  */
 export function rowLine(
   own: { replyToId?: string; formerReplyToId?: string },
-  parent: { author?: string; atSeconds: number } | undefined,
+  parent: { author?: string; atSeconds?: number } | undefined,
 ): string | undefined {
   if (own.replyToId === undefined && own.formerReplyToId === undefined) return undefined;
   if (own.replyToId === undefined) return NOT_A_REPLY;

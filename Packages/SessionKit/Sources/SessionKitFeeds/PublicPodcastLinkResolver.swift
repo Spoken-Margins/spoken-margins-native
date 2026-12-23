@@ -937,7 +937,16 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
         guard let metadata = episodePageMetadata(in: html, pageURL: url) else {
             guard let feedURL = linkedFeedURL(in: html, pageURL: url),
                   let feedData = try? fetch(feedURL),
-                  let item = feedItem(linkedFrom: url, in: RSSFeedParser().parse(data: feedData)) else { return nil }
+                  let item = feedItem(linkedFrom: url, in: RSSFeedParser().parse(data: feedData)) else {
+                guard let episode = StructuredEpisode(html: html, pageURL: url) else { return nil }
+                for appleURL in episode.appleEpisodeURLs {
+                    guard let showId = appleShowId(in: appleURL), let episodeId = queryValue("i", in: appleURL),
+                          let result = try? resolveAppleLookup(showId: showId, episodeId: episodeId, url: appleURL, request: request),
+                          episode.isSameFile(as: result) else { continue }
+                    return result
+                }
+                return playable(request: request, provider: "episode_page", candidate: episode.candidate(pageURL: url))
+            }
             return playable(request: request, provider: "rss", candidate: linkedFeedCandidate(
                 item, feedURL: feedURL, collections: resolvedChapterCollections(for: item)))
         }
@@ -971,7 +980,18 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
         guard let metadata = episodePageMetadata(in: html, pageURL: url) else {
             guard let feedURL = linkedFeedURL(in: html, pageURL: url),
                   let feedData = try? await fetchAsync(feedURL, timeout: requestTimeoutSeconds),
-                  let item = feedItem(linkedFrom: url, in: RSSFeedParser().parse(data: feedData)) else { return nil }
+                  let item = feedItem(linkedFrom: url, in: RSSFeedParser().parse(data: feedData)) else {
+                guard let episode = StructuredEpisode(html: html, pageURL: url) else { return nil }
+                for appleURL in episode.appleEpisodeURLs {
+                    guard let showId = appleShowId(in: appleURL), let episodeId = queryValue("i", in: appleURL),
+                          let result = try? await resolveAppleLookupAsync(
+                              showId: showId, episodeId: episodeId, url: appleURL, request: request,
+                              requestTimeoutSeconds: requestTimeoutSeconds),
+                          episode.isSameFile(as: result) else { continue }
+                    return result
+                }
+                return playable(request: request, provider: "episode_page", candidate: episode.candidate(pageURL: url))
+            }
             let collections = await resolvedChapterCollections(for: item, requestTimeoutSeconds: requestTimeoutSeconds)
             return playable(request: request, provider: "rss", candidate: linkedFeedCandidate(
                 item, feedURL: feedURL, collections: collections))

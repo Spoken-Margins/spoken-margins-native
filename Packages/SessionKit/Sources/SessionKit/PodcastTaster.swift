@@ -53,6 +53,15 @@ public enum PodcastTasterPlacement {
 
     public static let algorithmVersion = "podcast-taster.v1"
 
+    /// The place the phone heard the quote in the listener's own copy (#6608): exact.
+    public static func heardResolution(startMs: Int) -> ImportedAnchorResolution {
+        ImportedAnchorResolution(
+            evidenceClass: .transcriptVerified, localMediaTimeMs: max(0, startMs), confidence: 1,
+            algorithmVersion: heardAlgorithmVersion)
+    }
+
+    public static let heardAlgorithmVersion = "podcast-taster.heard.v1"
+
     /// Whether `new` places the stop better than the stored `old`: exact beats "about here", and any time beats none.
     /// A taster tapped again replaces its stop only then, so a transcript that failed once is mended by a later tap
     /// and a transcript that fails later never takes a good place away.
@@ -129,6 +138,31 @@ public enum PodcastTasterStops {
         let text = [itemId, taster.episode?.guid ?? taster.url, taster.quote, taster.note].joined(separator: "\u{1E}")
         let hash = text.utf8.reduce(UInt64(0xcbf29ce484222325)) { ($0 ^ UInt64($1)) &* 0x100000001b3 }
         return packageIdPrefix + String(hash, radix: 16)
+    }
+
+    /// Whether a stored taster is still worth listening for (#6608): its stop is live and still "about here".
+    public static func awaitsHearing(itemId: String, taster: SourceCatalogTaster, store: ListeningSessionRepository) throws -> Bool {
+        guard let layer = try store.loadImportedCommentaryLayer(packageDigest: digest(itemId: itemId, taster: taster)),
+              layer.isLiveStopLayer,
+              let stop = try store.loadImportedCommentaryInterjections(layerId: layer.id).first
+        else { return false }
+        return stop.resolution.evidenceClass == .timestampFallback
+    }
+
+    /// Moves a stored taster's stop to where its quote was heard. A layer the listener removed while the phone was
+    /// listening stays removed. True when the stop moved.
+    public static func moveToHeard(
+        startMs: Int, itemId: String, taster: SourceCatalogTaster, store: ListeningSessionRepository
+    ) throws -> Bool {
+        guard let layer = try store.loadImportedCommentaryLayer(packageDigest: digest(itemId: itemId, taster: taster)),
+              layer.isLiveStopLayer,
+              var stop = try store.loadImportedCommentaryInterjections(layerId: layer.id).first
+        else { return false }
+        let heard = PodcastTasterPlacement.heardResolution(startMs: startMs)
+        guard PodcastTasterPlacement.improves(heard, on: stop.resolution) else { return false }
+        stop.resolution = heard
+        try store.saveImportedCommentaryInterjection(stop)
+        return true
     }
 
     /// The layer and its one stop for `taster` on `itemId`, placed at `resolution`.
