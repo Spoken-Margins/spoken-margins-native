@@ -68,8 +68,9 @@ concurrency:
   group: testflight-owner
   cancel-in-progress: false
 
+# Xcode 27.3, not the 27.0 the other hosted jobs pin (#6858): the Siri tool actions need the iOS 27.3 SDK.
 env:
-  DEVELOPER_DIR: /Applications/Xcode_27.0.app/Contents/Developer
+  DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
 
 jobs:
   plan:
@@ -191,6 +192,10 @@ jobs:
 
       # The phone build's settings (Config/PhoneBuild.xcconfig), the planned build number for every target, and a
       # placeholder signature that keeps each target's entitlements for the cloud-signed export.
+      #
+      # SM_SIRI_TOOLS=YES (#6858, project.yml): both Margin actions offered to Siri as tools, so on iOS 27.3 "interject"
+      # may run Add Margin with no registered phrase. Apple gives tools to internal TestFlight testers only, which is this
+      # build's one group. In it Siri takes none of the App Shortcut phrases. testflight-upload.yml never sets it.
       - name: Archive the Release app
         run: |
           started=$(date +%s)
@@ -199,7 +204,7 @@ jobs:
             -destination 'generic/platform=iOS' -derivedDataPath "$DERIVED" -clonedSourcePackagesDirPath "$SPM" \
             -xcconfig Config/PhoneBuild.xcconfig -archivePath "$OUT/SpokenMargins.xcarchive" \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES PROVISIONING_PROFILE_SPECIFIER= \
-            "CURRENT_PROJECT_VERSION=$BUILD" "SM_BUILD_COMMIT=$SHA" archive 2>&1 \
+            "CURRENT_PROJECT_VERSION=$BUILD" "SM_BUILD_COMMIT=$SHA" SM_SIRI_TOOLS=YES archive 2>&1 \
             | tee "$OUT/archive.log" | grep -aE 'error:|ARCHIVE' || true
           if ! grep -q 'ARCHIVE SUCCEEDED' "$OUT/archive.log"; then
             echo "::group::Full error block from archive.log"
@@ -269,7 +274,7 @@ jobs:
         if: always()
         run: |
           [ -n "${STARTED:-}" ] || exit 0
-          echo "testflight-owner took $(( $(date +%s) - STARTED ))s on xcode-27 (Xcode 27.0)." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "testflight-owner took $(( $(date +%s) - STARTED ))s on xcode-27 (Xcode 27.3)." | tee -a "$GITHUB_STEP_SUMMARY"
 
   # Its own job, so a re-run after a real upload waits again instead of uploading twice.
   wait:
