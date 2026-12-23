@@ -2006,7 +2006,7 @@ public final class SessionEngine {
     @discardableResult
     public func beginInterjection(request: MarginCaptureRequest = MarginCaptureRequest()) throws -> SessionSnapshot {
         try require("beginInterjection", category: "interjection", capabilities: ["record_audio", "delegate_interjection_to_canonical_runtime"])
-        guard pendingWrittenInterjection == nil else {
+        guard pendingWrittenInterjection == nil, answeringMark == nil else {
             throw SessionKitError.invalidCommandForState("beginInterjection")
         }
         guard var session = currentSession else { throw SessionKitError.invalidCommandForState("beginInterjection") }
@@ -2345,6 +2345,8 @@ public final class SessionEngine {
     var lastMark: Interjection?
     /// The mark whose spoken answer is being recorded (#6854).
     var answeringMark: RecordingDraft?
+    /// How long after a line ends this listener's taps come, learned from the lines they corrected.
+    public var markDelayMs = MarkPassage.defaultDelayMs
 
     @discardableResult
     public func saveWrittenInterjection(captureId: String, text: String) throws -> SessionSnapshot {
@@ -3695,7 +3697,7 @@ public final class SessionEngine {
             let context = SourceAnchorContextResolver.resolve(mediaTimeMs: mediaTimeMs, timeline: normalized)
             if interjection.mark != nil {
                 // A mark keeps whole lines around the tap, and a line the listener chose stays put (#6854).
-                interjection.fillMarkLines(from: MarkLineSource(segments: normalized.segments), delayMs: MarkPassage.defaultDelayMs)
+                interjection.fillMarkLines(from: MarkLineSource(segments: normalized.segments), delayMs: markDelayMs)
                 if interjection.anchorContextStatus != .ready { interjection.anchorContextStatus = .unavailable }
                 return
             }

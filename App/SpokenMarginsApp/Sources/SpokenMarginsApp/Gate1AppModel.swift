@@ -105,7 +105,7 @@ final class Gate1AppModel: ObservableObject {
             .appendingPathComponent("DeveloperDiagnostics/playback-events.json"),
         automatic: true
     )
-    let hangTelemetry = HangTelemetry() // #2099
+    let hangTelemetry = HangTelemetry(); let markCenter = MarkCenter() // #2099; silent marks (#6854)
     var lastPlaybackEventCheckpoint: TimeInterval = 0
     var speechInterruptionResumeWatch = SpeechInterruptionResumeWatch()
 

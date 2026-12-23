@@ -1,0 +1,192 @@
+import SessionKit
+import SwiftUI
+
+/// "What did you mean?" (#6854): one mark at a time, its passage, and two ways to answer.
+struct MarkQuestionsScreen: View {
+    @EnvironmentObject private var model: Gate1AppModel
+    @ObservedObject var center: MarkCenter
+    let round: MarkCenter.Round
+    let close: () -> Void
+
+    @StateObject private var passage = MarkPassagePlayer()
+    @State private var index = 0
+    @State private var answered = 0
+    @State private var writing = false
+    @State private var text = ""
+    @State private var recording = false
+    @State private var resumeAfter = false
+
+    private var mark: Interjection? {
+        guard round.marks.indices.contains(index) else { return nil }
+        let id = round.marks[index].id
+        return center.unanswered.first { $0.id == id } ?? round.marks[index]
+    }
+
+    var body: some View {
+        Group {
+            if let mark {
+                question(mark)
+            } else {
+                end
+            }
+        }
+        .background(AppColors.bone)
+        .onDisappear {
+            passage.stop()
+            if recording { model.cancelSpokenAnswer(resume: resumeAfter) }
+        }
+    }
+
+    private func question(_ mark: Interjection) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("\(index + 1) of \(round.marks.count)").font(.subheadline)
+                Spacer()
+                Button(action: close) {
+                    Text("Later").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+            }
+            .padding(.horizontal, 20)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Menu {
+                        ForEach(MarkStance.allCases, id: \.self) { stance in
+                            Button(stance.title) { model.setStance(stance, for: mark) }
+                        }
+                        Button("Just a mark") { model.setStance(nil, for: mark) }
+                    } label: {
+                        Label(MarkText.claim(mark.mark?.stance), systemImage: "chevron.down").frame(minHeight: 44)
+                    }
+                    Text(MarkText.question(mark.mark?.stance))
+                        .font(.system(.title, design: .serif))
+                    Text("\(center.titles[mark.itemId] ?? "") · \(MarkText.place(mark))")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    lines(of: mark)
+                    if writing {
+                        TextField("What you meant", text: $text, axis: .vertical)
+                            .textFieldStyle(.roundedBorder)
+                            .lineLimit(3...8)
+                            .accessibilityIdentifier("marks.question.text")
+                        Button("Save") { save(mark) }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            actions(mark)
+        }
+    }
+
+    @ViewBuilder
+    private func lines(of mark: Interjection) -> some View {
+        if let lines = mark.mark?.lines {
+            Text("Tap the line you meant").font(.caption).foregroundStyle(.secondary)
+            ForEach(Array(lines.enumerated()), id: \.offset) { offset, line in
+                let chosen = offset == mark.mark?.markedLine
+                Button { model.chooseLine(offset, of: mark) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: chosen ? "largecircle.fill.circle" : "circle")
+                        Text(line.text).fontWeight(chosen ? .bold : .regular).multilineTextAlignment(.leading)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(chosen ? "Marked line: \(line.text)" : line.text)
+            }
+        } else {
+            Text(mark.anchorContextStatus == .unavailable ? "No words for this one." : "The words aren't in yet.")
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// The same buttons in the same place with or without words.
+    private func actions(_ mark: Interjection) -> some View {
+        VStack(spacing: 8) {
+            Button {
+                passage.play(mark.mark?.lines ?? [], mediaURL: model.markMediaURL(mark))
+            } label: {
+                Label("Hear the passage", systemImage: "play.fill").frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.bordered)
+            .disabled(mark.mark?.lines == nil || recording)
+            Button { sayIt(mark) } label: {
+                Label(recording ? "Done" : "Say it", systemImage: recording ? "stop.fill" : "mic.fill")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(AppColors.listeningAccent)
+            .accessibilityIdentifier("marks.question.say")
+            Button { writing = true } label: {
+                Label("Write it", systemImage: "square.and.pencil").frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.bordered)
+            .disabled(recording)
+            Button {
+                model.leaveMark(mark)
+                next()
+            } label: {
+                Text("Don't ask about this one").frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .disabled(recording)
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 12)
+    }
+
+    private var end: some View {
+        VStack(spacing: 16) {
+            Spacer()
+            Text("That's all \(round.marks.count)").font(.system(.title, design: .serif))
+            if answered > 0 { Text(answered == 1 ? "1 new Margin" : "\(answered) new Margins") }
+            if round.marks.count > answered { Text("\(round.marks.count - answered) left as marks") }
+            Spacer()
+            let more = MarkRound.waiting(center.unanswered, now: Date())
+                .filter { waiting in !round.marks.contains { $0.id == waiting.id } }
+            if round.countsAsRound, !more.isEmpty {
+                Text("\(more.count) more waiting")
+                Button { model.openQuestions(Array(more.prefix(MarkRound.size)), countsAsRound: true, fromPlayer: round.fromPlayer) } label: {
+                    Text("Keep going").frame(minHeight: 44).contentShape(Rectangle())
+                }
+            }
+            Button("Done", action: close).buttonStyle(.borderedProminent)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity)
+        .onAppear { if round.countsAsRound { center.finishedRound() } }
+    }
+
+    private func sayIt(_ mark: Interjection) {
+        passage.stop()
+        if recording {
+            recording = false
+            if model.finishSpokenAnswer(to: mark, resume: resumeAfter) {
+                answered += 1
+                next()
+            }
+            return
+        }
+        Task {
+            let result = await model.beginSpokenAnswer(to: mark)
+            recording = result.started
+            resumeAfter = result.resume
+        }
+    }
+
+    private func save(_ mark: Interjection) {
+        guard model.answerMark(mark, text: text) else { return }
+        AppHaptics.play(.saved)
+        answered += 1
+        next()
+    }
+
+    private func next() {
+        passage.stop()
+        writing = false
+        text = ""
+        index += 1
+    }
+}

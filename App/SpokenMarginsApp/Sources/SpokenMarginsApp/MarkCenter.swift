@@ -1,0 +1,93 @@
+import SessionKit
+import SwiftUI
+
+/// What the screens show about silent marks (#6854). Kept off `Gate1AppModel` so a mark redraws only its own views.
+@MainActor
+final class MarkCenter: ObservableObject {
+    private static let finishedKey = "marks.round.finishedAt"
+    private static let correctionsKey = "marks.delayCorrections"
+
+    /// The mark just made with the player on screen: the strip offering Agree, Disagree and Question.
+    @Published var strip: Interjection?
+    /// Every mark nobody has answered, oldest first.
+    @Published private(set) var unanswered: [Interjection] = []
+    @Published private(set) var titles: [String: String] = [:]
+    /// The questions on screen, when they are.
+    @Published var round: Round?
+
+    struct Round: Identifiable {
+        let id = UUID()
+        var marks: [Interjection]
+        /// False when one mark was opened from a list, which does not count as this week's round.
+        var countsAsRound: Bool
+        /// Which screen presents it: the player covers the Margins tab, so only one of them may.
+        var fromPlayer: Bool
+    }
+
+    var defaults: UserDefaults = .standard
+
+    var delayMs: Int { MarkPassage.learnedDelayMs(from: defaults.array(forKey: Self.correctionsKey) as? [Int] ?? []) }
+
+    func noteCorrection(_ delayMs: Int) {
+        let kept = (defaults.array(forKey: Self.correctionsKey) as? [Int] ?? []) + [delayMs]
+        defaults.set(Array(kept.suffix(20)), forKey: Self.correctionsKey)
+    }
+
+    var lastRoundFinished: Date? { defaults.object(forKey: Self.finishedKey) as? Date }
+
+    func finishedRound() {
+        defaults.set(Date(), forKey: Self.finishedKey)
+    }
+
+    func publish(_ marks: [Interjection], titles: [String: String]) {
+        if unanswered != marks { unanswered = marks }
+        if self.titles != titles { self.titles = titles }
+        if let strip, let now = marks.first(where: { $0.id == strip.id }), now != strip { self.strip = now }
+    }
+
+    var offeredRound: [Interjection] {
+        MarkRound.offered(unanswered, now: Date(), lastFinished: lastRoundFinished)
+    }
+}
+
+enum MarkText {
+    static func time(_ ms: Int) -> String {
+        let seconds = max(0, ms / 1_000)
+        let h = seconds / 3_600, m = seconds % 3_600 / 60, s = seconds % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+    }
+
+    /// "41:07" for audio, "35%" for text.
+    static func place(_ mark: Interjection) -> String {
+        mark.anchor.mediaTimeMs.map(time) ?? "\(mark.roughPercent)%"
+    }
+
+    static func glyph(_ stance: MarkStance?) -> String {
+        switch stance {
+        case .agree: "hand.thumbsup"
+        case .disagree: "hand.thumbsdown"
+        case .question: "questionmark"
+        case nil: "bookmark"
+        }
+    }
+
+    static func name(_ stance: MarkStance?) -> String { stance?.title ?? "Marked" }
+
+    static func question(_ stance: MarkStance?) -> String {
+        switch stance {
+        case .agree: "Why does it matter?"
+        case .disagree: "What don't you agree with?"
+        case .question: "What's your question?"
+        case nil: "What caught you?"
+        }
+    }
+
+    static func claim(_ stance: MarkStance?) -> String {
+        switch stance {
+        case .agree: "You agreed"
+        case .disagree: "You disagreed"
+        case .question: "You had a question"
+        case nil: "You marked this"
+        }
+    }
+}

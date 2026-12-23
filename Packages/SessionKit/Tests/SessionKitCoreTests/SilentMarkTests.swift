@@ -165,3 +165,12 @@ final class SilentMarkTests: XCTestCase {
 private extension Interjection {
     var hasWordsForTest: Bool { !(displayText ?? transcript ?? "").isEmpty }
 }
+
+extension SilentMarkTests {
+    func testAMarkOnTextHasItsSentencesAtOnce() throws {
+        let lines = MarkPassage.lines(inText: "We study how robots learn by doing. Data is the hard part of it. "
+            + "More robots always beats a better model. Nobody has shown it.", at: 67)
+        XCTAssertEqual(lines.lines.last?.text, "More robots always beats a better model.")
+        XCTAssertEqual(lines.guess.map { lines.lines[$0].text }, "Data is the hard part of it.", "barely into the next one")
+    }
+}

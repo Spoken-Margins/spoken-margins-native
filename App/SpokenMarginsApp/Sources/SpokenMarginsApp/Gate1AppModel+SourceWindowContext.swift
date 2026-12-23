@@ -234,6 +234,9 @@ extension Gate1AppModel {
         anchorMediaTimeMs: Int,
         reportsResult: Bool
     ) {
+        // A silent mark never raises the speech-recognition question (#3793, #6854): without an answer already given,
+        // its words wait for a transcript.
+        if interjection.mark != nil, !SpeechRecognitionAccess.isAuthorized { return }
         let transcriptionURL = (item.media?.sourceType == .nativeMediaFile ? resolvedOwnedAudiobookURL(for: item) : nil)
             ?? importedPodcastRecipientLocalURLs[item.id]
             ?? podcastDownloadCoordinator?.validatedLocalURL(for: item.id)

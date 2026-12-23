@@ -579,6 +579,10 @@ struct PlaybackScreen: View {
                 NextMarginPill()
             }
         }
+        // Behind its own `AnyView`, like the pane's other deep subtrees (#5993).
+        .overlay(alignment: .bottom) {
+            AnyView(MarkStripSlot(center: model.markCenter, lift: selectedPane == .now && nowBandShowsBackToPlaying ? 56 : 0))
+        }
         // Pinned above every pane, not inside the Now pane's scrolling header: a failure about this
         // listen hides the top banner, so the tag must stay in sight on Timeline and Margins too (#430).
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -1393,7 +1397,10 @@ struct PlaybackScreen: View {
                          recordIdentifier: "playback.interject.button",
                          writeIdentifier: "playback.write.button",
                          isDisabled: !model.hasActiveSession,
-                         ringsRecord: firstMarginPromptIsInView)
+                         ringsRecord: firstMarginPromptIsInView,
+                         mark: { model.markThisPlace() },
+                         // The week's audio is the listener's own Margins, so there is nothing of a source to mark.
+                         markDisabled: model.snapshot.itemId.map(ListenBackItem.isListenBack(itemId:)) ?? false)
     }
 
     /// Share without opening More (#1507): the Share Margins sheet opens on its review, so Share here and Share

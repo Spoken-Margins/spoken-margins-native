@@ -1,0 +1,133 @@
+import SessionKit
+import SwiftUI
+
+/// One unanswered mark in a list (#6854). Tapping it asks what the listener meant.
+struct MarkRowView: View {
+    @EnvironmentObject private var model: Gate1AppModel
+    let mark: Interjection
+
+    var body: some View {
+        Button { model.openQuestions([mark], countsAsRound: false, fromPlayer: true) } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Label("\(MarkText.name(mark.mark?.stance)) · \(MarkText.place(mark))", systemImage: MarkText.glyph(mark.mark?.stance))
+                    .font(.caption.weight(.semibold))
+                Text(mark.mark?.markedText.map { "“\($0)”" } ?? "The words aren't in yet.")
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu { actions }
+        .accessibilityActions { actions }
+        .accessibilityIdentifier("marks.row")
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        if mark.itemId == model.snapshot.itemId {
+            Button("Play from here") {
+                if let ms = mark.anchor.mediaTimeMs { _ = model.seekMedia(toMediaTimeMs: ms) }
+                else { _ = model.seekText(toCharOffset: mark.anchor.startChar) }
+            }
+        }
+        Button("Say what you meant") { model.openQuestions([mark], countsAsRound: false, fromPlayer: true) }
+        Menu("Change to…") {
+            ForEach(MarkStance.allCases, id: \.self) { stance in
+                if stance != mark.mark?.stance {
+                    Button(stance.title) { model.setStance(stance, for: mark) }
+                }
+            }
+            if mark.mark?.stance != nil { Button("Just a mark") { model.setStance(nil, for: mark) } }
+        }
+        Button("Delete", role: .destructive) { model.deleteMark(mark) }
+    }
+}
+
+/// The open item's marks, at the top of the player's Margins pane.
+struct ItemMarksSection: View {
+    @ObservedObject var center: MarkCenter
+    @EnvironmentObject private var model: Gate1AppModel
+    let itemId: String
+
+    var body: some View {
+        let marks = center.unanswered.filter { $0.itemId == itemId }
+            .sorted { ($0.anchor.mediaTimeMs ?? $0.anchor.startChar) < ($1.anchor.mediaTimeMs ?? $1.anchor.startChar) }
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(marks, id: \.id) { MarkRowView(mark: $0) }
+        }
+        .onAppear { model.refreshMarks() }
+    }
+}
+
+/// "What did you mean?" above Your week in the Margins tab. What it offers is decided when the tab first draws and
+/// held until the listener leaves or ends a round, so the row never pushes the week's Play button (#6478).
+struct MarkRoundCard: View {
+    @ObservedObject var center: MarkCenter
+    @EnvironmentObject private var model: Gate1AppModel
+    let offered: [Interjection]
+
+    var body: some View {
+        if !offered.isEmpty {
+            Button { model.openQuestions(offered, countsAsRound: true, fromPlayer: false) } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("What did you mean?").font(.headline)
+                        Text(offered.count == 1 ? "1 mark" : "\(offered.count) marks").font(.subheadline)
+                    }
+                    Spacer()
+                    ForEach(Array(Set(offered.map { MarkText.glyph($0.mark?.stance) })).sorted(), id: \.self) {
+                        Image(systemName: $0).accessibilityHidden(true)
+                    }
+                    Image(systemName: "chevron.right").accessibilityHidden(true)
+                }
+                .padding(14)
+                .foregroundStyle(AppColors.interjectText)
+                .background(AppColors.captureBackground, in: RoundedRectangle(cornerRadius: 12))
+            }
+            .buttonStyle(.plain)
+            .padding(.bottom, 12)
+            .accessibilityIdentifier("margins.marks.row")
+        }
+    }
+}
+
+/// Holds the round offered on one visit to the Margins tab, and presents the questions.
+struct MarkRoundHost: ViewModifier {
+    @ObservedObject var center: MarkCenter
+    let model: Gate1AppModel
+    @Binding var offered: [Interjection]
+    @State private var decided = false
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                decided = false
+                model.refreshMarks()
+            }
+            .onChange(of: center.unanswered) { _, _ in
+                guard !decided else {
+                    offered = offered.compactMap { kept in center.unanswered.first { $0.id == kept.id && $0.mark?.leftAt == nil } }
+                    return
+                }
+                decided = true
+                offered = center.offeredRound
+            }
+    }
+}
+
+/// Presents the questions from whichever screen asked for them.
+struct MarkQuestionsCover: ViewModifier {
+    @ObservedObject var center: MarkCenter
+    let fromPlayer: Bool
+
+    func body(content: Content) -> some View {
+        content.trackedFullScreenCover(item: Binding(
+            get: { center.round?.fromPlayer == fromPlayer ? center.round : nil },
+            set: { if $0 == nil { center.round = nil } }
+        )) { round in
+            MarkQuestionsScreen(center: center, round: round, close: { center.round = nil }).id(round.id)
+        }
+    }
+}

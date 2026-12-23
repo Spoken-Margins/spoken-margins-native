@@ -50,6 +50,7 @@ struct PlaybackMarginsView: View {
                         .foregroundStyle(AppColors.watchSecondary)
                 }
                 if header.showsEmptyOutline { MarginsEmptyOutline() }
+                ItemMarksSection(center: model.markCenter, itemId: source.itemId)
                 MarginsThreadListView(
                     source: source, threads: shown, mode: weekRow == nil ? .playback : .arrival,
                     playheadMs: weekRow.map { $0.interjection.anchor.mediaTimeMs ?? 0 } ?? model.snapshot.currentMediaTimeMs ?? 0)
@@ -72,6 +73,7 @@ struct PlaybackMarginsView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("margins.screen")
+        .modifier(MarkQuestionsCover(center: model.markCenter, fromPlayer: true))
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
         // Another item on the same screen is a new visit: the old item's holds go, and they go for the item drawn.
         .task(id: source.itemId) {

@@ -1375,6 +1375,71 @@ public struct CapturedPodcastAnchorEvidence: Codable, Equatable, Sendable, Ident
     }
 }
 
+// A silent mark (#6854). Here, not in Marks.swift: stored types live in the files the shipped-build check watches.
+public enum MarkStance: String, Codable, Sendable, CaseIterable {
+    case agree, disagree, question
+
+    public var title: String {
+        switch self {
+        case .agree: "Agree"
+        case .disagree: "Disagree"
+        case .question: "Question"
+        }
+    }
+}
+
+/// One sentence of the passage around a mark: a transcript line (times) or a sentence of the item's text (characters).
+public struct MarkLine: Codable, Equatable, Sendable {
+    public var text: String
+    public var startMs: Int?
+    public var endMs: Int?
+    public var startChar: Int?
+
+    public init(text: String, startMs: Int? = nil, endMs: Int? = nil, startChar: Int? = nil) {
+        self.text = text
+        self.startMs = startMs
+        self.endMs = endMs
+        self.startChar = startChar
+    }
+}
+
+public struct MarginMark: Codable, Equatable, Sendable {
+    /// A string, so a stance a later build adds does not stop this one reading the row. Read `stance`.
+    public var stanceValue: String?
+    /// The playing time at the tap. `anchor.mediaTimeMs` moves to the marked line; this does not.
+    public var tappedAtMs: Int?
+    /// The character being read at the tap, for an item whose words are its text.
+    public var tappedAtChar: Int?
+    public var lines: [MarkLine]?
+    public var markedLine: Int?
+    /// The listener tapped the line. Words that arrive later never move it.
+    public var listenerChoseLine: Bool?
+    /// "Don't ask about this one".
+    public var leftAt: Date?
+    public var answeredAt: Date?
+
+    private enum CodingKeys: String, CodingKey {
+        case stanceValue = "stance"
+        case tappedAtMs, tappedAtChar, lines, markedLine, listenerChoseLine, leftAt, answeredAt
+    }
+
+    public init(stance: MarkStance? = nil, tappedAtMs: Int? = nil, tappedAtChar: Int? = nil) {
+        stanceValue = stance?.rawValue
+        self.tappedAtMs = tappedAtMs
+        self.tappedAtChar = tappedAtChar
+    }
+
+    public var stance: MarkStance? {
+        get { stanceValue.flatMap(MarkStance.init(rawValue:)) }
+        set { stanceValue = newValue?.rawValue }
+    }
+
+    public var markedText: String? {
+        guard let lines, let markedLine, lines.indices.contains(markedLine) else { return nil }
+        return lines[markedLine].text
+    }
+}
+
 public struct Interjection: Codable, Equatable, Sendable {
     public var id: String
     public var itemId: String

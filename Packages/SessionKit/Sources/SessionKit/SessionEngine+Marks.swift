@@ -34,14 +34,14 @@ extension SessionEngine {
         if let last = lastMark, last.sessionId == session.id, time.timeIntervalSince(last.createdAt) < Self.markRepeatWindow,
            var stored = try loadInterjection(last.id, inSession: last.sessionId), stored.isUnansweredMark {
             if let stance, stored.mark?.stance != stance {
+                try setMarkStance(stance, id: stored.id, sessionId: stored.sessionId)
                 stored.mark?.stance = stance
-                try repository.saveInterjection(stored)
             }
             return stored
         }
         let target = currentInterjectionTarget(for: session)
         let anchor = buildAnchor(for: session, targetType: target.type, targetId: target.id)
-        let mark = Interjection(
+        var mark = Interjection(
             id: "ij-mark-\(UUID().uuidString)",
             itemId: session.itemId,
             sessionId: session.id,
@@ -62,6 +62,10 @@ extension SessionEngine {
             mark: MarginMark(stance: stance, tappedAtMs: anchor.mediaTimeMs,
                              tappedAtChar: anchor.mediaTimeMs == nil ? anchor.startChar : nil)
         )
+        // An item read from its own text has its words in hand. Audio gets them later, off the main thread.
+        if anchor.mediaTimeMs == nil, target.type == .item, let text = currentItem?.text, !text.isEmpty {
+            mark.fillMarkLines(from: MarkLineSource(text: text), delayMs: markDelayMs)
+        }
         try repository.saveInterjection(mark)
         lastMark = mark
         return mark

@@ -1,0 +1,72 @@
+import SessionKit
+import SwiftUI
+
+/// The strip after a mark (#6854): Agree, Disagree, Question, Undo and Close. It floats over the pane, so nothing
+/// under a thumb moves, and it stays until the listener picks, closes, marks again, records, or changes item.
+struct MarkStripSlot: View {
+    @ObservedObject var center: MarkCenter
+    @EnvironmentObject private var model: Gate1AppModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// Room below for a band the strip must not cover.
+    var lift: CGFloat = 0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let mark = center.strip, mark.itemId == model.snapshot.itemId, !model.snapshot.isRecording,
+               model.writtenMarginDraft == nil {
+                strip(mark)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 8 + lift)
+            }
+        }
+        .onChange(of: model.snapshot.itemId) { _, _ in center.strip = nil }
+        .onChange(of: model.snapshot.isRecording) { _, recording in if recording { center.strip = nil } }
+    }
+
+    private func strip(_ mark: Interjection) -> some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 4) {
+                Label("Marked \(MarkText.place(mark))", systemImage: "bookmark.fill")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Button { model.deleteMark(mark) } label: {
+                    Text("Undo").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+                Button { center.strip = nil } label: {
+                    Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .accessibilityLabel("Close")
+            }
+            ViewThatFits(in: .vertical) {
+                choices(stacked: dynamicTypeSize.isAccessibilitySize, height: 64, compact: false)
+                choices(stacked: false, height: 44, compact: true)
+            }
+        }
+        .padding(12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .shadow(radius: 6, y: 2)
+        .gesture(DragGesture(minimumDistance: 20).onEnded { if $0.translation.height > 30 { center.strip = nil } })
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("playback.mark.strip")
+    }
+
+    @ViewBuilder
+    private func choices(stacked: Bool, height: CGFloat, compact: Bool) -> some View {
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
+        layout {
+            ForEach(MarkStance.allCases, id: \.self) { stance in
+                Button { model.chooseStanceOnStrip(stance) } label: {
+                    let inner = compact ? AnyLayout(HStackLayout(spacing: 4)) : AnyLayout(VStackLayout(spacing: 4))
+                    inner {
+                        Image(systemName: MarkText.glyph(stance))
+                        Text(stance.title).lineLimit(1).minimumScaleFactor(0.6)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: height)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("playback.mark.\(stance.rawValue).button")
+            }
+        }
+    }
+}

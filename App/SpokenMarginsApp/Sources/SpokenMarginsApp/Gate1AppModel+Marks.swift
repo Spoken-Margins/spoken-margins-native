@@ -1,0 +1,139 @@
+import SessionKit
+import SessionKitPersistence
+import UIKit
+
+extension Gate1AppModel {
+    /// The bookmark beside Add a Margin, and every other way to mark: saves the place and leaves the sound alone.
+    /// `showsStrip` is true only with the player on screen.
+    @discardableResult
+    func markThisPlace(stance: MarkStance? = nil, showsStrip: Bool = true) -> Bool {
+        guard let engine, !snapshot.isRecording, writtenMarginDraft == nil else { return false }
+        let mark: Interjection
+        do {
+            engine.markDelayMs = markCenter.delayMs
+            mark = try engine.markPlace(stance: stance)
+        } catch MarkRefusal.unavailable {
+            return false
+        } catch {
+            reportFailure(error, context: "Mark could not be saved")
+            return false
+        }
+        AppHaptics.play(.started)
+        markCenter.strip = showsStrip && stance == nil ? mark : nil
+        UIAccessibility.post(notification: .announcement, argument: "Marked, \(MarkText.place(mark))")
+        scheduleSourceWindowContextIfNeeded(for: mark)
+        refreshMarks()
+        return true
+    }
+
+    /// Reads the unanswered marks and their items' titles off the main thread.
+    func refreshMarks() {
+        guard let store else { return }
+        Task { [weak self] in
+            let read = try? await StoreReader(store).read { store -> ([Interjection], [String: String]) in
+                let marks = try store.loadUnansweredMarks()
+                var titles: [String: String] = [:]
+                for itemId in Set(marks.map(\.itemId)) {
+                    titles[itemId] = try store.loadItemSummary(id: itemId)?.title
+                }
+                return (marks, titles)
+            }
+            guard let self, let read else { return }
+            markCenter.publish(read.0, titles: read.1)
+        }
+    }
+
+    private func changeMark(_ change: (SessionEngine) throws -> Void) {
+        run { engine in try change(engine) }
+        refreshMarks()
+    }
+
+    func setStance(_ stance: MarkStance?, for mark: Interjection) {
+        changeMark { try $0.setMarkStance(stance, id: mark.id, sessionId: mark.sessionId) }
+    }
+
+    func chooseStanceOnStrip(_ stance: MarkStance) {
+        guard let mark = markCenter.strip else { return }
+        markCenter.strip = nil
+        setStance(stance, for: mark)
+        AppHaptics.play(.saved)
+        UIAccessibility.post(notification: .announcement, argument: "Marked \(stance.title)")
+    }
+
+    func deleteMark(_ mark: Interjection) {
+        if markCenter.strip?.id == mark.id { markCenter.strip = nil }
+        changeMark { snapshot = try $0.deleteInterjection(interjectionId: mark.id, sessionId: mark.sessionId) }
+    }
+
+    func chooseLine(_ index: Int, of mark: Interjection) {
+        changeMark {
+            if let delay = try $0.chooseMarkLine(index, id: mark.id, sessionId: mark.sessionId) {
+                markCenter.noteCorrection(delay)
+            }
+        }
+    }
+
+    func leaveMark(_ mark: Interjection) {
+        changeMark { try $0.leaveMark(id: mark.id, sessionId: mark.sessionId) }
+    }
+
+    func answerMark(_ mark: Interjection, text: String) -> Bool {
+        let saved = run { try $0.answerMark(id: mark.id, sessionId: mark.sessionId, text: text) }
+        refreshAfterAnswer(mark)
+        return saved
+    }
+
+    /// Starts recording what the listener meant. Whatever was playing pauses; true says it should start again after.
+    func beginSpokenAnswer(to mark: Interjection) async -> (started: Bool, resume: Bool) {
+        guard await requestMicrophonePermission() else {
+            reportWarning("Allow the microphone for Spoken Margins in Settings to say it. You can write it instead.")
+            return (false, false)
+        }
+        let wasPlaying = snapshot.status.isPlaybackActive
+        if wasPlaying { pause() }
+        let started = run { try $0.beginMarkAnswer(id: mark.id, sessionId: mark.sessionId) }
+        if !started, wasPlaying { resumePlayback() }
+        return (started, wasPlaying)
+    }
+
+    func finishSpokenAnswer(to mark: Interjection, resume: Bool) -> Bool {
+        var saved: Interjection?
+        run { saved = try $0.finishMarkAnswer() }
+        if let saved {
+            AppHaptics.play(.saved)
+            // Recorded away from the source, so no fingerprint of the source is taken for it.
+            scheduleTranscription(for: saved, capturesAnchorEvidence: false)
+        }
+        if resume { resumePlayback() }
+        refreshAfterAnswer(mark)
+        return saved != nil
+    }
+
+    func cancelSpokenAnswer(resume: Bool) {
+        run { try $0.cancelMarkAnswer() }
+        if resume { resumePlayback() }
+    }
+
+    private func refreshAfterAnswer(_ mark: Interjection) {
+        refreshSelectedItemInBackground()
+        refreshMarginRowsInBackground(forItem: mark.itemId)
+        refreshMarks()
+    }
+
+    func openQuestions(_ marks: [Interjection], countsAsRound: Bool, fromPlayer: Bool) {
+        guard !marks.isEmpty else { return }
+        markCenter.round = MarkCenter.Round(marks: marks, countsAsRound: countsAsRound, fromPlayer: fromPlayer)
+    }
+}
+
+extension Gate1AppModel {
+    /// The audio a mark's passage plays from: the downloaded or owned file, else the stream.
+    func markMediaURL(_ mark: Interjection) -> URL? {
+        guard mark.anchor.mediaTimeMs != nil, let store,
+              let item = try? store.loadItemSummary(id: mark.itemId),
+              let address = item.media?.url else { return nil }
+        return (item.media?.sourceType == .nativeMediaFile ? resolvedOwnedAudiobookURL(for: item) : nil)
+            ?? podcastDownloadCoordinator?.validatedLocalURL(for: item.id)
+            ?? URL(string: address)
+    }
+}
