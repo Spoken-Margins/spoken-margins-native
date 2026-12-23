@@ -993,3 +993,13 @@ These came in the project chat, so most have no comment of his to link. Each cit
   - A project thread starts on Sonnet 5.6, whether it solves an issue or does admin. Systemic design and investigations start on Opus 5.6.
   - This replaces the rule of 2026-11-27 (issue-solving threads on Opus, admin threads on Sonnet 5.5), which was never entered here. Where an older entry or guide gives design to Opus, only systemic design stays there.
   - #6803 (#6802) changes the workstream default, the dispatch and design-pass guides and the Mac worker's setting.
+
+## Silent marks: one bookmark, then choose (2026-12-23, #6854)
+
+- **His answer, 17:39Z,** on the decision card "Shall I build one bookmark, then choose?": **"Build bookmark, then choose"**, over building three buttons (Agree, Disagree, Question) that are always on the player, and over not yet. Earlier that day: "The one bookmark then choose is attractive."
+- **What it means.** One tap saves the place and never pauses. Agree, Disagree and Question then appear, and he picks one or ignores them. The player gets no standing row of three buttons.
+- **A late tap is ours to solve.** He called the offset between hearing a thought and tapping "an easily engineerable, problem that we can solve". The mark keeps the passage before the tap, and he can correct the line when he answers.
+- **The weekly queue is wanted.** It "is one of the things that would make the weekly actually interesting to consume".
+- **An AI may place the same marks** on an essay or a podcast, "so that you can quickly skip through them and verify for yourself whether you do in fact agree or have a question".
+- **Nodding is never the default.** He said it "shouldn't have as a default, but … a mode that we can experiment with and people can enable". It is built only if a test on a real phone passes.
+- **Design:** https://github.com/Spoken-Margins/spoken-margins-native/issues/6854#issuecomment-7998697178.
