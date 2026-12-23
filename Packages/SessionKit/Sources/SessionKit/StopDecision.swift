@@ -6,8 +6,6 @@ extension StopDecision {
     public static let maxOptions = 4
     public static let maxOptionCharacters = 40
     public static let maxIdCharacters = 40
-    /// A default with no choices to name it: at most this many characters.
-    public static let maxFreeDefaultCharacters = 80
 
     /// Whether a passed decision still stands open: nobody named what happens if the listener says nothing.
     public var hasDefault: Bool { defaultOption != nil }
@@ -37,15 +35,10 @@ extension StopDecision {
             options.append(option)
         }
         if options.count < 2 { options = [] }
-        var defaultOption: String?
-        if let rawDefault = fields["default"] as? String {
-            if options.isEmpty {
-                defaultOption = clean(rawDefault, max: maxFreeDefaultCharacters)
-            } else {
-                let wanted = key(rawDefault)
-                defaultOption = options.first { key($0) == wanted }
-            }
-        }
+        // The default is one of the choices kept, or there is none (Design "Format"): with no choices, or with the named one
+        // left out, a passed question stays open rather than going back as settled.
+        let wanted = (fields["default"] as? String).map(key)
+        let defaultOption = options.first { key($0) == wanted }
         return StopDecision(id: id, options: options, defaultOption: defaultOption)
     }
 
