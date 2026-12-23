@@ -34,7 +34,17 @@ class FloatingCardSlotTests(unittest.TestCase):
         self.assertIn("PinnedMarginCardView(placement: .floating)", screen[floating:floating + 400])
         self.assertIn("PinnedMarginCardView()", screen, "the slot's own copy is gone")
         card = (SOURCES / "PinnedMarginCardView.swift").read_text(encoding="utf-8")
-        self.assertIn("card.subject.floatsOverPane == (placement == .floating)", card)
+        self.assertIn("placement == .slot ? model.pinnedMarginCard : model.floatingMarginCard", card)
+
+    def test_a_floating_card_never_takes_the_slot_cards_place(self):
+        """#6849 audit: the link note's landing came first in `pinnedMarginCard`, so it emptied the slot of the
+        countdown card and moved Now's buttons. The slot reads only the landings that don't float."""
+        model = (SOURCES / "Gate1AppModel+PinnedMarginCard.swift").read_text(encoding="utf-8")
+        start = model.index("var pinnedMarginCard: PinnedMarginCard?")
+        slot = model[start:model.index("private var slotSilentMarginLanding", start)]
+        self.assertIn("slotSilentMarginLanding", slot)
+        self.assertNotIn("shownSilentMarginLanding", slot)
+        self.assertIn("shownSilentMarginLanding.flatMap { $0.subject.floatsOverPane ? nil : $0 }", model)
 
 
 if __name__ == "__main__":

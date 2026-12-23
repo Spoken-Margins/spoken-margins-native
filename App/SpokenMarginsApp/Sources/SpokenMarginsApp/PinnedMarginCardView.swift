@@ -30,9 +30,9 @@ struct PinnedMarginCardView: View {
         // has 0 spacing too, so an empty slot still takes no room.
         VStack(spacing: 0) {
             // The voice's own clock runs while the episode is paused, so no playback tick moves this: refresh twice a second.
-            if let card = model.pinnedMarginCard, draws(card) {
+            if drawnCard != nil {
                 TimelineView(.periodic(from: .now, by: 0.5)) { _ in
-                    if let card = model.pinnedMarginCard, draws(card) { content(card) }
+                    if let card = drawnCard { content(card) }
                 }
                 .followsPlaybackClock(model.playbackClock, tick: $playbackTick) // only while a card is up, as before
             }
@@ -43,17 +43,21 @@ struct PinnedMarginCardView: View {
         // say so once, when the card enters that stage or another Margin replaces it (#3728). `VoiceOverAnnouncements`
         // decides; the stages that play aloud, and a guided Margin's 420 ms beat, stay silent. The key carries the Margin's
         // id because two single-Margin packets from one sender make equal cards, and `onChange` ignores equal values.
-        .onChange(of: announcementKey) { previous, key in
-            guard placement == .slot else { return } // said once, by the slot's copy, wherever the card draws
-            let guided = model.pendingImportedCommentary.map(model.effectiveRevealMode) == .guided
-            if let text = VoiceOverAnnouncements.marginCard(from: previous, to: key, playsByItself: guided) {
-                announce(text)
-            }
-        }
+        .onChange(of: announcementKey) { previous, key in sayEntering(from: previous, to: key) }
+        .onChange(of: floatingAnnouncementKey) { previous, key in sayEntering(from: previous, to: key) }
     }
 
-    private func draws(_ card: PinnedMarginCard) -> Bool {
-        card.subject.floatsOverPane == (placement == .floating)
+    private var drawnCard: PinnedMarginCard? {
+        placement == .slot ? model.pinnedMarginCard : model.floatingMarginCard
+    }
+
+    /// Said once, by the slot's copy, which is mounted on every pane, wherever the card draws.
+    private func sayEntering(from previous: VoiceOverAnnouncements.CardKey, to key: VoiceOverAnnouncements.CardKey) {
+        guard placement == .slot else { return }
+        let guided = model.pendingImportedCommentary.map(model.effectiveRevealMode) == .guided
+        if let text = VoiceOverAnnouncements.marginCard(from: previous, to: key, playsByItself: guided) {
+            announce(text)
+        }
     }
 
     private var announcementKey: VoiceOverAnnouncements.CardKey {
@@ -61,6 +65,11 @@ struct PinnedMarginCardView: View {
             card: model.pinnedMarginCard,
             marginID: model.pendingImportedCommentary?.interjection.id ?? model.playingImportedCommentary?.interjection.id
                 ?? model.shownSilentMarginLanding?.marginId) // a second landing on a Margin from the same sender is announced too (#4934)
+    }
+
+    private var floatingAnnouncementKey: VoiceOverAnnouncements.CardKey {
+        let card = model.floatingMarginCard
+        return VoiceOverAnnouncements.CardKey(card: card, marginID: card == nil ? nil : model.shownSilentMarginLanding?.marginId)
     }
 
     private func content(_ card: PinnedMarginCard) -> some View {
@@ -72,6 +81,8 @@ struct PinnedMarginCardView: View {
     /// The one line under the headline: what is wrong with the Margin first (being placed, an approximate place), then
     /// what a reply answers, then what the stage means.
     private func detail(_ card: PinnedMarginCard) -> String {
+        // A floating card is about its own note, never the friend's Margin or moment the slot is on.
+        if card.subject.floatsOverPane { return card.detail }
         // A Margin waiting for a tap shows what it says, so the listener can choose. One that plays by itself after a beat
         // keeps the card's own line: it would change the card's height for 420 ms.
         if card.stage == .waitingForTap, let pending = model.pendingImportedCommentary,

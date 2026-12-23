@@ -90,7 +90,7 @@ extension Gate1AppModel {
             // A plain moment that has played its Margin keeps listening for the others: the slot stays, saying so. A silent Margin
             // the listener has just gone to comes first, so a Skim to a note after a spoken Margin still shows its card (#4938).
             if !moment.isReview, moment.phase == .listening {
-                if let landing = shownSilentMarginLanding { return silentLandingCard(landing) }
+                if let landing = slotSilentMarginLanding { return silentLandingCard(landing) }
                 return PinnedMarginCard(subject: .yours, stage: .upNext(msRemaining: nil, arrival: .playsByItself), position: nil, noun: sourceNoun, run: run)
             }
             // On the moment's own clock: an article read aloud counts a review in narration time too (#5409).
@@ -103,7 +103,7 @@ extension Gate1AppModel {
         // for above (a Margin playing, waiting or in its moment) only comes from a start that turned Margins back on.
         guard allowsAutomaticMargin(itemId: selectedItem.id) else { return nil }
         // A friend's Margin the listener went to that is never read aloud: its words, while the source is still near it (#4934).
-        if let landing = shownSilentMarginLanding { return silentLandingCard(landing) }
+        if let landing = slotSilentMarginLanding { return silentLandingCard(landing) }
         if let saved = friendAnswerSavedCard ?? hearItLandWrittenCard { return saved }
         // After a catch-up run, the card that says no answer is owed, ahead of any heard Margin still ahead (#4785).
         if let caughtUp = caughtUpCard { return caughtUp }
@@ -115,6 +115,22 @@ extension Gate1AppModel {
             subject: .friend(SharedPacketArrival.senderName(next.prompt.senderLabel)), stage: .upNext(msRemaining: remaining, arrival: arrival),
             position: PinnedMarginCard.position(next.prompt.index, of: next.prompt.count), noun: sourceNoun, nextPress: nextMarginPress,
             targetLeadInMs: next.prompt.interjection.senderLeadInMs)
+    }
+
+    /// The silent landing whose card takes the slot: never one that floats (a link note's). Play raises that one by itself,
+    /// so it must not take the place of the countdown, saved, caught-up or last-Margin card (#6849 audit, #6478).
+    private var slotSilentMarginLanding: SilentMarginLanding? {
+        shownSilentMarginLanding.flatMap { $0.subject.floatsOverPane ? nil : $0 }
+    }
+
+    /// The card that floats over Now, beside whatever the slot holds: a link note's. A friend's Margin waiting, sounding
+    /// or in its moment hides it, as does Margins off for this listen (#5689).
+    var floatingMarginCard: PinnedMarginCard? {
+        guard playingImportedCommentary == nil, pendingImportedCommentary == nil,
+              marginMoment.map({ !$0.isReview && $0.phase == .listening }) ?? true,
+              allowsAutomaticMargin(itemId: selectedItem.id),
+              let landing = shownSilentMarginLanding, landing.subject.floatsOverPane else { return nil }
+        return silentLandingCard(landing)
     }
 
     /// The card for a silent landing: the words of the note the source has reached (a burst of your own notes shows each in turn, #4938).
