@@ -627,3 +627,23 @@ test('after the length is corrected downwards, a Margin past the new end plays a
   await expect.poll(() => trace.clipEnds - endedBefore, { timeout: 90_000, intervals: [500] }).toBeGreaterThanOrEqual(1);
   expect(await audioTime(page)).toBeGreaterThan(179.9);
 });
+
+// The only Margin is past the end of this copy, so a start at its time would land on the end with nothing left to play.
+// The file lands a lead-in before the end instead, and the Margin follows the ending (#6556).
+test('a file whose only Margin is past the end lands before the end, and the Margin plays after the ending', async ({ page }) => {
+  test.setTimeout(150_000);
+  await watchPlays(page, false);
+  await noAnswerOffer(page);
+  const nowPlaying = await openFile(page, [at('past', 185)]);
+  const offer = nowPlaying.getByRole('button', { name: 'Play to the first Margin' });
+  const started = nowPlaying.getByRole('button', { name: 'Pause' });
+  await expect(offer.or(started).first()).toBeVisible({ timeout: 15_000 });
+  if (await offer.isVisible()) await offer.click();
+  // The ending is heard first: the episode is playing a lead-in before the end, with the Margin still to come.
+  await expect.poll(() => audioTime(page), { timeout: 15_000 }).toBeGreaterThan(160.5);
+  expect(await audioTime(page)).toBeLessThan(178);
+  expect((await plays(page)).filter((p) => p.kind === 'clip')).toHaveLength(0);
+  await expect.poll(async () => (await plays(page)).filter((p) => p.kind === 'clip').length, { timeout: 60_000 }).toBe(1);
+  const clip = (await plays(page)).find((p) => p.kind === 'clip');
+  expect(clip?.at).toBeGreaterThanOrEqual(179.9);
+});
