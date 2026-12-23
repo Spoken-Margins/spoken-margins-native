@@ -114,3 +114,35 @@ test('a feed that needs the server is skipped quietly once that is off, with one
   await expect(line).toHaveCount(0);
   await expect(page.getByRole('button', { name: /latest .*: Episode 4: Fresh this morning$/ })).toBeVisible();
 });
+
+// #6544: "Checked just now" and the toast are only true if the server didn't answer from its feed memory. The tap
+// asks the relay with fresh=1; an automatic read (app open, back to the foreground) and following a show never do.
+test('a tapped refresh asks the server for a fresh read, and automatic reads never do', async ({ page }) => {
+  await page.clock.install();
+  const relayCalls: URL[] = [];
+  let relayBody = before;
+  await page.route(`${RELAY}/**`, (route) => {
+    relayCalls.push(new URL(route.request().url()));
+    return route.fulfill({ status: 200, body: relayBody, headers: { 'content-type': 'application/rss+xml', 'access-control-allow-origin': '*' } });
+  });
+  const fresh = () => relayCalls.map((u) => u.searchParams.get('fresh'));
+
+  await follow(page, 'https://blocked.test/feed.rss');
+  await page.getByRole('dialog', { name: 'Read this feed through our server?' }).getByRole('button', { name: 'Use the server' }).click();
+  await expect(page.getByText(/Following Spoken Margins Test Show\./)).toBeVisible();
+  expect(fresh(), 'following a show reads from memory').toEqual([null]);
+
+  // Half an hour on, coming back to the app reads the feed automatically, from memory.
+  await page.clock.fastForward('31:00');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect.poll(() => relayCalls.length).toBe(2);
+  expect(fresh()[1], 'an automatic read is not fresh').toBeNull();
+
+  // A new episode is out; the listener's tap asks for a fresh read and finds it.
+  relayBody = after;
+  await page.getByRole('button', { name: 'Check for new episodes' }).click();
+  await expect(page.getByText('1 new episode.')).toBeVisible();
+  expect(fresh()).toEqual([null, null, '1']);
+  expect(relayCalls[2]?.searchParams.get('url')).toBe('https://blocked.test/feed.rss');
+  await expect(page.getByTestId('refresh-status')).toHaveText('Checked just now');
+});

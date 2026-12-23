@@ -35,6 +35,7 @@ extension Gate1AppModel {
             throw AddMarginShortcutError.notSaved(reason)
         }
         marginCapture.closeDraft()
+        settleCardHeldByCapture(answering: draft.reply?.link) // #6350
         clearWrittenMarginJournal(captureId: draft.capture.id)
         if draft.priorWasPlaying { streamingSpeechQueue.resumeAfterInterjection() }
         // The Margin is saved from here on; the engine says which one, so nothing is read back.

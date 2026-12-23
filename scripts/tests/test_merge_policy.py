@@ -710,7 +710,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_one_check_named_merge_policy_on_prs_the_queue_and_by_hand(self):
         on = self.workflow[True]  # YAML reads `on:` as true
-        self.assertEqual(on['pull_request']['types'], ['opened', 'synchronize', 'reopened', 'labeled', 'unlabeled'])
+        self.assertEqual(on['pull_request']['types'], ['opened', 'synchronize', 'reopened', 'labeled', 'unlabeled', 'edited'])
         self.assertEqual(on['pull_request']['branches'], ['main'])
         self.assertEqual(on['merge_group'], {'types': ['checks_requested'], 'branches': ['main']})
         self.assertIn('pr', on['workflow_dispatch']['inputs'])

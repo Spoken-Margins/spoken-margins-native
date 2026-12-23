@@ -22,8 +22,8 @@ const relayBase = (): { relayBase?: string } => (RELAY_ORIGIN ? { relayBase: REL
 const sources: SourcesPort = {
   searchPodcasts: async (term) => (await online()).searchPodcasts(term),
   searchShowsAndEpisodes: async (term) => (await online()).searchShowsAndEpisodes(term),
-  async readFeed(feedUrl, { relayAllowed }) {
-    const { show, episodes } = await (await online()).readFeed(feedUrl, { consent: relayAllowed, ...relayBase(), reason: 'feed-refresh' });
+  async readFeed(feedUrl, { relayAllowed, fresh }) {
+    const { show, episodes } = await (await online()).readFeed(feedUrl, { consent: relayAllowed, ...relayBase(), reason: 'feed-refresh', fresh });
     return { show, episodes };
   },
   async findPostVoice(pageUrl, { relayAllowed }) {

@@ -97,7 +97,18 @@ PLAN_STEP_PREFIXES = ('Run actions/setup-',)
 # Steps that only pass on the verdict of jobs the same run already reported (#6080): hosted-web's `web` job is red when
 # a half of the Playwright suite is. Its failure is never judged itself; its run's other jobs are (failed_outside_pr).
 # A gate red only because a half was cancelled is a cancel (only_cancelled_gates), as the one web job was before.
-GATE_STEPS = frozenset({'Both halves passed'})
+# #6486: hosted-portable's two Mac checks in a merge group read the one `mac-group` job the same way; both go red
+# together when it was cancelled, so a gate never counts another gate as a failure behind it.
+GATE_STEPS = frozenset({'Both halves passed', 'Read the merge-group Mac job'})
+# Steps that run after an earlier failed step only to keep a record of it (a log upload, a timing line); they run no
+# PR code. A later failed step of a job is read past the first one (job_failed_outside_pr) unless it is one of these
+# or a setup step: since #6486 one Mac job builds the app and then runs the guards, so a later failed step can be the
+# PR's own failure behind an earlier setup or network failure. test_merge_group_one_mac reads the workflows: every
+# step that can run after a failed step is one of these, a setup step, or a step of `mac-group`'s guard part.
+RECORD_STEPS = frozenset({
+    'Keep the Linux test list', 'Keep the step logs', 'Report time', 'Keep the build log', 'How long it took',
+    'Keep the Mac test list', 'List tests that passed on retry', 'Keep the Playwright report',
+})
 # Steps that can fail for the PR's reasons or the network's. They count as outside the PR only when the failing step's
 # log ends in a network error from a host outside GitHub (EXTERNAL_HOSTS): `tools` inside the Mac plan failed on
 # 2026-11-21 because download.onnxruntime.ai served a bad certificate (#4795), and that shows only in the step's log.
@@ -328,49 +339,99 @@ def failed_outside_pr(github, checks):
         return False, seen
     judged = {check.get('name') for check in checks}
     try:
+        steps = []
         for check in checks:
             job_id = job_id_of(check)
             if job_id is None:
                 return False, seen
-            step = first_failed_step(github, job_id)
-            if step is None:
+            failed = failed_steps(github, job_id)
+            if not failed:
                 return False, seen
-            seen.append((check.get('name', '?'), step))
-            kind = step_kind(step)
-            if kind == 'gate':
-                behind = gate_run_jobs(github, check)
+            steps.append((check, job_id, failed))
+        gates = {check.get('name') for check, _, failed in steps if step_kind(failed[0]) == 'gate'}
+        for check, job_id, failed_names in steps:
+            seen.append((check.get('name', '?'), failed_names[0]))
+            if step_kind(failed_names[0]) == 'gate':
+                behind = gate_run_jobs(github, check, gates)
                 if behind is None:
                     return False, seen
                 failed = [job for job in behind if job.get('conclusion') in FAILED]
                 if any(job.get('name') not in judged for job in failed):
                     return False, seen   # a failed half the listing missed: judged as the PR's (audit of #6294)
-                if not failed and not any(job.get('conclusion') == 'cancelled' for job in behind):
+                cancelled = [job for job in behind if job.get('conclusion') == 'cancelled']
+                if not failed and not cancelled:
+                    return False, seen
+                # #6486: a job cancelled at its time limit after one of its steps failed (the app build's compile
+                # error, then a hung guard step) is that step's failure, not a cancel.
+                if any(cancelled_job_failed_in_pr(github, job) for job in cancelled):
                     return False, seen
                 continue
-            if kind == 'test' or (kind == 'plan' and not outside_network_error(github.log_tail(job_id))):
+            if not job_failed_outside_pr(github, job_id, failed_names):
                 return False, seen
     except (ReadFailed, AttributeError):
         return False, seen
     return True, seen
 
 
+def job_failed_outside_pr(github, job_id, failed_names):
+    """Whether one job's failed steps (in order) all failed outside the PR. The first decides as before (#4940): a test
+    step is the PR's, a plan step is outside only when the job's log ends in an outside network error. Every later
+    failed step must be a setup or record step (RECORD_STEPS): since #6486 the merge group's one Mac job runs the
+    guard steps after a failed app build, and a later plan or test step's log can't be read (the log is read up to its
+    first error), so it is the PR's. A setup or network failure in one part never hides the PR's failure in another."""
+    if not failed_names:
+        return True
+    first = step_kind(failed_names[0])
+    if first in ('test', 'gate'):
+        return False
+    if first == 'plan' and not outside_network_error(github.log_tail(job_id)):
+        return False
+    return all(name in RECORD_STEPS or step_kind(name) == 'setup' for name in failed_names[1:])
+
+
+def cancelled_job_failed_in_pr(github, job):
+    """For a job of a gate's run that ended `cancelled`: True when one of its steps had failed for the PR's reasons
+    before the cancel (job_failed_outside_pr), and when its steps can't be read (default-deny). False when no step
+    failed, or only outside the PR: a cancel, as before."""
+    steps = job.get('steps')
+    if not isinstance(steps, list):
+        if not isinstance(job.get('id'), int):
+            return True
+        steps = github.get(f'actions/jobs/{job["id"]}').get('steps') or []
+    failed = failed_step_names(steps)
+    if not failed:
+        return False
+    if not isinstance(job.get('id'), int):
+        return True
+    return not job_failed_outside_pr(github, job['id'], failed)
+
+
+def failed_step_names(steps):
+    """The names of the failed steps, in the order they ran."""
+    failed = [step for step in steps or [] if step.get('conclusion') in FAILED]
+    return [step.get('name') or '' for step in sorted(failed, key=lambda step: step.get('number') or 0)]
+
+
+def failed_steps(github, job_id):
+    """The names of a job's failed steps, in the order they ran (empty when none failed)."""
+    return failed_step_names(github.get(f'actions/jobs/{job_id}').get('steps') or [])
+
+
 def first_failed_step(github, job_id):
     """The name of a job's first failed step, or None when no step failed."""
-    steps = github.get(f'actions/jobs/{job_id}').get('steps') or []
-    failed = [step for step in steps if step.get('conclusion') in FAILED]
-    if not failed:
-        return None
-    return min(failed, key=lambda step: step.get('number') or 0).get('name') or ''
+    failed = failed_steps(github, job_id)
+    return failed[0] if failed else None
 
 
-def gate_run_jobs(github, gate):
+def gate_run_jobs(github, gate, gates=()):
     """The other jobs of a gate's own run, read from the run, not the commit's check-run listing, whose first page of 100
-    may not hold them; None when the run can't be named."""
+    may not hold them; None when the run can't be named. The other gates being judged (`gates`, by name) are left
+    out: they are red on the same jobs, not a failure of their own (#6486)."""
     match = RUN_IN_URL.search(str(gate.get('details_url') or gate.get('html_url') or ''))
     if not match:
         return None
     jobs = github.get(f'actions/runs/{match.group(1)}/jobs?per_page=100').get('jobs') or []
-    return [job for job in jobs if job.get('name') != gate.get('name')]
+    return [job for job in jobs if job.get('name') != gate.get('name') and job.get('name') not in gates]
 
 
 def only_cancelled_gates(github, checks):
@@ -385,9 +446,12 @@ def only_cancelled_gates(github, checks):
             job_id = job_id_of(check)
             if job_id is None or step_kind(first_failed_step(github, job_id)) != 'gate':
                 return False
-            behind = gate_run_jobs(github, check)
-            if behind is None or any(job.get('conclusion') in FAILED for job in behind) \
-                    or not any(job.get('conclusion') == 'cancelled' for job in behind):
+            behind = gate_run_jobs(github, check, {other.get('name') for other in checks})
+            cancelled = [job for job in behind or [] if job.get('conclusion') == 'cancelled']
+            if behind is None or any(job.get('conclusion') in FAILED for job in behind) or not cancelled:
+                return False
+            # #6486: a cancelled job whose step had already failed for the PR's reasons is that failure, not a cancel.
+            if any(cancelled_job_failed_in_pr(github, job) for job in cancelled):
                 return False
     except (ReadFailed, AttributeError):
         return False
