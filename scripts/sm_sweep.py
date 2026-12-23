@@ -1567,7 +1567,8 @@ def decide(facts, window=STALE_AFTER):
                                        + (f' ({w["age_days"]}d)' if w['age_days'] is not None else '') + f' {w["url"]}'
                                        for w in waiting) +
                 '. Ask him in the project chat as a **Step for Cole** (the PR link, what it changes in one line, '
-                'whether its checks and audit are clean, and that he taps Merge on GitHub or adds `owner-tap`). Once per '
+                'whether its checks and audit are clean, and the step: in spoken-margins-native he adds the `owner-tap` label or '
+                'approves the current head (no merge button, #6832); in ops-private he taps Merge pull request). Once per '
                 'PR per day: if the chat already asked today, don\'t repeat it. No agent merges these on his quoted words '
                 '(owner, 2026-12-02, #5696).', prs=[w['number'] for w in waiting if w['repo'] == 'native'], taps=waiting)
         if taps['ops'] is None:
