@@ -82,7 +82,7 @@ TOOL_INTENTS = ("AddMarginToSpokenMarginsIntent", "RecordMarginShortcutIntent")
 
 
 def tool_problems(app):
-    """For a build meant to carry Siri's tool actions (#6858, SM_SIRI_TOOLS=YES): each Margin action the built metadata
+    """For a build meant to carry Siri's tool actions (#6858, project.yml's SM_SIRI_TOOLS): each Margin action the built metadata
     does not mark as a tool. Read from an Xcode 27.3 archive built both ways on 2026-12-23: with the setting each
     action's `systemProtocols` names TOOL_PROTOCOL, without it the list is empty."""
     try:
@@ -90,7 +90,7 @@ def tool_problems(app):
     except (OSError, ValueError) as error:
         return [f"no readable Metadata.appintents/extract.actionsdata: {error}"]
     actions = data.get("actions") or {}
-    return [f"{intent} is not marked as a tool: was the app built without SM_SIRI_TOOLS=YES?"
+    return [f"{intent} is not marked as a tool: was the app built with SM_SIRI_TOOLS off?"
             for intent in TOOL_INTENTS
             if TOOL_PROTOCOL not in ((actions.get(intent) or {}).get("systemProtocols") or [])]
 

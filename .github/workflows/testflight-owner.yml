@@ -19,8 +19,8 @@
 #      refuses if any other group gets every build automatically, or the group of one holds anyone else.
 #   2. `group` (environment `phone-build`): creates the group of one if missing (internal, automatic distribution, the
 #      account holder only). It never edits a group that exists.
-#   3. `upload` (environment `phone-build`): the phone build's archive (Config/PhoneBuild.xcconfig: the same app the
-#      Desktop install gives him, share links and clubs on), numbered as planned, cloud-signed and uploaded
+#   3. `upload` (environment `phone-build`): the phone build's archive (Config/PhoneBuild.xcconfig: the app the
+#      Desktop install gives him, share links and clubs on, plus Siri's tool actions, #6858), numbered as planned, cloud-signed and uploaded
 #      the way testflight-upload.yml does it (not internal-only).
 #   4. `wait` (environment `phone-build`): until App Store Connect has processed it; adds it to the group of one if
 #      automatic distribution did not, and fails if it is in any other group.
