@@ -121,3 +121,23 @@ extension Gate1AppModel {
         reportConfirmation(SleepTimerPolicy.expiryConfirmation(mode: mode, noun: sleepTimerNoun))
     }
 }
+
+extension Gate1AppModel {
+    /// Rewords the banner a report just posted and puts `action` on it, before it is drawn, so the listener sees one
+    /// banner whose timer and VoiceOver announcement count the button (#6406). `reword` gets the report's words; the
+    /// status line or last error follows it. Call it in the same main-actor stretch as the report. Returns false, changing
+    /// nothing, when that banner isn't on screen (`FeedbackBannerPolicy.mayTakeButton`).
+    @discardableResult
+    func reworkBannerJustPosted(reword: (String) -> String, action: UserFeedbackEvent.Action?) -> Bool {
+        guard let event = feedbackEvent, FeedbackBannerPolicy.mayTakeButton(
+            kind: event.kind, message: event.message, offersRetry: event.retry != nil, offersAction: event.action != nil,
+            reported: (statusMessage, lastError)) else { return false }
+        let words = reword(event.message)
+        if words != event.message {
+            if event.kind == .error { lastError = words } else { statusMessage = words; diagnostics["lastStatus"] = words }
+            feedbackEvent?.message = words
+        }
+        if let action { feedbackEvent?.action = action }
+        return true
+    }
+}
