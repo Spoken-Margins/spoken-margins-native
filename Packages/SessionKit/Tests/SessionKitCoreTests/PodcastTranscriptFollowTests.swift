@@ -44,6 +44,32 @@ final class PodcastTranscriptFollowTests: XCTestCase {
         }
     }
 
+    /// #6800 audit: an untimed transcript saved during a page run ended that run "arrived meanwhile", which reads as
+    /// "Lining up", and nothing started the next run. Every outcome a run can end with that reads as lining up on an
+    /// untimed episode now starts another run, unless it is a verdict that a reload replaces ("attached:").
+    func testEveryRunOutcomeThatReadsAsLiningUpHasARunBehindIt() {
+        let outcomes: [(status: String, isVerdict: Bool)] = [
+            (PodcastTranscriptFollow.arrivedMeanwhileStatus, false), ("attached: published transcript aligned(31 of 31)", true),
+            ("waiting_for_wifi", false), ("waiting_for_network", false), ("waiting_for_speech_recognition", false),
+            ("\(PodcastTranscriptFollow.recognitionFailedPrefix)kAFAssistantErrorDomain 1101", false),
+            ("failed: timeout", false), ("no_match: x", true), ("skipped: not in the library", true),
+            ("skipped: transcript arrived meanwhile", true),
+        ]
+        for outcome in outcomes {
+            let state = PodcastTranscriptFollow.state(kind: .untimed, mapperStatus: outcome.status, speech: .authorized)
+            guard state == .liningUp, !outcome.isVerdict else { continue }
+            XCTAssertTrue(PodcastTranscriptFollow.runsAgain(isVerdict: false, status: outcome.status, askedWhileRunning: false),
+                          "\(outcome.status) reads as lining up, so a run must follow it")
+        }
+        XCTAssertTrue(PodcastTranscriptFollow.runsAgain(isVerdict: false, status: PodcastTranscriptFollow.arrivedMeanwhileStatus, askedWhileRunning: false))
+        XCTAssertTrue(PodcastTranscriptFollow.runsAgain(isVerdict: false, status: "waiting_for_wifi", askedWhileRunning: true),
+                      "asked to line up again while running: the new input is lined up once the run ends")
+        XCTAssertFalse(PodcastTranscriptFollow.runsAgain(isVerdict: false, status: "waiting_for_wifi", askedWhileRunning: false),
+                       "a run waiting on Wi-Fi is not started again in a loop")
+        XCTAssertFalse(PodcastTranscriptFollow.runsAgain(isVerdict: true, status: "no_match: x", askedWhileRunning: true),
+                       "a verdict is never run again on its own")
+    }
+
     func testSpeechRecognitionComesFirstWhileUntimed() {
         XCTAssertEqual(Follow.state(kind: .untimed, mapperStatus: nil, speech: .notDetermined), .needsSpeechRecognition(fixable: true))
         XCTAssertEqual(Follow.state(kind: .untimed, mapperStatus: "waiting_for_wifi", speech: .denied), .needsSpeechRecognition(fixable: true))

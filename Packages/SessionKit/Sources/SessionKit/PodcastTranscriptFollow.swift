@@ -139,7 +139,7 @@ public enum PodcastTranscriptFollow {
         if status.hasPrefix("no_match") || status == "skipped: no page lined up before" { return .noMatch }
         if status.hasPrefix("failed") || status == "skipped: no page could be read" { return .failed }
         // Lining up, a transcript that arrived meanwhile (the mapper runs again), or "attached:" before the item reloads.
-        if status == liningUpStatus || status.hasPrefix("attached:") || status == "skipped: transcript arrived meanwhile" {
+        if status == liningUpStatus || status.hasPrefix("attached:") || status == arrivedMeanwhileStatus {
             return .liningUp
         }
         // Any other verdict ended the run without a timeline ("aligned(…)" never reaches here without "attached:").
@@ -182,6 +182,16 @@ public enum PodcastTranscriptFollow {
 
     /// What the line-up reports once it has passed its checks and starts hearing the episode.
     public static let liningUpStatus = "lining_up"
+    /// A page run's outcome when a published transcript with no times was saved while it ran: its words are lined up by
+    /// the next run, which the mapper starts itself (`runsAgain`).
+    public static let arrivedMeanwhileStatus = "skipped: transcript arrived meanwhile"
+
+    /// Whether the mapper starts another run as one ends (#6800 audit): when the run's input changed under it, because a
+    /// transcript arrived meanwhile or the item was asked to line up again while it ran. Then a status that reads as
+    /// "lining up" always has a run behind it. A verdict never runs again on its own.
+    public static func runsAgain(isVerdict: Bool, status: String, askedWhileRunning: Bool) -> Bool {
+        !isVerdict && (askedWhileRunning || status == arrivedMeanwhileStatus)
+    }
 
     /// How much earlier than a sentence's spot-checked start a play-from starts, so the sentence isn't cut off.
     public static let spotCheckedLeadInMs = 2_000

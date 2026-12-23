@@ -44,6 +44,9 @@ enum LinkedPageTranscriptMapper {
         var wordsFixture: SpotCheckWordsFixture? = nil
     }
 
+    /// Items asked to line up again while a run was going: their input changed under that run (#6800 audit).
+    private static var rerunAfterRun = Set<String>()
+
     static func resume(itemId: String, services: Services) {
         guard !running.contains(itemId), !settled.contains(itemId) else { return }
         running.insert(itemId)
@@ -52,6 +55,15 @@ enum LinkedPageTranscriptMapper {
             let outcome = await run(itemId: itemId, services: services)
             running.remove(itemId)
             if outcome.isVerdict { settled.insert(itemId) }
+            let asked = rerunAfterRun.remove(itemId) != nil
+            // Every run that ends with its input changed starts the next itself: a status that says "lining up" (the
+            // arrived-meanwhile one does, PodcastTranscriptFollow.state) is never left with no run behind it. An item
+            // that settled meanwhile is not run again (`lineUpAgain` lifts the verdict for a new input).
+            if PodcastTranscriptFollow.runsAgain(isVerdict: outcome.isVerdict, status: outcome.status, askedWhileRunning: asked) {
+                services.report(outcome.status)
+                resume(itemId: itemId, services: services)
+                return
+            }
             services.report(outcome.status)
         }
     }
@@ -61,6 +73,9 @@ enum LinkedPageTranscriptMapper {
     /// Recognition, came back to Wi-Fi or tapped Try again on the Transcript card (#6800). A run already going is left.
     static func lineUpAgain(itemId: String, services: Services) {
         settled.remove(itemId)
+        // A run already going read the old input: it is run again once it ends, so the new input is lined up (#6800 audit:
+        // an untimed transcript saved during a page run was left at "Lining up" with nothing running).
+        if running.contains(itemId) { rerunAfterRun.insert(itemId) }
         resume(itemId: itemId, services: services)
     }
 
@@ -227,7 +242,7 @@ enum LinkedPageTranscriptMapper {
             guard let publishedText, stillUntimed == publishedText else {
                 // An untimed published transcript that landed meanwhile is lined up on the next open, not settled.
                 let untimedArrived = publishedText == nil && stillUntimed != nil
-                return Outcome(status: "skipped: transcript arrived meanwhile", isVerdict: !untimedArrived)
+                return Outcome(status: PodcastTranscriptFollow.arrivedMeanwhileStatus, isVerdict: !untimedArrived)
             }
         }
         await services.attach(timeline, itemId)
