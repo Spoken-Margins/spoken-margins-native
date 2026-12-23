@@ -3,6 +3,7 @@
  * the writer's own page at its passage (the browser can't read an outside article aloud). Shown only once nothing is
  * asked of the friend any more: the Margins are heard and no answer row, panel or Sent line is up (#5802).
  */
+import './FriendEndTasters.css';
 import { FRIEND_END_TITLE, OPEN_AT_PART, minutesFromStop, passageUrl, pickTasters } from '../logic/friend-end-tasters.ts';
 
 export function FriendEndTasters(props: { seed: string; itemUrl?: string | undefined; onOpen?: () => void }) {
