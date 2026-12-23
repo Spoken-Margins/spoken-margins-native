@@ -55,6 +55,10 @@ extension Gate1AppModel {
             recordDeveloperDiagnostic("transport.headphone_double_press", [
                 "setting": setting.rawValue, "decision": String(describing: decision), "origin": origin,
             ])
+            if decision == .markPlace {
+                if markThisPlace(showsStrip: screen == .playback) { playMarkTick() }
+                return
+            }
             if decision == .startMargin {
                 // The same start path as the on-screen Add a Margin, so permission and ownership checks apply.
                 dispatchGate2CompactCommand(.beginInterjection, origin: origin)
@@ -204,6 +208,8 @@ extension Gate1AppModel {
             return jumpToImportedCommentary(interjectionID: targetID)
         case Gate2CompactApplicationCommand.openPlayback:
             return openPlaybackFromLiveActivity()
+        case let command where command.hasPrefix("mark"):
+            return handleMarkCommand(command)
         default:
             reportFailure("Unsupported compact application command.")
             return false

@@ -19,7 +19,12 @@ struct MarkStripSlot: View {
                     .padding(.bottom, 8 + lift)
             }
         }
-        .onChange(of: model.snapshot.itemId) { _, _ in center.strip = nil }
+        // Opening the player takes the words off the Lock Screen card: the choice is here now.
+        .onAppear { if MarkLockScreenCard.mark != nil { model.showOnMarkCard(nil) } }
+        .onChange(of: model.snapshot.itemId) { _, itemId in
+            center.strip = nil
+            MarkLockScreenCard.sourceCannotBeMarked = itemId.map(ListenBackItem.isListenBack(itemId:)) ?? false
+        }
         .onChange(of: model.snapshot.isRecording) { _, recording in if recording { center.strip = nil } }
     }
 

@@ -9,6 +9,7 @@ final class MarkCenter: ObservableObject {
 
     /// The mark just made with the player on screen: the strip offering Agree, Disagree and Question.
     @Published var strip: Interjection?
+    var lastMade: Interjection?
     /// Every mark nobody has answered, oldest first.
     @Published private(set) var unanswered: [Interjection] = []
     @Published private(set) var titles: [String: String] = [:]
@@ -90,4 +91,17 @@ enum MarkText {
         case nil: "You marked this"
         }
     }
+}
+
+/// What the Lock Screen card shows about the mark made from it (#6854). Read where the card's state is built.
+@MainActor
+enum MarkLockScreenCard {
+    /// The mark whose Agree, Disagree and Question are on the card. It has no timer.
+    static var mark: Interjection?
+    /// The stance just chosen, or that the save failed, shown for a moment where the state word is.
+    static var word: String?
+    /// The week's episode is open: its audio is the listener's own Margins.
+    static var sourceCannotBeMarked = false
+
+    static func picks(sessionId: String?) -> Bool { mark != nil && mark?.sessionId == sessionId }
 }

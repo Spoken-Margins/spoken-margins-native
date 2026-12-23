@@ -667,6 +667,12 @@ final class Gate2CompactControlController {
         publishLiveActivity(snapshot)
     }
 
+    /// The Lock Screen card's mark words changed; the playback surface did not (#6854).
+    func republishForMarkCard() {
+        guard let lastPublishedSnapshot else { return }
+        publishLiveActivity(lastPublishedSnapshot)
+    }
+
     private func publishLiveActivity(_ snapshot: CompactControlSnapshot) {
         let decision = liveActivityLifecycle.observe(
             sessionId: snapshot.sessionId,
@@ -937,7 +943,10 @@ final class Gate2LiveActivityController: Gate2LiveActivityControlling {
             sharedMarginSenderLabel: sharedMarginPrompt.map { FriendArrivalWords.liveActivitySender(senderLabel: $0.senderLabel) },
             skimForwardDestinationMs: snapshot.skimForwardDestinationMs,
             skimBackwardDestinationMs: snapshot.skimBackwardDestinationMs,
-            marginStartOpensApp: marginStartOpensApp
+            marginStartOpensApp: marginStartOpensApp,
+            offersMark: snapshot.sessionId != nil && !snapshot.isRecording && !MarkLockScreenCard.sourceCannotBeMarked,
+            picksMarkStance: MarkLockScreenCard.picks(sessionId: snapshot.sessionId),
+            markWord: MarkLockScreenCard.word
         )
         activityTask = Task { @MainActor in
             await previousActivityTask?.value
@@ -1319,7 +1328,7 @@ private final class Gate2LiveSpeechNowPlayingController {
         let center = MPRemoteCommandCenter.shared()
         let addsMargin = HeadphoneDoublePressAction(
             storedValue: UserDefaults.standard.string(forKey: HeadphoneDoublePressAction.storageKey)
-        ) == .addMargin
+        ).takesNextTrack
         let availability = Gate2NowPlayingCommandAvailability(snapshot: snapshot, headphoneDoublePressAddsMargin: addsMargin)
         center.playCommand.isEnabled = availability.canPlay
         center.pauseCommand.isEnabled = availability.canPause

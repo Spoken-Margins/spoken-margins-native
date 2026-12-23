@@ -1,8 +1,14 @@
+import AudioToolbox
 import SessionKit
 import SessionKitPersistence
 import UIKit
 
 extension Gate1AppModel {
+    private var lastMadeMark: Interjection? {
+        get { markCenter.lastMade }
+        set { markCenter.lastMade = newValue }
+    }
+
     /// The bookmark beside Add a Margin, and every other way to mark: saves the place and leaves the sound alone.
     /// `showsStrip` is true only with the player on screen.
     @discardableResult
@@ -20,6 +26,9 @@ extension Gate1AppModel {
         }
         AppHaptics.play(.started)
         markCenter.strip = showsStrip && stance == nil ? mark : nil
+        // A newer mark takes the card's words, from whichever door it was made.
+        if MarkLockScreenCard.mark != nil { MarkLockScreenCard.mark = mark }
+        lastMadeMark = mark
         UIAccessibility.post(notification: .announcement, argument: "Marked, \(MarkText.place(mark))")
         scheduleSourceWindowContextIfNeeded(for: mark)
         refreshMarks()
@@ -135,5 +144,57 @@ extension Gate1AppModel {
         return (item.media?.sourceType == .nativeMediaFile ? resolvedOwnedAudiobookURL(for: item) : nil)
             ?? podcastDownloadCoordinator?.validatedLocalURL(for: item.id)
             ?? URL(string: address)
+    }
+}
+
+extension Gate1AppModel {
+    /// The mark commands from the card and from the Shortcut.
+    func handleMarkCommand(_ command: String) -> Bool {
+        if command == Gate2CompactApplicationCommand.closeMarkChoices {
+            showOnMarkCard(nil)
+            return true
+        }
+        if command.hasPrefix(Gate2CompactApplicationCommand.markStancePrefix) {
+            let stance = MarkStance(rawValue: String(command.dropFirst(Gate2CompactApplicationCommand.markStancePrefix.count)))
+            guard let stance, let mark = MarkLockScreenCard.mark else { return false }
+            setStance(stance, for: mark)
+            showOnMarkCard(nil, word: stance.title.uppercased())
+            return true
+        }
+        if command.hasPrefix(Gate2CompactApplicationCommand.markFromShortcut) {
+            // "markPlaceFromShortcut" or "markPlaceFromShortcut.agree"
+            let stance = command.split(separator: ".").dropFirst().first.flatMap { MarkStance(rawValue: String($0)) }
+            guard markThisPlace(stance: stance, showsStrip: false) else { return false }
+            playMarkTick()
+            return true
+        }
+        guard command == Gate2CompactApplicationCommand.markPlace else { return false }
+        guard markThisPlace(showsStrip: false) else {
+            showOnMarkCard(nil, word: "NOT SAVED")
+            return false
+        }
+        showOnMarkCard(lastMadeMark)
+        return true
+    }
+
+    /// Puts a mark's choices on the card, or a word for two seconds, or neither.
+    func showOnMarkCard(_ mark: Interjection?, word: String? = nil) {
+        MarkLockScreenCard.mark = mark
+        MarkLockScreenCard.word = word
+        gate2CompactControls.republishForMarkCard()
+        guard word != nil else { return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard MarkLockScreenCard.word == word, let self else { return }
+            hangTelemetry.labels.scoped("markCardWord") {
+                MarkLockScreenCard.word = nil
+                self.gate2CompactControls.republishForMarkCard()
+            }
+        }
+    }
+
+    /// One soft system sound, mixed over what plays, never speech.
+    func playMarkTick() {
+        AudioServicesPlaySystemSound(1104)
     }
 }
