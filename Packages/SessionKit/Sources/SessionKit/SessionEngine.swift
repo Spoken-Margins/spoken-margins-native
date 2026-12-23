@@ -2352,7 +2352,7 @@ public final class SessionEngine {
     public private(set) var lastSavedWrittenInterjection: Interjection?
 
     @discardableResult
-    public func saveWrittenInterjection(captureId: String, text: String) throws -> SessionSnapshot {
+    public func saveWrittenInterjection(captureId: String, text: String, asksForSourceWords: Bool = false) throws -> SessionSnapshot {
         playbackRequestedAt = now(); defer { playbackRequestedAt = nil } // the resume's first audio counts from here (#357)
         guard let capture = pendingWrittenInterjection, capture.id == captureId,
               let session = currentSession,
@@ -2381,18 +2381,19 @@ public final class SessionEngine {
             status: "active",
             // Written capture does not schedule transcription. A missing
             // cached context is unavailable, never pending background work.
-            // A place in audio with no words cached asks for them, as a spoken Margin does (#6854).
+            // Written capture does not schedule transcription. A missing
+            // cached context is unavailable, never pending background work.
             anchorContextStatus: capture.anchor.mediaTimeMs == nil
                 || !capture.anchor.anchorBefore.isEmpty
-                || !capture.anchor.anchorAfter.isEmpty ? .ready : .pending,
+                || !capture.anchor.anchorAfter.isEmpty ? .ready : .unavailable,
             captureKind: .written,
             replyTo: capture.replyTo
         )
         var written = interjection
-        if written.anchorContextStatus == .pending, written.targetType == .item {
+        // Only a caller that goes on to ask for the words may leave them pending (#6854).
+        if asksForSourceWords, written.anchorContextStatus == .unavailable, written.targetType == .item {
+            written.anchorContextStatus = .pending
             written.keepsSourceWords = true
-        } else if written.anchorContextStatus == .pending {
-            written.anchorContextStatus = .unavailable
         }
         let stored = marginRedirect?(written) ?? written
         try repository.saveInterjection(stored)

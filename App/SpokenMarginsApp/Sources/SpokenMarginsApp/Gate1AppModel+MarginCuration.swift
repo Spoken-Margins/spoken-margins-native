@@ -50,7 +50,7 @@ extension Gate1AppModel {
     }
 
     func retryAnchorContext(_ interjection: Interjection) {
-        guard interjection.captureKind != .written else { return }
+        guard interjection.captureKind != .written || interjection.keepsSourceWords == true else { return }
         guard currentMargin(matching: interjection).verdict != .gone else {
             reportFailure("That Margin was deleted, so its context can't be retried.")
             return

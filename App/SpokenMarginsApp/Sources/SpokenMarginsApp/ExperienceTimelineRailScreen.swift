@@ -353,7 +353,7 @@ struct ExperienceTimelineRailScreen: View {
     /// caller that doesn't pass it gets the rail it always had (#3777).
     static func makeEntries(from item: ItemDetailState, sessionID: String?, playbackDurationMs: Int? = nil,
                             clips: TimelineClipSource = .none, footnotesReadWhereCited: Bool = false,
-                            noteClock: SpokenNoteCleanMap? = nil) -> [TimelineRailEntry] {
+                            noteClock: SpokenNoteCleanMap? = nil, marks: [Interjection] = []) -> [TimelineRailEntry] {
         var result: [TimelineRailEntry] = []
         // A spoken note's Margins on the clock of the file the item names (#4779), for placing and labelling rows only:
         // a row's action keeps the saved Margin, which `playInterjectionAnchor` moves onto the playing clock itself.
@@ -576,7 +576,7 @@ struct ExperienceTimelineRailScreen: View {
             )
         }
         // Silent marks sit beside the words they were made on (#6854).
-        for mark in model.markCenter.unanswered where mark.itemId == item.id && mark.targetType == .item {
+        for mark in marks where mark.itemId == item.id && mark.targetType == .item {
             let position = InterjectionPositionPresentation.sortPercent(for: mark, durationMs: item.mediaDurationMs)
             result.append(TimelineRailEntry(
                 id: "mark.\(mark.id)", position: position, rank: 1, provenance: .myMargin,
@@ -724,7 +724,8 @@ struct ExperienceTimelineRailScreen: View {
         entries = Self.makeEntries(from: item, sessionID: model.snapshot.sessionId,
                                    playbackDurationMs: model.snapshot.currentPlaybackDurationMs, clips: clipSource,
                                    footnotesReadWhereCited: footnoteMode.plansAsides && footnotesReadWhereCited[item.id] == true,
-                                   noteClock: noteClock?.itemId == item.id ? noteClock?.map : nil)
+                                   noteClock: noteClock?.itemId == item.id ? noteClock?.map : nil,
+                                   marks: model.markCenter.unanswered)
         // Applies the starting state the first time the rail has chapters, and keeps folds in step with rows.
         folding.sync(rows: foldingRows, currentIDs: currentEntryIDs)
     }

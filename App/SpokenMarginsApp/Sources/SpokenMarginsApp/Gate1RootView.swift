@@ -469,7 +469,7 @@ struct InterjectionDetailView: View {
 }
 
 private func anchorContextStatusLabel(_ interjection: Interjection) -> String {
-    if interjection.captureKind == .written {
+    if interjection.captureKind == .written, interjection.keepsSourceWords != true {
         return interjection.anchor.anchorBefore.isEmpty && interjection.anchor.anchorAfter.isEmpty ? "Unavailable" : "Ready"
     }
     if let status = interjection.anchorContextStatus {
