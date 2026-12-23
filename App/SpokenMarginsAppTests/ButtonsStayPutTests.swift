@@ -196,6 +196,31 @@ final class ButtonsStayPutTests: XCTestCase {
 
     private struct ControlsMissing: Error {}
 
+    // MARK: - A podcast transcript's gutter marks (#6804)
+
+    /// A one-line row is as tall with marks as without, so a friend's mark arriving never moves a strip under a finger.
+    func testTranscriptRowsKeepTheirPlaceWhenGutterMarksArrive() async throws {
+        let marks: [[PlaybackLivePassage.Diamond]] = [
+            [],
+            [.init(id: "f", origin: .shared)],
+            [.init(id: "o", origin: .own), .init(id: "f", origin: .shared)],
+            // Five, past what a sentence collapses to: the gutter itself must never size the row.
+            (0..<5).map { .init(id: "m\($0)", origin: .shared) },
+        ]
+        for size in [DynamicTypeSize.large, .accessibility5] {
+            var first: [CGRect] = [], second: [CGRect] = []
+            for diamonds in marks {
+                let found = try await frames(
+                    of: ["playback.now.passage.sentence.0", "playback.now.passage.sentence.10"],
+                    in: TranscriptRowsProbe(diamonds: diamonds), size: size, window: Self.phone, pinnedTop: true)
+                first.append(found[0])
+                second.append(found[1])
+            }
+            assertSame(first, "first sentence", size)
+            assertSame(second, "next sentence", size)
+        }
+    }
+
     private func assertSame(_ frames: [CGRect], _ name: String, _ size: DynamicTypeSize, _ window: CGSize = ButtonsStayPutTests.phone,
                             file: StaticString = #filePath, line: UInt = #line) {
         guard let first = frames.first else { return }
@@ -243,5 +268,26 @@ final class ButtonsStayPutTests: XCTestCase {
         XCTAssertEqual(last.count, ids.count, "never found all of \(ids) on screen (\(size), \(size2))")
         guard last.count == ids.count else { throw ControlsMissing() }
         return last
+    }
+}
+
+private struct TranscriptRowsProbe: View {
+    let diamonds: [PlaybackLivePassage.Diamond]
+    @AccessibilityFocusState private var focus: Int?
+
+    var body: some View {
+        VStack(spacing: 10) {
+            row(start: 0, diamonds: diamonds)
+            row(start: 10, diamonds: [])
+        }
+        .padding(.horizontal, 22)
+    }
+
+    private func row(start: Int, diamonds: [PlaybackLivePassage.Diamond]) -> some View {
+        NowSceneRow(
+            sentence: .init(start: start, end: start + 6, text: "Today.", isCurrent: false, diamonds: diamonds),
+            fragments: PlaybackLivePassage.SourceIndex(TimelineSourceContent(text: "Today."))
+                .fragments(for: .init(start: 0, end: 6, text: "Today.", isCurrent: false, diamonds: [])),
+            isLit: false, focus: $focus, isTappable: true, hint: "", onTap: { _ in })
     }
 }

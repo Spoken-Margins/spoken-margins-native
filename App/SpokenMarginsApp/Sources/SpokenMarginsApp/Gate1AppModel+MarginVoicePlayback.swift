@@ -110,6 +110,13 @@ extension Gate1AppModel {
         }
     }
 
+    /// A play-from in a podcast's transcript goes back to friends' Margins (#6804): a card waiting on screen gives way
+    /// (it would keep the next one from being offered), and Margins already heard are offered again when crossed.
+    func offerFriendMarginsAgain(_ interjectionIDs: [String]) {
+        dismissPendingImportedCommentary()
+        sharedMarginOffers.markUnannounced(Set(interjectionIDs))
+    }
+
     /// The listener skipped the card: it goes, and the next Margin that waits for the end is offered (#4347).
     func skipPendingImportedCommentary() {
         dismissPendingImportedCommentary()

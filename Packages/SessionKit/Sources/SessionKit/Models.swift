@@ -1015,7 +1015,8 @@ public enum MediaTimelineAnchorResolver {
     ) -> MediaResolvedAnchor {
         let clampedTime = max(0, mediaTimeMs)
         let sortedSegments = timeline.segments.sorted { $0.startMs < $1.startMs }
-        let segment = segment(containing: clampedTime, in: sortedSegments, toleranceMs: boundaryToleranceMs)
+        let segment = segmentIndex(containing: clampedTime, in: sortedSegments, toleranceMs: boundaryToleranceMs,
+                                   startMs: \.startMs, endMs: \.endMs).map { sortedSegments[$0] }
         let chapter = timeline.chapters
             .filter { $0.startMs <= clampedTime }
             .sorted { $0.startMs < $1.startMs }
@@ -1043,18 +1044,23 @@ public enum MediaTimelineAnchorResolver {
         )
     }
 
-    private static func segment(
+    /// Which segment is playing at `mediaTimeMs`, from segments in start order: the one containing it, else one starting
+    /// within the tolerance, else the last one started, else the first. The engine lights by it, and a friend's mark in a
+    /// podcast's transcript is placed by it (#6804), so the two can't disagree.
+    public static func segmentIndex<Segment>(
         containing mediaTimeMs: Int,
-        in segments: [MediaTimelineSegment],
-        toleranceMs: Int
-    ) -> MediaTimelineSegment? {
-        if let exact = segments.first(where: { $0.startMs <= mediaTimeMs && mediaTimeMs < $0.endMs }) {
+        in segments: [Segment],
+        toleranceMs: Int = 250,
+        startMs: (Segment) -> Int,
+        endMs: (Segment) -> Int
+    ) -> Int? {
+        if let exact = segments.firstIndex(where: { startMs($0) <= mediaTimeMs && mediaTimeMs < endMs($0) }) {
             return exact
         }
-        if let next = segments.first(where: { abs($0.startMs - mediaTimeMs) <= toleranceMs }) {
+        if let next = segments.firstIndex(where: { abs(startMs($0) - mediaTimeMs) <= toleranceMs }) {
             return next
         }
-        return segments.last(where: { $0.startMs <= mediaTimeMs }) ?? segments.first
+        return segments.lastIndex(where: { startMs($0) <= mediaTimeMs }) ?? (segments.isEmpty ? nil : 0)
     }
 }
 
