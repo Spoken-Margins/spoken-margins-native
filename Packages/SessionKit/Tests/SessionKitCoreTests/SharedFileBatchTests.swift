@@ -296,6 +296,9 @@ final class SharedFileBatchTests: XCTestCase {
         for (words, expected) in rows {
             XCTAssertEqual(SharedFileShare.bannerWords(importWords: words), expected, words)
         }
+        // The transcript path's number counts files already in the Library; the banner counts only the new ones.
+        XCTAssertEqual(SharedFileShare.bannerWords(importWords: "Imported 2 files.", addedCount: 1), "Added 1 file you shared.")
+        XCTAssertEqual(SharedFileShare.bannerWords(importWords: "Imported 2 files.", addedCount: 0), "Imported 2 files.")
     }
 
     /// Keep together joins the import's own banner, so its words (counts, failures) stay and one banner shows. It never

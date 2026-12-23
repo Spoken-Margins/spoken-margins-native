@@ -49,7 +49,8 @@ extension Gate1AppModel {
         route.navigatesWhenFinished = false
         route.onFinished = { [weak self] outcome in
             // Here, with the import's banner just posted and not yet drawn, Keep together joins it (#6406).
-            self?.offerKeepingSharedFilesTogether(itemIds: outcome.itemIds, urls: batch.fileURLs)
+            self?.offerKeepingSharedFilesTogether(
+                itemIds: outcome.itemIds, newlyAdded: outcome.newlyAdded, urls: batch.fileURLs)
             // The import has read every file by now and said what it added or refused, so the batch is done either way.
             Task { @MainActor in
                 _ = try? await Self.offMain { folder.delete(batch) }
@@ -70,8 +71,8 @@ extension Gate1AppModel {
     /// #6007's sheet for them (Design update on #6406). The share happened outside the app, so the sheet never opens by itself; a listener who lets the banner go keeps separate items. While the first-run pick
     /// may still show (the launch decided it is owed), a sheet would stack on it, so no button is offered then.
     /// Called in the route's `onFinished`, the same main-actor stretch as the banner.
-    func offerKeepingSharedFilesTogether(itemIds: [String], urls: [URL]) {
-        let offers = SharedFileShare.offersKeepTogether(addedCount: itemIds.count) && firstRunArrivalSink?.isClaiming != true
+    func offerKeepingSharedFilesTogether(itemIds: [String], newlyAdded: Int, urls: [URL]) {
+        let offers = SharedFileShare.offersKeepTogether(addedCount: newlyAdded) && firstRunArrivalSink?.isClaiming != true
         let action = offers ? UserFeedbackEvent.Action(
             title: "Keep together",
             accessibilityLabel: "Keep the \(itemIds.count) files you shared together",
@@ -83,7 +84,8 @@ extension Gate1AppModel {
             // Gone once the sheet is up, so the button never offers what is on screen (#6208).
             isDone: { AssignmentKeepTogetherState.shared.request != nil }) : nil
         // The Design's words ("Added 3 files you shared."), with the import's news of what was already here or failed.
-        let shown = reworkBannerJustPosted(reword: SharedFileShare.bannerWords(importWords:), action: action)
+        let shown = reworkBannerJustPosted(
+            reword: { SharedFileShare.bannerWords(importWords: $0, addedCount: newlyAdded) }, action: action)
         diagnostics["lastSharedFileBatchKeepTogether"] = !shown ? "banner_not_shown" : offers ? "offered" : "not_offered"
     }
 }

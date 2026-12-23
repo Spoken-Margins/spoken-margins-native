@@ -125,15 +125,19 @@ public enum SharedFileShare {
 
     /// The import's banner for a shared batch, in the Design update's words (#6406): its opening "Imported N (source)
     /// file(s)." becomes "Added N file(s) you shared.", counting what was added, and the rest (already in the Library,
-    /// what failed and which files) stays as the import wrote it. Words with no such opening (nothing added, all already
+    /// what failed and which files) stays as the import wrote it. The transcript path's own number also counts files
+    /// the Library already had, so the number is `addedCount` when given. Words with no such opening, or with nothing
+    /// newly added (nothing added, all already
     /// here, one file's own banner) come back unchanged.
-    public static func bannerWords(importWords: String) -> String {
+    public static func bannerWords(importWords: String, addedCount: Int? = nil) -> String {
         let pattern = #"^Imported (\d+) (?:source )?files?\."#
         guard let regex = try? NSRegularExpression(pattern: pattern),
               let match = regex.firstMatch(in: importWords, range: NSRange(importWords.startIndex..., in: importWords)),
               let countRange = Range(match.range(at: 1), in: importWords),
               let whole = Range(match.range, in: importWords),
-              let count = Int(importWords[countRange]) else { return importWords }
+              let written = Int(importWords[countRange]),
+              addedCount != 0 else { return importWords }
+        let count = addedCount ?? written
         let opening = count == 1 ? "Added 1 file you shared." : "Added \(count) files you shared."
         return opening + importWords[whole.upperBound...]
     }
