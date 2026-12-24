@@ -271,10 +271,10 @@ extension Gate1AppModel {
 
     /// After a link list's own arrival: each entry's stops go on the item its link names, placed now when its text is on
     /// the phone and waiting otherwise. Returns the words the arrival line gains, nil when nothing was attached.
-    func attachArrivalStops(_ reply: StopLayerReply) async -> String? {
+    func attachArrivalStops(_ reply: StopLayerReply, onItem: String? = nil) async -> String? {
         guard let store, reply.stopCount > 0 else { return nil }
         let attached: [(title: String, count: Int)] = (try? await StoreReader(store).read(priority: .userInitiated) { store in
-            let library = StopLayerPlan.candidates(from: try store.listItemSummaries())
+            let library = StopLayerPlan.candidates(from: try store.listItemSummaries(), reply: reply, onItem: onItem)
             return try StopLayerPlan.attachArrival(
                 reply: reply, library: library,
                 identity: { StopLayerPlan.identity(id: $0, store: store) },

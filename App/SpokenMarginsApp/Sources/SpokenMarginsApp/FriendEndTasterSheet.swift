@@ -18,9 +18,9 @@ enum FriendEndTasterOffer {
               FriendEndTasters.isFriendItem(itemId, layers: model.sharedMarginRows.map(\.layer)) else { return [] }
         let all = drawer.tasterListings
         guard !all.isEmpty else { return [] }
-        let itemURL = model.libraryItems.first(where: { $0.id == itemId })?.sourceURL
         return FriendEndTasters.pick(
-            from: all, seed: itemURL ?? itemId, itemURL: itemURL, haveURLs: model.libraryItems.compactMap(\.sourceURL))
+            from: all, itemId: itemId, item: model.libraryItems.first(where: { $0.id == itemId })?.addresses,
+            library: model.libraryItems.map(\.addresses))
     }
 }
 
