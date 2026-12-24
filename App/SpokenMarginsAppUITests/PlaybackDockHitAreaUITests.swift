@@ -217,7 +217,9 @@ final class PlaybackDockHitAreaUITests: XCTestCase {
         XCTContext.runActivity(named: "The chapter row's forward control moves on from its leading and top edges") { _ in
             let chapter = app.buttons["playback.dock.chapter.button"]
             XCTAssertTrue(chapter.waitForExistence(timeout: 5), "The chapter title is missing")
-            let firstChapter = chapter.label
+            // Named, not read off the screen: chapter one is a few seconds of speech, so a slow pause can land past it
+            // (#6336).
+            let firstChapter = "Ch. 1: Reasonable distrust"
             // Two single moves, each from chapter one. Leading and top are the edges a glyph-only target misses.
             for index in [0, 2] {
                 // The dock can move after the first chapter change, so the position is worked out at tap time (#3152).
