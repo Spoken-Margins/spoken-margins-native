@@ -577,7 +577,7 @@ struct PlaybackScreen: View {
             // 8 pt above that pill (eighth amendment, rule 1): its words scroll inside it, its buttons stay whole. The slot
             // was already held to that room; the card's own cap was not, so a card that could not shrink drew past the
             // slot, 1.5 pt under Next Margin (Test Desk app tests on dbf8d25, waiting card at accessibility5).
-            if model.pinnedMarginCard != nil {
+            if model.marginCardHoldsSlot {
                 return min(share, CGFloat(splitRoomAbovePill - PlayerSplitLayout.pinnedCardPadding))
             }
             return share
@@ -593,14 +593,14 @@ struct PlaybackScreen: View {
     /// On its side at accessibility sizes while a friend's card holds its slot (#5490 Design ruling, 2026-12-21).
     /// `model.pinnedMarginCard`, the test `nowTitleMode` uses, never the card's stage; never whether the pill shows.
     private var friendCardOnItsSideAtLargeText: Bool {
-        activeSplit != nil && dynamicTypeSize.isAccessibilitySize && model.pinnedMarginCard != nil
+        activeSplit != nil && dynamicTypeSize.isAccessibilitySize && model.marginCardHoldsSlot
     }
 
     /// On its side the Now page leaves its header out while a card holds the slot, at every text size: at accessibility
     /// sizes by the #5490 Design ruling (2026-12-21, restored by the 22nd's second amendment), at standard sizes by
     /// #6097's Design (2026-12-22), where the header pushed the friend auto-play row under Next Margin (Test Desk on
     /// 0947c07, iPhone SE at the default size). Upright and on an iPad nothing changes.
-    private var nowHeaderGivesWayToCard: Bool { activeSplit != nil && model.pinnedMarginCard != nil }
+    private var nowHeaderGivesWayToCard: Bool { activeSplit != nil && model.marginCardHoldsSlot }
 
     /// The card's Margin is sounding or about to sound (`PinnedMarginCard.Stage.holdsThePane`), in that state: the Now
     /// page is hidden under it (#5490 Design ruling, 2026-12-22, second amendment). A resting card (the last Margin, caught
@@ -709,7 +709,7 @@ struct PlaybackScreen: View {
     ///   card (fifth and sixth amendments).
     /// It stays laid out, so it keeps its place and comes back when the card folds, rests where a row fits, or goes.
     private var nowPageGivesWayToCard: Bool {
-        guard activeSplit != nil, model.pinnedMarginCard != nil, paneAreaHeight > 0 else { return false }
+        guard activeSplit != nil, model.marginCardHoldsSlot, paneAreaHeight > 0 else { return false }
         if cardHoldsThePane { return true }
         return !cardFolded && !pageRowFitsUnderCard
     }
@@ -747,7 +747,7 @@ struct PlaybackScreen: View {
     /// headline and buttons need more than that, it scrolls in the slot, as it did before (#5490 keeps that case open).
     private var pinnedSlotCap: CGFloat? {
         guard let cap = pinnedCardCap.map({ $0 + CGFloat(PlayerSplitLayout.pinnedCardPadding) }) else { return nil }
-        if activeSplit != nil, model.pinnedMarginCard != nil {
+        if activeSplit != nil, model.marginCardHoldsSlot {
             return min(cap, CGFloat(splitRoomAbovePill))
         }
         return cap
