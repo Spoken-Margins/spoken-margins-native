@@ -64,5 +64,11 @@ class ImportScreenshotTest {
     @Test fun addWorking() = capture("add_working") { Screen(ImportState(working = "Adding 2 of 3 minutes.pdf…")) }
     @Test fun addResults() = capture("add_results") { Screen(results) }
     @Test fun addReview() = capture("add_review") { Screen(review) }
+    @Test fun addInbox() = capture("add_inbox") {
+        AddContent(
+            ImportState(), {}, {}, {}, { _, _ -> }, {},
+            inbox = listOf(FailedLink("https://example.com/a/very/long/address/that/wraps/onto/another/line", "This page is no longer there.")),
+        ) {}
+    }
     @Test fun share() = capture("share_results") { ShareContent(results, {}) { Shared(results) } }
 }

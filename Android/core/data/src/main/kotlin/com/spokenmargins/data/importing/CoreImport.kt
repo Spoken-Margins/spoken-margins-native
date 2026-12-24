@@ -54,8 +54,16 @@ data class PageRegion(val id: String, val pageIndex: Int, val x: Double, val y: 
 @Serializable
 internal data class PageCapture(
     val requestedURL: String, val url: String, val title: String, val author: String? = null,
-    val publishedAt: String? = null, val text: String,
+    val publishedAt: String? = null, val text: String, val imageURL: String? = null,
 )
+
+@Serializable internal data class FilePath(val path: String)
+@Serializable internal data class LinkListAnswer(val list: LinkListReply? = null)
+@Serializable internal data class LinkListReply(
+    val title: String? = null, val entries: List<Entry> = emptyList(), val note: String? = null, val problem: String? = null,
+) {
+    @Serializable data class Entry(val url: String, val title: String? = null, val follow: Boolean = false)
+}
 
 @Serializable internal data class AudioChapter(val title: String, val startMs: Long, val endMs: Long)
 @Serializable internal data class AudioInput(

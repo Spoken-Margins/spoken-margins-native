@@ -4,6 +4,10 @@ import com.spokenmargins.contracts.EpisodeChoice
 import com.spokenmargins.contracts.ImportRequest
 import com.spokenmargins.contracts.ImportResult
 import com.spokenmargins.contracts.Importer
+import com.spokenmargins.contracts.ItemCollection
+import com.spokenmargins.contracts.LibraryRepository
+import com.spokenmargins.contracts.LinkList
+import com.spokenmargins.contracts.fakes.FakeServices
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -91,5 +95,36 @@ class ImportModelTest {
         advanceUntilIdle()
         assertEquals(1, importer.asked.size)
         assertFalse(model.state.value.working != null)
+    }
+
+    @Test fun aLinkListAddsItsLinksOffersItsShowsAndKeepsTheFailedOne() = runTest {
+        val list = LinkList(
+            "Sea",
+            listOf(
+                LinkList.Entry("https://example.com/a"), LinkList.Entry("https://example.com/gone"),
+                LinkList.Entry("https://example.com/feed", "A show", follow = true),
+            ),
+        )
+        val importer = object : Importer {
+            override suspend fun linkList(path: String) = list
+            override suspend fun import(request: ImportRequest): ImportResult {
+                val url = (request as ImportRequest.Link).url
+                return if (url.endsWith("gone")) ImportResult.Failed("This page is no longer there.") else ImportResult.Added(url)
+            }
+        }
+        val saved = mutableListOf<Pair<String, List<String>>>()
+        val library = object : LibraryRepository by FakeServices().library {
+            override suspend fun saveCollection(id: String?, name: String, itemIds: List<String>): ItemCollection {
+                saved += name to itemIds
+                return ItemCollection("c", name, itemIds)
+            }
+        }
+        val model = ImportModel(importer, this, library = library)
+        model.add(copy("list.json"))
+        advanceUntilIdle()
+        assertEquals(listOf("Sea" to listOf("https://example.com/a")), saved)
+        assertEquals(listOf("A show"), model.state.value.follows.map { it.title })
+        assertEquals(1, model.state.value.problems.size)
+        assertNull(model.state.value.working)
     }
 }

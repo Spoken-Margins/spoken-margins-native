@@ -37,11 +37,15 @@ import kotlinx.coroutines.launch
 /** The share sheet and Open With: a card over the other app that adds what it was handed, as iPhone's extension does. */
 class ShareActivity : ComponentActivity() {
     private val model: ImportModel by viewModels<ImportModel> {
-        viewModelFactory { initializer { ImportModel((application as ImportHost).importer) } }
+        viewModelFactory { initializer { ImportModel(host!!.importer, inbox = ImportInbox(applicationContext)) } }
     }
+
+    private val host get() = application as? ImportHost
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Until the app supplies its importer there is nothing to add to.
+        if (host == null) return finish()
         // A rotation keeps the model, which already has what it was handed.
         if (savedInstanceState == null) receive(intent)
         setContent {
@@ -80,7 +84,7 @@ class ShareActivity : ComponentActivity() {
                 !text.isNullOrBlank() -> {
                     // A page shared from a browser comes with its title; iPhone reads a lone link as a link.
                     val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
-                    val importer = (application as ImportHost).importer
+                    val importer = host!!.importer
                     val found = importer.classify(text)
                     if (found is com.spokenmargins.contracts.Pasted.Link) model.add(ImportRequest.Link(found.url))
                     else model.add(ImportRequest.PlainText(subject, text))

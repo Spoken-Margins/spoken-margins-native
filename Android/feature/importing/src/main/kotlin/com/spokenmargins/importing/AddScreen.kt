@@ -7,6 +7,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -21,6 +23,8 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -43,7 +48,9 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.spokenmargins.contracts.ImportRequest
@@ -56,9 +63,16 @@ private val PICKABLE = arrayOf("*/*")
 
 @Composable
 fun AddScreen(services: Services, navigator: Navigator) {
-    val model = viewModel { ImportModel(services.importer) }
-    val state by model.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val inbox = remember { ImportInbox(context) }
+    val model = viewModel { ImportModel(services.importer, inbox = inbox, library = services.library) }
+    val failed by inbox.links.collectAsStateWithLifecycle()
+    // A share may have failed while this screen was away.
+    LifecycleResumeEffect(Unit) {
+        inbox.refresh()
+        onPauseOrDispose {}
+    }
+    val state by model.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
@@ -83,6 +97,9 @@ fun AddScreen(services: Services, navigator: Navigator) {
         onLink = { model.paste(it) },
         onText = { title, text -> model.add(ImportRequest.PlainText(title.ifBlank { null }, text)) },
         onFiles = { picker.launch(PICKABLE) },
+        inbox = failed,
+        onRetry = { model.add(ImportRequest.Link(it.url)) },
+        onDiscard = { inbox.remove(it.url) },
     ) {
         ImportOutcomes(
             state,
@@ -90,7 +107,7 @@ fun AddScreen(services: Services, navigator: Navigator) {
             onFollow = { show ->
                 scope.launch {
                     runCatching { services.following.follow(show.feedURL) }
-                        .onSuccess { model.followed() }
+                        .onSuccess { if (show in state.follows) model.followedSuggestion(show) else model.followed() }
                         .onFailure { model.report("Couldn't follow ${show.title}. Try again.") }
                 }
             },
@@ -108,7 +125,7 @@ private fun clipboardText(context: Context): String {
         .takeIf { it != "null" }.orEmpty()
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddContent(
     state: ImportState,
@@ -117,6 +134,9 @@ fun AddContent(
     onLink: (String) -> Unit,
     onText: (String, String) -> Unit,
     onFiles: () -> Unit,
+    inbox: List<FailedLink> = emptyList(),
+    onRetry: (FailedLink) -> Unit = {},
+    onDiscard: (FailedLink) -> Unit = {},
     outcomes: @Composable () -> Unit,
 ) {
     var link by rememberSaveable { mutableStateOf("") }
@@ -157,7 +177,7 @@ fun AddContent(
 
             SectionTitle("Files")
             Explanation(
-                "PDF, EPUB, Word, Markdown, text, transcripts and audio. A Margins packet (.spokenmargins) can be chosen here too.",
+                "PDF, EPUB, Word, Markdown, text, transcripts and audio. Listening Editions and link lists (.json) and Margins packets (.spokenmargins) work too.",
             )
             OutlinedButton(onFiles, target, enabled = idle) {
                 Icon(Icons.Outlined.FolderOpen, contentDescription = null, Modifier.padding(end = 8.dp))
@@ -171,6 +191,21 @@ fun AddContent(
                 Button({ onText(title, text) }, target, enabled = idle && text.isNotBlank()) { Text("Add text") }
             } else {
                 OutlinedButton({ writing = true }, target) { Text("Type or paste text") }
+            }
+
+            if (inbox.isNotEmpty()) {
+                SectionTitle("Import Inbox")
+                Explanation("Links that didn't import. They stay here until you add or remove them.")
+                for (link in inbox) Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(link.url, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Explanation(link.reason)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton({ onRetry(link) }, Modifier.heightIn(min = 48.dp), enabled = idle) { Text("Try again") }
+                            TextButton({ onDiscard(link) }, Modifier.heightIn(min = 48.dp)) { Text("Remove") }
+                        }
+                    }
+                }
             }
         }
     }

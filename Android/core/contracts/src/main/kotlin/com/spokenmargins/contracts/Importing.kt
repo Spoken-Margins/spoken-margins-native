@@ -51,8 +51,19 @@ sealed interface Pasted {
     data class Unusable(val message: String) : Pasted
 }
 
+/** A file that lists links to add, in order. [problem] is set when it says it is one but can't be read. */
+data class LinkList(
+    val title: String?, val entries: List<Entry>, val note: String? = null, val problem: String? = null,
+) {
+    /** [follow] marks a show to suggest following rather than an item to add. */
+    data class Entry(val url: String, val title: String? = null, val follow: Boolean = false)
+}
+
 interface Importer {
     suspend fun import(request: ImportRequest): ImportResult
+
+    /** The link list in the file at [path], or null when it is some other file. */
+    suspend fun linkList(path: String): LinkList? = null
 
     /** iPhone's Paste rules: a lone link (with a short note or not) is a link, anything else is text to read. */
     suspend fun classify(content: String): Pasted {

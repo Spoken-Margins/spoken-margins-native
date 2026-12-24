@@ -61,6 +61,8 @@ enum ImportHandlers {
         var author: String?
         var publishedAt: String?
         let text: String
+        /// The page's `og:image`, shown as the item's picture.
+        var imageURL: String?
     }
     struct PageAddress: Decodable { let url: String }
     /// How to read one page: iPhone's choice of rules, scripts and browser identity.
@@ -74,6 +76,15 @@ enum ImportHandlers {
     /// The addresses the page's own frame has gone to after the requested one, the newest last.
     struct Navigation: Decodable { let requested: String; let urls: [String] }
     struct Refused: Encodable { var message: String? }
+    struct FilePath: Decodable { let path: String }
+    struct LinkListReply: Encodable {
+        struct Entry: Encodable { let url: String; var title: String?; let follow: Bool }
+        var title: String?
+        let entries: [Entry]
+        var note: String?
+        var problem: String?
+    }
+    struct LinkListAnswer: Encodable { var list: LinkListReply? }
     struct SharedChat: Decodable { let kind: String; let url: String; let source: String; var title: String? }
     struct Audio: Decodable {
         struct Chapter: Decodable { let title: String; let startMs: Int; let endMs: Int }
@@ -98,6 +109,7 @@ enum ImportHandlers {
         "import.navigation": method { (input: Navigation) in try navigation(input) },
         "import.sharedChat": method { (input: SharedChat) in try reporting { try sharedChat(input) } },
         "import.page": method { (input: Page) in try reporting { try page(input) } },
+        "import.linkList": method { (input: FilePath) in LinkListAnswer(list: try linkList(input.path)) },
         "import.file": method { (input: PickedFile) in await reportingAsync { try await file(input) } },
         "import.audio": method { (input: Audio) in try reporting { try audio(input) } },
         "import.pdf": method { (input: PDFImport.Input) in try reporting { try PDFImport.run(input) } },
@@ -247,6 +259,9 @@ enum ImportHandlers {
                     .importResolvedSourceLinkInBackground(request, result: resolved, listenerAdded: true)
             }
             guard let item else { return .failed("This link did not expose playable audio.") }
+            if let art = ItemArtworkStore.ImportedArt(resolved.selectedCandidate) {
+                gate.withLock { recordArtwork(item.id, itemImageURL: art.itemImageURL, sourceImageURL: art.showImageURL) }
+            }
             var outcome = Outcome.added(item.id, title: item.title)
             if let show = ShowLinkRule.offer(copiedURL: request.inputURL, result: resolved) {
                 outcome.showFeedURL = show.feedURL.absoluteString
@@ -297,7 +312,15 @@ enum ImportHandlers {
             contentFormat: .markdown,
             requestedContinuation: BrowserTextContinuation(startSession: false, preferredPlaybackOwner: "app"))
         let item = try engine(try CoreContext.current().store).importBrowserTextInBackground(handoff)
+        recordArtwork(item.id, itemImageURL: input.imageURL)
         return .added(item.id, title: item.title)
+    }
+
+    /// iPhone keeps pictures beside the database (#3864), never in it. Nothing is fetched here.
+    static func recordArtwork(_ itemId: String, itemImageURL: String?, sourceImageURL: String? = nil) {
+        guard itemImageURL != nil || sourceImageURL != nil, let context = try? CoreContext.current() else { return }
+        var file = ItemArtworkFile(file: context.files.appendingPathComponent(ItemArtworkStore.fileName))
+        file.update { $0.recordItem(id: itemId, itemImageURL: itemImageURL, sourceImageURL: sourceImageURL) }
     }
 
     static func pageSetup(_ address: String) throws -> PageSetup {
@@ -348,6 +371,7 @@ enum ImportHandlers {
         case "spokenmargins": return Outcome(status: "packet", path: input.path)
         case "pdf": return Outcome(status: "pdfFile", path: input.path)
         case "mp3", "m4a", "m4b", "mp4", "aac", "wav", "ogg", "opus", "flac": return Outcome(status: "audio", path: input.path)
+        case "json": return try reporting { try listeningEdition(url) }
         case "epub", "docx", "doc", "md", "markdown", "txt", "vtt", "srt", "": break
         default:
             guard input.mimeType?.hasPrefix("text/") == true else {
@@ -371,6 +395,44 @@ enum ImportHandlers {
             if let refusal = picked.refusals.first { return .failed(refusal.errorDescription ?? ListenerErrorText.fallback) }
         }
         return try gate.withLock { try document(url, context: context) }
+    }
+
+    /// iPhone's Listening Edition import: the source and its map. A source that already has a different map keeps it.
+    static func listeningEdition(_ url: URL) throws -> Outcome {
+        let size = (try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.intValue ?? 0
+        guard size <= 8 * 1_024 * 1_024 else { return .failed("This file is too large to be a Listening Edition.") }
+        let edition = try ListeningEdition.decode(try Data(contentsOf: url))
+        let store = try CoreContext.current().store
+        let itemId = edition.itemID
+        let existing = try? store.loadItem(id: itemId)
+        let map = edition.listeningMap()
+        if existing != nil, let kept = try store.loadListeningMap(itemId: itemId), kept.overview != map.overview {
+            return .failed("This source already has a different Listening Map, which was kept.")
+        }
+        if existing == nil {
+            var item = Item(id: itemId, title: edition.title, mediaType: "text", text: edition.text,
+                            externalReference: edition.sourceURL, status: "ready", externalReferenceType: "url")
+            item.createdAt = Date()
+            try store.saveItem(item)
+        }
+        try store.saveListeningMap(map)
+        return .added(itemId, title: edition.title, alreadyHere: existing != nil)
+    }
+
+    /// A link list (#3767), or nil when the file is some other JSON.
+    static func linkList(_ path: String) throws -> LinkListReply? {
+        let url = URL(fileURLWithPath: path)
+        let size = (try FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber)?.intValue ?? 0
+        guard size <= 8 * 1_024 * 1_024 else { return nil }
+        switch LinkListFile.recognize(try Data(contentsOf: url)) {
+        case .notALinkList: return nil
+        case .rejected(let message): return LinkListReply(entries: [], problem: message)
+        case .linkList(let list):
+            return LinkListReply(
+                title: list.title,
+                entries: list.entries.map { .init(url: $0.url, title: $0.title, follow: $0.follow) },
+                note: LinkListFile.skippedNote(list.skipped))
+        }
     }
 
     static func fileExtension(forMimeType mimeType: String?) -> String? {

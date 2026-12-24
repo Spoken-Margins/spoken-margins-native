@@ -66,6 +66,10 @@ fun ImportOutcomes(
                 }
             }
         }
+        state.note?.let { Text(it) }
+        if (onFollow != null) for (show in state.follows) {
+            OutlinedButton({ onFollow(show) }, Modifier.heightIn(min = 48.dp)) { Text("Follow ${show.title}") }
+        }
         for (problem in state.problems) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(Icons.Outlined.ErrorOutline, contentDescription = "Problem", tint = MaterialTheme.colorScheme.error)
             Text(problem, color = MaterialTheme.colorScheme.error)

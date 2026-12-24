@@ -7,6 +7,7 @@ import com.spokenmargins.contracts.EpisodeChoice
 import com.spokenmargins.contracts.ImportRequest
 import com.spokenmargins.contracts.ImportResult
 import com.spokenmargins.contracts.Importer
+import com.spokenmargins.contracts.LinkList
 import com.spokenmargins.contracts.Pasted
 import com.spokenmargins.contracts.Show
 import com.spokenmargins.contracts.StoreChanges
@@ -47,6 +48,14 @@ class SwiftImporter internal constructor(
             "text" -> Pasted.Text(found.title.orEmpty(), found.body.orEmpty())
             else -> Pasted.Unusable(found.message.orEmpty())
         }
+    }
+
+    override suspend fun linkList(path: String): LinkList? {
+        open()
+        val found = SwiftCore.call<FilePath, LinkListAnswer>("import.linkList", FilePath(path)).list ?: return null
+        return LinkList(
+            found.title, found.entries.map { LinkList.Entry(it.url, it.title, it.follow) }, found.note, found.problem,
+        )
     }
 
     override suspend fun import(request: ImportRequest): ImportResult = try {

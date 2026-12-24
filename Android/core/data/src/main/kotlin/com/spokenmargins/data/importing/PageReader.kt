@@ -27,6 +27,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -57,6 +58,7 @@ internal class PageReader(context: Context) : Pages {
     private val oneAtATime = Mutex()
     private val script by lazy { asset("importing/browserTextCapture.js") }
     private val fallback by lazy { asset("importing/pageFallback.js") }
+    private val pageImage by lazy { asset("importing/pageImage.js") }
 
     private fun asset(name: String) = app.assets.open(name).bufferedReader().use { it.readText() }
 
@@ -154,7 +156,9 @@ internal class PageReader(context: Context) : Pages {
             "(function(){try{return globalThis.SpokenMarginsBrowserTextCapture.captureReadablePage(document);}" +
                 "catch(error){return (function(){$fallback})();}})()",
         )
-        return capture(requested, payload) ?: throw UnreadablePage("No readable article text was found.")
+        val captured = capture(requested, payload) ?: throw UnreadablePage("No readable article text was found.")
+        val image = view.run("(function(){${withContext(Dispatchers.IO) { pageImage }}})()")
+        return captured.copy(imageURL = (image as? JsonPrimitive)?.contentOrNull?.takeIf { it.startsWith("https://") })
     }
 
     private suspend fun claudeChat(view: WebView, url: String, readScript: String): PageRead {

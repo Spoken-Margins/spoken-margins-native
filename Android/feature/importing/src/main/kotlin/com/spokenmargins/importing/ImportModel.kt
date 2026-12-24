@@ -6,6 +6,8 @@ import com.spokenmargins.contracts.EpisodeChoice
 import com.spokenmargins.contracts.ImportRequest
 import com.spokenmargins.contracts.ImportResult
 import com.spokenmargins.contracts.Importer
+import com.spokenmargins.contracts.LibraryRepository
+import com.spokenmargins.contracts.LinkList
 import com.spokenmargins.contracts.Pasted
 import com.spokenmargins.contracts.Show
 import kotlinx.coroutines.CoroutineScope
@@ -32,13 +34,23 @@ data class ImportState(
     val review: EpisodeReview? = null,
     /** A friend's packet or link to open on the arrival screen; cleared once it has been. */
     val packet: String? = null,
+    /** Shows a link list suggests following. */
+    val follows: List<Show> = emptyList(),
+    /** Something worth saying that isn't a problem, such as entries a link list skipped. */
+    val note: String? = null,
 )
 
 /** Something to import. [name] is what to call it if it fails. */
 data class Incoming(val request: ImportRequest, val name: String? = null)
 
 /** Runs imports one after another and keeps what came of them through a rotation. */
-class ImportModel(private val importer: Importer, scope: CoroutineScope? = null) : ViewModel() {
+class ImportModel(
+    private val importer: Importer,
+    scope: CoroutineScope? = null,
+    private val inbox: ImportInbox? = null,
+    /** Gathers a titled link list's items; null where collections can't be made. */
+    private val library: LibraryRepository? = null,
+) : ViewModel() {
     private val mutable = MutableStateFlow(ImportState())
     val state = mutable.asStateFlow()
     private val scope = scope ?: viewModelScope
@@ -69,6 +81,9 @@ class ImportModel(private val importer: Importer, scope: CoroutineScope? = null)
         add(ImportRequest.Link(review.url, episode.audioURL))
     }
 
+    /** A show from a link list has been followed. */
+    fun followedSuggestion(show: Show) = mutable.update { it.copy(follows = it.follows - show) }
+
     fun cancelReview() = mutable.update { it.copy(review = null) }
 
     fun packetOpened() = mutable.update { it.copy(packet = null) }
@@ -87,28 +102,67 @@ class ImportModel(private val importer: Importer, scope: CoroutineScope? = null)
                 val count = if (all.size > 1) " ${index + 1} of ${all.size}" else ""
                 it.copy(working = "Adding$count${name?.let { n -> " $n" }.orEmpty()}…")
             }
-            val result = importer.import(incoming.request)
-            mutable.update { state ->
-                when (result) {
-                    is ImportResult.Added -> state.copy(
-                        added = state.added + AddedItem(
-                            result.itemId, result.title ?: name ?: "Your item", result.alreadyHere, result.show,
-                        ),
-                    )
-                    is ImportResult.Failed -> state.copy(
-                        problems = state.problems + if (all.size > 1 && name != null) "$name\n${result.message}" else result.message,
-                    )
-                    is ImportResult.Packet -> state.copy(packet = result.path)
-                    is ImportResult.Choose -> state.copy(review = EpisodeReview(result.url, result.episodes))
-                    is ImportResult.Feed -> state.copy(
-                        problems = state.problems + "${result.title} is a show. Follow it from the Following tab.",
-                    )
-                }
-            }
+            val file = incoming.request as? ImportRequest.File
+            val list = file?.takeIf { it.displayName.endsWith(".json", ignoreCase = true) }?.let { importer.linkList(it.path) }
+            val result = if (list == null) one(incoming.request, name, batch = all.size > 1) else addList(list)
             // A copy made for this import is done with, unless the arrival screen still has to read it.
-            if (result !is ImportResult.Packet) (incoming.request as? ImportRequest.File)?.let { removeCopy(it.path) }
+            if (result !is ImportResult.Packet) file?.let { removeCopy(it.path) }
         }
         mutable.update { it.copy(working = null) }
+    }
+
+    /** Imports one thing, shows what came of it and keeps a failed link in the inbox. */
+    private suspend fun one(request: ImportRequest, name: String?, batch: Boolean): ImportResult {
+        val result = importer.import(request)
+        if (request is ImportRequest.Link) {
+            if (result is ImportResult.Failed) inbox?.failed(request.url, result.message) else inbox?.remove(request.url)
+        }
+        mutable.update { state ->
+            when (result) {
+                is ImportResult.Added -> state.copy(
+                    added = state.added + AddedItem(
+                        result.itemId, result.title ?: name ?: "Your item", result.alreadyHere, result.show,
+                    ),
+                )
+                is ImportResult.Failed -> state.copy(
+                    problems = state.problems + if (batch && name != null) "$name\n${result.message}" else result.message,
+                )
+                is ImportResult.Packet -> state.copy(packet = result.path)
+                is ImportResult.Choose -> state.copy(review = EpisodeReview(result.url, result.episodes))
+                is ImportResult.Feed -> state.copy(
+                    problems = state.problems + "${result.title} is a show. Follow it from the Following tab.",
+                )
+            }
+        }
+        return result
+    }
+
+    /** A link list: each link in order, a collection when the list has a title, and its shows offered for following. */
+    private suspend fun addList(list: LinkList): ImportResult? {
+        list.problem?.let { problem ->
+            mutable.update { it.copy(problems = it.problems + problem) }
+            return null
+        }
+        val items = mutableListOf<String>()
+        val links = list.entries.filterNot { it.follow }
+        links.forEachIndexed { index, entry ->
+            mutable.update { it.copy(working = "Adding link ${index + 1} of ${links.size}…") }
+            val result = one(ImportRequest.Link(entry.url), entry.title ?: entry.url, batch = true)
+            if (result is ImportResult.Added) items += result.itemId
+        }
+        val title = list.title
+        val collections = library
+        val collected = if (title != null && items.isNotEmpty() && collections != null) {
+            runCatching { collections.saveCollection(null, title, items) }.isSuccess
+        } else false
+        mutable.update { state ->
+            state.copy(
+                follows = state.follows + list.entries.filter { it.follow }.map { Show(it.url, it.title ?: it.url) },
+                note = listOfNotNull(list.note, "Saved as the collection $title.".takeIf { collected }).joinToString(" ")
+                    .ifEmpty { null },
+            )
+        }
+        return null
     }
 
     private fun removeCopy(path: String) {

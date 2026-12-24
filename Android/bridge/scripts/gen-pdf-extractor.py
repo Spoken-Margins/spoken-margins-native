@@ -96,8 +96,19 @@ def fallback_script():
     return "\n".join(line[4:] for line in match.group(1).split("\n")) + "\n"
 
 
+PAGE_IMAGE = FALLBACK.with_name("pageImage.js")
+
+
+def page_image_script():
+    """iPhone's script for the page's own picture (`og:image`)."""
+    match = re.search(r'pageImageJavaScript = #"""\n(.*?)\n    """#', EXTRACTOR.read_text(), re.S)
+    if not match:
+        raise SystemExit("gen-pdf-extractor: the iPhone file no longer has pageImageJavaScript")
+    return "\n".join(line[4:] for line in match.group(1).split("\n")) + "\n"
+
+
 if __name__ == "__main__":
-    for output, text in ((OUTPUT, generate()), (FALLBACK, fallback_script())):
+    for output, text in ((OUTPUT, generate()), (FALLBACK, fallback_script()), (PAGE_IMAGE, page_image_script())):
         if "--check" in sys.argv:
             if not output.exists() or output.read_text() != text:
                 raise SystemExit(f"{output.name} is stale: run Android/bridge/scripts/gen-pdf-extractor.py")
