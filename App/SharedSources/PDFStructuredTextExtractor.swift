@@ -491,8 +491,6 @@ enum PDFStructuredTextExtractor {
                     result.append(StructuredDocumentLine(text: match.text, role: .heading, pageIndex: pageIndex, level: match.heading.level))
                 } else if let role = furnitureRole(line, page: page) {
                     result.append(StructuredDocumentLine(text: line.text, role: role, pageIndex: pageIndex))
-                } else if PDFPlaceholderLine.matches(line.text) {
-                    result.append(StructuredDocumentLine(text: line.text, role: .frontMatter, pageIndex: pageIndex))
                 } else if tableOfContentsLines.contains(lineIndex) {
                     result.append(StructuredDocumentLine(text: line.text, role: .frontMatter, pageIndex: pageIndex))
                 } else if let role = titlePage[lineIndex] {
@@ -537,6 +535,12 @@ enum PDFStructuredTextExtractor {
                 } else {
                     result.append(StructuredDocumentLine(text: line.text, role: .body, pageIndex: pageIndex, superscripts: line.superscripts))
                 }
+            }
+            // An invisible placeholder line is neither read nor shown (#6902). Its text is joined to its neighbours'
+            // by the role it was given above, so the document's text is what an earlier build made of the file.
+            for index in resultIndex.values where PDFPlaceholderLine.matches(result[index].text) {
+                result[index].joinsAs = result[index].joinsAs ?? result[index].role
+                result[index].role = .frontMatter
             }
             // In line order: the two lines of a wrapped heading share one result line, and
             // dictionary order would list their entries differently on each import (#3970).
@@ -844,8 +848,7 @@ enum PDFStructuredTextExtractor {
         nearTableCaption: Bool,
         nearFigureCaption: Bool
     ) -> (table: Set<Int>, figure: Set<Int>) {
-        // An invisible placeholder line starts no table or figure run (#6902).
-        let cells = lines.map { layout.looksLikeTableCell($0) && !PDFPlaceholderLine.matches($0.text) }
+        let cells = lines.map(layout.looksLikeTableCell)
         let captions = lines.indices.filter { isTableCaption(lines[$0].text) || isFigureCaption(lines[$0].text) }
         let tableCaptions = captions.filter { isTableCaption(lines[$0].text) }
         let figureCaptions = captions.filter { !isTableCaption(lines[$0].text) }

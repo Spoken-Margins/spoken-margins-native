@@ -69,6 +69,14 @@ final class PDFStructuredTextExtractorTests: XCTestCase {
         let placeholders = document.segments.filter { words($0).contains("a1111111111") }
         // Still in the text, so offsets match what an earlier build imported and no Margin moves.
         XCTAssertFalse(placeholders.isEmpty)
+        let before = try PDFStructuredTextExtractor.structuredLines(from: XCTUnwrap(PDFDocument(url: url))).map { line in
+            var line = line
+            line.role = line.joinsAs ?? line.role
+            line.joinsAs = nil
+            return line
+        }
+        XCTAssertEqual(StructuredDocumentBuilder.build(lines: before, engine: "pdfkit_baseline", version: 2, pageCount: 6).text,
+                       document.text)
         for segment in placeholders {
             XCTAssertEqual(StructuredDocumentSpeech.treatment(for: segment.role), .skip, "\(segment.role)")
             XCTAssertNil(segment.floatId)
