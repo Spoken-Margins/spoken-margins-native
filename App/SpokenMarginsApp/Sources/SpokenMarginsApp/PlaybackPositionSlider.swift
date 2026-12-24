@@ -127,7 +127,7 @@ final class TrackingPlaybackSlider: UISlider {
             scale: max(1, traitCollection.displayScale),
             fill: (minimumTrackTintColor ?? tintColor).resolvedColor(with: traitCollection).cgColor,
             thumbMinY: thumbRect(forBounds: bounds, trackRect: track, value: value).minY,
-            linkNote: UIColor(AppColors.evergreen).resolvedColor(with: traitCollection).cgColor
+            linkNote: UIColor(AppColors.listeningEvergreen).resolvedColor(with: traitCollection).cgColor
         )
         let replacesTrack = bar.update(content: barContent, value: Double(value), geometry: geometry)
         onBarLayout?(bar.renderedStacks, bar.renderedLinkNotes)

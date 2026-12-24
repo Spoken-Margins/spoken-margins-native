@@ -48,7 +48,7 @@ struct QuoteLinkNoteRow: View {
 
     /// One `Text`, so it wraps between words at the largest sizes. The diamond is evergreen; the words say what it is.
     private var header: some View {
-        let diamond = Text(Image(systemName: "diamond")).foregroundStyle(AppColors.evergreen)
+        let diamond = Text(Image(systemName: "diamond")).foregroundStyle(AppColors.listeningEvergreen)
         let words = countdown.map { "\(note.eyebrow) · \($0)" } ?? note.eyebrow
         return Text("\(diamond) \(Text(verbatim: words))")
             .font(.footnote)

@@ -39,7 +39,7 @@ struct QuoteLinkCard: View {
             if let quote = state.shownQuote {
                 HStack(alignment: .top, spacing: 12) {
                     Rectangle()
-                        .fill(AppColors.evergreen)
+                        .fill(AppColors.listeningEvergreen)
                         .frame(width: 3)
                     // Never truncated: the card grows with the text, at every size through AX5.
                     Text(verbatim: quote)
@@ -77,7 +77,7 @@ struct QuoteLinkCard: View {
                 }
                 .buttonStyle(.plain)
                 .font(.subheadline)
-                .foregroundStyle(AppColors.evergreen)
+                .foregroundStyle(AppColors.listeningEvergreen)
                 .accessibilityHint("Opens the Margins tab at the link notes")
                 .accessibilityIdentifier("quoteLink.more")
             }
@@ -95,7 +95,7 @@ struct QuoteLinkCard: View {
             Text(verbatim: state.eyebrow.uppercased())
                 .font(.footnote.weight(.semibold))
                 .tracking(1)
-                .foregroundStyle(AppColors.evergreen)
+                .foregroundStyle(AppColors.listeningEvergreen)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel(state.accessibilityLabel)
             Spacer(minLength: 8)
@@ -160,11 +160,11 @@ struct QuoteLinkCard: View {
         switch state.finding {
         case .finding:
             Image(systemName: "waveform")
-                .foregroundStyle(AppColors.evergreen)
+                .foregroundStyle(AppColors.listeningEvergreen)
                 .symbolEffect(.pulse, isActive: !reduceMotion)
         case .found:
             Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(AppColors.evergreen)
+                .foregroundStyle(AppColors.listeningEvergreen)
         case .aboutHere:
             Image(systemName: "circle.dashed")
                 .foregroundStyle(AppColors.watchSecondary)

@@ -135,7 +135,7 @@ struct MarginsTabRowView: View {
         var parts: [Text] = []
         if row.isLinkNote {
             // A quote link's kept note (#6505): the hollow evergreen diamond of the bar, and "Link note", never a name.
-            parts.append(Text(Image(systemName: "diamond")).foregroundStyle(AppColors.evergreen))
+            parts.append(Text(Image(systemName: "diamond")).foregroundStyle(AppColors.listeningEvergreen))
         } else if row.isStop {
             parts.append(Text(Image(systemName: "sparkles"))) // a stop from a stop set (#5475)
         }

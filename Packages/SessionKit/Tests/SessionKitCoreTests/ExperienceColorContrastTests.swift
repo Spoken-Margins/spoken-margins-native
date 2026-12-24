@@ -169,6 +169,20 @@ final class AppColorContrastCoverageTests: XCTestCase {
         return found
     }
 
+    /// #6505: `evergreen` turns dark green in light mode, and the player's background stays dark green, so a quote link's
+    /// marks there use `listeningEvergreen`. The one `evergreen` left is Keep's label, on its own soft green capsule.
+    func testAQuoteLinksMarksOnThePlayerDontChangeWithTheAppearance() throws {
+        XCTAssertEqual(AppSemanticColorRGB.listeningEvergreen.light, AppSemanticColorRGB.evergreen.dark)
+        XCTAssertEqual(AppSemanticColorRGB.listeningEvergreen.dark, AppSemanticColorRGB.evergreen.dark)
+        let sources = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().appendingPathComponent("../../../../App/SpokenMarginsApp/Sources/SpokenMarginsApp")
+        for (file, expected) in [("PlaybackQuoteLinkCard.swift", 1), ("QuoteLinkNoteRow.swift", 0), ("MarginsTabRowView.swift", 0),
+                                 ("PinnedMarginCardView.swift", 0), ("PlaybackPositionSlider.swift", 0), ("PlaybackBarRenderer.swift", 0)] {
+            let text = try String(contentsOf: sources.appendingPathComponent(file).standardized, encoding: .utf8)
+            XCTAssertEqual(text.components(separatedBy: "AppColors.evergreen").count - 1, expected, file)
+        }
+    }
+
     func testTheSwipeTintGuardSeesEveryWayToTintASwipeButton() {
         let check = Self.swipeTintsThatAreNotSwipeTokens(in:)
         XCTAssertEqual(check(".swipeActions(edge: .leading) { Button(action: a) { Label(\"A\", systemImage: \"x\") }.tint(AppColors.evergreen) }"), ["AppColors.evergreen"])

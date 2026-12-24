@@ -64,7 +64,9 @@ struct PinnedMarginCardView: View {
         VoiceOverAnnouncements.CardKey(
             card: model.pinnedMarginCard,
             marginID: model.pendingImportedCommentary?.interjection.id ?? model.playingImportedCommentary?.interjection.id
-                ?? model.shownSilentMarginLanding?.marginId) // a second landing on a Margin from the same sender is announced too (#4934)
+                // A second landing on a Margin from the same sender is announced too (#4934). A floating card's landing has
+                // its own key, so it never makes the slot's card be said again (#6849 audit).
+                ?? model.shownSilentMarginLanding.flatMap { $0.subject.floatsOverPane ? nil : $0.marginId })
     }
 
     private var floatingAnnouncementKey: VoiceOverAnnouncements.CardKey {
@@ -237,7 +239,7 @@ struct PinnedMarginCardBody: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: icon)
-                    .foregroundStyle(isLinkNote ? AppColors.evergreen : Color.white)
+                    .foregroundStyle(isLinkNote ? AppColors.listeningEvergreen : Color.white)
                     .accessibilityHidden(true)
                 Text(card.headline)
                     .font(.headline)

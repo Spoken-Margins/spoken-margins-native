@@ -577,6 +577,7 @@ enum AppColors {
     static let listeningBackground = dynamicColor(AppSemanticColorRGB.listeningBackground)
     static let captureBackground = dynamicColor(AppSemanticColorRGB.captureBackground)
     static let listeningAccent = dynamicColor(AppSemanticColorRGB.listeningAccent)
+    static let listeningEvergreen = dynamicColor(AppSemanticColorRGB.listeningEvergreen) // a quote link's marks (#6505)
     static let background = dynamicColor(AppSemanticColorRGB.background)
     static let panel = dynamicColor(AppSemanticColorRGB.panel)
     static let inputBackground = dynamicColor(AppSemanticColorRGB.inputBackground)
