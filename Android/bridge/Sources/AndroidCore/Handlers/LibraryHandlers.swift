@@ -33,7 +33,8 @@ enum LibraryHandlers {
         let filtered: Bool
     }
     struct Finished: Decodable { let itemId: String; let finished: Bool }
-    struct Collection: Codable { let id: String; let name: String; let itemIds: [String] }
+    struct Collection: Codable { let id: String; let name: String; let itemIds: [String]; let assignmentItemId: String? }
+    struct Assignment: Decodable { let id: String; let itemId: String? }
     struct SaveCollection: Decodable { let id: String?; let name: String; let itemIds: [String] }
     struct Block: Encodable {
         var start: Int, end: Int
@@ -145,6 +146,23 @@ enum LibraryHandlers {
                 return wire(collection)
             }
         },
+        "library.setAssignment": method { (input: Assignment) in
+            let store = try CoreContext.current().store
+            return try ItemWrites.lock.withLock {
+                guard var collection = try store.loadItemCollections().first(where: { $0.id == input.id }) else {
+                    throw CoreFailure("no_collection", "That collection is gone.")
+                }
+                // As on iPhone: only a member can be the assignment, and it moves first.
+                if let itemId = input.itemId {
+                    guard collection.itemIDs.contains(itemId) else { return wire(collection) }
+                    collection.itemIDs = [itemId] + collection.itemIDs.filter { $0 != itemId }
+                }
+                collection.assignmentItemID = input.itemId
+                collection.updatedAt = Date()
+                try store.saveItemCollection(collection)
+                return wire(collection)
+            }
+        },
         "library.deleteCollection": method { (input: ID) in
             try CoreContext.current().store.deleteItemCollection(id: input.id)
             return Done()
@@ -152,7 +170,8 @@ enum LibraryHandlers {
     ].merging(LibraryDownloadHandlers.table) { _, _ in preconditionFailure("two handlers share a method name") }
 
     private static func wire(_ collection: ItemCollection) -> Collection {
-        Collection(id: collection.id, name: collection.name, itemIds: collection.itemIDs)
+        Collection(id: collection.id, name: collection.name, itemIds: collection.itemIDs,
+                   assignmentItemId: collection.assignmentItemID)
     }
 
     // MARK: Rows

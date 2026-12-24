@@ -32,6 +32,8 @@ enum ListeningHandlers {
         let id: String
         let createdAt: Date?, updatedAt: Date?
         let percent: Int, finished: Bool, mediaTimeMs: Int?, marginCount: Int
+        /// Set for a text session: UTF-16.
+        var charStart: Int?
     }
 
     static let table: [String: CoreHandler] = [
@@ -43,9 +45,12 @@ enum ListeningHandlers {
         "listening.sessions": method { (input: ItemID) in
             let store = try CoreContext.current().store
             let margins = try store.activeInterjectionCountsBySession()
+            let item = try store.loadItem(id: input.itemId)
+            let offsets = targetType(of: item) == .itemTextTTS ? LibraryTextOffsets(item.text ?? "") : nil
             return try store.loadSessions(itemId: input.itemId).map {
                 History(id: $0.id, createdAt: $0.createdAt, updatedAt: $0.updatedAt, percent: $0.completionPercent,
-                        finished: $0.status == "finished", mediaTimeMs: $0.position.mediaTimeMs, marginCount: margins[$0.id] ?? 0)
+                        finished: $0.status == "finished", mediaTimeMs: $0.position.mediaTimeMs, marginCount: margins[$0.id] ?? 0,
+                        charStart: offsets?.utf16($0.position.charOffset))
             }
         },
     ]

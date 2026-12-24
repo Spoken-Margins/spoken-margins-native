@@ -112,6 +112,11 @@ class SwiftLibraryRepository(
         SwiftCore.call<CollectionWire, CollectionWire>("library.saveCollection", CollectionWire(id, name, itemIds))
             .model().also { edited() }
 
+    override suspend fun setAssignment(collectionId: String, itemId: String?) {
+        SwiftCore.call<Assignment, CollectionWire>("library.setAssignment", Assignment(collectionId, itemId))
+        edited()
+    }
+
     override suspend fun deleteCollection(id: String) {
         SwiftCore.call<JsonObject, JsonObject>("library.deleteCollection", obj("id" to id))
         edited()
@@ -136,8 +141,11 @@ class SwiftLibraryRepository(
 
     @Serializable private data class SetFinished(val itemId: String, val finished: Boolean)
     @Serializable private data class Ids(val ids: List<String>)
-    @Serializable private data class CollectionWire(val id: String? = null, val name: String, val itemIds: List<String>) {
-        fun model() = ItemCollection(id!!, name, itemIds)
+    @Serializable private data class Assignment(val id: String, val itemId: String?)
+    @Serializable private data class CollectionWire(
+        val id: String? = null, val name: String, val itemIds: List<String>, val assignmentItemId: String? = null,
+    ) {
+        fun model() = ItemCollection(id!!, name, itemIds, assignmentItemId)
     }
 }
 
