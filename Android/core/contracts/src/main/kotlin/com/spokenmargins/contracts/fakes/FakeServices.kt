@@ -51,6 +51,8 @@ class FakeLibrary : LibraryRepository {
     override suspend fun text(itemId: String) = ItemText(itemId, Samples.articleText,
         listOf(TextBlock(0, 21, TextBlock.Kind.Heading, 1), TextBlock(23, 84), TextBlock(86, Samples.articleText.length)))
         .takeIf { itemId == Samples.article.id }
+    override suspend fun transcript(itemId: String) = listOf(TranscriptLine(0, 6_000, "Before there was money, there was salt."),
+        TranscriptLine(6_000, 12_500, "Soldiers marched for it.")).takeIf { itemId == Samples.episode.id }.orEmpty()
     override suspend fun chapters(itemId: String) = listOf(
         Chapter("c1", "Before money", startMs = 0), Chapter("c2", "The salt roads", "How salt moved, and who taxed it.", startMs = 640_000),
         Chapter("c3", "Salt and empire", startMs = 1_500_000)).takeIf { itemId == Samples.episode.id }.orEmpty()
@@ -136,9 +138,10 @@ class FakePlayer : PlayerController {
     override suspend fun endCapture() { if (resumeAfterCapture) resume() }
     override fun setQueue(itemIds: List<String>) = state.update { it.copy(queue = itemIds) }
     override fun setSleepTimer(minutes: Int?) = state.update {
-        it.copy(sleepTimerEndsAtMs = minutes?.let { m -> System.currentTimeMillis() + m * 60_000L }, sleepMode = null)
+        it.copy(sleepTimerEndsAtMs = minutes?.let { m -> System.currentTimeMillis() + m * 60_000L }, sleepsAtEndOfChapter = false, sleepsAtEndOfItem = false)
     }
-    override fun sleepAtEnd(ofChapter: Boolean) = state.update { it.copy(sleepTimerEndsAtMs = null, sleepMode = if (ofChapter) "chapter" else "item") }
+    override fun sleepAtEndOfChapter() = state.update { it.copy(sleepTimerEndsAtMs = null, sleepsAtEndOfChapter = true, sleepsAtEndOfItem = false) }
+    override fun sleepAtEndOfItem() = state.update { it.copy(sleepTimerEndsAtMs = null, sleepsAtEndOfChapter = false, sleepsAtEndOfItem = true) }
     override fun dismissNotice() = state.update { it.copy(notice = null) }
     override suspend fun cancelCapture() = endCapture()
     override fun close() { state.value = PlayerState() }

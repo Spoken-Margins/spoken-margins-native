@@ -704,6 +704,54 @@
       "tracks": {
         "swiftPackage": "swift-numerics"
       }
+    },
+    {
+      "id": "swift-android-runtime",
+      "name": "Swift runtime and Foundation for Android",
+      "version": "6.4.4",
+      "license": "Apache-2.0 WITH Swift-exception",
+      "distribution": "bundled",
+      "by": "The Swift project authors",
+      "source": "https://github.com/swiftlang/swift",
+      "paths": [
+        "Android/bridge/Package.swift"
+      ],
+      "licenseUrl": "https://www.swift.org/LICENSE.txt",
+      "note": "Linked into the Android app with the domain code from Packages/SessionKit. Its Foundation includes parts of ICU, libxml2 and curl under their own licences.",
+      "tracks": {
+        "manifests": [
+          "Android/bridge/Package.swift",
+          "Android/bridge/Package.resolved"
+        ]
+      }
+    },
+    {
+      "id": "sqlite-android",
+      "name": "SQLite",
+      "version": "3.54.1",
+      "license": "blessing (public domain)",
+      "distribution": "bundled",
+      "by": "D. Richard Hipp and contributors",
+      "source": "https://www.sqlite.org",
+      "paths": [
+        "Android/scripts/setup.sh"
+      ],
+      "licenseUrl": "https://www.sqlite.org/copyright.html",
+      "note": "Compiled into the Android app only, because Android gives apps no SQLite library. Android/scripts/setup.sh takes the source from the better-sqlite3 13.2.0 npm package and checks its hash."
+    },
+    {
+      "id": "android-libraries",
+      "name": "Android app libraries (AndroidX, Kotlin, OkHttp, jsoup, PdfBox-Android, ONNX Runtime)",
+      "version": "see Android/gradle/libs.versions.toml",
+      "license": "Apache-2.0 and MIT",
+      "distribution": "bundled",
+      "by": "Google, JetBrains, Square, Jonathan Hedley, Tom Roush, Microsoft and their contributors",
+      "source": "https://maven.google.com",
+      "paths": [
+        "Android/gradle"
+      ],
+      "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+      "note": "jsoup and ONNX Runtime are MIT; the rest are Apache-2.0. JUnit (EPL-1.0) and Robolectric (MIT) are used in tests and don't ship."
     }
   ]
 }

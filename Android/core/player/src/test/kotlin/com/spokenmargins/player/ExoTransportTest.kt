@@ -1,0 +1,77 @@
+package com.spokenmargins.player
+
+import android.os.Looper
+import com.spokenmargins.contracts.fakes.FakeNarration
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import java.io.File
+
+/** The real ExoPlayer and real files, with sample narration. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class ExoTransportTest {
+    private val text = "The sea was the first clock. Harbours kept their hours by it."
+
+    private fun await(condition: () -> Boolean) {
+        val until = System.currentTimeMillis() + 10_000
+        while (!condition() && System.currentTimeMillis() < until) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        assertTrue(condition())
+    }
+
+    @Test fun replacingOrUnloadingASourceNeverCountsAsHearingItToTheEnd() {
+        val scope = CoroutineScope(Dispatchers.Main + Job())
+        val cache = File.createTempFile("narration", "").apply { delete() }
+        val transport = ExoTransport(RuntimeEnvironment.getApplication(), scope, FakeNarration(), cache)
+        var ended = 0
+        transport.listener = object : SourceTransport.Listener {
+            override fun onEnded() { ended++ }
+            override fun onError(message: String) = Unit
+            override fun onChanged() = Unit
+        }
+        try {
+            transport.load(Source.Narrated("a", text, 0), 0)
+            await { transport.spoken == (0 until text.length) }
+            transport.load(Source.Recording("b", "https://example.invalid/a.mp3", 9_000), 1_000)
+            shadowOf(Looper.getMainLooper()).idle()
+            transport.stop()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(0, ended)
+        } finally {
+            transport.release()
+            scope.cancel()
+        }
+    }
+
+    @Test fun narrationBecomesAFileOnTheListenersClockAndStopClearsIt() {
+        val scope = CoroutineScope(Dispatchers.Main + Job())
+        val cache = File.createTempFile("narration", "").apply { delete() }
+        val transport = ExoTransport(RuntimeEnvironment.getApplication(), scope, FakeNarration(), cache)
+        try {
+            transport.load(Source.Narrated("a", text, charStart = 4), 0)
+            val start = 4 * NarrationTimeline.MS_PER_CHAR
+            // FakeNarration renders one second for the rest of the text.
+            await { transport.durationMs == start + 1_000 }
+            assertEquals(4 until text.length, transport.spoken)
+            assertEquals(start, transport.positionMs)
+            assertEquals(1, cache.walk().count { it.extension == "wav" })
+            transport.stop()
+            assertNull(transport.spoken)
+            assertFalse(cache.exists())
+        } finally {
+            transport.release()
+            scope.cancel()
+        }
+    }
+}

@@ -29,7 +29,7 @@ class AppServices(private val context: Context) : Services {
     /** The real player, made the first time something asks, on the main thread. */
     val playback by lazy { Playback(context, library, margins, settings, narration) }
 
-    /** Opens the Library and brings back what was playing. Screens wait for it. */
+    /** Opens the Library once per process and brings back what was playing. Screens and services wait for it. */
     suspend fun open() {
         SwiftCore.open(context.filesDir, context.cacheDir)
         playback.engine.restore()

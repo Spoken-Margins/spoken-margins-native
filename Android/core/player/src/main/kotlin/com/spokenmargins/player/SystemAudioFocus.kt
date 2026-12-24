@@ -21,8 +21,10 @@ class SystemAudioFocus(context: Context) : AudioFocus {
                 held = false
                 engine?.onFocusLost(transient = false)
             }
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK ->
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                held = false // Play during a call must ask again, and be refused
                 engine?.onFocusLost(transient = true)
+            }
         }
     }
 
