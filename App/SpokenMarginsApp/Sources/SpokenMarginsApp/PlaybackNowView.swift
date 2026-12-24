@@ -95,10 +95,9 @@ struct PlaybackNowView: View {
             }
             // Margins off for this listen (#5689): the rows stay, dimmed, and a tap on one still starts it (and turns them on).
             .opacity(model.isQuietListen(itemId: model.selectedItem.id) ? 0.55 : 1)
-            if isSourceClock {
-                NearbyMarks(center: model.markCenter, itemId: model.selectedItem.id,
-                            playheadMs: model.snapshot.currentMediaTimeMs ?? 0)
-            }
+            NearbyMarks(center: model.markCenter, itemId: model.selectedItem.id,
+                        playheadMs: isSourceClock ? model.snapshot.currentMediaTimeMs ?? 0 : nil,
+                        percent: model.snapshot.currentPlaybackProgressPercent)
         }
         // The player paints its own dark green whatever the system appearance,
         // so text that sets no style must default to white here, not `.primary`.

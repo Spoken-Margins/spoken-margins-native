@@ -60,7 +60,8 @@ extension Gate1AppModel {
                 "setting": setting.rawValue, "decision": String(describing: decision), "origin": origin,
             ])
             if decision == .markPlace {
-                if markThisPlace(showsStrip: screen == .playback) { playMarkTick() }
+                let onPlayer = screen == .playback && UIApplication.shared.applicationState == .active
+                if markThisPlace(showsStrip: onPlayer) { playMarkTick() }
                 return
             }
             if decision == .startMargin {

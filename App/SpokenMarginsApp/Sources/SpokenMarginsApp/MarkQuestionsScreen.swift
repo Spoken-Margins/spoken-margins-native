@@ -37,7 +37,8 @@ struct MarkQuestionsScreen: View {
         .onDisappear {
             passage.stop()
             passage.screenGone = true
-            if recording { model.cancelSpokenAnswer() }
+            // Every way out here is off while recording, so something else closed the screen: keep what was said.
+            if recording, let mark { _ = model.finishSpokenAnswer(to: mark) }
             // "Keep going" swaps one round for the next; the source waits until the last closes.
             if center.round == nil { model.resumeAfterMarkQuestions() }
         }
@@ -124,6 +125,8 @@ struct MarkQuestionsScreen: View {
                         Text(line.text).fontWeight(chosen ? .bold : .regular).multilineTextAlignment(.leading)
                     }
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .padding(.horizontal, 8)
+                    .background(chosen ? AppColors.evergreen.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 8))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -140,13 +143,13 @@ struct MarkQuestionsScreen: View {
         VStack(spacing: 8) {
             Button {
                 model.quietForMarkQuestions()
-                passage.play(mark.mark?.lines ?? [], mediaURL: model.markMediaURL(mark))
+                passage.play(mark.mark?.lines ?? [], mediaURL: model.markMediaURL(mark), tappedAtMs: mark.mark?.tappedAtMs)
             } label: {
                 WholeTitleLabel("Hear the passage", systemImage: "play.fill")
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.bordered)
-            .disabled(mark.mark?.lines == nil || recording || starting)
+            .disabled((mark.mark?.lines == nil && mark.anchor.mediaTimeMs == nil) || recording || starting)
             Button { sayIt(mark) } label: {
                 WholeTitleLabel(recording ? "Done" : "Say it", systemImage: recording ? "stop.fill" : "mic.fill")
                     .frame(maxWidth: .infinity, minHeight: 44)
@@ -292,6 +295,9 @@ struct PointCheckScreen: View {
                     Text("Do you agree?").font(.system(.title, design: .serif))
                     if let quote = record.anchorEvidence.exactText {
                         Text("\u{201C}\(quote)\u{201D}").font(.system(.title3, design: .serif))
+                    }
+                    if let ms = SharedMarginPrompts.mediaTimeMs(record, in: check.layer, durationMs: check.durationMs) {
+                        Text("about \(MarkText.time(ms))").font(.subheadline).foregroundStyle(AppColors.secondaryText)
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         Text("\(DecisionAnswers.askerName(check.layer)) picked this")

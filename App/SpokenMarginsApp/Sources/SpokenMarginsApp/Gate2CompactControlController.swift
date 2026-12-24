@@ -928,6 +928,10 @@ final class Gate2LiveActivityController: Gate2LiveActivityControlling {
             from: snapshot,
             upcomingSharedMargins: upcomingSharedMargins
         )
+        // The choices go with the item: coming back to it must not bring them back (#6854).
+        if let open = snapshot.sessionId, let marked = MarkLockScreenCard.mark, marked.sessionId != open {
+            MarkLockScreenCard.mark = nil
+        }
         let state = Gate2LiveActivityAttributes.ContentState(
             title: snapshot.title ?? "Spoken Margins",
             chapterTitle: snapshot.chapterTitle ?? "Session",
@@ -947,7 +951,8 @@ final class Gate2LiveActivityController: Gate2LiveActivityControlling {
             // The week's episode is the listener's own Margins: there is nothing of a source to mark.
             offersMark: snapshot.sessionId != nil && !snapshot.isRecording
                 && !(snapshot.itemId.map(ListenBackItem.isListenBack(itemId:)) ?? false),
-            picksMarkStance: MarkLockScreenCard.picks(sessionId: snapshot.sessionId),
+            picksMarkStance: MarkLockScreenCard.picks(sessionId: snapshot.sessionId) && !snapshot.isRecording
+                && sharedMarginPrompt == nil,
             markWord: MarkLockScreenCard.word
         )
         activityTask = Task { @MainActor in

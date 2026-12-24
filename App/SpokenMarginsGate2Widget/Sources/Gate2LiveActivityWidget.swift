@@ -442,7 +442,7 @@ struct Gate2LiveActivityView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.white.opacity(0.16))
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .contentShape(Rectangle())
+            .expandedHitArea(top: 0, bottom: 16) // into the empty gap under the header, as the next-chapter chip's does
         }
         .buttonStyle(.plain)
         .accessibilityLabel(name)

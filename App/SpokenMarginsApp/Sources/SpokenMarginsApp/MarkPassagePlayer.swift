@@ -11,9 +11,12 @@ final class MarkPassagePlayer: ObservableObject {
     private var player: AVPlayer?
     private let speech = AVSpeechSynthesizer()
 
-    func play(_ lines: [MarkLine], mediaURL: URL?) {
+    func play(_ lines: [MarkLine], mediaURL: URL?, tappedAtMs: Int? = nil) {
         stop()
-        if let start = lines.first?.startMs, let end = lines.last?.endMs, let mediaURL {
+        // With no words yet, the audio around the tap: 40 seconds before it and 5 after.
+        let start = lines.first?.startMs ?? (lines.isEmpty ? tappedAtMs.map { max(0, $0 - 40_000) } : nil)
+        let end = lines.last?.endMs ?? (lines.isEmpty ? tappedAtMs.map { $0 + 5_000 } : nil)
+        if let start, let end, let mediaURL {
             let item = AVPlayerItem(url: mediaURL)
             item.forwardPlaybackEndTime = CMTime(value: CMTimeValue(end), timescale: 1_000)
             let player = AVPlayer(playerItem: item)

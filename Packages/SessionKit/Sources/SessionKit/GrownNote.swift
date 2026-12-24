@@ -50,12 +50,15 @@ public struct GrownMargin: Equatable, Sendable {
     public var contextBefore: String
     /// Its vault tags and note links as one line (#6062); nil when it has none for this folder's vault.
     public var tagsLine: String?
+    /// "Stance: Disagree" on a mark the listener answered (#6854).
+    public var stanceLine: String?
     /// Non-empty when the Margin is filed in a project of the same vault: the note says where instead of its words.
     public var filedIn: [GrownFiledLink] = []
 
     public init(
         id: String, sessionId: String, words: String?, hasPlace: Bool = true, mediaTimeMs: Int? = nil, roughPercent: Int = 0,
-        onSource: Bool = true, contextBefore: String = "", tagsLine: String? = nil, filedIn: [GrownFiledLink] = []
+        onSource: Bool = true, contextBefore: String = "", tagsLine: String? = nil, filedIn: [GrownFiledLink] = [],
+        stanceLine: String? = nil
     ) {
         self.id = id
         self.sessionId = sessionId
@@ -66,6 +69,7 @@ public struct GrownMargin: Equatable, Sendable {
         self.onSource = onSource
         self.contextBefore = contextBefore
         self.tagsLine = tagsLine
+        self.stanceLine = stanceLine
         self.filedIn = filedIn
     }
 
@@ -203,7 +207,7 @@ public enum GrownNote {
     /// One Margin's paragraph in an item note: the words, then the place as the link (with the block id when links are on).
     static func paragraph(_ margin: GrownMargin, linksNotes: Bool) -> String {
         let blockID = linksNotes ? " ^" + VaultNoteNames.blockID(marginID: margin.id) : ""
-        let tags = margin.tagsLine.map { $0 + "\n" } ?? ""
+        let tags = [margin.stanceLine, margin.tagsLine].compactMap { $0.map { $0 + "\n" } }.joined()
         guard let words = margin.usableWords else {
             return tags + "[\(hearLine(margin))](\(margin.deepLink))" + blockID
         }
@@ -291,6 +295,7 @@ public enum GrownNote {
         }
         if let words = margin.usableWords {
             lines.append(words)
+            if let stance = margin.stanceLine { lines.append(stance) }
             if let tags = margin.tagsLine { lines.append(tags) }
             lines.append("From \(source) \(place) [\(margin.placeText)](\(margin.deepLink))" + blockID)
         } else {

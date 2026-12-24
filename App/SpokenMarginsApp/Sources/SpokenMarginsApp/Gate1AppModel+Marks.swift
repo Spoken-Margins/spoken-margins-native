@@ -17,7 +17,7 @@ extension Gate1AppModel {
         let mark: Interjection
         do {
             engine.markDelayMs = markCenter.delayMs
-            mark = try engine.markPlace(stance: stance)
+            mark = try engine.markPlace(stance: stance, atMediaTimeMs: playingMarginPlaceMs(engine))
         } catch MarkRefusal.unavailable {
             return false
         } catch {
@@ -33,6 +33,13 @@ extension Gate1AppModel {
         scheduleSourceWindowContextIfNeeded(for: mark)
         refreshMarks()
         return true
+    }
+
+    /// Where the Margin now playing sits, so a mark made while it plays is about that place.
+    private func playingMarginPlaceMs(_ engine: SessionEngine) -> Int? {
+        if let friend = playingImportedCommentary { return friend.mediaTimeMs }
+        guard let id = playingInterjectionAudioId, let sessionId = playingInterjectionAudioSessionID else { return nil }
+        return engine.placeOfMargin(id: id, sessionId: sessionId)
     }
 
     /// Reads the unanswered marks and their items' titles off the main thread.
@@ -147,6 +154,7 @@ extension Gate1AppModel {
 
     func openQuestions(_ marks: [Interjection], countsAsRound: Bool, fromPlayer: Bool) {
         guard !marks.isEmpty else { return }
+        if countsAsRound { markCenter.startedRound(marks) }
         markCenter.round = MarkCenter.Round(marks: marks, countsAsRound: countsAsRound, fromPlayer: fromPlayer)
     }
 }
@@ -172,8 +180,9 @@ extension Gate1AppModel {
         }
         if command.hasPrefix(Gate2CompactApplicationCommand.markStancePrefix) {
             let stance = MarkStance(rawValue: String(command.dropFirst(Gate2CompactApplicationCommand.markStancePrefix.count)))
-            guard let stance, let mark = MarkLockScreenCard.mark else { return false }
-            setStance(stance, for: mark)
+            let target = MarkLockScreenCard.mark.map { (id: $0.id, sessionId: $0.sessionId) } ?? MarkLockScreenCard.saved
+            guard let stance, let target else { return false }
+            changeMark { try $0.setMarkStance(stance, id: target.id, sessionId: target.sessionId) }
             showOnMarkCard(nil, word: stance.title.uppercased())
             return true
         }

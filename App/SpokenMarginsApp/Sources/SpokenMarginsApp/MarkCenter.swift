@@ -6,6 +6,7 @@ import SwiftUI
 final class MarkCenter: ObservableObject {
     private static let finishedKey = "marks.round.finishedAt"
     private static let correctionsKey = "marks.delayCorrections"
+    private static let pendingKey = "marks.round.pending"
 
     /// The mark just made with the player on screen: the strip offering Agree, Disagree and Question.
     @Published var strip: Interjection?
@@ -54,7 +55,12 @@ final class MarkCenter: ObservableObject {
 
     var lastRoundFinished: Date? { defaults.object(forKey: Self.finishedKey) as? Date }
 
+    func startedRound(_ marks: [Interjection]) {
+        defaults.set(marks.map(\.id), forKey: Self.pendingKey)
+    }
+
     func finishedRound() {
+        defaults.removeObject(forKey: Self.pendingKey)
         defaults.set(Date(), forKey: Self.finishedKey)
     }
 
@@ -67,7 +73,8 @@ final class MarkCenter: ObservableObject {
     }
 
     var offeredRound: [Interjection] {
-        MarkRound.offered(askable, now: Date(), lastFinished: lastRoundFinished)
+        MarkRound.offered(askable, now: Date(), lastFinished: lastRoundFinished,
+                          pending: defaults.stringArray(forKey: Self.pendingKey) ?? [])
     }
 }
 
@@ -132,7 +139,15 @@ enum MarkText {
 @MainActor
 enum MarkLockScreenCard {
     /// The mark whose Agree, Disagree and Question are on the card. It has no timer.
-    static var mark: Interjection?
+    static var mark: Interjection? {
+        didSet { UserDefaults.standard.set(mark.map { [$0.id, $0.sessionId] }, forKey: key) }
+    }
+    /// The same mark's id and session, for a choice tapped after the system ended the app.
+    static var saved: (id: String, sessionId: String)? {
+        guard let both = UserDefaults.standard.stringArray(forKey: key), both.count == 2 else { return nil }
+        return (both[0], both[1])
+    }
+    private static let key = "marks.lockScreen.mark"
     /// The stance just chosen, or that the save failed, shown for a moment where the state word is.
     static var word: String?
     static func picks(sessionId: String?) -> Bool { mark != nil && mark?.sessionId == sessionId }

@@ -64,7 +64,8 @@ public enum GrownNotesComposer {
                         onSource: margin.targetType == .item,
                         contextBefore: exportedMargin?.anchorBefore ?? "",
                         tagsLine: tagLines[margin.sessionScopedId], // Words leave this note only for a note that has them.
-                        filedIn: (filedElsewhere[margin.sessionScopedId] ?? []).filter { (words ?? "").isEmpty || $0.holdsWords }
+                        filedIn: (filedElsewhere[margin.sessionScopedId] ?? []).filter { (words ?? "").isEmpty || $0.holdsWords },
+                        stanceLine: margin.mark?.stance.map { "Stance: \($0.title)" }
                     )
                     index += 1
                     if !grown.onSource { onReplies.append(grown) }

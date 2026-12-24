@@ -24,7 +24,7 @@ extension SessionEngine {
     /// Saves the place playing now and changes nothing else: no pause, no seek, no session write, no published
     /// status. Returns the mark, which is the last one when this tap repeats it.
     @discardableResult
-    public func markPlace(stance: MarkStance? = nil) throws -> Interjection {
+    public func markPlace(stance: MarkStance? = nil, atMediaTimeMs place: Int? = nil) throws -> Interjection {
         guard let session = currentSession, pendingWrittenInterjection == nil,
               session.phase != .recordingInterjection,
               !ListenBackItem.isListenBack(itemId: session.itemId) else {
@@ -40,7 +40,8 @@ extension SessionEngine {
             return stored
         }
         let target = currentInterjectionTarget(for: session)
-        let anchor = buildAnchor(for: session, targetType: target.type, targetId: target.id)
+        var anchor = buildAnchor(for: session, targetType: target.type, targetId: target.id)
+        if anchor.mediaTimeMs != nil, let place { anchor.mediaTimeMs = place }
         var mark = Interjection(
             id: "ij-mark-\(UUID().uuidString)",
             itemId: session.itemId,
@@ -70,6 +71,12 @@ extension SessionEngine {
         keepHeardWords(for: mark)
         lastMark = mark
         return mark
+    }
+
+    /// Where a Margin of the open item sits on the recording; nil for one of another item.
+    public func placeOfMargin(id: String, sessionId: String) -> Int? {
+        guard let margin = try? loadInterjection(id, inSession: sessionId), margin.itemId == currentSession?.itemId else { return nil }
+        return margin.anchor.mediaTimeMs
     }
 
     /// A stream can't be cut after the fact, so the player is asked to keep the audio around this place (#6854).

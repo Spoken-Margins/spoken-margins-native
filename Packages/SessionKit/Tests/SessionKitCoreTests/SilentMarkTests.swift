@@ -189,6 +189,34 @@ final class SilentMarkTests: XCTestCase {
         XCTAssertEqual(after.mark?.markedLine, before)
     }
 
+    func testARoundLeftForLaterOffersOnlyWhatIsLeftOfIt() throws {
+        let store = try makeStore(), clock = Clock()
+        let (engine, _) = try playingEngine(store, clock: clock)
+        var made: [Interjection] = []
+        for _ in 0..<8 {
+            clock.time += 10
+            made.append(try engine.markPlace())
+        }
+        let now = clock.now()
+        let first = MarkRound.offered(made, now: now, lastFinished: nil).map(\.id)
+        let left = Array(first.dropFirst(2))
+        XCTAssertEqual(MarkRound.offered(made.filter { !first.prefix(2).contains($0.id) }, now: now, lastFinished: nil,
+                                         pending: first).map(\.id), left)
+        XCTAssertEqual(MarkRound.offered(made, now: now, lastFinished: nil, pending: ["gone"]).count, MarkRound.size)
+    }
+
+    func testAMarkMadeWhileAMarginPlaysSitsAtThatMarginsPlace() throws {
+        let store = try makeStore(), clock = Clock()
+        let (engine, _) = try playingEngine(store, clock: clock)
+        try store.saveItem(Item(id: "episode", title: "Episode", mediaType: "podcast", text: nil, externalReference: nil,
+                                status: "ready", media: ItemMedia(sourceType: .remoteStream, url: "https://cdn.example.com/e.mp3",
+                                                                 durationMs: 600_000)))
+        _ = try engine.startSession(itemId: "episode")
+        let there = try engine.markPlace(atMediaTimeMs: 2_000)
+        XCTAssertEqual(there.anchor.mediaTimeMs, 2_000)
+        XCTAssertEqual(engine.placeOfMargin(id: there.id, sessionId: there.sessionId), 2_000)
+    }
+
     func testTheRoundAsksAtMostFiveDisagreementsAndQuestionsFirstOnceAWeek() throws {
         let store = try makeStore(), clock = Clock()
         let (engine, _) = try playingEngine(store, clock: clock)

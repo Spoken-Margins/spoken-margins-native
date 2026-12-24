@@ -72,16 +72,28 @@ struct ItemMarksSection: View {
 /// The marks near the playhead, under Nearby Margins.
 struct NearbyMarks: View {
     static let reachMs = 120_000
+    static let reachPercent = 5
     static let limit = 2
 
     @ObservedObject var center: MarkCenter
     let itemId: String
-    let playheadMs: Int
+    /// nil for an item with no recording's clock, such as an article read aloud: its marks are near by how far in.
+    let playheadMs: Int?
+    let percent: Int
 
     var body: some View {
         let near = center.unanswered
-            .filter { $0.itemId == itemId && abs(($0.anchor.mediaTimeMs ?? Int.max / 2) - playheadMs) <= Self.reachMs }
-            .sorted { abs(($0.anchor.mediaTimeMs ?? 0) - playheadMs) < abs(($1.anchor.mediaTimeMs ?? 0) - playheadMs) }
+            .compactMap { mark -> (mark: Interjection, away: Int)? in
+                guard mark.itemId == itemId else { return nil }
+                if let playheadMs, let ms = mark.anchor.mediaTimeMs {
+                    let away = abs(ms - playheadMs)
+                    return away <= Self.reachMs ? (mark, away) : nil
+                }
+                let away = abs(mark.roughPercent - percent)
+                return playheadMs == nil && away <= Self.reachPercent ? (mark, away) : nil
+            }
+            .sorted { $0.away < $1.away }
+            .map(\.mark)
         ForEach(near.prefix(Self.limit), id: \.id) { MarkRowView(mark: $0) }
     }
 }
@@ -163,6 +175,11 @@ struct MarkRoundHost: ViewModifier {
             .onChange(of: center.askable) { _, marks in
                 guard decided else { return }
                 offered = offered.compactMap { kept in marks.first { $0.id == kept.id && $0.mark?.leftAt == nil } }
+            }
+            .onChange(of: center.round == nil) { _, closed in
+                guard closed, decided else { return }
+                let still = Set(center.offeredRound.map(\.id)) // none, once the round is finished
+                offered = offered.filter { still.contains($0.id) }
             }
     }
 
