@@ -49,7 +49,7 @@ private class Measured(private val base: SettingsRepository) : SettingsRepositor
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(qualifiers = "w411dp-h891dp-xxhdpi")
 class SettingsScreensTest {
     @get:Rule val compose = createComposeRule()
 
