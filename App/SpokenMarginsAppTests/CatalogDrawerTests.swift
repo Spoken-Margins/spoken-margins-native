@@ -1,6 +1,7 @@
 import XCTest
 @testable import SessionKit
 import SessionKitFeeds
+import SessionKitPersistence
 @testable import SpokenMarginsApp
 
 /// B1 M1: a fresh install opens the podcast drawer once; it works offline from the bundled
@@ -1293,6 +1294,35 @@ final class CatalogDrawerTests: XCTestCase {
         XCTAssertEqual(packLog.shownAgain, [target.feedURL])
         XCTAssertEqual(drawer.hiddenCount, 0)
         XCTAssertEqual(drawer.visibleSources(of: pack).map(\.id), before.map(\.id), "back in its place")
+    }
+
+    // MARK: A taster the Library already holds (#6919)
+
+    /// A saved article keeps its address in the external reference and has no source URL: ▶ added it a second time.
+    func testATasterOfASavedArticleUsesThatItemAndPutsItsStopThere() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "taster-saved-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(),
+                                  databaseURLOverride: root.appendingPathComponent("Library.sqlite"))
+        let store = try model.requireStore()
+        let quote = "the passage the taster quotes, word for word"
+        // Saved another way than the catalog writes it: `http`, no "www.", a tracking parameter.
+        try store.saveItem(Item(
+            id: "saved-article", title: "Saved", mediaType: "text", text: "Before it, \(quote), and after it.",
+            externalReference: "http://example.com/p/one?utm_source=share", status: "ready", externalReferenceType: "url"))
+        _ = try await model.reloadLibraryRowsOffMain(store: store)
+        let listing = CatalogTasterListing(
+            pack: SourceCatalogPack(id: "pack", title: "Pack", summary: "", entryIds: []),
+            taster: SourceCatalogTaster(url: "https://www.example.com/p/one", title: "Saved", source: "Example",
+                                        quote: quote, note: "n", minutes: 10, startPercent: 50),
+            source: nil)
+
+        let itemId = try await model.addTaster(listing)
+
+        XCTAssertEqual(itemId, "saved-article")
+        XCTAssertEqual(try store.listItemSummaries().map(\.id), ["saved-article"], "no second copy")
+        XCTAssertEqual(try store.loadImportedCommentaryLayers(itemId: itemId).filter(\.isStopLayer).count, 1)
     }
 
     // MARK: Tasters and import's place (#6005)

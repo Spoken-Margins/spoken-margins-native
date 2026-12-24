@@ -36,7 +36,8 @@ extension Gate1AppModel {
     private func addArticleTaster(_ listing: CatalogTasterListing) async throws -> String {
         let taster = listing.taster
         let itemId: String
-        if let existing = libraryItems.first(where: { Self.sameAddress($0.sourceURL, taster.url) }) {
+        // Text only: an episode's page can have the article's address.
+        if let existing = libraryItems.first(where: { $0.mediaType == "text" && $0.addresses.isPage(taster.url) }) {
             itemId = existing.id
         } else {
             guard let added = try await importSourceLinkInBackground(SourceLinkHandoff(
@@ -52,7 +53,7 @@ extension Gate1AppModel {
         _ = await attachArrivalStops(StopLayerReply(
             by: Self.tasterStopsBy, madeBy: .ai,
             entries: [.init(url: taster.url, title: taster.title, stops: [.init(quote: taster.quote.precomposedStringWithCanonicalMapping, note: taster.note)])]
-        ))
+        ), onItem: itemId)
         if let source = listing.source {
             await seedFollowOffer(itemId: itemId, feedURL: source.feedURL, title: taster.source, kind: source.kind.identityKind ?? .articleFeed)
         }
@@ -216,11 +217,10 @@ extension Gate1AppModel {
     var libraryHasOwnItems: Bool {
         libraryItems.contains { $0.id != Self.welcomeSampleItemId && $0.id != Self.guidedOnboardingItemId }
     }
+}
 
-    private static func sameAddress(_ lhs: String?, _ rhs: String) -> Bool {
-        guard let lhs, let left = FeedURLKey.make(lhs), let right = FeedURLKey.make(rhs) else { return false }
-        return left == right
-    }
+extension LibraryItemRow {
+    var addresses: FriendEndTasters.ItemAddresses { .init(reference: sourceReference, sourceURL: sourceURL) }
 }
 
 /// A taster link from a friend's web arrival (#6514, `TasterLink`): `spokenmargins.com/t/#pack=<id>`. The app plays the

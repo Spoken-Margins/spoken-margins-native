@@ -20,14 +20,14 @@ final class FriendEndTastersTests: XCTestCase {
     ]
 
     func testTwoDifferentTastersForAnItem() {
-        let picked = FriendEndTasters.pick(from: four, seed: "item-1", itemURL: nil, haveURLs: [])
+        let picked = FriendEndTasters.pick(from: four, seed: "item-1", itemURLs: [], haveURLs: [])
         XCTAssertEqual(picked.count, 2)
         XCTAssertNotEqual(picked[0].id, picked[1].id)
     }
 
     func testTheSameItemGetsTheSamePair() {
-        let first = FriendEndTasters.pick(from: four, seed: "item-1", itemURL: nil, haveURLs: []).map(\.id)
-        let again = FriendEndTasters.pick(from: four.reversed().reversed(), seed: "item-1", itemURL: nil, haveURLs: []).map(\.id)
+        let first = FriendEndTasters.pick(from: four, seed: "item-1", itemURLs: [], haveURLs: []).map(\.id)
+        let again = FriendEndTasters.pick(from: four.reversed().reversed(), seed: "item-1", itemURLs: [], haveURLs: []).map(\.id)
         XCTAssertEqual(first, again)
     }
 
@@ -38,13 +38,13 @@ final class FriendEndTastersTests: XCTestCase {
         let seeds = ["item-1", "x", "abc"]
         for seed in seeds {
             let start = Int(FriendEndTasters.fnv1a(seed) % 4)
-            XCTAssertEqual(FriendEndTasters.pick(from: four, seed: seed, itemURL: nil, haveURLs: []).first?.id, four[start].id, seed)
+            XCTAssertEqual(FriendEndTasters.pick(from: four, seed: seed, itemURLs: [], haveURLs: []).first?.id, four[start].id, seed)
         }
     }
 
     func testSkipsTheItemsOwnSiteAndTheItemItself() {
         for seed in ["item-1", "x", "abc", "zz", ""] {
-            let picked = FriendEndTasters.pick(from: four, seed: seed, itemURL: "https://B.example.org/other-post", haveURLs: [])
+            let picked = FriendEndTasters.pick(from: four, seed: seed, itemURLs: ["https://B.example.org/other-post"], haveURLs: [])
             XCTAssertFalse(picked.map(\.id).contains("b"), seed)
             XCTAssertEqual(picked.count, 2, seed)
         }
@@ -54,16 +54,16 @@ final class FriendEndTastersTests: XCTestCase {
     func testSkipsTastersAlreadyInTheLibrary() {
         let have = ["HTTPS://b.example.org/2026/12/two?utm_source=x#top", "http://www.a.example.com/p/one/"]
         for seed in ["item-1", "x", "abc"] {
-            let ids = FriendEndTasters.pick(from: four, seed: seed, itemURL: nil, haveURLs: have).map(\.id)
+            let ids = FriendEndTasters.pick(from: four, seed: seed, itemURLs: [], haveURLs: have).map(\.id)
             XCTAssertEqual(Set(ids), ["c", "d"], seed)
         }
     }
 
     func testOneLeftGivesOneAndNoneLeftGivesNone() {
         let have = four.dropLast().map(\.taster.url)
-        XCTAssertEqual(FriendEndTasters.pick(from: four, seed: "s", itemURL: nil, haveURLs: have).map(\.id), ["d"])
-        XCTAssertEqual(FriendEndTasters.pick(from: four, seed: "s", itemURL: nil, haveURLs: four.map(\.taster.url)), [])
-        XCTAssertEqual(FriendEndTasters.pick(from: [], seed: "s", itemURL: nil, haveURLs: []), [])
+        XCTAssertEqual(FriendEndTasters.pick(from: four, seed: "s", itemURLs: [], haveURLs: have).map(\.id), ["d"])
+        XCTAssertEqual(FriendEndTasters.pick(from: four, seed: "s", itemURLs: [], haveURLs: four.map(\.taster.url)), [])
+        XCTAssertEqual(FriendEndTasters.pick(from: [], seed: "s", itemURLs: [], haveURLs: []), [])
     }
 
     /// Audit on c822c92: a taster's own AI stop layer (and "Find the good parts") made every taster's end offer "A good
@@ -87,5 +87,62 @@ final class FriendEndTastersTests: XCTestCase {
         XCTAssertFalse(FriendEndTasters.isFriendItem("item", layers: [layer("friend-digest", removed: true)]), "a removed layer")
         XCTAssertFalse(FriendEndTasters.isFriendItem("item", layers: [layer("friend-digest", item: "other")]), "another item's")
         XCTAssertFalse(FriendEndTasters.isFriendItem("item", layers: []))
+    }
+
+    private func page(_ reference: String?, _ sourceURL: String? = nil) -> FriendEndTasters.ItemAddresses {
+        .init(reference: reference, sourceURL: sourceURL)
+    }
+
+    /// #6919: a saved article's address is its external reference and it has no source URL. It was offered again.
+    func testASavedArticleIsNeverOfferedAgain() {
+        let library = [page("https://a.example.com/p/one"), page("https://www.b.example.org/2026/12/two/")]
+        for seed in ["item-1", "x", "abc"] {
+            let ids = FriendEndTasters.pick(from: four, itemId: seed, item: nil, library: library).map(\.id)
+            XCTAssertEqual(Set(ids), ["c", "d"], seed)
+        }
+    }
+
+    /// The friend's item's own site, whichever field holds it; its page address seeds the pick, as on the web.
+    func testAFriendsArticleNeverOffersItsOwnSite() {
+        for item in [page("https://b.example.org/other"), page("https://b.example.org/other", "https://feeds.example.io/b"),
+                     page(nil, "https://b.example.org/feed")] {
+            for seed in ["item-1", "x", "abc", "zz", ""] {
+                let picked = FriendEndTasters.pick(from: four, itemId: seed, item: item, library: [item])
+                XCTAssertFalse(picked.map(\.id).contains("b"), seed)
+                XCTAssertEqual(picked.count, 2, seed)
+            }
+        }
+        let item = page("https://e.example.com/post", "https://feeds.example.io/e")
+        XCTAssertEqual(
+            FriendEndTasters.pick(from: four, itemId: "id", item: item, library: []),
+            FriendEndTasters.pick(from: four, seed: "https://e.example.com/post", itemURLs: item.web, haveURLs: []))
+    }
+
+    func testAFileNameOrTheAppsOwnReferenceIsNoWebAddress() {
+        XCTAssertEqual(page("notes.md", "").web, [])
+        XCTAssertEqual(page("bundled://guided-onboarding.v1").web, [])
+        XCTAssertEqual(page("live-session", "file:///tmp/a.pdf").web, [])
+        XCTAssertEqual(page(" HTTP://a.example.com/x ").web, ["HTTP://a.example.com/x"])
+    }
+
+    func testTheSamePageHoweverItWasSaved() {
+        let taster = "https://www.a.example.com/p/one"
+        let rows: [(String, Bool)] = [
+            (taster, true),
+            ("http://a.example.com/p/one/", true),
+            ("HTTPS://A.EXAMPLE.COM/p/one#top", true),
+            (" https://a.example.com/p/one?utm_source=share&fbclid=1 ", true),
+            ("https://a.example.com/p/one?p=2", false),
+            ("https://a.example.com/p/One", false),
+            ("https://a.example.com/p/one-more", false),
+            ("https://a.example.com/p", false),
+            ("https://blog.a.example.com/p/one", false),
+            ("a.example.com/p/one", false),
+            ("", false),
+        ]
+        for (saved, same) in rows {
+            XCTAssertEqual(page(saved).isPage(taster), same, saved)
+            XCTAssertEqual(page(nil, saved).isPage(taster), same, saved)
+        }
     }
 }

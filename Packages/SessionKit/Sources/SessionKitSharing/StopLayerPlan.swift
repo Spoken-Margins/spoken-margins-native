@@ -765,6 +765,17 @@ public enum StopLayerPlan {
         }
     }
 
+    /// The candidates when the caller has already found the item the reply is for (a taster, #6919): that item alone,
+    /// known by the reply's own links too, so an address saved another way (`http`, "www.", tracking) still gets its
+    /// stop, and a second item with the same address never takes it. With no `onItem`, every candidate.
+    public static func candidates(from summaries: [LibraryItemSummary], reply: StopLayerReply, onItem: String?) -> [Candidate] {
+        let all = candidates(from: summaries)
+        guard let onItem else { return all }
+        return all.filter { $0.id == onItem }.map {
+            Candidate(id: $0.id, title: $0.title, urls: $0.urls + reply.entries.compactMap(\.url))
+        }
+    }
+
     /// The stops a link list's arrival attached, per item: each entry's stops go on the Library item its link (or, with
     /// no link, its title) names, waiting for the text, and are placed at once when the text is already on the phone.
     /// An entry whose item isn't found is left out. Runs the resolver: call it off the main actor.
