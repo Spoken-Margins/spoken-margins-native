@@ -51,7 +51,9 @@ class ScreenshotTest(private val variant: String) {
 
     private val now = Instant.parse("2026-12-24T12:00:00Z")
 
-    private fun session() = ListenBackSession(services.player, MemoryHistory(), CoroutineScope(Dispatchers.Unconfined)) { now }
+    private fun session() = ListenBackSession(EpisodePlayer(), MemoryHistory(), CoroutineScope(Dispatchers.Unconfined), { ids ->
+        RenderedEpisode("unused", ids.mapIndexed { i, id -> com.spokenmargins.contracts.Chapter(id, "", startMs = i * 20_000L) }, ids, 40_000)
+    }) { now }
 
     @Test fun margins() {
         // A third Margin this week, so the Listen Back card shows.
@@ -63,7 +65,7 @@ class ScreenshotTest(private val variant: String) {
 
     @Test fun listenBack() {
         val session = session()
-        session.open(listOf("margin-1", "margin-3"))
+        session.open(listOf("margin-1", "margin-3"), "s")
         shoot("listen-back") { MarginsContent(services, navigator, session, now) }
     }
 

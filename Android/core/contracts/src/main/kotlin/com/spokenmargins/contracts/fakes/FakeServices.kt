@@ -138,8 +138,14 @@ class FakePlayer : PlayerController {
     }
     override suspend fun endCapture() { if (resumeAfterCapture) resume() }
     override fun setQueue(itemIds: List<String>) = state.update { it.copy(queue = itemIds) }
-    override fun setSleepTimer(minutes: Int?) = state.update { it.copy(sleepTimerEndsAtMs = minutes?.let { m -> m * 60_000L }) }
-    override fun sleepAtEndOfChapter() = state.update { it.copy(sleepsAtEndOfChapter = true) }
+    override fun setSleepTimer(minutes: Int?) = state.update {
+        it.copy(sleepTimerEndsAtMs = minutes?.let { m -> System.currentTimeMillis() + m * 60_000L }, sleepsAtEndOfChapter = false, sleepsAtEndOfItem = false)
+    }
+    override fun sleepAtEndOfChapter() = state.update { it.copy(sleepTimerEndsAtMs = null, sleepsAtEndOfChapter = true, sleepsAtEndOfItem = false) }
+    override fun sleepAtEndOfItem() = state.update { it.copy(sleepTimerEndsAtMs = null, sleepsAtEndOfChapter = false, sleepsAtEndOfItem = true) }
+    override fun dismissNotice() = state.update { it.copy(notice = null) }
+    override suspend fun cancelCapture() = endCapture()
+    override fun close() { state.value = PlayerState() }
 }
 
 class FakeNarration : NarrationEngine {

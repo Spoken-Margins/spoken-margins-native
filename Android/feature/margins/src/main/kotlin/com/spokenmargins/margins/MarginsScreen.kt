@@ -58,19 +58,26 @@ import com.spokenmargins.contracts.Margin
 import com.spokenmargins.contracts.Navigator
 import com.spokenmargins.contracts.Services
 import com.spokenmargins.design.MarginTheme
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.io.File
 import java.time.Instant
 
-internal class MarginsViewModel(services: Services, store: ListenBackStore) : ViewModel() {
-    val listenBack = ListenBackSession(services.player, store, viewModelScope)
-    override fun onCleared() = listenBack.close()
+internal class MarginsViewModel(services: Services, store: ListenBackStore, folder: File) : ViewModel() {
+    private val renderer = ListenBackRenderer(services.narration, MediaCodecDecoder(), services.player::localAudio)
+    val listenBack = ListenBackSession(services.player, store, viewModelScope, { ids ->
+        val all = services.margins.all.first()
+        val margins = ids.mapNotNull { id -> all.find { it.id == id } }
+        val script = listenBackScript(ListenBackPlan(margins, margins.size, 0), services.library.items.first(), all)
+        renderer.render(script, File(folder, "week-${System.currentTimeMillis()}.wav"))
+    })
 }
 
 /** The Margins tab: the listener's Margins grouped by item, the ones friends shared, and the week's Listen Back. */
 @Composable
 fun MarginsScreen(services: Services, navigator: Navigator) {
     val context = LocalContext.current.applicationContext
-    val model = viewModel(key = "margins") { MarginsViewModel(services, PreferencesListenBackStore(context)) }
+    val model = viewModel(key = "margins") { MarginsViewModel(services, PreferencesListenBackStore(context), File(context.filesDir, "listen_back")) }
     MarginsContent(services, navigator, model.listenBack)
 }
 
@@ -151,7 +158,9 @@ internal fun MarginsContent(services: Services, navigator: Navigator, listenBack
                         ListenBackPlanner.plan(margins, heard = if (history.heardAt != null) history.episode.toSet() else emptySet(),
                             sorted = history.sorted, now = now)
                     }
-                    ListenBackCard(plan, history, margins) { ids -> listenBack.open(ids) }
+                    ListenBackCard(plan, history, margins) { ids ->
+                        listenBack.open(ids, episodeStamp(ids.mapNotNull { id -> margins.find { it.id == id } }))
+                    }
                 }
                 item("search") {
                     OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(vertical = 8.dp), singleLine = true,

@@ -14,6 +14,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.spokenmargins.contracts.MarginDraft
+import com.spokenmargins.contracts.fakes.FakePlayer
+import com.spokenmargins.contracts.PlayerController
+import com.spokenmargins.contracts.Chapter
 import com.spokenmargins.contracts.MarginRecorder
 import com.spokenmargins.contracts.RecorderState
 import com.spokenmargins.contracts.Services
@@ -179,7 +182,7 @@ class MarginScreensTest {
     }
 
     private fun tab() {
-        val session = ListenBackSession(services.player, history, CoroutineScope(Dispatchers.Unconfined))
+        val session = ListenBackSession(services.player, history, CoroutineScope(Dispatchers.Unconfined), { error("not made here") })
         show { MarginsContent(services, navigator, session, Instant.parse("2026-12-24T12:00:00Z")) }
     }
 
@@ -220,38 +223,72 @@ class MarginScreensTest {
 class ListenBackSessionTest {
     private val services = FakeServices()
     private val store = MemoryHistory()
-    private val session = ListenBackSession(services.player, store, CoroutineScope(Dispatchers.Unconfined)) {
-        Instant.parse("2026-12-24T12:00:00Z")
-    }
-    private val playing get() = services.player.state.value.playingMarginId
+    private val player = EpisodePlayer()
+    private var made = 0
+    private val file = java.io.File.createTempFile("week", ".wav").apply { deleteOnExit() }
+    private val session = ListenBackSession(player, store, CoroutineScope(Dispatchers.Unconfined), { ids ->
+        made++
+        RenderedEpisode(file.path, ids.mapIndexed { i, id -> Chapter("lb-$id", "", startMs = 3_000L + i * 20_000) }, ids, 43_000)
+    }) { Instant.parse("2026-12-24T12:00:00Z") }
+    private val ids = listOf("margin-1", "margin-3")
 
-    @Test fun playsOneAfterAnotherAndKeepsWhatWasKept() {
-        session.open(listOf("margin-1", "margin-3"))
-        assertEquals("margin-1", playing)
-        assertFalse(services.player.state.value.playing)
+    private fun playTo(ms: Long) {
+        var at = player.state.value.positionMs
+        while (at < ms) { at = minOf(at + 1_000, ms); player.state.value = player.state.value.copy(positionMs = at) }
+    }
+
+    @Test fun whatIsHeardThroughIsPassedAndKeepIsRemembered() {
+        session.open(ids, "s")
+        assertEquals(file.path, player.path)
         session.toggleKeep()
-        services.player.stopMargin() // it ended
-        assertEquals("margin-3", playing)
-        services.player.stopMargin()
+        playTo(24_000)
+        assertEquals(1, store.history.position)
+        assertEquals(setOf("margin-1"), store.history.passed.keys)
+        playTo(43_000)
         assertTrue(session.state.value.ended)
+        assertFalse(player.state.value.playing)
         assertEquals(setOf("margin-1"), store.history.kept.keys)
         assertEquals(setOf("margin-1", "margin-3"), store.history.passed.keys)
     }
 
-    @Test fun pausingKeepsThePlaceAndPassesNothing() {
-        session.open(listOf("margin-1", "margin-3"))
-        session.next()
-        session.close()
-        assertNull(playing)
+    @Test fun aDragPastAMarginLetsNothingGo() {
+        session.open(ids, "s")
+        player.seekTo(30_000)
         assertEquals(1, store.history.position)
-        assertEquals(setOf("margin-1"), store.history.passed.keys)
+        assertTrue(store.history.passed.isEmpty())
     }
 
-    @Test fun anotherMarginTakingOverPausesTheWeek() {
-        session.open(listOf("margin-1", "margin-3"))
-        services.player.playMargin("margin-2")
+    @Test fun leavingTheScreenKeepsPlayingAndTheSameWeekIsNotMadeTwice() {
+        session.open(ids, "s")
+        playTo(10_000)
+        session.close()
+        assertTrue(player.state.value.playing)
+        session.pause()
+        session.open(ids, "s")
+        assertEquals(1, made)
+        assertTrue(player.state.value.playing)
+        assertEquals(10_000L, player.state.value.positionMs)
+        session.open(ids, "edited")
+        assertEquals(2, made)
+    }
+
+    @Test fun nextSkipsToTheNextChapterAndSomethingElsePlayingEndsTheWatch() {
+        session.open(ids, "s")
+        session.next()
+        assertEquals(23_000L, player.state.value.positionMs)
+        assertEquals(setOf("margin-1"), store.history.passed.keys)
+        player.state.value = player.state.value.copy(itemId = "item-article", positionMs = 40_000)
         assertFalse(session.state.value.playing)
-        assertEquals("margin-2", playing)
-        assertEquals(0, store.history.position)
+        assertEquals(1, store.history.position)
+    }
+}
+
+/** The fake player with an episode that really loads. */
+internal class EpisodePlayer(private val base: FakePlayer = FakePlayer()) : PlayerController by base {
+    override val state = base.state
+    var path: String? = null
+    override suspend fun playEpisode(path: String, title: String, chapters: List<Chapter>, at: Long) {
+        this.path = path
+        state.value = state.value.copy(itemId = PlayerController.EPISODE_ID, playing = true, positionMs = at, durationMs = 43_000)
     }
 }

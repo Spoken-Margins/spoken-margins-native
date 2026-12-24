@@ -22,8 +22,15 @@ data class PlayerState(
     val playingMarginId: String? = null,
     val sleepTimerEndsAtMs: Long? = null,
     val sleepsAtEndOfChapter: Boolean = false,
+    /** Set while the sleep timer waits for the item to end. [sleepTimerEndsAtMs] is null for both "end of" timers. */
+    val sleepsAtEndOfItem: Boolean = false,
+    /** The ids lined up after the current item, in order. */
     val queue: List<String> = emptyList(),
     val error: String? = null,
+    /** A written Margin of the listener's own that playback has just reached; its words are shown, not spoken. */
+    val arrivedMarginId: String? = null,
+    /** A sentence to show once, such as "Stopped at the end of the episode." */
+    val notice: String? = null,
 )
 
 /** The one playback engine. Screens, the notification, headphones and Android Auto all go through it. */
@@ -47,7 +54,49 @@ interface PlayerController {
     /** Pauses for a recording and says where the listener was. [endCapture] resumes only if the source was playing. */
     suspend fun beginCapture(): MarginPlace
     suspend fun endCapture()
+
+    /** As [endCapture] when nothing was saved: the source carries on from the exact place, with no step back. */
+    suspend fun cancelCapture() = endCapture()
     fun setQueue(itemIds: List<String>)
     fun setSleepTimer(minutes: Int?)
+
     fun sleepAtEndOfChapter()
+    fun sleepAtEndOfItem() {}
+    fun extendSleepTimer() {}
+    fun dismissNotice() {}
+
+    /** Ends the session: stops, unloads the item and drops the notification. Its place is kept. */
+    fun close() {}
+
+    /**
+     * Plays a finished audio file that isn't a Library item, such as Listen Back's, through the same controls.
+     * [PlayerState.itemId] is [EPISODE_ID] and no place is kept for it.
+     */
+    suspend fun playEpisode(path: String, title: String, chapters: List<Chapter>, at: Long = 0) {}
+
+    /** The file on this phone for a recording, or null when it isn't here. */
+    suspend fun localAudio(itemId: String): String? = null
+
+    companion object {
+        const val EPISODE_ID = "listen-back"
+    }
+}
+
+/**
+ * Saves a place to come back to, with one press and no words: the iPhone's silent mark (#6854). It changes nothing
+ * about what is playing.
+ */
+fun interface PlaceMarker {
+    suspend fun mark(itemId: String, place: MarginPlace)
+}
+
+/** Files of recordings kept for listening with no network. */
+interface EpisodeDownloads {
+    /** The ids kept on this phone, and those arriving (0 to 1). */
+    val downloaded: StateFlow<Set<String>>
+    val downloading: StateFlow<Map<String, Float>>
+
+    fun path(itemId: String): String?
+    fun download(itemId: String, url: String)
+    fun remove(itemId: String)
 }

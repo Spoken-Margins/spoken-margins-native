@@ -22,6 +22,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -34,7 +35,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -53,7 +56,7 @@ import java.time.format.DateTimeFormatter
 internal fun ListenBackCard(plan: ListenBackPlan?, history: ListenBackHistory, margins: List<Margin>, play: (List<String>) -> Unit) {
     val alive = margins.mapTo(mutableSetOf()) { it.id }
     val episode = history.episode.filter { it in alive }
-    val paused = history.heardAt == null && history.position in 1 until episode.size && episode == history.episode
+    val paused = history.heardAt == null && history.positionMs > 0 && episode == history.episode
     val heardAt = history.heardAt?.let { runCatching { Instant.parse(it) }.getOrNull() }
     // Once heard, the card stays on "Heard" until there is something not yet sorted to play again.
     val fresh = plan?.takeIf { heardAt == null || it.ids.any { id -> id !in history.sorted } }
@@ -109,7 +112,14 @@ internal fun ListenBackScreen(
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (week.ended) {
+                if (week.preparing) {
+                    Text("Getting it ready…", Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.headlineSmall)
+                    LinearProgressIndicator(Modifier.fillMaxWidth(), color = MarginTheme.colors.listeningAccent)
+                } else if (week.failed) {
+                    Text("Your week couldn't be made.", style = MaterialTheme.typography.headlineSmall)
+                    Text("Close this and try again. Your Margins are unchanged.")
+                } else if (week.ended) {
                     val kept = session.kept(margins)
                     Text("That's your week", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
                     Text("${history.episode.size} heard · " + if (kept.isEmpty()) "none kept" else "${kept.size} kept")
@@ -154,7 +164,7 @@ internal fun ListenBackScreen(
                         context.startActivity(Intent.createChooser(
                             Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, note), "Make a note"))
                     }, Modifier.fillMaxWidth().touchTarget) { Text("Make a note of ${kept.size} kept") }
-                } else {
+                } else if (!week.preparing && !week.failed) {
                     val isKept = margin != null && margin.id in history.kept
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = session::previous, enabled = history.position > 0) {

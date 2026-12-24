@@ -7,6 +7,7 @@ import com.spokenmargins.contracts.Margin
 import kotlinx.coroutines.Job
 import com.spokenmargins.contracts.RecorderState
 import com.spokenmargins.contracts.MicHealth
+import com.spokenmargins.contracts.PlayerController
 import com.spokenmargins.contracts.MarginDraft
 import com.spokenmargins.contracts.EndPhraseHint
 import com.spokenmargins.contracts.MarginPlace
@@ -74,9 +75,11 @@ data class CaptureState(
 class CaptureModel(
     private val services: Services,
     written: Boolean,
-    private val replyToId: String?,
+    private var replyToId: String?,
     private val drafts: DraftStore,
     private val closing: CoroutineScope = CoroutineScope(Dispatchers.Main),
+    /** The Margin the Listen Back episode is on, which a Margin made during it answers. */
+    private val episodeMargin: () -> String? = { null },
 ) : ViewModel() {
     private val mutable = MutableStateFlow(CaptureState())
     val state: StateFlow<CaptureState> = mutable.asStateFlow()
@@ -87,6 +90,7 @@ class CaptureModel(
     private var unsaved: RecordedAudio? = null
     private var writing = written
     private var watch: Job? = null
+    private var resumeEpisode = false
 
     private val draftKey get() = "$itemId|${replyToId.orEmpty()}"
 
@@ -95,12 +99,19 @@ class CaptureModel(
     }
 
     private suspend fun prepare() {
-        val parent = replyToId?.let { id -> services.margins.all.first().find { it.id == id } }
         val player = services.player.state.value
-        itemId = parent?.itemId ?: player.itemId
+        // During the week's episode there is no item to save at; the player holds no place for it.
+        val inEpisode = player.itemId == PlayerController.EPISODE_ID
+        if (inEpisode && replyToId == null) replyToId = episodeMargin()
+        val parent = replyToId?.let { id -> services.margins.all.first().find { it.id == id } }
+        itemId = parent?.itemId ?: player.itemId?.takeUnless { inEpisode }
         if (itemId == null) return mutable.update { it.copy(phase = CapturePhase.NothingPlaying) }
         val here = try {
-            if (player.itemId != null) services.player.beginCapture().also { began = true } else MarginPlace()
+            if (inEpisode) {
+                services.player.pause()
+                resumeEpisode = player.playing
+                MarginPlace()
+            } else if (player.itemId != null) services.player.beginCapture().also { began = true } else MarginPlace()
         } catch (error: Exception) {
             return mutable.update { it.copy(phase = CapturePhase.NothingPlaying, error = error.message) }
         }
@@ -263,6 +274,10 @@ class CaptureModel(
     }
 
     private suspend fun handBack() {
+        if (resumeEpisode) {
+            resumeEpisode = false
+            services.player.resume()
+        }
         if (!began || ended) return
         ended = true
         withContext(NonCancellable) { services.player.endCapture() }

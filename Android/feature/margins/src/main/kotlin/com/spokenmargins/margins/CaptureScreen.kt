@@ -76,7 +76,9 @@ private const val MICROPHONE_PRIMER =
 fun CaptureScreen(services: Services, navigator: Navigator, written: Boolean, replyToId: String?) {
     val context = LocalContext.current
     val model = viewModel(key = "capture-$written-$replyToId") {
-        CaptureModel(services, written, replyToId, PreferencesDraftStore(context.applicationContext))
+        val week = PreferencesListenBackStore(context.applicationContext)
+        CaptureModel(services, written, replyToId, PreferencesDraftStore(context.applicationContext),
+            episodeMargin = { week.load().let { it.episode.getOrNull(it.position) } })
     }
     CaptureContent(services, navigator, model)
 }
