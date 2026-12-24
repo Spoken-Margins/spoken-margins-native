@@ -19,12 +19,17 @@ let package = Package(
             dependencies: [
                 "CJNIShim",
                 .product(name: "SessionKit", package: "SessionKit"),
+                .product(name: "SessionKitAudio", package: "SessionKit"),
                 .product(name: "SessionKitPersistence", package: "SessionKit"),
                 .product(name: "SessionKitFeeds", package: "SessionKit"),
                 .product(name: "SessionKitSharing", package: "SessionKit"),
                 .product(name: "SessionKitEPUB", package: "SessionKit"),
                 .product(name: "SessionKitSpeechFrontEnd", package: "SessionKit"),
-            ]
+            ],
+            // Foundation's networking needs OpenSSL, which a static link leaves out without a word: the library then
+            // builds and fails to load on the phone. `-z defs` makes a missing symbol fail here instead.
+            linkerSettings: isAndroid
+                ? [.linkedLibrary("ssl"), .linkedLibrary("crypto"), .unsafeFlags(["-Xlinker", "-z", "-Xlinker", "defs"])] : []
         ),
         .testTarget(name: "AndroidCoreTests", dependencies: ["AndroidCore"]),
     ]

@@ -3,6 +3,9 @@ package com.spokenmargins.contracts
 /** Everything a screen can reach. `:app` builds the real one; tests and previews use [com.spokenmargins.contracts.fakes.FakeServices]. */
 interface Services {
     val library: LibraryRepository
+
+    /** Saved listening places and past sessions. Null where nothing keeps them. */
+    val places: ListeningPlaces? get() = null
     val importer: Importer
     val following: FollowingRepository
     val margins: MarginsRepository
@@ -12,6 +15,13 @@ interface Services {
     val transcriber: Transcriber
     val sharing: SharingRepository
     val settings: SettingsRepository
+
+    /** Listening Maps, the source's pictures and links, and Skim. */
+    val maps: ListeningMaps get() = SampleMaps
+    val notes: NotesRepository get() = NotesRepository.Unavailable
+
+    /** Null in a build with no book clubs. */
+    val clubs: ClubsRepository? get() = null
 }
 
 /** Where a screen can send the listener. `:app` implements it, so features never depend on each other. */
@@ -29,4 +39,10 @@ interface Navigator {
     fun openCapture(written: Boolean = false, replyToId: String? = null)
     fun openVoices()
     fun openExport()
+
+    /** Friends, share links and backups. */
+    fun openSharingSettings() {}
+    fun openClub(clubId: String) {}
 }
+
+private val SampleMaps = com.spokenmargins.contracts.fakes.FakeMaps()
