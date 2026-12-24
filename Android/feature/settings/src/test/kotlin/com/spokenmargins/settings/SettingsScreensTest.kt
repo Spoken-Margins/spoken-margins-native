@@ -1,0 +1,185 @@
+package com.spokenmargins.settings
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import com.github.takahirom.roborazzi.captureRoboImage
+import com.spokenmargins.contracts.AppSettings
+import com.spokenmargins.contracts.DoublePress
+import com.spokenmargins.contracts.HelpTopic
+import com.spokenmargins.contracts.SettingsRepository
+import com.spokenmargins.contracts.Services
+import com.spokenmargins.contracts.StorageCategory
+import com.spokenmargins.contracts.StorageReport
+import com.spokenmargins.contracts.fakes.FakeNavigator
+import com.spokenmargins.contracts.fakes.FakeServices
+import com.spokenmargins.design.SpokenMarginsTheme
+import androidx.compose.material3.Surface
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+private class Measured(private val base: SettingsRepository) : SettingsRepository by base {
+    var cleared = 0
+    override suspend fun update(change: (AppSettings) -> AppSettings) = base.update(change)
+    override suspend fun rules() = base.rules().copy(
+        footnoteCaption = "Where cited: a footnote is read right after the sentence that points to it.",
+        friendHelp = listOf(HelpTopic("Do I need the app?", "No. A link plays in any web browser.")),
+    )
+    override suspend fun storage() = StorageReport(
+        420_000_000, 1_300_000_000,
+        listOf(StorageCategory("Library", 20_000_000), StorageCategory("Margins and recordings", 400_000_000),
+            StorageCategory("Downloaded voices", 1_300_000_000)))
+    override suspend fun clearCache() { cleared++ }
+    override suspend fun advanceGuide(event: String) = base.advanceGuide(event)
+    override suspend fun diagnostics(extra: Map<String, String>, playbackStatus: String) = base.diagnostics(extra, playbackStatus)
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w411dp-h891dp-xxhdpi")
+class SettingsScreensTest {
+    @get:Rule val compose = createComposeRule()
+
+    private val fakes = FakeServices()
+    private val measured = Measured(fakes.settings)
+    private val services = object : Services by fakes { override val settings = measured }
+    private val navigator = FakeNavigator()
+
+    private fun show(dark: Boolean = false, content: @Composable () -> Unit) =
+        compose.setContent { SpokenMarginsTheme(dark) { Surface { content() } } }
+
+    private fun current() = runBlocking { fakes.settings.settings.value }
+
+    @Test fun theSixSectionsOpen() {
+        show { SettingsScreen(services, navigator) }
+        for ((row, inside) in listOf(
+            "Notes & Files" to "Export Margins", "Listening" to "Headphone double-press", "Storage" to "Recently deleted",
+            "Privacy" to "Show when links are opened", "Help & Diagnostics" to "Share diagnostics", "About" to "Terms of Use",
+        )) {
+            compose.onNodeWithText(row).performClick()
+            compose.onNodeWithText(inside).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithContentDescription("Back").performClick()
+        }
+    }
+
+    @Test fun aChoiceAndASwitchAreSaved() {
+        show { SettingsScreen(services, navigator, Pages.LISTENING) }
+        compose.onNodeWithText("Headphone double-press").performScrollTo().performClick()
+        compose.onNodeWithText("Mark this place").performClick()
+        compose.onNodeWithText("Write out spoken Margins").performScrollTo().assertIsOn().performClick()
+        compose.onNodeWithText("Write out spoken Margins").assertIsOff()
+        assertEquals(DoublePress.MarkPlace, current().doublePress)
+        assertEquals(false, current().transcribeMargins)
+    }
+
+    @Test fun clearingAsksFirstAndKeepsTheEpisodeBeingHeard() {
+        runBlocking {
+            fakes.library.download(fakes.library.items.value[0].id)
+            fakes.library.download("item-episode") // the one the fake player is playing
+        }
+        show { SettingsScreen(services, navigator, Pages.STORAGE) }
+        compose.onNodeWithText("Clear downloads and temporary files").performScrollTo().performClick()
+        assertEquals(0, measured.cleared)
+        compose.onNodeWithText("Clear").performClick()
+        compose.waitForIdle()
+        assertEquals(1, measured.cleared)
+        assertEquals(listOf("item-episode"), fakes.library.items.value.filter { it.downloaded }.map { it.id })
+    }
+
+    @Test fun deletingForGoodNeedsASecondTap() {
+        runBlocking { fakes.library.moveToTrash(listOf("item-paper")) }
+        show { SettingsScreen(services, navigator, Pages.STORAGE) }
+        compose.onNodeWithText("Delete for good").performScrollTo().performClick()
+        assertEquals(1, fakes.library.trash.value.size)
+        compose.onNodeWithText("Cancel").performClick()
+        assertEquals(1, fakes.library.trash.value.size)
+        compose.onNodeWithText("Restore").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertTrue(fakes.library.items.value.any { it.id == "item-paper" })
+    }
+
+    @Test fun jamesWaitsForTheTerms() {
+        show { VoicesScreen(services, navigator) }
+        compose.onNodeWithText("Download James").performScrollTo().performClick()
+        compose.onNodeWithText("Agree and Enable On-Device Voice").performScrollTo()
+        assertEquals("NotDownloaded", fakes.narration.voices.value.first { it.id == "james" }.state.name)
+        compose.onNodeWithText("Keep my current voice").performScrollTo().performClick()
+        assertEquals(null, current().termsAcceptedVersion)
+        compose.onNodeWithText("Download James").performScrollTo().performClick()
+        compose.onNodeWithText("Agree and Enable On-Device Voice").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals("1.0", current().termsAcceptedVersion)
+    }
+
+    @Test fun theTermsAndEveryLicenceShipInTheApp() {
+        val context = RuntimeEnvironment.getApplication()
+        assertTrue(assetText(context, TERMS_FILE)!!.contains("Version 1.0"))
+        for (licence in Licences) assertTrue(licence.file, !assetText(context, licence.file).isNullOrBlank())
+    }
+
+    // Screenshots: light, dark and 200% text for every screen.
+
+    private val screens: List<Pair<String, @Composable () -> Unit>> = listOf(
+        "settings" to { SettingsScreen(services, navigator) },
+        "notes" to { SettingsScreen(services, navigator, Pages.NOTES) },
+        "listening" to { SettingsScreen(services, navigator, Pages.LISTENING) },
+        "storage" to { SettingsScreen(services, navigator, Pages.STORAGE) },
+        "privacy" to { SettingsScreen(services, navigator, Pages.PRIVACY) },
+        "help" to { SettingsScreen(services, navigator, Pages.HELP) },
+        "about" to { SettingsScreen(services, navigator, Pages.ABOUT) },
+        "terms" to { SettingsScreen(services, navigator, Pages.TERMS) },
+        "licences" to { SettingsScreen(services, navigator, Pages.LICENCES) },
+        "voices" to { VoicesScreen(services, navigator) },
+    )
+
+    private fun shoot(name: String, dark: Boolean = false, scale: Float = 1f) {
+        RuntimeEnvironment.setFontScale(scale)
+        val (_, screen) = screens.first { it.first == name }
+        show(dark, screen)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name-${if (dark) "dark" else if (scale > 1) "large" else "light"}.png")
+    }
+
+    @Test fun settingsLight() = shoot("settings")
+    @Test fun settingsDark() = shoot("settings", dark = true)
+    @Test fun settingsLarge() = shoot("settings", scale = 2f)
+    @Test fun notesLight() = shoot("notes")
+    @Test fun notesDark() = shoot("notes", dark = true)
+    @Test fun notesLarge() = shoot("notes", scale = 2f)
+    @Test fun listeningLight() = shoot("listening")
+    @Test fun listeningDark() = shoot("listening", dark = true)
+    @Test fun listeningLarge() = shoot("listening", scale = 2f)
+    @Test fun storageLight() = shoot("storage")
+    @Test fun storageDark() = shoot("storage", dark = true)
+    @Test fun storageLarge() = shoot("storage", scale = 2f)
+    @Test fun privacyLight() = shoot("privacy")
+    @Test fun privacyDark() = shoot("privacy", dark = true)
+    @Test fun privacyLarge() = shoot("privacy", scale = 2f)
+    @Test fun helpLight() = shoot("help")
+    @Test fun helpDark() = shoot("help", dark = true)
+    @Test fun helpLarge() = shoot("help", scale = 2f)
+    @Test fun aboutLight() = shoot("about")
+    @Test fun aboutDark() = shoot("about", dark = true)
+    @Test fun aboutLarge() = shoot("about", scale = 2f)
+    @Test fun termsLight() = shoot("terms")
+    @Test fun termsDark() = shoot("terms", dark = true)
+    @Test fun termsLarge() = shoot("terms", scale = 2f)
+    @Test fun licencesLight() = shoot("licences")
+    @Test fun licencesDark() = shoot("licences", dark = true)
+    @Test fun licencesLarge() = shoot("licences", scale = 2f)
+    @Test fun voicesLight() = shoot("voices")
+    @Test fun voicesDark() = shoot("voices", dark = true)
+    @Test fun voicesLarge() = shoot("voices", scale = 2f)
+}
