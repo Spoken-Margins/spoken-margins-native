@@ -8,45 +8,14 @@
 // (apple-feed.ts); otherwise it is "not found", never a near match.
 import type { AudioOrigin } from '../shared/model.ts';
 import { matchInFeed, type EpisodeIdentity } from './apple-feed.ts';
-import { FeedParseError } from './feed.ts';
+import { FeedParseError } from './errors.ts';
+import { appleEpisodeRef, type AppleEpisodeRef } from './page-address.ts';
 import { pickReadTransport } from './native-http.ts';
 import { NeedsRelayConsent, readFeed, ReadTooLarge } from './read.ts';
 import type { ReadOptions } from './read.ts';
 import type { FetchLike } from './search.ts';
 
-/** The ids an Apple Podcasts episode page names: the show in the path (`/id1445582279`), the episode in `?i=`. */
-export interface AppleEpisodeRef {
-  showId: string;
-  episodeId: string;
-}
-
-const APPLE_HOSTS = new Set(['podcasts.apple.com', 'itunes.apple.com']);
-const ID = /^[0-9]{1,19}$/;
-
-/** The show and episode ids of an Apple Podcasts episode page, or undefined for any other address (or a show page with no `?i=`). */
-export function appleEpisodeRef(pageUrl: string): AppleEpisodeRef | undefined {
-  let url: URL;
-  try {
-    url = new URL(pageUrl);
-  } catch {
-    return undefined;
-  }
-  if (url.protocol !== 'https:' || !APPLE_HOSTS.has(url.hostname.toLowerCase())) return undefined;
-  const shows = url.pathname
-    .split('/')
-    .map((segment) => /^id([0-9]{1,19})$/.exec(segment)?.[1])
-    .filter((id): id is string => id !== undefined);
-  const episodes = url.searchParams.getAll('i');
-  const episodeId = episodes[0];
-  // Exactly one show id and one episode id: a page that names two of either is not read as either.
-  if (shows.length !== 1 || episodes.length !== 1 || episodeId === undefined || !ID.test(episodeId)) return undefined;
-  return { showId: withoutLeadingZeros(shows[0] as string), episodeId: withoutLeadingZeros(episodeId) };
-}
-
-/** `0123` and `123` name one Apple id; the lookup's `trackId` is a number, so the ids are compared without padding. */
-function withoutLeadingZeros(id: string): string {
-  return id.replace(/^0+(?=[0-9])/, '');
-}
+export { appleEpisodeRef, type AppleEpisodeRef };
 
 /** What the lookup found for an episode that is listed with audio. */
 export interface AppleEpisodeAudio {

@@ -112,7 +112,7 @@ export interface ReadPacketResult {
   /**
    * The text-anchored Margins that carry a rough place, as complete Margins (voice clip, words, author) whose
    * `atSeconds` is a placeholder 0: the sender's percent of the way through the article says where each belongs once
-   * the length of the audio that plays it is known (placeByPercent in the app's import logic).
+   * the length of the audio that plays it is known (placeByPercent in app/logic/place-percent.ts).
    */
   percentMargins: PercentMargin[];
   /**

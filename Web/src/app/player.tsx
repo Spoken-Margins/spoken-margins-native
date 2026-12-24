@@ -21,7 +21,7 @@ import { browserStorage, MIRROR_EVERY_MS, mirrorPosition } from './logic/positio
 import { NotSavedError } from './logic/storage.ts';
 import { FINISHED_WITHIN_SECONDS } from './logic/library.ts';
 import { services } from './services.ts';
-import { PaidPostNoVoice } from '../sources/read.ts';
+import { PaidPostNoVoice } from '../sources/errors.ts';
 import { ended, NOTHING_HEARD, replyForComposer, started, type ReplyMemory } from './logic/reply-memory.ts';
 import { primeSpeech, readWrittenMargin, speakLine, tone, type Reading } from './speech.ts';
 import { contextLine, contextText } from './logic/arrival-card.ts';
@@ -1435,7 +1435,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       title: episode.title,
       artist: show?.author ?? show?.title ?? '',
       album: show?.title ?? '',
-      artwork: show?.artworkUrl ? [{ src: show.artworkUrl, sizes: '600x600' }] : [{ src: './icons/icon-512.png', sizes: '512x512', type: 'image/png' }],
+      artwork: show?.artworkUrl ? [{ src: show.artworkUrl, sizes: '600x600' }] : [navigator.onLine ? { src: './icons/icon-512.png', sizes: '512x512', type: 'image/png' } : { src: './icons/icon-192.png', sizes: '192x192', type: 'image/png' }], // the shell keeps only the small one (#6873)
     });
     const handlers: Array<[MediaSessionAction, MediaSessionActionHandler]> = [
       // The lock screen's Play and Pause act on whatever is sounding, as the main button does (#4473).

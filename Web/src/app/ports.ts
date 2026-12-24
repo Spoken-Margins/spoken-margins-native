@@ -7,7 +7,7 @@ import type { AudioOrigin, Episode, Margin, PageMargin, PercentMargin, Show } fr
  * Thrown when a feed can't be read straight from the browser and the listener hasn't allowed the relay. It is the
  * sources module's own class, so `instanceof` works on what the real module throws.
  */
-export { NeedsRelayConsent } from '../sources/read.ts';
+export { NeedsRelayConsent } from '../sources/errors.ts';
 import type { ShowsAndEpisodes } from '../sources/search.ts';
 import type { RecheckLook, RecheckSource } from './logic/episode-recheck.ts';
 export type { EpisodeHit, ShowsAndEpisodes } from '../sources/search.ts';

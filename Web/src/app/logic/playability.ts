@@ -6,8 +6,7 @@
 // only known by reading the audio, which the check does later and never through the player (#4454, PR 1b).
 import type { PacketRead } from '../ports.ts';
 import type { Episode } from '../../shared/model.ts';
-import { appleEpisodeRef } from '../../sources/apple.ts';
-import { isSubstackPostUrl } from '../../sources/substack.ts';
+import { appleEpisodeRef, isSubstackPostUrl } from '../../sources/page-address.ts';
 import { playableArticleMargins } from './arrival.ts';
 import { findEpisode } from './import.ts';
 

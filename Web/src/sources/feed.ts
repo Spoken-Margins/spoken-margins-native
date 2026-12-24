@@ -2,15 +2,11 @@
 // (posts whose voice is found later, from the post page, only when the listener taps that post).
 
 import type { Episode, Show } from '../shared/model.ts';
+import { FeedParseError } from './errors.ts';
 import { child, childText, childrenNamed, parseXml } from './xml.ts';
 import type { XmlElement } from './xml.ts';
 
-export class FeedParseError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'FeedParseError';
-  }
-}
+export { FeedParseError };
 
 export interface ParseFeedOptions {
   /** Where the feed was read from. Required for `Show.feedUrl`, and relative links resolve against it. */

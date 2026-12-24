@@ -3,7 +3,7 @@
 // (or Apple's lookup) once, and plays the address it names now. This module holds only which source is asked and what each
 // answer means for the screen; the player does the reading. Plain TypeScript, no DOM.
 import type { Episode, Show } from '../../shared/model.ts';
-import { appleEpisodeRef } from '../../sources/apple.ts';
+import { appleEpisodeRef } from '../../sources/page-address.ts';
 
 /** Where the episode is looked up: one source, the first the page has, never a second after it. */
 export type RecheckSource = { kind: 'feed'; feedUrl: string } | { kind: 'apple'; pageUrl: string };

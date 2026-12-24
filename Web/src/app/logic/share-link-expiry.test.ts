@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { linkFooterText, openSharedPacketWithExpiry, parseShareLink, type ShareLinkRef } from './share-link.ts';
+import { linkFooterText } from './link-footer.ts';
+import { openSharedPacketWithExpiry, parseShareLink, type ShareLinkRef } from './share-link.ts';
 
 const repo = new URL('../../../../', import.meta.url);
 const vector = JSON.parse(readFileSync(new URL('research/B4/contracts/fixtures/share-link-sealing-vector.json', repo), 'utf8'));

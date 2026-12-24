@@ -6,8 +6,7 @@
 import { formatClock } from '../../shared/clock.ts';
 import type { Episode, Margin, PercentMargin, Show } from '../../shared/model.ts';
 import { sharedWords } from '../../packet/write.ts';
-import { appleEpisodeRef } from '../../sources/apple.ts';
-import { samePage } from '../../sources/substack.ts';
+import { appleEpisodeRef, samePage } from '../../sources/page-address.ts';
 import type { PacketRead } from '../ports.ts';
 import { voiceKey } from './voice-key.ts';
 
@@ -28,7 +27,7 @@ export interface PlacedImport {
   landAt: number | undefined;
   /**
    * Margins on an article's text that carry no rough place, so the web app can't place them. Those that do are in
-   * `pending`, to be placed once the audio that plays the article has a length (`placeByPercent`, #4421).
+   * `pending`, to be placed once the audio that plays the article has a length (`placeByPercent`, place-percent.ts, #4421).
    */
   skipped: number;
   /** The article-text Margins with a rough place, aimed at `episode`, with the packet's unnamed sender named. */
@@ -251,47 +250,6 @@ export function placeImport(
     pending,
     duplicates: placed.length - margins.length,
   };
-}
-
-/**
- * The packet's Margins as the arrival preview shows them (part of #3216): as this browser will hold them once placed.
- * A packet's Margin ids come from its digest, so a Margin the listener already has from an earlier packet has another
- * id here; the preview shows the stored copy (heard, the listener's own), and its starts queue the id the player finds.
- */
-export function previewMargins(
-  read: PacketRead,
-  shows: readonly Show[],
-  episodes: readonly Episode[],
-  existing: readonly Margin[],
-  unnamedAuthor: string | undefined,
-): Margin[] {
-  return placeImport(read, shows, episodes, undefined, existing, { unnamedAuthor }).held;
-}
-
-/** How near the end a Margin placed by percent may sit: a Margin on the very last moment would never be reached. */
-const END_ROOM_SECONDS = 1;
-
-/**
- * Places a friend's article-text Margins on the audio that plays the article. The app's own Timeline puts a shared
- * Margin it can't match at the sender's rough percent of its copy; this does the same on the audio's length, since the
- * browser has no map from the article's words to the voice (#4421). `episode` is the one the audio belongs to, with its
- * own `durationSeconds`: the length of the audio itself, never the sender's narration. A Margin already here (the same
- * words at the same moment) is left out. With no usable length nothing can be placed.
- */
-export function placeByPercent(
-  pending: readonly PercentMargin[],
-  episode: Pick<Episode, 'id' | 'title' | 'durationSeconds'>,
-  existing: readonly Margin[] = [],
-): Margin[] {
-  const length = episode.durationSeconds;
-  if (length === undefined || !Number.isFinite(length) || length <= 0) return [];
-  const last = Math.max(0, length - END_ROOM_SECONDS);
-  const placed = pending.map(({ margin, percent }) => ({
-    ...margin,
-    episodeId: episode.id,
-    atSeconds: Math.min(last, Math.max(0, (Math.min(100, Math.max(0, percent)) / 100) * length)),
-  }));
-  return placed.filter((m) => !existing.some((e) => sameMargin(e, m, episode.title))).sort((a, b) => a.atSeconds - b.atSeconds);
 }
 
 /** What the listener is told once the Margins are in. `noun` names what the unplaced Margins sit on ("article", "PDF"; #5265). */
