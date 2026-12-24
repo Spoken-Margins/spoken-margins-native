@@ -114,7 +114,10 @@ jobs:
           - side: linux
             runner: ubuntu-24.04  # pinned: the run that sorted the tests was on 24.04
           - side: mac
-            runner: macos-26  # no web step needs Xcode, so not the `xcode-27` image the app jobs wait for
+            # Intel on purpose (#6868): on 2026-12-23 GitHub said arm64 Macs were short of capacity. In a probe at 18:58Z
+            # the whole Mac part passed on macos-26-intel while, 20 minutes in, none of 4 `macos-26` and 4 `xcode-27`
+            # jobs had a runner. No web step needs Xcode. iPhones are arm64 and this is not: WebKit is the same version.
+            runner: macos-26-intel
     steps:
       - name: Start the clock
         run: echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
