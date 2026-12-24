@@ -11,6 +11,8 @@ enum SpeechHandlers {
         let charStart: Int
         let skip: Int
         let limit: Int
+        /// The item the text is, so a PDF is read without its tables and running heads.
+        let itemId: String?
         /// The stored `FootnoteMode`.
         let footnotes: String?
         /// Notes already heard where they were cited, whose definitions are passed over.
@@ -138,14 +140,24 @@ enum SpeechHandlers {
         /// UTF-16 offset of each character of `text`, and of its end.
         let utf16: [Int]
 
-        init(_ text: String, asides: Bool) {
+        let itemId: String?
+
+        /// `prepared` is set when what is read is less than the whole text.
+        init(_ text: String, asides: Bool, itemId: String?, prepared: PreparedSpeechText?) {
             self.text = text
             self.asides = asides
-            let silenced = asides ? NarrationChunkPlanner.silencedCitationRanges(inArticle: text) : []
-            spoken = silenced.isEmpty
-                ? SpeechTextNormalizer.normalizeWithSourceOffsets(text)
-                : SpeechTextNormalizer.normalizeWithSourceOffsets(text, silencingSourceRanges: silenced)
-            chunks = NarrationChunkPlanner.articlePlan(text, asides: asides).chunks.map {
+            self.itemId = itemId
+            if let prepared {
+                // Its offsets come back as offsets into `text`.
+                spoken = prepared.assemblyProjection()
+            } else {
+                let silenced = asides ? NarrationChunkPlanner.silencedCitationRanges(inArticle: text) : []
+                spoken = silenced.isEmpty
+                    ? SpeechTextNormalizer.normalizeWithSourceOffsets(text)
+                    : SpeechTextNormalizer.normalizeWithSourceOffsets(text, silencingSourceRanges: silenced)
+            }
+            // A PDF's footnotes are not read where cited, on the iPhone either.
+            chunks = NarrationChunkPlanner.articlePlan(prepared?.text ?? text, asides: asides && prepared == nil).chunks.map {
                 NarrationChunkPlanner.SpokenChunk(startOffset: $0.startOffset, sourceLength: $0.sourceLength, text: $0.text,
                                                   boundary: $0.boundary, articleIndex: $0.index, footnote: $0.footnote)
             }
@@ -170,12 +182,13 @@ enum SpeechHandlers {
         private let lock = NSLock()
         private var last: Planned?
 
-        func planned(_ text: String, asides: Bool) -> Planned {
+        /// `fresh` reads the item's document again, as its roles can change under the same text.
+        func planned(_ text: String, asides: Bool, itemId: String?, fresh: Bool) -> Planned {
             lock.lock()
             defer { lock.unlock() }
             // Character-by-character equality would call two spellings of an accent the same text.
-            if let last, last.asides == asides, last.text.utf8.elementsEqual(text.utf8) { return last }
-            let next = Planned(text, asides: asides)
+            if !fresh, let last, last.asides == asides, last.itemId == itemId, last.text.utf8.elementsEqual(text.utf8) { return last }
+            let next = Planned(text, asides: asides, itemId: itemId, prepared: itemId.flatMap { listenable($0, text: text) })
             last = next
             return next
         }
@@ -183,11 +196,22 @@ enum SpeechHandlers {
 
     private static let plans = PlanCache()
 
+    /// What to read of a PDF's text, or nil to read all of it: any other item, a Library that isn't open, or a
+    /// text that isn't the item's.
+    private static func listenable(_ itemId: String, text: String) -> PreparedSpeechText? {
+        guard let store = try? CoreContext.current().store,
+              let item = try? store.loadItem(id: itemId), item.text?.utf8.elementsEqual(text.utf8) == true,
+              let prepared = PreparedSpeechText(item: item, document: try? store.loadStructuredDocument(itemId: itemId)),
+              prepared.listenable != nil else { return nil }
+        return prepared
+    }
+
     static func plan(_ input: PlanInput) throws -> Plan {
         guard !input.text.isEmpty else { return Plan(chunks: [], next: nil) }
         let mode = FootnoteMode(storedValue: input.footnotes)
         // "Hear note" reads the note in either of the modes that can offer it.
-        let planned = plans.planned(input.text, asides: input.note != nil || mode.plansAsides)
+        let planned = plans.planned(input.text, asides: input.note != nil || mode.plansAsides,
+                                    itemId: input.itemId, fresh: input.skip == 0)
         let spoken = planned.spoken
         let characters = Array(spoken.text)
         let requested = max(0, min(input.charStart, planned.utf16[planned.utf16.count - 1]))

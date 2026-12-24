@@ -150,7 +150,7 @@ class FakeNarration : NarrationEngine {
     override suspend fun download(voiceId: String) = set(voiceId, Voice.State.Ready)
     override suspend fun remove(voiceId: String) = set(voiceId, Voice.State.NotDownloaded)
     private fun set(id: String, state: Voice.State) = voices.update { all -> all.map { if (it.id == id) it.copy(state = state, progress = null) else it } }
-    override fun narrate(text: String, charStart: Int, voiceId: String?) =
+    override fun narrate(text: String, charStart: Int, voiceId: String?, itemId: String?) =
         flowOf(NarrationChunk(charStart, text.length, 24_000, ShortArray(24_000)))
 }
 

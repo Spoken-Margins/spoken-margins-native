@@ -65,6 +65,9 @@ interface NarrationEngine {
     suspend fun download(voiceId: String)
     suspend fun remove(voiceId: String)
 
-    /** Renders on the phone, in order, from [charStart]. The collector sets the pace; cancelling stops the work. */
-    fun narrate(text: String, charStart: Int = 0, voiceId: String? = null): Flow<NarrationChunk>
+    /**
+     * Renders on the phone, in order, from [charStart]. The collector sets the pace; cancelling stops the work.
+     * [text] is the item's text; with its [itemId], a PDF is read without tables, references and running heads.
+     */
+    fun narrate(text: String, charStart: Int = 0, voiceId: String? = null, itemId: String? = null): Flow<NarrationChunk>
 }

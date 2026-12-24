@@ -219,11 +219,11 @@ class OnDeviceNarration internal constructor(
         heard.merge(text, setOf(note), Set<String>::plus)
     }
 
-    override fun narrate(text: String, charStart: Int, voiceId: String?): Flow<NarrationChunk> {
+    override fun narrate(text: String, charStart: Int, voiceId: String?, itemId: String?): Flow<NarrationChunk> {
         // Fixed for this narration, so a page of the plan never shifts under the one before it.
         val mode = footnotes.value.stored
         val passed = heard[text].orEmpty().toList()
-        return read(voiceId) { skip -> SpeechRules.plan(text, charStart, skip, footnotes = mode, heard = passed) }
+        return read(voiceId) { skip -> SpeechRules.plan(text, charStart, skip, footnotes = mode, heard = passed, itemId = itemId) }
     }
 
     override fun narrateNote(text: String, note: String, voiceId: String?): Flow<NarrationChunk> =

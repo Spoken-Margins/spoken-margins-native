@@ -28,6 +28,7 @@ internal object SpeechRules {
         val footnotes: String?,
         val heard: List<String>,
         val note: String?,
+        val itemId: String?,
     )
 
     suspend fun plan(
@@ -38,7 +39,8 @@ internal object SpeechRules {
         footnotes: String? = null,
         heard: List<String> = emptyList(),
         note: String? = null,
-    ): Plan = SwiftCore.call("speech.plan", PlanInput(text, charStart, skip, limit, footnotes, heard, note))
+        itemId: String? = null,
+    ): Plan = SwiftCore.call("speech.plan", PlanInput(text, charStart, skip, limit, footnotes, heard, note, itemId))
 
     @Serializable
     class Chime(val samples: ShortArray, val sampleRate: Int, val leadInMs: Int)
