@@ -339,6 +339,20 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
         XCTAssertLessThanOrEqual(scroll.maxY, 200, "the note runs past the room")
     }
 
+    /// Test Desk on #6730's 9eadad8: where the player draws no floating card (a friend's card fills the slot at an
+    /// accessibility size) it passes no cap, and the empty card fell to its scroll view, which filled the pane under the
+    /// friend's card as a "Vertical scroll bar" on the card's background. With nothing to draw, nothing is drawn.
+    func testAFloatingCardWithNothingToDrawDrawsNoScrollOverThePane() async throws {
+        let drawsNothing = false
+        let page = Text("The page").accessibilityIdentifier("page").frame(maxWidth: .infinity, maxHeight: .infinity)
+            .floatingCard(maxHeight: nil) { if drawsNothing { Text("A card") } }
+        let mounted = try mount(page, size: .accessibility5, width: 302)
+        defer { mounted.close() }
+        _ = try await mounted.waitForNode("the page") { $0.identifier == "page" }
+        XCTAssertNil(Self.scrollFrame(in: mounted.window), "a scroll view is drawn over the pane")
+        XCTAssertFalse(mounted.nodes().contains { ($0.label ?? "").contains("scroll bar") }, "a scroll bar is in the accessibility tree")
+    }
+
     /// Below the accessibility sizes the card is as it was: the "Dismiss" button and the full headline.
     func testTheLinkNoteCardKeepsItsShapeBelowTheAccessibilitySizes() async throws {
         let body = try Self.linkNoteBody()

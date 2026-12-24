@@ -814,7 +814,8 @@ struct PlaybackScreen: View {
         // A link note's card, which play raises and takes away by itself, floats over the top of Now instead of taking the
         // pinned slot's room: in the slot it pushed the quote link card's Keep, ✕ and More and the Nearby Margins rows
         // down and back up (#6653 audit, #6478). Under the pinned stack, so a pinned card or the feedback tag stays whole.
-        .floatingCard(maxHeight: floatingCardRoom.maxHeight) {
+        // With no card to draw it gets no cap, so it draws nothing at all (Test Desk on 9eadad8).
+        .floatingCard(maxHeight: selectedPane == .now && floatingCardRoom.draws ? floatingCardRoom.maxHeight : nil) {
             if selectedPane == .now && floatingCardRoom.draws {
                 PinnedMarginCardView(placement: .floating)
                     // The card caps its own words from this, so ✕ stays whole in a shorter room.
