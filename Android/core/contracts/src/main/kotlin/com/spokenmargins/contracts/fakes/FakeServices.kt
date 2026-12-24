@@ -106,6 +106,8 @@ class FakeMargins : MarginsRepository {
     override suspend fun editText(id: String, text: String) = change(id) { it.copy(text = text) }
     override suspend fun setStarred(id: String, starred: Boolean) = change(id) { it.copy(starred = starred) }
     override suspend fun markHeard(id: String) = change(id) { it.copy(heard = true) }
+    override suspend fun retryTranscription(id: String) = change(id) { it.copy(transcribing = true, transcriptFailed = false) }
+    override suspend fun setReadAloud(id: String, on: Boolean) = change(id) { it.copy(readAloud = on) }
     override suspend fun delete(id: String) { deleted = all.value.find { it.id == id }; all.update { m -> m.filterNot { it.id == id } } }
     override suspend fun undoDelete(id: String) { deleted?.takeIf { it.id == id }?.let(::add) }
     private fun change(id: String, edit: (Margin) -> Margin) = all.update { m -> m.map { if (it.id == id) edit(it) else it } }
