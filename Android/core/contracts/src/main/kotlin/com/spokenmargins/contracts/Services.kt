@@ -14,7 +14,8 @@ interface Services {
     val settings: SettingsRepository
 
     /** Listening Maps, the source's pictures and links, and Skim. */
-    val maps: ListeningMaps
+    /** Sample maps until the app wires the real ones. */
+    val maps: ListeningMaps get() = SampleMaps
 }
 
 /** Where a screen can send the listener. `:app` implements it, so features never depend on each other. */
@@ -33,3 +34,5 @@ interface Navigator {
     fun openVoices()
     fun openExport()
 }
+
+private val SampleMaps = com.spokenmargins.contracts.fakes.FakeMaps()
