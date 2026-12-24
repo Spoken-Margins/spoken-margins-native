@@ -50,7 +50,7 @@ public final class SessionEngine {
     public private(set) var lastMediaSeekRequest: MediaSeekRequest?
     public private(set) var lastMediaSeekResolution: MediaSeekResolution?
 
-    private let repository: SessionRepository
+    let repository: SessionRepository
     /// Saves a streamed reply's cursor off the main thread (#2509).
     private let streamedTurnCursor: StreamedTurnCursorWriter
     /// Articles playing their publisher's recording right now, by item id (#547). The Library keeps
@@ -64,8 +64,8 @@ public final class SessionEngine {
     /// `publisherAudioRetryInterval` (the network may be back) or when the record names another recording.
     private var publisherAudioUnavailable: [String: (audioURL: String, failedAt: Date)] = [:]
     private static let publisherAudioRetryInterval: TimeInterval = 10 * 60
-    private let audio: AudioPlaybackClient
-    private let recorder: RecordingClient
+    let audio: AudioPlaybackClient
+    let recorder: RecordingClient
     private var marginCaptureTiming: MarginCaptureTiming?
     private let transcriber: TranscriptionClient
     private let aiProvider: AIProviderClient
@@ -73,7 +73,7 @@ public final class SessionEngine {
     private let textAudio: TextAudioPreparationClient?
     /// However long rendered audio takes, a start ends by then (#235).
     private var startAttempt: PlaybackStartAttempt
-    private let now: () -> Date
+    let now: () -> Date
     /// Set when a listener's start command arrives; the next published start carries it (#357).
     private var playbackRequestedAt: Date?
     private(set) var recordingAnchor: Anchor?
@@ -153,7 +153,7 @@ public final class SessionEngine {
     /// A start of text speech that found nothing left to read (#4067). It stands in for the speech client's own
     /// completion, which a start that never began cannot set.
     private var emptyTextStart: EmptyTextStart?
-    private var pendingWrittenInterjection: WrittenInterjectionCapture?
+    var pendingWrittenInterjection: WrittenInterjectionCapture?
     /// A system interruption ended while a written Margin was open, so the item resumes when the capture closes (#4831).
     private var resumeWhenWrittenCaptureCloses = false
     /// A friend's voice plays first when the open written Margin closes (#6777): Save or Cancel leaves the item paused.
@@ -2006,7 +2006,7 @@ public final class SessionEngine {
     @discardableResult
     public func beginInterjection(request: MarginCaptureRequest = MarginCaptureRequest()) throws -> SessionSnapshot {
         try require("beginInterjection", category: "interjection", capabilities: ["record_audio", "delegate_interjection_to_canonical_runtime"])
-        guard pendingWrittenInterjection == nil else {
+        guard pendingWrittenInterjection == nil, answeringMark == nil else {
             throw SessionKitError.invalidCommandForState("beginInterjection")
         }
         guard var session = currentSession else { throw SessionKitError.invalidCommandForState("beginInterjection") }
@@ -2341,9 +2341,18 @@ public final class SessionEngine {
     /// it returns the Margin to save instead (`ListenBackThought.make`), or nil to save it as it is. The redirected
     /// Margin gets no podcast anchor evidence. Transcription runs on it as on any voice Margin.
     public var marginRedirect: ((Interjection) -> Interjection?)?
+    /// The last silent mark, so a second tap inside `markRepeatWindow` returns it instead of making another (#6854).
+    var lastMark: Interjection?
+    /// The mark whose spoken answer is being recorded (#6854).
+    var answeringMark: RecordingDraft?
+    /// How long after a line ends this listener's taps come, learned from the lines they corrected.
+    public var markDelayMs = MarkPassage.defaultDelayMs
+
+    /// The written Margin the last Save stored, so the app can ask for its source words.
+    public private(set) var lastSavedWrittenInterjection: Interjection?
 
     @discardableResult
-    public func saveWrittenInterjection(captureId: String, text: String) throws -> SessionSnapshot {
+    public func saveWrittenInterjection(captureId: String, text: String, asksForSourceWords: Bool = false) throws -> SessionSnapshot {
         playbackRequestedAt = now(); defer { playbackRequestedAt = nil } // the resume's first audio counts from here (#357)
         guard let capture = pendingWrittenInterjection, capture.id == captureId,
               let session = currentSession,
@@ -2372,13 +2381,24 @@ public final class SessionEngine {
             status: "active",
             // Written capture does not schedule transcription. A missing
             // cached context is unavailable, never pending background work.
+            // Written capture does not schedule transcription. A missing
+            // cached context is unavailable, never pending background work.
             anchorContextStatus: capture.anchor.mediaTimeMs == nil
                 || !capture.anchor.anchorBefore.isEmpty
                 || !capture.anchor.anchorAfter.isEmpty ? .ready : .unavailable,
             captureKind: .written,
             replyTo: capture.replyTo
         )
-        try repository.saveInterjection(marginRedirect?(interjection) ?? interjection)
+        var written = interjection
+        // Only a caller that goes on to ask for the words may leave them pending (#6854).
+        if asksForSourceWords, written.anchorContextStatus == .unavailable, written.targetType == .item {
+            written.anchorContextStatus = .pending
+            written.keepsSourceWords = true
+        }
+        let stored = marginRedirect?(written) ?? written
+        try repository.saveInterjection(stored)
+        if stored.keepsSourceWords == true { keepHeardWords(for: stored) }
+        lastSavedWrittenInterjection = stored
         return closeWrittenCapture(capture, session: session)
     }
 
@@ -3581,6 +3601,7 @@ public final class SessionEngine {
             interjection.cleanedTranscript = nil
             interjection.tidyDecision = nil // new words, so a new proposal may be offered (#4339)
             interjection.displayText = transcript
+            interjection.takeLineFromAnswer(transcript)
         }
         return snapshot
     }
@@ -3599,6 +3620,7 @@ public final class SessionEngine {
             interjection.cleanedTranscript = nil
             interjection.tidyDecision = nil // new words, so a new proposal may be offered (#4339)
             interjection.displayText = alignedTranscript.text
+            interjection.takeLineFromAnswer(alignedTranscript.text)
         }
         return snapshot
     }
@@ -3689,6 +3711,12 @@ public final class SessionEngine {
                 playbackRateObserved: interjection.anchor.playbackRateObserved
             )
             let context = SourceAnchorContextResolver.resolve(mediaTimeMs: mediaTimeMs, timeline: normalized)
+            if interjection.mark != nil {
+                // A mark keeps whole lines around the tap, and a line the listener chose stays put (#6854).
+                interjection.fillMarkLines(from: MarkLineSource(segments: normalized.segments), delayMs: markDelayMs)
+                if interjection.anchorContextStatus != .ready { interjection.anchorContextStatus = .unavailable }
+                return
+            }
             interjection.anchor.mediaTimeMs = resolved.mediaTimeMs
             interjection.anchor.playbackRateObserved = resolved.playbackRateObserved
             if let context {
@@ -3881,7 +3909,10 @@ public final class SessionEngine {
     @discardableResult
     public func restoreInterjection(interjectionId: String, sessionId: String? = nil) throws -> SessionSnapshot {
         try updateInterjection(interjectionId, sessionId: sessionId) { interjection in
-            if interjection.status == "deleted" { interjection.status = "active" }
+            guard interjection.status == "deleted" else { return }
+            // A tapped point is a Margin from the start, answered or not (#6854).
+            let waiting = interjection.mark != nil && interjection.mark?.answeredAt == nil && interjection.answersStop == nil
+            interjection.status = waiting ? Interjection.markStatus : "active"
         }
         publish(status: snapshot.status, phase: snapshot.phase)
         return snapshot
@@ -4559,7 +4590,7 @@ public final class SessionEngine {
 
     private func playbackTargetType(for item: Item) -> TargetType { Self.targetType(of: item) }
 
-    private static func targetType(of item: Item) -> TargetType {
+    static func targetType(of item: Item) -> TargetType {
         if item.mediaType == TargetType.transcriptBackedMedia.rawValue || item.media?.url != nil {
             return .transcriptBackedMedia
         }
@@ -4652,7 +4683,7 @@ public final class SessionEngine {
         Self.targetId(of: item, targetType: targetType)
     }
 
-    private static func targetId(of item: Item, targetType: TargetType) -> String {
+    static func targetId(of item: Item, targetType: TargetType) -> String {
         guard targetType == .transcriptBackedMedia || targetType == .browserOwnedMedia else {
             return item.id
         }
@@ -5589,7 +5620,7 @@ public final class SessionEngine {
         return audio.currentPlaybackPosition()?.textStart ?? audio.currentCharOffset()
     }
 
-    private func playbackPosition(for session: Session) -> PlaybackPosition {
+    func playbackPosition(for session: Session) -> PlaybackPosition {
         let audioPosition = audio.currentPlaybackPosition()
         let protectedPosition = protectedPosition.position(for: session)
         let positionIsPending = protectedPosition != nil
@@ -5816,7 +5847,7 @@ public final class SessionEngine {
         throw SessionKitError.invalidCommandForState("buildExport")
     }
 
-    private func nextSessionId(itemId: String) -> String {
+    func nextSessionId(itemId: String) -> String {
         if let memory = repository as? InMemorySessionRepository {
             let next = memory.sessions.values.filter { $0.itemId == itemId }.count + 1
             return "session-\(itemId)-gate1-\(String(format: "%03d", next))"
@@ -5824,7 +5855,7 @@ public final class SessionEngine {
         return "session-\(itemId)-\(UUID().uuidString)"
     }
 
-    private func currentInterjectionTarget(for session: Session) -> (type: InterjectionTargetType, id: String) {
+    func currentInterjectionTarget(for session: Session) -> (type: InterjectionTargetType, id: String) {
         switch session.currentTargetType {
         case .assistantTurnTTS:
             return (.assistantTurn, session.currentTargetId)
@@ -6058,7 +6089,7 @@ public final class SessionEngine {
         return boundary
     }
 
-    private func interjectionPercent(
+    func interjectionPercent(
         for session: Session,
         targetType: InterjectionTargetType,
         targetId: String,
@@ -6164,7 +6195,7 @@ public final class SessionEngine {
     }
 
     /// One Margin of a session, read by id where the store can (#2509) instead of decoding every Margin of the session.
-    private func loadInterjection(_ id: String, inSession sessionId: String) throws -> Interjection? {
+    func loadInterjection(_ id: String, inSession sessionId: String) throws -> Interjection? {
         if let reader = repository as? InterjectionByIdReading,
            let found = try reader.loadInterjection(id: id, sessionId: sessionId) {
             return found

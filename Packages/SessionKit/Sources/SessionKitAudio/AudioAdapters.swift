@@ -2443,6 +2443,22 @@ public final class AVPlayerStreamPlaybackClient: AudioPlaybackClient, HeardAudio
     }
 
     @discardableResult
+    public func captureHeardAudio(_ request: PostResumeAudioSampleRequest) -> Bool {
+        #if canImport(AVFoundation) && canImport(MediaToolbox) && canImport(ShazamKit) && !os(watchOS)
+        guard Thread.isMainThread else { return false }
+        return MainActor.assumeIsolated {
+            guard mediaContext?.itemId == request.itemId,
+                  let context = postResumeEvidenceTapContext,
+                  postResumeEvidenceItem === player?.currentItem else { return false }
+            return context.beginHeardWindow(request)
+        }
+        #else
+        _ = request
+        return false
+        #endif
+    }
+
+    @discardableResult
     public func captureBufferedPreInterjectionAudioSample(_ request: PostResumeAudioSampleRequest) -> Bool {
         #if canImport(AVFoundation) && canImport(MediaToolbox) && canImport(ShazamKit) && !os(watchOS)
         guard Thread.isMainThread else { return false }
@@ -3603,6 +3619,12 @@ public final class RoutedAudioPlaybackClient: AudioPlaybackClient, @unchecked Se
     public func captureBufferedPreInterjectionAudioSample(_ request: PostResumeAudioSampleRequest) -> Bool {
         guard activeRoute == .media else { return false }
         return media.captureBufferedPreInterjectionAudioSample(request)
+    }
+
+    @discardableResult
+    public func captureHeardAudio(_ request: PostResumeAudioSampleRequest) -> Bool {
+        guard activeRoute == .media else { return false }
+        return media.captureHeardAudio(request)
     }
 
     @discardableResult

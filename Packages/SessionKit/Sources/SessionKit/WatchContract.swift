@@ -26,6 +26,14 @@ public enum WatchContract {
     public static let waitingAfter: TimeInterval = 15
     /// An unanswered Margin that WatchConnectivity no longer holds is sent again after this (DESIGN default 14).
     public static let retryAfter: TimeInterval = 10 * 60
+    /// The longest wait between sends of a Margin the phone never answers (#6551).
+    public static let longestRetryAfter: TimeInterval = 2 * 60 * 60
+
+    /// How long to wait after the `unansweredSends`th send with no answer: 10, 20, 40, 80, then 120 minutes (#6551).
+    public static func retryDelay(unansweredSends: Int) -> TimeInterval {
+        let doublings = min(max(unansweredSends, 1) - 1, 8)
+        return min(retryAfter * TimeInterval(1 << doublings), longestRetryAfter)
+    }
     /// Resume undoes an End for this long (DESIGN section 2 point 6).
     public static let resumeWindow: TimeInterval = 10 * 60
     /// With the phone out of reach, a board older than this is shown "as of" its time (WATCH.md 2.3).
@@ -254,6 +262,8 @@ public enum WatchTransport: String, Codable, CaseIterable, Sendable {
     case pause
     case skipBack
     case skipForward
+    /// A silent mark on what the phone plays (#6854). A phone that predates it drops the message.
+    case markPlace
 }
 
 /// A Watch Margin the listener aimed at the item the phone is playing, not at the running session (#3494). Optional in
@@ -567,6 +577,8 @@ public struct WatchMarginAnswer: Codable, Equatable, Sendable {
     /// `filedIn` for a quick session.
     public static let quickSession = "a quick session"
 
+    /// The phone has no room to keep the recording (#6551). The Watch keeps it, with Retry and Delete.
+    public static let notStoredWords = "iPhone full. Free space, then Retry."
     /// The phone has a recording by this id with other bytes; the Watch keeps its own.
     public static let differentCopyWords = "Your iPhone has a different copy of this Margin."
     /// The phone filed this Margin once but no longer has its recording, and filing it again could bring back a Margin
@@ -861,6 +873,14 @@ public enum WatchStatusSlot: Equatable, Sendable {
     public static func pick(display: WatchMarginLedger.Display?, news: Bool, storageLow: Bool) -> WatchStatusSlot {
         if case .couldNotFile = display { return .problem }
         return pick(problem: false, news: news && display != nil, storageLow: storageLow, lastFiled: display != nil)
+    }
+
+    /// Whether a recorder notice leaves the room under Record to the last Margin's refusal (#6551). Only the cut-short
+    /// note does: "What you said is kept" alone could read as saved. A discarded silent take, the complication's note
+    /// and a start failure keep their place.
+    public static func noticeGivesWay(_ notice: String, to display: WatchMarginLedger.Display?) -> Bool {
+        guard notice == WatchRecordingCut.note, case .couldNotFile = display else { return false }
+        return true
     }
 
     public static func pick(problem: Bool, news: Bool, storageLow: Bool, lastFiled: Bool) -> WatchStatusSlot {

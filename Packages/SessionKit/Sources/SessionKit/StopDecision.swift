@@ -93,3 +93,18 @@ extension StopDecision {
         return options.first { Self.key($0) == wanted }
     }
 }
+
+extension StopDecision {
+    /// A point an AI picks for the listener to check (#6854): exactly Agree, Disagree and Question, and no default.
+    /// Such a stop is an ordinary decision whose tapped answer is also a mark.
+    public var isPointCheck: Bool {
+        defaultOption == nil && options.count == MarkStance.allCases.count
+            && Set(options.map(Self.key)) == Set(MarkStance.allCases.map { Self.key($0.title) })
+    }
+
+    /// The stance a choice on a point stands for, or nil when this is no point or the words are not a choice.
+    public func pointStance(_ words: String) -> MarkStance? {
+        guard isPointCheck, let choice = choice(matching: words) else { return nil }
+        return MarkStance.allCases.first { Self.key($0.title) == Self.key(choice) }
+    }
+}

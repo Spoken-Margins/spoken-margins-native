@@ -161,18 +161,22 @@ function MarginRowView({ row, parent, props }: { row: Row; parent: Row | undefin
   const ahead = row.timeMs !== null && row.timeMs > props.playheadMs;
   return (
     <div className={`mc-row mc-${state}${row.depth > 0 ? ' mc-reply' : ''}`} role="group" aria-label={row.timeMs === null ? `${who}’s Margin, ${AFTER_OTHERS_WORDS.toLowerCase()}` : `${who}’s Margin at ${clock(row.timeMs)}`} data-testid="mc-row" data-margin-id={row.id}>
-      <p className="mc-head">
+      {/* "to <name>" or "Plays after the others" takes too much of one line for the name to share it (#6864). */}
+      <p className={`mc-head${row.depth > 1 || row.timeMs === null ? ' mc-long' : ''}`}>
         {state === 'unheard' && <span className="mc-dot" aria-hidden="true" />}
         <span className="mc-who">{who}</span>
         {row.depth > 1 && parent && <span className="mc-to">to {displaySender(parent.sender)}</span>}
         {/* No time in this copy: it plays when the episode ends, after the others (as the app says it). */}
         <span>{row.timeMs === null ? AFTER_OTHERS_WORDS : clock(row.timeMs)}</span>
-        {state === 'playing' && <span className="mc-playtag">Playing</span>}
-        {state === 'heard' && (
-          <span className="mc-heardtag">
-            <CheckIcon size={14} /> Heard
-          </span>
-        )}
+        {/* Always there: at very large text it is a line of its own, held whether or not it says anything (#6864). */}
+        <span className="mc-state">
+          {state === 'playing' && <span className="mc-playtag">Playing</span>}
+          {state === 'heard' && (
+            <span className="mc-heardtag">
+              <CheckIcon size={14} /> Heard
+            </span>
+          )}
+        </span>
         {state === 'unheard' && <span className="visually-hidden">Unheard</span>}
         <span className="mc-spacer" />
         {own && stored && <RowStar margin={stored} />}

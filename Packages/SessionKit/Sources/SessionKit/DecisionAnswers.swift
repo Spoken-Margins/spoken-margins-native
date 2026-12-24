@@ -326,7 +326,9 @@ public enum DecisionAnswers {
             }
             .max { $0.createdAt < $1.createdAt }
             .map(answer)
-        let answered = newest.map { $0.words.map { decision.choice(matching: $0) ?? $0 } ?? "your voice answer" }
+        let tapped = decision.isPointCheck
+            ? margins.first { $0.id == newest?.marginId }?.mark?.stance?.title : nil
+        let answered = tapped ?? newest.map { $0.words.map { decision.choice(matching: $0) ?? $0 } ?? "your voice answer" }
         return PinnedMarginCard.Decision(
             question: record.approvedTranscript, options: decision.options, defaultOption: decision.defaultOption, answeredWith: answered,
             place: place(of: record, among: related[layer.packageDigest] ?? [record]))
@@ -363,9 +365,13 @@ public enum DecisionAnswers {
     }
 
     static func answer(_ margin: Interjection) -> Answer {
-        let words = [margin.displayText, margin.cleanedTranscript, margin.transcript]
+        var words = [margin.displayText, margin.cleanedTranscript, margin.transcript]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .first { !$0.isEmpty }
+        // A point explained later keeps the stance that was tapped, ahead of the words (#6854).
+        if let stance = margin.mark?.stance, margin.mark?.answeredAt != nil {
+            words = words.map { "\(stance.title). \($0)" }
+        }
         let kind: Kind = margin.captureKind == .written ? .written : .voice
         return Answer(marginId: margin.id, kind: kind, words: words, createdAt: margin.createdAt)
     }
@@ -376,5 +382,22 @@ public enum DecisionAnswers {
         var copy = answer
         copy.kind = .choice
         return copy
+    }
+}
+
+extension DecisionAnswers {
+    /// The points of one stop set still to check: placed on the item, with no answer yet, in reading order (#6854).
+    public static func pointsToCheck(
+        layer: ImportedCommentaryLayer, layers: [ImportedCommentaryLayer], records: [String: [ImportedCommentaryInterjection]],
+        margins: [Interjection]
+    ) -> [ImportedCommentaryInterjection] {
+        let own = records[layer.id] ?? []
+        guard layer.isStopLayer, own.contains(where: { $0.decision?.isPointCheck == true }) else { return [] }
+        let answered = Set(rows(records: own, related: related(to: layer, layers: layers, records: records), margins: margins)
+            .filter { $0.state == .answered }.map(\.stopRecordId))
+        return readingOrder(own).filter {
+            $0.decision?.isPointCheck == true && !answered.contains($0.id)
+                && ($0.resolution.localStartChar != nil || $0.resolution.localMediaTimeMs != nil)
+        }
     }
 }

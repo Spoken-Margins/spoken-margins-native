@@ -45,6 +45,28 @@ final class ButtonsStayPutTests: XCTestCase {
         }
     }
 
+    // MARK: - A notes folder page's Obsidian switch (#6356)
+
+    /// The Test Desk on #6789: with a folder's page scrolled to its end, turning "Link notes for Obsidian" off moved the
+    /// switch and everything above it down by about 39 points, because the picture under it was 124 points tall with
+    /// links on and 84 with links off. The picture keeps one height, so the switch stays under the finger. (At
+    /// accessibility sizes the pages leave the picture out.)
+    func testTheObsidianSwitchStaysPutWhenItsPictureChanges() async throws {
+        for size in [DynamicTypeSize.large, .xxxLarge] {
+            var frames: [CGRect] = []
+            for linked in [true, false] {
+                // `frames` pins it to the window's bottom, as the page is when scrolled to its end.
+                let view = VStack(spacing: 8) {
+                    Toggle("Link notes for Obsidian", isOn: .constant(linked)).accessibilityIdentifier("probe.linkNotes")
+                    ObsidianLinksPreview(linked: linked, people: false)
+                }
+                .padding()
+                frames.append(try await frame(of: "probe.linkNotes", in: view, size: size, window: Self.phone))
+            }
+            assertSame(frames, "Link notes for Obsidian", size)
+        }
+    }
+
     // MARK: - Compact dock: the start's status
 
     func testCompactDockTransportAndAddAMarginStayWhenTheStartsStatusComesAndGoes() async throws {
@@ -246,6 +268,57 @@ final class ButtonsStayPutTests: XCTestCase {
                 perFooter.append(try await frames(of: ids, in: row, size: size, window: Self.phone, scrolls: true))
             }
             for (index, id) in ids.enumerated() { assertSame(perFooter.map { $0[index] }, id, size) }
+        }
+    }
+
+    // MARK: - A link note's card (#6653 audit)
+
+    /// Play reaching a quote link's note raises "Link note · about 31:05" for 30 s and takes it away. It floats over the top of
+    /// Now (`floatingCard`), so the quote link card's Keep and More, and a Nearby Margins row under them, hold still whether
+    /// the card is up or not. In the pinned slot it pushed them all down by its height and back up 30 s later.
+    func testALinkNotesCardMovesNoButtonOnNowWhenPlayRaisesIt() async throws {
+        let note = QuoteLinkNotes.Note(
+            id: QuoteLinkNotes.arrivingId(2), number: 2, note: "The counterpoint", quote: nil, timeMs: 1_865_000, heard: false)
+        let landing = try XCTUnwrap(QuoteLinkNotes.landing(note, itemId: "item-1"))
+        let card = landing.card(noun: .episode)
+        XCTAssertTrue(card.subject.floatsOverPane)
+        let ids = ["probe.keep", "probe.more", "probe.goTo"]
+        for window in [Self.phone, Self.small] {
+            for size in [DynamicTypeSize.large, .accessibility1, .accessibility5] {
+                var perState: [[CGRect]] = []
+                for showing in [false, true] {
+                    let now = VStack(spacing: 12) {
+                        Text("Found it. About here.")
+                        HStack {
+                            Button("Keep") {}.accessibilityIdentifier("probe.keep")
+                            Button("2 more link notes") {}.accessibilityIdentifier("probe.more")
+                        }
+                        Button("Go to 31:05") {}.accessibilityIdentifier("probe.goTo")
+                    }
+                    .frame(maxWidth: .infinity)
+                    .floatingCard(maxHeight: 400) {
+                        if showing {
+                            PinnedMarginCardBody(card: card, detail: card.detail, isReview: false, navigationLocked: false, perform: { _ in })
+                        }
+                    }
+                    perState.append(try await frames(of: ids, in: now, size: size, window: window, pinnedTop: true))
+                }
+                for (index, id) in ids.enumerated() { assertSame(perState.map { $0[index] }, id, size, window) }
+            }
+        }
+    }
+
+    /// #6505: at the largest size Keep broke as "Kee / p" beside the eyebrow. Keep and ✕ share one top row, Keep on one line.
+    func testTheQuoteLinkCardsKeepAndDismissShareOneTopRowAtTheLargestSize() async throws {
+        let fragment = "episode=https%3A%2F%2Fa.example%2Fep.mp3&at=23:10&note=The+turn&by=Claude"
+        guard case .success(let link) = QuoteLink.parse(fragment: fragment) else { return XCTFail("parse refused") }
+        let state = QuoteLinkCardState(link: link, finding: .aboutHere(atMs: 1_390_000))
+        for window in [Self.phone, Self.small] {
+            let card = QuoteLinkCard(state: state, keep: {}, dismiss: {})
+            let found = try await frames(of: ["quoteLink.keep", "quoteLink.dismiss"], in: card, size: .accessibility5,
+                                         window: window, pinnedTop: true)
+            XCTAssertEqual(found[0].midY, found[1].midY, accuracy: 1, "Keep and ✕ are not on one row (\(window))")
+            XCTAssertGreaterThan(found[0].width, found[0].height, "Keep broke in two (\(window))")
         }
     }
 

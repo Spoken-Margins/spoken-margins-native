@@ -38,7 +38,9 @@ extension Gate1AppModel {
             throw SourceLinkNotPlayableError(Self.podcastTasterUnavailable)
         }
         let title = taster.source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? feed.title : taster.source
-        guard let itemId = try await addUnfollowedEpisode(entry, feedURL: url, showTitle: title, surface: "catalog_taster_episode") else {
+        guard let itemId = try await addUnfollowedEpisode(
+            entry, feedURL: url, showTitle: title, surface: "catalog_taster_episode",
+            artwork: .init(itemImageURL: feedItem.imageURL, showImageURL: feed.imageURL)) else {
             throw SourceLinkNotPlayableError(Self.podcastTasterUnavailable)
         }
         // A feed that leaves out the length uses the catalog's minutes, so "about here" still lands near the passage.

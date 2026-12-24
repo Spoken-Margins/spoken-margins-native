@@ -94,6 +94,8 @@ final class MarginDestinationPresenter: ObservableObject {
     /// Swipe-down records "skipped"; after an answer `skip` changes nothing. With nothing handed to the root but In the
     /// app, and the Margins left in the app, the card (or a banner) says where they are kept (#5554 Design, Screen 3).
     func dismissed(model: Gate1AppModel, drawer: CatalogDrawerModel, offer: (NewMarginsOfferRequest) -> Void) {
+        // A step left unfinished records nothing (#6339); My notes counts once a notes place was added in it.
+        question.settleStep(notesPlaces: model.marginOutput.notesPlaces)
         question.skip(context: context)
         let handed = pendingAction.map { $0 != .keepHere } ?? false
         if question.showsKeptNews(handedAction: handed, hasNotesFolder: model.marginOutput.hasNotesFolder) {
@@ -220,12 +222,22 @@ final class MarginDestinationSettingsSheet: ObservableObject {
         isPresented = true
     }
 
-    /// The sheet went: the row shows the stored answer, and an answer's root-level screen opens.
-    func dismissed(model: Gate1AppModel, drawer: CatalogDrawerModel, offer: (NewMarginsOfferRequest) -> Void) {
-        value = MarginDestinationQuestion(defaults: defaults).morePlacesValue(hasNotesFolder: model.marginOutput.hasNotesFolder)
+    /// The sheet went: an answer's root-level screen opens, and then the row shows the stored answer.
+    ///
+    /// The action runs first because it can record the answer itself: "A person" is recorded once Send this Margin
+    /// opened the share, "A book club" by an open club (#6339). Read before it, the row kept "In the app" after A person,
+    /// Send this Margin, Cancel until the page was opened again (Test Desk on 5b2b6fa13, step 4). `runAction` is the
+    /// model's, replaced only by a test.
+    func dismissed(model: Gate1AppModel, drawer: CatalogDrawerModel, offer: (NewMarginsOfferRequest) -> Void,
+                   runAction: ((MarginDestinationAction) -> Void)? = nil) {
+        // Cancel, a swipe or Back out of a step leaves the answer as it was (#6339).
+        question.settleStep(notesPlaces: model.marginOutput.notesPlaces)
         // In the app from Settings shows nothing: the row's value is the confirmation (`runMarginDestinationAction`).
-        if let action = pendingAction { model.runMarginDestinationAction(action, drawer: drawer, offer: offer) }
+        if let action = pendingAction {
+            if let runAction { runAction(action) } else { model.runMarginDestinationAction(action, drawer: drawer, offer: offer) }
+        }
         pendingAction = nil
+        value = MarginDestinationQuestion(defaults: defaults).morePlacesValue(hasNotesFolder: model.marginOutput.hasNotesFolder)
     }
 }
 
@@ -251,6 +263,11 @@ struct MarginDestinationSettingsRow: View {
         .accessibilityIdentifier("settings.marginDestination.row")
         .onAppear { sheet.refresh(hasNotesFolder: model.marginOutput.hasNotesFolder) }
         .onReceive(model.marginOutput.$destinations.combineLatest(model.marginOutput.$grownDestinations).dropFirst()) { _ in
+            sheet.refresh(hasNotesFolder: model.marginOutput.hasNotesFolder)
+        }
+        // An answer recorded after the sheet has gone: the club the New book club sheet starts records "A book club"
+        // (`ClubCoordinator`, #6339). `refresh` publishes only a changed value, so other settings writes redraw nothing.
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in
             sheet.refresh(hasNotesFolder: model.marginOutput.hasNotesFolder)
         }
     }
@@ -387,6 +404,8 @@ struct MarginDestinationSheet: View {
                 if now.contains(.notes) { detent = .large } // "Your note" on is `.large` (#6004)
                 guard now.isEmpty, answered else { return }
                 answered = false
+                // Back from a step: My notes counts if a place was set up in it; any other step records nothing (#6339).
+                question.settleStep(notesPlaces: marginOutput.notesPlaces)
                 question.backToList()
             }
             .navigationDestination(for: Step.self) { step in
@@ -401,6 +420,7 @@ struct MarginDestinationSheet: View {
                 case .person(let send, let findSomething, let note):
                     MarginDestinationPersonStep(
                         sendThisMargin: send, findSomething: findSomething, note: note,
+                        // "A person" is recorded once the share opens (`runMarginDestinationAction`, #6339).
                         send: { if let margin = model.marginDestinationMargin { hand(.sendMargin(margin)) } }
                     )
                 }
@@ -422,7 +442,7 @@ struct MarginDestinationSheet: View {
         // One answer per sheet: a double tap opens one setup (Design section 5, burst). The question refuses a
         // second answer too; this keeps Keep it here, whose setup is `.none`, from closing twice.
         guard !answered else { return }
-        let setup = question.answer(answer, context: context)
+        let setup = question.answer(answer, context: context, notesPlaces: marginOutput.notesPlaces)
         guard setup != .none || answer == .keepHere else { return }
         answered = true
         switch setup {
@@ -435,6 +455,7 @@ struct MarginDestinationSheet: View {
         case .yourAIStep:
             path.append(.yourAI)
         case .clubStep:
+            // Recorded only by a club the listener is in (`runMarginDestinationAction`, #6339).
             hand(.club)
         }
     }

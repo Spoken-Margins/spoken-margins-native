@@ -96,6 +96,7 @@ enum EssayPageTitles {
 struct AssignmentKeepTogetherSheet: View {
     @EnvironmentObject private var model: Gate1AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let request: AssignmentKeepTogetherState.Request
 
     @State private var name = ""
@@ -105,6 +106,7 @@ struct AssignmentKeepTogetherSheet: View {
     @State private var shown = false
     /// Following's collection names, which a new collection may not take either (#4343).
     @State private var followingNames: [String] = []
+    @FocusState private var nameFocused: Bool
 
     /// Checked as the name is typed, so the line shows and the button waits until the name changes (Design).
     private var nameTaken: Bool {
@@ -179,9 +181,19 @@ struct AssignmentKeepTogetherSheet: View {
     private var nameField: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                AppTextField("Name", text: $name)
+                // At the accessibility sizes the name wraps: one line showed "Essay 2 pr…" (#6899).
+                AppTextField("Name", text: $name, axis: dynamicTypeSize.isAccessibilitySize ? .vertical : nil)
                     .font(.body)
-                    .onChange(of: name) { _, _ in problem = nil }
+                    .focused($nameFocused)
+                    .submitLabel(dynamicTypeSize.isAccessibilitySize ? .done : .return)
+                    .onChange(of: name) { _, typed in
+                        problem = nil
+                        // A wrapping field takes Return as a new line. A name has none: Return still closes the keyboard.
+                        if typed.contains(where: \.isNewline) {
+                            name = typed.split(whereSeparator: \.isNewline).joined(separator: " ")
+                            nameFocused = false
+                        }
+                    }
                     .onChange(of: nameTaken) { _, taken in if taken { announceToVoiceOver("That name is taken") } }
                     .task { followingNames = await model.followingCollectionNames() }
                     .accessibilityLabel("Name of the collection")
@@ -191,6 +203,7 @@ struct AssignmentKeepTogetherSheet: View {
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, 14)
+            .padding(.vertical, 8)
             .frame(minHeight: 48)
             .background(AppColors.inputBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(AppColors.border, lineWidth: 0.75))
@@ -215,8 +228,10 @@ struct AssignmentKeepTogetherSheet: View {
                         .strokeBorder(isAssignment ? AppColors.evergreen : AppColors.border, lineWidth: 1.5)
                         .background(Circle().fill(isAssignment ? AppColors.evergreen : Color.clear))
                     if isAssignment {
+                        // Fixed, to fit the 24 pt circle: a text style grew the check past it at large sizes, and the
+                        // circle with it, onto the file's name (#6886).
                         Image(systemName: "checkmark")
-                            .font(.caption.weight(.bold))
+                            .font(.system(size: 12, weight: .bold))
                             .foregroundStyle(AppColors.onEvergreen)
                             .accessibilityHidden(true)
                     }

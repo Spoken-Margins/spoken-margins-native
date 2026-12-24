@@ -26,12 +26,7 @@ HIDES_GLASS = (".onDarkPlate(", ".sharedBackgroundVisibility(")
 CONTENT_TYPES = {"PlaybackLeadingToolbar.swift"}
 
 # Dark bars not yet changed, with why. Remove a line when its screen is fixed.
-NOT_YET = {
-    # A friend's arrival is a sharing screen: changing how it looks needs a simulator look first (AGENTS.md, 2026-11-23).
-    "MarginsArrivalPreviewView.swift": "#6241 (where:mac)",
-    # The picture viewer's Done is text in the default tint on black; it needs its own colour before the glass goes.
-    "TimelineClipPicture.swift": "#6241",
-}
+NOT_YET: dict[str, str] = {}
 
 
 def _code(line: str) -> str:
@@ -97,12 +92,19 @@ class DarkPlateToolbarGlassTests(unittest.TestCase):
         self.assertEqual(offenders, {}, "add .onDarkPlate() after each top-bar item of a forced-dark bar (#6022)")
 
     def test_the_scan_sees_the_items_it_guards(self):
-        # The player's Back (in its content type), its Find and its Share/⋯ group, and the live session's Back.
+        # The player's Back (in its content type), its Find and its Share/⋯ group, the live session's Back, the arrival
+        # preview's Back and the picture viewer's Done.
         counts = {}
-        for name in ("PlaybackLeadingToolbar.swift", "PlaybackScreen.swift", "LiveSessionView.swift"):
+        names = ("PlaybackLeadingToolbar.swift", "PlaybackScreen.swift", "LiveSessionView.swift",
+                 "MarginsArrivalPreviewView.swift", "TimelineClipPicture.swift")
+        for name in names:
             text = (SOURCES / name).read_text()
             counts[name] = text.count(".onDarkPlate(")
-        self.assertEqual(counts, {"PlaybackLeadingToolbar.swift": 2, "PlaybackScreen.swift": 2, "LiveSessionView.swift": 1})
+        self.assertEqual(counts, {
+            "PlaybackLeadingToolbar.swift": 2, "PlaybackScreen.swift": 2, "LiveSessionView.swift": 1,
+            # A friend's arrival preview and the Timeline picture viewer (#6241).
+            "MarginsArrivalPreviewView.swift": 1, "TimelineClipPicture.swift": 1,
+        })
 
     def test_not_yet_screens_still_have_a_dark_bar(self):
         for name in NOT_YET:

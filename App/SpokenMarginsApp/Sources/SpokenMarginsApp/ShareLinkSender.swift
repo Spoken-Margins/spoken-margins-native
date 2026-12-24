@@ -230,12 +230,16 @@ final class ShareLinkSender: ObservableObject {
                 let made = await client.makeLink(
                     packet: packet, preview: preview, linksState: linksState, faultPolicy: Self.faultPolicy, replyBox: replyBox,
                     manageSecret: .random())
-                result = made.result
                 manageSecret = made.manageSecret
                 // Before the ticket guards: a stale answer still tells the bar the sender's standing (#1728).
                 readStanding(byTap: true)
                 if let itemId, let packageDigest, let record = made.replyBoxRecord(itemId: itemId, sharedPackageDigest: packageDigest) {
-                    replyBoxes?.keep(record)
+                    // The box's key lives only in this record: the link is offered once it is saved, and not at all if
+                    // the save fails (#6185).
+                    let kept = await replyBoxes?.keep(record) ?? false
+                    result = ReplyBoxKeeping.result(made.result, boxKept: kept)
+                } else {
+                    result = made.result
                 }
             }
             // The listener went back or changed the selection meanwhile: this link is for a packet the screen no

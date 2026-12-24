@@ -323,7 +323,11 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                 }
                 return .saved("Sent PDF to Spoken Margins.", handoffId: handoffId)
             case .success(.browserText(let payload)), .success(.sharedText(let payload)):
-                try saveBrowserText(payload)
+                do {
+                    try saveBrowserText(payload)
+                } catch {
+                    throw ShareSheetRouting.textHandoffFailure(error, payload: payload)
+                }
                 return .saved("Sent \(payload.source.title) to Spoken Margins.", handoffId: payload.id)
             case .success(.spokenMarginsPackage):
                 return .saved("Sent shared session to Spoken Margins. Open Spoken Margins to import it.", handoffId: nil)

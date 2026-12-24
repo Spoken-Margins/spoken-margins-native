@@ -2890,6 +2890,30 @@ extension SQLiteSessionStore: InterjectionByIdReading {
     }
 }
 
+extension SQLiteSessionStore: UnansweredMarkListing {
+    /// Leaves out a Margin whose item is in Recently Deleted: its Margins leave every list with it.
+    private static let itemNotTrashed = """
+         AND NOT EXISTS (SELECT 1 FROM records AS item WHERE item.kind = 'item' \
+        AND item.id = json_extract(records.payload, '$.itemId') \
+        AND CASE WHEN json_valid(item.payload) THEN json_extract(item.payload, '$.deletedAt') IS NOT NULL ELSE 0 END)
+        """
+
+    /// The listener's Margins that answer a stop, for the points still to be explained (#6854).
+    public func loadStopAnswers() throws -> [Interjection] {
+        let rows: [StoredMarginRow] = try query(
+            "SELECT kind, id, payload FROM records WHERE kind = ? AND json_extract(payload, '$.stopAnswer') IS NOT NULL\(Self.itemNotTrashed);",
+            ["interjection"])
+        return StoredMarginRow.margins(in: rows)
+    }
+
+    public func loadUnansweredMarks() throws -> [Interjection] {
+        let rows: [StoredMarginRow] = try query(
+            "SELECT kind, id, payload FROM records WHERE kind = ? AND json_extract(payload, '$.status') = ?\(Self.itemNotTrashed);",
+            ["interjection", Interjection.markStatus])
+        return StoredMarginRow.margins(in: rows).sorted { $0.createdAt < $1.createdAt }
+    }
+}
+
 /// A new Margin's id is picked and its row inserted in one transaction (#6182). The ids it counts are read from the id
 /// column, live and in quarantine, so a row that no longer decodes still holds its id and no payload is decoded.
 extension SQLiteSessionStore: NewMarginStoring {

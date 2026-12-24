@@ -28,6 +28,11 @@ public enum MarginOutputDestinationState: String, Equatable, Sendable, CaseItera
         }
     }
 
+    /// A grown folder (#6356): a notes folder missing in Files needs attention, as a failed pass does.
+    public init(needsAccess: Bool, isFailure: Bool, folderMissing: Bool, isEnabled: Bool) {
+        self.init(needsAccess: needsAccess, isFailure: isFailure || folderMissing, isEnabled: isEnabled)
+    }
+
     /// Whether the row and the page draw this state as a problem (ochre with a symbol, never colour alone).
     public var isProblem: Bool { self != .delivering }
 
@@ -79,9 +84,11 @@ public struct MarginOutputDestinationRowWords: Equatable, Sendable {
     public static let hint = "Opens delivery, Obsidian links and what each note holds."
     public static let identifier = "settings.marginOutput.destination"
 
+    /// `notesFolder` and `shape` lead the parts on a grown folder's row (#6356): where its notes go ("Spoken Margins")
+    /// and how they arrive ("A note per source"), nil when not chosen. Older rows pass neither and read as before.
     public init(
         name: String, state: MarginOutputDestinationState, failureMessage: String? = nil,
-        scope: MarginOutputDestination.Scope, linksNotes: Bool
+        scope: MarginOutputDestination.Scope, linksNotes: Bool, notesFolder: String? = nil, shape: String? = nil
     ) {
         label = name
         switch state {
@@ -95,11 +102,26 @@ public struct MarginOutputDestinationRowWords: Equatable, Sendable {
             rest = []
         case .paused, .delivering:
             stateWord = state == .paused ? state.title : nil
-            var parts: [String] = []
+            var parts: [String] = [notesFolder, shape].compactMap { part in
+                part.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
+            }
             if scope == .starred { parts.append("Starred only") }
             parts.append(linksNotes ? "Obsidian links on" : "Obsidian links off")
             rest = parts
         }
+    }
+
+    /// A folder set up through "Grow your notes" (#6356), in the same words as the older rows: its notes folder, its
+    /// shape, then the Obsidian word. A notes folder that went missing in Files needs attention and says which folder
+    /// ("Can't find Spoken Margins"); its page's card says what to do.
+    public init(
+        grownName name: String, state: MarginOutputDestinationState, failureMessage: String? = nil,
+        notesFolder: String, shape: String?, linksNotes: Bool, folderMissing: Bool
+    ) {
+        let missing = folderMissing && state == .needsAttention
+        self.init(
+            name: name, state: state, failureMessage: missing ? OlderFolderCardWords.missingTitle(notesFolder) : failureMessage,
+            scope: .all, linksNotes: linksNotes, notesFolder: notesFolder, shape: shape)
     }
 
     /// The line as drawn, parts joined by " · ".

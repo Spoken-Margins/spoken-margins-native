@@ -339,4 +339,46 @@ final class ReplyBoxCoordinatorTests: XCTestCase {
         await model.settleItemReload()
         XCTAssertFalse(coordinator.importedLayers.contains { $0.id == Self.layerId }, "no card from Ana, not an empty one")
     }
+
+    // MARK: Keeping a new link's box (#6185)
+
+    private func newRecord() -> ReplyBoxRecord {
+        ReplyBoxRecord(
+            box: .random(), linkId: String(repeating: "e", count: 32), itemId: "item-shared", sharedPackageDigest: "sha256:shared",
+            createdAt: Date(), expiresAt: Date().addingTimeInterval(30 * 86_400))
+    }
+
+    /// The Library can't open (its folder is a file): nothing is kept, and the sender is told so the link isn't offered.
+    func testKeepSaysNotKeptWhenTheLibraryCannotOpen() async throws {
+        let blocker = FileManager.default.temporaryDirectory.appendingPathComponent("reply-box-blocker-\(UUID().uuidString)")
+        try Data("not a folder".utf8).write(to: blocker)
+        addTeardownBlock { try? FileManager.default.removeItem(at: blocker) }
+        let model = Gate1AppModel(
+            audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: blocker.appendingPathComponent("library.sqlite"))
+        self.model = model
+
+        let kept = await model.replyBoxes.keep(newRecord())
+
+        XCTAssertFalse(kept, "a box whose record isn't saved can never be collected, so its link must not be offered")
+        XCTAssertEqual(model.replyBoxes.records, [])
+    }
+
+    /// A kept box is saved before `keep` answers, shows in the records, and is still there for a relaunched app.
+    func testAKeptBoxIsSavedBeforeKeepAnswersAndSurvivesARelaunch() async throws {
+        let database = FileManager.default.temporaryDirectory.appendingPathComponent("reply-box-\(UUID().uuidString).sqlite")
+        addTeardownBlock { try? FileManager.default.removeItem(at: database) }
+        let record = newRecord()
+        do {
+            let model = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: database)
+            self.model = model
+            let kept = await model.replyBoxes.keep(record)
+            XCTAssertTrue(kept)
+            XCTAssertEqual(model.replyBoxes.records.map(\.boxId), [record.boxId])
+        }
+        let relaunched = Gate1AppModel(audioPlaybackClient: NoopAudioPlaybackClient(), databaseURLOverride: database)
+        self.model = relaunched
+        let saved = try XCTUnwrap(try relaunched.requireStore().loadReplyBox(id: record.boxId))
+        XCTAssertEqual(saved.linkId, record.linkId)
+        XCTAssertEqual(saved.itemId, "item-shared")
+    }
 }

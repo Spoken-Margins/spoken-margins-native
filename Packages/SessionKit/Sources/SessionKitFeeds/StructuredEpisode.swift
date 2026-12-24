@@ -14,6 +14,9 @@ public struct StructuredEpisode: Equatable, Sendable {
     public var publishedAt: String?
     /// Apple Podcasts episode links on the page (`?i=`), in page order, at most two.
     public var appleEpisodeURLs: [URL]
+    /// The episode's own picture from its schema.org `image` (a link, an `ImageObject`, or a list of either), resolved
+    /// against the page; nil when it names none (#6025).
+    public var imageURL: String?
 
     public init?(html: String, pageURL: URL) {
         guard let episode = Self.jsonLDObjects(in: html).lazy.compactMap({ Self.podcastEpisode(in: $0) }).first,
@@ -27,6 +30,7 @@ public struct StructuredEpisode: Equatable, Sendable {
         audioURL = audio.absoluteString
         publishedAt = episode["datePublished"] as? String
         appleEpisodeURLs = Array(Self.appleEpisodeLinks(in: html).prefix(2))
+        imageURL = Self.imageURL(of: episode, pageURL: pageURL)
     }
 
     /// Whether a resolution through another link plays this page's own file.
@@ -35,14 +39,19 @@ public struct StructuredEpisode: Equatable, Sendable {
             && PodcastEnclosureIdentity.sameFile(result.selectedCandidate?.audioURL, audioURL)
     }
 
-    func candidate(pageURL: URL) -> LinkResolutionCandidate {
-        LinkResolutionCandidate(
+    /// The page as the episode. Its picture is the schema.org episode's `image`, else the page's `og:image`
+    /// (`pageImageURL`), as the player-metadata page takes it (#6025, audit on fdbdf0c): with no picture, an audio row
+    /// draws the tile, since a site icon never stands in for audio.
+    func candidate(pageURL: URL, pageImageURL: String? = nil) -> LinkResolutionCandidate {
+        let pageImage = pageImageURL.flatMap { URL(string: $0, relativeTo: pageURL)?.absoluteURL.absoluteString }
+        return LinkResolutionCandidate(
             sourceLink: SourceLink(url: pageURL.absoluteString, provider: "episode_page", title: title, role: "episode_page"),
             title: title,
             showTitle: showTitle,
             publishedAt: publishedAt,
             audioURL: audioURL,
-            confidence: 0.9
+            confidence: 0.9,
+            itemImageURL: [imageURL, pageImage].lazy.compactMap(LinkResolutionCandidate.httpsLink).first
         )
     }
 
@@ -68,6 +77,18 @@ public struct StructuredEpisode: Equatable, Sendable {
         let types = (object["@type"] as? String).map { [$0] } ?? (object["@type"] as? [String]) ?? []
         if types.contains("PodcastEpisode") { return object }
         if let graph = object["@graph"] { return podcastEpisode(in: graph, depth: depth + 1) }
+        return nil
+    }
+
+    static func imageURL(of episode: [String: Any], pageURL: URL) -> String? {
+        let image = episode["image"]
+        let values = (image as? [Any]) ?? [image as Any]
+        for value in values {
+            let raw = (value as? String) ?? ((value as? [String: Any]).flatMap { ($0["contentUrl"] ?? $0["url"]) as? String })
+            if let raw, let link = LinkResolutionCandidate.httpsLink(URL(string: raw, relativeTo: pageURL)?.absoluteURL.absoluteString) {
+                return link
+            }
+        }
         return nil
     }
 

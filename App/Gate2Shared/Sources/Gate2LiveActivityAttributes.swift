@@ -108,6 +108,12 @@ public struct Gate2LiveActivityAttributes: ActivityAttributes {
         /// The mic opens the app to start a Margin instead of starting it on the Lock Screen: the item mixes with
         /// other apps' audio, and a background start can't take that session (#6454). Older payloads decode as false.
         public var marginStartOpensApp: Bool
+        /// The bookmark under the microphone (#6854). The three mark fields decode as absent in older payloads.
+        public var offersMark: Bool
+        /// Agree, Disagree, Question and Close stand where the header is.
+        public var picksMarkStance: Bool
+        /// Shown for a moment where the state word is: the stance just chosen, or that the save failed.
+        public var markWord: String?
 
         private enum CodingKeys: String, CodingKey {
             case title
@@ -125,6 +131,9 @@ public struct Gate2LiveActivityAttributes: ActivityAttributes {
             case skimForwardDestinationMs
             case skimBackwardDestinationMs
             case marginStartOpensApp
+            case offersMark
+            case picksMarkStance
+            case markWord
         }
 
         public init(
@@ -142,7 +151,10 @@ public struct Gate2LiveActivityAttributes: ActivityAttributes {
             sharedMarginSenderLabel: String? = nil,
             skimForwardDestinationMs: Int? = nil,
             skimBackwardDestinationMs: Int? = nil,
-            marginStartOpensApp: Bool = false
+            marginStartOpensApp: Bool = false,
+            offersMark: Bool = false,
+            picksMarkStance: Bool = false,
+            markWord: String? = nil
         ) {
             self.title = title
             self.chapterTitle = chapterTitle
@@ -159,6 +171,9 @@ public struct Gate2LiveActivityAttributes: ActivityAttributes {
             self.skimForwardDestinationMs = skimForwardDestinationMs
             self.skimBackwardDestinationMs = skimBackwardDestinationMs
             self.marginStartOpensApp = marginStartOpensApp
+            self.offersMark = offersMark
+            self.picksMarkStance = picksMarkStance
+            self.markWord = markWord
         }
 
         public init(from decoder: Decoder) throws {
@@ -178,6 +193,9 @@ public struct Gate2LiveActivityAttributes: ActivityAttributes {
             skimForwardDestinationMs = try container.decodeIfPresent(Int.self, forKey: .skimForwardDestinationMs)
             skimBackwardDestinationMs = try container.decodeIfPresent(Int.self, forKey: .skimBackwardDestinationMs)
             marginStartOpensApp = try container.decodeIfPresent(Bool.self, forKey: .marginStartOpensApp) ?? false
+            offersMark = try container.decodeIfPresent(Bool.self, forKey: .offersMark) ?? false
+            picksMarkStance = try container.decodeIfPresent(Bool.self, forKey: .picksMarkStance) ?? false
+            markWord = try container.decodeIfPresent(String.self, forKey: .markWord)
         }
     }
 

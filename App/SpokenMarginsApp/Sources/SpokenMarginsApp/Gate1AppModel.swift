@@ -105,7 +105,7 @@ final class Gate1AppModel: ObservableObject {
             .appendingPathComponent("DeveloperDiagnostics/playback-events.json"),
         automatic: true
     )
-    let hangTelemetry = HangTelemetry() // #2099
+    let hangTelemetry = HangTelemetry(); let markCenter = MarkCenter() // #2099; silent marks (#6854)
     var lastPlaybackEventCheckpoint: TimeInterval = 0
     var speechInterruptionResumeWatch = SpeechInterruptionResumeWatch()
 
@@ -502,6 +502,7 @@ final class Gate1AppModel: ObservableObject {
     private let recordingClientOverride: RecordingClient?
     let microphoneAccess: MarginMicrophoneAccess
     let sourceTranscriptionClient: SourceTranscriptionClient
+    let publisherTranscriptHold = PublisherTranscriptHold()
     let interjectionTranscriptionHandler: InterjectionTranscriptionHandler
     let alignedInterjectionTranscriptionHandler: AlignedInterjectionTranscriptionHandler?
     let preparedTextAudioPrewarmHandler: PreparedTextAudioPrewarmHandler?
@@ -919,7 +920,7 @@ final class Gate1AppModel: ObservableObject {
                let store = self.store {
                 self.offerFollowSuggestionIfEligible(itemId: itemId, store: store)
             }
-            self.reconcileImportedCommentary(previous: previousSnapshot, current: updated)
+            self.reconcileImportedCommentary(previous: previousSnapshot, current: updated); self.observeLinkNoteCrossing(previous: previousSnapshot, current: updated) // a quote link's note reached: its silent card (#6505)
             self.endQuietListenIfReachedEnd(updated) // after the gate above, so nothing sounds as it ends (#5689)
             self.observeMarginMoment(updated); self.observeFootnoteMediaChime(updated); self.observeDraftChanges(updated) // footnote chime (#3777); a changes run's hop (#6006)
             let playedPendingTurn = self.playPendingTurnIfReady(completedCurrentAudio: completedCurrentAudio)
@@ -1885,6 +1886,7 @@ final class Gate1AppModel: ObservableObject {
         if launchLibraryRead.isReading { bootstrapLibraryIfNeeded() }
         if let marginLink = MarginDeepLink(url: url) { openMargin(marginLink); return }
         if QuoteLink.isQuoteLinkAddress(url) { openQuoteLink(url); return } // `/q`, before clubs and share links: same hosts (#6376)
+        if let tasterLink = TasterLink(url) { openTasterLink(tasterLink); return } // `/t/#pack=`, a friend's web taster (#6514): same hosts
         if clubs.open(url) { return } // a book club invite, before share links: `/c/` is on the share hosts too (#1799)
         if ShareLinkURL.isOnShareHost(url) { openShareLink(url); return }
         if handleOpenedMarginsBackup(url) { return } // the web's "Back up all Margins" .zip: every packet in one step (#4719)
@@ -2633,7 +2635,9 @@ final class Gate1AppModel: ObservableObject {
             sourceTranscriptStatus = "downloading"
             snapshot.sourceTranscriptStatus = "downloading"
         }
-        Task { [weak self, itemId, sortedLinks, durationMs = item.media?.durationMs] in
+        publisherTranscriptHold.begin(itemId) // no listening for its words while the file is on its way (#6883)
+        Task { [weak self, itemId, sortedLinks, durationMs = item.media?.durationMs, hold = publisherTranscriptHold] in
+            defer { hold.end(itemId) } // after the transcript is saved, or the download failed
             guard let self else { return }
             var lastFailure = ""
             for link in sortedLinks {

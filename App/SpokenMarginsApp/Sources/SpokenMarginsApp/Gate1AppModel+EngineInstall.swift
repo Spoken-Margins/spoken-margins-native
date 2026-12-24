@@ -35,6 +35,7 @@ extension Gate1AppModel {
             _ = try? engine.updatePlaybackTransport(itemId: record.itemId, playbackURL: url.absoluteString)
         }
         configureGate2CompactControls(for: engine)
+        refreshMarks() // the Margins tab offers "What did you mean?" on its first draw (#6478, #6854)
     }
 
     private func configureGate2CompactControls(for engine: SessionEngine) {

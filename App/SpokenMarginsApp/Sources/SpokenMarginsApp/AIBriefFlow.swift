@@ -446,6 +446,7 @@ struct AIBriefFlow: View {
                     }
                     RoundTripStrip(stage: answers.step == .paste ? (answers.shared ? .shared : .copied) : .ready,
                                    animates: answers.step == .brief && !reduceMotion)
+                        .accessibilityHidden(true) // the buttons carry the meaning
                 }
                 pasteBox
             }
@@ -760,7 +761,7 @@ struct AIBriefFlow: View {
                                 .frame(width: 56, height: 56)
                                 .overlay {
                                     Image(systemName: "square.stack")
-                                        .font(.title3)
+                                        .slotGlyphFont(20)
                                         .foregroundStyle(AppColors.evergreen)
                                 }
                                 .accessibilityHidden(true)
@@ -886,13 +887,40 @@ private struct ProgressDots: View {
 /// Copy the brief → Ask your AI → Paste the reply: three 40 pt circles on a dashed line. Before Copy, a 9 pt evergreen
 /// dot travels the dashes (none under Reduce Motion); after it, the first circle is filled with a check and the others
 /// get evergreen rings. Hidden from VoiceOver: the buttons carry the meaning.
-private struct RoundTripStrip: View {
+struct RoundTripStrip: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     enum Stage { case ready, copied, shared }
 
     let stage: Stage
     let animates: Bool
 
     var body: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            // Three columns are narrower than "Copied" at these sizes: one step a line, each beside its circle (#6899).
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(0..<3, id: \.self) { index in
+                    HStack(spacing: 12) {
+                        circle(index: index)
+                        label(words(index: index))
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            columns
+        }
+    }
+
+    private func words(index: Int) -> String {
+        switch index {
+        case 0: stage == .ready ? AIBriefJob.stepCopy : (stage == .shared ? AIBriefJob.stepShared : AIBriefJob.stepCopied)
+        case 1: AIBriefJob.stepAsk
+        default: AIBriefJob.stepPaste
+        }
+    }
+
+    private var columns: some View {
         VStack(spacing: 8) {
             ZStack {
                 GeometryReader { proxy in
@@ -924,12 +952,11 @@ private struct RoundTripStrip: View {
             }
             .frame(height: 40)
             HStack(alignment: .top) {
-                label(stage == .ready ? AIBriefJob.stepCopy : (stage == .shared ? AIBriefJob.stepShared : AIBriefJob.stepCopied))
-                label(AIBriefJob.stepAsk)
-                label(AIBriefJob.stepPaste)
+                label(words(index: 0))
+                label(words(index: 1))
+                label(words(index: 2))
             }
         }
-        .accessibilityHidden(true)
     }
 
     private func circle(index: Int) -> some View {
@@ -939,7 +966,7 @@ private struct RoundTripStrip: View {
             Circle().fill(done ? AppColors.evergreen : AppColors.panel)
             Circle().stroke(done || ringed ? AppColors.evergreen : AppColors.border, lineWidth: 2)
             Image(systemName: done ? "checkmark" : ["doc.on.doc", "text.bubble", "doc.on.clipboard"][index])
-                .font(.subheadline.weight(.semibold))
+                .font(.system(size: 15, weight: .semibold)) // fixed, to stay inside the circle at large sizes (#6886)
                 .foregroundStyle(done ? AppColors.onEvergreen : AppColors.evergreen)
         }
         .frame(width: 40, height: 40)
@@ -949,8 +976,9 @@ private struct RoundTripStrip: View {
         Text(text)
             .font(.caption)
             .foregroundStyle(AppColors.secondaryText)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
+            .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .center)
     }
 }
 

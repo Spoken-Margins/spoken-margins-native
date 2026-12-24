@@ -387,6 +387,28 @@ public struct ImportedAnchorResolution: Codable, Equatable, Sendable {
     }
 }
 
+extension ImportedAnchorResolution {
+    /// The algorithm version of a podcast Margin placed by the words on one side of it only, when the other side's
+    /// words are missing from the listener's copy (a different ad, a re-edit; #6398). Persisted with the resolution, so
+    /// it must not change. A free string, not a new evidence class, so the previous build still decodes it.
+    public static let oneSidedTranscriptAlgorithmVersion = "podcast-transcript-anchor.one-side.v1"
+
+    /// Whether this placement is a guess: the listener hears the Margin "about here", not at a place matched in their
+    /// own copy. Every reader that says "approximate" or "verified" asks this, never the evidence class alone, so a
+    /// one-sided transcript guess (#6398) reads as one everywhere.
+    public var isApproximatePlacement: Bool {
+        switch evidenceClass {
+        case .mapInterpolated, .timestampFallback:
+            return true
+        case .transcriptVerified:
+            return algorithmVersion == Self.oneSidedTranscriptAlgorithmVersion
+        case .exactEdition, .articleTextVerified, .acousticVerified, .fused, .recipientConfirmed,
+             .ambiguous, .absentFromRecipientEdition, .unresolved:
+            return false
+        }
+    }
+}
+
 /// Item resolution is recorded per imported note. The aggregate layer status is
 /// derived from these results so a layer cannot claim to be resolved while its
 /// individual anchors remain unresolved.

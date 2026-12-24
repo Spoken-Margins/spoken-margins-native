@@ -91,6 +91,53 @@ final class ResearchAudioPlacementTests: XCTestCase {
         XCTAssertEqual(StopLayerPlan.placement(nothing), .notFound)
     }
 
+    /// #6505: the transcript is read with `QuoteHeardMatch`, so a quote an AI wrote from another transcript (other
+    /// spellings, numbers as digits, a word missing) still lands, as a quote link's does on the heard words.
+    func testAQuoteWordedDifferentlyFromTheTranscriptStillLandsWithTheHeardMatcher() {
+        let intro = "Intro words here. "
+        let spoken = "So the case for a fast take off rests almost entirely on one big assumption about twenty twenty six. "
+        let transcript = intro + spoken + "And then we moved on to something else entirely."
+        let audio = StopLayerPlan.ItemText.Audio(
+            segments: [
+                .init(startChar: 0, endChar: intro.count, startMs: 0, endMs: 10_000),
+                .init(startChar: intro.count, endChar: intro.count + spoken.count, startMs: 10_000, endMs: 40_000),
+                .init(startChar: intro.count + spoken.count, endChar: transcript.count, startMs: 40_000, endMs: 50_000),
+            ],
+            chapters: [], durationMs: 3_600_000)
+        let aiQuote = "the case for a fast takeoff rests almost entirely on one assumption about 2026"
+        let resolution = StopLayerPlan.resolveInAudio(quote: aiQuote, atMs: 900_000, chapter: nil, text: transcript, audio: audio)
+        guard case .placedAt(let ms) = StopLayerPlan.placement(resolution) else {
+            return XCTFail("placed by the transcript, not the guess: \(resolution)")
+        }
+        XCTAssertLessThan(abs(ms - 10_000), 2_000, "starts near \"the case\", not at the 15-minute guess")
+        XCTAssertEqual(resolution.evidenceClass, .mapInterpolated)
+    }
+
+    /// A quote said twice in the transcript is the guess's ("About here"), never the nearer copy (#6376 Default 10).
+    func testAQuoteSaidTwiceInTheTranscriptFallsToTheGuess() {
+        let line = "We should never confuse the map with the territory it describes. "
+        let filler = "Here is a long stretch of other talk about weather and trains and lunch. "
+        let transcript = line + filler + filler + line
+        var segments: [StopLayerPlan.ItemText.Audio.Segment] = []
+        var char = 0
+        for (index, piece) in [line, filler, filler, line].enumerated() {
+            segments.append(.init(startChar: char, endChar: char + piece.count, startMs: index * 60_000, endMs: index * 60_000 + 20_000))
+            char += piece.count
+        }
+        let audio = StopLayerPlan.ItemText.Audio(segments: segments, chapters: [], durationMs: 600_000)
+        let resolution = StopLayerPlan.resolveInAudio(
+            quote: "never confuse the map with the territory it describes", atMs: 400_000, chapter: nil, text: transcript, audio: audio)
+        XCTAssertEqual(StopLayerPlan.placement(resolution), .placedAt(ms: 400_000))
+        XCTAssertEqual(resolution.evidenceClass, .timestampFallback)
+    }
+
+    /// A quote under the matcher's six words still places when its exact words appear once (as before #6505).
+    func testAShortQuoteStillPlacesByItsExactWords() {
+        let resolution = StopLayerPlan.resolveInAudio(quote: "and more after it", atMs: nil, chapter: nil, text: text, audio: audio)
+        guard case .placedAt(let ms) = StopLayerPlan.placement(resolution) else { return XCTFail("\(resolution)") }
+        XCTAssertGreaterThan(ms, 10_000)
+    }
+
     func testAnUntimedTranscriptNeverPlacesByQuote() {
         let untimed = StopLayerPlan.ItemText.Audio(
             segments: [.init(startChar: 0, endChar: text.count, startMs: 0, endMs: 3_600_000)], chapters: [], durationMs: 3_600_000)
