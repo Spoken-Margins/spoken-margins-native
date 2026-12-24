@@ -491,6 +491,8 @@ enum PDFStructuredTextExtractor {
                     result.append(StructuredDocumentLine(text: match.text, role: .heading, pageIndex: pageIndex, level: match.heading.level))
                 } else if let role = furnitureRole(line, page: page) {
                     result.append(StructuredDocumentLine(text: line.text, role: role, pageIndex: pageIndex))
+                } else if PDFPlaceholderLine.matches(line.text) {
+                    result.append(StructuredDocumentLine(text: line.text, role: .frontMatter, pageIndex: pageIndex))
                 } else if tableOfContentsLines.contains(lineIndex) {
                     result.append(StructuredDocumentLine(text: line.text, role: .frontMatter, pageIndex: pageIndex))
                 } else if let role = titlePage[lineIndex] {
@@ -842,7 +844,8 @@ enum PDFStructuredTextExtractor {
         nearTableCaption: Bool,
         nearFigureCaption: Bool
     ) -> (table: Set<Int>, figure: Set<Int>) {
-        let cells = lines.map(layout.looksLikeTableCell)
+        // An invisible placeholder line starts no table or figure run (#6902).
+        let cells = lines.map { layout.looksLikeTableCell($0) && !PDFPlaceholderLine.matches($0.text) }
         let captions = lines.indices.filter { isTableCaption(lines[$0].text) || isFigureCaption(lines[$0].text) }
         let tableCaptions = captions.filter { isTableCaption(lines[$0].text) }
         let figureCaptions = captions.filter { !isTableCaption(lines[$0].text) }
