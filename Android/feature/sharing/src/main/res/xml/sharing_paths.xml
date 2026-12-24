@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the folder packets and backups are written to. -->
+<paths>
+    <files-path name="shared-packages" path="SpokenMargins/SharedPackages/" />
+</paths>
