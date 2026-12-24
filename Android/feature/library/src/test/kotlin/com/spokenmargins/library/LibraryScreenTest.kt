@@ -17,7 +17,6 @@ import androidx.compose.ui.test.hasText
 import androidx.test.core.app.ApplicationProvider
 import android.content.Context
 import com.spokenmargins.contracts.fakes.FakeNavigator
-import com.spokenmargins.contracts.fakes.FakeServices
 import com.spokenmargins.contracts.fakes.Samples
 import com.spokenmargins.design.SpokenMarginsTheme
 import org.junit.Assert.assertEquals
@@ -33,7 +32,7 @@ import org.robolectric.annotation.Config
 @Config(qualifiers = "w400dp-h900dp")
 class LibraryScreenTest {
     @get:Rule val compose = createComposeRule()
-    private val services = FakeServices()
+    private val services = QueryingServices()
     private val navigator = FakeNavigator()
 
     @Before fun forgetChoices() {
@@ -42,7 +41,7 @@ class LibraryScreenTest {
 
     private fun library() = compose.setContent { SpokenMarginsTheme { LibraryScreen(services, navigator) } }
     private fun item(id: String) = compose.setContent { SpokenMarginsTheme { ItemScreen(services, navigator, id) } }
-    private fun titles() = services.library.items.value.map { it.title }
+    private fun titles() = services.fakes.library.items.value.map { it.title }
     private fun tap(text: String) = compose.onNodeWithText(text).performClick()
     private fun tapLabel(label: String) = compose.onNodeWithContentDescription(label).performClick()
     private fun showAllItems() = tap("All items")
@@ -83,7 +82,7 @@ class LibraryScreenTest {
         showAllItems()
         row(Samples.article.title).performTouchInput { swipeRight() }
         compose.waitForIdle()
-        assertTrue(services.library.items.value.single { it.id == Samples.article.id }.finished)
+        assertTrue(services.fakes.library.items.value.single { it.id == Samples.article.id }.finished)
     }
 
     @Test fun selectModeActsOnEveryTickedItem() {
@@ -106,10 +105,18 @@ class LibraryScreenTest {
         compose.waitForIdle()
         assertTrue(Samples.article.title in titles())
         tapLabel("Delete ${Samples.episode.title} forever")
-        assertEquals(1, services.library.trash.value.size)
+        assertEquals(1, services.fakes.library.trash.value.size)
         compose.onAllNodesWithText("Delete forever")[1].performClick()
         compose.waitForIdle()
-        assertTrue(services.library.trash.value.isEmpty())
+        assertTrue(services.fakes.library.trash.value.isEmpty())
+    }
+
+    @Test fun aChosenSortIsWhatTheLibraryIsAsked() {
+        library()
+        tap("Recently Added")
+        tap("Recently Listened")
+        compose.waitForIdle()
+        assertEquals(com.spokenmargins.contracts.LibraryQuery.Sort.RecentlyListened, services.library.asked.last().sort)
     }
 
     @Test fun searchNarrowsAndTheRowOpensTheItem() {

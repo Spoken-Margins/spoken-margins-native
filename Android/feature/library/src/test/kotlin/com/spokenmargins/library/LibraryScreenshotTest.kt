@@ -11,7 +11,6 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.spokenmargins.contracts.Navigator
 import com.spokenmargins.contracts.Services
 import com.spokenmargins.contracts.fakes.FakeNavigator
-import com.spokenmargins.contracts.fakes.FakeServices
 import com.spokenmargins.contracts.fakes.Samples
 import com.spokenmargins.design.SpokenMarginsTheme
 import org.junit.Rule
@@ -30,7 +29,7 @@ class LibraryScreenshotTest {
     private fun shoot(name: String, open: () -> Unit = {}, screen: @Composable (Services, Navigator) -> Unit) {
         var dark = androidx.compose.runtime.mutableStateOf(false)
         var scale = androidx.compose.runtime.mutableStateOf(1f)
-        val services = FakeServices()
+        val services = QueryingServices()
         compose.setContent {
             val density = androidx.compose.ui.platform.LocalDensity.current
             androidx.compose.runtime.CompositionLocalProvider(

@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.spokenmargins.contracts.ItemCollection
 import com.spokenmargins.contracts.LibraryItem
+import com.spokenmargins.contracts.LibraryQuery
 import com.spokenmargins.design.MarginTheme
 
 /** The top bar of a screen under the app's own Scaffold, which has already applied the system insets. */
@@ -189,14 +190,14 @@ internal object QueryStore {
         enumValues<T>().find { it.name == prefs(context).getString(key, null) } ?: fallback
 
     fun load(context: Context) = LibraryQuery(
-        type = read(context, "type", ContentType.All),
-        listening = read(context, "listening", Listening.Unfinished),
-        offline = read(context, "offline", Offline.All),
-        sort = read(context, "sort", Sort.RecentlyAdded),
+        content = read(context, "type", LibraryQuery.Content.All),
+        listening = read(context, "listening", LibraryQuery.Listening.Unfinished),
+        offline = read(context, "offline", LibraryQuery.Offline.All),
+        sort = read(context, "sort", LibraryQuery.Sort.RecentlyAdded),
     )
 
     fun save(context: Context, query: LibraryQuery) = prefs(context).edit()
-        .putString("type", query.type.name).putString("listening", query.listening.name)
+        .putString("type", query.content.name).putString("listening", query.listening.name)
         .putString("offline", query.offline.name).putString("sort", query.sort.name).apply()
 
     fun byCollection(context: Context) = prefs(context).getBoolean("byCollection", true)

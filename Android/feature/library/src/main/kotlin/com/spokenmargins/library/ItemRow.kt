@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.spokenmargins.contracts.DownloadState
 import com.spokenmargins.design.MarginTheme
 import kotlinx.coroutines.launch
 
@@ -67,7 +68,9 @@ internal fun rowActions(row: LibraryRow, queued: Boolean, actions: Actions, addT
     if (row.item.finished) add(MenuAction("Mark unfinished") { actions.setFinished(listOf(id), false) })
     else add(MenuAction("Mark finished") { actions.setFinished(listOf(id), true) })
     if (row.item.kind == com.spokenmargins.contracts.ItemKind.Audio) {
-        if (row.item.downloaded) add(MenuAction("Remove download") { actions.removeDownload(id) })
+        if (row.item.downloadState == DownloadState.Downloading || row.item.downloadState == DownloadState.WaitingForWiFi)
+            add(MenuAction("Cancel download") { actions.removeDownload(id) })
+        else if (row.item.downloaded) add(MenuAction("Remove download") { actions.removeDownload(id) })
         else add(MenuAction("Download") { actions.download(id) })
     }
     add(MenuAction("Play next") { actions.playNext(id) })
@@ -85,12 +88,20 @@ internal fun SwipeRow(finished: Boolean, toggleFinished: () -> Unit, delete: () 
     val threshold = SwipeToDismissBoxDefaults.positionalThreshold
     val state = remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, threshold) }
     val scope = rememberCoroutineScope()
+    // One swipe, one action: the box can report the same dismissal again when the row redraws before it has sprung
+    // back, which would mark an item finished and then unfinished.
+    var handled by remember { mutableStateOf(false) }
     SwipeToDismissBox(
         state = state,
         onDismiss = { value ->
-            if (value == SwipeToDismissBoxValue.StartToEnd) toggleFinished()
-            if (value == SwipeToDismissBoxValue.EndToStart) delete()
-            scope.launch { state.reset() }
+            if (!handled && value != SwipeToDismissBoxValue.Settled) {
+                handled = true
+                if (value == SwipeToDismissBoxValue.StartToEnd) toggleFinished() else delete()
+                scope.launch {
+                    state.reset()
+                    handled = false
+                }
+            }
         },
         backgroundContent = {
             val start = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
@@ -131,14 +142,14 @@ internal fun ItemRow(
     val detail = listOfNotNull(context.place?.toString(), detailLine(row, context.speed, context.matched, context.collectionNames)).joinToString(" · ")
     val spoken = listOfNotNull(
         context.place?.let { "Number $it" }, item.title, progressWords(row, context.speed).spoken, byline(item), kindLabel(item),
-        if (item.downloaded) "Downloaded" else null, context.matched, marginsSpoken(row),
+        downloadWords(item), context.matched, marginsSpoken(row),
     ).joinToString(". ")
     val selecting = selected != null
 
     val artwork: @Composable () -> Unit = {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.semantics(mergeDescendants = true) {}) {
             Artwork(item, 48.dp)
-            val total = maxOf(item.marginCount, row.shared.total)
+            val total = row.marginTotal
             if (total > 0) Row(Modifier.padding(top = 4.dp).semantics { contentDescription = "" }, verticalAlignment = Alignment.CenterVertically) {
                 // A filled dot marks a friend's unheard Margins; the spoken label says it in words.
                 if (row.shared.new > 0) Box(Modifier.padding(end = 3.dp).size(8.dp).background(MarginTheme.colors.plum, CircleShape))

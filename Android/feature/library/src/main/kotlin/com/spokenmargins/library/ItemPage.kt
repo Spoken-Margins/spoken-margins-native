@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.spokenmargins.contracts.Chapter
@@ -266,10 +267,12 @@ private fun Hero(row: LibraryRow, chapterCount: Int, marginCount: Int, speed: Fl
             lengthSeconds(item, speed)?.let(::shortTime),
             if (chapterCount == 1) "1 chapter" else if (chapterCount > 1) "$chapterCount chapters" else null,
             if (marginCount == 1) "1 Margin" else if (marginCount > 1) "$marginCount Margins" else null,
-            if (item.downloaded) "Downloaded" else null,
+            downloadWords(item),
             if (item.finished) "Completed" else if (row.inProgress) "${row.percent}% listened" else null,
         )
         Text(facts.joinToString(" · "), fontWeight = FontWeight.SemiBold)
+        item.downloadError?.let { Text(it, color = MarginTheme.colors.dangerText) }
+        item.description?.takeIf { it.isNotBlank() }?.let { Text(it.trim(), maxLines = 6, overflow = TextOverflow.Ellipsis) }
         val unheard = row.shared.new
         if (unheard > 0) {
             val who = row.shared.senders.singleOrNull() ?: "Your friends"

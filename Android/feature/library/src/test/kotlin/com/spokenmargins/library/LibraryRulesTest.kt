@@ -6,7 +6,6 @@ import com.spokenmargins.contracts.Margin
 import com.spokenmargins.contracts.MarginPlace
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LibraryRulesTest {
@@ -19,43 +18,16 @@ class LibraryRulesTest {
 
     private fun ids(rows: List<LibraryRow>) = rows.map { it.id }
 
-    @Test fun unfinishedKeepsAFinishedItemWhileAFriendsMarginsAreNew() {
-        val all = rows(listOf(item("done", finished = true), item("replied", finished = true), item("open")),
-            listOf(friend("replied"), friend("done", heard = true)))
-        assertEquals(listOf("replied", "open"), ids(visibleRows(all, LibraryQuery())))
-        assertEquals(1, finishedHiddenCount(all, LibraryQuery()))
-        assertEquals(2, finishedHiddenCount(all, LibraryQuery(listening = Listening.Unplayed)))
-        assertEquals(0, finishedHiddenCount(all, LibraryQuery(listening = Listening.All)))
+    @Test fun aSenderOnlyMatchSaysWhoSentIt() {
+        val row = rows(listOf(item("d", "Tides")), listOf(friend("d", name = "Renée"))).single()
+        assertEquals("From Renée", matchedSenderLine(row, "renee"))
+        assertNull(matchedSenderLine(row, "tides"))
+        assertNull(matchedSenderLine(row, "   "))
     }
 
-    @Test fun aFriendsNewArrivalBringsAnOldItemForward() {
-        val all = rows(listOf(item("new", created = "2026-02-01T00:00:00Z"), item("old")), listOf(friend("old")))
-        assertEquals(listOf("old", "new"), ids(visibleRows(all, LibraryQuery())))
-    }
-
-    @Test fun listeningStates() {
-        val all = rows(listOf(item("fresh"), item("half", progress = 0.5f), item("done", finished = true, progress = 1f)), emptyList())
-        fun shown(state: Listening) = ids(visibleRows(all, LibraryQuery(listening = state))).toSet()
-        assertEquals(setOf("fresh"), shown(Listening.Unplayed))
-        assertEquals(setOf("half"), shown(Listening.InProgress))
-        assertEquals(setOf("done"), shown(Listening.Completed))
-        assertEquals(setOf("fresh", "half", "done"), shown(Listening.All))
-    }
-
-    @Test fun searchFindsTitleSourceAuthorAndSender() {
-        val all = rows(listOf(item("a", "Café society"), item("b", "Rope", author = "Zoë Brandt"), item("c", "Salt", source = "Long Now Radio"),
-            item("d", "Tides")), listOf(friend("d", name = "Renée")))
-        val table = mapOf("cafe" to "a", "CAFÉ " to "a", "Cafe\u0301" to "a", "zoe" to "b", "long now" to "c", "renee" to "d", "tides" to "d")
-        for ((typed, id) in table) assertEquals("search '$typed'", listOf(id), ids(visibleRows(all, LibraryQuery(search = typed))))
-        assertTrue(visibleRows(all, LibraryQuery(search = "harbour")).isEmpty())
-        assertEquals(4, visibleRows(all, LibraryQuery(search = "   ")).size)
-        assertEquals("From Renée", matchedSenderLine(all.last(), "renee"))
-        assertNull(matchedSenderLine(all.last(), "tides"))
-    }
-
-    @Test fun titleSortReadsNumbersAsNumbers() {
-        val all = rows(listOf(item("1", "Part 10"), item("2", "part 2"), item("3", "Alpha")), emptyList())
-        assertEquals(listOf("3", "2", "1"), ids(visibleRows(all, LibraryQuery(sort = Sort.Title))))
+    @Test fun marginsCountTheListenersOwnAndFriends() {
+        val row = rows(listOf(item("a").copy(marginCount = 2, friendMarginCount = 3, newFriendMarginCount = 1)), emptyList()).single()
+        assertEquals("5 Margins, 1 new from a friend", marginsSpoken(row))
     }
 
     @Test fun contentTypes() {

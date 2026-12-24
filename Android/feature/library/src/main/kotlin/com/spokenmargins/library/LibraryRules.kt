@@ -1,48 +1,65 @@
 package com.spokenmargins.library
 
+import com.spokenmargins.contracts.DownloadState
 import com.spokenmargins.contracts.ItemCollection
 import com.spokenmargins.contracts.LibraryItem
+import com.spokenmargins.contracts.LibraryQuery
 import com.spokenmargins.contracts.Margin
 import java.text.Collator
 import java.text.Normalizer
 import java.time.Instant
 import kotlin.math.roundToInt
 
-// The iPhone's Library rules (SessionKit's LibraryQueryEngine, LibraryRowWording, LibraryRowLines and
-// ListeningTimeEstimator) restated over `LibraryItem`. A screen module can't call the Swift core, and
-// `LibraryRepository` has no query method, so they live here until it does.
+// The iPhone's row and collection wording (LibraryRowWording, LibraryRowLines, ListeningTimeEstimator) over
+// `LibraryItem`. Filtering, search and order are Swift's LibraryQueryEngine, through `LibraryRepository.query`.
 
 enum class ContentType(val title: String) {
-    All("All"), Text("Text"), Pdf("PDF"), Epub("EPUB"), Article("Article"), Podcast("Podcast"), Audiobook("Audiobook")
+    Text("Text"), Pdf("PDF"), Epub("EPUB"), Article("Article"), Podcast("Podcast"), Audiobook("Audiobook")
 }
 
-enum class Listening(val title: String) {
-    All("All"), Unfinished("Unfinished"), Unplayed("Unplayed"), InProgress("In Progress"), Completed("Completed")
+val LibraryQuery.Content.title: String get() = when (this) {
+    LibraryQuery.Content.All -> "All"
+    LibraryQuery.Content.Text -> "Text"
+    LibraryQuery.Content.Pdf -> "PDF"
+    LibraryQuery.Content.Epub -> "EPUB"
+    LibraryQuery.Content.Article -> "Article"
+    LibraryQuery.Content.Podcast -> "Podcast"
+    LibraryQuery.Content.Audiobook -> "Audiobook"
+}
+val LibraryQuery.Listening.title: String get() = when (this) {
+    LibraryQuery.Listening.Everything -> "All"
+    LibraryQuery.Listening.Unfinished -> "Unfinished"
+    LibraryQuery.Listening.Unplayed -> "Unplayed"
+    LibraryQuery.Listening.InProgress -> "In Progress"
+    LibraryQuery.Listening.Completed -> "Completed"
+}
+val LibraryQuery.Offline.title: String get() = when (this) {
+    LibraryQuery.Offline.All -> "All"
+    LibraryQuery.Offline.Preparing -> "Preparing"
+    LibraryQuery.Offline.ReadyOffline -> "Ready Offline"
+    LibraryQuery.Offline.NeedsRepreparation -> "Needs Repreparation"
+    LibraryQuery.Offline.OnlineOnly -> "Online Only"
+}
+val LibraryQuery.Shared.title: String get() = when (this) {
+    LibraryQuery.Shared.All -> "Any Margins"
+    LibraryQuery.Shared.FromOthers -> "With shared Margins"
+    LibraryQuery.Shared.NewToMe -> "New shared Margins"
+}
+val LibraryQuery.Sort.title: String get() = when (this) {
+    LibraryQuery.Sort.RecentlyAdded -> "Recently Added"
+    LibraryQuery.Sort.RecentlyListened -> "Recently Listened"
+    LibraryQuery.Sort.Published -> "Published"
+    LibraryQuery.Sort.Title -> "Title"
+    LibraryQuery.Sort.Progress -> "Progress"
 }
 
-enum class Offline(val title: String) { All("All"), Downloaded("Downloaded"), OnlineOnly("Online Only") }
-
-enum class SharedFilter(val title: String) { All("Any Margins"), FromOthers("With shared Margins"), NewToMe("New shared Margins") }
-
-enum class Sort(val title: String) { RecentlyAdded("Recently Added"), Title("Title"), Progress("Progress"), Published("Published") }
-
-data class LibraryQuery(
-    val search: String = "",
-    val type: ContentType = ContentType.All,
-    val listening: Listening = Listening.Unfinished,
-    val offline: Offline = Offline.All,
-    val shared: SharedFilter = SharedFilter.All,
-    val sort: Sort = Sort.RecentlyAdded,
-)
-
-/** A friend's Margins on one item: how many, how many unheard, who from, and when the newest arrived. */
-data class Shared(val total: Int = 0, val new: Int = 0, val senders: List<String> = emptyList(), val newestAt: Instant? = null)
+/** A friend's Margins on one item: how many, how many unheard, and who from. */
+data class Shared(val total: Int = 0, val new: Int = 0, val senders: List<String> = emptyList())
 
 fun Margin.isFriends(): Boolean = senderName != null || layerId != null
 
 fun sharedByItem(margins: List<Margin>): Map<String, Shared> = margins.filter { it.isFriends() }.groupBy { it.itemId }.mapValues { (_, all) ->
-    Shared(all.size, all.count { !it.heard }, all.mapNotNull { it.senderName?.trim()?.ifEmpty { null } }.distinct(),
-        all.mapNotNull { instant(it.createdAt) }.maxOrNull())
+    Shared(all.size, all.count { !it.heard }, all.mapNotNull { it.senderName?.trim()?.ifEmpty { null } }.distinct())
 }
 
 fun instant(iso: String?): Instant? = iso?.let { runCatching { Instant.parse(it) }.getOrNull() }
@@ -51,15 +68,18 @@ data class LibraryRow(val item: LibraryItem, val shared: Shared = Shared()) {
     val id get() = item.id
     val percent: Int get() = ((item.progress ?: 0f) * 100).roundToInt().coerceIn(0, 100)
     val inProgress: Boolean get() = !item.finished && percent > 0
-    val type: ContentType get() = contentType(item)
 
-    /** Unfinished still lists a finished item while a friend's Margins on it are new. */
-    val staysInUnfinished: Boolean get() = !item.finished || shared.new > 0
+    /** Every Margin on the item, the listener's own and friends'. The Library counts the two apart. */
+    val marginTotal: Int get() =
+        if (item.friendMarginCount > 0) item.marginCount + item.friendMarginCount else maxOf(item.marginCount, shared.total)
 }
 
 fun rows(items: List<LibraryItem>, margins: List<Margin>): List<LibraryRow> {
     val shared = sharedByItem(margins)
-    return items.map { LibraryRow(it, shared[it.id] ?: Shared()) }
+    return items.map { item ->
+        val friends = shared[item.id] ?: Shared()
+        LibraryRow(item, friends.copy(total = maxOf(friends.total, item.friendMarginCount), new = maxOf(friends.new, item.newFriendMarginCount)))
+    }
 }
 
 fun contentType(item: LibraryItem): ContentType {
@@ -106,8 +126,6 @@ fun fold(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFKD
 private fun LibraryRow.metadataMatches(folded: String): Boolean =
     listOfNotNull(item.title, item.sourceTitle, item.author).any { fold(it).contains(folded) }
 
-private fun LibraryRow.senderMatches(folded: String): Boolean = shared.senders.any { fold(it).contains(folded) }
-
 /** Why a search listed a row whose title, source and author don't match: "From Sam and 2 friends". */
 fun matchedSenderLine(row: LibraryRow, search: String): String? {
     val folded = fold(search.trim())
@@ -119,40 +137,6 @@ fun matchedSenderLine(row: LibraryRow, search: String): String? {
         1 -> "From $name and 1 friend"
         else -> "From $name and $others friends"
     }
-}
-
-private fun passes(row: LibraryRow, query: LibraryQuery, listening: Listening): Boolean {
-    val folded = fold(query.search.trim())
-    return (folded.isEmpty() || row.metadataMatches(folded) || row.senderMatches(folded)) &&
-        (query.type == ContentType.All || row.type == query.type) &&
-        when (listening) {
-            Listening.All -> true
-            Listening.Unfinished -> row.staysInUnfinished
-            Listening.Unplayed -> !row.item.finished && row.percent == 0
-            Listening.InProgress -> row.inProgress
-            Listening.Completed -> row.item.finished
-        } &&
-        when (query.offline) {
-            Offline.All -> true
-            Offline.Downloaded -> row.item.downloaded
-            Offline.OnlineOnly -> !row.item.downloaded
-        } &&
-        when (query.shared) {
-            SharedFilter.All -> true
-            SharedFilter.FromOthers -> row.shared.total > 0
-            SharedFilter.NewToMe -> row.shared.new > 0
-        }
-}
-
-fun order(sort: Sort): Comparator<LibraryRow> {
-    val primary: Comparator<LibraryRow> = when (sort) {
-        // The later of when it was added and when a friend's Margins last arrived on it, newest first.
-        Sort.RecentlyAdded -> compareByDescending { listOfNotNull(instant(it.item.createdAt), it.shared.newestAt).maxOrNull() ?: Instant.MIN }
-        Sort.Published -> compareByDescending { instant(it.item.publishedAt) ?: Instant.MIN }
-        Sort.Progress -> compareByDescending { it.percent }
-        Sort.Title -> Comparator { a, b -> naturalCompare(a.item.title, b.item.title) }
-    }
-    return primary.thenBy { it.id }
 }
 
 /** "Part 2" before "Part 10", ignoring case. */
@@ -170,40 +154,19 @@ fun naturalCompare(a: String, b: String): Int {
     return left.size.compareTo(right.size)
 }
 
-fun visibleRows(rows: List<LibraryRow>, query: LibraryQuery): List<LibraryRow> =
-    rows.filter { passes(it, query, query.listening) }.sortedWith(order(query.sort))
-
-/** How many finished items the listening filter hides, for "N finished hidden". */
-fun finishedHiddenCount(rows: List<LibraryRow>, query: LibraryQuery): Int {
-    if (query.listening == Listening.All || query.listening == Listening.Completed) return 0
-    return rows.count { it.item.finished && passes(it, query, Listening.Completed) && !(query.listening == Listening.Unfinished && it.staysInUnfinished) }
-}
-
 /** What "Show" on the hidden line does: with a search typed it widens the search, otherwise it opens Completed. */
 fun revealingFinished(query: LibraryQuery): LibraryQuery =
-    query.copy(listening = if (query.search.isBlank()) Listening.Completed else Listening.All)
-
-fun isCaughtUp(rows: List<LibraryRow>, query: LibraryQuery): Boolean =
-    rows.isNotEmpty() && rows.none { it.staysInUnfinished } && query.copy(sort = Sort.RecentlyAdded) == LibraryQuery()
+    query.copy(listening = if (query.query.isBlank()) LibraryQuery.Listening.Completed else LibraryQuery.Listening.Everything)
 
 fun filterSelections(query: LibraryQuery): List<String> = buildList {
-    if (query.type != ContentType.All) add(query.type.title)
-    if (query.listening != Listening.All) add(query.listening.title)
-    if (query.offline != Offline.All) add(query.offline.title)
-    if (query.shared != SharedFilter.All) add(query.shared.title)
-}
-
-fun filterChipTitle(query: LibraryQuery): String = filterSelections(query).let {
-    when (it.size) {
-        0 -> "Filter"
-        1 -> it[0]
-        else -> "${it.size} Filters"
-    }
+    if (query.content != LibraryQuery.Content.All) add(query.content.title)
+    if (query.listening != LibraryQuery.Listening.Everything) add(query.listening.title)
+    if (query.offline != LibraryQuery.Offline.All) add(query.offline.title)
+    if (query.shared != LibraryQuery.Shared.All) add(query.shared.title)
 }
 
 /** True once the listener has moved a filter off the everyday view (Unfinished, nothing else). */
-fun hasChosenFilters(query: LibraryQuery): Boolean =
-    query.type != ContentType.All || query.listening != Listening.Unfinished || query.offline != Offline.All || query.shared != SharedFilter.All
+fun hasChosenFilters(query: LibraryQuery): Boolean = query.copy(query = "", sort = LibraryQuery.Sort.RecentlyAdded) != LibraryQuery()
 
 // ---- Lengths ----
 
@@ -256,13 +219,21 @@ fun progressWords(row: LibraryRow, speed: Float = 1f): Progress {
 
 fun detailLine(row: LibraryRow, speed: Float = 1f, matched: String? = null, collectionNames: List<String> = emptyList()): String = listOfNotNull(
     matched, progressWords(row, speed).visible, byline(row.item), kindLabel(row.item),
-    if (row.item.downloaded) "Downloaded" else null,
+    downloadWords(row.item),
     collectionNames.takeIf { it.isNotEmpty() }?.let { "in ${it.joinToString(", ")}" },
 ).joinToString(" · ")
 
+/** Where an episode's download stands, in words. */
+fun downloadWords(item: LibraryItem): String? = when (item.downloadState) {
+    DownloadState.Downloading -> item.downloadProgress?.let { "Downloading ${(it * 100).roundToInt()}%" } ?: "Downloading"
+    DownloadState.WaitingForWiFi -> "Waiting for Wi-Fi"
+    DownloadState.Failed -> "Download failed"
+    else -> if (item.downloaded) "Downloaded" else null
+}
+
 /** "14 Margins, 3 new from Sam": the whole count, then who the unheard ones are from. */
 fun marginsSpoken(row: LibraryRow): String? {
-    val total = maxOf(row.item.marginCount, row.shared.total)
+    val total = row.marginTotal
     if (total == 0) return null
     val count = if (total == 1) "1 Margin" else "$total Margins"
     if (row.shared.new == 0) return count

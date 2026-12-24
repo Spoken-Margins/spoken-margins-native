@@ -47,6 +47,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -59,6 +60,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.spokenmargins.contracts.LibraryListing
+import com.spokenmargins.contracts.LibraryQuery
+import com.spokenmargins.contracts.LibraryRepository
 import com.spokenmargins.contracts.Navigator
 import com.spokenmargins.contracts.Services
 import com.spokenmargins.design.MarginTheme
@@ -98,7 +102,7 @@ internal fun LibraryHome(services: Services, navigator: Navigator) {
                     CollectionPage(services, navigator, actions, group, base, player.queue, { adding = it }) { openCollection = null }
                 }
                 else -> LibraryList(
-                    navigator, actions, items == null, rows, groups, base, player.queue,
+                    services.library, navigator, actions, items == null, rows, groups, base, player.queue,
                     openCollection = { openCollection = it }, openTrash = { showingTrash = true }, addTo = { adding = it },
                 )
             }
@@ -109,6 +113,7 @@ internal fun LibraryHome(services: Services, navigator: Navigator) {
 
 @Composable
 private fun LibraryList(
+    library: LibraryRepository,
     navigator: Navigator,
     actions: Actions,
     loading: Boolean,
@@ -123,12 +128,12 @@ private fun LibraryList(
     val context = LocalContext.current
     var saved by remember { mutableStateOf(QueryStore.load(context)) }
     var search by rememberSaveable { mutableStateOf("") }
-    var shared by rememberSaveable { mutableStateOf(SharedFilter.All) }
-    val query = saved.copy(search = search, shared = shared)
+    var shared by rememberSaveable { mutableStateOf(LibraryQuery.Shared.All) }
+    val query = saved.copy(query = search, shared = shared)
     fun change(next: LibraryQuery) {
-        search = next.search
+        search = next.query
         shared = next.shared
-        saved = next.copy(search = "", shared = SharedFilter.All)
+        saved = next.copy(query = "", shared = LibraryQuery.Shared.All)
         QueryStore.save(context, saved)
     }
     var byCollection by remember { mutableStateOf(QueryStore.byCollection(context)) }
@@ -137,10 +142,14 @@ private fun LibraryList(
     var overflow by remember { mutableStateOf(false) }
 
     // The Collections view stands one row for each collection in place of its items; a search or filter lists items.
-    val grouped = byCollection && groups.isNotEmpty() && query.search.isBlank() && !hasChosenFilters(query)
+    val grouped = byCollection && groups.isNotEmpty() && query.query.isBlank() && !hasChosenFilters(query)
     val inCollections = if (grouped) groups.flatMap { g -> g.members.map { it.id } }.toSet() else emptySet()
-    val visible = visibleRows(rows, query).filterNot { it.id in inCollections }
-    val hidden = finishedHiddenCount(rows, query)
+    // Swift filters and orders. It is asked again when the query or anything about the rows changes; until it
+    // answers, the last answer stands.
+    val listing by produceState<LibraryListing?>(null, query, rows) { value = library.query(query) }
+    val byId = remember(rows) { rows.associateBy { it.id } }
+    val visible = listing?.items.orEmpty().mapNotNull { byId[it.id] }.filterNot { it.id in inCollections }
+    val hidden = listing?.finishedHidden ?: 0
     // What's loaded in the player leads, so Continue is one tap from the top.
     val current = visible.find { it.id == base.loadedId }
     val ordered = if (current != null && !selecting) listOf(current) + (visible - current) else visible
@@ -173,15 +182,15 @@ private fun LibraryList(
             item(key = "controls") {
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
-                        search, { change(query.copy(search = it)) }, Modifier.fillMaxWidth(),
+                        search, { change(query.copy(query = it)) }, Modifier.fillMaxWidth(),
                         label = { Text("Search title, source, author, or friend") }, singleLine = true,
                         leadingIcon = { Icon(Icons.Outlined.Search, null) },
                         trailingIcon = {
-                            if (search.isNotEmpty()) IconButton(onClick = { change(query.copy(search = "")) }) { Icon(Icons.Outlined.Close, "Clear search") }
+                            if (search.isNotEmpty()) IconButton(onClick = { change(query.copy(query = "")) }) { Icon(Icons.Outlined.Close, "Clear search") }
                         },
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterMenu(query, ::change)
+                        FilterMenu(query, listing?.filterTitle ?: "Filter", listing?.filtered == true, ::change)
                         SortMenu(query, ::change)
                     }
                     if (groups.isNotEmpty()) SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
@@ -196,7 +205,7 @@ private fun LibraryList(
                     if (hasChosenFilters(query)) Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(filterSelections(query).joinToString(" · ").ifEmpty { "Everything" }, Modifier.weight(1f),
                             style = MaterialTheme.typography.bodySmall, color = MarginTheme.colors.secondaryText)
-                        TextButton(onClick = { change(LibraryQuery(search = search, sort = query.sort)) }) { Text("Reset filters") }
+                        TextButton(onClick = { change(LibraryQuery(query = search, sort = query.sort)) }) { Text("Reset filters") }
                     }
                 }
             }
@@ -208,7 +217,7 @@ private fun LibraryList(
             }
             items(ordered, key = { it.id }) { row ->
                 val context = base.copy(
-                    matched = matchedSenderLine(row, query.search),
+                    matched = matchedSenderLine(row, query.query),
                     collectionNames = if (byCollection && !grouped) groups.filter { g -> g.members.any { it.id == row.id } }.map { it.collection.name } else emptyList(),
                 )
                 val menu = rowActions(row, row.id in queue, actions) { addTo(listOf(row.id)) }
@@ -226,12 +235,12 @@ private fun LibraryList(
             }
             item(key = "footer") {
                 when {
-                    loading -> Text("Loading your Library…", Modifier.padding(32.dp))
+                    loading || listing == null -> Text("Loading your Library…", Modifier.padding(32.dp))
                     rows.isEmpty() -> EmptyState("Your Library is ready", "Add a link, text, document, book, or audiobook to begin.",
                         "Add to Library", navigator::openAdd)
-                    ordered.isEmpty() && !grouped && isCaughtUp(rows, query) -> EmptyState("You’re caught up",
+                    ordered.isEmpty() && !grouped && listing?.caughtUp == true -> EmptyState("You’re caught up",
                         "Everything you completed, and your Margins, are still here.", "Show completed") {
-                        change(query.copy(listening = Listening.Completed))
+                        change(query.copy(listening = LibraryQuery.Listening.Completed))
                     }
                     else -> Column {
                         if (hidden > 0) Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -284,20 +293,20 @@ private fun <T> MenuGroup(title: String, options: List<T>, label: (T) -> String,
 }
 
 @Composable
-private fun FilterMenu(query: LibraryQuery, change: (LibraryQuery) -> Unit) {
+private fun FilterMenu(query: LibraryQuery, title: String, filtered: Boolean, change: (LibraryQuery) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         FilterChip(
-            selected = filterSelections(query).isNotEmpty(), onClick = { open = true },
-            label = { Text(filterChipTitle(query)) },
+            selected = filtered, onClick = { open = true },
+            label = { Text(title) },
             leadingIcon = { Icon(Icons.Outlined.FilterList, "Filter Library", Modifier.size(18.dp)) },
             modifier = Modifier.heightIn(min = 48.dp),
         )
         DropdownMenu(open, { open = false }) {
-            MenuGroup("Content type", ContentType.entries, { it.title }, query.type) { open = false; change(query.copy(type = it)) }
-            MenuGroup("Listening", Listening.entries, { it.title }, query.listening) { open = false; change(query.copy(listening = it)) }
-            MenuGroup("Offline", Offline.entries, { it.title }, query.offline) { open = false; change(query.copy(offline = it)) }
-            MenuGroup("Shared Margins", SharedFilter.entries, { it.title }, query.shared) { open = false; change(query.copy(shared = it)) }
+            MenuGroup("Content type", LibraryQuery.Content.entries, { it.title }, query.content) { open = false; change(query.copy(content = it)) }
+            MenuGroup("Listening", LibraryQuery.Listening.entries, { it.title }, query.listening) { open = false; change(query.copy(listening = it)) }
+            MenuGroup("Offline", LibraryQuery.Offline.entries, { it.title }, query.offline) { open = false; change(query.copy(offline = it)) }
+            MenuGroup("Shared Margins", LibraryQuery.Shared.entries, { it.title }, query.shared) { open = false; change(query.copy(shared = it)) }
         }
     }
 }
@@ -307,13 +316,13 @@ private fun SortMenu(query: LibraryQuery, change: (LibraryQuery) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         FilterChip(
-            selected = query.sort != Sort.RecentlyAdded, onClick = { open = true },
+            selected = query.sort != LibraryQuery.Sort.RecentlyAdded, onClick = { open = true },
             label = { Text(query.sort.title) },
             leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Sort, "Sort Library", Modifier.size(18.dp)) },
             modifier = Modifier.heightIn(min = 48.dp),
         )
         DropdownMenu(open, { open = false }) {
-            MenuGroup("Sort", Sort.entries, { it.title }, query.sort) { open = false; change(query.copy(sort = it)) }
+            MenuGroup("Sort", LibraryQuery.Sort.entries, { it.title }, query.sort) { open = false; change(query.copy(sort = it)) }
         }
     }
 }
