@@ -7,10 +7,12 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import org.robolectric.Shadows.shadowOf
 
 /** What headphones, the lock screen and Android Auto send must reach the engine's own rules. */
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
 class SessionPlayerTest {
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 

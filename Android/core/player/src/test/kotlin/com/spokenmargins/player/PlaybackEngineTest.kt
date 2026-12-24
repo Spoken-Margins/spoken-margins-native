@@ -192,14 +192,14 @@ class PlaybackEngineTest {
     @Test fun endOfItemTimerStopsThereAndKeepsTheQueue() = rigTest {
         engine.play(episode)
         engine.setQueue(listOf(article))
-        engine.sleepAtEnd(ofChapter = false)
-        assertEquals("item", state.sleepMode)
+        engine.sleepAtEndOfItem()
+        assertTrue(state.sleepsAtEndOfItem)
         transport.listener!!.onEnded()
         pass(0)
         assertEquals(episode, state.itemId)
         assertEquals(listOf(article), state.queue)
         assertEquals("Stopped at the end of the episode.", state.notice)
-        assertNull(state.sleepMode)
+        assertFalse(state.sleepsAtEndOfItem)
     }
 
     @Test fun aMinutesTimerCarriesIntoTheNextItem() = rigTest {
@@ -239,8 +239,8 @@ class PlaybackEngineTest {
     @Test fun endOfChapterStopsAtTheNextChapter() = rigTest {
         engine.play(episode) // chapters at 0, 640 s and 1500 s
         pass(1_000)
-        engine.sleepAtEnd(ofChapter = true)
-        assertEquals("chapter", state.sleepMode)
+        engine.sleepAtEndOfChapter()
+        assertTrue(state.sleepsAtEndOfChapter)
         pass(640_000)
         assertFalse(transport.playing)
         assertEquals("Paused at the end of the chapter.", state.notice)

@@ -42,7 +42,7 @@ Config/Local.xcconfig
 
 # SQLite source Android/scripts/setup.sh downloads, and what the Android build writes.
 Packages/SessionKit/Android/SQLite3/
-Android/.gradle/
+Android/**/.gradle/
 Android/.kotlin/
 Android/**/build/
 Android/local.properties

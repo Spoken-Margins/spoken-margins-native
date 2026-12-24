@@ -498,7 +498,10 @@ class PlaybackEngine(
         tick()
     }
 
-    override fun sleepAtEnd(ofChapter: Boolean) {
+    override fun sleepAtEndOfChapter() = sleepAtEnd(ofChapter = true)
+    override fun sleepAtEndOfItem() = sleepAtEnd(ofChapter = false)
+
+    private fun sleepAtEnd(ofChapter: Boolean) {
         val chapter = chapterStarts().indexOfLast { it <= transport.positionMs }.coerceAtLeast(0)
         // The last chapter ends with the item.
         setTimer(if (ofChapter && chapter + 1 < chapterStarts().size) SleepTimer.EndOfChapter(chapter) else SleepTimer.EndOfItem)
@@ -623,11 +626,8 @@ class PlaybackEngine(
             speed = speed,
             playingMarginId = (at as? Mode.InMargin)?.id,
             sleepTimerEndsAtMs = (sleep as? SleepTimer.Until)?.atMs,
-            sleepMode = when (sleep) {
-                is SleepTimer.EndOfChapter -> "chapter"
-                SleepTimer.EndOfItem -> "item"
-                else -> null
-            },
+            sleepsAtEndOfChapter = sleep is SleepTimer.EndOfChapter,
+            sleepsAtEndOfItem = sleep == SleepTimer.EndOfItem,
             queue = store.queue,
             arrivedMarginId = arrived?.first,
             notice = notice,

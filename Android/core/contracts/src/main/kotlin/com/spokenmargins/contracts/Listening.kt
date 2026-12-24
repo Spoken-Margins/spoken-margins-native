@@ -21,11 +21,12 @@ data class PlayerState(
     /** Set while a Margin plays over the paused source. */
     val playingMarginId: String? = null,
     val sleepTimerEndsAtMs: Long? = null,
+    val sleepsAtEndOfChapter: Boolean = false,
+    /** Set while the sleep timer waits for the item to end. [sleepTimerEndsAtMs] is null for both "end of" timers. */
+    val sleepsAtEndOfItem: Boolean = false,
     /** The ids lined up after the current item, in order. */
     val queue: List<String> = emptyList(),
     val error: String? = null,
-    /** "chapter" or "item" while the sleep timer waits for that end; [sleepTimerEndsAtMs] is null then. */
-    val sleepMode: String? = null,
     /** A written Margin of the listener's own that playback has just reached; its words are shown, not spoken. */
     val arrivedMarginId: String? = null,
     /** A sentence to show once, such as "Stopped at the end of the episode." */
@@ -59,8 +60,8 @@ interface PlayerController {
     fun setQueue(itemIds: List<String>)
     fun setSleepTimer(minutes: Int?)
 
-    /** Stops when the chapter playing, or the whole item, ends. */
-    fun sleepAtEnd(ofChapter: Boolean) {}
+    fun sleepAtEndOfChapter()
+    fun sleepAtEndOfItem() {}
     fun extendSleepTimer() {}
     fun dismissNotice() {}
 

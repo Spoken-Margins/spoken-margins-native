@@ -10,12 +10,14 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import java.io.File
 
 /** The real ExoPlayer and real files, with sample narration. */
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
 class ExoTransportTest {
     private val text = "The sea was the first clock. Harbours kept their hours by it."
 
