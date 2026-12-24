@@ -65,7 +65,11 @@ internal fun Group(title: String? = null, note: String? = null, content: @Compos
             title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 16.dp, bottom = 6.dp).semantics { heading() },
         )
-        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Surface(
+            shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer,
+            // Named, or the theme's equal panel colours would make every word in a card the secondary grey.
+            contentColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxWidth(),
+        ) {
             Column(content = content)
         }
         if (note != null) Note(note, Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp))
