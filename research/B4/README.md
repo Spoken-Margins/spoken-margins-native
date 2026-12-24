@@ -120,7 +120,8 @@ project linked to the app in Play Console, with the Play Integrity API enabled) 
 app signing certificate, from Play Console). The app makes a Keystore key and registers it at
 `POST /api/v1/attest/android/register` with a Play Integrity token bound to the key and a challenge; only the
 Play-installed app on a phone that passes device integrity is accepted. It then signs like an iPhone, may only
-ping and ask to make a link, and makes at most 3 links a day in its first week and 10 after. Google sees each
+ping and ask to make a link, and makes at most 3 links a day in its first week and 10 after. Its sender is the
+phone (a keyed hash of Android's ID for the app), so pauses and strikes outlast a reinstall, not a factory reset. Google sees each
 integrity request. `-links-require-permit` covers Android uploads as it does iPhone ones. Android ignores the
 `links` service's `minimumBuild`, which counts iPhone builds.
 

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -31,8 +32,8 @@ const (
 
 	androidRegisterPrefix = "spokenmargins-android-register-v1"
 
-	// Links a day for one Android install: a new one gets fewer for its first week. There is no mark that
-	// survives a reinstall (Play's device recall is a closed beta), so this is what slows a repeat abuser.
+	// Links a day for one phone: a new install gets fewer for its first week. Play's device recall, the true
+	// counterpart of DeviceCheck, is a closed beta, so strikes are kept by phone mark (phoneMarkIn).
 	androidNewDays  = 7
 	androidNewLinks = 3
 	androidDayLinks = 10
@@ -108,6 +109,21 @@ func (s *Server) registerAndroid(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, http.StatusCreated, map[string]bool{"registered": true})
 	}
+}
+
+// phoneMarkIn reads the phone mark from an Android sender check's signed body: the app's SHA-256 of Android's
+// ID for this app, which stays the same across a reinstall until a factory reset. Only its keyed hash is
+// stored (the sender handle), and only while a link lasts unless one of them was reported. The app is trusted
+// to send it truthfully because only the genuine app can register.
+func phoneMarkIn(body []byte) (string, bool) {
+	var in struct {
+		Phone string `json:"phone"`
+	}
+	if json.Unmarshal(body, &in) != nil || len(in.Phone) != 2*sha256.Size {
+		return "", false
+	}
+	_, err := hex.DecodeString(in.Phone)
+	return strings.ToLower(in.Phone), err == nil
 }
 
 // verifyAndroidAssertion checks an Android install's signature and returns its counter.

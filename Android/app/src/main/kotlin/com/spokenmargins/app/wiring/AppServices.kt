@@ -18,6 +18,8 @@ import com.spokenmargins.data.maps.SwiftListeningMaps
 import com.spokenmargins.data.margins.SwiftMarginsRepository
 import com.spokenmargins.data.notes.AndroidNotes
 import com.spokenmargins.data.settings.DataStoreSettings
+import com.spokenmargins.data.sharing.PlayLinkProof
+import com.spokenmargins.data.sharing.SenderCheck
 import com.spokenmargins.data.sharing.SwiftSharing
 import com.spokenmargins.contracts.PlaceMarker
 import com.spokenmargins.player.Playback
@@ -42,7 +44,10 @@ class AppServices(private val context: Context) : Services {
     override val places = SwiftListeningPlaces()
     override val importer = SwiftImporter(context)
     override val following = SwiftFollowingRepository(context, importer)
-    override val sharing = SwiftSharing(context, importer)
+    override val sharing = SwiftSharing(
+        context, importer,
+        senderCheck = BuildConfig.PLAY_CLOUD_PROJECT.takeIf { it != 0L }?.let { SenderCheck(context, PlayLinkProof(context, it)) },
+    )
     override val maps = SwiftListeningMaps()
     override val narration = OnDeviceNarration(context)
     override val transcriber: Transcriber = OnDeviceTranscriber(context)

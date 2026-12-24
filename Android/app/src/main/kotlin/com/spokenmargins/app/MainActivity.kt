@@ -2,6 +2,7 @@ package com.spokenmargins.app
 
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -13,8 +14,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.lifecycleScope
 import com.spokenmargins.design.SpokenMarginsTheme
 import com.spokenmargins.importing.ShareActivity
+import kotlinx.coroutines.launch
 
 /** What another part of the app, such as the share sheet, asked the main screen to open. */
 data class OpenRequest(val itemId: String? = null, val packet: String? = null)
@@ -42,6 +45,16 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Answers friends sent through links, fetched only while the app is in front.
+        val services = (application as SpokenMarginsApp).services
+        lifecycleScope.launch {
+            val arrival = runCatching { services.open(); services.sharing.collectAnswers() }.getOrNull()
+            arrival?.message?.let { Toast.makeText(this@MainActivity, it, Toast.LENGTH_LONG).show() }
         }
     }
 

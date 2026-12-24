@@ -1,12 +1,16 @@
 package com.spokenmargins.sharing
 
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.spokenmargins.contracts.SentLink
 import com.spokenmargins.contracts.Services
 import com.spokenmargins.contracts.SharingRepository
 import com.spokenmargins.contracts.fakes.FakeNavigator
@@ -52,6 +56,40 @@ class SharingScreensTest {
         show(dark, scale) { SharingSettingsScreen(services, onBack = {}) }
 
     private fun shoot(name: String) = compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
+
+    @Test fun aBuildThatCannotMakeLinksOffersOnlyTheFile() {
+        share()
+        compose.onNodeWithText("Share as a link").assertDoesNotExist()
+    }
+
+    /** Nothing is made until the listener agrees. */
+    @Test fun aLinkAsksFirstAndIsMadeOnlyOnYes() {
+        fakes.sharing.canCreateLinks = true
+        share()
+        shoot("share-with-link")
+        compose.onNodeWithText("Share as a link").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Not Now").performClick()
+        compose.waitForIdle()
+        assertEquals(null, fakes.sharing.lastRequest)
+        compose.onNodeWithText("Share as a link").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Share as Link").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("margin-1"), fakes.sharing.lastRequest!!.margins.map { it.id })
+    }
+
+    @Test fun aSentLinkCanBeStopped() {
+        fakes.sharing.canCreateLinks = true
+        fakes.sharing.sent = listOf(SentLink("link-1", "Today, 4:00 PM", "Opened \u00B7 ends 23 Jan", canStop = true))
+        share(scale = 2f)
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Stop link"))
+        shoot("share-sent-link-large")
+        compose.onNodeWithText("Stop link").performClick()
+        compose.waitForIdle()
+        assertEquals(emptyList<SentLink>(), fakes.sharing.sent)
+        compose.onNodeWithText("Stop link").assertDoesNotExist()
+    }
 
     @Test fun onlyTickedMarginsAreSent() {
         share()

@@ -116,6 +116,21 @@ data class SharedFile(
 @Serializable
 data class AddedMap(val itemId: String, val message: String)
 
+/** What the listener reads before the first link. */
+@Serializable
+data class LinkConsent(val agreed: Boolean, val title: String, val message: String, val accept: String, val decline: String)
+
+/** A link that was made. [file] goes with it when the friend has nothing to play from the link alone. */
+data class MadeLink(val url: String, val file: String? = null, val notice: String? = null)
+
+/** A live link sent for an item: when, and what is known about it ("Opened", when it ends). */
+@Serializable
+data class SentLink(val id: String, val headline: String, val detail: String, val canStop: Boolean)
+
+/** Answers that came back through a link, in a sentence. */
+@Serializable
+data class LinkArrival(val message: String? = null, val itemId: String? = null)
+
 /** A failure with a sentence the listener can read. [code] is stable; "needs_item" means they must pick their copy. */
 class SharingException(val code: String, message: String) : Exception(message)
 
@@ -150,7 +165,20 @@ interface SharingRepository {
     /** Adds every packet in a backup `.zip` and returns a summary sentence. */
     suspend fun restore(path: String): String
 
-    /** False until the server accepts attested Android installs. */
+    /** Set when the app is built with a Google Cloud project for Play Integrity. */
     val canCreateLinks: Boolean
-    suspend fun createLink(itemId: String, marginIds: List<String>, senderName: String?): String
+    suspend fun linkConsent(): LinkConsent
+    suspend fun agreeToLinks()
+
+    /** Seals the Margins and puts them on the server. Throws [SharingException] with the reason when it can't. */
+    suspend fun createLink(request: ShareRequest): MadeLink
+
+    /** [ask] also asks the server which of them have been opened. */
+    suspend fun sentLinks(itemId: String, ask: Boolean = true): List<SentLink>
+
+    /** Stops a link so it can't be opened, and returns a sentence saying whether it did. */
+    suspend fun stopLink(id: String): String
+
+    /** Adds answers friends sent back through links. */
+    suspend fun collectAnswers(): LinkArrival
 }

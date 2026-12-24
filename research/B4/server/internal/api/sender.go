@@ -194,6 +194,16 @@ func (s *Server) linkSender(w http.ResponseWriter, r *http.Request, body []byte)
 	}
 	now := s.Now()
 	handle := s.Senders.Handle(keyID)
+	daily, android := r.Context().Value(androidLimit{}).(int)
+	if android {
+		// An Android sender is the phone, not the install, so pauses and strikes outlast a reinstall.
+		phone, ok := phoneMarkIn(body)
+		if !ok {
+			fail(w, http.StatusBadRequest, "bad_request")
+			return
+		}
+		handle = s.Senders.Handle([]byte("android-phone\x00" + phone))
+	}
 	st, err := s.Senders.Check(handle, now)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, "internal")
@@ -233,7 +243,6 @@ func (s *Server) linkSender(w http.ResponseWriter, r *http.Request, body []byte)
 	if !st.View.SharingPausedUntil.IsZero() {
 		out["sharingPausedUntil"] = st.View.SharingPausedUntil.UTC()
 	}
-	daily, _ := r.Context().Value(androidLimit{}).(int)
 	if st.SharingAllowed && daily > 0 && s.androidLinks.full(handle, daily, now) {
 		out["sharingAllowed"], out["dailyLimit"] = false, true
 	} else if st.SharingAllowed {

@@ -11,6 +11,10 @@ import com.spokenmargins.contracts.FriendMargin
 import com.spokenmargins.contracts.HiddenSender
 import com.spokenmargins.contracts.ImportRequest
 import com.spokenmargins.contracts.ImportResult
+import com.spokenmargins.contracts.LinkArrival
+import com.spokenmargins.contracts.LinkConsent
+import com.spokenmargins.contracts.MadeLink
+import com.spokenmargins.contracts.SentLink
 import com.spokenmargins.contracts.Importer
 import com.spokenmargins.contracts.PacketPreview
 import com.spokenmargins.contracts.ShareChoice
@@ -29,6 +33,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.io.IOException
+import java.util.TimeZone
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -53,6 +58,8 @@ class SwiftSharing(
     private val fetch: SealedFetch = OkHttpSealedFetch(),
     private val durationOf: (String) -> Long? = ::mediaDurationMs,
     private val shrinker: VoiceShrinker = defaultShrinker(context),
+    /** Null when the app is built without a Google Cloud project: then it can't make links. */
+    private val senderCheck: SenderCheck? = null,
 ) : SharingRepository {
     // Read on each new collector and after any write to the Library, by this class or another.
     override val layers: Flow<List<FriendLayer>> = StoreChanges.version.map { core { SwiftCore.call("sharing.layers") } }
@@ -249,9 +256,36 @@ class SwiftSharing(
         return core { SwiftCore.call("sharing.restoreSummary", Outcomes(outcomes)) }
     }
 
-    override val canCreateLinks = false
-    override suspend fun createLink(itemId: String, marginIds: List<String>, senderName: String?): String =
-        throw SharingException("links_off", "Android can't make links yet. Send the Margins as a file.")
+    override val canCreateLinks get() = senderCheck != null
+    override suspend fun linkConsent(): LinkConsent = core { SwiftCore.call("links.consent") }
+    override suspend fun agreeToLinks() { core { SwiftCore.call<Map<String, String>>("links.agree") } }
+
+    override suspend fun createLink(request: ShareRequest): MadeLink {
+        val check = senderCheck ?: throw SharingException("links_off", "This app can't make links. Send the Margins as a file.")
+        // Nothing is made or asked of anyone before the listener agrees.
+        if (!linkConsent().agreed) throw SharingException("consent", "Agree to how share links work first.")
+        // The permit first, so a refusal makes no file and marks nothing shared.
+        val answer = check.ask()
+        val standing: Standing = core { SwiftCore.call("links.standing", Answer(answer.status, answer.body)) }
+        val permit = standing.permit
+            ?: throw SharingException("links", listOfNotNull(standing.notice, standing.message).joinToString(". "))
+        val packet = export(request)
+        val made: Made = core { SwiftCore.call("links.make", Make(packet.path, request.itemId, permit)) }
+        StoreChanges.changed()
+        val url = made.url ?: throw SharingException("links", made.message ?: "Links aren't available right now.")
+        return MadeLink(url, packet.path.takeIf { made.attachFile }, standing.notice)
+    }
+
+    override suspend fun sentLinks(itemId: String, ask: Boolean): List<SentLink> =
+        core { SwiftCore.call("links.sent", Sent(itemId, TimeZone.getDefault().id, ask)) }
+
+    override suspend fun stopLink(id: String): String = core { SwiftCore.call<LinkId, Stopped>("links.stop", LinkId(id)) }.message
+
+    override suspend fun collectAnswers(): LinkArrival {
+        val arrival: LinkArrival = core { SwiftCore.call("links.collect") }
+        if (arrival.message != null) StoreChanges.changed()
+        return arrival
+    }
 
     /** A private copy of a file, a `content:` address or a link's packet, since a sender's grant can lapse. */
     private suspend fun localCopy(path: String, name: String = "packet.spokenmargins"): File {
@@ -287,6 +321,13 @@ class SwiftSharing(
         throw SharingException(error.code, error.message ?: "Something went wrong. Nothing was changed.")
     }
 
+    @Serializable private data class Answer(val status: Int, val body: String)
+    @Serializable private data class Standing(val permit: String? = null, val message: String? = null, val notice: String? = null)
+    @Serializable private data class Make(val packetPath: String, val itemId: String, val permit: String)
+    @Serializable private data class Made(val url: String? = null, val message: String? = null, val attachFile: Boolean)
+    @Serializable private data class Sent(val itemId: String, val timeZone: String, val ask: Boolean)
+    @Serializable private data class LinkId(val id: String)
+    @Serializable private data class Stopped(val stopped: Boolean, val message: String)
     @Serializable private data class Read(val path: String, val extractTo: String)
     @Serializable private data class Accept(val path: String, val itemId: String?, val shareLinkId: String?)
     @Serializable private data class Layer(val layerId: String)

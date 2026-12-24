@@ -266,8 +266,15 @@ class FakeSharing : SharingRepository {
     override suspend fun export(request: ShareRequest) = SharedFile("/fake/shared.spokenmargins", request.margins.size).also { lastRequest = request }
     override suspend fun backup(): String? = "/fake/backup.zip"
     override suspend fun restore(path: String) = "Added Margins to 2 items."
-    override val canCreateLinks = false
-    override suspend fun createLink(itemId: String, marginIds: List<String>, senderName: String?) = error("links are off")
+    override var canCreateLinks = false
+    var agreedToLinks = false
+    var sent = emptyList<SentLink>()
+    override suspend fun linkConsent() = LinkConsent(agreedToLinks, "Share as a link?", "A link puts your Margins on our server.", "Share as Link", "Not Now")
+    override suspend fun agreeToLinks() { agreedToLinks = true }
+    override suspend fun createLink(request: ShareRequest) = MadeLink("https://example.com/l/1#key").also { lastRequest = request }
+    override suspend fun sentLinks(itemId: String, ask: Boolean) = sent
+    override suspend fun stopLink(id: String): String { sent = sent.filterNot { it.id == id }; return "The link is stopped." }
+    override suspend fun collectAnswers() = LinkArrival()
 }
 
 class FakeSettings : SettingsRepository {

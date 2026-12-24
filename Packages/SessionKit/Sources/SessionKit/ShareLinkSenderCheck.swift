@@ -220,6 +220,9 @@ public enum ShareLinkSenderCheck {
         }
     }
 
+    /// The standing in a 200 from the sender check, for an app that sends the attested request itself (Android).
+    public static func standing(from body: Data) -> ShareLinkSenderStanding? { decode(body) }
+
     /// A 200 from the sender check: a standing, or the server asking for the DeviceCheck token (#1728).
     enum SenderAnswer: Equatable {
         case standing(ShareLinkSenderStanding)

@@ -175,6 +175,25 @@ class SwiftSharingTest {
         assertNull(sharing.backup())
     }
 
+    @Test fun nothingIsAskedOfAnyoneBeforeTheListenerAgrees() = runBlocking {
+        val asking = SwiftSharing(context, importer, senderCheck = SenderCheck(context, object : LinkProof {
+            override fun publicKey(): ByteArray = error("The key was made before the listener agreed.")
+            override fun sign(data: ByteArray): ByteArray = error("Signed before the listener agreed.")
+            override suspend fun integrityToken(requestHash: String): String = error("Asked Google before the listener agreed.")
+            override fun phoneMark(): String = error("The phone's mark was read before the listener agreed.")
+        }))
+        assertTrue(!asking.linkConsent().agreed)
+        try {
+            asking.createLink(ShareRequest("item", emptyList()))
+            fail()
+        } catch (error: SharingException) {
+            assertEquals("consent", error.code)
+        }
+        asking.agreeToLinks()
+        assertTrue(asking.linkConsent().agreed)
+        assertTrue(!sharing.canCreateLinks)
+    }
+
     private suspend fun added(method: String, json: JsonObject) = SwiftCore.call<JsonObject, JsonObject>(method, json)
 
     private suspend fun article(title: String): String =

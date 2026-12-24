@@ -28,6 +28,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedButton
+import com.spokenmargins.contracts.LinkConsent
+import com.spokenmargins.contracts.SentLink
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -76,6 +82,8 @@ fun ShareScreen(services: Services, navigator: Navigator, itemId: String, margin
     val included = rememberSaveable(itemId, saver = mapSaver<Boolean>()) { mutableStateMapOf() }
     val words = rememberSaveable(itemId, saver = mapSaver<String>()) { mutableStateMapOf() }
     val voice = rememberSaveable(itemId, saver = mapSaver<Boolean>()) { mutableStateMapOf() }
+    var consent by remember { mutableStateOf<LinkConsent?>(null) }
+    var links by remember(itemId) { mutableStateOf(emptyList<SentLink>()) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -92,20 +100,50 @@ fun ShareScreen(services: Services, navigator: Navigator, itemId: String, margin
         }
     }
 
+    LaunchedEffect(itemId) {
+        if (services.sharing.canCreateLinks) links = runCatching { services.sharing.sentLinks(itemId) }.getOrDefault(emptyList())
+    }
+
     // After the load, so coming back keeps the ticks and edits.
     if (friends) return SharingSettingsScreen(services, onBack = { friends = false })
 
     val chosen = info?.margins?.filter { included[it.id] == true }.orEmpty()
 
+    suspend fun request(): ShareRequest {
+        val trimmed = name.trim().ifEmpty { null }
+        services.settings.update { it.copy(displayName = trimmed) }
+        return ShareRequest(itemId, chosen.map { ShareChoice(it.id, words[it.id], voice[it.id] ?: true) }, trimmed, includeText)
+    }
+
+    fun makeLink() = scope.launch {
+        sending = true
+        message = null
+        try {
+            val asked = services.sharing.linkConsent()
+            if (!asked.agreed) {
+                consent = asked
+                return@launch
+            }
+            val made = services.sharing.createLink(request())
+            message = made.notice
+            if (!shareLink(context, made, "Margins on ${info?.itemTitle}")) message = "The link is made, but no app could take it: ${made.url}"
+            links = services.sharing.sentLinks(itemId, ask = false)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: SharingException) {
+            message = error.message
+        } catch (error: Exception) {
+            message = "The link couldn\u2019t be made. You can still send a file."
+        } finally {
+            sending = false
+        }
+    }
+
     fun send() = scope.launch {
         sending = true
         message = null
         try {
-            val trimmed = name.trim().ifEmpty { null }
-            services.settings.update { it.copy(displayName = trimmed) }
-            val sent = services.sharing.export(ShareRequest(
-                itemId, chosen.map { ShareChoice(it.id, words[it.id], voice[it.id] ?: true) }, trimmed, includeText,
-            ))
+            val sent = services.sharing.export(request())
             message = sent.omission
             if (!shareFile(context, sent.path, "Margins on ${info?.itemTitle}")) message = "The file is made, but no app could take it."
         } catch (error: CancellationException) {
@@ -117,6 +155,28 @@ fun ShareScreen(services: Services, navigator: Navigator, itemId: String, margin
         } finally {
             sending = false
         }
+    }
+
+    consent?.let { asked ->
+        AlertDialog(
+            onDismissRequest = { consent = null },
+            title = { Text(asked.title) },
+            text = { Text(asked.message, Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = {
+                TextButton(onClick = {
+                    consent = null
+                    scope.launch {
+                        try {
+                            services.sharing.agreeToLinks()
+                            makeLink()
+                        } catch (error: SharingException) {
+                            message = error.message
+                        }
+                    }
+                }) { Text(asked.accept) }
+            },
+            dismissButton = { TextButton(onClick = { consent = null }) { Text(asked.decline) } },
+        )
     }
 
     Scaffold(
@@ -139,6 +199,11 @@ fun ShareScreen(services: Services, navigator: Navigator, itemId: String, margin
                         else -> "Send ${chosen.size} Margins"
                     })
                 }
+                if (services.sharing.canCreateLinks) OutlinedButton(
+                    colors = outlined(),
+                    onClick = { makeLink() }, enabled = chosen.size in 1..50 && !sending,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                ) { Text("Share as a link") }
             }
         },
     ) { padding ->
@@ -170,6 +235,28 @@ fun ShareScreen(services: Services, navigator: Navigator, itemId: String, margin
                     margin, included[margin.id] == true, words[margin.id] ?: margin.text, voice[margin.id] ?: true,
                     onIncluded = { included[margin.id] = it }, onWords = { words[margin.id] = it }, onVoice = { voice[margin.id] = it },
                 )
+            }
+            if (links.isNotEmpty()) item { Text("Links you sent", style = MaterialTheme.typography.titleMedium) }
+            items(links, key = { "link-" + it.id }) { link ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(link.headline)
+                        Text(link.detail, color = MarginTheme.colors.secondaryText)
+                    }
+                    if (link.canStop) TextButton(
+                        onClick = {
+                            scope.launch {
+                                try {
+                                    message = services.sharing.stopLink(link.id)
+                                    links = services.sharing.sentLinks(itemId, ask = false)
+                                } catch (error: SharingException) {
+                                    message = error.message
+                                }
+                            }
+                        },
+                        Modifier.heightIn(min = 48.dp),
+                    ) { Text("Stop link") }
+                }
             }
             item {
                 TextButton(onClick = { friends = true }, Modifier.heightIn(min = 48.dp)) { Text("Friends, backup and hidden senders") }

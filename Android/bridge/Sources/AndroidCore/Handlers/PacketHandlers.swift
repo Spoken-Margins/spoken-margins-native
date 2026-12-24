@@ -149,7 +149,7 @@ enum PacketHandlers {
 
     // MARK: Reading
 
-    private static func readPacket(_ path: String, into folder: URL) throws -> VerifiedSpokenMarginsPackage {
+    static func readPacket(_ path: String, into folder: URL) throws -> VerifiedSpokenMarginsPackage {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             return try SpokenMarginsPackageArchive.read(from: URL(fileURLWithPath: path), extractingAssetsTo: folder)
@@ -204,7 +204,7 @@ enum PacketHandlers {
             alreadyInItemId: already, chapterCount: proposal?.scenes.count ?? 0, replacesMap: replacesMap, margins: previews)
     }
 
-    private static func alreadyImported(_ contents: VerifiedSpokenMarginsPackage, store: SQLiteSessionStore) throws -> String? {
+    static func alreadyImported(_ contents: VerifiedSpokenMarginsPackage, store: SQLiteSessionStore) throws -> String? {
         guard let digest = contents.manifest.contentDigest else { return nil }
         let check = PackageImportPolicy.duplicateCheck(
             existing: try store.loadImportedCommentaryLayer(packageDigest: digest),
@@ -225,7 +225,7 @@ enum PacketHandlers {
     }
 
     /// Replies go to the item holding the Margins they answer; otherwise the one item that is this work.
-    private static func matchingItemId(for contents: VerifiedSpokenMarginsPackage, store: SQLiteSessionStore) throws -> String? {
+    static func matchingItemId(for contents: VerifiedSpokenMarginsPackage, store: SQLiteSessionStore) throws -> String? {
         let rows = try store.listItemsForMatching(
             format: PortableArticleAnchorResolver.itemTextDigestFormat,
             needsDigests: SharedItemIdentityBuilder.isMatchedByItsText,
@@ -309,7 +309,7 @@ enum PacketHandlers {
 
     // MARK: Accepting
 
-    private static func accept(_ input: Accept) async throws -> Layer {
+    static func accept(_ input: Accept) async throws -> Layer {
         let context = try CoreContext.current()
         let store = context.store
         let incoming = context.files.appendingPathComponent("SpokenMargins/IncomingPackages")
