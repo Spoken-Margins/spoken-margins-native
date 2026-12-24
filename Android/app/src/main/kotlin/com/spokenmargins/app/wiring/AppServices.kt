@@ -4,6 +4,7 @@ import android.content.Context
 import com.spokenmargins.bridge.SwiftCore
 import com.spokenmargins.contracts.Services
 import com.spokenmargins.contracts.fakes.FakeServices
+import com.spokenmargins.data.settings.DataStoreSettings
 
 /**
  * The app's services. A line that still says `fakes` shows sample content: the thread that builds the real service
@@ -21,7 +22,7 @@ class AppServices(private val context: Context) : Services {
     override val recorder = fakes.recorder
     override val transcriber = fakes.transcriber
     override val sharing = fakes.sharing
-    override val settings = fakes.settings
+    override val settings = DataStoreSettings.create(context)
 
     /** Opens the Library. Screens wait for it. */
     suspend fun open() = SwiftCore.open(context.filesDir, context.cacheDir)
