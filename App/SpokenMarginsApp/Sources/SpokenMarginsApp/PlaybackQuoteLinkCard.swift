@@ -90,51 +90,81 @@ struct QuoteLinkCard: View {
         .accessibilityIdentifier("quoteLink.card")
     }
 
-    private var topRow: some View {
-        HStack(alignment: .center, spacing: 8) {
-            Text(verbatim: state.eyebrow.uppercased())
-                .font(.footnote.weight(.semibold))
-                .tracking(1)
-                .foregroundStyle(AppColors.listeningEvergreen)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityLabel(state.accessibilityLabel)
-            Spacer(minLength: 8)
-            switch state.keep {
-            case .hidden:
-                EmptyView()
-            case .keep:
-                Button(action: keep) {
-                    Text("Keep")
-                        .font(.system(size: stateSize, weight: .semibold))
-                        .foregroundStyle(AppColors.evergreen)
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 36)
-                        .background(AppColors.softGreen, in: Capsule())
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+    /// At accessibility sizes Keep and ✕ take the first row and the eyebrow has the card's whole width under them, so no
+    /// word breaks in two and the buttons sit on a clean top row (#6505, the Design's screen 6).
+    @ViewBuilder private var topRow: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .center, spacing: 8) {
+                    Spacer(minLength: 0)
+                    keepControl
+                    dismissButton
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Keep the link's notes on this episode")
-                .accessibilityIdentifier("quoteLink.keep")
-            case .kept:
-                Text("Kept")
-                    .font(.system(size: stateSize, weight: .semibold))
-                    .foregroundStyle(AppColors.watchSecondary)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("quoteLink.kept")
+                eyebrow
             }
-            Button(action: dismiss) {
-                Image(systemName: "xmark")
-                    .font(.footnote.weight(.bold))
-                    .frame(width: 32, height: 32)
-                    .background(.white.opacity(0.12), in: Circle())
-                    .frame(width: 44, height: 44)
+        } else {
+            HStack(alignment: .center, spacing: 8) {
+                eyebrow
+                Spacer(minLength: 8)
+                keepControl
+                dismissButton
+            }
+        }
+    }
+
+    private var eyebrow: some View {
+        Text(verbatim: state.eyebrow.uppercased())
+            .font(.footnote.weight(.semibold))
+            .tracking(1)
+            .foregroundStyle(AppColors.listeningEvergreen)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(state.accessibilityLabel)
+            .accessibilitySortPriority(1) // read first, wherever it is drawn
+    }
+
+    @ViewBuilder private var keepControl: some View {
+        switch state.keep {
+        case .hidden:
+            EmptyView()
+        case .keep:
+            Button(action: keep) {
+                Text("Keep")
+                    .lineLimit(1)
+                    .fixedSize() // never "Kee / p" (#6505)
+                    .font(.system(size: stateSize, weight: .semibold))
+                    .foregroundStyle(AppColors.evergreen)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 36)
+                    .background(AppColors.softGreen, in: Capsule())
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Dismiss the link's notes")
-            .accessibilityIdentifier("quoteLink.dismiss")
+            .accessibilityLabel("Keep the link's notes on this episode")
+            .accessibilityIdentifier("quoteLink.keep")
+        case .kept:
+            Text("Kept")
+                .lineLimit(1)
+                .fixedSize() // never "Kee / p" (#6505)
+                .font(.system(size: stateSize, weight: .semibold))
+                .foregroundStyle(AppColors.watchSecondary)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("quoteLink.kept")
         }
+    }
+
+    private var dismissButton: some View {
+        Button(action: dismiss) {
+            Image(systemName: "xmark")
+                .font(.footnote.weight(.bold))
+                .frame(width: 32, height: 32)
+                .background(.white.opacity(0.12), in: Circle())
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Dismiss the link's notes")
+        .accessibilityIdentifier("quoteLink.dismiss")
     }
 
     private var statusLine: some View {

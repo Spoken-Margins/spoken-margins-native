@@ -253,6 +253,20 @@ final class ButtonsStayPutTests: XCTestCase {
         }
     }
 
+    /// #6505: at the largest size Keep broke as "Kee / p" beside the eyebrow. Keep and ✕ share one top row, Keep on one line.
+    func testTheQuoteLinkCardsKeepAndDismissShareOneTopRowAtTheLargestSize() async throws {
+        let fragment = "episode=https%3A%2F%2Fa.example%2Fep.mp3&at=23:10&note=The+turn&by=Claude"
+        guard case .success(let link) = QuoteLink.parse(fragment: fragment) else { return XCTFail("parse refused") }
+        let state = QuoteLinkCardState(link: link, finding: .aboutHere(atMs: 1_390_000))
+        for window in [Self.phone, Self.small] {
+            let card = QuoteLinkCard(state: state, keep: {}, dismiss: {})
+            let found = try await frames(of: ["quoteLink.keep", "quoteLink.dismiss"], in: card, size: .accessibility5,
+                                         window: window, pinnedTop: true)
+            XCTAssertEqual(found[0].midY, found[1].midY, accuracy: 1, "Keep and ✕ are not on one row (\(window))")
+            XCTAssertGreaterThan(found[0].width, found[0].height, "Keep broke in two (\(window))")
+        }
+    }
+
     // MARK: - Mounting
 
     private struct ControlsMissing: Error {}
