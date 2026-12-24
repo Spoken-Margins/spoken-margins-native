@@ -117,9 +117,9 @@ final class WatchNowPlayingFeedTests: XCTestCase {
     }
 
     func testEachTransportMapsToTheCommandOfTheSameName() {
-        XCTAssertEqual(WatchTransport.allCases.map(\.compactCommand), [.play, .pause, .skipBack, .skipForward])
+        XCTAssertEqual(WatchTransport.allCases.map(\.compactCommand), [.play, .pause, .skipBack, .skipForward, nil])
         for transport in WatchTransport.allCases {
-            XCTAssertEqual(transport.compactCommand.rawValue, transport.rawValue)
+            if let command = transport.compactCommand { XCTAssertEqual(command.rawValue, transport.rawValue) }
         }
     }
 

@@ -132,6 +132,7 @@ extension Gate1AppModel {
         guard let item = try store.loadItemSummary(id: id) else { throw SessionKitError.missingFixture("item:\(id)") }
         try store.restoreItem(id: id)
         refreshMarginRowsInBackground(forItem: id) // and come back with it
+        refreshMarks()
         OutsideBookShelf.shared.refresh(itemId: id, referenceType: item.externalReferenceType, store: store)
         return item.title
     }

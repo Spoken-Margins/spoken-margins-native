@@ -131,8 +131,12 @@ public enum MarginNoteComposer {
                 ) else { continue }
                 var export = try engine.buildExport(options: .marginNote(sessionId: session.id, marginId: margin.id))
                 shape(&export, for: margin, content: content)
-                let markdown = SessionExportMarkdownRenderer.renderMargin(export, createdAt: margin.recordedAt(in: session))
+                var markdown = SessionExportMarkdownRenderer.renderMargin(export, createdAt: margin.recordedAt(in: session))
                 guard !markdown.isEmpty else { continue }
+                // The listener's own stance on a mark they answered (#6854). Their notes only; never in a packet.
+                if let stance = margin.mark?.stance {
+                    markdown += (markdown.hasSuffix("\n") ? "\n" : "\n\n") + "Stance: \(stance.title)\n"
+                }
                 notes.append(Note(id: session.id + ":" + margin.id, markdown: markdown))
             }
         }

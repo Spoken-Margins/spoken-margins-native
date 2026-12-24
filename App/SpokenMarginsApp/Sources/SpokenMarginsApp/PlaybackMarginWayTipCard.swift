@@ -170,7 +170,7 @@ struct MarginWayTipSlot: View {
         let stored = UserDefaults.standard.string(forKey: HeadphoneDoublePressAction.storageKey)
         return MarginWayTipContext(
             liveActivitiesOn: liveActivitiesOn,
-            doublePressStillSkips: !HeadphoneDoublePressAction(storedValue: stored).addsMargin,
+            doublePressStillSkips: HeadphoneDoublePressAction(storedValue: stored) == .skipForward,
             isPhone: UIDevice.current.userInterfaceIdiom == .phone,
             watchAppReady: watchAppReady)
     }

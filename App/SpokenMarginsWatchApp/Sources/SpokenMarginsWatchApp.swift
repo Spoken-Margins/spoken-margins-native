@@ -157,6 +157,8 @@ struct WatchHomeView: View {
                         episodeHeader(playing, now: now)
                         episodeButtons(home)
                         transportRow(playing)
+                        // Under the transport, so no control above it moves (#6854).
+                        episodeMarkRow
                         // "Filed in…" stays within reach of the crown once it has left the top, in room that is always
                         // kept, so nothing below moves when it arrives (#6552, #6478).
                         filedSlot(now: now)
@@ -590,6 +592,20 @@ struct WatchHomeView: View {
 }
 
 extension WatchHomeView {
+    /// A silent mark on what the phone is playing (#6854). A wrist click; needs the phone in reach, like the transport.
+    fileprivate var episodeMarkRow: some View {
+        Button {
+            WKInterfaceDevice.current().play(.click)
+            link.sendTransport(.markPlace)
+        } label: {
+            Label("Mark", systemImage: "bookmark.fill")
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: CGFloat(WatchHomeLayout.minimumTapHeight))
+        }
+        .disabled(!link.isReachable)
+        .accessibilityLabel("Mark this place in the episode")
+    }
+
     /// Mark: this moment, with no words (#6527 item 3). A wrist tap on the tap; while the last Mark is news, its state
     /// trails the row on one line, so the row's height never changes.
     fileprivate func markRow(now: Date) -> some View {

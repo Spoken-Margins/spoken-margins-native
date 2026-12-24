@@ -594,7 +594,7 @@ final class AppColorUsageGuardTests: XCTestCase {
     private static let systemColorBaseline: [String: Int] = [
         "AppTopBanners.swift": 1, "DraftChangesViews.swift": 2, "EdgeSwipeBackTransition.swift": 1, "MarginRecordingScreen.swift": 2,
         "FirstMarginPromptCard.swift": 2, "SaveFromSafariPicture.swift": 3, // #5837 Design: the share sheet's own greys
-        "FootnoteCardView.swift": 2, "Gate1RootView.swift": 1, "Gate2LiveActivityWidget.swift": 14,
+        "FootnoteCardView.swift": 2, "Gate1RootView.swift": 1, "Gate2LiveActivityWidget.swift": 16, // #6854: white glyphs on the same dark card
         "ListeningOptionsLayout.swift": 1, "LiveActivityTourPreview.swift": 1, "LiveSessionActivityWidget.swift": 8,
         "LiveSessionDock.swift": 1, "LiveSessionLineUpPicture.swift": 1, "MiniPlayer.swift": 1,
         "PinnedMarginCardView.swift": 4, "PlaybackFeedbackTagView.swift": 3, "PlaybackLivePassageView.swift": 1,

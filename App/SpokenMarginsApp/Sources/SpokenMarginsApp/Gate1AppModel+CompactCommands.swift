@@ -29,6 +29,10 @@ extension Gate1AppModel {
         compactBeginContext.noteCommand(command, origin: origin) // before any guard below, so a dropped command still counts (#4414)
         // Every Now Playing command that reaches here while a Margin records, before a guard below can drop it, so
         // the export tells "never arrived" from "arrived and ignored" (#3650).
+        if engine?.isAnsweringMark == true {
+            recordDeveloperDiagnostic("transport.ignored_while_answering_mark", ["command": command.rawValue, "origin": origin])
+            return
+        }
         if snapshot.isRecording, origin.hasPrefix("now_playing") {
             recordDeveloperDiagnostic("transport.dispatch_during_recording", [
                 "command": command.rawValue, "origin": origin, "recordingMs": String(captureWatcher.elapsedMs),
@@ -55,6 +59,11 @@ extension Gate1AppModel {
             recordDeveloperDiagnostic("transport.headphone_double_press", [
                 "setting": setting.rawValue, "decision": String(describing: decision), "origin": origin,
             ])
+            if decision == .markPlace {
+                let onPlayer = screen == .playback && UIApplication.shared.applicationState == .active
+                if markThisPlace(showsStrip: onPlayer) { playMarkTick() }
+                return
+            }
             if decision == .startMargin {
                 // The same start path as the on-screen Add a Margin, so permission and ownership checks apply.
                 dispatchGate2CompactCommand(.beginInterjection, origin: origin)
@@ -205,6 +214,8 @@ extension Gate1AppModel {
             return jumpToImportedCommentary(interjectionID: targetID)
         case Gate2CompactApplicationCommand.openPlayback:
             return openPlaybackFromLiveActivity()
+        case let command where command.hasPrefix("mark"):
+            return handleMarkCommand(command)
         default:
             reportFailure("Unsupported compact application command.")
             return false

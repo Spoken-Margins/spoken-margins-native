@@ -327,6 +327,8 @@ public enum LiveMarginMove {
         ("sharedAs", { now, _ in !(now.sharedAs ?? []).isEmpty }),
         ("tidyDecision", { $0.tidyDecision != $1.tidyDecision }),
         ("paperRole", { $0.paperRole != $1.paperRole }),
+        ("mark", { $0.mark != $1.mark }),
+        ("keepsSourceWords", { $0.keepsSourceWords != $1.keepsSourceWords }),
         // Missed tries removed on the Margin sheet (#5593): the words became a shorter start of the moved copy's. A
         // transcription that finished meanwhile writes other words, not a shorter start, and is not the listener's.
         ("transcript", { now, moved in

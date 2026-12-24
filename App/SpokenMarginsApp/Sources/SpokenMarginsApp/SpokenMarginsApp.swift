@@ -280,6 +280,8 @@ struct SpokenMarginsApp: App {
                 .onCompatibleChange(of: scenePhase) { phase in
                     if phase == .active {
                         MainThreadOperationLabels.shared.scoped("scene.active") { model.handleAppBecameActive() }
+                        // Opening the app takes the mark's choices off the Lock Screen card (#6854).
+                        if MarkLockScreenCard.mark != nil { model.showOnMarkCard(nil) }
                         // #4342: Margins to Zotero, a singleton beside the model (never an environment object). It reads
                         // its kept key off the main thread. PaperSourcesState isn't touched here: the quiet check of a key
                         // kept from before #4342 runs when the Zotero page opens, the only place sending can be turned on.

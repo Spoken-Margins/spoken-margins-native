@@ -432,7 +432,7 @@ public enum ListenBackStaleness {
         if now.timeIntervalSince(episode.madeAt) >= maxAge { return .newerWeek }
         let thoughts = Set(episode.thoughtIds)
         let newer = ownMargins.contains { margin in
-            margin.status == "active" && margin.createdAt > episode.madeAt
+            margin.status == "active" && margin.countedAt > episode.madeAt
                 && !thoughts.contains(ListenBackItem.marginKey(margin)) && !ListenBackItem.isThought(marginId: margin.id)
         }
         return newer ? .newerWeek : .fresh

@@ -307,6 +307,7 @@ targets:
         NSCalendarsFullAccessUsageDescription: Spoken Margins reads your calendar on this phone to offer a live session when a meeting is about to start, filled in with its name, who is there and the invite's notes. A meeting's name, people and notes go into its session. They leave the phone when you share that session, and the name also goes with its Margins if you send Margins to Readwise or a notes folder.
         NSMicrophoneUsageDescription: Spoken Margins records your spoken Margins while you listen. Recordings stay on your phone unless you choose to share them.
         NSSpeechRecognitionUsageDescription: Spoken Margins turns your spoken Margins into text so you can search and copy them.
+        NSMotionUsageDescription: Notices a nod or shake so you can mark a passage without your hands.
         NSSupportsLiveActivities: true
         UIBackgroundModes:
           - audio

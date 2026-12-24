@@ -91,7 +91,8 @@ public enum LinkedMarginNote {
     /// at risk of a rewrite.
     public static func source(
         itemID: String, title: String, externalReference: String?, author: String?, noteID: String, stem: String, publisherStem: String?,
-        margins: [(margin: ExportInterjection, person: String?)]? = nil, completedAt: Date? = nil
+        margins: [(margin: ExportInterjection, person: String?)]? = nil, completedAt: Date? = nil,
+        stanceLines: [String: String] = [:]
     ) -> String {
         var properties: [(String, String)] = [("title", MarginNoteFrontmatter.quoted(title))]
         if let publisherStem { properties.append(("publisher", MarginNoteFrontmatter.quoted(VaultNoteNames.link(publisherStem)))) }
@@ -118,6 +119,7 @@ public enum LinkedMarginNote {
             lines += ["## " + named.title, "", fromLine(sourceLink: nil, margin: entry.margin)]
             if let person = entry.person { lines += ["About " + VaultNoteNames.link(person)] }
             lines += ["", withBlockID(words(entry.margin), marginID: entry.margin.id), ""]
+            if let stance = stanceLines[entry.margin.id] { lines += [stance, ""] }
         }
         return lines.joined(separator: "\n")
     }

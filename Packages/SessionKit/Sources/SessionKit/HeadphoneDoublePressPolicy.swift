@@ -10,6 +10,8 @@ import Foundation
 public enum HeadphoneDoublePressAction: String, CaseIterable, Equatable, Sendable {
     case addMargin
     case skipForward
+    /// A silent mark (#6854). A build that predates it reads this value as skip forward.
+    case markPlace
 
     public static let storageKey = "headphoneDoublePressAction"
     public static let `default`: HeadphoneDoublePressAction = .skipForward
@@ -25,6 +27,9 @@ public enum HeadphoneDoublePressAction: String, CaseIterable, Equatable, Sendabl
     }
 
     public var addsMargin: Bool { self == .addMargin }
+
+    /// Whether the double-press is ours, so the next-track command has to stay enabled.
+    public var takesNextTrack: Bool { self != .skipForward }
 }
 
 /// Which remote signal arrived. A headphone double-press is the system "next track" command; the Lock
@@ -48,6 +53,8 @@ public enum HeadphoneDoublePressDecision: Equatable, Sendable {
     case startMargin
     /// End and save the Margin that is recording.
     case endMargin
+    /// Mark the place and leave the sound alone.
+    case markPlace
     case skipForward
     /// Not ours: handle the command as before.
     case passThrough
@@ -69,6 +76,7 @@ public enum HeadphoneDoublePressPolicy {
             switch setting {
             case .addMargin: return .startMargin
             case .skipForward: return .skipForward
+            case .markPlace: return .markPlace
             }
         }
     }

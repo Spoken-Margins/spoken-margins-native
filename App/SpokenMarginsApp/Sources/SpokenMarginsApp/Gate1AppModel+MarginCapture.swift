@@ -653,11 +653,17 @@ extension Gate1AppModel {
         let hadSavedBefore = isOnboardingStepComplete(.firstInterjection) // read before this save marks it (#6809)
         do {
             handItemReturnToHeldVoice(engine) // before the save plays the item under a friend's held voice (#6777)
-            snapshot = try engine.saveWrittenInterjection(captureId: draft.capture.id, text: text)
+            snapshot = try engine.saveWrittenInterjection(captureId: draft.capture.id, text: text, asksForSourceWords: true)
             listeningSignals.writtenMargin(itemId: draft.capture.itemId, text: text)
             marginCapture.closeDraft()
             clearWrittenMarginJournal(captureId: draft.capture.id)
             if draft.priorWasPlaying { streamingSpeechQueue.resumeAfterInterjection() }
+            // A written Margin on audio with no words cached asks for them, as a spoken one does (#6854).
+            if let made = engine.lastSavedWrittenInterjection, made.keepsSourceWords == true,
+               !scheduleSourceWindowContextIfNeeded(for: made) {
+                // Nothing can cut words from this kind of source: say so rather than wait for good.
+                run { snapshot = try $0.sourceWindowContextUnavailable(interjectionId: made.id, sessionId: made.sessionId) }
+            }
             refreshSelectedItemInBackground()
             refreshMarginRowsInBackground(forItem: draft.capture.itemId)
             recordLandmarkClipsForNewestMargin() // #6017

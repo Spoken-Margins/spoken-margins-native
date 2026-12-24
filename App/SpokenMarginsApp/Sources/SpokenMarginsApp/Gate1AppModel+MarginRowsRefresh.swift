@@ -156,6 +156,7 @@ extension Gate1AppModel {
     func removeMarginRows(forItem itemId: String) {
         noteMarginRowsChanged(forItem: itemId)
         applyMarginEntries(MarginCollection.Entries(privateRows: [], sharedRows: []), forItem: itemId)
+        refreshMarks() // its marks leave their lists with it (#6854)
     }
 
     private func publishMarginEntries(_ entries: MarginCollection.Entries) {

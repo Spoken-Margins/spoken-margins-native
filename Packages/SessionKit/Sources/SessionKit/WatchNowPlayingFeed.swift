@@ -54,12 +54,14 @@ public enum WatchNowPlayingFeed {
 
 extension WatchTransport {
     /// The compact command the phone runs for it, the same path as the Lock Screen and the Live Activity.
-    public var compactCommand: CompactControlCommand {
+    /// Nil for a mark, which changes nothing that is playing.
+    public var compactCommand: CompactControlCommand? {
         switch self {
         case .play: return .play
         case .pause: return .pause
         case .skipBack: return .skipBack
         case .skipForward: return .skipForward
+        case .markPlace: return nil
         }
     }
 }

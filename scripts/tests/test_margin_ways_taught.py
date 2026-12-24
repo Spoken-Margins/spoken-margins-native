@@ -36,6 +36,7 @@ WAYS = {
     "Gate2RecordMarginIntent.swift": "lockScreen",
     "Gate2LiveActivityIntents.swift": None,         # plays or skips a friend's Margin; starts none
     "LiveSessionActivity.swift": "mark",
+    "MarkThisPlaceIntent.swift": "mark",            # a silent mark from a shortcut (#6854)
     "SpokenMarginsWatchApp.swift": "watch",
     "LiveSessionController.swift": "say",
     "TodaysMarginsShortcutIntent.swift": None,      # reads Margins; starts none

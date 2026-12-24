@@ -47,7 +47,9 @@ extension Gate1AppModel {
     /// A Margin is recording over a held voice, or waiting on the microphone to. Play and Pause have nothing to act on
     /// until it is saved or cancelled.
     var marginVoiceIsHeldForRecording: Bool {
-        (snapshot.isRecording || isRequestingRecordingPermission) && heldMarginVoice != nil
+        // What a mark meant is recorded away from the source (#6854): nothing starts over the microphone.
+        engine?.isAnsweringMark == true
+            || (snapshot.isRecording || isRequestingRecordingPermission) && heldMarginVoice != nil
     }
 
     /// What sounds over the source, for `WrittenMarginStartPolicy` (#6414). A friend's Margin counts while it is up, even

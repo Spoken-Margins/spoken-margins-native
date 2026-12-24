@@ -49,7 +49,7 @@ struct PlaybackMarginsView: View {
                     Text(MarginsPaneHeader.filterEmptyLine)
                         .foregroundStyle(AppColors.watchSecondary)
                 }
-                if header.showsEmptyOutline { MarginsEmptyOutline() }
+                ItemMarksSection(center: model.markCenter, itemId: source.itemId, showsEmptyOutline: header.showsEmptyOutline)
                 MarginsThreadListView(
                     source: source, threads: shown, mode: weekRow == nil ? .playback : .arrival,
                     playheadMs: weekRow.map { $0.interjection.anchor.mediaTimeMs ?? 0 } ?? model.snapshot.currentMediaTimeMs ?? 0)
@@ -70,6 +70,7 @@ struct PlaybackMarginsView: View {
             // The filing chips show for the whole visit or not at all (#6061, #6478).
             .environment(\.marginFilingScreen, Self.filingScreen(source.itemId))
         }
+        .closesMarkStripOnScroll()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("margins.screen")
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)

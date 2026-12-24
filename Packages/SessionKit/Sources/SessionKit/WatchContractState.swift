@@ -717,7 +717,7 @@ public struct WatchSessionModel: Codable, Equatable, Sendable {
             playing.positionMs = playing.position(at: phoneNow)
             playing.positionAt = phoneNow
             playing.isPlaying = transport == .play
-        case .skipBack, .skipForward:
+        case .skipBack, .skipForward, .markPlace:
             return
         }
         board?.nowPlaying = playing
