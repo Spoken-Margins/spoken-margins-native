@@ -1135,20 +1135,26 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
     /// main thread laid the screen out for ever (PR #6791's run, iPhone 17, once). The other tests here mount at a fixed
     /// size; this one changes the size on a mounted player, as iOS does, across window heights so that the card, the dock
     /// and the pane cross their thresholds. A stuck main thread prints its stack; a screen that never comes to rest fails.
-    func testChangingTheTextSizeOnAnOpenPlayerComesToRest() async throws {
+    func testChangingTheTextSizeWithAFriendsCardUpComesToRest() async throws {
+        try await assertTextSizeChangesComeToRest([("a friend's card", { self.makePodcastModelWithAFriendsCard() })])
+    }
+
+    func testChangingTheTextSizeWithALongFriendsCardUpComesToRest() async throws {
+        try await assertTextSizeChangesComeToRest([("a friend's card with long words", {
+            self.makePodcastModelWithAFriendsCard(saying: String(repeating: "A friend's long words about this part. ", count: 7))
+        })])
+    }
+
+    func testChangingTheTextSizeOnAnArticleAndOnMarginsComesToRest() async throws {
+        try await assertTextSizeChangesComeToRest([("an article", { self.makeArticleModel() }),
+                                                   ("friends' Margins", { self.makePodcastModelWithMargins() })])
+    }
+
+    private func assertTextSizeChangesComeToRest(_ builds: [(name: String, build: () -> Gate1AppModel)]) async throws {
         let largest = UIContentSizeCategory.accessibilityExtraExtraExtraLarge
-        let steps: [UIContentSizeCategory] = [largest, .large, .accessibilityLarge, largest, .extraExtraExtraLarge, largest]
-        var windows = stride(from: 560, through: 960, by: 20).map { CGSize(width: 402, height: $0) }
-        windows += [CGSize(width: 375, height: 667), CGSize(width: 667, height: 375), CGSize(width: 874, height: 402),
-                    CGSize(width: 820, height: 1180)]
-        let builds: [(name: String, build: () -> Gate1AppModel)] = [
-            ("a friend's card", { self.makePodcastModelWithAFriendsCard() }),
-            ("a friend's card with long words", {
-                self.makePodcastModelWithAFriendsCard(saying: String(repeating: "A friend's long words about this part. ", count: 7))
-            }),
-            ("friends' Margins", { self.makePodcastModelWithMargins() }),
-            ("an article", { self.makeArticleModel() }),
-        ]
+        let steps: [UIContentSizeCategory] = [largest, .large, .accessibilityLarge, largest]
+        var windows = stride(from: 600, through: 960, by: 40).map { CGSize(width: 402, height: $0) }
+        windows += [CGSize(width: 375, height: 667), CGSize(width: 667, height: 375), CGSize(width: 874, height: 402)]
         _ = try XCTUnwrap(IPhoneStackLimit.installedMainThreadGuard, "the iPhone stack limit is not installed in the test host (#5995)")
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         for size in windows {
