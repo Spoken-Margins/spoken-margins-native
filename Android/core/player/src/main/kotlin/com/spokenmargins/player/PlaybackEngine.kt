@@ -14,7 +14,11 @@ sealed interface Mode {
     data class Interrupted(val sinceMs: Long) : Mode
 
     /** A Margin is being heard. [then] is [Playing] or [Paused]. [automatic] when playback reached it by itself. */
-    data class InMargin(val id: String, val then: Mode, val automatic: Boolean, val voicePaused: Boolean = false) : Mode
+    data class InMargin(
+        val id: String, val then: Mode, val automatic: Boolean, val voicePaused: Boolean = false,
+        /** The system paused the voice, so it carries on when the audio is given back. */
+        val interrupted: Boolean = false,
+    ) : Mode
 
     /** The listener is making a Margin at [positionMs] / [charStart]. */
     data class Capturing(val then: Mode, val positionMs: Long, val charStart: Int?) : Mode
@@ -62,6 +66,9 @@ class PlaybackEngine(
         private set
 
     private var loaded: Loaded? = null
+
+    /** Set while an item is being read, saying whether it should play once it is. */
+    private var pending: Boolean? = null
     private var sleep: SleepTimer? = null
     private var warned = false
     private var speed = store.speed ?: 1f
@@ -94,12 +101,15 @@ class PlaybackEngine(
     /** Brings back what was loaded when the app was last open, paused, taking no audio focus. */
     suspend fun restore() {
         val id = store.lastItemId ?: return
-        if (loaded == null) load(id, at = null, startPlaying = false)
+        if (loaded != null || pending != null) return
+        if (library.item(id).first() == null) store.lastItemId = null
+        else load(id, at = null, startPlaying = false)
     }
 
     override fun close() {
         if (mode is Mode.Capturing) return
         loadGeneration++ // a load still reading must not bring the item back
+        pending = null
         stopVoice()
         savePlace()
         transport.stop()
@@ -125,11 +135,23 @@ class PlaybackEngine(
 
     private suspend fun load(itemId: String, at: MarginPlace?, startPlaying: Boolean) {
         val generation = ++loadGeneration
-        val item = library.item(itemId).first()
-        val text = if (item?.kind == ItemKind.Text) library.text(itemId) else null
-        val chapters = if (item != null) library.chapters(itemId) else emptyList()
+        pending = startPlaying
+        var item: LibraryItem? = null
+        var text: ItemText? = null
+        var chapters = emptyList<Chapter>()
+        try {
+            item = library.item(itemId).first()
+            if (item?.kind == ItemKind.Text) text = library.text(itemId)
+            if (item != null) chapters = library.chapters(itemId)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (unreadable: Exception) {
+            item = null
+        }
         val constants = rules.constants()
         if (generation != loadGeneration) return // a newer play() took over while this one was reading
+        val start = pending == true
+        pending = null
         if (item == null || (item.kind == ItemKind.Text && text == null)) {
             error = "This item can't be played."
             return publish()
@@ -160,14 +182,19 @@ class PlaybackEngine(
         marginsJob = scope.launch {
             margins.forItem(itemId).collect { next.margins = it }
         }
-        if (startPlaying) start() else publish()
+        if (start) start() else publish()
     }
 
     override fun resume() {
+        // A headset sends Play right after choosing an item: that item starts, not the one it replaces.
+        if (pending != null) {
+            pending = true
+            return
+        }
         when (val at = mode) {
             is Mode.InMargin -> if (at.voicePaused && focus.request()) {
                 voice.resume()
-                become(at.copy(voicePaused = false))
+                become(at.copy(voicePaused = false, interrupted = false))
             }
             is Mode.Capturing, Mode.Playing -> Unit
             else -> {
@@ -190,10 +217,11 @@ class PlaybackEngine(
     }
 
     override fun pause() {
+        if (pending != null) pending = false
         when (val at = mode) {
             is Mode.InMargin -> {
                 voice.pause()
-                become(at.copy(voicePaused = true))
+                become(at.copy(voicePaused = true, interrupted = false))
             }
             is Mode.Capturing -> Unit
             else -> {
@@ -429,15 +457,16 @@ class PlaybackEngine(
                 savePlace()
             }
             is Mode.Interrupted -> if (!transient) become(Mode.Paused)
-            is Mode.InMargin -> {
+            is Mode.InMargin -> if (!at.voicePaused) {
                 voice.pause()
-                become(at.copy(voicePaused = true))
-            }
+                become(at.copy(voicePaused = true, interrupted = transient))
+            } else if (!transient) become(at.copy(interrupted = false))
             else -> Unit
         }
     }
 
     fun onFocusGained() {
+        (mode as? Mode.InMargin)?.takeIf { it.interrupted }?.let { return resume() }
         val at = mode as? Mode.Interrupted ?: return
         scope.launch {
             val there = loaded ?: return@launch
@@ -452,7 +481,10 @@ class PlaybackEngine(
     }
 
     /** Headphones were unplugged or a Bluetooth device left. Nothing resumes by itself after this. */
-    fun onBecomingNoisy() = pause()
+    fun onBecomingNoisy() {
+        pause()
+        (mode as? Mode.InMargin)?.let { become(it.copy(interrupted = false)) }
+    }
 
     // The queue
 

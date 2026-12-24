@@ -38,7 +38,9 @@ class ExoTransport(
     init {
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED && timeline?.complete != false) listener?.onEnded() else listener?.onChanged()
+                // An emptied playlist also reads as ended, and nothing was heard to the end then.
+                val heard = playbackState == Player.STATE_ENDED && player.mediaItemCount > 0 && timeline?.complete != false
+                if (heard) listener?.onEnded() else listener?.onChanged()
             }
 
             override fun onPlayerError(error: PlaybackException) {

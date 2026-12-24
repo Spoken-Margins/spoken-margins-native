@@ -2,7 +2,7 @@ package com.spokenmargins.player
 
 import com.spokenmargins.contracts.*
 import com.spokenmargins.contracts.fakes.Samples
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -167,6 +167,34 @@ class PlaybackEngineTest {
             pass(1_000)
             assertFalse(transport.playing)
         }
+    }
+
+    @Test fun aMarginTheSystemPausedCarriesOnButOneTheListenerPausedDoesNot() = rigTest {
+        margins.all.value = listOf(own(1_000))
+        engine.play(episode)
+        pass(1_300)
+        engine.onFocusLost(transient = true)
+        assertTrue(voice.paused)
+        engine.onFocusGained()
+        assertFalse(voice.paused)
+        engine.onFocusLost(transient = true)
+        engine.onBecomingNoisy()
+        engine.onFocusGained()
+        assertTrue(voice.paused)
+    }
+
+    @Test fun playRightAfterChoosingAnItemStartsThatItemAndPauseStopsItStarting() = rigTest {
+        engine.play(episode)
+        engine.pause()
+        library.textDelay = 1_000
+        scope.launch { engine.play(article) }
+        pass(0)
+        engine.resume()
+        assertFalse("the item being replaced must not start", transport.playing)
+        engine.pause()
+        pass(2_000)
+        assertEquals(article, state.itemId)
+        assertFalse(transport.playing)
     }
 
     @Test fun refusedFocusPlaysNothingAndSaysSo() = rigTest {

@@ -30,6 +30,30 @@ class ExoTransportTest {
         assertTrue(condition())
     }
 
+    @Test fun replacingOrUnloadingASourceNeverCountsAsHearingItToTheEnd() {
+        val scope = CoroutineScope(Dispatchers.Main + Job())
+        val cache = File.createTempFile("narration", "").apply { delete() }
+        val transport = ExoTransport(RuntimeEnvironment.getApplication(), scope, FakeNarration(), cache)
+        var ended = 0
+        transport.listener = object : SourceTransport.Listener {
+            override fun onEnded() { ended++ }
+            override fun onError(message: String) = Unit
+            override fun onChanged() = Unit
+        }
+        try {
+            transport.load(Source.Narrated("a", text, 0), 0)
+            await { transport.spoken == (0 until text.length) }
+            transport.load(Source.Recording("b", "https://example.invalid/a.mp3", 9_000), 1_000)
+            shadowOf(Looper.getMainLooper()).idle()
+            transport.stop()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(0, ended)
+        } finally {
+            transport.release()
+            scope.cancel()
+        }
+    }
+
     @Test fun narrationBecomesAFileOnTheListenersClockAndStopClearsIt() {
         val scope = CoroutineScope(Dispatchers.Main + Job())
         val cache = File.createTempFile("narration", "").apply { delete() }

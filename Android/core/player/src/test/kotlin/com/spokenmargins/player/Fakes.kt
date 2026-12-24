@@ -86,8 +86,18 @@ class MemoryStore : PlaceStore {
     override var speed: Float? = null
 }
 
+/** The sample Library, with text that can be slow to read. */
+class SlowLibrary(private val inner: FakeLibrary = FakeLibrary()) : LibraryRepository by inner {
+    var textDelay = 0L
+    override val items = inner.items
+    override suspend fun text(itemId: String): ItemText? {
+        delay(textDelay)
+        return inner.text(itemId)
+    }
+}
+
 class Rig(private val test: TestScope, val store: MemoryStore = MemoryStore()) {
-    val library = FakeLibrary()
+    val library = SlowLibrary()
     val margins = FakeMargins().apply { all.value = emptyList() }
     val settings = FakeSettings()
     val transport = FakeTransport { test.testScheduler.currentTime }
