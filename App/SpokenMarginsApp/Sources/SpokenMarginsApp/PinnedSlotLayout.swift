@@ -1,3 +1,4 @@
+import SessionKit
 import SwiftUI
 
 /// Offers its content no more than `maxHeight` and is as tall as the content then is. `.frame(maxHeight:)` would instead
