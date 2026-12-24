@@ -5,6 +5,8 @@ import SessionKit
 enum PlayerHandlers {
     struct Rules: Encodable {
         let mediaStepBackMs: Int, finishedPercent: Int, atEndPercent: Int
+        /// How much of the source comes before a Margin in "Hear them first".
+        let reviewLeadInMs: Int
         /// The two-note chime before a friend's Margin, as a WAV file.
         let chimeWav: String
         /// The soft sound a minute before the sleep timer stops, as the iPhone's.
@@ -96,7 +98,8 @@ enum PlayerHandlers {
     static let table: [String: CoreHandler] = [
         "player.rules": method { (_: Nothing) in
             Rules(mediaStepBackMs: MarginRejoin.mediaStepBackMs, finishedPercent: ItemFinishedRule.listenedPercent,
-                  atEndPercent: ItemFinishedRule.atEndPercent, chimeWav: SharedMarginCue.doubleChimeWAVData().base64EncodedString(),
+                  atEndPercent: ItemFinishedRule.atEndPercent,
+                  reviewLeadInMs: MarginMomentSequence.reviewLeadInMs, chimeWav: SharedMarginCue.doubleChimeWAVData().base64EncodedString(),
                   sleepWarningWav: PlaybackStartChime.wavData().base64EncodedString())
         },
         "player.sentenceStart": method { (input: Sentence) in

@@ -30,6 +30,12 @@ private sealed interface SleepTimer {
     data object EndOfItem : SleepTimer
 }
 
+/**
+ * "Hear them first": the Margins still to come, the one playback is running up to, and the listener's own place, which
+ * stays the saved one until the review is over.
+ */
+private data class Review(val queue: List<Margin>, val back: MarginPlace, val thenContinue: Boolean, val target: Margin? = null)
+
 private class Loaded(
     val item: LibraryItem, val text: ItemText?, var chapters: List<Chapter>,
     /** A file made to be heard once: not in the Library, and nothing about it is remembered. */
@@ -92,6 +98,10 @@ class PlaybackEngine(
     private var speed = store.speed ?: 1f
     private var loadGeneration = 0
     private var loading: Job? = null
+    private var review: Review? = null
+
+    /** Margins "Listen without them" goes past, for as long as the item stays loaded. */
+    private var skipped = emptySet<String>()
     private var marginsJob: Job? = null
     private var voiceJob: Job? = null
 
@@ -146,6 +156,8 @@ class PlaybackEngine(
         pending = null
         stopVoice()
         savePlace()
+        review = null
+        skipped = emptySet()
         transport.stop()
         focus.abandon()
         marginsJob?.cancel()
@@ -164,6 +176,7 @@ class PlaybackEngine(
         if (there?.item?.id != itemId) return load(itemId, at, startPlaying = true)
         pending = null
         endMargin()
+        abandonReview()
         if (at != null) jump(there, at.mediaTimeMs, at.charStart)
         else if (atEnd()) jump(there, 0, 0)
         start()
@@ -174,6 +187,7 @@ class PlaybackEngine(
         loadGeneration++ // a load still reading must not take over from this
         pending = null
         savePlace()
+        review = null
         endMargin()
         become(Mode.Paused)
         marginsJob?.cancel()
@@ -223,9 +237,13 @@ class PlaybackEngine(
             return publish()
         }
         savePlace()
+        review = null
         endMargin()
         become(Mode.Paused)
-        if (itemId != loaded?.item?.id) endMix()
+        if (itemId != loaded?.item?.id) {
+            endMix()
+            skipped = emptySet()
+        }
         val next = Loaded(item, text, chapters)
         val saved = store.place(itemId)?.takeUnless { it.atEnd(constants.atEndPercent) }
         loaded = next
@@ -302,6 +320,7 @@ class PlaybackEngine(
     override fun seekTo(positionMs: Long) {
         val there = loaded ?: return
         if (mode is Mode.Capturing) return
+        review = null // the listener moved: here is the place now
         leaveMargin()
         val end = transport.durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE
         val target = positionMs.coerceIn(0, end)
@@ -315,6 +334,7 @@ class PlaybackEngine(
     override fun seekToChar(charStart: Int) {
         val there = loaded?.takeIf { it.text != null } ?: return
         if (mode is Mode.Capturing) return
+        review = null
         leaveMargin()
         jump(there, null, charStart)
         publish()
@@ -493,9 +513,68 @@ class PlaybackEngine(
             val then = after(mode)
             stopVoice()
             transport.pause()
+            abandonReview()
             waiting = emptyList()
             hear(listOf(margin), then, automatic = false)
         }
+    }
+
+    override suspend fun reviewMargins(itemId: String, marginIds: List<String>, thenContinue: Boolean) {
+        if (mode is Mode.Capturing) return
+        if (loaded?.item?.id != itemId) load(itemId, at = null, startPlaying = false)
+        val there = loaded?.takeIf { it.item.id == itemId } ?: return
+        val all = margins.forItem(itemId).first()
+        if (loaded !== there || mode is Mode.Capturing) return
+        there.margins = all
+        endMargin()
+        transport.pause()
+        become(Mode.Paused)
+        val chosen = marginIds.mapNotNull { id -> all.find { it.id == id && there.placeOf(it) != null } }
+        if (chosen.isEmpty()) return if (thenContinue) start() else publish()
+        val back = review?.back ?: if (there.text == null) MarginPlace(mediaTimeMs = transport.positionMs)
+        else MarginPlace(charStart = transport.spoken?.first ?: store.place(itemId)?.charStart ?: 0)
+        review = Review(chosen, back, thenContinue)
+        nextInReview(there)
+    }
+
+    override suspend fun playWithout(itemId: String, marginIds: List<String>) {
+        if (mode is Mode.Capturing) return
+        play(itemId)
+        if (loaded?.item?.id == itemId) skipped = marginIds.toSet()
+    }
+
+    /** Goes to the run-up of the next Margin, or back to the listener's place when there are no more. */
+    private suspend fun nextInReview(there: Loaded) {
+        val now = review ?: return
+        val margin = now.queue.firstOrNull()
+        if (margin == null) {
+            abandonReview()
+            return if (now.thenContinue) start() else publish()
+        }
+        val leadInMs = rules.constants().reviewLeadInMs
+        val text = there.text?.text
+        // In text the run-up is as many characters as are read in that time, from the start of their sentence.
+        val start = text?.let {
+            rules.sentenceStart(it, (there.placeOf(margin)!!.toInt() - (leadInMs / NarrationTimeline.MS_PER_CHAR).toInt()).coerceAtLeast(0))
+        }
+        if (loaded !== there || review !== now || mode is Mode.Capturing) return
+        jump(there, there.placeOf(margin)!! - leadInMs, start)
+        review = now.copy(queue = now.queue.drop(1), target = margin)
+        start()
+    }
+
+    /** Ends a review, putting playback back at the listener's own place. */
+    private fun abandonReview() {
+        val over = review ?: return
+        review = null
+        loaded?.let { jump(it, over.back.mediaTimeMs, over.back.charStart) }
+    }
+
+    private fun reachedInReview(margin: Margin) {
+        transport.pause()
+        review = review?.copy(target = null)
+        become(Mode.InMargin(margin.id, Mode.Playing, automatic = true))
+        hear(listOf(margin), Mode.Playing, automatic = true)
     }
 
     override fun stopMargin() {
@@ -558,7 +637,12 @@ class PlaybackEngine(
     }
 
     private fun finishMargin(then: Mode) {
-        if (then == Mode.Playing) start() else become(Mode.Paused)
+        val there = loaded
+        // In a review each Margin leads on to the next one.
+        if (review != null && review?.target == null && there != null && then == Mode.Playing) {
+            become(Mode.Paused)
+            scope.launch { nextInReview(there) }
+        } else if (then == Mode.Playing) start() else become(Mode.Paused)
     }
 
     private fun after(mode: Mode): Mode = when (mode) {
@@ -572,7 +656,14 @@ class PlaybackEngine(
     private fun cross(there: Loaded) {
         val place = if (there.text == null) transport.positionMs else transport.spoken?.first?.toLong() ?: return
         if (place <= there.passed) return
+        review?.let { going ->
+            there.passed = place
+            val target = going.target ?: return
+            if (there.placeOf(target)?.let { it <= place } == true) reachedInReview(target)
+            return
+        }
         val reached = there.margins
+            .filter { it.id !in skipped }
             .filter { there.placeOf(it)?.let { at -> at > there.passed && at <= place } == true }
             .sortedWith(compareBy({ there.placeOf(it) }, { it.createdAt }))
         there.passed = place
@@ -697,6 +788,8 @@ class PlaybackEngine(
 
     private suspend fun ended() {
         val there = loaded ?: return
+        // A Margin past the last thing said still gets its turn.
+        review?.target?.let { return reachedInReview(it) }
         val timer = sleep
         transport.pause()
         become(Mode.Paused)
@@ -834,6 +927,7 @@ class PlaybackEngine(
 
     private fun savePlace(ended: Boolean = false) {
         val there = loaded?.takeUnless { it.episode } ?: return
+        if (review != null) return // the review is a visit: the listener's place is where they left
         val duration = transport.durationMs
         val position = if (ended) duration else transport.positionMs
         val char = if (there.text == null) null else if (ended) there.text.text.length else transport.spoken?.first

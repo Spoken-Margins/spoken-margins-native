@@ -15,7 +15,7 @@ interface PlaybackRules {
     suspend fun sleepPhase(remainingMs: Long?, chapter: Int?, chapterStartsMs: List<Long>, positionMs: Long): SleepPhase
 
     @Serializable
-    data class Constants(val mediaStepBackMs: Long, val finishedPercent: Int, val atEndPercent: Int, val chimeWav: String, val sleepWarningWav: String)
+    data class Constants(val mediaStepBackMs: Long, val finishedPercent: Int, val atEndPercent: Int, val reviewLeadInMs: Long, val chimeWav: String, val sleepWarningWav: String)
 
     @Serializable
     data class SleepPhase(val phase: String, val volume: Float)

@@ -472,4 +472,53 @@ class PlaybackEngineTest {
         pass(200)
         assertEquals(Samples.article.id, seen)
     }
+
+    private fun friends(vararg at: Long) = at.mapIndexed { index, ms ->
+        Margin("f$index", episode, place = MarginPlace(mediaTimeMs = ms), createdAt = "2026-12-23T00:00:0${index}Z",
+            audioPath = "/m/$index.m4a", senderName = "Sam", heard = false)
+    }
+
+    @Test fun hearThemFirstPlaysEachAfterItsLeadInThenReturns() = rigTest {
+        store.savePlace(episode, SavedPlace(200_000, null, 1_800_000, false))
+        margins.all.value = friends(60_000, 120_000)
+        engine.reviewMargins(episode, listOf("f0", "f1"), thenContinue = true)
+        assertEquals(40_000L, transport.positionMs)
+        assertTrue(transport.playing)
+        pass(20_300)
+        assertEquals("f0", (engine.mode as Mode.InMargin).id)
+        pass(2_300)
+        assertTrue("the second one's run-up", transport.positionMs in 100_000L..101_000L)
+        assertEquals("the saved place is not the review's", 200_000L, store.place(episode)!!.positionMs)
+        pass(22_500)
+        assertTrue("back where the listener was", transport.positionMs in 200_000L..202_000L)
+        assertTrue(transport.playing)
+        assertEquals(2, voice.heard.size)
+    }
+
+    @Test fun hearThemFirstCanPauseAtTheEnd() = rigTest {
+        margins.all.value = friends(30_000)
+        engine.reviewMargins(episode, listOf("f0"), thenContinue = false)
+        pass(23_000)
+        assertFalse(transport.playing)
+        assertEquals(0L, transport.positionMs)
+    }
+
+    @Test fun movingDuringAReviewEndsIt() = rigTest {
+        margins.all.value = friends(30_000)
+        engine.reviewMargins(episode, listOf("f0"), thenContinue = false)
+        engine.seekTo(500_000)
+        pass(40_000)
+        assertTrue(transport.playing)
+        assertTrue(voice.heard.isEmpty())
+        assertTrue(store.place(episode)!!.positionMs >= 500_000)
+    }
+
+    @Test fun listenWithoutThemGoesPastAndLeavesThemUnheard() = rigTest {
+        margins.all.value = friends(2_000)
+        engine.playWithout(episode, listOf("f0"))
+        pass(5_000)
+        assertTrue(voice.heard.isEmpty())
+        assertTrue(transport.playing)
+        assertFalse(margins.all.value.single().heard)
+    }
 }
