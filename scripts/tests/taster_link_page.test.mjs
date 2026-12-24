@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { parseHTML } from "linkedom";
 import { GO_AT_ONCE, start } from "../../Site/t/page.js";
-import { findTaster, packIdFromHash, passageUrl, plan } from "../../Site/t/taster.js";
+import { findTaster, openingWords, packIdFromHash, passageUrl, plan } from "../../Site/t/taster.js";
 
 const catalog = JSON.parse(readFileSync(new URL("../../Site/onboarding/catalog/v1/catalog.json", import.meta.url), "utf8"));
 const html = readFileSync(new URL("../../Site/t/index.html", import.meta.url), "utf8");
@@ -59,6 +59,7 @@ test("#6514: every catalog taster's address is the web arrival's, once its rule 
   const web = await import(webRule.href);
   for (const pack of catalog.packs.filter((p) => p.taster)) {
     assert.equal(passageUrl(pack.taster), web.passageUrl({ ...pack.taster, pack: pack.id }), pack.id);
+    assert.equal(openingWords(pack.taster), web.openingWords(pack.taster), pack.id);
   }
 });
 
@@ -129,6 +130,7 @@ test("#6514: the fallback card carries the passage in a link the friend taps", a
   assert.equal(link.getAttribute("aria-label"), `Read from that part: ${pack.taster.title}, ${pack.taster.source}`);
   assert.equal(document.getElementById("card-title").textContent, pack.taster.title);
   assert.equal(document.getElementById("card-note").textContent, pack.taster.note);
+  assert.equal(document.getElementById("card-starts").textContent, "It starts: “So how does anyone ever develop a value…”");
 });
 
 test("#6514: the page runs no inline script (the site's CSP) and sends no referrer to the writer", () => {

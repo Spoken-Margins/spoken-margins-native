@@ -56,6 +56,16 @@ export function passageUrl(taster) {
   return `${base}#:~:text=${fragment}`;
 }
 
+/**
+ * The passage's first words, as the fallback card shows them: the web arrival's `openingWords` rule (#6514), for a
+ * browser that opens the writer's page at the top (Safari on iOS does on some Substack pages).
+ */
+export function openingWords(taster, count = 8) {
+  const words = taster.quote.normalize("NFC").replace(/\s+/g, " ").trim().split(" ");
+  const head = words.slice(0, count).join(" ");
+  return words.length > count ? `${head.replace(/[,;:.!?]+$/, "")}…` : head;
+}
+
 /** What the page does with a link: go to the writer's page, or say the taster isn't available. */
 export function plan(hash, catalog) {
   const taster = findTaster(catalog, packIdFromHash(hash));

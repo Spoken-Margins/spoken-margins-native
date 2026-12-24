@@ -1,7 +1,7 @@
 // The /t/ page's browser side (#6514): reads the catalog, then replaces itself with the writer's page at the passage.
 // `document` and `env` are passed in, so a test can drive it with a fake DOM. The last lines are the only code that
 // touches the real browser.
-import { plan } from "./taster.js";
+import { openingWords, plan } from "./taster.js";
 
 /**
  * Go straight to the writer's page (true), or show one "Read from that part" link the friend taps (false). The
@@ -38,6 +38,7 @@ function showCard(document, next) {
   document.getElementById("card-source").textContent = next.taster.source ?? "";
   document.getElementById("card-title").textContent = next.taster.title ?? "";
   document.getElementById("card-note").textContent = next.taster.note ?? "";
+  document.getElementById("card-starts").textContent = `It starts: “${openingWords(next.taster)}”`;
   const link = document.getElementById("card-link");
   link.setAttribute("href", next.url);
   link.setAttribute("aria-label", `Read from that part: ${next.taster.title}, ${next.taster.source}`);
