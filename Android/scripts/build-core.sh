@@ -14,8 +14,8 @@ for abi in "${@:-host}"; do
     *) echo "unknown ABI $abi" >&2; exit 2 ;;
   esac
   triple="$arch-unknown-linux-android28"
-  # An empty pkg-config path: the host's zlib entry would put this computer's own libraries on the phone's link line.
-  build=(env SM_ANDROID=1 PKG_CONFIG_LIBDIR=/nonexistent swift build -c release --product smcore --scratch-path ".build/android-$abi"
+  # Our own zlib entry: the host's would put this computer's own libraries on the phone's link line.
+  build=(env SM_ANDROID=1 PKG_CONFIG_PATH="$ROOT/Android/scripts/pkgconfig" swift build -c release --product smcore --scratch-path ".build/android-$abi"
     --swift-sdk "swift-$SM_SWIFT_VERSION-RELEASE_android" --triple "$triple" --static-swift-stdlib)
   "${build[@]}"
   out="$ROOT/Android/core/bridge/src/main/jniLibs/$abi"
