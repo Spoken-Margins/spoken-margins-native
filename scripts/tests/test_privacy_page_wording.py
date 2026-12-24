@@ -46,7 +46,7 @@ ANDROID_APPROVED = {
     "Your access token or key is locked with a key held in Android's Keystore.":
         ("core/data/src/main/kotlin/com/spokenmargins/data/notes/AndroidNotes.kt", "KeystoreSecretStore("),
     "It can't make share links or answer through one":
-        ("core/data/src/main/kotlin/com/spokenmargins/data/sharing/SwiftSharing.kt", "canCreateLinks = false"),
+        ("app/build.gradle.kts", 'gradleProperty("smPlayCloudProject").getOrElse("0")'),
 }
 CALENDAR = ("A meeting's name, people and notes go into its session. They leave the phone when you share that session, and the "
             "name also goes with its Margins if you send Margins to Readwise or a notes folder.")
