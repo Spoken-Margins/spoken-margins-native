@@ -1,6 +1,9 @@
 package com.spokenmargins.margins
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -95,6 +98,7 @@ internal fun MarginsContent(services: Services, navigator: Navigator, listenBack
     val scope = scopeFrom(scopeKey)
     val scoped = rememberCoroutineScope()
     val context = LocalContext.current
+    val exporter = rememberExporter(services)
     val chapters = remember { mutableStateMapOf<String, List<Chapter>>() }
     val shown = remember(margins, items, collections, filter, scope, query) {
         groups(margins, items, collections, filter, scope, query)
@@ -204,11 +208,15 @@ internal fun MarginsContent(services: Services, navigator: Navigator, listenBack
                             if (services.player.state.value.itemId != null) navigator.openNowPlaying() else navigator.openAdd()
                         })
                 }
+                exporter.error?.let { problem ->
+                    item("export-error") { Text(problem, Modifier.semantics { liveRegion = LiveRegionMode.Assertive }) }
+                }
                 for (group in shown) {
                     item("head-${group.itemId}") {
                         GroupHeading(group, inLibrary = items.any { it.id == group.itemId },
                             open = { navigator.openItem(group.itemId) },
-                            share = if (filter == MarginFilter.Shared) null else ({ navigator.openShare(group.itemId) }))
+                            share = if (filter == MarginFilter.Shared) null else ({ navigator.openShare(group.itemId) }),
+                            export = if (filter == MarginFilter.Shared) null else ({ exporter.item(group.itemId) }))
                         if (filter != MarginFilter.Shared) {
                             val answered = margins.filter { it.itemId == group.itemId && it.isFriends }.mapTo(mutableSetOf()) { it.id }
                             val replies = group.rows.filter { it.margin.replyToId in answered }
@@ -288,7 +296,7 @@ private fun ScopeRow(
 }
 
 @Composable
-private fun GroupHeading(group: MarginGroup, inLibrary: Boolean, open: () -> Unit, share: (() -> Unit)?) {
+private fun GroupHeading(group: MarginGroup, inLibrary: Boolean, open: () -> Unit, share: (() -> Unit)?, export: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth().padding(top = 16.dp), verticalAlignment = Alignment.Top) {
         Column(
             Modifier.weight(1f).touchTarget
@@ -299,6 +307,7 @@ private fun GroupHeading(group: MarginGroup, inLibrary: Boolean, open: () -> Uni
             Text(if (inLibrary) itemLine(group.count, group.newCount, group.newest) else "Not in your Library",
                 style = MaterialTheme.typography.bodySmall, color = MarginTheme.colors.secondaryText)
         }
+        if (export != null) IconButton(onClick = export) { Icon(Icons.Outlined.Description, "Export Margins from ${group.title}") }
         if (share != null) IconButton(onClick = share) { Icon(Icons.Outlined.IosShare, "Share Margins from ${group.title}") }
     }
 }

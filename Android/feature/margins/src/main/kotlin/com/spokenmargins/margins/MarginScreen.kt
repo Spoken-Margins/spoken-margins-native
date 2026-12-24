@@ -20,6 +20,7 @@ import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FindInPage
@@ -74,6 +75,7 @@ fun MarginScreen(services: Services, navigator: Navigator, marginId: String) {
     val player by services.player.state.collectAsState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val exporter = rememberExporter(services)
     var deleted by rememberSaveable(marginId) { mutableStateOf(false) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
@@ -220,6 +222,10 @@ fun MarginScreen(services: Services, navigator: Navigator, marginId: String) {
                 if (!margin.transcribing) Action(if (margin.isSpoken) "Correct the words" else if (margin.isBareMark) "Write on it" else "Edit", Icons.Outlined.Edit) {
                     editing = margin.text.orEmpty()
                 }
+            }
+            if (!margin.isFriends && !margin.isBareMark && !margin.transcribing) {
+                Action("Export this Margin", Icons.Outlined.Description) { exporter.margin(margin.id) }
+                exporter.error?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Assertive }) }
             }
             if (item != null) Action("Open the source", Icons.Outlined.FindInPage) { navigator.openItem(margin.itemId) }
             if (margin.isFriends) {

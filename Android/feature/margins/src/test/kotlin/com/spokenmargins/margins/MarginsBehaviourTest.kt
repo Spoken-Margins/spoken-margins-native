@@ -2,6 +2,10 @@ package com.spokenmargins.margins
 
 import android.Manifest
 import android.app.Application
+import com.spokenmargins.contracts.WrittenFile
+import com.spokenmargins.contracts.NotesRepository
+import android.net.Uri
+import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -210,6 +214,29 @@ class MarginScreensTest {
         compose.onNodeWithText("Undo").performClick()
         compose.waitForIdle()
         assertTrue(services.margins.all.value.any { it.id == "margin-1" })
+    }
+
+    @Test fun exportingAVoiceMarginAsksAndTextOnlySharesTheNoteAlone() {
+        val notes = object : NotesRepository by NotesRepository.Unavailable {
+            override suspend fun exportMargin(marginId: String) = listOf(
+                WrittenFile("/a.m4a", "audio/mp4", uri = "content://x/a.m4a"), WrittenFile("/a.md", "text/markdown", uri = "content://x/a.md"))
+        }
+        val withNotes = object : Services by services { override val notes = notes }
+        show { MarginScreen(withNotes, navigator, "margin-1") }
+        compose.onNodeWithText("Export this Margin").performScrollTo().performClick()
+        compose.onNodeWithText("Text only").performClick()
+        compose.waitForIdle()
+        val sent = shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity
+            .getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!
+        assertEquals(Intent.ACTION_SEND, sent.action)
+        assertEquals("content://x/a.md", sent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java).toString())
+        assertTrue(sent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+    }
+
+    @Test fun anExportThatFailsSaysWhy() {
+        show { MarginScreen(services, navigator, "margin-1") }
+        compose.onNodeWithText("Export this Margin").performScrollTo().performClick()
+        compose.onNodeWithText("Notes and exports aren't available here.").assertExists()
     }
 
     @Test fun replyingFromAFriendsMarginOpensCaptureForIt() {

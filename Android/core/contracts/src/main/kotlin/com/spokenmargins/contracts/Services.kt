@@ -12,6 +12,7 @@ interface Services {
     val transcriber: Transcriber
     val sharing: SharingRepository
     val settings: SettingsRepository
+    val notes: NotesRepository get() = NotesRepository.Unavailable
 }
 
 /** Where a screen can send the listener. `:app` implements it, so features never depend on each other. */
