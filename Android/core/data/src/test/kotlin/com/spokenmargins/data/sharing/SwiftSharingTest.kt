@@ -25,10 +25,12 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import java.io.File
 
 /** Real packets through the real Swift core: nothing here is faked but the network and Android's audio reader. */
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
 class SwiftSharingTest {
     @get:Rule val folder = TemporaryFolder()
 
@@ -51,27 +53,25 @@ class SwiftSharingTest {
 
     private fun fields(vararg pairs: Pair<String, String>) = JsonObject(pairs.associate { it.first to JsonPrimitive(it.second) })
 
-    @Test fun aFileWithItsTextArrivesAsAnItemWithAFriendsVoice() = runBlocking {
+    /** The fixture's page is on example.com, so this adds the episode from the file's own reference. */
+    @Test fun aFriendsEpisodeArrivesWithTheirVoice() = runBlocking {
         val preview = sharing.preview(fixture("web-voice"))
+        assertEquals("podcast", preview.needs)
         assertTrue(preview.marginCount > 0)
         assertTrue(preview.spokenCount > 0)
         assertTrue(preview.margins.any { it.audioPath != null && File(it.audioPath!!).length() > 0 })
 
-        val layer = sharing.accept(preview.path, if (preview.needs == "ownCopy") addOwnCopy(preview.itemTitle) else null)
+        val layer = sharing.accept(preview.path)
 
         assertEquals(preview.marginCount, layer.marginCount)
         assertEquals(preview.marginCount, layer.unheardCount)
         assertEquals(listOf(layer.id), sharing.layers.first().map { it.id })
+        assertEquals(preview.playableURL, items().single().mediaURL)
         val margins = sharing.layerMargins(layer.id)
-        // The voices are kept, so a friend can still be heard after the preview's cache is cleared.
+        // The voices are kept, so a friend can still be heard after the preview's copy is cleared.
         File(context.cacheDir, "sharing-incoming").deleteRecursively()
         assertTrue(margins.filter { it.audioPath != null }.all { File(it.audioPath!!).exists() })
         assertTrue(margins.all { it.placement.isNotBlank() })
-    }
-
-    private suspend fun addOwnCopy(title: String): String? {
-        fail("the voice fixture should carry its text, not need a copy of $title")
-        return null
     }
 
     @Test fun openingTheSameFileTwiceKeepsOneCopy() = runBlocking {
@@ -93,12 +93,16 @@ class SwiftSharingTest {
         assertEquals(1, sharing.layers.first().size)
     }
 
-    @Test fun aHiddenSenderIsGoneAndCanBeShownAgain() = runBlocking {
+    /** Web files carry no sender id. Hiding one by id is covered in bridge/Tests, with a file that has one. */
+    @Test fun aSenderWithNoIdCannotBeHidden() = runBlocking {
         val layer = sharing.accept(fixture("web-voice"))
-        if (!layer.canHide) return@runBlocking
-        sharing.hideSender(layer.id)
-        assertTrue(sharing.layers.first().isEmpty())
-        sharing.unhideSender(sharing.hiddenSenders.first().single().senderId)
+        assertTrue(!layer.canHide)
+        try {
+            sharing.hideSender(layer.id)
+            fail()
+        } catch (error: SharingException) {
+            assertEquals("cannot_hide", error.code)
+        }
         assertEquals(1, sharing.layers.first().size)
     }
 
@@ -111,10 +115,9 @@ class SwiftSharingTest {
     }
 
     @Test fun aFileNeedingTheListenersCopySaysSo() = runBlocking {
-        val needsCopy = fixtures.listFiles()!!.filter { it.extension == "spokenmargins" }
-            .firstOrNull { sharing.preview(it.path).needs == "ownCopy" } ?: return@runBlocking
+        assertEquals("ownCopy", sharing.preview(fixture("app-parent")).needs)
         try {
-            sharing.accept(needsCopy.path)
+            sharing.accept(fixture("app-parent"))
             fail()
         } catch (error: SharingException) {
             assertEquals("needs_item", error.code)

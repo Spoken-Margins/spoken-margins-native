@@ -325,6 +325,10 @@ enum PacketHandlers {
             guard let fallback = SharedPodcastResolutionPolicy.packageReferenceResolution(item: item, request: request) else { throw error }
             result = fallback
         }
+        // A page that has no audio any more leaves nothing to confuse the packet's own file with.
+        if result.foundNoAudio, let fallback = SharedPodcastResolutionPolicy.packageReferenceResolution(item: item, request: request) {
+            result = fallback
+        }
         result = try SharedPodcastResolutionPolicy.settle(result, item: item, request: request).result
         let profile = RuntimeCapabilityProfile(id: "android", displayName: "Android", capabilities: ["sync": ["canonical_persistence"]])
         let engine = SessionEngine(profile: profile, repository: store)

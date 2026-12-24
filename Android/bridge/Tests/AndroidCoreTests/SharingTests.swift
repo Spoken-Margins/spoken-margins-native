@@ -77,6 +77,14 @@ extension CoreDispatchTests {
         let kept = try #require(margins.first?["audioPath"] as? String)
         #expect(try Data(contentsOf: URL(fileURLWithPath: kept)) == Data(contentsOf: voice))
 
+        // Hidden, they're gone from the list; shown again, they're back. Nothing was deleted.
+        _ = try await reply("sharing.hide", ["layerId": layer["id"] as Any])
+        #expect((try await reply("sharing.layers", [:]) as? [Any])?.isEmpty == true)
+        let hidden = try #require((try await reply("sharing.hidden", [:]) as? [[String: Any]])?.first)
+        #expect(hidden["name"] as? String == "Dana")
+        _ = try await reply("sharing.unhide", ["senderId": hidden["senderId"] as Any])
+        #expect((try await reply("sharing.layers", [:]) as? [Any])?.count == 1)
+
         // Their answer, sent back, lands on the sender's own item.
         let friendStore = try CoreContext.current().store
         let itemId = try #require(layer["itemId"] as? String)
