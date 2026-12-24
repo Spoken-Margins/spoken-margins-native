@@ -139,6 +139,16 @@ final class ShareSheetRoutingTests: XCTestCase {
         assertLink(result, "https://example.com/story", safari: "http://example.com/story")
     }
 
+    /// A feed link in text must be alone, and two links are the listener's own words: neither is cut down to one link.
+    func testAFeedLinkInANoteAndTwoLinksStayText() throws {
+        for shared in ["Listen: feed://example.com/f.rss", "http://a.co/x http://b.co/y"] {
+            let result = try route([textProvider(shared)], into: try folder("destination"))
+
+            guard case .success(.sharedText(let payload)) = result else { return XCTFail("expected text for \(shared), got \(result)") }
+            XCTAssertEqual(payload.text, shared)
+        }
+    }
+
     func testAnHTTPPDFLinkIsSentAsHTTPS() throws {
         let result = try route([linkProvider("http://example.com/paper.pdf")], into: try folder("destination"))
 

@@ -130,7 +130,11 @@ extension Gate1AppModel {
             importState: sourceLinkImportState, offerShown: true, sharedItemsAdded: addedItemCount
         ) else { return }
         let typed = sourceLinkURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        if PasteIntake.webLink(in: typed) == offer.url || URL(string: typed) == offer.url { sourceLinkURL = "" }
+        // A link typed as http was opened, and may be offered, as https (#6533).
+        let secure = SecureWebLink(typed)?.url
+        if PasteIntake.webLink(in: typed) == offer.url || URL(string: typed) == offer.url || secure == offer.url {
+            sourceLinkURL = ""
+        }
         sourceLinkSafariOffer = nil
         sourceLinkImportMessage = "Source added."
         sourceLinkImportState = "success"
