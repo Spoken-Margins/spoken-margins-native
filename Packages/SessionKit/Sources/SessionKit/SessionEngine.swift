@@ -3910,7 +3910,8 @@ public final class SessionEngine {
     public func restoreInterjection(interjectionId: String, sessionId: String? = nil) throws -> SessionSnapshot {
         try updateInterjection(interjectionId, sessionId: sessionId) { interjection in
             guard interjection.status == "deleted" else { return }
-            let waiting = interjection.mark != nil && interjection.mark?.answeredAt == nil
+            // A tapped point is a Margin from the start, answered or not (#6854).
+            let waiting = interjection.mark != nil && interjection.mark?.answeredAt == nil && interjection.answersStop == nil
             interjection.status = waiting ? Interjection.markStatus : "active"
         }
         publish(status: snapshot.status, phase: snapshot.phase)

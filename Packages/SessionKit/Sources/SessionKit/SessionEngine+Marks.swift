@@ -88,7 +88,7 @@ extension SessionEngine {
     public func setMarkStance(_ stance: MarkStance?, id: String, sessionId: String) throws {
         try updateInterjection(id, sessionId: sessionId) { interjection in
             // A tapped point's words are its stance, so they follow it until the listener says more.
-            if interjection.isPointAwaitingWords, let stance {
+            if interjection.isOpenPoint, let stance {
                 interjection.transcript = stance.title
                 interjection.displayText = stance.title
             }
@@ -211,7 +211,7 @@ extension SessionEngine {
         }
         let time = now()
         try updateInterjection(id, sessionId: sessionId) { interjection in
-            guard interjection.isUnansweredMark || interjection.isPointAwaitingWords else { return }
+            guard interjection.isUnansweredMark || interjection.isOpenPoint else { return }
             interjection.status = "active"
             interjection.transcript = text
             interjection.displayText = text
@@ -289,7 +289,7 @@ extension SessionEngine {
     public func beginMarkAnswer(id: String, sessionId: String) throws {
         guard answeringMark == nil, pendingWrittenInterjection == nil,
               currentSession?.phase != .recordingInterjection,
-              let mark = try loadInterjection(id, inSession: sessionId), mark.isUnansweredMark || mark.isPointAwaitingWords else {
+              let mark = try loadInterjection(id, inSession: sessionId), mark.isUnansweredMark || mark.isOpenPoint else {
             throw MarkRefusal.unavailable
         }
         do {

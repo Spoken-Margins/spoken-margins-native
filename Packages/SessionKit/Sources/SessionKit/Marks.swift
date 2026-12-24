@@ -18,9 +18,11 @@ extension Interjection {
     /// A disagreement or question tapped on an AI's point with nothing said yet: already the listener's Margin, and
     /// still asked about in "What did you mean?".
     public var isPointAwaitingWords: Bool {
-        guard status == "active", answersStop != nil, let mark, mark.answeredAt == nil else { return false }
-        return mark.stance == .disagree || mark.stance == .question
+        isOpenPoint && (mark?.stance == .disagree || mark?.stance == .question)
     }
+
+    /// A tapped point with nothing said yet, whatever its stance: words can still be added to it.
+    public var isOpenPoint: Bool { status == "active" && answersStop != nil && mark != nil && mark?.answeredAt == nil }
 
     /// When this became a Margin, for "this week": the answer for a mark, else when it was made.
     public var countedAt: Date { mark?.answeredAt ?? createdAt }

@@ -256,6 +256,16 @@ extension SilentMarkTests {
         XCTAssertEqual(waiting, [])
     }
 
+    func testDeletingThenUndoingATappedPointLeavesItAMargin() throws {
+        let store = try makeStore(), clock = Clock()
+        let (engine, _) = try playingEngine(store, clock: clock)
+        let saved = try engine.savePointAnswer(itemId: "article", replyTo: pointLink, stance: .question, quote: "",
+                                               startChar: 0, mediaTimeMs: nil, durationMs: nil)
+        try engine.deleteInterjection(interjectionId: saved.id, sessionId: saved.sessionId)
+        try engine.restoreInterjection(interjectionId: saved.id, sessionId: saved.sessionId)
+        XCTAssertEqual(try store.loadStopAnswers().map(\.status), ["active"])
+    }
+
     func testANewerAnswerToTheSamePointEndsTheQuestionAndAgreeNeverAsks() throws {
         let store = try makeStore(), clock = Clock()
         let (engine, _) = try playingEngine(store, clock: clock)

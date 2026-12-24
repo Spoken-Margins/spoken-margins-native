@@ -55,13 +55,18 @@ struct MarkQuestionsScreen: View {
             .padding(.horizontal, 20)
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Menu {
-                        ForEach(MarkStance.allCases, id: \.self) { stance in
-                            Button(stance.title) { model.setStance(stance, for: mark) }
+                    // A tapped point's stance is the answer already given to the AI, so it is not changed from here.
+                    if mark.answersStop != nil {
+                        Text(MarkText.claim(mark.mark?.stance)).frame(minHeight: 44)
+                    } else {
+                        Menu {
+                            ForEach(MarkStance.allCases, id: \.self) { stance in
+                                Button(stance.title) { model.setStance(stance, for: mark) }
+                            }
+                            Button("Just a mark") { model.setStance(nil, for: mark) }
+                        } label: {
+                            Label(MarkText.claim(mark.mark?.stance), systemImage: "chevron.down").frame(minHeight: 44)
                         }
-                        Button("Just a mark") { model.setStance(nil, for: mark) }
-                    } label: {
-                        Label(MarkText.claim(mark.mark?.stance), systemImage: "chevron.down").frame(minHeight: 44)
                     }
                     Text(MarkText.question(mark.mark?.stance))
                         .font(.system(.title, design: .serif))
@@ -231,9 +236,13 @@ struct MarkQuestionsScreen: View {
 /// Presents the points to check from the item screen.
 struct PointCheckCover: ViewModifier {
     @ObservedObject var center: MarkCenter
+    let enabled: Bool
 
     func body(content: Content) -> some View {
-        content.trackedFullScreenCover(item: $center.pointCheck) { check in
+        content.trackedFullScreenCover(item: Binding(
+            get: { enabled ? center.pointCheck : nil },
+            set: { if $0 == nil, enabled { center.pointCheck = nil } }
+        )) { check in
             PointCheckScreen(check: check, close: { center.pointCheck = nil })
         }
     }

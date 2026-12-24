@@ -68,7 +68,8 @@ struct Build23ImportedMarginPresentation: View {
             friendIntroShowing: friendIntroShowing, place: place
         )
         .equatable()
-        .modifier(PointCheckCover(center: coordinator.markCenter))
+        // One presenter only: the item screen's, not the Timeline's copy that can be mounted over it.
+        .modifier(PointCheckCover(center: coordinator.markCenter, enabled: showsMargins))
     }
 }
 
@@ -116,7 +117,7 @@ private struct Build23ImportedLayerList: View, Equatable {
                         if let title = layer.stopSetTitle {
                             VStack(alignment: .leading, spacing: 8) {
                                 stopSetCard(layer, title: title)
-                                if layer.pointsToCheck > 0 { checkPointsButton(layer) }
+                                if showsMargins, layer.pointsToCheck > 0 { checkPointsButton(layer) }
                             }
                         } else {
                             layerCard(layer)
