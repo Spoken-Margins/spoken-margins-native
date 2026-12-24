@@ -63,6 +63,10 @@ final class CollectionEntryWhyTests: XCTestCase {
             ("Cafe\u{301} decomposed", "Caf\u{E9} decomposed"),
             ("CASE Stays", "CASE Stays"),
             ("“Curly” — punctuation’s kept", "“Curly” — punctuation’s kept"),
+            // Joiners hold an emoji family and a Persian word together; a direction override and a bare \r go (#6794 audit).
+            ("Family 👨\u{200D}👩\u{200D}👧 stays whole", "Family 👨\u{200D}👩\u{200D}👧 stays whole"),
+            ("می\u{200C}خواهم", "می\u{200C}خواهم"),
+            ("over\u{202E}ride and\rreturn", "override and return"),
         ]
         for (raw, expected) in rows {
             XCTAssertEqual(CollectionEntryWhys.cleaned(raw), expected, "\(String(describing: raw))")
@@ -139,6 +143,21 @@ final class CollectionEntryWhyTests: XCTestCase {
         XCTAssertTrue(next.contains(AssistantSetupPrompt.researchWhyLine))
         guard case .linkList(let nextExample) = LinkListText.find(in: next) else { return XCTFail("its example block must read") }
         XCTAssertNotNil(nextExample.entries.first?.why)
+    }
+
+    /// The writer's name is cleaned like the lines it signs (#6794 audit): `\r\n`, direction overrides and zero-width
+    /// spaces never reach the VoiceOver label "Why <by> chose it".
+    func testTheWritersNameIsCleanedLikeTheLines() {
+        let rows: [(Any?, String?)] = [
+            (nil, nil), ("", nil), (" \r\n ", nil), (3, nil),
+            ("Claude", "Claude"),
+            ("Clau\u{200B}de\r\nOpus", "Claude Opus"),
+            ("\u{202E}edualC", "edualC"),
+            (String(repeating: "a", count: 80), String(repeating: "a", count: StopLayerReply.maxByCharacters)),
+        ]
+        for (raw, expected) in rows {
+            XCTAssertEqual(StopLayerReply.cleanedBy(raw), expected, "\(String(describing: raw))")
+        }
     }
 }
 

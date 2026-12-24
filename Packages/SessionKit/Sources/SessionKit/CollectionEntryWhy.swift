@@ -35,17 +35,27 @@ public struct CollectionEntryWhys: Codable, Equatable, Sendable, Identifiable {
     /// characters that show nothing are dropped; cut at a word to `maxCharacters` with "…". Nil when nothing is left.
     public static func cleaned(_ value: Any?) -> String? {
         guard let raw = value as? String else { return nil }
-        let visible = raw.precomposedStringWithCanonicalMapping.unicodeScalars.filter {
-            !($0.properties.generalCategory == .format || $0.properties.generalCategory == .control) || $0 == "\n" || $0 == "\t"
-        }
-        let text = String(String.UnicodeScalarView(visible))
-            .split(whereSeparator: { $0.isWhitespace || $0.isNewline })
-            .joined(separator: " ")
+        let text = oneLine(raw)
         guard !text.isEmpty else { return nil }
         guard text.count > maxCharacters else { return text }
         let head = text.prefix(maxCharacters - 1)
         let cut = head.lastIndex(of: " ").map { head[..<$0] } ?? head
         return cut.trimmingCharacters(in: .whitespaces) + "…"
+    }
+
+    /// `raw` as one line of AI-written text: NFC; newlines (`\r\n` too) and runs of spaces become one space; control and
+    /// format characters that show nothing (zero-width spaces, direction overrides) are dropped, except the zero-width
+    /// joiner and non-joiner, which hold emoji sequences such as 👨‍👩‍👧 and Persian or Indic words together. The writer's
+    /// name (`StopLayerReply.cleanedBy`) is cleaned the same way. Empty when nothing is left.
+    public static func oneLine(_ raw: String) -> String {
+        let visible = raw.precomposedStringWithCanonicalMapping.unicodeScalars.filter {
+            let category = $0.properties.generalCategory
+            guard category == .format || category == .control else { return true }
+            return $0 == "\n" || $0 == "\t" || $0 == "\r" || $0 == "\u{200D}" || $0 == "\u{200C}"
+        }
+        return String(String.UnicodeScalarView(visible))
+            .split(whereSeparator: { $0.isWhitespace || $0.isNewline })
+            .joined(separator: " ")
     }
 
     /// The record to save after `list` arrived as collection `collectionID`: the list's lines over the ones already kept

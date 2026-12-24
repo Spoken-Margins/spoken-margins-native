@@ -216,6 +216,37 @@ final class ButtonsStayPutTests: XCTestCase {
         }
     }
 
+    // MARK: - A collection row: its stop line and why (#6467)
+
+    /// A collection row's stop line and the AI's why can land after the row is drawn (stops go on once the items are in).
+    /// The row's title and ▶ stay where they were with no lines, a stop line, or a stop line and a long why, at the default
+    /// and the largest text sizes: the lines go under the top line (under the ▶ line at accessibility sizes).
+    func testACollectionRowsTitleAndPlayStayWhenItsStopAndWhyLinesArrive() async throws {
+        var item = LibraryItemRow(
+            id: "row", title: "Soil Food Web Basics, and the long way round to a second line of title", status: "Ready",
+            canDelete: true, hasContinuationSession: false, continuationProgressPercent: nil, isCompleted: false,
+            mediaType: "article", hasNativeAudio: false, sourceTitle: "example.org")
+        item.textCharacterCount = 35_000
+        let stopLine = Text("4 stops · 1 heard before").font(.footnote)
+        let why = CollectionEntryWhyRow(
+            why: "Answers chapter 2: biology, not minerals, drives fertility, and pushes back on the piece before it.", by: "Claude")
+        let footers: [AnyView?] = [nil, AnyView(stopLine), AnyView(VStack(alignment: .leading, spacing: 4) { stopLine; why })]
+        let ids = ["library.row.row", "queue.start.row"]
+        for size in [DynamicTypeSize.large, .accessibility5] {
+            var perFooter: [[CGRect]] = []
+            for footer in footers {
+                let row = ExperienceLibraryCompactRow(
+                    row: item, isLoadedItem: false, isPlayingNow: false, showsFinishedCheck: true, playbackSpeed: 1,
+                    spokenNoteFolders: SpokenNoteFolderLedger(), onOpen: {}, onPlay: {}, onComplete: {}, onMarkUnfinished: {},
+                    onMarkMarginsHeard: {}, onPrepareOffline: {}, onPlayNext: {}, onAddToQueue: {}, onAddToCollection: {},
+                    onDelete: {}, place: LibraryRowPlace(visible: "2", spoken: "2 of 9")
+                ).withFooter(footer)
+                perFooter.append(try await frames(of: ids, in: row, size: size, window: Self.phone, pinnedTop: true))
+            }
+            for (index, id) in ids.enumerated() { assertSame(perFooter.map { $0[index] }, id, size) }
+        }
+    }
+
     // MARK: - Mounting
 
     private struct ControlsMissing: Error {}

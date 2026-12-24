@@ -202,11 +202,12 @@ public struct StopLayerReply: Equatable, Sendable {
         return String(cString: number.objCType) == "c" && number.boolValue
     }
 
-    /// The list's `"by"` as the app shows it: trimmed, one line, cut to `maxByCharacters`; nil when not a string or empty.
-    /// The entries' `why` lines (#6467) name their writer with it too.
+    /// The list's `"by"` as the app shows it: one line cleaned as the `why` lines are (`CollectionEntryWhys.oneLine`: no
+    /// `\r`, no direction overrides or other characters that show nothing), cut to `maxByCharacters`; nil when not a
+    /// string or empty. The entries' `why` lines (#6467) name their writer with it too.
     public static func cleanedBy(_ value: Any?) -> String? {
         (value as? String)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ") }
+            .map(CollectionEntryWhys.oneLine)
             .flatMap { $0.isEmpty ? nil : String($0.prefix(maxByCharacters)).trimmingCharacters(in: .whitespaces) }
     }
 

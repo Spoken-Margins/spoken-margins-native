@@ -135,9 +135,11 @@ extension Gate1AppModel {
             folders: libraryCollections.folders, collections: libraryCollections.collections,
             otherNames: followingNames, now: Date(),
             collectionID: "collection-\(UUID().uuidString)", makeItemID: Self.collectionImportItemID)
-        let result = await runCollectionImport(start, capture: capture, store: store, reportsBanner: reportsBanner, onboarding: onboarding)
-        if let collectionID = result?.collectionID { await keepEntryWhys(list, collectionID: collectionID, store: store) }
-        return result
+        // The why lines are saved as soon as the collection is, before its first link is fetched: they are keyed by link,
+        // so each row draws with its line from the moment its item lands, and never grows under the listener later.
+        return await runCollectionImport(
+            start, capture: capture, store: store, reportsBanner: reportsBanner, onboarding: onboarding,
+            afterSave: { [weak self] collectionID in await self?.keepEntryWhys(list, collectionID: collectionID, store: store) })
     }
 
     /// The list's `why` lines (#6467), kept beside its collection, off the main actor; the Library is read again so the
@@ -163,7 +165,8 @@ extension Gate1AppModel {
     /// a delete made while the import runs is kept; a deleted collection ends the import (#3769).
     private func runCollectionImport(
         _ start: LibraryCollectionImport.Start, capture: CollectionImportCapture, store: SQLiteSessionStore,
-        reportsBanner: Bool = true, onboarding: Set<OnboardingStep> = [.addedOwnSource, .addedFromFiles]
+        reportsBanner: Bool = true, onboarding: Set<OnboardingStep> = [.addedOwnSource, .addedFromFiles],
+        afterSave: ((String) async -> Void)? = nil
     ) async -> CollectionImportResult? {
         guard LibraryCollectionImport.savesCollection(start) else {
             let summary = LibraryCollectionImport.summary(
@@ -179,7 +182,9 @@ extension Gate1AppModel {
         // saying `added` for an item its collection lacks (#3769 audit).
         var settling = LibraryCollectionImport.Settling(record: start.record)
         switch await libraryCollections.startImport(start.collection, isNew: start.isNew, record: start.record, store: store) {
-        case .saved(let stored, _): name = stored.name
+        case .saved(let stored, _):
+            name = stored.name
+            await afterSave?(id)
         case .gone, .refused: return nil
         case .failed(let error):
             reportPastImportCapture { reportFailure(error, context: "Couldn't add “\(name)”") }
