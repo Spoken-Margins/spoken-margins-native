@@ -441,6 +441,12 @@ T3 = 'main-t3: the whole app suite on main'
 FLOOR = datetime.timedelta(minutes=M.FLOOR_MINUTES)
 
 
+def listing(runs, url):
+    """GitHub's run listing for `url`, filtered by its `status` parameter."""
+    wanted = url.partition('status=')[2].partition('&')[0]
+    return json.dumps({'workflow_runs': [r for r in runs if not wanted or r.get('status') == wanted]})
+
+
 class PushFloorTests(unittest.TestCase):
     """#4839: a push to main starts main-t3, but two simulator runs are never closer than the floor. Without the
     floor, a day of merges would start a 100-minute run per merge."""
@@ -489,7 +495,7 @@ class KickTests(unittest.TestCase):
     beside the ticks, each found a new way two concurrent runs could write the wrong result; one group, in order,
     removes the class, and a dispatched run decides from the head's own status like a tick.)"""
 
-    def kick(self, runs, floor_minutes=M.FLOOR_MINUTES):
+    def kick(self, runs, floor_minutes=M.FLOOR_MINUTES, listed=()):
         import argparse
         from unittest import mock
         dispatched = []
@@ -499,8 +505,13 @@ class KickTests(unittest.TestCase):
             def now(cls, tz=None):
                 return NOW
         clock = type('clock', (), {'datetime': FixedNow, 'timezone': datetime.timezone, 'timedelta': datetime.timedelta})
+        def fake_gh(*args, **kw):
+            if args[0] == 'api':
+                return listing(listed, args[1])
+            dispatched.append(args)
+            return ''
         with mock.patch.object(M, 'recent_runs', lambda now, floor: runs), \
-                mock.patch.object(M, 'gh', lambda *args, **kw: dispatched.append(args) or ''), \
+                mock.patch.object(M, 'gh', fake_gh), \
                 mock.patch.object(M, 'repo', lambda: 'o/r'), \
                 mock.patch.object(M, 'write_summary', lambda text: None), \
                 mock.patch.object(M, 'datetime', clock):
@@ -518,6 +529,21 @@ class KickTests(unittest.TestCase):
 
     def test_a_run_older_than_the_floor_does_not(self):
         self.assertEqual(len(self.kick([run(1, 3.5, job(T3, hours_ago=3.4))])), 1)
+
+    def test_a_waiting_rerun_of_a_run_older_than_the_floor_holds_the_push(self):
+        """#6898: a push's dispatch cancelled a re-run of launch jobs that was waiting in the concurrency group. The
+        re-run keeps its run's old `created_at`, so recent_runs never sees it."""
+        rerun = {'id': 5, 'status': 'pending', 'event': 'workflow_dispatch', 'run_attempt': 2,
+                 'created_at': '2026-01-01T00:00:00Z'}
+        self.assertEqual(self.kick([], listed=[rerun]), [])
+
+    def test_a_run_waiting_in_any_state_holds_the_push(self):
+        for status in M.WAITING_STATES:
+            self.assertEqual(self.kick([], listed=[{'id': 5, 'status': status}]), [], status)
+
+    def test_a_run_going_or_done_does_not_hold_the_push_as_waiting(self):
+        runs = [{'id': 5, 'status': 'completed'}, {'id': 6, 'status': 'in_progress'}]
+        self.assertEqual(len(self.kick([], listed=runs)), 1)
 
     def test_it_reads_and_writes_no_commit_status(self):
         # it must not claim, settle or touch the head's status: that is main-t3.yml's, one run at a time
@@ -613,7 +639,7 @@ class WorkflowTests(unittest.TestCase):
 
         def fake_gh(*args, **kw):
             if args[0] == 'api':
-                return json.dumps({'workflow_runs': runs})
+                return listing(runs, args[1])
             dispatched.append(args)
             return ''
         with mock.patch.object(M, 'gh', fake_gh), mock.patch.object(M, 'repo', lambda: 'o/r'), \
