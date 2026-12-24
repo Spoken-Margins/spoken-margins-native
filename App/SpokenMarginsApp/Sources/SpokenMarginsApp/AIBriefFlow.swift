@@ -446,6 +446,7 @@ struct AIBriefFlow: View {
                     }
                     RoundTripStrip(stage: answers.step == .paste ? (answers.shared ? .shared : .copied) : .ready,
                                    animates: answers.step == .brief && !reduceMotion)
+                        .accessibilityHidden(true) // the buttons carry the meaning
                 }
                 pasteBox
             }
@@ -886,7 +887,7 @@ private struct ProgressDots: View {
 /// Copy the brief → Ask your AI → Paste the reply: three 40 pt circles on a dashed line. Before Copy, a 9 pt evergreen
 /// dot travels the dashes (none under Reduce Motion); after it, the first circle is filled with a check and the others
 /// get evergreen rings. Hidden from VoiceOver: the buttons carry the meaning.
-private struct RoundTripStrip: View {
+struct RoundTripStrip: View {
     enum Stage { case ready, copied, shared }
 
     let stage: Stage
@@ -929,7 +930,6 @@ private struct RoundTripStrip: View {
                 label(AIBriefJob.stepPaste)
             }
         }
-        .accessibilityHidden(true)
     }
 
     private func circle(index: Int) -> some View {
