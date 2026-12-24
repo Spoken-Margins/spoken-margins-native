@@ -189,10 +189,16 @@ def inherited_check(github, tree: Path, base: str, head: str, api=None):
     return lambda comments: policy.reasons(policy.unresolved(holds, comments, head), head)
 
 
-def merge_blockers(scope: dict, comments: list[dict], head: str, inherited=None) -> list[str]:
+def merge_blockers(scope: dict, comments: list[dict], head: str, inherited=None, designed=None) -> list[str]:
     """Why the runner won't merge this PR yet even on PASS: a change the auditor audits without a clean Codex or Claude
     audit of its head, or a blocking audit of the head on any change (#6834). Lane changes are one of those kinds; they
     no longer wait for a person (owner rule 2026-10-01).
+
+    designed (#5676) is the issues whose Design the PR builds in app code (design_queue.designed_screen_issues, which
+    the audit also asks): such a PR is audited against that Design, so it is held for the same clean audit.
+
+    designed (#5676) is the issues whose Design the PR builds in app code (design_queue.designed_screen_issues, which
+    the audit also asks): such a PR is audited against that Design, so it is held for the same clean audit.
 
     inherited (inherited_check's answer) adds a hold per blocking audit on another PR's commits this PR brings in
     (#712): a clean audit of this head doesn't clear it, a resolution of that finding plus a clean audit after does."""
@@ -206,6 +212,8 @@ def merge_blockers(scope: dict, comments: list[dict], head: str, inherited=None)
     risky = sorted(risky | {PATH_AREAS[a] for a in areas if a in PATH_AREAS})
     if scope.get('lane_paths') or 'lane' in areas:  # owner rule 2026-10-01: lane changes need the audit too
         risky.append('the lane')
+    if designed:  # #5676: a visible half of a designed issue must not merge unaudited (#3658)
+        risky.append('app screens built to the Design of ' + ', '.join(f'#{n}' for n in designed))
     if not risky and owner_tap_paths(scope):  # the auditor takes every owner-tap PR too
         risky.append('a path only the owner merges')
     audit = audit_blocker(comments, head) if risky else blocking_audit(comments, head)
