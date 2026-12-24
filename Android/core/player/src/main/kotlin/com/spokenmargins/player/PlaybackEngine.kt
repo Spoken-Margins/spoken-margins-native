@@ -30,7 +30,11 @@ private sealed interface SleepTimer {
     data object EndOfItem : SleepTimer
 }
 
-private class Loaded(val item: LibraryItem, val text: ItemText?, var chapters: List<Chapter>) {
+private class Loaded(
+    val item: LibraryItem, val text: ItemText?, var chapters: List<Chapter>,
+    /** A file made to be heard once: not in the Library, and nothing about it is remembered. */
+    val episode: Boolean = false,
+) {
     var margins: List<Margin> = emptyList()
 
     /** Margins at or before this place (milliseconds, or UTF-16 offset for text) have had their turn. */
@@ -130,11 +134,34 @@ class PlaybackEngine(
         if (mode is Mode.Capturing) return
         val there = loaded
         if (there?.item?.id != itemId) return load(itemId, at, startPlaying = true)
+        pending = null
         endMargin()
         if (at != null) jump(there, at.mediaTimeMs, at.charStart)
         else if (atEnd()) jump(there, 0, 0)
         start()
     }
+
+    override suspend fun playEpisode(path: String, title: String, chapters: List<Chapter>, at: Long) {
+        if (mode is Mode.Capturing) return
+        loadGeneration++ // a load still reading must not take over from this
+        pending = null
+        savePlace()
+        endMargin()
+        become(Mode.Paused)
+        marginsJob?.cancel()
+        val item = LibraryItem(PlayerController.EPISODE_ID, title, "audio", mediaURL = path)
+        loaded = Loaded(item, null, chapters.sortedBy { it.startMs }, episode = true)
+        error = null
+        arrived = null
+        if (sleep is SleepTimer.EndOfChapter) setTimer(null)
+        transport.load(Source.Recording(item.id, path, 0), at)
+        transport.setSpeed(speed)
+        transport.setVolume(1f)
+        start()
+    }
+
+    override suspend fun localAudio(itemId: String): String? =
+        downloadedPath(itemId) ?: library.item(itemId).first()?.mediaURL?.takeIf { it.startsWith("/") }
 
     private suspend fun load(itemId: String, at: MarginPlace?, startPlaying: Boolean) {
         val generation = ++loadGeneration
@@ -283,7 +310,7 @@ class PlaybackEngine(
     private fun withChapters(act: (List<Long>) -> Unit) {
         val there = loaded ?: return
         scope.launch {
-            val chapters = library.chapters(there.item.id)
+            val chapters = if (there.episode) there.chapters else library.chapters(there.item.id)
             if (loaded !== there) return@launch
             there.chapters = chapters
             act(chapterStarts())
@@ -416,7 +443,7 @@ class PlaybackEngine(
 
     /** What is playing and where, without pausing it. Null when nothing is loaded. */
     fun placeNow(): Pair<String, MarginPlace>? {
-        val there = loaded ?: return null
+        val there = loaded?.takeUnless { it.episode } ?: return null
         val at = mode as? Mode.Capturing
         val positionMs = at?.positionMs ?: transport.positionMs
         val charStart = if (there.text == null) null else at?.charStart ?: transport.spoken?.first ?: 0
@@ -426,7 +453,7 @@ class PlaybackEngine(
     // Making a Margin
 
     override suspend fun beginCapture(): MarginPlace {
-        val there = loaded ?: return MarginPlace()
+        val there = loaded?.takeUnless { it.episode } ?: return MarginPlace()
         (mode as? Mode.Capturing)?.let { return placeAt(there, it.positionMs, it.charStart) }
         val then = after(mode)
         stopVoice()
@@ -529,7 +556,7 @@ class PlaybackEngine(
         transport.pause()
         become(Mode.Paused)
         savePlace(ended = true)
-        library.setFinished(there.item.id, true)
+        if (!there.episode) library.setFinished(there.item.id, true)
         val timedOut = timer is SleepTimer.Until && timer.atMs <= now()
         if (timer is SleepTimer.EndOfItem || timer is SleepTimer.EndOfChapter || timedOut) {
             setTimer(null)
@@ -537,6 +564,7 @@ class PlaybackEngine(
             notice = if (timedOut) "Sleep timer paused playback." else "Stopped at the end of the $noun."
             return publish()
         }
+        if (there.episode) return publish() // the queue waits for the listener's own items
         // Items deleted since they were queued are dropped on the way, so one never jams the queue.
         var rest = store.queue
         while (rest.isNotEmpty()) {
@@ -643,7 +671,7 @@ class PlaybackEngine(
     /** Heard almost to the end counts as finished, by the iPhone's percentage. */
     private suspend fun markHeardThrough(there: Loaded) {
         val duration = transport.durationMs
-        if (there.markedFinished || duration <= 0 || transport.positionMs * 100 < duration * rules.constants().finishedPercent) return
+        if (there.episode || there.markedFinished || duration <= 0 || transport.positionMs * 100 < duration * rules.constants().finishedPercent) return
         there.markedFinished = true
         library.setFinished(there.item.id, true)
     }
@@ -653,7 +681,7 @@ class PlaybackEngine(
     private fun atEnd() = transport.durationMs > 0 && transport.positionMs >= transport.durationMs - 250
 
     private fun savePlace(ended: Boolean = false) {
-        val there = loaded ?: return
+        val there = loaded?.takeUnless { it.episode } ?: return
         val duration = transport.durationMs
         val position = if (ended) duration else transport.positionMs
         val char = if (there.text == null) null else if (ended) there.text.text.length else transport.spoken?.first

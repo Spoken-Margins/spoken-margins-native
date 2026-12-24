@@ -67,6 +67,19 @@ interface PlayerController {
 
     /** Ends the session: stops, unloads the item and drops the notification. Its place is kept. */
     fun close() {}
+
+    /**
+     * Plays a finished audio file that isn't a Library item, such as Listen Back's, through the same controls.
+     * [PlayerState.itemId] is [EPISODE_ID] and no place is kept for it.
+     */
+    suspend fun playEpisode(path: String, title: String, chapters: List<Chapter>, at: Long = 0) {}
+
+    /** The file on this phone for a recording, or null when it isn't here. */
+    suspend fun localAudio(itemId: String): String? = null
+
+    companion object {
+        const val EPISODE_ID = "listen-back"
+    }
 }
 
 /**

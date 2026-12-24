@@ -337,6 +337,29 @@ class PlaybackEngineTest {
         assertEquals(12_000, store.places.getValue(episode).positionMs)
     }
 
+    @Test fun aListenBackEpisodePlaysByItsChaptersAndLeavesNoTrace() = rigTest {
+        engine.play(episode)
+        pass(8_000)
+        engine.setQueue(listOf(article))
+        engine.playEpisode("/cache/back.m4a", "Listen back", listOf(Chapter("m1", "One", startMs = 0), Chapter("m2", "Two", startMs = 4_000)))
+        assertEquals("listen-back", state.itemId)
+        assertTrue(state.playing)
+        assertEquals(8_000, store.places.getValue(episode).positionMs)
+        engine.nextChapter()
+        pass(0)
+        assertEquals(4_000, state.positionMs)
+        pass(6_000)
+        transport.listener!!.onEnded()
+        pass(0)
+        assertEquals("the queue doesn't start", "listen-back", state.itemId)
+        assertEquals(listOf(article), state.queue)
+        assertNull(store.places["listen-back"])
+        assertEquals(episode, store.lastItemId)
+        assertFalse(library.items.value.any { it.id == "listen-back" })
+        engine.play(episode)
+        assertEquals(8_000, state.positionMs)
+    }
+
     @Test fun closingUnloadsAndKeepsThePlace() = rigTest {
         engine.play(episode)
         pass(8_000)
