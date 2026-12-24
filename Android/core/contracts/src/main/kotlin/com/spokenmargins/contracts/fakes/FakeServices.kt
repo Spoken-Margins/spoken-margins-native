@@ -79,19 +79,84 @@ class FakeLibrary : LibraryRepository {
 
 class FakeFollowing : FollowingRepository {
     override val sources = MutableStateFlow(listOf(Samples.source))
-    override fun episodes(sourceId: String) = flowOf(listOf(
-        FeedEpisode("episode-1", sourceId, "The history of salt", audioURL = "https://example.com/salt.mp3", durationMs = 2_520_000,
-            publishedAt = "2026-12-20T09:00:00Z", isNew = true),
-        FeedEpisode("episode-2", sourceId, "Rope", audioURL = "https://example.com/rope.mp3", durationMs = 1_900_000, publishedAt = "2026-12-13T09:00:00Z")))
+    override val collections = MutableStateFlow(listOf(SourceCollection("collection-1", "Sea things", listOf(Samples.source.id))))
+    private val items = listOf(
+        FeedEpisode("episode-1", Samples.source.id, "The history of salt", audioURL = "https://example.com/salt.mp3", durationMs = 2_520_000,
+            publishedAt = "2026-12-20T09:00:00Z", isNew = true, summary = "Where salary comes from, and where it doesn't."),
+        FeedEpisode("episode-2", Samples.source.id, "Rope", audioURL = "https://example.com/rope.mp3", durationMs = 1_900_000,
+            publishedAt = "2026-12-13T09:00:00Z", itemId = Samples.episode.id))
+    /** What the screens asked for, for tests. */
+    val calls = mutableListOf<String>()
+
+    override fun episodes(sourceId: String) = flowOf(items)
+    override fun show(sourceId: String) = sources.map { all ->
+        all.find { it.id == sourceId }?.let { ShowDetail(it, "2026-11-02T09:00:00Z", upNextId = "episode-1", episodes = items) }
+    }
     override suspend fun search(query: String) = listOf(SourceCandidate("Long Now Radio", "https://example.com/feed.xml", "Long Now"))
+    override suspend fun searchPodcasts(query: String) = PodcastResults(
+        shows = listOf(FoundShow("Long Now Radio", "https://example.com/feed.xml", "Long Now")),
+        episodes = listOf(FoundEpisode("The history of salt", "Long Now Radio", "https://example.com/salt", publishedAt = "2026-12-20T09:00:00Z", durationMs = 2_520_000)))
     override suspend fun follow(feedURL: String) = Samples.source.copy(id = feedURL, feedURL = feedURL).also { new -> sources.update { it + new } }
-    override suspend fun unfollow(sourceId: String) = sources.update { all -> all.filterNot { it.id == sourceId } }
-    override suspend fun setQuiet(sourceId: String, quiet: Boolean) = sources.update { all -> all.map { if (it.id == sourceId) it.copy(quiet = quiet) else it } }
+    override suspend fun followLink(link: String): FollowResult {
+        calls += "follow:$link"
+        return FollowResult.Followed(follow(link).id, "Long Now Radio", false)
+    }
+    override suspend fun unfollow(sourceId: String): Undoable {
+        val before = sources.value
+        sources.update { all -> all.filterNot { it.id == sourceId } }
+        return Undoable("Unfollowed Long Now Radio.") { sources.value = before }
+    }
+    override suspend fun setQuiet(sourceId: String, quiet: Boolean): Undoable {
+        sources.update { all -> all.map { if (it.id == sourceId) it.copy(quiet = quiet) else it } }
+        return Undoable(if (quiet) "Long Now Radio is Quiet." else "Long Now Radio plays as usual.") { setQuiet(sourceId, !quiet) }
+    }
+    override suspend fun setAutoAdd(sourceId: String, everything: Boolean) { calls += "autoAdd:$everything" }
     override suspend fun markSeen(sourceId: String) = sources.update { all -> all.map { if (it.id == sourceId) it.copy(newCount = 0) else it } }
-    override suspend fun refresh(force: Boolean) {}
-    override suspend fun addToLibrary(episodeId: String) = Samples.episode.id
+    override suspend fun leave(sourceId: String) {}
+    override suspend fun refresh(force: Boolean) { calls += "refresh:$force" }
+    override suspend fun addToLibrary(episodeId: String) = Samples.episode.id.also { calls += "add:$episodeId" }
+    override suspend fun addFoundEpisode(url: String) = Samples.episode.id
+    override suspend fun dismiss(episodeId: String) = Undoable("Not this episode: Rope.") {}.also { calls += "dismiss:$episodeId" }
+    override suspend fun catalog(refresh: Boolean) = StarterCatalog(
+        subjects = listOf(CatalogSubject("history", "History"), CatalogSubject("science", "Science")),
+        entries = listOf(
+            CatalogEntry("a", "Long Now Radio", "Long Now", "https://example.com/feed.xml", summary = "Talks about deep time.", subjects = listOf("history"), followed = true),
+            CatalogEntry("b", "The Tide Table", "Mara Ellison", "https://example.com/tide.xml", summary = "A weekly letter from the harbour.", subjects = listOf("science"))),
+        packs = listOf(CatalogPack("p", "Slow mornings", "Unhurried shows for a long walk.", listOf("a", "b"))))
+    override suspend fun createCollection(name: String, sourceId: String?): String? {
+        collections.update { it + SourceCollection("collection-${it.size + 1}", name, listOfNotNull(sourceId)) }
+        return null
+    }
+    override suspend fun renameCollection(id: String, name: String): String? {
+        collections.update { all -> all.map { if (it.id == id) it.copy(name = name) else it } }
+        return null
+    }
+    override suspend fun deleteCollection(id: String) = collections.update { all -> all.filterNot { it.id == id } }
+    override suspend fun setInCollection(collectionId: String, sourceId: String, member: Boolean) = collections.update { all ->
+        all.map { if (it.id != collectionId) it else it.copy(sourceIds = if (member) it.sourceIds + sourceId else it.sourceIds - sourceId) }
+    }
+    override suspend fun hearLessChoices(sourceId: String, episodeId: String?) = HearLessChoices(
+        "Long Now Radio", offersEpisode = episodeId != null, words = listOf(HearLessWord("history", false), HearLessWord("salt", true)))
+    override suspend fun toggleSkipWord(sourceId: String, word: String) = Undoable("Skipping Long Now Radio episodes about “$word”.") {}
+    override suspend fun noMore(sourceId: String) = unfollow(sourceId)
+    override suspend fun hearLessRules() = HearLessRuleList(
+        quiet = listOf(QuietShow(Samples.source.id, "Long Now Radio")), hidden = listOf(HiddenShow("example.com/x", "Loud Takes")),
+        passed = listOf(PassedEpisode("example.com/feed.xml", "guid-1", "Crypto and salt")),
+        rules = listOf(SkipRule("r1", "crypto", "Long Now Radio", true)))
+    override suspend fun showAgain(show: HiddenShow) {}
+    override suspend fun bringBack(episode: PassedEpisode) {}
+    override suspend fun setRuleOn(ruleId: String, on: Boolean) {}
+    override suspend fun deleteRule(ruleId: String) {}
+    override suspend fun previewOpml(path: String) = OpmlPreview(
+        listOf(OpmlShow("The Tide Table", "https://example.com/tide.xml"), OpmlShow("Rope and Knot", "https://example.com/rope.xml")),
+        alreadyFollowed = 1)
+    override suspend fun importOpml(path: String, chosen: List<OpmlShow>, progress: (Int, Int) -> Unit) = OpmlImportResult(chosen.size)
     override suspend fun importOpml(path: String) = 0
     override suspend fun exportOpml() = "/fake/following.opml"
+    override suspend fun paperList(sourceId: String) = PaperList(sourceId, "Acoustics reading", papers = listOf(
+        Paper("p1", "Attention in noisy rooms", "J. Okafor and others", "Journal of Hearing, 2026", pageURL = "https://example.com/p1", hasAbstract = true),
+        Paper("p2", "Echoes of the harbour", "M. Ellison", "2025", itemId = Samples.paper.id)))
+    override suspend fun addPaper(sourceId: String, paperId: String) = PaperAdded(Samples.paper.id)
 }
 
 class FakeMargins : MarginsRepository {
