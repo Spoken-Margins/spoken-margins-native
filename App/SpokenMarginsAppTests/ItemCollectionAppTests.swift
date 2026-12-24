@@ -295,6 +295,28 @@ final class LargestTextLeftoverLayoutTests: XCTestCase {
             XCTAssertLessThanOrEqual(drawn.upperBound, 46, "\(symbol): \(drawn), words in \(row.frame)")
         }
     }
+
+    /// #6918: on an iPhone SE (375 pt, less the screen's 20 pt margins) "Obsidian" broke in two beside the symbol and the
+    /// chevron. A row whose title word is whole is as tall as the same row titled with one letter.
+    func testAtAX5OnASmallPhoneEveryNotesPlaceTitleWordStaysWhole() {
+        func height(_ title: String, _ caption: String?) -> CGFloat {
+            UIHostingController(
+                rootView: GrowNotesPlaceRowLabel(symbol: "folder", title: title, caption: caption, busy: false)
+                    .environment(\.dynamicTypeSize, .accessibility5)
+            ).sizeThatFits(in: CGSize(width: 335, height: 10_000)).height
+        }
+        let rows: [(words: [String], caption: String?)] = [
+            (["Obsidian"], GrowNotesQuestionScreen.obsidianCaption),
+            (["Another", "folder"], nil),
+            (["Readwise"], nil),
+            (["Zotero"], nil),
+        ]
+        for row in rows {
+            for word in row.words {
+                XCTAssertEqual(height(word, row.caption), height("O", row.caption), accuracy: 1, "\(word) breaks")
+            }
+        }
+    }
 }
 
 private func isEvergreen(_ pixel: Pixel) -> Bool {
