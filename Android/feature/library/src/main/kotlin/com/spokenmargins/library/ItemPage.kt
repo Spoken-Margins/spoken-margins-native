@@ -147,18 +147,30 @@ private fun Details(
     fun share() {
         if (own.isEmpty()) nothingToShare = true else navigator.openShare(item.id, own.map { it.id })
     }
-    fun playFrom(place: MarginPlace?) = actions.run {
-        services.player.play(item.id, place)
-        navigator.openNowPlaying()
+    // From the tap until Now Playing covers this page the button keeps its words and does nothing more. Turning to
+    // "Pause" for that moment invites a tap that lands on whatever Now Playing has in the same place.
+    var opening by remember(item.id) { mutableStateOf<String?>(null) }
+    fun open(words: String?, start: suspend () -> Unit) {
+        if (opening != null) return
+        opening = words ?: "Starting…"
+        actions.run {
+            try {
+                start()
+            } catch (error: Throwable) {
+                opening = null
+                throw error
+            }
+            navigator.openNowPlaying()
+        }
     }
-    fun begin(choice: Choice) = actions.run {
+    fun playFrom(place: MarginPlace?) = open(null) { services.player.play(item.id, place) }
+    fun begin(choice: Choice) = open(choice.title) {
         when (val start = choice.start) {
             Start.Play -> services.player.play(item.id)
             Start.FromTheStart -> services.player.play(item.id, start(item))
             is Start.Review -> services.player.reviewMargins(item.id, start.marginIds, start.thenContinue)
             is Start.Without -> services.player.playWithout(item.id, start.marginIds)
         }
-        navigator.openNowPlaying()
     }
     val web = item.sourceURL?.takeIf { webSite(it) != null }
     val large = LocalDensity.current.fontScale >= 1.5f
@@ -180,9 +192,9 @@ private fun Details(
             Surface(shadowElevation = 4.dp) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Button(
-                        onClick = { if (playingThis) services.player.pause() else begin(choices.primary) },
+                        onClick = { if (opening == null && playingThis) services.player.pause() else begin(choices.primary) },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) { Text(if (playingThis) "Pause" else choices.primary.title, textAlign = TextAlign.Center) }
+                    ) { Text(opening ?: if (playingThis) "Pause" else choices.primary.title, textAlign = TextAlign.Center) }
                     if (!large) secondChoice()
                 }
             }

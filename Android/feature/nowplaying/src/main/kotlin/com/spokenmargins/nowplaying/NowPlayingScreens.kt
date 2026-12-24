@@ -435,6 +435,8 @@ private fun FloatCard(words: String, buttons: @Composable () -> Unit) {
     }
 }
 
+private const val SETTLE_MS = 800L
+
 /** Whether [waiting] has gone on long enough to need words, not just the spinner on Play. */
 @Composable
 private fun waitedFor(waiting: Boolean): Boolean {
@@ -501,6 +503,18 @@ private fun Dock(services: Services, navigator: Navigator, state: PlayerState, k
                  chapters: List<MapChapter>, chapter: MapChapter?, canSkim: Boolean, hasFootnotes: Boolean, open: (Open) -> Unit,
                  jump: (MapChapter) -> Unit, skim: (backward: Boolean) -> Unit, abandonSkim: () -> Unit) {
     val player = services.player
+    // The recording buttons sit where the screen before had its play button, so a second tap there, meant to pause,
+    // would start a recording. For a moment after this screen opens they don't answer.
+    var settled by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(SETTLE_MS)
+        settled = true
+    }
+    fun capture(written: Boolean) {
+        if (!settled) return
+        abandonSkim()
+        navigator.openCapture(written = written)
+    }
     // While a finger is on the slider it shows the finger, not the clock.
     var dragging by remember { mutableStateOf(false) }
     var drag by remember { mutableFloatStateOf(0f) }
@@ -585,13 +599,13 @@ private fun Dock(services: Services, navigator: Navigator, state: PlayerState, k
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(
-            { abandonSkim(); navigator.openCapture() }, Modifier.weight(1f).heightIn(min = 56.dp),
+            { capture(written = false) }, Modifier.weight(1f).heightIn(min = 56.dp),
             colors = ButtonDefaults.buttonColors(containerColor = MarginTheme.colors.captureBackground, contentColor = MarginTheme.colors.captureText),
         ) {
             Icon(Icons.Outlined.Mic, contentDescription = null)
             Text("Record a Margin", Modifier.padding(start = 8.dp))
         }
-        OutlinedButton({ abandonSkim(); navigator.openCapture(written = true) }, Modifier.heightIn(min = 56.dp)) {
+        OutlinedButton({ capture(written = true) }, Modifier.heightIn(min = 56.dp)) {
             Icon(Icons.Outlined.Edit, contentDescription = "Write a Margin")
         }
     }

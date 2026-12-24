@@ -165,6 +165,7 @@ class NowPlayingScreenTest {
         assertEquals(1_500_000, services.player.state.value.positionMs)
         compose.onNodeWithContentDescription("Pause").performClick()
         assertEquals(false, services.player.state.value.playing)
+        compose.mainClock.advanceTimeBy(1_000)
         compose.onNodeWithText("Record a Margin").performScrollTo().performClick()
         assertEquals(listOf("capture:false:null"), navigator.calls)
     }
@@ -462,5 +463,19 @@ class NowPlayingScreenTest {
         reading()
         compose.waitForIdle()
         assertEquals(1, services.narration.warmUps)
+    }
+
+    @Test fun aSecondTapFromTheScreenBeforeDoesNotStartARecording() {
+        compose.mainClock.autoAdvance = false
+        show(content = screen())
+        compose.mainClock.advanceTimeBy(300)
+        compose.onNodeWithText("Record a Margin").performClick()
+        compose.onNodeWithContentDescription("Write a Margin").performClick()
+        compose.mainClock.advanceTimeBy(100)
+        assertEquals(emptyList<String>(), navigator.calls)
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("Record a Margin").performClick()
+        compose.mainClock.advanceTimeBy(100)
+        assertEquals(listOf("capture:false:null"), navigator.calls)
     }
 }
