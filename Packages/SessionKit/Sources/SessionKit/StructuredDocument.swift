@@ -198,6 +198,9 @@ public struct StructuredDocumentLine: Equatable, Sendable {
     /// a rotated page has none (#3895). Once it is set on every line, picture-only figures are found from their
     /// captions (#4587); with any line on a page unplaced, that page gets none.
     public var bounds: PDFNormalizedRect?
+    /// The role that decides the line break before and after this line, when it isn't `role`. A line relabelled to
+    /// keep it unread keeps the text it had, so nothing anchored in an earlier import moves (#6902).
+    public var joinsAs: StructuredDocument.Role?
 
     public struct OutlineEntry: Equatable, Sendable {
         public var title: String
@@ -254,6 +257,7 @@ public enum StructuredDocumentBuilder {
 
         // The page of the last line kept, for `segmentPerPage`.
         var lastLinePage: Int?
+        var lastJoinRole: StructuredDocument.Role?
 
         for line in lines {
             pendingOutline += line.outlineEntries
@@ -269,11 +273,14 @@ public enum StructuredDocumentBuilder {
             let current = segments.last
             // A scanned PDF has no furniture lines between its pages to split them, so each page starts its own segment
             // there and keeps its page number (#6408). Text-layer PDFs keep their segments as before.
-            let continues = current?.role == line.role && line.role != .heading
+            let joinRole = line.joinsAs ?? line.role
+            let joins = lastJoinRole == joinRole && line.role != .heading
                 && !(segmentPerPage && line.pageIndex != nil && lastLinePage != nil && line.pageIndex != lastLinePage)
+            let continues = joins && current?.role == line.role
+            lastJoinRole = joinRole
             if let current {
                 // A heading stands apart, as in v1 text; other lines keep their line breaks.
-                let separator = current.role == .heading || line.role == .heading || !continues ? "\n\n" : "\n"
+                let separator = current.role == .heading || line.role == .heading || !joins ? "\n\n" : "\n"
                 text += separator
                 length += separator.count
             }
