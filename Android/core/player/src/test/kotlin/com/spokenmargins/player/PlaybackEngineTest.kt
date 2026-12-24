@@ -360,6 +360,84 @@ class PlaybackEngineTest {
         assertEquals(8_000, state.positionMs)
     }
 
+    @Test fun skipsUseTheListenersLengths() = rigTest {
+        settings.settings.value = settings.settings.value.copy(skipForwardSeconds = 45, skipBackSeconds = 10)
+        engine.play(episode)
+        pass(20_000)
+        engine.skipForward()
+        assertEquals(65_000, transport.positionMs)
+        engine.skipBack()
+        assertEquals(55_000, transport.positionMs)
+        engine.play(article)
+        engine.skipForward()
+        pass(0)
+        assertEquals(Samples.articleText.indexOf("The sea") * 100L, transport.positionMs)
+    }
+
+    @Test fun aNewDefaultSpeedReplacesTheOnePickedBefore() = rigTest {
+        pass(0)
+        engine.setSpeed(2f)
+        settings.settings.value = settings.settings.value.copy(displayName = "Cole")
+        pass(0)
+        assertEquals("another setting leaves the speed", 2f, state.speed)
+        settings.settings.value = settings.settings.value.copy(defaultSpeed = 1.25f)
+        pass(0)
+        assertEquals(1.25f, transport.rate)
+    }
+
+    @Test fun mixingIsOfferedOnlyWhenChosenAndEndsWithTheItem() = rigTest {
+        engine.play(episode)
+        engine.setMix(true)
+        assertFalse("not offered in Settings", state.mixing)
+        preferences.value = PlayerPreferences(offerMix = true)
+        pass(0)
+        engine.setMix(true)
+        engine.setLowerOtherAudio(true)
+        engine.setVoiceLevel(0.5f)
+        assertEquals(Share.MixAndLower, focus.share)
+        assertEquals(0.5f, transport.loudness)
+        engine.play(article)
+        assertFalse(state.mixing)
+        assertEquals(Share.Alone, focus.share)
+        assertEquals(1f, transport.loudness)
+    }
+
+    @Test fun aDoublePressSkipsUnlessGivenToMargins() = rigTest {
+        engine.play(episode)
+        engine.onHeadphoneDoublePress()
+        assertEquals(30_000, transport.positionMs)
+        preferences.value = PlayerPreferences(doublePressMarks = true)
+        pass(0)
+        engine.onHeadphoneDoublePress()
+        pass(0)
+        assertEquals(listOf(episode), marks)
+    }
+
+    @Test fun aDoublePressRecordsAMarginAndTheNextPressSavesIt() = rigTest {
+        settings.settings.value = settings.settings.value.copy(headphoneDoublePressAddsMargin = true)
+        engine.play(episode)
+        pass(10_000)
+        engine.onHeadphoneDoublePress()
+        pass(0)
+        assertTrue(recorder.state.value.recording)
+        assertTrue(engine.recordingFromHeadphones)
+        assertFalse(transport.playing)
+        engine.onHeadphoneDoublePress()
+        pass(0)
+        assertFalse(recorder.state.value.recording)
+        assertEquals(10_000L, margins.all.value.single().place.mediaTimeMs)
+        assertTrue(transport.playing)
+    }
+
+    @Test fun aSleepTimerWarnsOnceAMinuteBefore() = rigTest {
+        engine.play(episode)
+        engine.setSleepTimer(2)
+        pass(50_000)
+        assertEquals(0, warnings)
+        pass(30_000)
+        assertEquals(1, warnings)
+    }
+
     @Test fun closingUnloadsAndKeepsThePlace() = rigTest {
         engine.play(episode)
         pass(8_000)

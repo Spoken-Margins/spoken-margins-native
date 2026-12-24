@@ -39,6 +39,32 @@ class SystemMarginVoice(private val context: Context, private val rules: Playbac
         player?.play()
     }
 
+    /** Quietly, over whatever is playing. */
+    suspend fun warn() {
+        val file = File(context.cacheDir, "sleep-warning.wav")
+        if (!file.exists()) file.writeBytes(Base64.decode(rules.constants().sleepWarningWav, Base64.DEFAULT))
+        val player = ExoPlayer.Builder(context).setAudioAttributes(ExoTransport.speechAttributes, false).build()
+        try {
+            val done = CompletableDeferred<Unit>()
+            player.addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState == Player.STATE_ENDED) done.complete(Unit)
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    done.complete(Unit)
+                }
+            })
+            player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+            player.volume = 0.35f
+            player.play()
+            player.prepare()
+            done.await()
+        } finally {
+            player.release()
+        }
+    }
+
     private suspend fun chimeFile(): File {
         val file = File(context.cacheDir, "margin-chime.wav")
         if (!file.exists()) file.writeBytes(Base64.decode(rules.constants().chimeWav, Base64.DEFAULT))

@@ -96,6 +96,12 @@ class PlaybackServiceTest {
         service.destroy()
     }
 
+    @Test @Config(application = Application::class) fun anAppWithNoPlayerYetOffersNoSession() {
+        val service = service()
+        assertNull(service.get().session)
+        service.destroy()
+    }
+
     @Test fun theMarkButtonChangesShapeOnceItHasSaved() {
         val service = service()
         assertEquals(CommandButton.ICON_BOOKMARK_UNFILLED, service.get().buttons(marked = false).last().icon)

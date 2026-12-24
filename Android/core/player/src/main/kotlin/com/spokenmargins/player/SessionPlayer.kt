@@ -77,22 +77,31 @@ class SessionPlayer(
     private fun done(): ListenableFuture<*> = Futures.immediateVoidFuture()
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
-        if (playWhenReady) engine.resume() else engine.pause()
+        when {
+            engine.recordingFromHeadphones -> engine.finishHeadsetMargin()
+            playWhenReady -> engine.resume()
+            else -> engine.pause()
+        }
         return done()
     }
 
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
-        // As on iPhone, a headset's next and previous skip within what is playing.
+        // As on iPhone, a headset's next and previous skip within what is playing, unless the listener gave the
+        // double press (which arrives as next) to Margins.
         if (seekCommand == Player.COMMAND_SEEK_TO_MEDIA_ITEM && mediaItemIndex > 0) {
             val id = getState().playlist.getOrNull(mediaItemIndex)?.uid as? String
             if (id != null) scope.launch { engine.play(id) }
             return done()
         }
+        if (engine.recordingFromHeadphones) {
+            engine.finishHeadsetMargin()
+            return done()
+        }
         when (seekCommand) {
             Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM ->
-                engine.skip(-engine.current.skipBackSeconds * 1_000L)
-            Player.COMMAND_SEEK_FORWARD, Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM ->
-                engine.skip(engine.current.skipForwardSeconds * 1_000L)
+                engine.skipBack()
+            Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> engine.onHeadphoneDoublePress()
+            Player.COMMAND_SEEK_FORWARD -> engine.skipForward()
             else -> if (positionMs != C.TIME_UNSET) engine.seekTo(positionMs)
         }
         return done()

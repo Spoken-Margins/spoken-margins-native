@@ -12,6 +12,8 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.spokenmargins.contracts.*
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
@@ -24,18 +26,22 @@ class Playback(
     settings: SettingsRepository,
     narration: NarrationEngine,
     rules: PlaybackRules = CoreRules,
-    /** Saves a mark from the car or the lock screen. Without one, that button isn't shown. */
+    /** Saves a mark from the car or a double press. Without one, the car's button isn't shown. */
     val marker: PlaceMarker? = null,
+    preferences: Flow<PlayerPreferences> = flowOf(PlayerPreferences()),
+    /** Records a Margin started by a double press. */
+    recorder: MarginRecorder? = null,
 ) {
     private val app = context.applicationContext
     private val scope = MainScope()
     val downloads = Downloads(app, scope, settings)
     val store: PlaceStore = FilePlaceStore(File(app.filesDir, "player.json"))
     private val focus = SystemAudioFocus(app)
+    private val voice = SystemMarginVoice(app, rules)
 
     val engine = PlaybackEngine(
-        scope, library, margins, settings, ExoTransport(app, scope, narration), SystemMarginVoice(app, rules), focus, store,
-        rules, downloads::path,
+        scope, library, margins, settings, ExoTransport(app, scope, narration), voice, focus, store,
+        rules, downloads::path, preferences = preferences, sleepWarning = voice::warn, recorder = recorder, marker = marker,
     )
     val sessionPlayer = SessionPlayer(Looper.getMainLooper(), engine, scope, library.items)
     private var connected = false

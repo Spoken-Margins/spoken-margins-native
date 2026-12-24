@@ -34,8 +34,12 @@ class PlaybackService : MediaLibraryService() {
 
     private val host get() = application as PlayerHost
 
+    /** False in a build whose application doesn't offer a player yet; the car then finds nothing, and nothing crashes. */
+    private val hosted get() = application is PlayerHost
+
     override fun onCreate() {
         super.onCreate()
+        if (!hosted) return
         val builder = MediaLibrarySession.Builder(this, host.playback.sessionPlayer, Car())
             .setMediaButtonPreferences(buttons(marked = false))
         packageManager.getLaunchIntentForPackage(packageName)?.let {
@@ -116,6 +120,16 @@ class PlaybackService : MediaLibraryService() {
                 .setAvailableSessionCommands(
                     MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(MARK).build())
                 .build()
+
+        /** A car's "next" is a button on a screen, not a double press: it only ever skips. */
+        override fun onPlayerCommandRequest(session: MediaSession, controller: MediaSession.ControllerInfo, playerCommand: Int): Int {
+            val car = session.isAutomotiveController(controller) || session.isAutoCompanionController(controller)
+            if (car && playerCommand == Player.COMMAND_SEEK_TO_NEXT) {
+                host.playback.engine.skipForward()
+                return SessionResult.RESULT_INFO_SKIPPED
+            }
+            return SessionResult.RESULT_SUCCESS
+        }
 
         override fun onCustomCommand(
             session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle,
