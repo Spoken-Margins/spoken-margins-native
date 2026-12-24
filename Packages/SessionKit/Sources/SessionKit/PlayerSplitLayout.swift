@@ -177,8 +177,13 @@ public enum PlayerSplitLayout {
     /// card that filled the whole room above the dock covered the pill: at accessibility5 "That was Dee's last Margin" hid "A good
     /// part next", which could not be tapped (#6490, Test Desk on bdacfd6). It is the same whether the pill shows or not,
     /// so the card never changes height when the pill comes and goes.
-    public static func pinnedCardMaxContentHeight(visiblePane: Double, pillRoom: Double = 0) -> Double {
-        max(visiblePane - pillRoom - pinnedCardPadding, pinnedCardFloor)
+    ///
+    /// `textFloor` is what the card's headline and buttons take at the text size in use. The pill's room never squeezes the
+    /// card under it while the pane has it: a floating card that loses its buttons cannot be answered, and it can be put
+    /// away to reach the pill (#6512).
+    public static func pinnedCardMaxContentHeight(visiblePane: Double, pillRoom: Double = 0, textFloor: Double = 0) -> Double {
+        let room = visiblePane - pinnedCardPadding
+        return max(room - pillRoom, min(textFloor, room), pinnedCardFloor)
     }
 
     /// The room a pinned card leaves the floating pill (#6490): the pill's words stop growing at xxxLarge

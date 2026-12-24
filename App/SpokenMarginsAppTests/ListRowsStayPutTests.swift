@@ -45,7 +45,12 @@ final class ListRowsStayPutTests: XCTestCase {
                 let view = VStack(alignment: .leading, spacing: 12) {
                     Text("The AI Bubble Question").font(.title2)
                     NowStatusLineSlot {
-                        if let status { Text(status) }
+                        // As the screen draws them: the slot keeps subheadline room, and nothing larger goes in it.
+                        if status == "Finished" {
+                            Label("Finished", systemImage: "checkmark").font(.subheadline.weight(.semibold))
+                        } else if let status {
+                            Text(status).font(.subheadline)
+                        }
                     }
                     Toggle("Play Samantha's Margins as they come", isOn: .constant(true)).accessibilityIdentifier("probe.toggle")
                     Spacer(minLength: 0)

@@ -555,7 +555,9 @@ struct PlaybackScreen: View {
         // so a card at its cap never covers it and never changes height when it comes (#6490). Below them the card stays
         // well under its cap and nothing changes.
         let pillRoom = pillFloatsOverPane && dynamicTypeSize.isAccessibilitySize ? PlayerSplitLayout.pinnedCardPillRoom : 0
-        return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: Double(paneAreaHeight - dock), pillRoom: pillRoom))
+        return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(
+            visiblePane: Double(paneAreaHeight - dock), pillRoom: pillRoom,
+            textFloor: PinnedCardTextFloor.points(at: dynamicTypeSize)))
     }
 
     /// The tallest the whole pinned slot may be: the card cap with the card's padding (#6352). Every card in the slot then
@@ -1188,10 +1190,8 @@ struct PlaybackScreen: View {
             // A card floats over the pane above the dock and its words scroll inside it, so the dock never gives way to
             // one: giving way moved the dock's buttons when a friend's Margin came on its own (#6512, was #5483). A little
             // of the Now pane stays, down to play/pause.
-            // The reserve holds the floating cards' floor and their lift above Next Margin, fixed for the layout (audit on
-            // a3656c9: with 116 pt the stack rose past the pane's top on an iPhone SE at accessibility5).
-            cardShowing: false, reserve: CGFloat(BoundedDockHeight.nowPaneReserve(
-                floatingCardLift: pillFloatsOverPane ? NextMarginPillClearance.points : 0)),
+            // The reserve holds a floating card's buttons, fixed for the layout (`floatingNowPaneReserve`).
+            cardShowing: false, reserve: CGFloat(BoundedDockHeight.floatingNowPaneReserve),
             availableHeight: paneAreaHeight
         ) {
             // The progress bar and both times are pinned at the dock's top at accessibility sizes, so they never scroll

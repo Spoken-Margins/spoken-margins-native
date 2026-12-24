@@ -197,30 +197,24 @@ final class BoundedDockHeightTests: XCTestCase {
                                                          reserve: BoundedDockHeight.nowPaneReserve, keepClear: 120), 344, accuracy: 0.001)
     }
 
-    // MARK: - #6512: the Now pane keeps the floating cards' floor
+    // MARK: - #6512: the Now pane keeps room for a floating card's buttons
 
-    func testTheNowPaneKeepsTheFloatingCardsFloorAndTheLiftAboveNextMargin() {
-        let floor = PlayerSplitLayout.pinnedCardFloor + PlayerSplitLayout.pinnedCardPadding
-        XCTAssertEqual(BoundedDockHeight.nowPaneReserve(floatingCardLift: 60), floor + 60, accuracy: 0.001)
-        XCTAssertEqual(BoundedDockHeight.nowPaneReserve(floatingCardLift: 0), floor, accuracy: 0.001)
-        XCTAssertGreaterThanOrEqual(BoundedDockHeight.nowPaneReserve(floatingCardLift: 0), BoundedDockHeight.nowPaneReserve,
+    func testTheFloatingReserveStaysInsideWhatAnIPhoneSEMeasured() {
+        // The pane is the reserve and 24 pt there. A card's buttons need 170 pt of pane; past a 175 pt reserve the
+        // end line at three quarters of an episode is cut.
+        XCTAssertGreaterThanOrEqual(BoundedDockHeight.floatingNowPaneReserve + 24, 170)
+        XCTAssertLessThanOrEqual(BoundedDockHeight.floatingNowPaneReserve, 175)
+        XCTAssertGreaterThanOrEqual(BoundedDockHeight.floatingNowPaneReserve, BoundedDockHeight.nowPaneReserve,
                                     "Back to playing's band must still fit")
-        XCTAssertEqual(BoundedDockHeight.nowPaneReserve(floatingCardLift: -10), floor, accuracy: 0.001)
     }
 
     /// Upright on an iPhone SE at accessibility5 (about 600 pt under the bar, a 78 pt pinned switch, 350 pt from the
-    /// transport down): with the old 116 pt reserve the dock left the pane 116 pt and the 160 pt stack and the 60 pt lift
-    /// rose past the pane's top (audit on a3656c9). With the floating reserve, the pane holds them. Play/pause's fixed
-    /// floor still comes first in a window too short for both.
-    func testTheDockLeavesTheFloatingStackRoomUprightOnAnIPhoneSEAtAccessibility5() {
-        let container = 600.0, pinned = 78.0, lift = 60.0
-        let stack = PlayerSplitLayout.pinnedCardFloor + PlayerSplitLayout.pinnedCardPadding + lift
-        let old = BoundedDockHeight.scrollingHeight(content: 420, container: container, pinned: pinned, floor: 350,
-                                                    reserve: BoundedDockHeight.nowPaneReserve)
-        XCTAssertLessThan(container - pinned - old, stack, "the case this guards: the old reserve left less than the stack")
+    /// transport down): the old 116 pt reserve left the pane less than the floating stack.
+    func testTheDockLeavesTheFloatingCardRoomUprightOnAnIPhoneSEAtAccessibility5() {
+        let container = 600.0, pinned = 78.0
         let rows = BoundedDockHeight.scrollingHeight(content: 420, container: container, pinned: pinned, floor: 350,
-                                                     reserve: BoundedDockHeight.nowPaneReserve(floatingCardLift: lift))
-        XCTAssertGreaterThanOrEqual(container - pinned - rows + 0.001, stack)
+                                                     reserve: BoundedDockHeight.floatingNowPaneReserve)
+        XCTAssertGreaterThanOrEqual(container - pinned - rows, BoundedDockHeight.floatingNowPaneReserve)
         XCTAssertGreaterThanOrEqual(rows, BoundedDockHeight.scrollingFloor)
     }
 }

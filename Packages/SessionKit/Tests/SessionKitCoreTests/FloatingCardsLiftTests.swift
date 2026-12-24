@@ -122,4 +122,15 @@ final class FloatingCardsLiftTests: XCTestCase {
         XCTAssertEqual(FloatingCardsLift.pillLane(isAccessibilitySize: false), NextMarginPillClearance.points)
         XCTAssertEqual(FloatingCardsLift.pillLane(isAccessibilitySize: true), PlayerSplitLayout.pinnedCardPillRoom)
     }
+
+    /// An iPhone SE upright at accessibility5: #6490's 80 pt for the pill left the card less than its two buttons.
+    func testThePillsRoomNeverSqueezesTheCardUnderItsHeadlineAndButtons() {
+        func cap(_ pane: Double) -> Double {
+            PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: pane, pillRoom: PlayerSplitLayout.pinnedCardPillRoom,
+                                                         textFloor: 190)
+        }
+        XCTAssertEqual(cap(220), 180, accuracy: 0.001)
+        XCTAssertEqual(cap(184), 144, accuracy: 0.001, "no taller than the pane less the card's padding")
+        XCTAssertEqual(cap(400), 280, accuracy: 0.001, "a tall pane keeps the pill's room")
+    }
 }

@@ -26,9 +26,8 @@ class RowsStayPutTests(unittest.TestCase):
         # The page's end room is the tallest the cards have been this visit, never their live height (audit on a3656c9).
         self.assertIn(".padding(.bottom, CGFloat(floatingEndRoom.points))", playback)
         self.assertNotIn("floatingCardsHeight", playback)
-        # The dock leaves Now the floating stack's floor and its lift, whether or not a card is up.
-        self.assertIn("reserve: CGFloat(BoundedDockHeight.nowPaneReserve(\n                floatingCardLift: pillFloatsOverPane",
-                      playback)
+        # The dock leaves Now room for a floating card's buttons, whether or not a card is up.
+        self.assertIn("reserve: CGFloat(BoundedDockHeight.floatingNowPaneReserve)", playback)
         self.assertNotIn("ArrivalFollowCard()", playback[playback.index("private func nowScrollView"):
                                                          playback.index("private func paneStack")])
         # The dock never gives way to a card, and the title keeps its size while one is up.
