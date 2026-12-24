@@ -27,7 +27,7 @@ class RecordingStore(filesDir: File) : RecordingFiles {
     private data class Note(val draft: MarginDraft? = null, val byPhrase: Boolean = false)
 
     /** One recording being made. Frames go to disk as they arrive. */
-    inner class Take internal constructor(val id: String, private val draft: MarginDraft?) {
+    inner class Take internal constructor(val id: String, private var draft: MarginDraft?) {
         private val stream = File(drafts, "$id.aac")
         private val output = stream.apply { parentFile!!.mkdirs() }.outputStream()
         @Volatile var frames = 0
@@ -43,6 +43,12 @@ class RecordingStore(filesDir: File) : RecordingFiles {
         @Synchronized private fun close() {
             if (open) output.close()
             open = false
+        }
+
+        /** The listener changed where this Margin belongs while recording, so recovery saves it there too. */
+        @Synchronized fun update(changed: MarginDraft) {
+            draft = changed
+            if (open) writeNote(id, Note(changed))
         }
 
         /** Closes the recording as an .m4a. Null when it took in nothing. The note stays until [saved]. */

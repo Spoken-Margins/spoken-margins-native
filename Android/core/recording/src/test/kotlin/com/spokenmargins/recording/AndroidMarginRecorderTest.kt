@@ -108,6 +108,13 @@ class AndroidMarginRecorderTest {
         assertEquals(draft, recovered.draft)
     }
 
+    @Test fun aChoiceMadeWhileRecordingIsWhatRecoveryReads() = runBlocking {
+        recorder.start(draft.copy(replyToId = "shared::layer::friend"))
+        speak()
+        recorder.updateDraft(draft)
+        assertEquals(draft, RecordingStore(folder.root).unsaved().single().draft)
+    }
+
     @Test fun aRecordingThatHeardNothingSavesNothing() = runBlocking {
         recorder.start(draft)
         now = 1_800

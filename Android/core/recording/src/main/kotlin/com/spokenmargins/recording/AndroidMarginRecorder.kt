@@ -76,7 +76,7 @@ class AndroidMarginRecorder(
     private val mutable = MutableStateFlow(RecorderState())
     override val state: StateFlow<RecorderState> = mutable.asStateFlow()
 
-    private class Capture(val draft: MarginDraft?, var take: RecordingStore.Take) {
+    private class Capture(@Volatile var draft: MarginDraft?, var take: RecordingStore.Take) {
         var input: AudioInput? = null
         var startedAtMs = 0L
         @Volatile var phrase: PhraseListening? = null
@@ -91,6 +91,9 @@ class AndroidMarginRecorder(
     private val lock = Mutex()
     private var capture: Capture? = null
 
+    /** The newest capture from the moment it has a file, so a choice made while the microphone opens isn't lost. */
+    @Volatile private var newest: Capture? = null
+
     /** Set after a call ended a Margin: lets the source go on once the call is over. */
     private var resumeAfterCall: (suspend () -> Unit)? = null
 
@@ -101,6 +104,7 @@ class AndroidMarginRecorder(
         if (capture != null) return@withLock
         resumeAfterCall?.invoke()
         val session = Capture(draft, store.begin(draft))
+        newest = session
         mutable.value = RecorderState(recording = true, health = MicHealth.Starting)
         try {
             RecordingService.start(context)
@@ -123,6 +127,12 @@ class AndroidMarginRecorder(
                 poll(session)
             }
         }
+    }
+
+    override fun updateDraft(draft: MarginDraft) {
+        val session = newest ?: return
+        session.draft = draft
+        session.take.update(draft)
     }
 
     private fun open(session: Capture): AudioInput {

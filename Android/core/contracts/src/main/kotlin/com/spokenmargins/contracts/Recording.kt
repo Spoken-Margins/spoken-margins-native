@@ -44,6 +44,9 @@ interface MarginRecorder {
      */
     suspend fun start(draft: MarginDraft) = start()
 
+    /** Changes the draft of the recording in progress, such as turning a reply into a plain Margin. */
+    fun updateDraft(draft: MarginDraft) {}
+
     /** After [MicHealth.NotCapturing], records again. Refused when there is already speech worth keeping. */
     suspend fun retryMicrophone() {}
     suspend fun stop(): RecordedAudio?
