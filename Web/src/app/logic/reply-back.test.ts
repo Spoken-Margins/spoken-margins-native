@@ -543,3 +543,15 @@ test('#4675: when the link carried a reply part, the saved card names "Send to <
   const intro = [{ ...friend(1), fromIntro: true }, mine];
   assert.deepEqual(savedMarginCard(intro, undefined, { sender: 'Cole' }), { sentence: 'Your Margin is saved in this browser. It stays here unless you share it.' });
 });
+
+test('#6851: once every Margin of yours went back through the link, the saved sentence is gone; one still unsent keeps it', () => {
+  const box = { sender: 'Cole' };
+  const sent = own('s', '2026-11-02T10:00:00Z', { sentThrough: 'vectorvoice01' });
+  const unsent = own('u', '2026-11-02T11:00:00Z');
+  const said = 'Your Margin is saved. Send to Cole sends it back. You pick which of your Margins go.';
+  assert.equal(savedMarginCard([friend(1), sent], undefined, box), undefined);
+  assert.equal(nowCard([friend(1), sent], undefined, true, box).saved, undefined);
+  assert.equal(savedMarginCard([friend(1), sent, unsent], undefined, box)?.sentence, said);
+  // A link reopened with no reply part after the send: nothing is left to share either.
+  assert.equal(savedMarginCard([friend(1), sent], undefined), undefined);
+});

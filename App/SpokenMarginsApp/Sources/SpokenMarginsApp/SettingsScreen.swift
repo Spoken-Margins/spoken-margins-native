@@ -432,7 +432,7 @@ struct SettingsScreen: View, Equatable {
                     .accessibilityIdentifier("settings.headphoneDoublePress.picker")
                 }
                 // #5877: every way to make a Margin away from the screen, next to the headphone setting.
-                NavigationLink { MarginsAwayHelp().miniPlayerKeepOut() } label: { Text("Margins without the screen") }
+                NavigationLink { MarginsAwayHelp().miniPlayerKeepOut() } label: { Text(MarginsAwayHelp.title) }
                     .accessibilityIdentifier("settings.marginsAway.link")
                 SettingsExplained(
                     topic: .marginEndPhrase, info: $info,

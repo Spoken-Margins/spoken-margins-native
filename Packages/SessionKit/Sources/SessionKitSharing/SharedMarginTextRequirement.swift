@@ -27,11 +27,12 @@ public enum SharedMarginTextRequirement {
             || SharedMarginPlaceholder.words(for: interjection, itemTitle: nil, hasVoice: hasVoice) != nil
     }
 
-    /// The Margins the share sheet starts with included: only the starred ones when any
-    /// are starred, otherwise all of them. `prepareShareInterjections` applies the same rule.
+    /// The Margins the share sheet starts with included: only the starred ones when any are starred, otherwise all of
+    /// them except answers to an AI's questions (#6345), which were written for the AI. An answer can still be ticked.
+    /// `prepareShareInterjections` uses this; "Share this Margin" includes the one it names.
     public static func initiallyIncluded(_ interjections: [Interjection]) -> [Interjection] {
         let starred = interjections.filter { $0.isStarredForSharing == true }
-        return starred.isEmpty ? interjections : starred
+        return starred.isEmpty ? interjections.filter { $0.answersStop == nil } : starred
     }
 
     /// Shown on the Margin itself while the listener reviews what to share.

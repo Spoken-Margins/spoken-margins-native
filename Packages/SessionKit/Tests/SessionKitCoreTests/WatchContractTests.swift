@@ -127,6 +127,20 @@ final class WatchContractTests: XCTestCase {
         XCTAssertTrue(ledger.holdingIds.isEmpty, "a deleted id never comes back")
     }
 
+    func testARecordingLeftAfterFilingOrDeletingIsSpareNotAMarginToSend() {
+        // #6521: the Watch writes the ledger before it removes the recording, so an app ended between the two leaves a
+        // spare file. The next launch removes it instead of holding it again as a Margin with nowhere to go.
+        var ledger = ledgerWithOneSent()
+        XCTAssertFalse(ledger.isSettled("m1"), "still held: its recording is the only copy")
+        XCTAssertEqual(ledger.apply(answer("m1", .filed), now: t0), .filed(fileName: "m1.m4a"))
+        XCTAssertTrue(ledger.isSettled("m1"))
+
+        var deleting = ledgerWithOneSent("m2")
+        _ = deleting.delete("m2")
+        XCTAssertTrue(deleting.isSettled("m2"))
+        XCTAssertFalse(deleting.isSettled("never-recorded"), "an unknown recording is adopted, not removed")
+    }
+
     func testAnAnswerForAMarginThisWatchNeverRecordedIsIgnored() {
         var ledger = WatchMarginLedger()
         XCTAssertEqual(ledger.apply(answer("stranger", .filed), now: t0), .ignored)

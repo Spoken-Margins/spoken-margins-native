@@ -19,6 +19,16 @@ public enum UnfollowedListenChoice {
         }?.element
     }
 
+    /// The item a podcast taster names (#6491): the one with audio whose GUID is `guid`, compared with surrounding
+    /// spaces trimmed and nothing else changed (GUIDs are case sensitive). Nil when the feed no longer has it.
+    public static func item(guid: String, in feed: ParsedFeed) -> ParsedFeedItem? {
+        let wanted = guid.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !wanted.isEmpty else { return nil }
+        return feed.items.first { item in
+            hasAudio(item) && item.guid?.trimmingCharacters(in: .whitespacesAndNewlines) == wanted
+        }
+    }
+
     static func hasAudio(_ item: ParsedFeedItem) -> Bool {
         !(item.audioURL?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "").isEmpty
     }

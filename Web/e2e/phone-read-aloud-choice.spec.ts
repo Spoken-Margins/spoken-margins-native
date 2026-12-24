@@ -69,15 +69,15 @@ test('during the episode, a Margin marked not-read-aloud shows its words and is 
 
   const arrived = nowPlaying.getByTestId('arrived-margin');
   await expect(arrived).toContainText(SILENT, { timeout: 15_000 });
-  // Not spoken, so its words are what the listener gets: they show (audit on 9539833, #5801).
-  await expect(nowPlaying.getByTestId('arrived-margin-shown')).toBeVisible();
-  await expect(nowPlaying.getByTestId('arrived-margin-shown')).toContainText(SILENT);
-  await expect(nowPlaying.getByTestId('arrived-margin-voice-note')).toHaveCount(0);
+  // Not spoken, so its words are what the listener gets: they show, on the line under Play (audit on 9539833, #5801, #6682).
+  await expect(nowPlaying.getByTestId('now-status')).toBeVisible();
+  await expect(nowPlaying.getByTestId('now-status')).toContainText(SILENT);
+  await expect(nowPlaying.getByTestId('now-status')).not.toContainText('device’s voice');
   expect(await spoken(page)).toEqual([]);
 
-  // The Margin four seconds later has no key: the card says the voice is reading it, and the voice is asked to.
+  // The Margin four seconds later has no key: the line says the device's voice reads it, and the voice is asked to.
   await expect(arrived).toContainText(SPOKEN, { timeout: 15_000 });
-  await expect(nowPlaying.getByTestId('arrived-margin-voice-note')).toContainText('voice is reading');
+  await expect(nowPlaying.getByTestId('now-status')).toContainText('(your device’s voice)');
   await expect.poll(() => spoken(page)).toEqual([expect.stringContaining(SPOKEN)]);
   // The episode holds while the voice reads, as for a voice Margin (decisions 2026-11-10): read over a playing episode,
   // Margins close together queued while it ran on, and the scrubber passed Margins still being heard (Cole, 2026-12-04).
@@ -94,19 +94,19 @@ test('with no episode, the run shows a not-read-aloud Margin for the usual time 
   // The episode's address fails, so the page offers the Margins on their own.
   await page.route('https://media.example.com/**', (route) => route.fulfill({ status: 404, body: 'Not found', headers: { 'content-type': 'text/html' } }));
   const nowPlaying = await openFile(page);
-  await nowPlaying.getByTestId('margin-cue').getByRole('button', { name: 'Hear Sam’s Margins' }).click({ timeout: 20_000 });
+  await nowPlaying.getByTestId('np-lane').getByRole('button', { name: 'Hear Sam’s Margins' }).click({ timeout: 20_000 });
 
   const arrived = nowPlaying.getByTestId('arrived-margin');
   await expect(arrived).toContainText(SILENT);
   await expect(arrived).toContainText('1 of 2');
-  await expect(nowPlaying.getByTestId('arrived-margin-shown')).toBeVisible();
-  await expect(nowPlaying.getByTestId('arrived-margin-shown')).toContainText(SILENT);
-  await expect(nowPlaying.getByTestId('arrived-margin-voice-note')).toHaveCount(0);
+  await expect(nowPlaying.getByTestId('now-status')).toBeVisible();
+  await expect(nowPlaying.getByTestId('now-status')).toContainText(SILENT);
+  await expect(nowPlaying.getByTestId('now-status')).not.toContainText('device’s voice');
   expect(await spoken(page)).toEqual([]);
 
   await expect(arrived).toContainText(SPOKEN, { timeout: 30_000 });
   await expect(arrived).toContainText('2 of 2');
-  await expect(nowPlaying.getByTestId('arrived-margin-voice-note')).toContainText('voice is reading');
+  await expect(nowPlaying.getByTestId('now-status')).toContainText('(your device’s voice)');
   // Before the read-aloud one, the voice says where it sits in the episode (#5265); nothing before the silent one.
   await expect.poll(() => spoken(page)).toEqual([expect.stringMatching(/Margin is at \d+:\d\d in “/), expect.stringContaining(SPOKEN)]);
 });

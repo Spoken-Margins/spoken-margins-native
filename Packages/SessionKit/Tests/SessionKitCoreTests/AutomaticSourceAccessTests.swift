@@ -1,7 +1,8 @@
 import Foundation
 import XCTest
-import SessionKit
+@testable import SessionKit
 @testable import SessionKitFeeds
+import SessionKitPersistence
 import SessionKitSharing
 
 /// #5340: an episode whose feed asks directories not to list it (`<itunes:block>Yes</itunes:block>`, Apple's convention:
@@ -148,6 +149,9 @@ final class AutomaticSourceAccessTests: XCTestCase {
             ("feed blocks itself", blocked, .publisherBlocked),
             ("private feed, ordinary enclosure", Self.episode(feed: Self.privateFeed), .privateFeed),
             ("private feed by host", Self.episode(feed: "https://www.patreon.com/rss/show"), .privateFeed),
+            ("private feed by a host with a short id (#6555)", Self.episode(feed: "https://subscribers.transistor.fm/db5ca9723b4f91"), .privateFeed),
+            ("the same provider's public feed", Self.episode(feed: "https://feeds.transistor.fm/the-caffeine-show"), nil),
+            ("homemade feed on Dropbox", Self.episode(feed: "https://www.dropbox.com/scl/fi/a1b2c3/feed.xml?rlkey=q7w8e9r0t1&dl=1"), nil),
             ("private feed recorded without its address", recovered, .privateFeed),
             ("a sourceURL that is not a web link", Self.episode(feed: "Imported from Files"), nil),
             ("no web audio to protect", spokenNoteLike, nil),
@@ -183,7 +187,8 @@ final class AutomaticSourceAccessTests: XCTestCase {
         let noPage = Self.episode(page: Self.enclosure, feed: Self.privateFeed) // a feed item with no <link> stands in its audio
         var blocked = Self.episode()
         blocked.publisherBlocked = true
-        for (name, item, keptPage) in [("private feed, no page", noPage, nil as String?), ("blocked, with page", blocked, Self.page)] {
+        let namedHost = Self.episode(feed: "https://subscribers.transistor.fm/db5ca9723b4f91")
+        for (name, item, keptPage) in [("private feed, no page", noPage, nil as String?), ("blocked, with page", blocked, Self.page), ("private feed by host", namedHost, Self.page)] {
             let identity = SharedItemIdentityBuilder.exportIdentity(for: item, draftEditionDigests: [nil])
             XCTAssertNil(identity.enclosureURL, name)
             XCTAssertEqual(identity.canonicalURL, keptPage, name)
@@ -195,6 +200,7 @@ final class AutomaticSourceAccessTests: XCTestCase {
             XCTAssertFalse(manifest.contains("media.example.com"), "\(name): \(manifest)")
             XCTAssertFalse(manifest.contains("feeds.example.com"), name)
             XCTAssertFalse(manifest.contains("8f2c1a9b"), name)
+            XCTAssertFalse(manifest.contains("transistor.fm"), name)
             XCTAssertTrue(manifest.contains("show-ep-12"), name)
 
             // The recipient's own copy, with its own subscriber link, still matches.
@@ -292,6 +298,138 @@ final class AutomaticSourceAccessTests: XCTestCase {
         let open = try Self.export(Self.episode())
         XCTAssertEqual(open.item.externalReference, Self.page)
         XCTAssertEqual(open.item.sourceURL, Self.enclosure)
+    }
+
+    // MARK: Substack audio, where only the feed tells a paid episode from a public one (#6555)
+
+    private static let substackAudio = "https://api.substack.com/feed/podcast/171717/5b2d8e0c9a7f4e1d8c3b6a5f2e9d0c7b.mp3"
+    private static let paidSubstackFeed = "https://api.substack.com/feed/podcast/424242/private/0f9e8d7c6b5a49382716051423324150.rss"
+    private static let publicSubstackFeed = "https://api.substack.com/feed/podcast/424242.rss"
+
+    private static func substackRows(page: String?) -> [(name: String, item: Item, isPublic: Bool)] {
+        func item(_ feed: String?) -> Item { episode(page: page, enclosure: substackAudio, feed: feed, guid: substackAudio) }
+        return [
+            ("public feed", item(publicSubstackFeed), true),
+            ("public feed on the show's own domain", item("https://www.someshow.com/feed"), true),
+            ("paid feed", item(paidSubstackFeed), false),
+            ("no feed known, as items kept before the feed was", item(nil), false),
+            ("a source that is no feed address", item("Imported from Files"), false),
+            ("paid feed known only by its mark", item(nil).with { $0.fromPrivateFeed = true }, false),
+            ("marked paid, a public feed named since", item(publicSubstackFeed).with { $0.fromPrivateFeed = true }, false),
+            ("blocked by its publisher", item(publicSubstackFeed).with { $0.publisherBlocked = true }, false),
+            ("paid feed, audio since kept as a file", item(paidSubstackFeed).with {
+                $0.media = ItemMedia(sourceType: .nativeMediaFile, url: "file:///episode.mp3")
+            }, false),
+        ]
+    }
+
+    func testSubstackAudioGoesOnlyWhenTheFeedIsKnownAndPublic() throws {
+        XCTAssertEqual(ShareableLinkPolicy.shareableLink(Self.substackAudio), Self.substackAudio, "the link alone can't tell")
+        for (name, item, isPublic) in Self.substackRows(page: Self.substackAudio) {
+            let sent = isPublic ? Self.substackAudio : nil
+            XCTAssertEqual(AutomaticSourceAccess.sendableLink(Self.substackAudio, of: item), sent, name)
+            XCTAssertEqual(AutomaticSourceAccess.sendableLink(Self.substackAudio, of: LibraryItemSummary(item)), sent, "\(name), summary")
+            XCTAssertEqual(AutomaticSourceAccess.sendableEpisodeGUID(Self.substackAudio, of: item), sent, name)
+            XCTAssertEqual(MapTextDisclosure.checkableAddress(of: item), sent, name)
+            XCTAssertEqual(CommunityMapUploadPolicy.linksArePublic(item), isPublic, "\(name): community map")
+            XCTAssertNil(OriginalSourceLink.url(externalReference: item.externalReference, externalReferenceType: "url"), "\(name): no page")
+
+            let identity = SharedItemIdentityBuilder.exportIdentity(for: item, draftEditionDigests: [nil])
+            let spine = EditionFingerprintSpineArtifact(
+                id: "spine-1", itemId: item.id, canonicalURL: Self.substackAudio, episodeGUID: Self.substackAudio, landmarks: [])
+            XCTAssertEqual(try Self.manifestJSON(for: identity, spines: [spine]).contains("5b2d8e0c"), isPublic, "\(name): packet")
+
+            let export = try Self.export(item)
+            XCTAssertEqual(export.item.externalReference, sent, "\(name): Markdown page")
+            if item.media?.sourceType == .remoteStream { XCTAssertEqual(export.item.sourceURL, sent, "\(name): Markdown audio") }
+        }
+        for (name, item, isPublic) in Self.substackRows(page: Self.page) {
+            XCTAssertEqual(AutomaticSourceAccess.sendableLink(Self.page, of: item), Self.page, "\(name): its own page still goes")
+            let identity = SharedItemIdentityBuilder.exportIdentity(for: item, draftEditionDigests: [nil])
+            XCTAssertEqual(identity.canonicalURL, Self.page, name)
+            XCTAssertEqual(try Self.manifestJSON(for: identity).contains("5b2d8e0c"), isPublic, name)
+        }
+    }
+
+    /// The notes folder and Readwise read the item from the store, one Margin at a time.
+    func testNotesAndReadwiseWithholdAPaidSubstackEpisodesAudio() throws {
+        for (name, item, isPublic) in Self.substackRows(page: Self.substackAudio) {
+            let root = FileManager.default.temporaryDirectory.appending(path: "substack-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let store = try SQLiteSessionStore(path: root.appending(path: "library.sqlite").path)
+            try store.saveItem(item)
+            try store.saveSession(Session(
+                id: "s", itemId: item.id, createdAt: Date(timeIntervalSince1970: 1_777_000_000), status: "completed",
+                phase: .itemPlayback, currentTargetType: .transcriptBackedMedia, currentTargetId: item.id,
+                position: Position(), completionPercent: 100, playbackRate: 1
+            ))
+            try store.saveInterjection(Interjection(
+                id: "m", itemId: item.id, sessionId: "s", targetType: .item, targetId: item.id,
+                createdAt: Date(timeIntervalSince1970: 1_777_000_100), roughPercent: 10,
+                anchor: Anchor(anchorType: .media, startChar: 0, endChar: 0, anchorBefore: "", anchorAfter: ""),
+                audioPath: nil, audioStatus: "none", transcriptionStatus: "transcribed", transcript: "A thought.",
+                cleanedTranscript: nil, displayText: "A thought.", status: "active", captureKind: .written
+            ))
+            let grown = try GrownNotesComposer.items(store: store)
+            XCTAssertEqual(grown.map(\.source), [isPublic ? Self.substackAudio : nil], "\(name): grown note")
+            for links in [false, true] {
+                let composed = try MarginNoteComposer.compose(
+                    store: store, sessionIds: nil,
+                    content: MarginNoteContent(shape: .eachMargin, itemNotesSince: nil, linksNotes: links, createsPersonNotes: false),
+                    link: links ? .init(state: .init(), index: VaultNoteIndex()) : nil
+                )
+                XCTAssertFalse(composed.notes.isEmpty, name)
+                XCTAssertEqual(composed.notes.contains { $0.markdown.contains("5b2d8e0c") }, isPublic, "\(name): notes, linked \(links)")
+            }
+            let engine = SessionEngine(profile: RuntimeCapabilityProfile(id: "x", displayName: "X", capabilities: [:]), repository: store)
+            let export = try engine.buildExport(options: .marginNote(sessionId: "s", marginId: "m"))
+            let highlight = try XCTUnwrap(ReadwiseHighlight(export: export, createdAt: Date()), name)
+            XCTAssertEqual(highlight.sourceURL, isPublic ? Self.substackAudio : nil, "\(name): Readwise")
+        }
+    }
+
+    func testAnItemKeepsItsPaidMarkWhenAPublicFeedIsNamedAsItsSource() {
+        var item = AutomaticSourceAccess.keepingPrivateFeedMark(Self.episode(enclosure: Self.substackAudio, feed: Self.paidSubstackFeed))
+        item.sourceURL = Self.publicSubstackFeed
+        XCTAssertEqual(AutomaticSourceAccess.restriction(of: item), .privateFeed)
+        XCTAssertNil(AutomaticSourceAccess.sendableAudioLink(of: item))
+        XCTAssertNil(AutomaticSourceAccess.keepingPrivateFeedMark(Self.episode()).fromPrivateFeed)
+    }
+
+    /// The mark is stored for good, so it is written only on what names a private feed: a private host, a private path
+    /// word, a credential parameter or a user and password. A feed judged private only by the shape of a code in it is
+    /// still withheld while it is the source, but stops being once a public feed is named (#6555).
+    func testOnlyAFeedNamedPrivateLeavesAPermanentMark() {
+        let named = [
+            Self.paidSubstackFeed,
+            Self.privateFeed,
+            "https://subscribers.transistor.fm/db5ca9723b4f91",
+            "https://feeds.example.net/members/show.rss",
+            "https://feeds.example.net/%70remium/show.rss",
+            "https://listener:secret@feeds.example.net/show.rss",
+            "https://feeds.example.net/show.rss?accessToken=abc"
+        ]
+        let shapeOnly = [
+            "https://cdn.example.net/Zk9xQ2hTb2tlbjEyMzQ1Njc4OTBhYmNkZWZnaGlq/feed.xml",
+            "https://feeds.example.net/show.rss?s=Zk9xQ2hTb2tlbjEyMzQ1Njc4OTBhYmNkZWZnaGlq",
+            "https://d3ctxlq1ktw2nl.cloudfront.net/0a1b2c3d4e5f60718293a4b5c6d7e8f9.xml"
+        ]
+        for feed in named + shapeOnly {
+            let before = Self.episode(feed: feed)
+            XCTAssertEqual(AutomaticSourceAccess.restriction(of: before), .privateFeed, "\(feed): withheld while it is the source")
+            var followed = AutomaticSourceAccess.keepingPrivateFeedMark(before)
+            followed.sourceURL = Self.ordinaryFeed
+            if named.contains(feed) {
+                XCTAssertEqual(followed.fromPrivateFeed, true, feed)
+                XCTAssertNil(AutomaticSourceAccess.sendableAudioLink(of: followed), feed)
+            } else {
+                XCTAssertNil(followed.fromPrivateFeed, feed)
+                XCTAssertEqual(AutomaticSourceAccess.sendableAudioLink(of: followed), Self.enclosure, feed)
+            }
+        }
+        let open = Self.episode(feed: "https://example.org/podcast/feed.xml")
+        XCTAssertEqual(AutomaticSourceAccess.keepingPrivateFeedMark(open), open)
     }
 
     private static func export(_ item: Item) throws -> SessionExport {

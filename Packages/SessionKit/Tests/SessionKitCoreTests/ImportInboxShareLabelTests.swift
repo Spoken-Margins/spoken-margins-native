@@ -92,4 +92,50 @@ final class ImportInboxShareLabelTests: XCTestCase {
         XCTAssertEqual(label("not a link").title, "Something you shared")
         XCTAssertEqual(label("not a link").source, "")
     }
+
+    /// #6750: a captured page's row shows its own title, and a source line only for a web address. Safari's error page
+    /// has a `data:text/html,` address, which showed as the row's source line.
+    func testACapturedPageShowsNoSourceLineForAnAddressThatIsNotAWebPage() {
+        let rows = [
+            "data:text/html,",
+            "data:text/html,%3Chtml%3E%3Cbody%3ESafari%20can%27t%20open%20the%20page%3C/body%3E",
+            " DATA:text/html;base64,PGh0bWw+ ",
+            "about:blank",
+            "about:srcdoc",
+            "blob:https://example.com/5f6e7d8c-1111-4222-8333-444455556666",
+            "file:///private/var/mobile/Containers/Data/Application/1B2C3D4E/tmp/page.html",
+            "/private/var/mobile/Containers/Shared/AppGroup/X/page.html",
+            "javascript:void(0)",
+            "ftp://example.com/a",
+            "https://",
+            "",
+            "   ",
+            "not a url",
+        ]
+        for input in rows {
+            let shown = ImportInboxShareLabel(pageURL: input, pageTitle: "Can't Open Page")
+            XCTAssertEqual(shown.source, "", input)
+            XCTAssertEqual(shown.title, "Can't Open Page", input)
+        }
+    }
+
+    func testACapturedWebPageShowsItsHostAndPathOnly() {
+        let shown = ImportInboxShareLabel(pageURL: "https://user:pw@www.example.com/2026/essay%201?token=SECRET&x=1#frag", pageTitle: "An essay")
+        XCTAssertEqual(shown.source, "www.example.com/2026/essay 1")
+        XCTAssertEqual(shown.title, "An essay")
+        for secret in ["user", "pw", "SECRET", "token", "frag", "?", "@"] { XCTAssertFalse(shown.source.contains(secret), secret) }
+        XCTAssertEqual(ImportInboxShareLabel(pageURL: "HTTP://Example.com/", pageTitle: "Home").source, "example.com")
+        XCTAssertEqual(ImportInboxShareLabel(pageURL: "https://xn--r8jz45g.xn--zckzah/a", pageTitle: "x").source, "\u{4F8B}\u{3048}.\u{30C6}\u{30B9}\u{30C8}/a")
+    }
+
+    func testACapturedPageWithNoTitleIsStillNamed() {
+        XCTAssertEqual(ImportInboxShareLabel(pageURL: "https://www.example.com/a", pageTitle: "  ").title, "Page from example.com")
+        XCTAssertEqual(ImportInboxShareLabel(pageURL: "data:text/html,", pageTitle: "").title, "Shared page")
+        XCTAssertEqual(ImportInboxShareLabel(pageURL: "https://example.com/a", pageTitle: "Line one\nline\ttwo").title, "Line one line two")
+        // Review (#6750): joiners and soft hyphens are part of the title, not control characters to blank out.
+        for title in ["Family \u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467} trip", "\u{0645}\u{06CC}\u{200C}\u{062E}\u{0648}\u{0627}\u{0647}\u{0645}", "co\u{00AD}operate"] {
+            XCTAssertEqual(ImportInboxShareLabel(pageURL: "https://example.com/a", pageTitle: title).title, title)
+        }
+        XCTAssertEqual(ImportInboxShareLabel(pageURL: "https://example.com/a", pageTitle: String(repeating: "a", count: 300)).title.count, 200)
+    }
 }

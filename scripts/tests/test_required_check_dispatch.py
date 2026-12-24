@@ -385,7 +385,7 @@ class LaneListTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('test_scope_for_required_checks', SCRIPTS / 'test-scope.py')
         scope = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(scope)
-        audit = (ROOT / 'ops/codex/sm_codex_audit.py').read_text()
+        audit = (ROOT / 'scripts/lane_audit_policy.py').read_text()  # the auditor's path list (#6834)
         for name in ('required_checks.py', 'dispatch_required_check.py', 'merge_policy.py', 'owner_review_tap.py'):
             with self.subTest(name):
                 self.assertIn(f'scripts/{name}', scope.LANE_FILES)

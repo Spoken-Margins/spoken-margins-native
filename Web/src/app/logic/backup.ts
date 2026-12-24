@@ -15,8 +15,11 @@ import { canStar } from './star.ts';
 export const MARGINS_PER_PACKET = 50;
 const PACKET_EXTENSION = '.spokenmargins';
 
-/** `sender` signs the packet: none for the listener's own Margins, the friend's name for a friend's (#6183). */
-export type WritePacket = (episode: Episode, margins: readonly Margin[], show?: Show, sender?: string) => Promise<PacketWritten>;
+/**
+ * `sender` signs the packet: none for the listener's own Margins, the friend's name for a friend's (#6183). `purpose` is
+ * always `'backup'` here: a backup keeps each episode's audio link, a private feed's too, so restoring it plays (#6555).
+ */
+export type WritePacket = (episode: Episode, margins: readonly Margin[], show: Show | undefined, sender: string | undefined, purpose: 'backup') => Promise<PacketWritten>;
 
 export interface BackupFile {
   name: string;
@@ -88,7 +91,7 @@ export async function buildBackup(
       for (let i = 0; i < sorted.length; i += MARGINS_PER_PACKET) {
         const chunk = sorted.slice(i, i + MARGINS_PER_PACKET);
         try {
-          const packet = await write(episode, chunk, show, sender);
+          const packet = await write(episode, chunk, show, sender, 'backup');
           packets.push({ path: uniqueName(packet.fileName, taken), data: packet.bytes, deflate: false });
           written += packet.included.length;
           // The writer leaves out a written Margin with no words by its own (Swift) rules; never let that pass quietly.

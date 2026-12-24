@@ -71,6 +71,20 @@ extension Gate1AppModel {
         MarginRowsTickets.track { [weak self] in await self?.refreshMarginRowsAsync(forItem: itemId) }
     }
 
+    /// A saved Margin's words changed in place (Fix the words, the Tidy card's taps, a removed end tail or its Undo).
+    /// The Margins list and the open player are two copies of the item's Margins: the player's (`selectedItem.interjections`)
+    /// is what Now's recent Margins and the Timeline read. A word change that refreshed only the list left the open player
+    /// showing the old words until a relaunch (#6749), so every word change comes through here and refreshes both.
+    ///
+    /// The open item is read again only when it is both the playing item and the one on screen: a share or reply sheet
+    /// can hold another item in `selectedItem`, and a reload of the playing one would swap the sheet's item
+    /// (`pauseKeepingShareSheetItem`). A Margin save or delete already reloads the item itself, so this isn't folded
+    /// into `refreshMarginRowsInBackground(forItem:)`, where it would read the whole item twice on every save.
+    func marginWordsChanged(itemId: String) {
+        refreshMarginRowsInBackground(forItem: itemId)
+        if itemId == activeItemId, selectedItem.id == itemId { refreshSelectedItemInBackground() }
+    }
+
     /// Test seam: returns once every background Margins refresh started so far has published.
     func settleMarginRows() async { await MarginRowsTickets.settle() }
 
@@ -148,7 +162,38 @@ extension Gate1AppModel {
         sharedMarginRows = entries.sharedRows.map(sharedRow)
         marginRows = entries.privateRows.map(privateRow)
         marginOutput.deliverSoon() // A Margin or its transcript may be new (#171).
+        feedMarginFiling()
         noteCompactTimelineChanged()
+    }
+
+    /// The listener's own Margins go to the project filing (#6061): a Margin whose words just arrived is asked about.
+    private func feedMarginFiling() {
+        let center = MarginFilingCenter.shared
+        if !center.isConfigured {
+            center.configure(
+                client: localFoundationModelClient, output: marginOutput,
+                storeURL: databaseURLOverride?.appendingPathExtension("margin-filings.json")
+            ) { [weak self] line, undo in
+                self?.reportConfirmation(line, action: undo.map { undo in
+                    UserFeedbackEvent.Action(title: "Undo", accessibilityLabel: "Undo", identifier: "marginFiling.undo", perform: undo)
+                })
+            }
+        }
+        center.consider(marginRows)
+        feedMarginTags()
+    }
+
+    /// The same Margins go to the vault tags (#6062).
+    private func feedMarginTags() {
+        let center = MarginTagCenter.shared
+        if !center.isConfigured {
+            center.configure(client: localFoundationModelClient, output: marginOutput) { [weak self] line, undo in
+                self?.reportConfirmation(line, action: undo.map { undo in
+                    UserFeedbackEvent.Action(title: "Undo", accessibilityLabel: "Undo", identifier: "marginTags.undo", perform: undo)
+                })
+            }
+        }
+        center.consider(marginRows)
     }
 
     private func applyMarginEntries(_ fresh: MarginCollection.Entries, forItem itemId: String) {
@@ -167,6 +212,7 @@ extension Gate1AppModel {
         if rows != marginRows { marginRows = rows }
         if shared != sharedMarginRows { sharedMarginRows = shared }
         marginOutput.deliverSoon() // A Margin or its transcript may be new (#171).
+        feedMarginFiling()
         noteCompactTimelineChanged()
     }
 
