@@ -26,6 +26,12 @@ data class Margin(
     /** The Margin this one answers. */
     val replyToId: String? = null,
     val heard: Boolean = true,
+    /** Recognition ran and got no words; offer Retry. */
+    val transcriptFailed: Boolean = false,
+    /** A friend's written Margin is read aloud unless the listener or the sender turned that off. */
+    val readAloud: Boolean = true,
+    /** The source's words around the place, for showing where it was made. */
+    val context: String? = null,
 )
 
 interface MarginsRepository {
@@ -42,4 +48,19 @@ interface MarginsRepository {
     suspend fun markHeard(id: String)
     suspend fun delete(id: String)
     suspend fun undoDelete(id: String)
+
+    /** Asks for a spoken Margin's words again. */
+    suspend fun retryTranscription(id: String) {}
+
+    /** The listener's choice for a friend's written Margin. */
+    suspend fun setReadAloud(id: String, on: Boolean) {}
+
+    /** The Margin's words with fillers and false starts taken out, or null when there is nothing to take out. */
+    suspend fun tidyProposal(id: String): String? = null
+
+    /** Shows [text] in place of the words heard, which are kept. Null keeps the original and stops offering. */
+    suspend fun useTidy(id: String, text: String?) {}
+
+    /** Reads the Library again, after something else changed Margins (an accepted packet, a moved item). */
+    suspend fun refresh() {}
 }

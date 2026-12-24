@@ -2,7 +2,30 @@ package com.spokenmargins.contracts
 
 import kotlinx.coroutines.flow.StateFlow
 
-data class RecorderState(val recording: Boolean = false, val elapsedMs: Long = 0, /** 0 to 1. */ val level: Float = 0f)
+/** Whether audio is really arriving. Say "Recording" only when [Capturing]. */
+enum class MicHealth { Starting, Capturing, NotCapturing }
+
+/** What the recording screen's hint line says about "stop margin". */
+enum class EndPhraseHint { None, Listening, Finishing }
+
+/** Why a recording asks to be ended. */
+enum class StopReason { Phrase, Interrupted, HeadphonesRemoved }
+
+data class RecorderState(
+    val recording: Boolean = false,
+    val elapsedMs: Long = 0,
+    /** 0 to 1. */
+    val level: Float = 0f,
+    val health: MicHealth = MicHealth.Capturing,
+    val endPhrase: EndPhraseHint = EndPhraseHint.None,
+    /** Set when something other than the screen ended the capture. A recording started with a [MarginDraft] saves itself. */
+    val stopRequested: StopReason? = null,
+    /** The Margin the recorder saved by itself. */
+    val savedMarginId: String? = null,
+)
+
+/** Where a recording belongs. With it the recorder can save the Margin itself and recover it after the app is killed. */
+data class MarginDraft(val itemId: String, val place: MarginPlace, val replyToId: String? = null)
 
 data class RecordedAudio(val path: String, val durationMs: Long)
 
@@ -11,6 +34,16 @@ interface MarginRecorder {
 
     /** Records AAC in an .m4a file, which every shipped iPhone build imports. The microphone permission is already granted. */
     suspend fun start()
+
+    /**
+     * Records the Margin for [draft]. "stop margin", a call or removed headphones then save it and resume the source
+     * without the screen, which may be off. The listener's Save is still [stop] followed by
+     * [MarginsRepository.addSpoken] and [PlayerController.endCapture].
+     */
+    suspend fun start(draft: MarginDraft) = start()
+
+    /** After [MicHealth.NotCapturing], records again. Refused when there is already speech worth keeping. */
+    suspend fun retryMicrophone() {}
     suspend fun stop(): RecordedAudio?
     suspend fun discard()
 }
