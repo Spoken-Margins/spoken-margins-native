@@ -12,11 +12,6 @@ class FakeMaps : ListeningMaps {
                 MapChapter("c2", "The salt roads", "How salt moved, and who taxed it.", startMs = 640_000),
                 MapChapter("c3", "Salt and empire", startMs = 1_500_000),
             ),
-            transcript = listOf(
-                TranscriptLine(872_000, 879_000, "Every road out of the marsh had a toll on it."),
-                TranscriptLine(879_000, 886_000, "And every toll was, in the end, a tax on keeping food."),
-                TranscriptLine(886_000, 894_000, "That is the part people forget."),
-            ),
         ),
         Samples.article.id to ItemOutline(
             chapters = listOf(

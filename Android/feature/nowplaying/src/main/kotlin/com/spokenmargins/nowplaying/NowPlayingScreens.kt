@@ -1,6 +1,10 @@
 package com.spokenmargins.nowplaying
 
 import androidx.compose.foundation.clickable
+import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -68,11 +72,13 @@ import com.spokenmargins.contracts.AppSettings
 import com.spokenmargins.contracts.ItemKind
 import com.spokenmargins.contracts.ItemOutline
 import com.spokenmargins.contracts.ItemText
+import com.spokenmargins.contracts.LibraryItem
 import com.spokenmargins.contracts.Margin
 import com.spokenmargins.contracts.MapChapter
 import com.spokenmargins.contracts.Navigator
 import com.spokenmargins.contracts.PlayerState
 import com.spokenmargins.contracts.Services
+import com.spokenmargins.contracts.TranscriptLine
 import com.spokenmargins.design.MarginTheme
 import com.spokenmargins.design.clock
 import kotlinx.coroutines.delay
@@ -83,6 +89,7 @@ enum class Pane(val label: String) { Now("Now"), Timeline("Timeline"), Margins("
 
 private enum class Open { Nothing, Speed, Sleep, Chapters, Queue, Map }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NowPlayingScreen(services: Services, navigator: Navigator, startPane: Pane = Pane.Now) {
     val state by services.player.state.collectAsStateWithLifecycle()
@@ -98,10 +105,18 @@ fun NowPlayingScreen(services: Services, navigator: Navigator, startPane: Pane =
 
     var outline by remember(itemId) { mutableStateOf(ItemOutline()) }
     var text by remember(itemId) { mutableStateOf<ItemText?>(null) }
+    var transcript by remember(itemId) { mutableStateOf(emptyList<TranscriptLine>()) }
+    var mapItem by rememberSaveable { mutableStateOf("") }
+    var finding by rememberSaveable(itemId) { mutableStateOf(false) }
+    var query by rememberSaveable(itemId) { mutableStateOf("") }
+    var match by remember(itemId) { mutableStateOf(0) }
+    var filter by rememberSaveable(itemId) { mutableStateOf(MarginFilter.All) }
+    var mapOutline by remember { mutableStateOf(ItemOutline()) }
     // Reads again when the item changes in the store, such as when chapters arrive after it was opened.
     LaunchedEffect(itemId, item) {
         outline = runCatching { services.maps.outline(itemId) }.getOrDefault(outline)
         if (kind == ItemKind.Text) text = services.library.text(itemId)
+        else transcript = runCatching { services.library.transcript(itemId) }.getOrDefault(transcript)
     }
 
     var pane by rememberSaveable { mutableStateOf(startPane) }
@@ -109,18 +124,31 @@ fun NowPlayingScreen(services: Services, navigator: Navigator, startPane: Pane =
     var folding by remember(itemId) { mutableStateOf(ChapterFolding()) }
     val skim = rememberSkim(services, scope)
     LaunchedEffect(itemId) { skim.cancel() }
+    // Play from a headset or the notification during a summary ends the reading.
+    var sawPause by remember { mutableStateOf(false) }
+    LaunchedEffect(skim.card?.reading, state.playing) {
+        if (skim.card?.reading != true) sawPause = false
+        else if (!state.playing) sawPause = true
+        else if (sawPause) skim.cancel()
+    }
 
     val textLength = text?.text?.length ?: item?.textCharacterCount ?: 0
     val position = state.place(kind)
     val chapter = currentChapter(outline.chapters, kind, position)
     val rows = remember(kind, outline, margins) { timelineRows(kind, outline, margins) }
+    val found = remember(text, query, finding) { if (finding) matches(text?.text.orEmpty(), query) else emptyList() }
+    val here = found.getOrNull(match.coerceIn(0, (found.size - 1).coerceAtLeast(0)))
 
-    fun jump(at: Long) = if (kind == ItemKind.Audio) services.player.seekTo(at) else services.player.seekToChar(at.toInt())
+    fun jump(at: Long) {
+        skim.abandon()
+        if (kind == ItemKind.Audio) services.player.seekTo(at) else services.player.seekToChar(at.toInt())
+    }
     fun jump(to: MapChapter) = jump(to.startMs ?: (to.charStart ?: 0).toLong())
 
     val actions = object : TimelineActions {
         override fun jump(at: Long) = jump(at)
         override fun playMargin(margin: Margin) {
+            skim.abandon()
             services.player.playMargin(margin.id)
         }
         override fun openMargin(margin: Margin) = navigator.openMargin(margin.id)
@@ -136,7 +164,10 @@ fun NowPlayingScreen(services: Services, navigator: Navigator, startPane: Pane =
             Column(Modifier.fillMaxSize()) {
                 TopBar(
                     state, navigator, finished = item?.finished == true, itemId = itemId,
-                    chapters = { sheet = Open.Chapters }, map = { sheet = Open.Map }, queue = { sheet = Open.Queue },
+                    chapters = { sheet = Open.Chapters }, map = { mapItem = itemId; sheet = Open.Map }, queue = { sheet = Open.Queue },
+                    find = if (kind == ItemKind.Text) ({ pane = Pane.Now; finding = true }) else null,
+                    next = state.queue.firstOrNull()?.let { id -> library.find { it.id == id } },
+                    playNext = { id -> skim.abandon(); scope.launch { services.player.play(id) } },
                     finish = { scope.launch { services.library.setFinished(itemId, it) } },
                 )
                 PrimaryTabRow(selectedTabIndex = pane.ordinal) {
@@ -146,26 +177,37 @@ fun NowPlayingScreen(services: Services, navigator: Navigator, startPane: Pane =
                         text = { Text(if (each == Pane.Margins && margins.isNotEmpty()) "${each.label} ${margins.size}" else each.label) },
                     )
                 }
+                if (finding && pane == Pane.Now) FindBar(
+                    query, { query = it; match = 0 }, match, found.size, { match = it },
+                    play = { here?.let { jump(it.toLong()); finding = false } }, close = { finding = false },
+                )
+                if (pane == Pane.Margins && margins.any { it.senderName != null || it.starred }) FlowRow(
+                    Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for (each in MarginFilter.entries) FilterChip(filter == each, { filter = each }, { Text(each.label) },
+                        leadingIcon = if (filter == each) ({ Icon(Icons.Outlined.Check, contentDescription = null) }) else null)
+                }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     val words = text
                     when (pane) {
                         Pane.Now -> when {
-                            words != null -> ReadingPane(words, state, margins, services.player::seekToChar, actions::openMargin)
-                            outline.transcript.isNotEmpty() -> TranscriptPane(outline.transcript, state.positionMs, services.player::seekTo)
+                            words != null -> ReadingPane(words, state, margins, { jump(it.toLong()) }, actions::openMargin,
+                                found = here?.let { it until it + query.length })
+                            transcript.isNotEmpty() -> TranscriptPane(transcript, state.positionMs, ::jump)
                             else -> ArtworkPane(state, chapter)
                         }
                         Pane.Timeline -> TimelinePane(rows, kind, textLength, position, folding, { folding = it }, actions)
                         Pane.Margins -> TimelinePane(
-                            rows.filterIsInstance<TimelineRow.Note>(), kind, textLength, position, ChapterFolding(), {}, actions)
+                            rows.filterIsInstance<TimelineRow.Note>().filter { filter.keeps(it.margin) }, kind, textLength, position, ChapterFolding(), {}, actions)
                     }
-                    Floating(services, state, kind, pane, margins, text, skim, actions, Modifier.align(Alignment.BottomCenter))
+                    Floating(services, state, kind, pane, margins, text, skim, actions, finding, Modifier.align(Alignment.BottomCenter))
                 }
                 Surface(color = MarginTheme.colors.panel, contentColor = MarginTheme.colors.text, shadowElevation = 4.dp) {
                     Column(Modifier.heightIn(max = dockLimit).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
                         Dock(
                             services, navigator, state, kind, settings, outline.chapters, chapter,
                             canSkim = outline.chapters.any { it.summary != null && it.scene },
-                            open = { sheet = it }, jump = ::jump, skim = { backward -> skim.start(backward, state, kind) },
+                            open = { sheet = it }, jump = ::jump, skim = { backward -> skim.start(backward, state, kind) }, abandonSkim = skim::abandon,
                         )
                     }
                 }
@@ -176,10 +218,10 @@ fun NowPlayingScreen(services: Services, navigator: Navigator, startPane: Pane =
     if (sheet != Open.Nothing) Sheet({ sheet = Open.Nothing }) {
         when (sheet) {
             Open.Speed -> SpeedSheet(state.speed) { services.player.setSpeed(it); sheet = Open.Nothing }
-            Open.Sleep -> SleepSheet(sleepRemaining(state), state.sleepMode, noun(kind), outline.chapters.size > 1) {
+            Open.Sleep -> SleepSheet(sleepRemaining(state), state.sleepEnd(), noun(kind), outline.chapters.size > 1) {
                 when (it) {
                     is SleepChoice.Minutes -> services.player.setSleepTimer(it.minutes)
-                    is SleepChoice.AtEnd -> services.player.sleepAtEnd(it.ofChapter)
+                    is SleepChoice.AtEnd -> if (it.ofChapter) services.player.sleepAtEndOfChapter() else services.player.sleepAtEndOfItem()
                     SleepChoice.Extend -> services.player.extendSleepTimer()
                     SleepChoice.Off -> services.player.setSleepTimer(null)
                 }
@@ -194,12 +236,23 @@ fun NowPlayingScreen(services: Services, navigator: Navigator, startPane: Pane =
                     scope.launch { services.player.play(id) }
                 },
             )
-            Open.Map -> MapSheet(outline, object : MapActions {
-                override suspend fun build() { outline = services.maps.build(itemId) }
-                override suspend fun prompt() = services.maps.prompt(itemId)
-                override suspend fun paste(response: String) { outline = services.maps.paste(itemId, response) }
-                override suspend fun repairPrompt(response: String, error: String) = services.maps.repairPrompt(itemId, response, error)
-            })
+            Open.Map -> {
+                // The sheet stays with the item it was opened for, even if the queue moves on behind it.
+                val target = mapItem
+                LaunchedEffect(target, outline) {
+                    mapOutline = if (target == itemId) outline else runCatching { services.maps.outline(target) }.getOrDefault(ItemOutline())
+                }
+                MapSheet(mapOutline, object : MapActions {
+                    fun show(changed: ItemOutline) {
+                        mapOutline = changed
+                        if (target == itemId) outline = changed
+                    }
+                    override suspend fun build() = show(services.maps.build(target))
+                    override suspend fun prompt() = services.maps.prompt(target)
+                    override suspend fun paste(response: String) = show(services.maps.paste(target, response))
+                    override suspend fun repairPrompt(response: String, error: String) = services.maps.repairPrompt(target, response, error)
+                }, target)
+            }
             Open.Nothing -> {}
         }
     }
@@ -219,7 +272,7 @@ private fun NothingPlaying(navigator: Navigator) {
 
 @Composable
 private fun TopBar(state: PlayerState, navigator: Navigator, finished: Boolean, itemId: String, chapters: () -> Unit,
-                   map: () -> Unit, queue: () -> Unit, finish: (Boolean) -> Unit) {
+                   map: () -> Unit, queue: () -> Unit, next: LibraryItem?, playNext: (String) -> Unit, find: (() -> Unit)?, finish: (Boolean) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(navigator::back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") }
@@ -234,8 +287,10 @@ private fun TopBar(state: PlayerState, navigator: Navigator, finished: Boolean, 
                 @Composable
                 fun line(words: String, act: () -> Unit) = DropdownMenuItem({ Text(words) }, { menu = false; act() })
                 line("Chapters", chapters)
+                find?.let { line("Find in text", it) }
                 line("Listening Map", map)
                 line("Play queue", queue)
+                next?.let { item -> line("Next in queue: ${item.title}") { playNext(item.id) } }
                 line("Share") { navigator.openShare(itemId) }
                 line("About this item") { navigator.openItem(itemId) }
                 if (state.kind == ItemKind.Text) line("Voices", navigator::openVoices)
@@ -248,7 +303,7 @@ private fun TopBar(state: PlayerState, navigator: Navigator, finished: Boolean, 
 /** Cards that come and go on their own. They sit over what is being read, so no control moves when they do. */
 @Composable
 private fun Floating(services: Services, state: PlayerState, kind: ItemKind, pane: Pane, margins: List<Margin>, text: ItemText?,
-                     skim: SkimState, actions: TimelineActions, modifier: Modifier) {
+                     skim: SkimState, actions: TimelineActions, finding: Boolean, modifier: Modifier) {
     var dismissed by remember(state.itemId) { mutableStateOf(emptySet<String>()) }
     val playing = margins.find { it.id == state.playingMarginId }
     val arrived = margins.find { it.id == state.arrivedMarginId }
@@ -275,7 +330,7 @@ private fun Floating(services: Services, state: PlayerState, kind: ItemKind, pan
                 TextButton({ actions.openMargin(arrived) }) { Text("Open") }
                 IconButton({ dismissed = dismissed + arrived.id }) { Icon(Icons.Outlined.Close, contentDescription = "Hide this Margin") }
             }
-        } else if (near != null && pane == Pane.Now && skim.card == null) {
+        } else if (near != null && pane == Pane.Now && skim.card == null && !finding) {
             val who = near.senderName?.let { "Margin from $it" } ?: "Your Margin"
             FloatCard("$who: ${near.text ?: "Voice Margin"}") {
                 if (near.audioPath != null) TextButton({ actions.playMargin(near) }) { Text("Play") }
@@ -313,7 +368,7 @@ private fun sleepRemaining(state: PlayerState): Long? {
 @Composable
 private fun Dock(services: Services, navigator: Navigator, state: PlayerState, kind: ItemKind, settings: AppSettings,
                  chapters: List<MapChapter>, chapter: MapChapter?, canSkim: Boolean, open: (Open) -> Unit,
-                 jump: (MapChapter) -> Unit, skim: (backward: Boolean) -> Unit) {
+                 jump: (MapChapter) -> Unit, skim: (backward: Boolean) -> Unit, abandonSkim: () -> Unit) {
     val player = services.player
     // While a finger is on the slider it shows the finger, not the clock.
     var dragging by remember { mutableStateOf(false) }
@@ -324,7 +379,7 @@ private fun Dock(services: Services, navigator: Navigator, state: PlayerState, k
     Slider(
         value = if (dragging) drag else fraction,
         onValueChange = { dragging = true; drag = it },
-        onValueChangeFinished = { player.seekTo((drag * duration).toLong()); dragging = false },
+        onValueChangeFinished = { abandonSkim(); player.seekTo((drag * duration).toLong()); dragging = false },
         enabled = duration > 0,
         modifier = Modifier.semantics {
             contentDescription = "Position"
@@ -341,8 +396,8 @@ private fun Dock(services: Services, navigator: Navigator, state: PlayerState, k
         IconButton(
             // A few seconds into a chapter, "previous" restarts it, as a music player does.
             onClick = {
-                val start = chapter?.startMs
-                val restart = start != null && state.positionMs - start > 3_000
+                val start = chapter?.let { if (kind == ItemKind.Audio) it.startMs else it.charStart?.toLong() }
+                val restart = start != null && state.place(kind) - start > (if (kind == ItemKind.Audio) 3_000 else 200)
                 chapters.getOrNull(if (restart) index else index - 1)?.let(jump)
             },
             enabled = index >= 0,
@@ -363,33 +418,38 @@ private fun Dock(services: Services, navigator: Navigator, state: PlayerState, k
             Text(speedLabel(state.speed))
         }
         SkipButton(Icons.Outlined.FastRewind, "Back ${settings.skipBackSeconds} seconds", "${settings.skipBackSeconds}") {
+            abandonSkim()
             player.skip(-settings.skipBackSeconds * 1000L)
         }
-        PlayButton(state, Modifier.size(72.dp)) { if (state.playing) player.pause() else player.resume() }
+        PlayButton(state, Modifier.size(72.dp)) {
+            abandonSkim()
+            if (state.playing) player.pause() else player.resume()
+        }
         SkipButton(Icons.Outlined.FastForward, "Forward ${settings.skipForwardSeconds} seconds", "${settings.skipForwardSeconds}") {
+            abandonSkim()
             player.skip(settings.skipForwardSeconds * 1000L)
         }
         IconButton({ open(Open.Sleep) }) {
-            val on = state.sleepTimerEndsAtMs != null || state.sleepMode != null
+            val on = state.sleepTimerEndsAtMs != null || state.sleepEnd() != null
             Icon(Icons.Outlined.Bedtime, contentDescription = if (on) "Sleep timer, on" else "Sleep timer")
         }
     }
     // Its room is kept whether or not a timer runs, so nothing moves when one starts or ends.
     Text(
-        sleepWords(sleepRemaining(state), state.sleepMode, noun(kind)) ?: " ",
+        sleepWords(sleepRemaining(state), state.sleepEnd(), noun(kind)) ?: " ",
         Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelMedium,
         textAlign = androidx.compose.ui.text.style.TextAlign.End,
     )
 
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(
-            { navigator.openCapture() }, Modifier.weight(1f).heightIn(min = 56.dp),
+            { abandonSkim(); navigator.openCapture() }, Modifier.weight(1f).heightIn(min = 56.dp),
             colors = ButtonDefaults.buttonColors(containerColor = MarginTheme.colors.captureBackground, contentColor = MarginTheme.colors.captureText),
         ) {
             Icon(Icons.Outlined.Mic, contentDescription = null)
             Text("Record a Margin", Modifier.padding(start = 8.dp))
         }
-        OutlinedButton({ navigator.openCapture(written = true) }, Modifier.heightIn(min = 56.dp)) {
+        OutlinedButton({ abandonSkim(); navigator.openCapture(written = true) }, Modifier.heightIn(min = 56.dp)) {
             Icon(Icons.Outlined.Edit, contentDescription = "Write a Margin")
         }
     }

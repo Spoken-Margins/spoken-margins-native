@@ -8,7 +8,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -160,7 +161,7 @@ class NowPlayingScreenTest {
         val spoken = mutableListOf<String>()
         show {
             CompositionLocalProvider(LocalSpeaker provides object : SummarySpeaker {
-                override suspend fun speak(text: String) { spoken += text }
+                override suspend fun speak(text: String) = spoken.add(text)
                 override fun stop() {}
                 override fun close() {}
             }) { NowPlayingScreen(services, navigator) }
@@ -171,6 +172,50 @@ class NowPlayingScreenTest {
         assertEquals(1_500_000 to true, services.player.state.value.let { it.positionMs.toInt() to it.playing })
         compose.onNodeWithText("Go back").performClick()
         assertEquals(882_000, services.player.state.value.positionMs)
+    }
+
+    /** No speech engine: the listener stays where they were and goes on hearing the source. */
+    @Test fun aSummaryThatCantBeReadSkipsNothing() {
+        services.maps.outlines[Samples.episode.id] = services.maps.outlines.getValue(Samples.episode.id).let { outline ->
+            outline.copy(chapters = outline.chapters.map { it.copy(scene = true) })
+        }
+        services.maps.skimPlan = SkimPlan("Salt was taxed on the road.", destinationMs = 1_500_000)
+        show {
+            CompositionLocalProvider(LocalSpeaker provides object : SummarySpeaker {
+                override suspend fun speak(text: String) = false
+                override fun stop() {}
+                override fun close() {}
+            }) { NowPlayingScreen(services, navigator) }
+        }
+        compose.onNodeWithText("Skim ahead").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(882_000L to true, services.player.state.value.let { it.positionMs to it.playing })
+    }
+
+    private fun find(dark: Boolean, scale: Float) {
+        reading()
+        shoot("find", dark, scale, screen())
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.onNodeWithText("Find in text").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("pilot")
+        compose.waitForIdle()
+        val suffix = when { scale > 1f -> "large"; dark -> "dark"; else -> "light" }
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/find-$suffix.png")
+    }
+
+    @Test fun findLight() = find(false, 1f)
+    @Test fun findDark() = find(true, 1f)
+    @Test fun findLarge() = find(false, 2f)
+
+    @Test fun playFromAMatchGoesThere() {
+        reading()
+        show(content = screen())
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.onNodeWithText("Find in text").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("pilot")
+        compose.onNodeWithText("1 of 1").assertExists()
+        compose.onNodeWithText("Play from here").performClick()
+        assertEquals(Samples.articleText.indexOf("pilot"), services.player.state.value.spokenStart)
     }
 
     @Test fun closingTheMiniPlayerEndsTheSession() {

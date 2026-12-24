@@ -91,6 +91,13 @@ class TimelineModelTest {
         assertEquals("Fourth 3.5 miles.", at("miles"))
     }
 
+    @Test fun findIgnoresCaseAndNeverOverlaps() {
+        assertEquals(listOf(0, 5), matches("Tide tide", "tide"))
+        assertEquals(listOf(0, 2), matches("aaaaa", "aa"))
+        assertEquals(emptyList<Int>(), matches("aaaaa", "a"))
+        assertEquals(emptyList<Int>(), matches("aaaaa", "  "))
+    }
+
     @Test fun queueRowsMoveWithinBounds() {
         assertEquals(listOf("b", "a", "c"), listOf("a", "b", "c").moved(1, 0))
         assertEquals(listOf("a", "b"), listOf("a", "b").moved(0, -1))

@@ -81,7 +81,6 @@ import Testing
         #expect(outline.chapters.map(\.title) == ["Money", "Roads"])
         #expect(outline.chapters.map(\.startMs) == [0, 300_000])
         #expect(outline.chapters.first?.summary == "Wages.")
-        #expect(outline.transcript.map(\.text) == ["First.", "Second."])
         #expect(!outline.canPaste)
     }
 

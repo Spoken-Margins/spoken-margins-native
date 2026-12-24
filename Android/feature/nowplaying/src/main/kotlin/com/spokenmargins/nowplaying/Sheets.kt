@@ -46,6 +46,7 @@ import com.spokenmargins.contracts.ItemKind
 import com.spokenmargins.contracts.ItemOutline
 import com.spokenmargins.contracts.MapChapter
 import com.spokenmargins.contracts.MapRejected
+import com.spokenmargins.contracts.PlayerState
 import com.spokenmargins.design.MarginTheme
 import com.spokenmargins.design.clock
 import kotlinx.coroutines.launch
@@ -80,6 +81,14 @@ fun SpeedSheet(speed: Float, pick: (Float) -> Unit) = SheetColumn("Speed") {
     }
 }
 
+enum class SleepEnd { Chapter, Item }
+
+fun PlayerState.sleepEnd(): SleepEnd? = when {
+    sleepsAtEndOfChapter -> SleepEnd.Chapter
+    sleepsAtEndOfItem -> SleepEnd.Item
+    else -> null
+}
+
 sealed interface SleepChoice {
     data class Minutes(val minutes: Int) : SleepChoice
     data class AtEnd(val ofChapter: Boolean) : SleepChoice
@@ -87,9 +96,9 @@ sealed interface SleepChoice {
     data object Off : SleepChoice
 }
 
-/** [mode] is "chapter" or "item" while the timer waits for that end. [noun] is what the listener calls the item. */
+/** [mode] is which end the timer waits for, if any. [noun] is what the listener calls the item. */
 @Composable
-fun SleepSheet(remainingMs: Long?, mode: String?, noun: String, hasChapters: Boolean, pick: (SleepChoice) -> Unit) =
+fun SleepSheet(remainingMs: Long?, mode: SleepEnd?, noun: String, hasChapters: Boolean, pick: (SleepChoice) -> Unit) =
     SheetColumn("Sleep Timer") {
         sleepWords(remainingMs, mode, noun)?.let { Text(it, color = MarginTheme.colors.secondaryText) }
         for (minutes in listOf(15, 30, 45, 60)) Line("$minutes minutes") { pick(SleepChoice.Minutes(minutes)) }
@@ -101,9 +110,9 @@ fun SleepSheet(remainingMs: Long?, mode: String?, noun: String, hasChapters: Boo
         }
     }
 
-fun sleepWords(remainingMs: Long?, mode: String?, noun: String): String? = when {
-    mode == "chapter" -> "Pauses at the end of the chapter"
-    mode == "item" -> "Stops at the end of the $noun"
+fun sleepWords(remainingMs: Long?, mode: SleepEnd?, noun: String): String? = when {
+    mode == SleepEnd.Chapter -> "Pauses at the end of the chapter"
+    mode == SleepEnd.Item -> "Stops at the end of the $noun"
     remainingMs != null -> "Sleep in ${minutesLeft(remainingMs)}"
     else -> null
 }
@@ -176,12 +185,12 @@ interface MapActions {
 
 /** Build a map on the phone, or take one from the listener's own AI: copy the prompt, paste the answer back. */
 @Composable
-fun MapSheet(outline: ItemOutline, map: MapActions) = SheetColumn("Listening Map") {
+fun MapSheet(outline: ItemOutline, map: MapActions, itemId: String = "") = SheetColumn("Listening Map") {
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
-    var response by rememberSaveable { mutableStateOf("") }
-    var error by rememberSaveable { mutableStateOf<String?>(null) }
-    var status by rememberSaveable { mutableStateOf<String?>(null) }
+    var response by rememberSaveable(itemId) { mutableStateOf("") }
+    var error by rememberSaveable(itemId) { mutableStateOf<String?>(null) }
+    var status by rememberSaveable(itemId) { mutableStateOf<String?>(null) }
 
     suspend fun copy(text: String) {
         clipboard.setClipEntry(androidx.compose.ui.platform.ClipEntry(android.content.ClipData.newPlainText("Listening Map prompt", text)))

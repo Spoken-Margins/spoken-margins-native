@@ -184,3 +184,22 @@ fun speedLabel(speed: Float): String = (if (speed % 1f == 0f) speed.toInt().toSt
 
 /** "23 min" or "<1 min", rounding up, as iPhone's sleep readout does. */
 fun minutesLeft(ms: Long): String = if (ms < 60_000) "<1 min" else "${(ms + 59_999) / 60_000} min"
+
+/** Every place [query] appears, ignoring case. Too short a query finds nothing, so typing doesn't light up the page. */
+fun matches(text: String, query: String): List<Int> {
+    if (query.trim().length < 2) return emptyList()
+    return generateSequence(text.indexOf(query, ignoreCase = true).takeIf { it >= 0 }) { at ->
+        text.indexOf(query, at + query.length, ignoreCase = true).takeIf { it >= 0 }
+    }.toList()
+}
+
+enum class MarginFilter(val label: String) {
+    All("All"), Yours("Yours"), Friends("Friends'"), Starred("Starred");
+
+    fun keeps(margin: Margin) = when (this) {
+        All -> true
+        Yours -> margin.senderName == null
+        Friends -> margin.senderName != null
+        Starred -> margin.starred
+    }
+}

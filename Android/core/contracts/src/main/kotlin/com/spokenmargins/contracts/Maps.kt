@@ -14,7 +14,10 @@ data class MapChapter(
     val scene: Boolean = false,
 )
 
-/** A picture, embed, link or table the import kept, where it sits in the text. */
+/**
+ * A picture, embed, link or table the import kept, where it sits in the text; or a caption, table, footnote or
+ * reference of a structured document, whose [label] is its words.
+ */
 @Serializable
 data class SourceElement(
     val id: String,
@@ -29,16 +32,12 @@ data class SourceElement(
     val rows: List<List<String>>? = null,
 )
 
-@Serializable
-data class TranscriptLine(val startMs: Long, val endMs: Long, val text: String)
-
 /** What Now Playing and the Timeline draw from the item itself. Margins come from [MarginsRepository]. */
 @Serializable
 data class ItemOutline(
     val overview: String? = null,
     val chapters: List<MapChapter> = emptyList(),
     val elements: List<SourceElement> = emptyList(),
-    val transcript: List<TranscriptLine> = emptyList(),
     val canBuild: Boolean = false,
     val canPaste: Boolean = false,
 )

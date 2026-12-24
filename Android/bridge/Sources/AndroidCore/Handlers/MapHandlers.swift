@@ -20,13 +20,10 @@ enum MapHandlers {
         let altText: String?, url: String?, host: String?, rows: [[String]]?
     }
 
-    struct SegmentRow: Encodable { let startMs: Int; let endMs: Int; let text: String }
-
     struct Outline: Encodable {
         let overview: String?
         let chapters: [ChapterRow]
         let elements: [ElementRow]
-        let transcript: [SegmentRow]
         /// Whether "Build a map" has text to work from and nothing to overwrite.
         let canBuild: Bool
         /// Whether a map can be pasted: the parser places chapters by the item's own text.
@@ -74,23 +71,25 @@ enum MapHandlers {
     static func outline(itemId: String, store: SQLiteSessionStore) throws -> Outline {
         let item = try store.loadItem(id: itemId)
         let text = item.text ?? ""
-        let isRecording = item.media?.url != nil
+        let recording = isRecording(item)
         let map = try legacyMap(itemId: itemId, store: store)
-        let transcript = isRecording ? try store.loadTranscriptTimeline(itemId: itemId)?.timeline.segments ?? [] : []
+        let hasWords = recording ? try store.loadTranscriptTimeline(itemId: itemId)?.timeline.segments.isEmpty == false : false
         return Outline(
             overview: map?.overview.isEmpty == false ? map?.overview : nil,
             chapters: try chapters(itemId: itemId, store: store),
-            elements: isRecording ? [] : try elements(itemId: itemId, text: text, store: store),
-            transcript: transcript.sorted { $0.startMs < $1.startMs }.map { SegmentRow(startMs: $0.startMs, endMs: $0.endMs, text: $0.text) },
-            canBuild: map == nil && (!text.isEmpty || !transcript.isEmpty),
+            elements: recording ? [] : try elements(itemId: itemId, text: text, store: store),
+            canBuild: map == nil && (!text.isEmpty || hasWords),
             canPaste: !text.isEmpty)
     }
 
     /// Every chapter and scene of an item in listening order. `LibraryRepository.chapters` reads this too.
     static func chapters(itemId: String, store: SQLiteSessionStore) throws -> [ChapterRow] {
         let item = try store.loadItem(id: itemId)
-        return item.media?.url != nil ? try recordingChapters(item: item, store: store) : try textChapters(item: item, store: store)
+        return isRecording(item) ? try recordingChapters(item: item, store: store) : try textChapters(item: item, store: store)
     }
+
+    /// The split Kotlin's `LibraryItem.kind` makes: text and PDFs are read, everything else is a recording.
+    static func isRecording(_ item: Item) -> Bool { item.mediaType != "text" && item.mediaType != "pdf" }
 
     private static func legacyMap(itemId: String, store: SQLiteSessionStore) throws -> ListeningMap? {
         try store.loadListeningMap(itemId: itemId) ?? (try? store.loadCanonicalSource(itemId: itemId))?.derivedListeningMap()
@@ -159,14 +158,23 @@ enum MapHandlers {
 
     private static func elements(itemId: String, text: String, store: SQLiteSessionStore) throws -> [ElementRow] {
         let units = UTF16Offsets(text)
-        return (try store.loadSourceElements(itemId: itemId)?.elements(for: text) ?? [])
+        // Captions, tables, footnotes and references of a document that kept its structure, as iPhone's Timeline lists them.
+        let kept: Set<StructuredDocument.Role> = [.caption, .table, .footnote, .reference, .figureText]
+        let structure = TimelineSourceContent(text: text, document: try store.loadStructuredDocument(itemId: itemId)).entries
+            .filter { kept.contains($0.role) }
+            .map {
+                ElementRow(id: $0.id, kind: $0.role.rawValue, charStart: units.offset($0.start),
+                           label: TimelineTextPresentation.excerpt($0.text, characterLimit: TimelineTextPresentation.supportingCharacterLimit),
+                           altText: nil, url: nil, host: nil, rows: nil)
+            }
+        let imported = (try store.loadSourceElements(itemId: itemId)?.elements(for: text) ?? [])
             .filter { $0.start >= 0 && $0.start <= units.characterCount }
-            .sorted { ($0.start, $0.id) < ($1.start, $1.id) }
             .map {
                 ElementRow(
                     id: $0.id, kind: $0.kind.rawValue, charStart: units.offset($0.start), label: $0.label, altText: $0.altText,
                     url: $0.url.isEmpty ? nil : $0.url, host: $0.timelineLinkHost, rows: $0.rows)
             }
+        return (structure + imported).sorted { ($0.charStart, $0.id) < ($1.charStart, $1.id) }
     }
 
     // MARK: Making a map
@@ -205,7 +213,7 @@ enum MapHandlers {
     static func skim(itemId: String, backward: Bool, positionMs: Int?, charStart: Int?, store: SQLiteSessionStore) throws -> SkimPlanRow? {
         let item = try store.loadItem(id: itemId)
         let direction: SkimDirection = backward ? .backward : .forward
-        if item.media?.url != nil {
+        if isRecording(item) {
             let placed = try placedScenes(itemId: itemId, store: store)
             let starts = SceneStarts(scenes: placed.proposal?.scenes ?? [], projection: placed.projection)
             guard let positionMs,

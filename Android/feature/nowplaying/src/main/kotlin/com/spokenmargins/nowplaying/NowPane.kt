@@ -1,6 +1,13 @@
 package com.spokenmargins.nowplaying
 
 import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -71,13 +78,20 @@ import com.spokenmargins.design.clock
 /** A list that keeps [current] in view until the listener scrolls, with a floating way back. */
 @Composable
 private fun <T> FollowingList(items: List<T>, current: Int, key: (Int, T) -> Any, modifier: Modifier,
-                              row: @Composable (index: Int, item: T) -> Unit) {
+                              shown: Int = -1, row: @Composable (index: Int, item: T) -> Unit) {
     val list = rememberLazyListState()
     val dragged by list.interactionSource.collectIsDraggedAsState()
     var follows by remember { mutableStateOf(true) }
     LaunchedEffect(dragged) { if (dragged) follows = false }
     LaunchedEffect(current, follows) {
-        if (follows && current >= 0) list.animateScrollToItem((current - 1).coerceAtLeast(0))
+        if (follows && current >= 0 && shown < 0) list.animateScrollToItem((current - 1).coerceAtLeast(0))
+    }
+    // A search result takes the view; following resumes only when the listener asks.
+    LaunchedEffect(shown) {
+        if (shown >= 0) {
+            follows = false
+            list.animateScrollToItem(shown)
+        }
     }
     Box(modifier.fillMaxSize()) {
         LazyColumn(state = list, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 96.dp)) {
@@ -95,14 +109,15 @@ private fun <T> FollowingList(items: List<T>, current: Int, key: (Int, T) -> Any
 /** The article, paper or book as it is read: the spoken words marked, a tap goes there. Pictures show as captions. */
 @Composable
 fun ReadingPane(text: ItemText, state: PlayerState, margins: List<Margin>, seek: (Int) -> Unit, openMargin: (Margin) -> Unit,
-                modifier: Modifier = Modifier) {
+                modifier: Modifier = Modifier, found: IntRange? = null) {
     val blocks = text.blocks.ifEmpty { listOf(TextBlock(0, text.text.length)) }
     val spoken = state.spokenStart
     val current = if (spoken == null) -1 else blocks.indexOfLast { it.start <= spoken }
-    FollowingList(blocks, current, { _, block -> block.start }, modifier) { index, block ->
+    val shown = found?.let { range -> blocks.indexOfLast { it.start <= range.first } } ?: -1
+    FollowingList(blocks, current, { _, block -> block.start }, modifier, shown) { index, block ->
         val here = margins.filter { m -> m.place.charStart?.let { it >= block.start && it < block.end } == true }
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
-            Block(text.text, block, state, here, index == current, seek, Modifier.weight(1f))
+            Block(text.text, block, state, here, index == current, seek, Modifier.weight(1f), found)
             here.firstOrNull()?.let { margin ->
                 IconButton({ openMargin(margin) }) {
                     Icon(Icons.Outlined.FormatQuote, contentDescription = margin.senderName?.let { "Margin from $it" } ?: "Your Margin",
@@ -115,7 +130,7 @@ fun ReadingPane(text: ItemText, state: PlayerState, margins: List<Margin>, seek:
 
 @Composable
 private fun Block(all: String, block: TextBlock, state: PlayerState, margins: List<Margin>, current: Boolean,
-                  seek: (Int) -> Unit, modifier: Modifier) {
+                  seek: (Int) -> Unit, modifier: Modifier, found: IntRange?) {
     val colors = MarginTheme.colors
     val start = block.start.coerceIn(0, all.length)
     val end = block.end.coerceIn(start, all.length)
@@ -131,6 +146,8 @@ private fun Block(all: String, block: TextBlock, state: PlayerState, margins: Li
         // Underline marks a Margin's words and a filled band the spoken ones, so neither rests on colour.
         margins.forEach { span(it.place.charStart, it.place.charEnd, SpanStyle(textDecoration = TextDecoration.Underline)) }
         span(state.spokenStart, state.spokenEnd, SpanStyle(background = colors.softGreen, fontWeight = FontWeight.SemiBold))
+        // Dark text on the capture yellow reads in light and dark alike.
+        span(found?.first, found?.let { it.last + 1 }, SpanStyle(background = colors.captureBackground, color = colors.captureText))
     }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val type = MaterialTheme.typography
@@ -216,6 +233,29 @@ fun ArtworkPane(state: PlayerState, chapter: MapChapter?, modifier: Modifier = M
         chapter?.let {
             Text(it.title, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
             it.summary?.let { summary -> Text(summary, color = MarginTheme.colors.secondaryText, textAlign = TextAlign.Center) }
+        }
+    }
+}
+
+/** Find in text: the count, the way to the next match, and playing from it. */
+@Composable
+fun FindBar(query: String, onQuery: (String) -> Unit, index: Int, count: Int, onIndex: (Int) -> Unit, play: () -> Unit, close: () -> Unit) {
+    Surface(color = MarginTheme.colors.panel, contentColor = MarginTheme.colors.text) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(query, onQuery, Modifier.weight(1f), singleLine = true, label = { Text("Find in text") })
+                IconButton(close) { Icon(Icons.Outlined.Close, contentDescription = "Close find") }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (count == 0) "No matches" else "${index + 1} of $count", Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
+                IconButton({ onIndex((index - 1 + count) % count) }, enabled = count > 0) {
+                    Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = "Previous match")
+                }
+                IconButton({ onIndex((index + 1) % count) }, enabled = count > 0) {
+                    Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = "Next match")
+                }
+                TextButton(play, enabled = count > 0) { Text("Play from here") }
+            }
         }
     }
 }

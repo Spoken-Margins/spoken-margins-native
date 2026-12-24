@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Notes
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.PlayCircle
@@ -240,7 +241,7 @@ private fun ElementRow(element: SourceElement, current: Boolean, place: String, 
     val uri = LocalUriHandler.current
     val open = {
         when {
-            element.kind == "table" -> openTable(element)
+            element.kind == "table" && element.rows != null -> openTable(element)
             element.url != null && element.kind != "picture" -> runCatching { uri.openUri(element.url!!) }.let {}
             else -> jump()
         }
@@ -249,6 +250,10 @@ private fun ElementRow(element: SourceElement, current: Boolean, place: String, 
         "picture" -> Icons.Outlined.Image to "Picture"
         "embed" -> Icons.Outlined.SmartDisplay to "Video or embed"
         "table" -> Icons.Outlined.TableChart to "Table"
+        "caption" -> Icons.Outlined.Image to "Caption"
+        "footnote" -> Icons.Outlined.Notes to "Footnote"
+        "reference" -> Icons.Outlined.Notes to "Reference"
+        "figure_text", "figureText" -> Icons.Outlined.Image to "Figure text"
         else -> Icons.Outlined.Link to ("Link" + (element.host?.let { " · $it" } ?: ""))
     }
     RailCard(current, open) {

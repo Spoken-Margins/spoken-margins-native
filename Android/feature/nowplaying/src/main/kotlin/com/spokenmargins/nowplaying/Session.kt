@@ -22,37 +22,37 @@ import kotlinx.coroutines.launch
 
 /** Reads a short line aloud over the paused source. */
 interface SummarySpeaker {
-    /** Returns when the line has been read, or at once if the phone can't read it. */
-    suspend fun speak(text: String)
+    /** Returns when the line has been read; false at once if the phone can't read it. */
+    suspend fun speak(text: String): Boolean
     fun stop()
     fun close()
 }
 
 class PhoneSpeaker(context: Context) : SummarySpeaker {
     private val ready = CompletableDeferred<Boolean>()
-    private var done: CompletableDeferred<Unit>? = null
+    private var done: CompletableDeferred<Boolean>? = null
     private val engine = TextToSpeech(context.applicationContext) { ready.complete(it == TextToSpeech.SUCCESS) }
 
     init {
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
-            override fun onDone(utteranceId: String?) { done?.complete(Unit) }
+            override fun onDone(utteranceId: String?) { done?.complete(true) }
             @Deprecated("Deprecated in Java")
-            override fun onError(utteranceId: String?) { done?.complete(Unit) }
-            override fun onStop(utteranceId: String?, interrupted: Boolean) { done?.complete(Unit) }
+            override fun onError(utteranceId: String?) { done?.complete(false) }
+            override fun onStop(utteranceId: String?, interrupted: Boolean) { done?.complete(false) }
         })
     }
 
-    override suspend fun speak(text: String) {
-        if (!ready.await()) return
-        val finished = CompletableDeferred<Unit>().also { done = it }
-        if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "skim") != TextToSpeech.SUCCESS) return
-        finished.await()
+    override suspend fun speak(text: String): Boolean {
+        if (!ready.await()) return false
+        val finished = CompletableDeferred<Boolean>().also { done = it }
+        if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "skim") != TextToSpeech.SUCCESS) return false
+        return finished.await()
     }
 
     override fun stop() {
         engine.stop()
-        done?.complete(Unit)
+        done?.complete(false)
     }
 
     override fun close() = engine.shutdown()
@@ -92,7 +92,13 @@ class SkimState(private val services: Services, private val speaker: () -> Summa
             wasPlaying = state.playing
             services.player.pause()
             card = SkimCard(plan, state.positionMs, state.spokenStart, reading = true)
-            speaker().speak(plan.summary)
+            if (!speaker().speak(plan.summary)) {
+                // Nothing was heard, so nothing is skipped.
+                card = null
+                message = "This phone couldn't read the summary aloud."
+                if (wasPlaying) services.player.resume()
+                return@launch
+            }
             plan.destinationMs?.let(services.player::seekTo)
             plan.destinationChar?.let(services.player::seekToChar)
             card = card?.copy(reading = false)
@@ -106,6 +112,13 @@ class SkimState(private val services: Services, private val speaker: () -> Summa
         cancel()
         if (kind == ItemKind.Audio) services.player.seekTo(from.fromMs) else from.fromChar?.let(services.player::seekToChar)
         if (wasPlaying) services.player.resume()
+    }
+
+    /** The listener did something else: stop reading and leave the source as it was, without skipping. */
+    fun abandon() {
+        val reading = card?.reading == true
+        cancel()
+        if (reading && wasPlaying) services.player.resume()
     }
 
     fun cancel() {
@@ -122,8 +135,14 @@ fun rememberSkim(services: Services, scope: CoroutineScope): SkimState {
     val given = LocalSpeaker.current
     // The engine starts on the first Skim, not when Now Playing opens.
     val holder = remember { object { var phone: PhoneSpeaker? = null } }
-    DisposableEffect(Unit) { onDispose { holder.phone?.close() } }
-    return remember(services) {
+    val skim = remember(services) {
         SkimState(services, { given ?: holder.phone ?: PhoneSpeaker(context).also { holder.phone = it } }, scope)
     }
+    DisposableEffect(skim) {
+        onDispose {
+            skim.abandon()
+            holder.phone?.close()
+        }
+    }
+    return skim
 }
