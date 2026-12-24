@@ -19,8 +19,8 @@ internal data class Snapshot(val title: String = "", val subtitle: String = "", 
     companion object {
         fun of(state: PlayerState): Snapshot =
             if (state.itemId == null) Snapshot()
-            // A Margin being played back is sound the listener can pause, although the source is held.
-            else Snapshot(state.title.ifBlank { "Untitled" }, state.subtitle, state.playing || state.playingMarginId != null)
+            // [PlayerState.playing] already covers a Margin being played back, and is false once that is paused.
+            else Snapshot(state.title.ifBlank { "Untitled" }, state.subtitle, state.playing)
 
         fun load(context: Context): Snapshot {
             val saved = preferences(context)
@@ -31,7 +31,7 @@ internal data class Snapshot(val title: String = "", val subtitle: String = "", 
             )
         }
 
-        private fun preferences(context: Context) = context.getSharedPreferences("widgets", Context.MODE_PRIVATE)
+        internal fun preferences(context: Context) = context.getSharedPreferences("widgets", Context.MODE_PRIVATE)
         private fun boot(context: Context) = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
     }
 }

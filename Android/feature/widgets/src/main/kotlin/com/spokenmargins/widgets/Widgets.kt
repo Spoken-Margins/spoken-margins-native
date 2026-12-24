@@ -1,8 +1,6 @@
 package com.spokenmargins.widgets
 
-import android.content.ComponentName
 import android.content.Context
-import android.service.quicksettings.TileService
 import com.spokenmargins.contracts.PlayerController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -27,9 +25,7 @@ object Widgets {
 
     internal fun publish(context: Context, snapshot: Snapshot) {
         snapshot.save(context)
-        ListeningWidget.updateAll(context, snapshot)
-        for (tile in listOf(ContinueTileService::class.java, MarginTileService::class.java))
-            TileService.requestListeningState(context, ComponentName(context, tile))
+        ListeningWidget.updateAll(context, snapshot) // tiles on screen watch the saved snapshot themselves
     }
 
     internal fun stop() {

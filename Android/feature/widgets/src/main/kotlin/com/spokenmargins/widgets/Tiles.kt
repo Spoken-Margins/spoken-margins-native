@@ -2,6 +2,7 @@ package com.spokenmargins.widgets
 
 import com.spokenmargins.feature.widgets.R
 import android.annotation.SuppressLint
+import android.content.SharedPreferences
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
@@ -10,7 +11,19 @@ import android.service.quicksettings.TileService
 abstract class ListeningTileService : TileService() {
     internal abstract fun render(tile: Tile, snapshot: Snapshot)
 
+    // Held in a field: SharedPreferences keeps only a weak reference to its listeners.
+    private val changed = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> redraw() }
+
     override fun onStartListening() {
+        Snapshot.preferences(this).registerOnSharedPreferenceChangeListener(changed)
+        redraw()
+    }
+
+    override fun onStopListening() {
+        Snapshot.preferences(this).unregisterOnSharedPreferenceChangeListener(changed)
+    }
+
+    private fun redraw() {
         val tile = qsTile ?: return
         render(tile, Snapshot.load(this))
         tile.updateTile()

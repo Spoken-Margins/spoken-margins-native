@@ -30,8 +30,10 @@ class HostApp : Application(), WidgetHost {
     override val widgetServices = FakeServices()
     var opened = 0
     var openFails = false
+    var gate: kotlinx.coroutines.Deferred<Unit>? = null
     override suspend fun openForWidget() {
         check(!openFails) { "no Library" }
+        gate?.await()
         opened++
     }
 }
@@ -76,7 +78,9 @@ class WidgetsTest {
         assertEquals("Untitled", Snapshot.of(PlayerState(itemId = "a", title = " ")).title)
         assertFalse(Snapshot.of(PlayerState(itemId = "a", title = "A")).playing)
         assertTrue(Snapshot.of(PlayerState(itemId = "a", title = "A", playing = true)).playing)
-        assertTrue(Snapshot.of(PlayerState(itemId = "a", title = "A", playingMarginId = "m")).playing)
+        assertTrue(Snapshot.of(PlayerState(itemId = "a", title = "A", playing = true, playingMarginId = "m")).playing)
+        // A paused Margin must offer Play, or neither surface could ever resume it.
+        assertFalse(Snapshot.of(PlayerState(itemId = "a", title = "A", playingMarginId = "m")).playing)
     }
 
     @Test fun aRestartOfThePhoneForgetsThatItWasPlaying() {
@@ -106,6 +110,29 @@ class WidgetsTest {
         idle()
         assertEquals("Paused · A podcast", subtitle())
         assertEquals("Continue listening", view.findViewById<View>(R.id.widget_play).contentDescription)
+    }
+
+    @Test fun aTileOnScreenFollowsThePlayer() {
+        Snapshot("Salt", playing = true).save(app)
+        val tile = Robolectric.buildService(ContinueTileService::class.java).create().get()
+        tile.onStartListening()
+        assertEquals("Pause listening", tile.qsTile.label)
+        Widgets.publish(app, Snapshot("Salt", playing = false))
+        idle()
+        assertEquals("Continue listening", tile.qsTile.label)
+    }
+
+    @Test fun leavingBeforeTheAppIsReadyRecordsNothing() {
+        player.state.value = PlayerState(itemId = "a", title = "Salt")
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        app.gate = gate
+        val screen = Robolectric.buildActivity(WidgetActionActivity::class.java,
+            WidgetActionActivity.intent(app, WidgetActionActivity.CAPTURE)).create().start().resume()
+        idle()
+        screen.pause().stop()
+        gate.complete(Unit)
+        idle()
+        assertFalse(WidgetRequests.takeCapture())
     }
 
     @Test fun pausingNeedsNoScreenAndPlayingDoes() {

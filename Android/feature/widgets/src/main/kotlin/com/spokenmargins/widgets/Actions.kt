@@ -9,6 +9,8 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -20,24 +22,30 @@ import kotlinx.coroutines.withTimeoutOrNull
  * lets it start audio: see https://developer.android.com/about/versions/17/changes/bg-audio.
  */
 class WidgetActionActivity : ComponentActivity() {
+    private var work: Job? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val action = intent.action
-        lifecycleScope.launch {
+        work = lifecycleScope.launch {
             run(action)
             finish()
         }
     }
 
+    /** Left before the app was ready: drop the request, so nothing records or plays later by surprise. */
+    override fun onStop() {
+        super.onStop()
+        if (isChangingConfigurations) return
+        work?.cancel()
+        finish()
+    }
+
     private suspend fun run(action: String?) {
         val host = application as? WidgetHost ?: return openApp()
-        try {
-            host.openForWidget()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (unopened: Exception) {
-            return openApp() // the app's own screen says why the Library would not open
-        }
+        // Opened in the process's scope: a rotation must not leave the player half loaded.
+        val opened = MainScope().async { runCatching { host.openForWidget() } }.await()
+        if (opened.isFailure) return openApp() // the app's own screen says why the Library would not open
         val player = host.widgetServices.player
         if (player.state.value.itemId == null) return openApp()
         when (action) {
