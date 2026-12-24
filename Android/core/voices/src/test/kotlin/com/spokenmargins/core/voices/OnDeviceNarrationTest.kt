@@ -1,0 +1,214 @@
+package com.spokenmargins.core.voices
+
+import com.spokenmargins.contracts.NarrationChunk
+import com.spokenmargins.contracts.Voice
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
+
+class OnDeviceNarrationTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private val text = (1..12).joinToString(" ") { "This is sentence number $it of an article that is long enough to need several chunks." }
+    private val spoken = java.util.Collections.synchronizedList(mutableListOf<String>())
+    private val loaded = java.util.Collections.synchronizedList(mutableListOf<Pair<String, ScriptedModel>>())
+    private var warm = false
+    private var room = true
+    private var failing: (String, String) -> Boolean = { _, _ -> false }
+    private var onSpeak: (String) -> Unit = {}
+    private val clock = TestTimeSource()
+
+    private class Chosen(override var voiceId: String) : VoicePhone.Selection
+
+    private val selection = Chosen(VoiceIds.KITTEN)
+    private val system = object : SystemSpeech {
+        override val voices = MutableStateFlow(listOf("en-us-x-abc" to "United States 1"))
+        override suspend fun speak(text: String, voice: String?): Speech {
+            spoken += "system(${voice ?: "default"}):$text"
+            return Speech(FloatArray(2_400) { 0.1f }, 16_000)
+        }
+    }
+
+    private val store by lazy { VoiceStore(File(folder.root, "voices"), prepare = { _, _ -> }) }
+
+    /** Puts a voice on the phone as a finished download leaves it. */
+    private fun install(id: String) = runBlocking {
+        val model = VoiceStore.catalog(::asset).first { it.id == id }
+        File(folder.root, "voices/$id/${model.version}").apply { mkdirs() }.resolve(".complete").writeText(model.version)
+    }
+
+    private val downloaded = mutableListOf<String>()
+
+    private fun engine(cache: ChunkCache? = null): OnDeviceNarration {
+        store
+        return OnDeviceNarration(
+            VoicePhone(
+                kittenFolder = { kittenFolder },
+                asset = ::asset,
+                selection = selection,
+                store = store,
+                downloads = object : Downloads {
+                    override suspend fun run(id: String) { downloaded += id }
+                    override fun cancel(id: String) = Unit
+                },
+                system = system,
+                cache = cache,
+                tooWarm = { warm },
+                roomForModels = { room },
+                load = { id, _, _ ->
+                    ScriptedModel(spoken, id) { text ->
+                        onSpeak(id)
+                        failing(id, text)
+                    }.also { loaded += id to it }
+                },
+                clock = clock,
+            )
+        )
+    }
+
+    private fun read(engine: OnDeviceNarration, voice: String? = null, from: Int = 0): List<NarrationChunk> =
+        runBlocking { engine.narrate(text, from, voice).toList() }
+
+    /** The voice ids that spoke, in order: each entry is "<voice id>:<text>", and an id holds one colon. */
+    private fun voicesUsed() = spoken.map { it.split(":").take(2).joinToString(":") }.distinct()
+
+    @Test fun readsTheWholeTextInOrderWithKittenByDefault() {
+        val chunks = read(engine())
+        assertEquals(0, chunks.first().charStart)
+        assertEquals(text.length, chunks.last().charEnd)
+        chunks.zipWithNext { a, b -> assertEquals(a.charEnd, b.charStart) }
+        assertEquals(listOf(VoiceIds.KITTEN), voicesUsed())
+        assertTrue(chunks.all { it.sampleRate == 24_000 && it.pcm.isNotEmpty() })
+    }
+
+    @Test fun startsFromThePlaceAskedFor() {
+        val at = text.indexOf("sentence number 9")
+        assertEquals(at, read(engine(), from = at).first().charStart)
+        assertTrue(spoken.first(), spoken.first().contains("sentence number 9"))
+    }
+
+    @Test fun listsEveryVoiceWithWhatItNeeds() = runBlocking {
+        val engine = engine()
+        val voices = withTimeout(10.seconds) { engine.voices.first { list -> list.any { it.id == "system:en-us-x-abc" } && list[1].downloadBytes > 0 } }
+        assertEquals(listOf("kitten:jasper", "supertonic:M2", "supertonic:F2", "kokoro:af_heart", "system", "system:en-us-x-abc"), voices.map { it.id })
+        assertEquals(Voice.State.Ready, voices[0].state)
+        assertEquals(Voice.State.NotDownloaded, voices[1].state)
+        assertTrue(voices[1].downloadBytes > 100_000_000)
+        assertEquals(voices[1].downloadBytes, voices[2].downloadBytes)
+    }
+
+    @Test fun aVoiceThatIsNotHereIsReadByKittenAndSaysWhy() {
+        val engine = engine()
+        read(engine, VoiceIds.JAMES)
+        assertEquals(listOf(VoiceIds.KITTEN), voicesUsed())
+        assertTrue(engine.notice.value!!.contains("Kitten"))
+    }
+
+    @Test fun aDownloadedVoiceReadsOnceItIsHere() {
+        install(VoiceStore.SUPERTONIC)
+        val engine = engine()
+        read(engine, VoiceIds.LILY)
+        assertEquals(listOf(VoiceIds.LILY), voicesUsed())
+        assertEquals(null, engine.notice.value)
+    }
+
+    @Test fun aVoiceThatFailsHandsOverToKittenWithoutLosingAWord() {
+        install(VoiceStore.SUPERTONIC)
+        failing = { id, text -> id == VoiceIds.JAMES && "number 4 " in text }
+        val engine = engine()
+        val chunks = read(engine, VoiceIds.JAMES)
+        chunks.zipWithNext { a, b -> assertEquals(a.charEnd, b.charStart) }
+        assertEquals(text.length, chunks.last().charEnd)
+        assertEquals(listOf(VoiceIds.JAMES, VoiceIds.KITTEN), voicesUsed())
+        // It stays with Kitten: the voice doesn't keep changing.
+        assertTrue(spoken.dropWhile { it.startsWith("supertonic:M2") }.all { it.startsWith("kitten") })
+        assertTrue(engine.notice.value!!.contains("problem"))
+    }
+
+    @Test fun aWarmPhoneReadsWithKitten() {
+        install(VoiceStore.SUPERTONIC)
+        warm = true
+        val engine = engine()
+        read(engine, VoiceIds.JAMES)
+        assertEquals(listOf(VoiceIds.KITTEN), voicesUsed())
+        assertTrue(engine.notice.value!!.contains("warm"))
+    }
+
+    @Test fun aVoiceThatCannotKeepUpHandsOver() {
+        install(VoiceStore.SUPERTONIC)
+        onSpeak = { id -> if (id == VoiceIds.JAMES) clock += 600.seconds }
+        val engine = engine()
+        read(engine, VoiceIds.JAMES)
+        assertEquals(listOf(VoiceIds.JAMES, VoiceIds.KITTEN), voicesUsed())
+        assertTrue(engine.notice.value!!.contains("keep up"))
+    }
+
+    @Test fun thePhoneVoiceReadsWithTheOneChosen() {
+        val engine = engine()
+        val chunks = read(engine, "system:en-us-x-abc")
+        assertTrue(spoken.all { it.startsWith("system(en-us-x-abc):") })
+        assertTrue(chunks.all { it.sampleRate == 16_000 })
+    }
+
+    @Test fun hearingItAgainDoesNotRenderItAgain() {
+        val cache = ChunkCache(folder.newFolder("cache"))
+        val engine = engine(cache)
+        val first = read(engine)
+        val renders = spoken.size
+        val again = read(engine)
+        assertEquals(renders, spoken.size)
+        assertEquals(first.map { it.pcm.toList() }, again.map { it.pcm.toList() })
+    }
+
+    @Test fun theListenerSetsThePace() = runBlocking {
+        val engine = engine()
+        val rendered = Semaphore(1_000, 1_000)
+        onSpeak = { rendered.release() }
+        var heard = 0
+        engine.narrate(text).collect {
+            if (heard++ == 0) {
+                // The chunk playing, one waiting and one being made: never the whole text.
+                withTimeout(10.seconds) { repeat(3) { rendered.acquire() } }
+                Thread.sleep(200)
+                assertTrue("${spoken.size} rendered", spoken.size <= 3)
+            }
+        }
+        assertTrue(spoken.size > 4)
+    }
+
+    @Test fun choosingAndRemovingAVoice() = runBlocking {
+        install(VoiceStore.SUPERTONIC)
+        val engine = engine()
+        withTimeout(10.seconds) { engine.voices.first { it[1].state == Voice.State.Ready } }
+        engine.select(VoiceIds.LILY)
+        assertEquals(VoiceIds.LILY, selection.voiceId)
+        read(engine)
+        engine.remove(VoiceIds.JAMES)
+        // One download, so Lily goes too, and Kitten is chosen again.
+        assertEquals(VoiceIds.KITTEN, selection.voiceId)
+        withTimeout(10.seconds) { engine.voices.first { it[2].state == Voice.State.NotDownloaded } }
+        assertTrue(loaded.filter { it.first == VoiceIds.LILY }.all { it.second.closed })
+    }
+
+    @Test fun aPhoneWithoutTheMemoryIsNotGivenADownload() = runBlocking {
+        room = false
+        val engine = engine()
+        engine.download(VoiceIds.KOKORO)
+        assertTrue(downloaded.isEmpty())
+        assertTrue(engine.notice.value!!.contains("memory"))
+        room = true
+        engine.download(VoiceIds.KOKORO)
+        assertEquals(listOf(VoiceStore.KOKORO), downloaded)
+    }
+}

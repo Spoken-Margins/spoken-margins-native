@@ -4,6 +4,7 @@ import android.content.Context
 import com.spokenmargins.bridge.SwiftCore
 import com.spokenmargins.contracts.Services
 import com.spokenmargins.contracts.fakes.FakeServices
+import com.spokenmargins.core.voices.OnDeviceNarration
 
 /**
  * The app's services. A line that still says `fakes` shows sample content: the thread that builds the real service
@@ -17,7 +18,7 @@ class AppServices(private val context: Context) : Services {
     override val following = fakes.following
     override val margins = fakes.margins
     override val player = fakes.player
-    override val narration = fakes.narration
+    override val narration = OnDeviceNarration(context)
     override val recorder = fakes.recorder
     override val transcriber = fakes.transcriber
     override val sharing = fakes.sharing

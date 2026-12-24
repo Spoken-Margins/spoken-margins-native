@@ -1,9 +1,11 @@
 package com.spokenmargins.contracts
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 data class Voice(
+    /** As the iPhone app names it: "kitten:jasper", "supertonic:M2", "system". */
     val id: String,
     val name: String,
     val engine: Engine,
@@ -19,9 +21,14 @@ data class Voice(
 /** A stretch of narration: mono 16-bit PCM for UTF-16 [charStart] until [charEnd] of the item's text. */
 class NarrationChunk(val charStart: Int, val charEnd: Int, val sampleRate: Int, val pcm: ShortArray)
 
+private val noNotice: StateFlow<String?> = MutableStateFlow(null)
+
 interface NarrationEngine {
     val voices: StateFlow<List<Voice>>
     val selected: StateFlow<Voice?>
+
+    /** Why a voice other than the chosen one is reading, or a download was refused. To show the listener. */
+    val notice: StateFlow<String?> get() = noNotice
 
     suspend fun select(voiceId: String)
     suspend fun download(voiceId: String)
