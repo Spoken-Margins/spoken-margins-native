@@ -29,6 +29,9 @@ import Foundation
 /// An entry with `stops` and a `title` may leave out `url`, for an item the listener brought in as a file or as text; it
 /// is not an item to add, so it is neither added nor named as skipped. Older builds skip such an entry the same way.
 ///
+/// An entry may carry `"why"` (#6467, format rule 11): one line from the AI on why it chose the entry and what it argues
+/// against or adds to the one before. Kept on `Entry.why`; a titled list's collection shows it under the entry's row.
+///
 /// The list may carry `"followList"` (#5474, format rule 10): the name of a Following collection for its follow
 /// entries. Only a JSON string counts, cleaned by `FollowListName.importedName`; anything else, or a list with no follow
 /// entries, means no name, and the follows are ordinary suggestions. An older build ignores the field (rule 4), so it
@@ -55,11 +58,15 @@ public struct LinkListFile: Equatable, Sendable {
         public var title: String?
         /// True only when the file said `"follow": true`: a show to suggest following, not an item to add.
         public var follow: Bool
+        /// The AI's one line on why it chose this entry (#6467, format rule 11), cleaned by `CollectionEntryWhys.cleaned`;
+        /// nil when the entry has none.
+        public var why: String?
 
-        public init(url: String, title: String? = nil, follow: Bool = false) {
+        public init(url: String, title: String? = nil, follow: Bool = false, why: String? = nil) {
             self.url = url
             self.title = title
             self.follow = follow
+            self.why = why
         }
     }
 
@@ -96,6 +103,9 @@ public struct LinkListFile: Equatable, Sendable {
     /// later version adds survive the trip. Nil for a list built in code. Not part of `==`: two lists that read the
     /// same are the same list, whatever spacing or key order their files had.
     public internal(set) var sourceJSON: Data?
+    /// The list's `by`, cleaned as the stops' is (`StopLayerReply.cleanedBy`): who wrote the entries' `why` lines (#6467).
+    /// Not part of `==`, like `sourceJSON`: the stops keep their own `by` on `stopReply`.
+    public var by: String?
 
     public init(
         title: String? = nil,
@@ -168,7 +178,8 @@ public struct LinkListFile: Equatable, Sendable {
                 continue
             }
             guard seen.insert(rawURL).inserted else { continue }
-            entries.append(Entry(url: rawURL, title: cleanTitle(fields?["title"]), follow: follows[index].follow))
+            let why = follows[index].follow ? nil : CollectionEntryWhys.cleaned(fields?["why"])
+            entries.append(Entry(url: rawURL, title: cleanTitle(fields?["title"]), follow: follows[index].follow, why: why))
         }
         let stopReply = StopLayerReply.read(object: object, rawEntries: rawEntries)
         guard !entries.isEmpty || (stopReply?.entries.contains { $0.url == nil && $0.title != nil } ?? false) else {
@@ -188,6 +199,7 @@ public struct LinkListFile: Equatable, Sendable {
             followList: followList
         )
         list.sourceJSON = data
+        list.by = StopLayerReply.cleanedBy(object["by"])
         return .linkList(list)
     }
 

@@ -165,14 +165,17 @@ public struct LinkListHandoffFolder: @unchecked Sendable {
     }
 
     /// The list as the JSON object `LinkListFile.recognize` reads back: `schemaVersion`, `title` when there is one, and
-    /// `entries` in order, each with `url`, `title` when there is one, and `"follow": true` only for a follow.
+    /// `entries` in order, each with `url`, `title` when there is one, `"follow": true` only for a follow, and `why` when it has one
+    /// (#6467); the list's `by` when it has one.
     static func encode(_ list: LinkListFile) throws -> Data {
         var object: [String: Any] = ["schemaVersion": LinkListFile.schemaVersion]
         if let title = list.title, !title.isEmpty { object["title"] = title }
+        if let by = list.by { object["by"] = by }
         object["entries"] = list.entries.map { entry -> [String: Any] in
             var fields: [String: Any] = ["url": entry.url]
             if let title = entry.title, !title.isEmpty { fields["title"] = title }
             if entry.follow { fields["follow"] = true }
+            if let why = entry.why { fields["why"] = why } // #6467: the fallback copy keeps each entry's line
             return fields
         }
         do {

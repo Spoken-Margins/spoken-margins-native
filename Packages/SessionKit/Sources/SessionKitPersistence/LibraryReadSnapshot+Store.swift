@@ -29,6 +29,7 @@ extension LibraryReadSnapshot {
         // Library's rows with it, and never makes a folder's items appear flat.
         snapshot.collections = try? StoreReadRetry.retrying { try store.loadItemCollections() }
         snapshot.libraryFolders = try? StoreReadRetry.retrying { try store.loadLibraryFolders() }
+        snapshot.collectionEntryWhys = try? StoreReadRetry.retrying { try store.loadCollectionEntryWhys() }
         snapshot.draftLinks = (try? StoreReadRetry.retrying { try store.loadDraftLinks() }) ?? []
         snapshot.unreadParts = unread
         return snapshot
