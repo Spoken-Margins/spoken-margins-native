@@ -9,7 +9,5 @@ dependencies {
 }
 
 tasks.withType<Test>().configureEach {
-    // Robolectric tests have their own class loader, and the Swift library loads into only one per process.
-    forkEvery = 1
     systemProperty("smcore.path", rootDir.resolve("bridge/.build/debug/libsmcore.so").path)
 }

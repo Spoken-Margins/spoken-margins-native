@@ -20,7 +20,7 @@ class HostApplication : Application(), PlayerHost {
 
 /** The real service, player and session, as Android Auto meets them. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], application = HostApplication::class)
+@Config(application = HostApplication::class)
 class PlaybackServiceTest {
     @Test fun aCarCanBrowseWhatIsUnfinished() = runBlocking {
         val service = Robolectric.buildService(PlaybackService::class.java).create()
