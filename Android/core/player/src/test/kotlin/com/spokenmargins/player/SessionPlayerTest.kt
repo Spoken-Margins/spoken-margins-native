@@ -15,7 +15,7 @@ class SessionPlayerTest {
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
     @Test fun aHeadsetsButtonsDoWhatTheAppsButtonsDo() = rigTest {
-        val session = SessionPlayer(Looper.getMainLooper(), engine, scope)
+        val session = SessionPlayer(Looper.getMainLooper(), engine, scope, library.items)
         engine.play(Samples.episode.id)
         pass(60_000)
         idle()
@@ -44,8 +44,23 @@ class SessionPlayerTest {
         assertEquals(1.25f, transport.rate)
     }
 
+    @Test fun aCarSeesTheQueueAndCanJumpIntoIt() = rigTest {
+        val session = SessionPlayer(Looper.getMainLooper(), engine, scope, library.items)
+        engine.play(Samples.episode.id)
+        engine.setQueue(listOf(Samples.paper.id, Samples.article.id))
+        pass(0)
+        idle()
+        assertEquals(3, session.mediaItemCount)
+        assertEquals(Samples.paper.title, session.getMediaItemAt(1).mediaMetadata.title)
+        session.seekTo(2, 0)
+        idle()
+        pass(0)
+        assertEquals(Samples.article.id, state.itemId)
+        assertEquals(listOf(Samples.paper.id), state.queue)
+    }
+
     @Test fun anInterruptionStillReadsAsWantingToPlay() = rigTest {
-        val session = SessionPlayer(Looper.getMainLooper(), engine, scope)
+        val session = SessionPlayer(Looper.getMainLooper(), engine, scope, library.items)
         engine.play(Samples.episode.id)
         engine.onFocusLost(transient = true)
         pass(0)

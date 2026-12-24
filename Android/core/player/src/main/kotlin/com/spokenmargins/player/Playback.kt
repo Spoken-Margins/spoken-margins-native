@@ -24,6 +24,8 @@ class Playback(
     settings: SettingsRepository,
     narration: NarrationEngine,
     rules: PlaybackRules = CoreRules,
+    /** Saves a mark from the car or the lock screen. Without one, that button isn't shown. */
+    val marker: PlaceMarker? = null,
 ) {
     private val app = context.applicationContext
     private val scope = MainScope()
@@ -35,7 +37,7 @@ class Playback(
         scope, library, margins, settings, ExoTransport(app, scope, narration), SystemMarginVoice(app, rules), focus, store,
         rules, downloads::path,
     )
-    val sessionPlayer = SessionPlayer(Looper.getMainLooper(), engine, scope)
+    val sessionPlayer = SessionPlayer(Looper.getMainLooper(), engine, scope, library.items)
     private var connected = false
 
     init {

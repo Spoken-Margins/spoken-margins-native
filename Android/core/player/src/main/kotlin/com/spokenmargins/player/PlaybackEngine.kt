@@ -414,6 +414,15 @@ class PlaybackEngine(
         }
     }
 
+    /** What is playing and where, without pausing it. Null when nothing is loaded. */
+    fun placeNow(): Pair<String, MarginPlace>? {
+        val there = loaded ?: return null
+        val at = mode as? Mode.Capturing
+        val positionMs = at?.positionMs ?: transport.positionMs
+        val charStart = if (there.text == null) null else at?.charStart ?: transport.spoken?.first ?: 0
+        return there.item.id to placeAt(there, positionMs, charStart)
+    }
+
     // Making a Margin
 
     override suspend fun beginCapture(): MarginPlace {

@@ -69,6 +69,14 @@ interface PlayerController {
     fun close() {}
 }
 
+/**
+ * Saves a place to come back to, with one press and no words: the iPhone's silent mark (#6854). It changes nothing
+ * about what is playing.
+ */
+fun interface PlaceMarker {
+    suspend fun mark(itemId: String, place: MarginPlace)
+}
+
 /** Files of recordings kept for listening with no network. */
 interface EpisodeDownloads {
     /** The ids kept on this phone, and those arriving (0 to 1). */
