@@ -21,8 +21,15 @@ data class PlayerState(
     /** Set while a Margin plays over the paused source. */
     val playingMarginId: String? = null,
     val sleepTimerEndsAtMs: Long? = null,
+    /** The ids lined up after the current item, in order. */
     val queue: List<String> = emptyList(),
     val error: String? = null,
+    /** "chapter" or "item" while the sleep timer waits for that end; [sleepTimerEndsAtMs] is null then. */
+    val sleepMode: String? = null,
+    /** A written Margin of the listener's own that playback has just reached; its words are shown, not spoken. */
+    val arrivedMarginId: String? = null,
+    /** A sentence to show once, such as "Stopped at the end of the episode." */
+    val notice: String? = null,
 )
 
 /** The one playback engine. Screens, the notification, headphones and Android Auto all go through it. */
@@ -46,6 +53,28 @@ interface PlayerController {
     /** Pauses for a recording and says where the listener was. [endCapture] resumes only if the source was playing. */
     suspend fun beginCapture(): MarginPlace
     suspend fun endCapture()
+
+    /** As [endCapture] when nothing was saved: the source carries on from the exact place, with no step back. */
+    suspend fun cancelCapture() = endCapture()
     fun setQueue(itemIds: List<String>)
     fun setSleepTimer(minutes: Int?)
+
+    /** Stops when the chapter playing, or the whole item, ends. */
+    fun sleepAtEnd(ofChapter: Boolean) {}
+    fun extendSleepTimer() {}
+    fun dismissNotice() {}
+
+    /** Ends the session: stops, unloads the item and drops the notification. Its place is kept. */
+    fun close() {}
+}
+
+/** Files of recordings kept for listening with no network. */
+interface EpisodeDownloads {
+    /** The ids kept on this phone, and those arriving (0 to 1). */
+    val downloaded: StateFlow<Set<String>>
+    val downloading: StateFlow<Map<String, Float>>
+
+    fun path(itemId: String): String?
+    fun download(itemId: String, url: String)
+    fun remove(itemId: String)
 }

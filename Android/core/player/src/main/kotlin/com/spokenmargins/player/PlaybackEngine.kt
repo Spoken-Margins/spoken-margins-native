@@ -1,0 +1,645 @@
+package com.spokenmargins.player
+
+import com.spokenmargins.contracts.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlin.math.roundToInt
+
+/** What the engine is doing. It is in exactly one of these, and each says by itself what happens next. */
+sealed interface Mode {
+    data object Paused : Mode
+    data object Playing : Mode
+
+    /** A call or another app took the audio for a while; the source carries on when it is given back. */
+    data class Interrupted(val sinceMs: Long) : Mode
+
+    /** A Margin is being heard. [then] is [Playing] or [Paused]. [automatic] when playback reached it by itself. */
+    data class InMargin(val id: String, val then: Mode, val automatic: Boolean, val voicePaused: Boolean = false) : Mode
+
+    /** The listener is making a Margin at [positionMs] / [charStart]. */
+    data class Capturing(val then: Mode, val positionMs: Long, val charStart: Int?) : Mode
+}
+
+private sealed interface SleepTimer {
+    data class Until(val atMs: Long) : SleepTimer
+    data class EndOfChapter(val chapter: Int) : SleepTimer
+    data object EndOfItem : SleepTimer
+}
+
+private class Loaded(val item: LibraryItem, val text: ItemText?, val chapters: List<Chapter>) {
+    var margins: List<Margin> = emptyList()
+
+    /** Margins at or before this place (milliseconds, or UTF-16 offset for text) have had their turn. */
+    var passed: Long = -1
+    var markedFinished = item.finished
+
+    fun placeOf(margin: Margin): Long? = if (text == null) margin.place.mediaTimeMs else margin.place.charStart?.toLong()
+}
+
+/**
+ * The one playback state machine. Screens, the notification, headphones and Android Auto all come through here.
+ * Everything runs on [scope]'s single thread.
+ */
+class PlaybackEngine(
+    private val scope: CoroutineScope,
+    private val library: LibraryRepository,
+    private val margins: MarginsRepository,
+    private val settings: SettingsRepository,
+    private val transport: SourceTransport,
+    private val voice: MarginVoice,
+    private val focus: AudioFocus,
+    private val store: PlaceStore,
+    private val rules: PlaybackRules,
+    private val downloadedPath: (String) -> String? = { null },
+    private val now: () -> Long = System::currentTimeMillis,
+) : PlayerController {
+    private val mutableState = MutableStateFlow(PlayerState(queue = store.queue, speed = store.speed ?: 1f))
+    override val state: StateFlow<PlayerState> = mutableState
+
+    var mode: Mode = Mode.Paused
+        private set
+    var current = AppSettings()
+        private set
+
+    private var loaded: Loaded? = null
+    private var sleep: SleepTimer? = null
+    private var warned = false
+    private var speed = store.speed ?: 1f
+    private var loadGeneration = 0
+    private var marginsJob: Job? = null
+    private var voiceJob: Job? = null
+    private var ticker: Job? = null
+    private var savedAtMs = 0L
+    private var arrived: Pair<String, Long>? = null
+    private var notice: String? = null
+    private var error: String? = null
+
+    init {
+        transport.listener = object : SourceTransport.Listener {
+            override fun onEnded() { scope.launch { ended() } }
+            override fun onError(message: String) {
+                error = message
+                become(Mode.Paused)
+            }
+            override fun onChanged() = publish()
+        }
+        scope.launch {
+            settings.settings.collect {
+                current = it
+                if (store.speed == null) applySpeed(it.defaultSpeed)
+            }
+        }
+    }
+
+    /** Brings back what was loaded when the app was last open, paused, taking no audio focus. */
+    suspend fun restore() {
+        val id = store.lastItemId ?: return
+        if (loaded == null) load(id, at = null, startPlaying = false)
+    }
+
+    override fun close() {
+        if (mode is Mode.Capturing) return
+        loadGeneration++ // a load still reading must not bring the item back
+        stopVoice()
+        savePlace()
+        transport.stop()
+        focus.abandon()
+        marginsJob?.cancel()
+        loaded = null
+        arrived = null
+        error = null
+        setTimer(null)
+        store.lastItemId = null
+        become(Mode.Paused)
+    }
+
+    override suspend fun play(itemId: String, at: MarginPlace?) {
+        if (mode is Mode.Capturing) return
+        val there = loaded
+        if (there?.item?.id != itemId) return load(itemId, at, startPlaying = true)
+        endMargin()
+        if (at != null) jump(there, at.mediaTimeMs, at.charStart)
+        else if (atEnd()) jump(there, 0, 0)
+        start()
+    }
+
+    private suspend fun load(itemId: String, at: MarginPlace?, startPlaying: Boolean) {
+        val generation = ++loadGeneration
+        val item = library.item(itemId).first()
+        val text = if (item?.kind == ItemKind.Text) library.text(itemId) else null
+        val chapters = if (item != null) library.chapters(itemId) else emptyList()
+        val constants = rules.constants()
+        if (generation != loadGeneration) return // a newer play() took over while this one was reading
+        if (item == null || (item.kind == ItemKind.Text && text == null)) {
+            error = "This item can't be played."
+            return publish()
+        }
+        savePlace()
+        endMargin()
+        become(Mode.Paused)
+        val next = Loaded(item, text, chapters)
+        val saved = store.place(itemId)?.takeUnless { it.atEnd(constants.atEndPercent) }
+        loaded = next
+        error = null
+        arrived = null
+        if (sleep is SleepTimer.EndOfChapter) setTimer(null)
+        store.lastItemId = itemId
+        setStoredQueue(store.queue - itemId)
+        if (text == null) {
+            val position = at?.mediaTimeMs ?: saved?.positionMs ?: 0
+            transport.load(Source.Recording(itemId, downloadedPath(itemId) ?: item.mediaURL!!, item.durationMs ?: 0), position)
+            next.passed = position - 1
+        } else {
+            val char = (at?.charStart ?: saved?.charStart ?: 0).coerceIn(0, text.text.length)
+            transport.load(Source.Narrated(itemId, text.text, char), 0)
+            next.passed = char - 1L
+        }
+        transport.setSpeed(speed)
+        transport.setVolume(1f)
+        marginsJob?.cancel()
+        marginsJob = scope.launch {
+            margins.forItem(itemId).collect { next.margins = it }
+        }
+        if (startPlaying) start() else publish()
+    }
+
+    override fun resume() {
+        when (val at = mode) {
+            is Mode.InMargin -> if (at.voicePaused && focus.request()) {
+                voice.resume()
+                become(at.copy(voicePaused = false))
+            }
+            is Mode.Capturing, Mode.Playing -> Unit
+            else -> {
+                val there = loaded ?: return
+                if (atEnd()) jump(there, 0, 0)
+                start()
+            }
+        }
+    }
+
+    private fun start() {
+        if (loaded == null) return
+        if (!focus.request()) {
+            error = "Android didn't allow playback. Open Spoken Margins and press Play."
+            return become(Mode.Paused)
+        }
+        error = null
+        transport.play()
+        become(Mode.Playing)
+    }
+
+    override fun pause() {
+        when (val at = mode) {
+            is Mode.InMargin -> {
+                voice.pause()
+                become(at.copy(voicePaused = true))
+            }
+            is Mode.Capturing -> Unit
+            else -> {
+                transport.pause()
+                become(Mode.Paused)
+                savePlace()
+            }
+        }
+    }
+
+    override fun seekTo(positionMs: Long) {
+        val there = loaded ?: return
+        if (mode is Mode.Capturing) return
+        leaveMargin()
+        val end = transport.durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE
+        val target = positionMs.coerceIn(0, end)
+        transport.seekTo(target)
+        there.passed = if (there.text == null) target - 1 else (transport.spoken?.first?.toLong() ?: 0) - 1
+        arrived = null
+        publish()
+        savePlace()
+    }
+
+    override fun seekToChar(charStart: Int) {
+        val there = loaded?.takeIf { it.text != null } ?: return
+        if (mode is Mode.Capturing) return
+        leaveMargin()
+        jump(there, null, charStart)
+        publish()
+        savePlace()
+    }
+
+    private fun jump(there: Loaded, timeMs: Long?, charStart: Int?) {
+        if (there.text == null) {
+            val target = (timeMs ?: return).coerceAtLeast(0)
+            transport.seekTo(target)
+            there.passed = target - 1
+        } else {
+            val target = charStart ?: return
+            transport.seekToChar(target)
+            there.passed = target - 1L
+        }
+        arrived = null
+    }
+
+    override fun skip(deltaMs: Long) = seekTo(transport.positionMs + deltaMs)
+
+    override fun nextChapter() {
+        val starts = chapterStarts()
+        starts.firstOrNull { it > transport.positionMs + 500 }?.let(::seekTo)
+    }
+
+    override fun previousChapter() {
+        // As a music player does: back to this chapter's start, or to the one before when already near it.
+        val starts = chapterStarts()
+        if (starts.isEmpty()) return
+        seekTo(starts.lastOrNull { it < transport.positionMs - 3_000 } ?: 0)
+    }
+
+    private fun chapterStarts(): List<Long> {
+        val there = loaded ?: return emptyList()
+        return there.chapters.mapNotNull { chapter ->
+            if (there.text == null) chapter.startMs else chapter.charStart?.let(transport::msOfChar)
+        }.sorted()
+    }
+
+    override fun setSpeed(speed: Float) {
+        val stepped = stepped(speed)
+        store.speed = stepped
+        applySpeed(stepped)
+    }
+
+    private fun stepped(value: Float) = ((value * 4).roundToInt() / 4f).coerceIn(MIN_SPEED, MAX_SPEED)
+
+    private fun applySpeed(value: Float) {
+        speed = stepped(value)
+        transport.setSpeed(speed)
+        publish()
+    }
+
+    // Margins
+
+    override fun playMargin(marginId: String) {
+        if (mode is Mode.Capturing) return
+        scope.launch {
+            val margin = margins.all.first().find { it.id == marginId } ?: return@launch
+            if (mode is Mode.Capturing) return@launch
+            val then = after(mode)
+            stopVoice()
+            transport.pause()
+            hear(listOf(margin), then, automatic = false)
+        }
+    }
+
+    override fun stopMargin() {
+        val at = mode as? Mode.InMargin ?: return
+        stopVoice()
+        // Skipping one that started by itself plays on; stopping one the listener asked for leaves the source paused.
+        finishMargin(if (at.automatic) at.then else Mode.Paused)
+    }
+
+    /** Ends a Margin in progress without starting the source. */
+    private fun endMargin() {
+        if (mode !is Mode.InMargin) return
+        stopVoice()
+        become(Mode.Paused)
+    }
+
+    /** Ends a Margin in progress because the listener moved: the source does what it was going to. */
+    private fun leaveMargin() {
+        val at = mode as? Mode.InMargin ?: return
+        stopVoice()
+        finishMargin(at.then)
+    }
+
+    private fun stopVoice() {
+        voiceJob?.cancel()
+        voiceJob = null
+    }
+
+    private fun hear(queue: List<Margin>, then: Mode, automatic: Boolean) {
+        if (!focus.request()) return finishMargin(Mode.Paused)
+        voiceJob = scope.launch {
+            val constants = rules.constants()
+            for (margin in queue) {
+                become(Mode.InMargin(margin.id, then, automatic))
+                try {
+                    voice.play(sound(margin), speed)
+                    if (margin.senderName != null && !margin.heard) margins.markHeard(margin.id)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failed: Exception) {
+                    notice = "That Margin couldn't be played."
+                }
+            }
+            voiceJob = null
+            finishMargin(then)
+        }
+    }
+
+    private fun sound(margin: Margin): MarginSound {
+        val written = margin.audioPath == null
+        val speech = margin.text?.takeIf { written }?.let { words -> margin.senderName?.let { "$it wrote: $words" } ?: words }
+        return MarginSound(chime = margin.senderName != null, audioPath = margin.audioPath, speech = speech)
+    }
+
+    private fun finishMargin(then: Mode) {
+        if (then == Mode.Playing) start() else become(Mode.Paused)
+    }
+
+    private fun after(mode: Mode): Mode = when (mode) {
+        Mode.Playing, is Mode.Interrupted -> Mode.Playing
+        is Mode.InMargin -> mode.then
+        is Mode.Capturing -> mode.then
+        Mode.Paused -> Mode.Paused
+    }
+
+    /** Gives a turn to the Margins playback has just reached. */
+    private fun cross(there: Loaded) {
+        val place = if (there.text == null) transport.positionMs else transport.spoken?.first?.toLong() ?: return
+        if (place <= there.passed) return
+        val reached = there.margins
+            .filter { there.placeOf(it)?.let { at -> at > there.passed && at <= place } == true }
+            .sortedWith(compareBy({ there.placeOf(it) }, { it.createdAt }))
+        there.passed = place
+        val spoken = reached.filter { it.senderName != null || it.audioPath != null }
+        // The listener's own written words are shown, not read out to them.
+        reached.lastOrNull { it.senderName == null && it.audioPath == null }?.let { arrived = it.id to transport.positionMs }
+        if (spoken.isNotEmpty()) {
+            transport.pause()
+            become(Mode.InMargin(spoken.first().id, Mode.Playing, automatic = true))
+            hear(spoken, Mode.Playing, automatic = true)
+        }
+    }
+
+    // Making a Margin
+
+    override suspend fun beginCapture(): MarginPlace {
+        val there = loaded ?: return MarginPlace()
+        (mode as? Mode.Capturing)?.let { return placeAt(there, it.positionMs, it.charStart) }
+        val then = after(mode)
+        stopVoice()
+        transport.pause()
+        val at = Mode.Capturing(then, transport.positionMs, if (there.text == null) null else transport.spoken?.first ?: 0)
+        val place = placeAt(there, at.positionMs, at.charStart)
+        become(at)
+        savePlace()
+        return place
+    }
+
+    private fun placeAt(there: Loaded, positionMs: Long, charStart: Int?): MarginPlace {
+        val text = there.text?.text ?: return MarginPlace(mediaTimeMs = positionMs)
+        val start = (charStart ?: 0).coerceIn(0, text.length)
+        val end = (transport.spoken?.takeIf { it.first == start }?.last?.plus(1) ?: (start + 1)).coerceIn(start, text.length)
+        return MarginPlace(charStart = start, charEnd = end, quote = text.substring(start, end).trim().ifEmpty { null })
+    }
+
+    override suspend fun endCapture() {
+        val at = mode as? Mode.Capturing ?: return
+        val there = loaded ?: return become(Mode.Paused)
+        // Step back so the end of the thought is heard again. The Margin keeps the place it was made at.
+        if (there.text == null) {
+            transport.seekTo((at.positionMs - rules.constants().mediaStepBackMs).coerceAtLeast(0))
+            there.passed = at.positionMs
+        } else if (at.charStart != null) {
+            transport.seekToChar(rules.sentenceStart(there.text.text, at.charStart))
+            there.passed = at.charStart.toLong()
+        }
+        if (mode !== at) return
+        finishCapture(at.then)
+    }
+
+    override suspend fun cancelCapture() {
+        val at = mode as? Mode.Capturing ?: return
+        finishCapture(at.then)
+    }
+
+    private fun finishCapture(then: Mode) {
+        if (sleep.let { it is SleepTimer.Until && it.atMs <= now() }) {
+            expire() // the timer ran out while the listener was speaking
+            become(Mode.Paused)
+        } else if (then == Mode.Playing) start() else become(Mode.Paused)
+    }
+
+    // The system
+
+    /** Another app or a call has the audio. [transient] when it will be given back. */
+    fun onFocusLost(transient: Boolean) {
+        when (val at = mode) {
+            Mode.Playing -> {
+                transport.pause()
+                become(if (transient) Mode.Interrupted(now()) else Mode.Paused)
+                savePlace()
+            }
+            is Mode.Interrupted -> if (!transient) become(Mode.Paused)
+            is Mode.InMargin -> {
+                voice.pause()
+                become(at.copy(voicePaused = true))
+            }
+            else -> Unit
+        }
+    }
+
+    fun onFocusGained() {
+        val at = mode as? Mode.Interrupted ?: return
+        scope.launch {
+            val there = loaded ?: return@launch
+            val back = rules.interruptionStepBackMs(now() - at.sinceMs)
+            if (mode !== at) return@launch // the listener pressed something while the rule was being read
+            if (back > 0) {
+                if (there.text == null) transport.seekTo((transport.positionMs - back).coerceAtLeast(0))
+                else transport.spoken?.first?.let { transport.seekToChar(rules.sentenceStart(there.text.text, it)) }
+            }
+            if (mode === at) start()
+        }
+    }
+
+    /** Headphones were unplugged or a Bluetooth device left. Nothing resumes by itself after this. */
+    fun onBecomingNoisy() = pause()
+
+    // The queue
+
+    override fun setQueue(itemIds: List<String>) {
+        setStoredQueue(itemIds.distinct() - listOfNotNull(loaded?.item?.id).toSet())
+        publish()
+    }
+
+    private fun setStoredQueue(ids: List<String>) {
+        store.queue = ids
+    }
+
+    private suspend fun ended() {
+        val there = loaded ?: return
+        val timer = sleep
+        transport.pause()
+        become(Mode.Paused)
+        savePlace(ended = true)
+        library.setFinished(there.item.id, true)
+        val timedOut = timer is SleepTimer.Until && timer.atMs <= now()
+        if (timer is SleepTimer.EndOfItem || timer is SleepTimer.EndOfChapter || timedOut) {
+            setTimer(null)
+            val noun = if (there.item.kind == ItemKind.Audio) "episode" else "article"
+            notice = if (timedOut) "Sleep timer paused playback." else "Stopped at the end of the $noun."
+            return publish()
+        }
+        // Items deleted since they were queued are dropped on the way, so one never jams the queue.
+        var rest = store.queue
+        while (rest.isNotEmpty()) {
+            val next = rest.first()
+            rest = rest.drop(1)
+            setStoredQueue(rest)
+            if (library.item(next).first() != null) return load(next, null, startPlaying = true)
+        }
+        publish()
+    }
+
+    // The sleep timer
+
+    override fun setSleepTimer(minutes: Int?) {
+        setTimer(minutes?.let { SleepTimer.Until(now() + it * 60_000L) })
+        publish()
+        tick()
+    }
+
+    override fun sleepAtEnd(ofChapter: Boolean) {
+        val chapter = chapterStarts().indexOfLast { it <= transport.positionMs }.coerceAtLeast(0)
+        // The last chapter ends with the item.
+        setTimer(if (ofChapter && chapter + 1 < chapterStarts().size) SleepTimer.EndOfChapter(chapter) else SleepTimer.EndOfItem)
+        publish()
+        tick()
+    }
+
+    override fun extendSleepTimer() {
+        val running = (sleep as? SleepTimer.Until)?.atMs ?: now()
+        setTimer(SleepTimer.Until(maxOf(running, now()) + 15 * 60_000L))
+        publish()
+        tick()
+    }
+
+    private fun setTimer(timer: SleepTimer?) {
+        sleep = timer
+        warned = false
+        transport.setVolume(1f)
+    }
+
+    private fun expire() {
+        setTimer(null)
+        notice = "Sleep timer paused playback."
+    }
+
+    private suspend fun checkSleep() {
+        val timer = sleep ?: return
+        if (mode is Mode.Capturing || timer is SleepTimer.EndOfItem) return
+        val phase = rules.sleepPhase(
+            (timer as? SleepTimer.Until)?.let { (it.atMs - now()).coerceAtLeast(0) },
+            (timer as? SleepTimer.EndOfChapter)?.chapter, chapterStarts(), transport.positionMs,
+        )
+        if (sleep !== timer || mode is Mode.Capturing) return
+        when (phase.phase) {
+            "fading" -> if (mode == Mode.Playing) transport.setVolume(phase.volume)
+            "ended" -> {
+                val chapter = timer is SleepTimer.EndOfChapter
+                stopVoice()
+                transport.pause()
+                expire()
+                if (chapter) notice = "Paused at the end of the chapter."
+                become(Mode.Paused)
+                savePlace()
+            }
+            else -> Unit
+        }
+    }
+
+    override fun dismissNotice() {
+        notice = null
+        publish()
+    }
+
+    // Time passing
+
+    private fun become(next: Mode) {
+        mode = next
+        publish()
+        tick()
+    }
+
+    /** Looks around four times a second while something is moving; asleep otherwise. */
+    private fun tick() {
+        if (ticker?.isActive == true || !ticking()) return
+        ticker = scope.launch {
+            while (ticking()) {
+                delay(TICK_MS)
+                checkSleep()
+                val there = loaded
+                if (there != null && mode == Mode.Playing) {
+                    cross(there)
+                    if (now() - savedAtMs >= SAVE_EVERY_MS) savePlace()
+                    markHeardThrough(there)
+                }
+                if (arrived?.let { transport.positionMs - it.second > ARRIVED_CARD_MS } == true) arrived = null
+                publish()
+            }
+        }
+    }
+
+    /** Heard almost to the end counts as finished, by the iPhone's percentage. */
+    private suspend fun markHeardThrough(there: Loaded) {
+        val duration = transport.durationMs
+        if (there.markedFinished || duration <= 0 || transport.positionMs * 100 < duration * rules.constants().finishedPercent) return
+        there.markedFinished = true
+        library.setFinished(there.item.id, true)
+    }
+
+    private fun ticking() = mode == Mode.Playing || sleep != null
+
+    private fun atEnd() = transport.durationMs > 0 && transport.positionMs >= transport.durationMs - 250
+
+    private fun savePlace(ended: Boolean = false) {
+        val there = loaded ?: return
+        val duration = transport.durationMs
+        val position = if (ended) duration else transport.positionMs
+        val char = if (there.text == null) null else if (ended) there.text.text.length else transport.spoken?.first
+        if (there.text != null && char == null) return // nothing has been spoken yet: keep the place already saved
+        val finished = ended || store.place(there.item.id)?.finished == true
+        store.savePlace(there.item.id, SavedPlace(position, char, duration, finished))
+        savedAtMs = now()
+    }
+
+    private fun SavedPlace.atEnd(percent: Int) = durationMs > 0 && positionMs * 100 >= durationMs * percent
+
+    private fun publish() {
+        val there = loaded
+        val item = there?.item
+        val at = mode
+        mutableState.value = PlayerState(
+            itemId = item?.id,
+            title = item?.title.orEmpty(),
+            subtitle = item?.sourceTitle ?: item?.author.orEmpty(),
+            artworkURL = item?.artworkURL,
+            kind = item?.kind ?: ItemKind.Audio,
+            playing = at == Mode.Playing || (at is Mode.InMargin && !at.voicePaused),
+            buffering = at == Mode.Playing && transport.buffering,
+            positionMs = if (item == null) 0 else transport.positionMs,
+            durationMs = if (item == null) 0 else transport.durationMs,
+            spokenStart = transport.spoken?.first?.takeIf { there?.text != null },
+            spokenEnd = transport.spoken?.last?.plus(1)?.takeIf { there?.text != null },
+            speed = speed,
+            playingMarginId = (at as? Mode.InMargin)?.id,
+            sleepTimerEndsAtMs = (sleep as? SleepTimer.Until)?.atMs,
+            sleepMode = when (sleep) {
+                is SleepTimer.EndOfChapter -> "chapter"
+                SleepTimer.EndOfItem -> "item"
+                else -> null
+            },
+            queue = store.queue,
+            arrivedMarginId = arrived?.first,
+            notice = notice,
+            error = error,
+        )
+    }
+
+    companion object {
+        const val MIN_SPEED = 0.5f
+        const val MAX_SPEED = 2f
+        private const val TICK_MS = 250L
+        private const val SAVE_EVERY_MS = 5_000L
+        private const val ARRIVED_CARD_MS = 30_000L
+    }
+}

@@ -33,6 +33,7 @@ enum CoreMethods {
             CoreHandlers.table, LibraryHandlers.table, ImportHandlers.table, FeedHandlers.table, MarginHandlers.table,
             ListeningHandlers.table, PacketHandlers.table, ShareLinkHandlers.table, SpeechHandlers.table, MapHandlers.table,
             NotesHandlers.table, ClubHandlers.table,
+            PlayerHandlers.table,
         ] {
             table.merge(area) { _, _ in preconditionFailure("two handlers share a method name") }
         }
