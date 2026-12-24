@@ -676,7 +676,7 @@ struct PlaybackScreen: View {
         }
     }
 
-    /// Every title the tall pill can show for this item: the second listen, and the share callouts at its end.
+    /// Every title the tall pill can show for this item: the second listen, and the share and taster callouts at its end.
     private var tallPillWords: [NextMarginPillMeasure.Words] {
         let source = MarginsTabSource(model: model)
         let share = "square.and.arrow.up"
@@ -684,6 +684,8 @@ struct PlaybackScreen: View {
                      NextMarginPillMeasure.Words(title: PaperBack.title, systemImage: share)]
         if let listen = source.secondListen { words.append(.init(title: listen.title, systemImage: "bubble.left")) }
         if let reply = model.replyBackOffer(itemID: source.itemId) { words.append(.init(title: reply.title, systemImage: share)) }
+        // "A good part next" at a friend's item's end (#6490), in the same tall shape.
+        words.append(.init(title: FriendEndTasters.title, systemImage: "headphones"))
         return words
     }
 

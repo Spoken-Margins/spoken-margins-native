@@ -189,7 +189,8 @@ public enum PlayerSplitLayout {
         if paperBackOnPause || stage?.mayRestUntilItsEnd == true { return .tall }
         switch offer {
         case .next, .off: return .oneLine
-        case .secondListen, .share, .hidden: return .tall
+        // A friend's item's end offers "A good part next" (#6490), drawn in the second listen's tall shape.
+        case .secondListen, .share, .taster, .hidden: return .tall
         }
     }
 
