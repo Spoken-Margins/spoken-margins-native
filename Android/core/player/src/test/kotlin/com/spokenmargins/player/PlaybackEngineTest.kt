@@ -1,0 +1,295 @@
+package com.spokenmargins.player
+
+import com.spokenmargins.contracts.*
+import com.spokenmargins.contracts.fakes.Samples
+import kotlinx.coroutines.flow.first
+import org.junit.Assert.*
+import org.junit.Test
+
+class PlaybackEngineTest {
+    private val episode = Samples.episode.id
+    private val article = Samples.article.id
+
+    @Test fun startsFromTheSavedPlaceAndPrefersTheDownloadedFile() = rigTest(MemoryStore().apply {
+        places[Samples.episode.id] = SavedPlace(positionMs = 600_000, durationMs = 2_520_000)
+    }) {
+        downloaded = "/downloads/salt"
+        engine.play(episode)
+        pass(1_000)
+        assertEquals("/downloads/salt", (transport.source as Source.Recording).uri)
+        assertEquals(601_000, state.positionMs)
+        assertTrue(state.playing)
+    }
+
+    @Test fun anItemHeardToItsEndStartsAgain() = rigTest(MemoryStore().apply {
+        places[Samples.episode.id] = SavedPlace(positionMs = 2_520_000, durationMs = 2_520_000, finished = true)
+    }) {
+        engine.play(episode)
+        assertEquals(0, state.positionMs)
+    }
+
+    @Test fun ownSpokenMarginPlaysWhereItWasMadeThenTheSourceCarriesOnThere() = rigTest {
+        margins.all.value = listOf(own(5_000))
+        engine.play(episode)
+        pass(5_250)
+        assertEquals("own", state.playingMarginId)
+        assertFalse(transport.playing)
+        val heldAt = transport.positionMs
+        pass(2_500)
+        assertNull(state.playingMarginId)
+        assertTrue(transport.playing)
+        assertTrue("no jump back", transport.positionMs >= heldAt)
+        pass(5_000)
+        assertEquals("heard once", 1, voice.heard.size)
+    }
+
+    @Test fun aFriendsWrittenMarginIsChimedReadWithTheirNameAndMarkedHeard() = rigTest {
+        margins.all.value = listOf(Margin("f", episode, place = MarginPlace(mediaTimeMs = 2_000), createdAt = "2026-12-23T00:00:00Z",
+            text = "I don't buy this.", senderName = "Sam", heard = false))
+        engine.play(episode)
+        pass(2_300)
+        assertEquals(MarginSound(chime = true, audioPath = null, speech = "Sam wrote: I don't buy this."), voice.heard.single())
+        pass(2_500)
+        assertTrue(margins.all.value.single().heard)
+    }
+
+    @Test fun ownWrittenMarginIsShownAndNothingStops() = rigTest {
+        margins.all.value = listOf(Margin("w", episode, place = MarginPlace(mediaTimeMs = 2_000), createdAt = "2026-12-23T00:00:00Z", text = "Mine"))
+        engine.play(episode)
+        pass(2_300)
+        assertEquals("w", state.arrivedMarginId)
+        assertTrue(transport.playing)
+        assertTrue(voice.heard.isEmpty())
+        pass(31_000)
+        assertNull(state.arrivedMarginId)
+    }
+
+    @Test fun skippingAMarginThatStartedByItselfPlaysOn() = rigTest {
+        margins.all.value = listOf(own(1_000))
+        engine.play(episode)
+        pass(1_300)
+        engine.stopMargin()
+        assertTrue(transport.playing)
+        assertNull(state.playingMarginId)
+    }
+
+    @Test fun stoppingAMarginTheListenerAskedForLeavesTheSourcePaused() = rigTest {
+        margins.all.value = listOf(own(900_000))
+        engine.play(episode)
+        engine.playMargin("own")
+        pass(300)
+        assertEquals("own", state.playingMarginId)
+        engine.stopMargin()
+        assertFalse(transport.playing)
+        assertFalse(state.playing)
+    }
+
+    @Test fun aMarginPlayedOverAPausedSourceLeavesItPaused() = rigTest {
+        margins.all.value = listOf(own(900_000))
+        engine.play(episode)
+        engine.pause()
+        engine.playMargin("own")
+        pass(3_000)
+        assertEquals(1, voice.heard.size)
+        assertFalse(transport.playing)
+    }
+
+    @Test fun pausingDuringAMarginPausesTheVoiceAndPlayResumesTheVoice() = rigTest {
+        margins.all.value = listOf(own(1_000))
+        engine.play(episode)
+        pass(1_300)
+        engine.pause()
+        pass(10_000)
+        assertEquals("own", state.playingMarginId)
+        assertTrue(voice.paused)
+        assertFalse(state.playing)
+        engine.resume()
+        assertFalse(transport.playing)
+        pass(2_500)
+        assertTrue(transport.playing)
+    }
+
+    @Test fun savingAMarginStepsBackThreeSecondsAndDoesNotReplayItAtOnce() = rigTest {
+        engine.play(episode)
+        pass(10_000)
+        val place = engine.beginCapture()
+        assertEquals(10_000L, place.mediaTimeMs)
+        assertFalse(transport.playing)
+        margins.all.value = listOf(own(10_000))
+        engine.endCapture()
+        assertEquals(7_000, transport.positionMs)
+        assertTrue(transport.playing)
+        pass(5_000)
+        assertTrue("the new Margin must not play straight back", voice.heard.isEmpty())
+    }
+
+    @Test fun cancellingACaptureReturnsToTheExactPlaceAndAPausedSourceStaysPaused() = rigTest {
+        engine.play(episode)
+        pass(10_000)
+        engine.pause()
+        engine.beginCapture()
+        engine.cancelCapture()
+        assertEquals(10_000, transport.positionMs)
+        assertFalse(transport.playing)
+    }
+
+    @Test fun afterAMarginOnAnArticleReadingStartsAtTheSentence() = rigTest {
+        engine.play(article)
+        pass(4_500) // character 45, inside "The sea was the first clock."
+        val place = engine.beginCapture()
+        assertEquals(45, place.charStart)
+        engine.endCapture()
+        assertEquals(Samples.articleText.indexOf("The sea") * 100L, transport.positionMs)
+    }
+
+    @Test fun aShortInterruptionResumesAFewSecondsBack() = rigTest {
+        engine.play(episode)
+        pass(20_000)
+        engine.onFocusLost(transient = true)
+        assertFalse(transport.playing)
+        pass(10_000)
+        engine.onFocusGained()
+        pass(0)
+        assertTrue(transport.playing)
+        assertEquals(17_000, transport.positionMs)
+    }
+
+    @Test fun nothingResumesAfterAPermanentLossUnpluggedHeadphonesOrAPauseDuringTheInterruption() = rigTest {
+        engine.play(episode)
+        for (stop in listOf<() -> Unit>(
+            { engine.onFocusLost(transient = false) },
+            { engine.onBecomingNoisy() },
+            { engine.onFocusLost(transient = true); engine.pause() },
+        )) {
+            engine.resume()
+            stop()
+            engine.onFocusGained()
+            pass(1_000)
+            assertFalse(transport.playing)
+        }
+    }
+
+    @Test fun refusedFocusPlaysNothingAndSaysSo() = rigTest {
+        focus.allow = false
+        engine.play(episode)
+        assertFalse(transport.playing)
+        assertFalse(state.playing)
+        assertNotNull(state.error)
+    }
+
+    @Test fun theNextQueuedItemStartsAndOneThatIsGoneIsSkipped() = rigTest {
+        engine.play(episode)
+        engine.setQueue(listOf("deleted", article, episode))
+        assertEquals("what is playing is never queued", listOf("deleted", article), state.queue)
+        transport.listener!!.onEnded()
+        pass(0)
+        assertEquals(article, state.itemId)
+        assertTrue(state.playing)
+        assertEquals(emptyList<String>(), state.queue)
+        assertTrue(library.items.value.first { it.id == episode }.finished)
+    }
+
+    @Test fun endOfItemTimerStopsThereAndKeepsTheQueue() = rigTest {
+        engine.play(episode)
+        engine.setQueue(listOf(article))
+        engine.sleepAtEnd(ofChapter = false)
+        assertEquals("item", state.sleepMode)
+        transport.listener!!.onEnded()
+        pass(0)
+        assertEquals(episode, state.itemId)
+        assertEquals(listOf(article), state.queue)
+        assertEquals("Stopped at the end of the episode.", state.notice)
+        assertNull(state.sleepMode)
+    }
+
+    @Test fun aMinutesTimerCarriesIntoTheNextItem() = rigTest {
+        engine.play(episode)
+        engine.setQueue(listOf(article))
+        engine.setSleepTimer(15)
+        val endsAt = state.sleepTimerEndsAtMs
+        transport.listener!!.onEnded()
+        pass(0)
+        assertEquals(article, state.itemId)
+        assertEquals(endsAt, state.sleepTimerEndsAtMs)
+    }
+
+    @Test fun aMinutesTimerFadesThenPauses() = rigTest {
+        engine.play(episode)
+        engine.setSleepTimer(1)
+        pass(55_000)
+        assertTrue(transport.loudness in 0.3f..0.7f)
+        pass(6_000)
+        assertFalse(transport.playing)
+        assertEquals(1f, transport.loudness)
+        assertEquals("Sleep timer paused playback.", state.notice)
+        assertNull(state.sleepTimerEndsAtMs)
+    }
+
+    @Test fun aTimerThatRunsOutWhileRecordingPausesAfterwards() = rigTest {
+        engine.play(episode)
+        engine.setSleepTimer(1)
+        pass(30_000)
+        engine.beginCapture()
+        pass(60_000)
+        engine.endCapture()
+        assertFalse(transport.playing)
+        assertEquals("Sleep timer paused playback.", state.notice)
+    }
+
+    @Test fun endOfChapterStopsAtTheNextChapter() = rigTest {
+        engine.play(episode) // chapters at 0, 640 s and 1500 s
+        pass(1_000)
+        engine.sleepAtEnd(ofChapter = true)
+        assertEquals("chapter", state.sleepMode)
+        pass(640_000)
+        assertFalse(transport.playing)
+        assertEquals("Paused at the end of the chapter.", state.notice)
+    }
+
+    @Test fun chapterButtonsMoveBetweenChapters() = rigTest {
+        engine.play(episode)
+        engine.nextChapter()
+        assertEquals(640_000, transport.positionMs)
+        engine.nextChapter()
+        engine.previousChapter()
+        assertEquals(640_000, transport.positionMs)
+    }
+
+    @Test fun speedIsKeptInQuarterStepsWithinTheRange() = rigTest {
+        engine.setSpeed(1.6f)
+        assertEquals(1.5f, state.speed)
+        assertEquals(1.5f, store.speed)
+        engine.setSpeed(9f)
+        assertEquals(2f, transport.rate)
+    }
+
+    @Test fun afterARelaunchTheLastItemComesBackPausedWithoutTakingAudio() = rigTest(MemoryStore().apply {
+        lastItemId = Samples.episode.id
+        places[Samples.episode.id] = SavedPlace(positionMs = 90_000, durationMs = 2_520_000)
+    }) {
+        engine.restore()
+        pass(1_000)
+        assertEquals(episode, state.itemId)
+        assertEquals(90_000, state.positionMs)
+        assertFalse(state.playing)
+        assertEquals(0, focus.requests)
+    }
+
+    @Test fun thePlaceIsSavedWhilePlayingAndOnPause() = rigTest {
+        engine.play(episode)
+        pass(12_000)
+        assertTrue(store.places.getValue(episode).positionMs >= 9_000)
+        engine.pause()
+        assertEquals(12_000, store.places.getValue(episode).positionMs)
+    }
+
+    @Test fun closingUnloadsAndKeepsThePlace() = rigTest {
+        engine.play(episode)
+        pass(8_000)
+        engine.close()
+        assertNull(state.itemId)
+        assertNull(store.lastItemId)
+        assertEquals(8_000, store.places.getValue(episode).positionMs)
+        assertFalse(transport.playing)
+    }
+}

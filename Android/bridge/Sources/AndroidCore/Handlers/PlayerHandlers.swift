@@ -30,7 +30,8 @@ enum PlayerHandlers {
     static func sentenceStart(in text: String, utf16Offset: Int) -> Int {
         let clamped = max(0, min(utf16Offset, text.utf16.count))
         let index = String.Index(utf16Offset: clamped, in: text)
-        let characters = text.distance(from: text.startIndex, to: index)
+        // Never past the last character, as `MarginRejoin.preparedNarrationResume` reads it.
+        let characters = min(text.distance(from: text.startIndex, to: index), max(0, text.count - 1))
         let start = MarginRejoin.textResumeOffset(pausedAt: characters, in: text)
         return text.index(text.startIndex, offsetBy: start).utf16Offset(in: text)
     }
