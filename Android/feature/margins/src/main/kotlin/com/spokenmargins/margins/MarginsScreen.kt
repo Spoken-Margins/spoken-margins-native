@@ -2,10 +2,10 @@ package com.spokenmargins.margins
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Clear
@@ -101,14 +100,15 @@ internal fun MarginsContent(services: Services, navigator: Navigator, listenBack
 
     fun play(margin: Margin) {
         val moment = momentOf(margin) ?: return navigator.openMargin(margin.id)
-        scoped.launch {
-            services.player.play(margin.itemId, moment)
-            if (margin.isFriends && !margin.heard) services.margins.markHeard(margin.id)
-        }
+        // Not marked heard here: the source starts ahead of the Margin, and the listener may never reach it.
+        scoped.launch { services.player.play(margin.itemId, moment) }
     }
     fun actions(margin: Margin): List<RowAction> = buildList {
         if (margin.hasPlace) {
             add(RowAction(if (!margin.isSpoken && !margin.isFriends) "Go to this place" else "Play this moment") { play(margin) })
+        }
+        if (margin.transcriptFailed && !margin.isFriends) {
+            add(RowAction("Retry transcription") { scoped.launch { services.margins.retryTranscription(margin.id) } })
         }
         add(RowAction("Details") { navigator.openMargin(margin.id) })
         add(RowAction("Copy with context") {
@@ -167,7 +167,7 @@ internal fun MarginsContent(services: Services, navigator: Navigator, listenBack
                 }
                 item("filters") {
                     val fresh = newFromFriends(margins, items, collections, scope)
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (option in MarginFilter.entries) {
                             val news = fresh?.takeIf { option == MarginFilter.Shared }?.let { " · ${it.count} new" }.orEmpty()
                             FilterChip(selected = filter == option, onClick = { filterName = option.name },

@@ -70,7 +70,8 @@ fun placeLine(margin: Margin, textLength: Int?, chapter: String?, now: Instant, 
 
 /** Words to show for a Margin, and never a blank row. */
 fun words(margin: Margin): String = margin.text?.takeIf { it.isNotBlank() }
-    ?: if (margin.transcribing) "Transcribing…" else if (margin.isSpoken) "No words yet. The recording is saved." else "Empty Margin"
+    ?: if (margin.transcribing) "Transcribing…" else if (margin.transcriptFailed) "No words were recognised. The recording is saved."
+    else if (margin.isSpoken) "No words yet. The recording is saved." else "Empty Margin"
 
 /** Within an item, Margins read in the order they sit in the source; those with no place come last (#777). */
 val sourceOrder: Comparator<Margin> = compareBy<Margin>(

@@ -4,6 +4,11 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.spokenmargins.contracts.Margin
+import kotlinx.coroutines.Job
+import com.spokenmargins.contracts.RecorderState
+import com.spokenmargins.contracts.MicHealth
+import com.spokenmargins.contracts.MarginDraft
+import com.spokenmargins.contracts.EndPhraseHint
 import com.spokenmargins.contracts.MarginPlace
 import com.spokenmargins.contracts.RecordedAudio
 import com.spokenmargins.contracts.Services
@@ -53,6 +58,10 @@ data class CaptureState(
     val answering: Margin? = null,
     val resumes: Boolean = false,
     val draft: String = "",
+    /** This Margin is being written, not spoken. */
+    val writing: Boolean = false,
+    /** "stop margin" is being listened for, or was just heard. */
+    val endPhrase: EndPhraseHint = EndPhraseHint.None,
     val error: String? = null,
     /** The screen should close. */
     val done: Boolean = false,
@@ -77,6 +86,7 @@ class CaptureModel(
     private var recorderStarted = false
     private var unsaved: RecordedAudio? = null
     private var writing = written
+    private var watch: Job? = null
 
     private val draftKey get() = "$itemId|${replyToId.orEmpty()}"
 
@@ -98,7 +108,7 @@ class CaptureModel(
         mutable.update {
             it.copy(
                 title = title, place = parent?.place ?: here, answering = parent, resumes = player.playing,
-                draft = drafts.load(draftKey), phase = if (writing) CapturePhase.Writing else CapturePhase.Primer,
+                draft = drafts.load(draftKey), writing = writing, phase = if (writing) CapturePhase.Writing else CapturePhase.Primer,
             )
         }
     }
@@ -115,20 +125,12 @@ class CaptureModel(
         mutable.update { it.copy(phase = CapturePhase.Starting, error = null) }
         viewModelScope.launch {
             try {
-                services.recorder.start()
+                services.recorder.start(MarginDraft(itemId!!, state.value.place, replyToId))
                 if (writing) return@launch services.recorder.discard()
                 recorderStarted = true
                 mutable.update { it.copy(phase = CapturePhase.Recording) }
                 // A recorder that stops by itself (a call, another app) is said, never shown as still recording.
-                services.recorder.state.collect { recorder ->
-                    mutable.update {
-                        when {
-                            it.phase == CapturePhase.Recording && !recorder.recording -> it.copy(phase = CapturePhase.NotCapturing)
-                            it.phase == CapturePhase.NotCapturing && recorder.recording -> it.copy(phase = CapturePhase.Recording)
-                            else -> it
-                        }
-                    }
-                }
+                watch = launch { services.recorder.state.collect(::hear) }
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -137,8 +139,43 @@ class CaptureModel(
         }
     }
 
+    private fun hear(recorder: RecorderState) {
+        // "stop margin", a call or removed headphones: the recorder has saved it and resumed the source itself.
+        if (recorder.savedMarginId != null) {
+            recorderStarted = false
+            ended = true
+            watch?.cancel()
+            mutable.update { it.copy(done = true) }
+            return
+        }
+        mutable.update {
+            if (it.phase !in setOf(CapturePhase.Starting, CapturePhase.Recording, CapturePhase.NotCapturing)) return@update it
+            val phase = when {
+                !recorder.recording || recorder.health == MicHealth.NotCapturing -> CapturePhase.NotCapturing
+                recorder.health == MicHealth.Starting -> CapturePhase.Starting
+                else -> CapturePhase.Recording
+            }
+            it.copy(phase = phase, endPhrase = recorder.endPhrase)
+        }
+    }
+
+    /** Tries the microphone again after it gave no sound. */
+    fun retry() {
+        if (!recorderStarted) return record()
+        viewModelScope.launch {
+            try {
+                services.recorder.retryMicrophone()
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                mutable.update { it.copy(error = error.message ?: "The microphone didn't start.") }
+            }
+        }
+    }
+
     fun saveRecording() {
         if (state.value.phase !in setOf(CapturePhase.Recording, CapturePhase.NotCapturing)) return
+        watch?.cancel()
         mutable.update { it.copy(phase = CapturePhase.Saving, error = null) }
         viewModelScope.launch {
             try {
@@ -172,7 +209,7 @@ class CaptureModel(
 
     fun writeInstead() {
         writing = true
-        mutable.update { it.copy(phase = CapturePhase.Writing, error = null) }
+        mutable.update { it.copy(phase = CapturePhase.Writing, writing = true, error = null) }
         viewModelScope.launch { discardRecording() }
     }
 
@@ -203,7 +240,8 @@ class CaptureModel(
     /** The listener threw this Margin away. */
     fun cancel() {
         if (state.value.phase == CapturePhase.Saving) return
-        if (itemId != null) drafts.save(draftKey, "")
+        // Cancelling a recording leaves alone words written here earlier.
+        if (writing && itemId != null) drafts.save(draftKey, "")
         viewModelScope.launch {
             discardRecording()
             finish()
@@ -211,6 +249,7 @@ class CaptureModel(
     }
 
     private suspend fun discardRecording() {
+        watch?.cancel()
         unsaved = null
         if (recorderStarted) {
             recorderStarted = false
@@ -234,10 +273,10 @@ class CaptureModel(
         val place = state.value.place
         val item = itemId
         closing.launch {
-            if (recorderStarted && item != null) {
-                recorderStarted = false
-                services.recorder.stop()?.let { services.margins.addSpoken(item, place, it.path, replyToId) }
-            }
+            val audio = unsaved ?: if (recorderStarted) services.recorder.stop() else null
+            recorderStarted = false
+            unsaved = null
+            if (audio != null && item != null) services.margins.addSpoken(item, place, audio.path, replyToId)
             handBack()
         }
     }

@@ -7,6 +7,11 @@ import android.net.Uri
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import com.spokenmargins.contracts.EndPhraseHint
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,7 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.EditNote
-import androidx.compose.material.icons.outlined.FiberManualRecord
+import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.AlertDialog
@@ -101,7 +106,7 @@ internal fun CaptureContent(services: Services, navigator: Navigator, model: Cap
     }
     BackHandler(enabled = !state.done) { leave() }
 
-    val writing = state.phase == CapturePhase.Writing || (state.phase == CapturePhase.Saving && state.draft.isNotBlank() && recorder.elapsedMs == 0L)
+    val writing = state.writing
     val dark = !writing
     val accent = if (dark) MarginTheme.colors.listeningAccent else MarginTheme.colors.evergreen
     Surface(Modifier.fillMaxSize(), color = if (dark) MarginTheme.colors.listeningBackground else MarginTheme.colors.bone,
@@ -113,7 +118,7 @@ internal fun CaptureContent(services: Services, navigator: Navigator, model: Cap
                     CapturePhase.NothingPlaying -> "Nothing is playing" to Icons.Outlined.Mic
                     CapturePhase.Primer, CapturePhase.Denied -> "Microphone needed" to Icons.Outlined.Mic
                     CapturePhase.Starting -> "Starting microphone" to Icons.Outlined.Mic
-                    CapturePhase.Recording -> "Recording Margin" to Icons.Outlined.FiberManualRecord
+                    CapturePhase.Recording -> "Recording Margin" to Icons.Filled.FiberManualRecord
                     CapturePhase.NotCapturing -> "Microphone isn't recording" to Icons.Outlined.Warning
                     CapturePhase.Writing -> "Write a Margin" to Icons.Outlined.EditNote
                     CapturePhase.Saving -> "Saving Margin…" to Icons.Outlined.Check
@@ -135,7 +140,8 @@ internal fun CaptureContent(services: Services, navigator: Navigator, model: Cap
                         val elapsed = clock(recorder.elapsedMs)
                         Text(elapsed, Modifier.semantics { contentDescription = "Recording duration $elapsed" },
                             style = MaterialTheme.typography.displayLarge)
-                        LinearProgressIndicator(progress = { recorder.level.coerceIn(0f, 1f) }, Modifier.fillMaxWidth(), color = accent)
+                        LinearProgressIndicator(progress = { recorder.level.coerceIn(0f, 1f) }, Modifier.fillMaxWidth(), color = accent,
+                            drawStopIndicator = {})
                     }
                     CapturePhase.NotCapturing -> Text(
                         if (recorder.elapsedMs > 0) "The microphone stopped. What you said so far is kept if you tap Save."
@@ -179,16 +185,29 @@ internal fun CaptureContent(services: Services, navigator: Navigator, model: Cap
                 if (state.phase in setOf(CapturePhase.Primer, CapturePhase.Denied, CapturePhase.Starting, CapturePhase.Recording, CapturePhase.NotCapturing)) {
                     TextButton(onClick = { if (model.hasSomethingToLose()) confirm = Confirm.Write else model.writeInstead() },
                         Modifier.touchTarget) {
-                        Icon(Icons.Outlined.EditNote, null, tint = accent)
+                        Icon(Icons.Outlined.EditNote, null, Modifier.padding(end = 8.dp), tint = accent)
                         Text("Write instead", color = accent)
                     }
                 }
                 if (state.phase == CapturePhase.NotCapturing) {
-                    TextButton(onClick = model::record, Modifier.touchTarget) { Text("Try again", color = accent) }
+                    TextButton(onClick = model::retry, Modifier.touchTarget) { Text("Try again", color = accent) }
+                }
+                // The spoken way to finish, just above Save (#5729). Its room is kept from the first frame, so no button moves
+                // when listening starts or stops (#6478).
+                if (!writing && state.phase !in setOf(CapturePhase.Primer, CapturePhase.Denied, CapturePhase.NothingPlaying)) {
+                    val finishing = state.endPhrase == EndPhraseHint.Finishing
+                    val shown = state.phase == CapturePhase.Recording && state.endPhrase != EndPhraseHint.None
+                    Row(Modifier.align(Alignment.End).alpha(if (shown) 1f else 0f).then(
+                        if (shown) Modifier.semantics(mergeDescendants = true) {
+                            contentDescription = if (finishing) "Heard stop margin. Finishing" else "Say stop margin to finish"
+                        } else Modifier.clearAndSetSemantics {}), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(if (finishing) Icons.Outlined.Check else Icons.Outlined.GraphicEq, null, tint = accent)
+                        Text("“stop margin”", color = accent)
+                    }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     TextButton(onClick = { leave() }, Modifier.touchTarget, enabled = state.phase != CapturePhase.Saving) {
-                        Icon(Icons.Outlined.Close, null, tint = accent)
+                        Icon(Icons.Outlined.Close, null, Modifier.padding(end = 8.dp), tint = accent)
                         Text(if (state.phase == CapturePhase.NothingPlaying) "Close" else "Cancel", color = accent)
                     }
                     val button = Modifier.weight(1f).touchTarget

@@ -24,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -101,6 +102,8 @@ internal fun MarginRow(
                         }
                         Text(listOfNotNull(who, caption).joinToString(" · "), style = MaterialTheme.typography.titleSmall)
                         row.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.secondaryText) }
+                        val retry = actions.find { it.title == "Retry transcription" }
+                        if (retry != null) TextButton(onClick = retry.run, Modifier.touchTarget) { Text("Retry") }
                         Text(words(margin), style = MaterialTheme.typography.bodyLarge, fontFamily = FontFamily.Serif,
                             color = colors.secondaryText, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
                     }

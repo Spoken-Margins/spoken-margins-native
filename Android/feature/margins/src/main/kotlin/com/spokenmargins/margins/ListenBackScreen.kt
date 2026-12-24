@@ -77,10 +77,10 @@ internal fun ListenBackCard(plan: ListenBackPlan?, history: ListenBackHistory, m
     Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("LISTEN BACK", style = MaterialTheme.typography.labelMedium, color = MarginTheme.colors.ochreText)
-            Text("Your week", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+            Text("Your week", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, color = MarginTheme.colors.text)
             Text(line, color = MarginTheme.colors.secondaryText)
             Button(onClick = { play(ids) }, Modifier.touchTarget) {
-                Icon(Icons.Outlined.PlayArrow, contentDescription = null)
+                Icon(Icons.Outlined.PlayArrow, contentDescription = null, Modifier.padding(end = 8.dp))
                 Text(button)
             }
         }
@@ -141,7 +141,7 @@ internal fun ListenBackScreen(
                         navigator.openNowPlaying()
                     }, Modifier.touchTarget) { Text("Play from here", color = MarginTheme.colors.listeningAccent) }
                     TextButton(onClick = { session.pause(); session.close(); navigator.openCapture(replyToId = margin.id) }, Modifier.touchTarget) {
-                        Icon(Icons.Outlined.Mic, null, tint = MarginTheme.colors.listeningAccent)
+                        Icon(Icons.Outlined.Mic, null, Modifier.padding(end = 8.dp), tint = MarginTheme.colors.listeningAccent)
                         Text("Add a thought", color = MarginTheme.colors.listeningAccent)
                     }
                 }
@@ -166,7 +166,8 @@ internal fun ListenBackScreen(
                         IconButton(onClick = session::next) { Icon(Icons.Outlined.SkipNext, "Next Margin") }
                     }
                     OutlinedButton(onClick = session::toggleKeep, Modifier.fillMaxWidth().touchTarget) {
-                        Icon(if (isKept) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, null, tint = MarginTheme.colors.listeningAccent)
+                        Icon(if (isKept) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder, null,
+                            Modifier.padding(end = 8.dp), tint = MarginTheme.colors.listeningAccent)
                         Text(if (isKept) "Kept" else "Keep", color = MarginTheme.colors.listeningAccent)
                     }
                 }

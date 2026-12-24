@@ -1,6 +1,13 @@
 package com.spokenmargins.margins
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Card
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,7 +34,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -103,7 +111,7 @@ fun MarginScreen(services: Services, navigator: Navigator, marginId: String) {
             value = runCatching { services.library.chapters(margin.itemId) }.getOrDefault(emptyList())
         }
         val surrounding by produceState<String?>(null, margin.id) {
-            value = margin.place.charStart?.let { start ->
+            value = margin.context ?: margin.place.charStart?.let { start ->
                 runCatching { services.library.text(margin.itemId) }.getOrNull()?.let { text ->
                     text.blocks.find { start >= it.start && start < it.end }
                         ?.let { text.text.substring(it.start.coerceAtMost(text.text.length), it.end.coerceAtMost(text.text.length)) }
@@ -121,6 +129,39 @@ fun MarginScreen(services: Services, navigator: Navigator, marginId: String) {
             }
             Text("${if (margin.isSpoken) "Voice Margin" else "Written Margin"} · $title", color = MarginTheme.colors.secondaryText)
             Text(placeLine(margin, item?.textCharacterCount, chapterAt(chapters, margin), Instant.now()), color = MarginTheme.colors.secondaryText)
+
+            if (margin.isSpoken && margin.transcriptFailed && margin.text.isNullOrBlank()) {
+                Action("Retry transcription", Icons.Outlined.Refresh) { scope.launch { services.margins.retryTranscription(margin.id) } }
+            }
+            // The words with fillers and false starts taken out, offered once; the words heard are kept either way.
+            var proposal by remember(margin.id) { mutableStateOf<String?>(null) }
+            LaunchedEffect(margin.id, margin.text, margin.transcribing) {
+                proposal = if (margin.isSpoken && !margin.isFriends && !margin.transcribing)
+                    runCatching { services.margins.tidyProposal(margin.id) }.getOrNull() else null
+            }
+            proposal?.let { tidy ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Tidier words", style = MaterialTheme.typography.titleSmall)
+                        Text(tidy, fontFamily = FontFamily.Serif)
+                        Button(onClick = { proposal = null; scope.launch { services.margins.useTidy(margin.id, tidy) } }, Modifier.touchTarget) {
+                            Text("Use these words")
+                        }
+                        TextButton(onClick = { proposal = null; scope.launch { services.margins.useTidy(margin.id, null) } }, Modifier.touchTarget) {
+                            Text("Keep the original")
+                        }
+                    }
+                }
+            }
+            // A friend's written Margin: the listener says whether the phone's voice reads it (#3427).
+            if (margin.isFriends && !margin.isSpoken) {
+                Row(Modifier.fillMaxWidth().toggleable(margin.readAloud, role = Role.Switch) { on ->
+                    scope.launch { services.margins.setReadAloud(margin.id, on) }
+                }.touchTarget, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Read this aloud", Modifier.weight(1f))
+                    Switch(checked = margin.readAloud, onCheckedChange = null)
+                }
+            }
 
             if (margin.replyToId != null) {
                 Heading("Replying to")
@@ -235,7 +276,8 @@ private fun Heading(text: String) {
 
 @Composable
 private fun Action(label: String, icon: ImageVector, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, Modifier.fillMaxWidth().touchTarget) {
+    FilledTonalButton(onClick, Modifier.fillMaxWidth().touchTarget, shape = MaterialTheme.shapes.extraSmall,
+        colors = ButtonDefaults.filledTonalButtonColors(contentColor = MarginTheme.colors.evergreen)) {
         Icon(icon, contentDescription = null)
         Text(label, Modifier.weight(1f).padding(start = 12.dp))
     }

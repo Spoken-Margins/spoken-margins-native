@@ -1,0 +1,258 @@
+package com.spokenmargins.margins
+
+import android.Manifest
+import android.app.Application
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
+import com.spokenmargins.contracts.MarginDraft
+import com.spokenmargins.contracts.MarginRecorder
+import com.spokenmargins.contracts.RecorderState
+import com.spokenmargins.contracts.Services
+import com.spokenmargins.contracts.fakes.FakeNavigator
+import com.spokenmargins.contracts.fakes.FakeServices
+import com.spokenmargins.design.SpokenMarginsTheme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.time.Instant
+
+internal class MemoryDrafts : DraftStore {
+    val saved = mutableMapOf<String, String>()
+    override fun load(key: String) = saved[key].orEmpty()
+    override fun save(key: String, text: String) { if (text.isEmpty()) saved.remove(key) else saved[key] = text }
+}
+
+internal class MemoryHistory(var history: ListenBackHistory = ListenBackHistory()) : ListenBackStore {
+    override fun load() = history
+    override fun save(history: ListenBackHistory) { this.history = history }
+}
+
+/** A recorder whose state the test drives. */
+internal class TestRecorder : MarginRecorder {
+    override val state = MutableStateFlow(RecorderState())
+    var draft: MarginDraft? = null
+    var discarded = 0
+    override suspend fun start() { state.value = RecorderState(recording = true, elapsedMs = 2_000) }
+    override suspend fun start(draft: MarginDraft) { this.draft = draft; start() }
+    override suspend fun stop() = com.spokenmargins.contracts.RecordedAudio("/fake/new.m4a", 2_000).also { state.value = RecorderState() }
+    override suspend fun discard() { discarded++; state.value = RecorderState() }
+}
+
+internal fun withRecorder(base: FakeServices, recorder: MarginRecorder) = object : Services by base {
+    override val recorder = recorder
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class CaptureTest {
+    @get:Rule val compose = createComposeRule()
+    private val services = FakeServices()
+    private val recorder = TestRecorder()
+    private val navigator = FakeNavigator()
+    private val drafts = MemoryDrafts()
+
+    private fun show(written: Boolean, replyToId: String? = null): CaptureModel {
+        shadowOf(ApplicationProvider.getApplicationContext<Application>()).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        val wired = withRecorder(services, recorder)
+        val model = CaptureModel(wired, written, replyToId, drafts, CoroutineScope(Dispatchers.Unconfined))
+        compose.setContent { SpokenMarginsTheme { CaptureContent(wired, navigator, model) } }
+        compose.waitForIdle()
+        return model
+    }
+
+    private val count get() = services.margins.all.value.size
+
+    @Test fun speakingSavesAtTheHeldPlaceAndResumesOnce() {
+        show(written = false)
+        assertFalse(services.player.state.value.playing)
+        assertEquals(882_000L, recorder.draft!!.place.mediaTimeMs)
+        compose.onNodeWithText("Save & resume").performClick()
+        compose.waitForIdle()
+        val saved = services.margins.all.value.first()
+        assertEquals("/fake/new.m4a", saved.audioPath)
+        assertEquals(882_000L, saved.place.mediaTimeMs)
+        assertTrue(services.player.state.value.playing)
+        assertEquals(listOf("back"), navigator.calls)
+    }
+
+    @Test fun cancellingARecordingAsksFirstAndKeepingItKeepsIt() {
+        show(written = false)
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Discard this recording?").assertIsDisplayed()
+        compose.onNodeWithText("Keep recording").performClick()
+        assertEquals(0, recorder.discarded)
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Discard").performClick()
+        compose.waitForIdle()
+        assertEquals(1, recorder.discarded)
+        assertEquals(3, count)
+        assertTrue(services.player.state.value.playing)
+    }
+
+    @Test fun whenTheRecorderSavesByItselfTheScreenOnlyCloses() {
+        show(written = false)
+        services.player.pause()
+        recorder.state.value = RecorderState(savedMarginId = "margin-9")
+        compose.waitForIdle()
+        assertEquals(listOf("back"), navigator.calls)
+        assertEquals(3, count)
+        // The recorder already resumed; the screen must not do it again.
+        assertFalse(services.player.state.value.playing)
+    }
+
+    @Test fun aWrittenDraftSurvivesLeavingAndIsGoneOnceSaved() {
+        val model = show(written = true)
+        compose.onNodeWithText("Save & resume").assertIsNotEnabled()
+        compose.onNodeWithText("Your Margin").performTextInput("Worth keeping")
+        assertEquals("Worth keeping", drafts.saved.values.single())
+        compose.onNodeWithText("Save & resume").assertIsEnabled().performClick()
+        compose.waitForIdle()
+        assertEquals("Worth keeping", services.margins.all.value.first().text)
+        assertTrue(drafts.saved.isEmpty())
+        assertTrue(model.state.value.done)
+    }
+
+    @Test fun aReplyIsSavedAtTheAnsweredMarginsPlace() {
+        show(written = true, replyToId = "margin-2")
+        compose.onNodeWithText("What do you want to say to Sam?").performTextInput("I do")
+        compose.onNodeWithText("Save & resume").performClick()
+        compose.waitForIdle()
+        val reply = services.margins.all.value.first()
+        assertEquals("margin-2", reply.replyToId)
+        assertEquals(1_310_000L, reply.place.mediaTimeMs)
+    }
+
+    @Test fun cancellingARecordingLeavesAnEarlierDraftAlone() {
+        drafts.saved["item-episode|"] = "Half a thought"
+        show(written = false)
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithText("Discard").performClick()
+        compose.waitForIdle()
+        assertEquals("Half a thought", drafts.saved["item-episode|"])
+    }
+
+    @Test fun writeInsteadDiscardsOnlyAfterTheListenerSaysSo() {
+        show(written = false)
+        compose.onNodeWithText("Write instead").performClick()
+        compose.onNodeWithText("Discard recording and write").performClick()
+        compose.waitForIdle()
+        assertEquals(1, recorder.discarded)
+        compose.onNodeWithText("Your Margin").assertIsDisplayed()
+    }
+
+    @Test fun withNothingPlayingThereIsNothingToSaveAt() {
+        services.player.state.value = com.spokenmargins.contracts.PlayerState()
+        show(written = false)
+        compose.onNodeWithText("Nothing is playing").assertIsDisplayed()
+        assertNull(recorder.draft)
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w411dp-h2000dp")
+class MarginScreensTest {
+    @get:Rule val compose = createComposeRule()
+    private val services = FakeServices()
+    private val navigator = FakeNavigator()
+    private val history = MemoryHistory()
+
+    private fun show(content: @Composable () -> Unit) {
+        compose.setContent { SpokenMarginsTheme { content() } }
+    }
+
+    private fun tab() {
+        val session = ListenBackSession(services.player, history, CoroutineScope(Dispatchers.Unconfined))
+        show { MarginsContent(services, navigator, session, Instant.parse("2026-12-24T12:00:00Z")) }
+    }
+
+    @Test fun theTabListsMineAndSharedSeparately() {
+        tab()
+        compose.onNodeWithText("Lovely opening line.").assertExists()
+        compose.onNodeWithText("I don't buy this part.").assertDoesNotExist()
+        compose.onNodeWithText("Shared · 1 new").performScrollTo().performClick()
+        compose.onNodeWithText("I don't buy this part.").assertExists()
+    }
+
+    @Test fun tappingARowPlaysItsMomentAndTheChevronOpensIt() {
+        tab()
+        compose.onNodeWithText("Lovely opening line.", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        assertEquals("item-article", services.player.state.value.itemId)
+        compose.onNodeWithContentDescription("Details, Lovely opening line.").performClick()
+        assertEquals(listOf("margin:margin-3"), navigator.calls)
+    }
+
+    @Test fun deletingAsksThenOffersUndo() {
+        show { MarginScreen(services, navigator, "margin-1") }
+        compose.onNodeWithText("Delete Margin").performScrollTo().performClick()
+        compose.onNodeWithText("Delete").performClick()
+        compose.onNodeWithText("Undo").performClick()
+        compose.waitForIdle()
+        assertTrue(services.margins.all.value.any { it.id == "margin-1" })
+    }
+
+    @Test fun replyingFromAFriendsMarginOpensCaptureForIt() {
+        show { MarginScreen(services, navigator, "margin-2") }
+        compose.onNodeWithText("Reply in writing").performScrollTo().performClick()
+        compose.onNodeWithText("Delete Margin").assertDoesNotExist()
+        assertEquals(listOf("capture:true:margin-2"), navigator.calls)
+    }
+}
+
+class ListenBackSessionTest {
+    private val services = FakeServices()
+    private val store = MemoryHistory()
+    private val session = ListenBackSession(services.player, store, CoroutineScope(Dispatchers.Unconfined)) {
+        Instant.parse("2026-12-24T12:00:00Z")
+    }
+    private val playing get() = services.player.state.value.playingMarginId
+
+    @Test fun playsOneAfterAnotherAndKeepsWhatWasKept() {
+        session.open(listOf("margin-1", "margin-3"))
+        assertEquals("margin-1", playing)
+        assertFalse(services.player.state.value.playing)
+        session.toggleKeep()
+        services.player.stopMargin() // it ended
+        assertEquals("margin-3", playing)
+        services.player.stopMargin()
+        assertTrue(session.state.value.ended)
+        assertEquals(setOf("margin-1"), store.history.kept.keys)
+        assertEquals(setOf("margin-1", "margin-3"), store.history.passed.keys)
+    }
+
+    @Test fun pausingKeepsThePlaceAndPassesNothing() {
+        session.open(listOf("margin-1", "margin-3"))
+        session.next()
+        session.close()
+        assertNull(playing)
+        assertEquals(1, store.history.position)
+        assertEquals(setOf("margin-1"), store.history.passed.keys)
+    }
+
+    @Test fun anotherMarginTakingOverPausesTheWeek() {
+        session.open(listOf("margin-1", "margin-3"))
+        services.player.playMargin("margin-2")
+        assertFalse(session.state.value.playing)
+        assertEquals("margin-2", playing)
+        assertEquals(0, store.history.position)
+    }
+}
