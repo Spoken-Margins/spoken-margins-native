@@ -406,13 +406,15 @@ struct InterjectionDetailView: View {
                     LabeledContent("Nearby words", value: anchorContextStatusLabel(current))
                     Text("Before")
                         .font(.headline)
-                    Text(anchorContextText(current.anchor.anchorBefore, status: current.captureKind == .written ? .unavailable : current.anchorContextStatus))
+                    Text(anchorContextText(current.anchor.anchorBefore, status: current.captureKind == .written && current.keepsSourceWords != true ? .unavailable : current.anchorContextStatus))
                         .textSelection(.enabled)
                     Text("After")
                         .font(.headline)
-                    Text(anchorContextText(current.anchor.anchorAfter, status: current.captureKind == .written ? .unavailable : current.anchorContextStatus))
+                    Text(anchorContextText(current.anchor.anchorAfter, status: current.captureKind == .written && current.keepsSourceWords != true ? .unavailable : current.anchorContextStatus))
                         .textSelection(.enabled)
-                    if current.captureKind != .written, current.anchorContextStatus == .unavailable {
+                    if current.captureKind != .written || current.keepsSourceWords == true, current.anchorContextStatus == .unavailable {
+                        // Retry on a typed Margin asks here, beside the button the listener tapped (#6854).
+                        SpeechAskCardInList(surface: .detail)
                         Button("Retry Finding Source Words") {
                             model.retryAnchorContext(current)
                         }
@@ -477,8 +479,16 @@ struct InterjectionDetailView: View {
 }
 
 private func anchorContextStatusLabel(_ interjection: Interjection) -> String {
-    if interjection.captureKind == .written {
+    if interjection.captureKind == .written, interjection.keepsSourceWords != true {
         return interjection.anchor.anchorBefore.isEmpty && interjection.anchor.anchorAfter.isEmpty ? "Unavailable" : "Ready"
+    }
+    // A typed Margin's audio may be right there; what it lacks is permission to read it (#6854).
+    if interjection.keepsSourceWords == true, interjection.anchorContextStatus == .unavailable {
+        switch SpeechRecognitionAccess.state {
+        case .authorized: return "Not read yet. You can retry."
+        case .notDetermined: return "Not read yet. Retry asks for Speech Recognition."
+        case .denied, .restricted: return "Speech Recognition is off. Allow it in Settings, then retry."
+        }
     }
     if let status = interjection.anchorContextStatus {
         switch status {

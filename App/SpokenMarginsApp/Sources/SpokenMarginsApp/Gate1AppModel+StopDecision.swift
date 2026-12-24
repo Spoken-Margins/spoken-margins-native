@@ -112,6 +112,11 @@ extension Gate1AppModel {
         do {
             capture = try engine.beginWrittenInterjection(replyTo: record.replyLink(in: layer))
             snapshot = try engine.saveWrittenInterjection(captureId: capture.id, text: text)
+            // A choice on an AI's point is also a mark: its stance and the source's words stay with it (#6854).
+            if let stance = record.decision?.pointStance(text) {
+                try engine.keepPoint(stance, quote: record.anchorEvidence.exactText ?? "", id: capture.marginId,
+                                     sessionId: capture.sessionId)
+            }
         } catch {
             reportFailure(error, context: "Your answer couldn't be saved")
             return nil
@@ -119,6 +124,7 @@ extension Gate1AppModel {
         markDecisionReached(record)
         refreshSelectedItemInBackground()
         refreshMarginRowsInBackground(forItem: layer.itemId)
+        refreshMarks()
         AppHaptics.play(.saved)
         if cardSaysSo {
             reportSuccess("Answer saved: \(text)")

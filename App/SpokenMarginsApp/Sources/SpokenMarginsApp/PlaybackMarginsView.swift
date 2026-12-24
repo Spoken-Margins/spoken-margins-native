@@ -57,7 +57,8 @@ struct PlaybackMarginsView: View {
                     Text(MarginsPaneHeader.filterEmptyLine)
                         .foregroundStyle(AppColors.watchSecondary)
                 }
-                if header.showsEmptyOutline, arrivingNotes.isEmpty { MarginsEmptyOutline() }
+                ItemMarksSection(center: model.markCenter, itemId: source.itemId,
+                                 showsEmptyOutline: header.showsEmptyOutline && arrivingNotes.isEmpty)
                 ForEach(arrivingNotes) { note in
                     QuoteLinkNoteRow(note: note, identifier: "margins.linkNote.\(note.number)")
                 }
@@ -81,6 +82,7 @@ struct PlaybackMarginsView: View {
             // The filing chips show for the whole visit or not at all (#6061, #6478).
             .environment(\.marginFilingScreen, Self.filingScreen(source.itemId))
         }
+        .closesMarkStripOnScroll()
         // The card's "More" line (#6505): the tab opens at the first link note. The request is taken once, here, so a tab
         // the tap opened scrolls when it appears and one already showing scrolls when the request comes.
         // A request that came before the rows (the Margins list still loading) is kept until a target appears.

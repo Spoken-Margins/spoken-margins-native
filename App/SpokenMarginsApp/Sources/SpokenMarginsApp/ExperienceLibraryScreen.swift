@@ -1007,7 +1007,10 @@ struct ExperienceLibraryCompactRow: View {
                 .frame(width: width, height: height)
                 .accessibilityHidden(true)
         } else {
-            symbolTile(width: width, height: height)
+            // No picture: the same square and corners as a picture, so every row's left column is one shape (#6025).
+            symbolTile(width: width, height: width)
+                .clipShape(RoundedRectangle(cornerRadius: width * 0.22, style: .continuous))
+                .frame(width: width, height: height)
         }
     }
 

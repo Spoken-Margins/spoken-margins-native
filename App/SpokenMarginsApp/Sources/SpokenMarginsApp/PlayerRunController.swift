@@ -115,8 +115,13 @@ enum PlayerRunController {
             self.model?.recordDeveloperDiagnostic("transport.watch_ignored", ["command": transport.rawValue])
             return
         }
+        // A mark changes nothing that plays, so it also leaves any resume hold as it is (#6854).
+        guard let command = transport.compactCommand else {
+            model.markThisPlace(showsStrip: false)
+            return
+        }
         let before = WatchMarginResumeHold.Player(snapshot: model.snapshot)
-        model.dispatchGate2CompactCommand(transport.compactCommand, origin: "watch")
+        model.dispatchGate2CompactCommand(command, origin: "watch")
         // A Watch pause that stopped a playing item is held, so Done on the Watch's Margin can play it again (#6695).
         // Any other Watch command ends the hold; the listener's other moves are caught by the hold's own checks.
         watchMarginHold = transport == .pause

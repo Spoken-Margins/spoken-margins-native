@@ -68,6 +68,8 @@ struct Build23ImportedMarginPresentation: View {
             friendIntroShowing: friendIntroShowing, place: place
         )
         .equatable()
+        // One presenter only: the item screen's, not the Timeline's copy that can be mounted over it.
+        .modifier(PointCheckCover(center: coordinator.markCenter, enabled: showsMargins))
     }
 }
 
@@ -81,6 +83,7 @@ private struct Build23ImportedLayerList: View, Equatable {
     let place: FriendCardsPlace?
     /// The card whose "Hide this sender" was tapped, until the listener confirms or cancels (#2846).
     @State private var pendingHide: Build23ImportedLayerSnapshot?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// The layer and Margin ids of the Margin the listener is being asked to hide (#2846).
     @State private var pendingHideMargin: HideMarginRequest?
 
@@ -113,7 +116,10 @@ private struct Build23ImportedLayerList: View, Equatable {
                 ForEach(layers) { layer in
                     Group {
                         if let title = layer.stopSetTitle {
-                            stopSetCard(layer, title: title)
+                            VStack(alignment: .leading, spacing: 8) {
+                                stopSetCard(layer, title: title)
+                                if showsMargins, layer.pointsToCheck > 0 { checkPointsButton(layer) }
+                            }
                         } else {
                             layerCard(layer)
                         }
@@ -132,7 +138,10 @@ private struct Build23ImportedLayerList: View, Equatable {
     private func stopSetCard(_ layer: Build23ImportedLayerSnapshot, title: String) -> some View {
         Button { coordinator.send(.manageStops(layerID: layer.id)) } label: {
             ExperienceSurface(tint: AppColors.plum.opacity(0.08)) {
-                HStack(spacing: 10) {
+                // At the largest sizes the symbols go above the words, which would otherwise break inside a word.
+                let row = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+                row {
                     Image(systemName: layer.stopsByPerson ? "person.crop.circle" : "sparkles")
                         .foregroundStyle(AppColors.plum)
                         .accessibilityHidden(true)
@@ -150,11 +159,13 @@ private struct Build23ImportedLayerList: View, Equatable {
                                 .accessibilityIdentifier("build23.imported.layer.\(layer.id).decisionCounts")
                         }
                     }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(AppColors.secondaryText)
-                        .accessibilityHidden(true)
+                    if !dynamicTypeSize.isAccessibilitySize {
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(AppColors.secondaryText)
+                            .accessibilityHidden(true)
+                    }
                 }
             }
         }
@@ -162,6 +173,16 @@ private struct Build23ImportedLayerList: View, Equatable {
         .accessibilityHint("Shows where the stops are, and lets you remove them")
         .accessibilityIdentifier("build23.imported.layer.\(layer.id).stops")
         .friendCardPlace(layer.id, in: place)
+    }
+
+    /// The AI's points still unanswered, one screen at a time, without listening (#6854).
+    private func checkPointsButton(_ layer: Build23ImportedLayerSnapshot) -> some View {
+        Button { coordinator.send(.checkPoints(layerID: layer.id)) } label: {
+            Text(layer.pointsToCheck == 1 ? "Check 1 point" : "Check \(layer.pointsToCheck) points")
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.bordered)
+        .accessibilityIdentifier("build23.imported.layer.\(layer.id).checkPoints")
     }
 
     private func layerCard(_ layer: Build23ImportedLayerSnapshot) -> some View {

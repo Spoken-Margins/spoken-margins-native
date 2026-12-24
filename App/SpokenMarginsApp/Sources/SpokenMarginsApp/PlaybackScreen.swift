@@ -215,6 +215,7 @@ struct PlaybackScreen: View {
                 .frame(maxWidth: .infinity, alignment: .top)
             }
             .scrollBounceBehavior(.always)
+            .closesMarkStripOnScroll()
             .accessibilityIdentifier("playback.now.transcriptScroll")
         }
         .id("podcast-transcript-\(model.selectedItem.id)")
@@ -408,6 +409,7 @@ struct PlaybackScreen: View {
         .onScrollPhaseChange { _, phase in
             // Only a finger still on the screen can pull past the bottom into Timeline (#4816).
             timelinePull.tracker.dragChanged(isDragging: phase == .interacting)
+            if phase == .interacting, model.markCenter.strip != nil { model.markCenter.strip = nil }
             switch phase {
             case .interacting, .decelerating: nowScene.listenerScrolled()
             case .idle: nowScene.scrollCameToRest()
@@ -585,6 +587,7 @@ struct PlaybackScreen: View {
         .overlay(alignment: .bottomTrailing) {
             if pillDrawnOverPane {
                 NextMarginPill(offersEndTaster: true) // "A good part next" at a friend's item's end (#6490)
+                    .hiddenUnderMarkStrip(model.markCenter)
             }
         }
         // A link note's card, which play raises and takes away by itself, floats over the top of Now instead of taking the
@@ -593,10 +596,16 @@ struct PlaybackScreen: View {
         .floatingCard(maxHeight: pinnedSlotCap) {
             if selectedPane == .now { PinnedMarginCardView(placement: .floating) }
         }
-        // One other way to make a Margin, after a save (#6809). Over the pane like the pill, so it moves nothing.
+        // One other way to make a Margin, after a save (#6809). Over the pane like the pill, so it moves nothing. It
+        // hides under the mark strip, as the pill does (#6854).
         .overlay(alignment: .bottom) {
             AnyView(MarginWayTipSlot(
-                allowed: selectedPane == .now && !timelineDock.hidesDock && !nowBandShowsBackToPlaying))
+                allowed: selectedPane == .now && !timelineDock.hidesDock && !nowBandShowsBackToPlaying)
+                .hiddenUnderMarkStrip(model.markCenter))
+        }
+        // Behind its own `AnyView`, like the pane's other deep subtrees (#5993).
+        .overlay(alignment: .bottom) {
+            AnyView(MarkStripSlot(center: model.markCenter, lift: selectedPane == .now && nowBandShowsBackToPlaying ? 56 : 0))
         }
         // Pinned above every pane, not inside the Now pane's scrolling header: a failure about this
         // listen hides the top banner, so the tag must stay in sight on Timeline and Margins too (#430).
@@ -1417,7 +1426,10 @@ struct PlaybackScreen: View {
                          recordIdentifier: "playback.interject.button",
                          writeIdentifier: "playback.write.button",
                          isDisabled: !model.hasActiveSession,
-                         ringsRecord: firstMarginPromptIsInView)
+                         ringsRecord: firstMarginPromptIsInView,
+                         mark: { model.markThisPlace() },
+                         // The week's audio is the listener's own Margins, so there is nothing of a source to mark.
+                         markDisabled: model.snapshot.itemId.map(ListenBackItem.isListenBack(itemId:)) ?? false)
     }
 
     /// Share without opening More (#1507): the Share Margins sheet opens on its review, so Share here and Share

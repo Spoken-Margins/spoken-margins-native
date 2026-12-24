@@ -411,7 +411,13 @@ public enum PDFCommentExportFileName {
     public static func make(title: String) -> String { make(title: title, document: .pdf) }
 
     /// The same for a Word document: `<title> (with Margins).docx`, and "Word document" when the title leaves nothing.
-    public static func make(title: String, document: PDFCommentExportState.Document) -> String {
+    ///
+    /// `sourceReference` is the item's `externalReference`: the picked file's name, or the address it came from. When
+    /// the usual name is that file's own (an exported copy added again keeps the document's title), the copy is
+    /// `<title> (with Margins 2)`, then 3 and so on, so saving it beside the source doesn't offer to replace it (#6890).
+    public static func make(
+        title: String, document: PDFCommentExportState.Document, sourceReference: String? = nil
+    ) -> String {
         var cleaned = ""
         for scalar in title.unicodeScalars {
             let bad = scalar == "/" || scalar == "\\" || scalar == ":" || scalar.properties.generalCategory == .control
@@ -423,6 +429,33 @@ public enum PDFCommentExportFileName {
         // A leading dot would hide the file.
         while name.hasPrefix(".") { name.removeFirst() }
         if name.isEmpty { name = document.fallbackName }
-        return name + suffix + "." + document.fileExtension
+        let usual = name + suffix + "." + document.fileExtension
+        guard let sourceReference, let number = copyNumber(of: sourceReference, name: name, document: document) else {
+            return usual
+        }
+        return copyName(name, number: number + 1, document: document)
+    }
+
+    private static func copyName(_ name: String, number: Int, document: PDFCommentExportState.Document) -> String {
+        let mark = number == 1 ? suffix : String(suffix.dropLast()) + " \(number))"
+        return name + mark + "." + document.fileExtension
+    }
+
+    /// Which numbered copy of `name` the source file is, or nil when it is none of them. Letter case doesn't tell two
+    /// files apart here. A PDF from the share sheet was recorded with every run of other characters as one "-"
+    /// (`SourceLinkHandoffStore.makePDFDestination`), parentheses included, so both sides are compared that way.
+    private static func copyNumber(
+        of sourceReference: String, name: String, document: PDFCommentExportState.Document
+    ) -> Int? {
+        let fromShareSheet = sourceReference.hasPrefix(ToolbarPDFHandoff.sharedFilePrefix)
+        let address = sourceReference.contains("://") ? URL(string: sourceReference) : nil
+        let fileName = address?.lastPathComponent ?? (sourceReference as NSString).lastPathComponent
+        func key(_ value: String) -> String {
+            guard fromShareSheet else { return value.lowercased() }
+            return value.replacingOccurrences(of: #"[^A-Za-z0-9._ -]+"#, with: "-", options: .regularExpression)
+                .lowercased()
+        }
+        let source = key(fileName)
+        return (1...99).first { key(copyName(name, number: $0, document: document)) == source }
     }
 }

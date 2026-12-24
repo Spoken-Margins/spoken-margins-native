@@ -33,15 +33,6 @@ struct MarginsAwayHelp: View {
         Way.allCases.filter { $0 != .watch || watchPaired }
     }
 
-    /// The Headphones toggle as a view of the one stored setting Settings' picker also writes: on is Add a Margin,
-    /// off is Skip forward. No second setting exists.
-    static func headphoneToggle(_ stored: Binding<String>) -> Binding<Bool> {
-        Binding(
-            get: { HeadphoneDoublePressAction(storedValue: stored.wrappedValue).addsMargin },
-            set: { stored.wrappedValue = HeadphoneDoublePressAction(addsMargin: $0).rawValue }
-        )
-    }
-
     @AppStorage(HeadphoneDoublePressAction.storageKey) private var headphoneDoublePress = HeadphoneDoublePressAction.default.rawValue
     /// Set by tests; otherwise read from WatchConnectivity on appear.
     private let watchPairedOverride: Bool?
@@ -110,15 +101,17 @@ struct MarginsAwayHelp: View {
             }
             .accessibilityIdentifier("marginsAway.actionButton")
         case .headphones:
-            let isOn = Self.headphoneToggle($headphoneDoublePress)
-            Toggle(isOn: isOn) {
-                MarginsAwayRow(symbol: "airpods", title: "Headphones",
-                               detail: isOn.wrappedValue ? "Double-press adds a Margin. Say \u{201C}stop margin\u{201D} to end it."
-                                   : "Double-press skips forward")
+            // The same stored value as Settings' picker, all three choices, so this page can't erase one (#6854).
+            VStack(alignment: .leading, spacing: 4) {
+                MarginsAwayRow(symbol: "airpods", title: "Headphones", detail: "What a double-press does")
+                Picker("Headphone double-press", selection: $headphoneDoublePress) {
+                    Text("Skip forward").tag(HeadphoneDoublePressAction.skipForward.rawValue)
+                    Text("Add a Margin").tag(HeadphoneDoublePressAction.addMargin.rawValue)
+                    Text("Mark this place").tag(HeadphoneDoublePressAction.markPlace.rawValue)
+                }
+                .tint(AppColors.evergreen)
+                .accessibilityIdentifier("marginsAway.headphones.picker")
             }
-            .tint(AppColors.evergreen)
-            .accessibilityLabel("Headphone double-press adds a Margin")
-            .accessibilityIdentifier("marginsAway.headphones.toggle")
         case .lockScreen:
             MarginsAwayRow(symbol: "lock.iphone", title: "Lock Screen",
                            detail: "The mic on the card for what's playing, or for your live session")
@@ -154,8 +147,8 @@ struct MarginsAwayHelp: View {
     }
 }
 
-/// The four kinds of Margin (#6809), as pictures. Not buttons: each says where it is made. Picture and Mark exist
-/// only in a live session.
+/// The four kinds of Margin (#6809), as pictures. Not buttons: each says where it is made. Picture exists only in a
+/// live session.
 struct MarginKindsPicture: View {
     enum Kind: String, CaseIterable {
         case say, write, picture, mark
@@ -174,7 +167,7 @@ struct MarginKindsPicture: View {
             case .say: "The mic, on the player"
             case .write: "The pencil beside it"
             case .picture: "In a live session"
-            case .mark: "In a live session: the Lock Screen or Watch"
+            case .mark: "The bookmark beside the mic"
             }
         }
 

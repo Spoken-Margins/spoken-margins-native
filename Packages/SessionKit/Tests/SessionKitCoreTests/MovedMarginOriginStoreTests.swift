@@ -104,7 +104,7 @@ final class MovedMarginOriginStoreTests: XCTestCase {
             "transcriptionStatus", "transcript", "cleanedTranscript", "displayText", "status", "anchorContextStatus",
             "alignedTranscript", "podcastAnchorEvidence", "sourceExactEditionSHA256", "podcastAnchorEvidenceCaptureStatus",
             "podcastAnchorEvidenceFailureReason", "isStarredForSharing", "privateSharingNote", "captureKind", "friendReplyTo", "stopAnswer", "sharedAs",
-            "paperRole", "tidyDecision",
+            "paperRole", "mark", "keepsSourceWords", "tidyDecision",
         ]
         XCTAssertEqual(stored, expected, "a stored property of Interjection has no key in the stored row (or one was removed)")
 

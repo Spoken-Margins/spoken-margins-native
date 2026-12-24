@@ -254,6 +254,8 @@ public enum WatchTransport: String, Codable, CaseIterable, Sendable {
     case pause
     case skipBack
     case skipForward
+    /// A silent mark on what the phone plays (#6854). A phone that predates it drops the message.
+    case markPlace
 }
 
 /// A Watch Margin the listener aimed at the item the phone is playing, not at the running session (#3494). Optional in

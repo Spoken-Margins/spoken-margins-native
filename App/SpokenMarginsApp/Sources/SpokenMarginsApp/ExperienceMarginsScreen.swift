@@ -45,6 +45,7 @@ struct ExperienceMarginsScreen: View, Equatable {
     @State private var sentLinksItem: SentLinksTarget?
     @State private var markdownFileURL: URL?
     @State private var isPreparingExportAll = false
+    @State private var offeredMarks: [Interjection] = []
     @State private var choosingPaperTableFormat = false
     @State private var preparingMarkdownItemID: String?
     @State private var collections: [ItemCollection] = []
@@ -142,7 +143,10 @@ struct ExperienceMarginsScreen: View, Equatable {
                     // A re-ask after Not now, when the listener typed in the search field below (#4715).
                     SpeechAskCardInList(surface: .margins)
                     // The week's Listen Back (#5630). Searching hides it; it ignores scope and chips.
-                    if inputs.query.text.isEmpty { ListenBackWeekCard(week: week) }
+                    if inputs.query.text.isEmpty {
+                        MarkRoundCard(center: model.markCenter, offered: offeredMarks)
+                        ListenBackWeekCard(week: week)
+                    }
                     AppSearchField("Search your notes or a title", text: model.screenBinding(\.marginCollectionQuery.text), identifier: "margins.search.field")
                         .padding(.bottom, 12)
                     scopeRow(inputs)
@@ -152,6 +156,8 @@ struct ExperienceMarginsScreen: View, Equatable {
                     if inputs.query.filter == .shared { sharedCollection(inputs) } else {
                         collection(inputs).environment(\.marginFilingScreen, "marginsTab") // chips per visit (#6061)
                     }
+                    // After the Margins, so a new mark never pushes anything above it (#6478).
+                    if inputs.query == MarginCollectionQuery() { AllMarksSection(center: model.markCenter) }
                 }
                 .padding(.horizontal, horizontalSizeClass == .regular ? 28 : 16)
                 .padding(.vertical, 12)
@@ -161,6 +167,8 @@ struct ExperienceMarginsScreen: View, Equatable {
             .background(AppColors.bone)
             // The week card's refresh, on the scroll view: its own row is 0 pt while hidden and never appears (#6258).
             .modifier(ListenBackWeekRefresh(model: model, week: week))
+            .modifier(MarkRoundHost(center: model.markCenter, model: model, offered: $offeredMarks))
+            .modifier(MarkQuestionsCover(center: model.markCenter, fromPlayer: false))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("margins.screen")
             // Typing in the search is reaching for text: a listener who said Not now is asked once more (#4715).
