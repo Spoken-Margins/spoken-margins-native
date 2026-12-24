@@ -20,7 +20,7 @@ NEVER = '::error::The server was never reached (3 tries), so nothing on it chang
 
 def run(host, port, tries=3, pause='0'):
     env = dict(os.environ, SM_REACH_PORT=str(port), SM_REACH_TRIES=str(tries), SM_REACH_PAUSE=pause,
-               SM_REACH_TIMEOUT='2')
+               SM_REACH_TIMEOUT='2', SM_REACH_IP_URL='')
     return subprocess.run([str(SCRIPT), host], env=env, capture_output=True, text=True, timeout=60)
 
 

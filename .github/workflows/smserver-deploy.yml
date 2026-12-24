@@ -176,7 +176,10 @@ jobs:
             ops/server-deploy/wait-for-server.sh "$DEPLOY_HOST"
             if ! ssh -i ~/.ssh/deploy_key -o ConnectTimeout=20 -o ConnectionAttempts=3 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
                 "smci@${DEPLOY_HOST}" "smserver $SHA --dry-run" > "$box" 2>&1; then
-              cat "$box"; echo "::error::the box's dry run failed"; exit 1
+              cat "$box"
+              if grep -q '^ssh: connect to host' "$box"; then echo "::error::The server was never reached, so nothing on it changed."
+              else echo "::error::the box's dry run failed"; fi
+              exit 1
             fi
             cat "$box"
             {
@@ -252,15 +255,22 @@ jobs:
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
           trap 'rm -f ~/.ssh/deploy_key' EXIT
           ops/server-deploy/wait-for-server.sh "$DEPLOY_HOST"
-          box() { ssh -i ~/.ssh/deploy_key -o ConnectTimeout=20 -o ConnectionAttempts=3 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes "smci@${DEPLOY_HOST}" "$1"; }
+          box() { ssh -i ~/.ssh/deploy_key -o ConnectTimeout=20 -o ConnectionAttempts=3 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes "smci@${DEPLOY_HOST}" "$1" 2>&1 | tee "$RUNNER_TEMP/box.txt"; }
+          failed() {
+            echo "::endgroup::"
+            if grep -q '^ssh: connect to host' "$RUNNER_TEMP/box.txt"; then echo "::error::The server was never reached, so this command changed nothing on it."
+            else echo "::error::$1"; fi
+            exit 1
+          }
+          set -o pipefail
           if [ "$BUILD" = true ]; then
             echo "::group::smserver at $SHA"
-            box "smserver $SHA" || { echo "::endgroup::"; echo "::error::the deploy failed; sm-deploy's last lines say whether the previous smserver is back"; exit 1; }
+            box "smserver $SHA" || failed "the deploy failed; sm-deploy's last lines say whether the previous smserver is back"
             echo "::endgroup::"
           fi
           if [ "$SWITCH" != none ]; then
             echo "::group::switch $SWITCH"
-            box "switch:$SWITCH $SHA" || { echo "::endgroup::"; echo "::error::the switch failed"; exit 1; }
+            box "switch:$SWITCH $SHA" || failed "the switch failed"
             echo "::endgroup::"
           fi
       - name: Check both public health URLs

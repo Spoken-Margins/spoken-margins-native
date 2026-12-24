@@ -51,7 +51,10 @@ fi
 
 echo "Opening one SSH connection to ${vps_remote}."
 echo "Enter the VPS password at the prompt, or set SPOKEN_MARGINS_VPS_SSH_KEY to an authorized private key."
-ssh "${ssh_master_arguments[@]}" -fnNT "${vps_remote}"
+ssh "${ssh_master_arguments[@]}" -fnNT "${vps_remote}" || {
+  echo "The server was never reached (ssh could not connect to it), so nothing on it changed." >&2
+  exit 1
+}
 
 remote_uid="$(ssh -S "${control_socket}" "${vps_remote}" 'id -u' | tr -d '\r')"
 [[ "${remote_uid}" =~ ^[0-9]+$ ]] || { echo "Could not read the login's user id on ${vps_remote}." >&2; exit 1; }
