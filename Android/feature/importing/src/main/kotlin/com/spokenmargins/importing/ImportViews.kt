@@ -37,7 +37,8 @@ import com.spokenmargins.design.clock
 fun ImportOutcomes(
     state: ImportState,
     onOpen: (AddedItem) -> Unit,
-    onFollow: (Show) -> Unit,
+    /** Null where there is no way to follow, as on the share sheet. */
+    onFollow: ((Show) -> Unit)?,
     onChoose: (EpisodeChoice) -> Unit,
     onCancelReview: () -> Unit,
     modifier: Modifier = Modifier,
@@ -55,11 +56,11 @@ fun ImportOutcomes(
                     Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Text(item.headline, style = MaterialTheme.typography.labelLarge)
                 }
-                Text(item.title, style = MaterialTheme.typography.titleMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(item.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button({ onOpen(item) }, Modifier.heightIn(min = 48.dp)) { Text("Open") }
-                    item.show?.let { show ->
-                        OutlinedButton({ onFollow(show) }, Modifier.heightIn(min = 48.dp)) { Text("Follow ${show.title}") }
+                    item.show?.takeIf { onFollow != null }?.let { show ->
+                        OutlinedButton({ onFollow?.invoke(show) }, Modifier.heightIn(min = 48.dp)) { Text("Follow ${show.title}") }
                     }
                 }
             }
@@ -73,7 +74,7 @@ fun ImportOutcomes(
             Text("More than one public episode matches this link.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             for (episode in review.episodes) Card({ onChoose(episode) }, Modifier.fillMaxWidth(), enabled = state.working == null) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(episode.title, style = MaterialTheme.typography.titleMedium)
+                    Text(episode.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
                     val detail = listOfNotNull(
                         episode.showTitle, episode.durationMs?.let(::clock), "${(episode.confidence * 100).toInt()}% match",
                     )

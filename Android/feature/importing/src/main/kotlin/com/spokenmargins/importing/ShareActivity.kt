@@ -57,7 +57,7 @@ class ShareActivity : ComponentActivity() {
                     ImportOutcomes(
                         state,
                         onOpen = { openApp(EXTRA_OPEN_ITEM, it.itemId) },
-                        onFollow = {},
+                        onFollow = null,
                         onChoose = model::choose,
                         onCancelReview = ::finish,
                     )
