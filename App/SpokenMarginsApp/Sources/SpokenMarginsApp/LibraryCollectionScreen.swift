@@ -149,9 +149,8 @@ struct LibraryCollectionScreen: View {
                             .accessibilityAddTraits(.isHeader)
                             .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 2)
                     }
-                    entryRow(entry, progress: row.progress)
+                    entryRow(entry, progress: row.progress, footer: rowFooter(for: entry.itemID, in: trail))
                         .libraryRowLayout(horizontalSizeClass: horizontalSizeClass)
-                    stopDots(for: entry.itemID, in: trail)
                 }
                 if let hidden = shown.hiddenLine, !isSelecting {
                     hiddenFooter(hidden)
@@ -215,18 +214,23 @@ struct LibraryCollectionScreen: View {
         .accessibilityIdentifier("library.collection.screen")
     }
 
-    /// The source's stops under its row: dots and "4 stops · 1 heard before" (#5872), then the AI's line on why it chose
-    /// the source (#6467). Its own function so the list's body type-checks in time.
-    @ViewBuilder private func stopDots(for itemID: String, in trail: CollectionStopTrail?) -> some View {
+    /// The source's stops in its row: dots and "4 stops · 1 heard before" (#5872), then the AI's line on why it chose
+    /// the source (#6467). They go inside the row, under its title and above its divider, so each line stays with its own
+    /// source (Design on #6467; as separate list rows they sat under the divider and read as the next source's caption).
+    /// Nil when the source has neither.
+    private func rowFooter(for itemID: String, in trail: CollectionStopTrail?) -> AnyView? {
         let source = trail?.sources.first { $0.itemID == itemID }
-        if let source, let line = CollectionStopTrail.rowLine(source) {
-            CollectionStopDotsRow(source: source, line: line)
-                .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 2)
-        }
-        if let why = model.libraryCollections.why(collectionID: collectionID, itemID: itemID) {
-            CollectionEntryWhyRow(why: why.why, by: why.by)
-                .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 2)
-        }
+        let stopLine = source.flatMap { CollectionStopTrail.rowLine($0) }
+        let why = model.libraryCollections.why(collectionID: collectionID, itemID: itemID)
+        guard stopLine != nil || why != nil else { return nil }
+        return AnyView(VStack(alignment: .leading, spacing: 4) {
+            if let source, let stopLine {
+                CollectionStopDotsRow(source: source, line: stopLine)
+            }
+            if let why {
+                CollectionEntryWhyRow(why: why.why, by: why.by)
+            }
+        })
     }
 
     /// What next? at the foot of a collection with stops (#5872).
@@ -592,7 +596,9 @@ struct LibraryCollectionScreen: View {
     /// The Library's row, with the item's place leading its detail line, ▶ playing from here, and Remove from
     /// Collection as the trailing swipe (#5473).
     @ViewBuilder
-    private func entryRow(_ entry: LibraryCollectionProgress.Entry, progress: LibraryCollectionProgress) -> some View {
+    private func entryRow(
+        _ entry: LibraryCollectionProgress.Entry, progress: LibraryCollectionProgress, footer: AnyView?
+    ) -> some View {
         let row = rowFlows.row(
             entry.row, in: .collection(progress, entry: entry), model: model,
             artworkURL: itemArtwork.url(forItem: entry.itemID, includingSiteIcon: true), queuedItemIds: playQueue.itemIds,
@@ -601,6 +607,7 @@ struct LibraryCollectionScreen: View {
             offer: { pendingNewMarginsOffer = $0 },
             onOpen: { open(entry.row) },
             onRemoveFromCollection: derivedItemIDs.contains(entry.itemID) ? nil : { removeFromCollection(entry.itemID) })
+            .withFooter(footer)
         if isSelecting {
             LibrarySelectableRow(
                 isSelected: selection.contains(entry.itemID),

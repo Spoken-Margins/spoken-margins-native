@@ -906,6 +906,17 @@ struct ExperienceLibraryCompactRow: View {
     /// "out of this collection" never takes the item out of the whole Library, and a menu item above Move to Recently
     /// Deleted. Nil in the Library.
     var onRemoveFromCollection: (() -> Void)?
+    /// Lines that belong to this row on a collection's screen: the source's stop dots (#5872) and the AI's line on why it
+    /// chose it (#6467). They sit in the title's column, above the row's divider, so each line reads as its own row's and
+    /// never as a caption of the next. Nil draws nothing. Kept out of the open button, so VoiceOver reads them on their own.
+    var footer: AnyView?
+
+    /// The same row with `footer` under its title.
+    func withFooter(_ footer: AnyView?) -> Self {
+        var row = self
+        row.footer = footer
+        return row
+    }
 
     /// At accessibility sizes the title gets its own full-width line, with the icon and the play button together on a line
     /// below it. Beside them the title was left about half the row and broke letter by letter (#2056). The open button
@@ -914,6 +925,7 @@ struct ExperienceLibraryCompactRow: View {
         if dynamicTypeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 8) {
                 openButton
+                footer
                 HStack(spacing: 12) {
                     iconTile
                     Spacer(minLength: 0)
@@ -923,7 +935,14 @@ struct ExperienceLibraryCompactRow: View {
         } else {
             HStack(alignment: .center, spacing: 12) {
                 iconTile
-                openButton
+                if let footer {
+                    VStack(alignment: .leading, spacing: 4) {
+                        openButton
+                        footer
+                    }
+                } else {
+                    openButton
+                }
                 playButton
             }
         }
