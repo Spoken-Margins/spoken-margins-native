@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -159,7 +160,7 @@ fun NowPlayingScreen(services: Services, navigator: Navigator, startPane: Pane =
                     }
                     Floating(services, state, kind, pane, margins, text, skim, actions, Modifier.align(Alignment.BottomCenter))
                 }
-                Surface(color = MarginTheme.colors.panel, shadowElevation = 4.dp) {
+                Surface(color = MarginTheme.colors.panel, contentColor = MarginTheme.colors.text, shadowElevation = 4.dp) {
                     Column(Modifier.heightIn(max = dockLimit).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
                         Dock(
                             services, navigator, state, kind, settings, outline.chapters, chapter,
@@ -287,7 +288,7 @@ private fun Floating(services: Services, state: PlayerState, kind: ItemKind, pan
 
 @Composable
 private fun FloatCard(words: String, buttons: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MarginTheme.colors.panel, contentColor = MarginTheme.colors.text)) {
         Column(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 4.dp)) {
             Text(words, maxLines = 3, overflow = TextOverflow.Ellipsis)
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) { buttons() }
@@ -433,7 +434,7 @@ fun MiniPlayer(services: Services, navigator: Navigator) {
     val percent = if (length > 0) (state.place(kind) * 100 / length).coerceIn(0, 100) else null
     val line = listOfNotNull(currentChapter(chapters, kind, state.place(kind))?.title, percent?.let { "$it%" }).joinToString(" · ")
 
-    Surface(color = MarginTheme.colors.panel, shadowElevation = 4.dp) {
+    Surface(color = MarginTheme.colors.panel, contentColor = MarginTheme.colors.text, shadowElevation = 4.dp) {
         Column {
             if (percent != null) LinearProgressIndicator({ percent / 100f }, Modifier.fillMaxWidth().semantics { contentDescription = "Progress" })
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {

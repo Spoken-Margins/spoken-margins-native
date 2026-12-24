@@ -181,7 +181,10 @@ private fun RailCard(current: Boolean, onClick: () -> Unit, indent: Int = 0, men
     var open by remember { mutableStateOf(false) }
     Box {
         Card(
-            colors = CardDefaults.cardColors(containerColor = if (current) MarginTheme.colors.softGreen else MarginTheme.colors.panel),
+            colors = CardDefaults.cardColors(
+                containerColor = if (current) MarginTheme.colors.softGreen else MarginTheme.colors.panel,
+                contentColor = MarginTheme.colors.text,
+            ),
             modifier = Modifier.fillMaxWidth().padding(start = (indent * 20).dp),
         ) {
             Column(

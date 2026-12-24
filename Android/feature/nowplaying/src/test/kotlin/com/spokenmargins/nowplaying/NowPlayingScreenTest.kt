@@ -32,7 +32,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(qualifiers = "w411dp-h891dp-xhdpi")
+@Config(sdk = [36], qualifiers = "w411dp-h891dp-xhdpi")
 class NowPlayingScreenTest {
     @get:Rule val compose = createComposeRule()
     private val services = FakeServices()
