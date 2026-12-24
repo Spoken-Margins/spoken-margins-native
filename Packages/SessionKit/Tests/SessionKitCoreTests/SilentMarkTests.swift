@@ -146,6 +146,49 @@ final class SilentMarkTests: XCTestCase {
         XCTAssertEqual(MarkPassage.learnedDelayMs(from: [3_000, 9_000_000, 4_000]), 4_000)
     }
 
+    /// The words for the passage can land after the answer (a spoken answer's own transcription asks for them again).
+    func testTheAnswersLineStaysWhenThePassageWordsComeAgainOrLate() throws {
+        for linesFirst in [true, false] {
+            let store = try makeStore(), clock = Clock()
+            let (engine, sessionId) = try playingEngine(store, clock: clock)
+            let mark = try engine.markPlace()
+            let source = MarkLineSource(segments: segments)
+            func stored() throws -> Interjection {
+                try XCTUnwrap(store.loadInterjections(sessionId: sessionId).first { $0.id == mark.id })
+            }
+            var record = try stored()
+            record.mark?.tappedAtMs = 14_000
+            record.mark?.lines = nil // a mark on audio has no passage until the words arrive
+            record.mark?.markedLine = nil
+            try store.saveInterjection(record)
+            if linesFirst { try engine.fillMarkLines(id: mark.id, sessionId: sessionId, from: source) }
+            try engine.answerMark(id: mark.id, sessionId: sessionId, text: "one two three four five")
+            try engine.fillMarkLines(id: mark.id, sessionId: sessionId, from: source)
+            try engine.fillMarkLines(id: mark.id, sessionId: sessionId, from: source)
+            let lines = try XCTUnwrap(stored().mark?.lines)
+            XCTAssertEqual(lines[try XCTUnwrap(stored().mark?.markedLine)].startMs, 0, "lines first: \(linesFirst)")
+        }
+    }
+
+    /// An answer that names no line keeps the line it had, even once the learned delay has changed.
+    func testAnAnsweredMarkKeepsItsLineWhenTheDelayChanges() throws {
+        let store = try makeStore(), clock = Clock()
+        let (engine, sessionId) = try playingEngine(store, clock: clock)
+        let mark = try engine.markPlace()
+        var record = try XCTUnwrap(store.loadUnansweredMarks().first)
+        record.mark?.tappedAtMs = 14_000
+        record.mark?.lines = nil
+        record.mark?.markedLine = nil
+        try store.saveInterjection(record)
+        let source = MarkLineSource(segments: segments)
+        try engine.fillMarkLines(id: mark.id, sessionId: sessionId, from: source)
+        let before = try XCTUnwrap(store.loadUnansweredMarks().first?.mark?.markedLine)
+        try engine.answerMark(id: mark.id, sessionId: sessionId, text: "Zebras.")
+        try engine.fillMarkLines(id: mark.id, sessionId: sessionId, from: source, delayMs: 9_000)
+        let after = try XCTUnwrap(store.loadInterjections(sessionId: sessionId).first { $0.id == mark.id })
+        XCTAssertEqual(after.mark?.markedLine, before)
+    }
+
     func testTheRoundAsksAtMostFiveDisagreementsAndQuestionsFirstOnceAWeek() throws {
         let store = try makeStore(), clock = Clock()
         let (engine, _) = try playingEngine(store, clock: clock)

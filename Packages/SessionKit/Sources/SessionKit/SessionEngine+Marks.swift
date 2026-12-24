@@ -224,6 +224,8 @@ extension SessionEngine {
 extension Interjection {
     mutating func fillMarkLines(from source: MarkLineSource, delayMs: Int) {
         guard var record = mark, record.listenerChoseLine != true else { return }
+        // Once answered, the listener's words chose the line. Later words for the passage must not move it back.
+        if record.answeredAt != nil, record.lines != nil { return }
         let found: (lines: [MarkLine], guess: Int?)
         if let segments = source.segments, let tapped = record.tappedAtMs {
             let lines = MarkPassage.lines(in: segments, tappedAtMs: tapped)
@@ -237,6 +239,7 @@ extension Interjection {
         record.lines = found.lines
         mark = record
         moveMark(to: guess)
+        if let answer = displayText ?? transcript { takeLineFromAnswer(answer) } // answered before the words came
     }
 
     /// What the listener said moves the highlight to the line it is about. A line they tapped stays.

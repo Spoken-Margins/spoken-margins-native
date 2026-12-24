@@ -33,15 +33,6 @@ struct MarginsAwayHelp: View {
         Way.allCases.filter { $0 != .watch || watchPaired }
     }
 
-    /// The Headphones toggle as a view of the one stored setting Settings' picker also writes: on is Add a Margin,
-    /// off is Skip forward. Not shown while the setting marks the place, which a switch can't say (#6854).
-    static func headphoneToggle(_ stored: Binding<String>) -> Binding<Bool> {
-        Binding(
-            get: { HeadphoneDoublePressAction(storedValue: stored.wrappedValue).addsMargin },
-            set: { stored.wrappedValue = HeadphoneDoublePressAction(addsMargin: $0).rawValue }
-        )
-    }
-
     @AppStorage(HeadphoneDoublePressAction.storageKey) private var headphoneDoublePress = HeadphoneDoublePressAction.default.rawValue
     /// Set by tests; otherwise read from WatchConnectivity on appear.
     private let watchPairedOverride: Bool?
@@ -110,21 +101,16 @@ struct MarginsAwayHelp: View {
             }
             .accessibilityIdentifier("marginsAway.actionButton")
         case .headphones:
-            // A double-press that marks (Settings' third choice, #6854) is said as it is: a switch would erase it.
-            if headphoneDoublePress == HeadphoneDoublePressAction.markPlace.rawValue {
-                MarginsAwayRow(symbol: "airpods", title: "Headphones",
-                               detail: "Double-press marks this place. Change it in Settings.")
-                    .accessibilityIdentifier("marginsAway.headphones.marks")
-            } else {
-                let isOn = Self.headphoneToggle($headphoneDoublePress)
-                Toggle(isOn: isOn) {
-                    MarginsAwayRow(symbol: "airpods", title: "Headphones",
-                                   detail: isOn.wrappedValue ? "Double-press adds a Margin. Say \u{201C}stop margin\u{201D} to end it."
-                                       : "Double-press skips forward")
+            // The same stored value as Settings' picker, all three choices, so this page can't erase one (#6854).
+            VStack(alignment: .leading, spacing: 4) {
+                MarginsAwayRow(symbol: "airpods", title: "Headphones", detail: "What a double-press does")
+                Picker("Headphone double-press", selection: $headphoneDoublePress) {
+                    Text("Skip forward").tag(HeadphoneDoublePressAction.skipForward.rawValue)
+                    Text("Add a Margin").tag(HeadphoneDoublePressAction.addMargin.rawValue)
+                    Text("Mark this place").tag(HeadphoneDoublePressAction.markPlace.rawValue)
                 }
                 .tint(AppColors.evergreen)
-                .accessibilityLabel("Headphone double-press adds a Margin")
-                .accessibilityIdentifier("marginsAway.headphones.toggle")
+                .accessibilityIdentifier("marginsAway.headphones.picker")
             }
         case .lockScreen:
             MarginsAwayRow(symbol: "lock.iphone", title: "Lock Screen",

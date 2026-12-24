@@ -83,6 +83,15 @@ enum MarkText {
         mark.anchor.mediaTimeMs.map(time) ?? "\(mark.roughPercent)%"
     }
 
+    /// The same place as it is said aloud: "41 minutes, 7 seconds" for audio, "35%" for text.
+    static func spokenPlace(_ mark: Interjection) -> String {
+        guard let ms = mark.anchor.mediaTimeMs else { return place(mark) }
+        let formatter = DateComponentsFormatter()
+        formatter.unitsStyle = .full
+        formatter.allowedUnits = ms >= 3_600_000 ? [.hour, .minute, .second] : ms >= 60_000 ? [.minute, .second] : [.second]
+        return formatter.string(from: TimeInterval(max(0, ms) / 1_000)) ?? place(mark)
+    }
+
     static func glyph(_ stance: MarkStance?) -> String {
         switch stance {
         case .agree: "hand.thumbsup"

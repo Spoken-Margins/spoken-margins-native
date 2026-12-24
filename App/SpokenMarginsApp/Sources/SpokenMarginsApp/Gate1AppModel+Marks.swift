@@ -29,7 +29,7 @@ extension Gate1AppModel {
         // A newer mark takes the card's words, from whichever door it was made.
         if MarkLockScreenCard.mark != nil { MarkLockScreenCard.mark = mark }
         lastMadeMark = mark
-        UIAccessibility.post(notification: .announcement, argument: "Marked, \(MarkText.place(mark))")
+        UIAccessibility.post(notification: .announcement, argument: "Marked, \(MarkText.spokenPlace(mark))")
         scheduleSourceWindowContextIfNeeded(for: mark)
         refreshMarks()
         return true
@@ -68,6 +68,14 @@ extension Gate1AppModel {
         setStance(stance, for: mark)
         AppHaptics.play(.saved)
         UIAccessibility.post(notification: .announcement, argument: "Marked \(stance.title)")
+    }
+
+    /// Plays a mark's place, starting its item first when another one is open.
+    func playFromMark(_ mark: Interjection) {
+        if mark.itemId != snapshot.itemId { _ = startItem(id: mark.itemId) }
+        guard mark.itemId == snapshot.itemId else { return } // the start was refused, and said why
+        if let ms = mark.anchor.mediaTimeMs { _ = seekMedia(toMediaTimeMs: ms) }
+        else { _ = seekText(toCharOffset: mark.anchor.startChar) }
     }
 
     func deleteMark(_ mark: Interjection) {

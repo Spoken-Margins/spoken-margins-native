@@ -23,19 +23,19 @@ struct MarkRowView: View {
             .foregroundStyle(fromPlayer ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
         }
         .buttonStyle(.plain)
-        .contextMenu { actions }
-        .accessibilityActions { actions }
+        .contextMenu { MarkActions(mark: mark, fromPlayer: fromPlayer) }
+        .accessibilityActions { MarkActions(mark: mark, fromPlayer: fromPlayer) }
         .accessibilityIdentifier("marks.row")
-    }
+}
 
-    @ViewBuilder
-    private var actions: some View {
-        if mark.itemId == model.snapshot.itemId {
-            Button("Play from here") {
-                if let ms = mark.anchor.mediaTimeMs { _ = model.seekMedia(toMediaTimeMs: ms) }
-                else { _ = model.seekText(toCharOffset: mark.anchor.startChar) }
-            }
-        }
+/// A mark's menu, the same wherever a mark is listed.
+struct MarkActions: View {
+    @EnvironmentObject private var model: Gate1AppModel
+    let mark: Interjection
+    let fromPlayer: Bool
+
+    var body: some View {
+        Button("Play from here") { model.playFromMark(mark) }
         Button("Say what you meant") { model.openQuestions([mark], countsAsRound: false, fromPlayer: fromPlayer) }
         Menu("Change to…") {
             ForEach(MarkStance.allCases, id: \.self) { stance in

@@ -920,9 +920,7 @@ struct ExperienceTimelineRailScreen: View {
 
     @ViewBuilder
     private func details(for action: TimelineRailEntry.Action) -> some View {
-        if case .mark(let mark) = action {
-            Button("Delete mark", systemImage: "trash", role: .destructive) { model.deleteMark(mark) }
-        }
+        if case .mark(let mark) = action { MarkActions(mark: mark, fromPlayer: true) }
         if case .sharedMargin(let row) = action {
             Button("Shared Margin details", systemImage: "info.circle") { selectedSharedMargin = row }
         }
