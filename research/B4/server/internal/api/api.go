@@ -137,6 +137,8 @@ type Server struct {
 	// without one: leave it off until the app sends permits, so the app that exists keeps working.
 	Senders           *senders.Store
 	RequireLinkPermit bool
+	// Integrity accepts Android installs (android.go). Nil, the default, refuses them.
+	Integrity IntegrityVerifier
 	// DeviceCheck is Apple's two bits per device (#1728, sender.go). Nil, the server never asks an app for
 	// a device token and a reinstall starts clean. Set, it is used only once someone has been struck.
 	DeviceCheck DeviceChecker
@@ -235,6 +237,7 @@ type Server struct {
 	tokenQuota         dayQuota
 	holdQuota          dayQuota
 	permits            permitBook
+	androidLinks       dayQuota
 	requestCounts      map[logKey]int
 	// audienceReporters is, per audience link, the keyed hashes of the networks that have reported it
 	// (#6012, audience_reports.go). Memory only; a link's entry goes when it comes down, or within the hour after it ends.
@@ -297,6 +300,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET "+PathManifest, s.public(PathManifest))
 	mux.HandleFunc("POST /api/v1/attest/challenge", s.challenge)
 	mux.HandleFunc("POST /api/v1/attest/register", s.register)
+	mux.HandleFunc("POST "+PathAndroidRegister, s.registerAndroid)
 	mux.HandleFunc("POST /api/v1/ping", s.attested(s.ping))
 	mux.HandleFunc("POST "+PathMapTranscripts, s.uploadTranscript)
 	mux.HandleFunc("GET "+pathMapsPrefix+"{key}", s.getMap)
@@ -344,6 +348,7 @@ func (s *Server) Handler() http.Handler {
 // probe for /api/v1/users/alice never writes "alice" to disk.
 var loggedRoutes = map[string]bool{
 	"/api/v1/health": true, PathConfig: true, PathManifest: true,
+	PathAndroidRegister:        true,
 	"/api/v1/attest/challenge": true, "/api/v1/attest/register": true, "/api/v1/ping": true,
 	PathLinks: true, PathMapTranscripts: true, PathTokens: true, PathTokenKeys: true,
 	PathRelay: true, PathQuote: true,
@@ -717,8 +722,24 @@ func (s *Server) attested(h func(http.ResponseWriter, *http.Request, []byte)) ht
 			fail(w, http.StatusInternalServerError, "internal")
 			return
 		}
-		counter, err := appattest.VerifyAssertion(s.Verifier.AppID, pub, in.Counter, ClientData(r.Method, r.URL.Path, unix, body), assertion)
-		if err != nil {
+		var counter uint32
+		signed := ClientData(r.Method, r.URL.Path, unix, body)
+		if in.Environment == EnvironmentAndroid {
+			// Switching Android off (no verifier) stops the installs already registered too.
+			if s.Integrity == nil {
+				fail(w, http.StatusServiceUnavailable, "disabled")
+				return
+			}
+			var ok bool
+			if counter, ok = verifyAndroidAssertion(pub, in.Counter, signed, assertion); !ok {
+				fail(w, http.StatusUnauthorized, "invalid_assertion")
+				return
+			}
+			if r.URL.Path != PathLinkSender && r.URL.Path != "/api/v1/ping" {
+				fail(w, http.StatusForbidden, "not_available")
+				return
+			}
+		} else if counter, err = appattest.VerifyAssertion(s.Verifier.AppID, pub, in.Counter, signed, assertion); err != nil {
 			fail(w, http.StatusUnauthorized, "invalid_assertion")
 			return
 		}
@@ -732,12 +753,19 @@ func (s *Server) attested(h func(http.ResponseWriter, *http.Request, []byte)) ht
 			fail(w, http.StatusTooManyRequests, "rate_limited")
 			return
 		}
-		h(w, r.WithContext(context.WithValue(r.Context(), attestedKeyID{}, keyID)), body)
+		ctx := context.WithValue(r.Context(), attestedKeyID{}, keyID)
+		if in.Environment == EnvironmentAndroid {
+			ctx = context.WithValue(ctx, androidLimit{}, androidDailyLinks(in, now))
+		}
+		h(w, r.WithContext(ctx), body)
 	}
 }
 
 // attestedKeyID carries the verified install key id from attested to the handler it wraps.
 type attestedKeyID struct{}
+
+// androidLimit carries an Android install's links-a-day; absent for an iPhone, which has no such limit.
+type androidLimit struct{}
 
 // ping is an attested no-op: it lets the app (and the test client) confirm
 // its key is registered and the channel works. It carries no content.

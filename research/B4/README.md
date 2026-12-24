@@ -113,6 +113,17 @@ week, a month, then permanent) has someone to pause. The flow:
    without App Attest and any phone whose sender check fails send none. Follow
    "Turning on link permits" below.
 
+#### Android installs (#6991)
+
+Off until `serve` gets both `-android-service-account` (the JSON key of a service account in the Google Cloud
+project linked to the app in Play Console, with the Play Integrity API enabled) and `-android-cert-sha256` (Play's
+app signing certificate, from Play Console). The app makes a Keystore key and registers it at
+`POST /api/v1/attest/android/register` with a Play Integrity token bound to the key and a challenge; only the
+Play-installed app on a phone that passes device integrity is accepted. It then signs like an iPhone, may only
+ping and ask to make a link, and makes at most 3 links a day in its first week and 10 after. Google sees each
+integrity request. `-links-require-permit` covers Android uploads as it does iPhone ones. Android ignores the
+`links` service's `minimumBuild`, which counts iPhone builds.
+
 #### Turning on link permits (#4134)
 
 Builds 35 to 37 send no permit, and the app before #4134 shows `permit_required` as
