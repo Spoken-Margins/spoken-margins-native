@@ -72,6 +72,8 @@ PATH_SCHEMA_RULES = [
     ("fixtures/landmark-fingerprint/cases.json", "landmark-fingerprint-cases.schema.json"),
     ("fixtures/quote-link/match-cases.json", "quote-link-match-cases.schema.json"),
     ("fixtures/quote-link/parse-cases.json", "quote-link-parse-cases.schema.json"),
+    ("fixtures/quote-check/cases.json", "quote-check-cases.schema.json"),
+    ("fixtures/link-policy/shareable-links.json", "shareable-link-cases.schema.json"),
     ("quiz/find-something.v1.json", "find-something-quiz.schema.json"),
     ("fixtures/find-something/prompt-*.json", "find-something-prompt-fixture.schema.json"),
     ("fixtures/find-something/paste-*.json", "find-something-paste-fixture.schema.json"),
@@ -343,6 +345,14 @@ def validate_source_catalog(path: Path) -> list[str]:
             titles = [entry["title"].casefold() for entry in members]
             if host(taster["url"]) not in hosts and not any(title.startswith(taster["source"].casefold()) for title in titles):
                 errors.append(f"{path}: pack {pack['id']}'s taster comes from none of its sources")
+        # An episode taster (#6491) plays an episode of one of its pack's own shows, so Follow on its item page follows
+        # a pack show: its feed is a pack podcast entry's feed.
+        podcast_taster = pack.get("podcastTaster")
+        if podcast_taster:
+            feeds = {entry["feedURL"] for entry in catalog.get("entries", [])
+                     if entry["id"] in pack["entryIds"] and entry["kind"] == "podcast_feed"}
+            if podcast_taster["episode"]["feedURL"] not in feeds:
+                errors.append(f"{path}: pack {pack['id']}'s podcast taster plays none of its shows")
     return errors
 
 

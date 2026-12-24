@@ -1,3 +1,4 @@
+import Speech
 import XCTest
 import SessionKit
 import SessionKitPersistence
@@ -276,4 +277,95 @@ private final class StopCountingSpeechClient: AudioPlaybackClient, @unchecked Se
     func pause() throws {}
     func stop() throws { lock.withLock { stops += 1 } }
     func playbackStartStatus(targetId: String) -> PlaybackStartStatus { .pending }
+}
+
+/// While an episode's publisher transcript is on its way, its page line-up hears nothing (#6883).
+@MainActor
+final class PublisherTranscriptHoldWiringTests: XCTestCase {
+    func testTheLineUpStartsAndGoesOnOnlyWhenNoPublisherTranscriptIsOnItsWay() async throws {
+        let original = SpeechRecognitionAccess.statusProvider
+        SpeechRecognitionAccess.statusProvider = { .authorized }
+        addTeardownBlock { SpeechRecognitionAccess.statusProvider = original }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "hold-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let store = try SQLiteSessionStore(path: folder.appending(path: "library.sqlite").path)
+        let itemId = "held-\(UUID().uuidString)"
+        try store.saveItem(Item(
+            id: itemId, title: "Episode", mediaType: "audio", text: "", externalReference: nil, status: "Ready",
+            media: ItemMedia(sourceType: .nativeMediaFile, url: folder.appending(path: "a.mp3").absoluteString, durationMs: 600_000),
+            sourceURL: "https://example.substack.com/p/episode"))
+        let hold = PublisherTranscriptHold()
+        // The first window heard starts another download, as a feed look-up on Play would.
+        let transcriber = HoldingWindowTranscriber { if $0 == 1 { hold.begin(itemId) } }
+        var statuses: [String] = []
+        var control: [String] = []
+        func resume(_ id: String, report: @escaping @MainActor (String) -> Void) {
+            LinkedPageTranscriptMapper.resume(itemId: id, services: .init(
+                store: store, transcriber: transcriber, extractor: UnusedPageExtractor(),
+                attach: { _, _ in }, report: report, publisherTranscript: hold,
+                pageTranscriptText: { _ in "The words of the episode, as its page has them." }, wordsFixture: nil))
+        }
+        /// A run started now, held by nothing, goes as far as its end: the held one has had its turn.
+        func giveTheHeldRunItsTurn() async throws {
+            control = []
+            resume("not-held-\(UUID().uuidString)") { control.append($0) }
+            try await waitUntil { control.count == 2 }
+        }
+
+        hold.begin(itemId)
+        resume(itemId) { statuses.append($0) }
+        try await giveTheHeldRunItsTurn()
+        XCTAssertEqual(statuses, [])
+        XCTAssertEqual(transcriber.calls, 0)
+
+        hold.end(itemId)
+        try await waitUntil { transcriber.calls == 1 }
+        try await giveTheHeldRunItsTurn()
+        XCTAssertEqual(transcriber.calls, 1, "nothing more is heard while the new download is on its way")
+
+        hold.end(itemId) // it brought nothing: the line-up goes on as before
+        try await waitUntil { statuses.last?.hasPrefix(PodcastTranscriptFollow.recognitionFailedPrefix) == true }
+        XCTAssertGreaterThan(transcriber.calls, 1)
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        let ceiling = Date().addingTimeInterval(30)
+        while !condition() {
+            guard Date() < ceiling else { return XCTFail("timed out") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+}
+
+/// Counts the windows it is asked to hear, and hears none.
+private final class HoldingWindowTranscriber: SourceTranscriptionClient, @unchecked Sendable {
+    @MainActor private(set) var calls = 0
+    private let heard: @MainActor (Int) -> Void
+
+    init(heard: @escaping @MainActor (Int) -> Void) {
+        self.heard = heard
+    }
+
+    func transcribeSourceAudio(url: URL, itemId: String, durationMs: Int?, for purpose: HeldTranscription) async throws -> TranscriptTimeline {
+        throw SessionKitError.persistenceFailed("source_transcription_disabled_for_test")
+    }
+
+    func transcribeSourceAudioWindow(
+        url: URL, itemId: String, anchorMediaTimeMs: Int, durationMs: Int?, windowBeforeMs: Int, windowAfterMs: Int,
+        for purpose: HeldTranscription
+    ) async throws -> TranscriptTimeline {
+        await MainActor.run {
+            calls += 1
+            heard(calls)
+        }
+        throw SessionKitError.persistenceFailed("no_recogniser_in_test")
+    }
+}
+
+@MainActor
+private final class UnusedPageExtractor: ReadablePageExtracting {
+    var lastExtractor: String? { nil }
+    var contactedHosts: [String] { [] }
+    func extract(url: URL) async throws -> BrowserTextHandoff { throw URLError(.notConnectedToInternet) }
 }

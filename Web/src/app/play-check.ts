@@ -73,6 +73,7 @@ export function messageForFailure(error: unknown): PlayCheckMessage {
         return { type: 'failed', reason: 'offline' };
       case 'damaged':
       case 'expired':
+      case 'withdrawn':
         return { type: 'failed', reason: 'link-broken' };
       default:
         return { type: 'failed', reason: 'server' };

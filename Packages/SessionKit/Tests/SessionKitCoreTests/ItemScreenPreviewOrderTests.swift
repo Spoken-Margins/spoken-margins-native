@@ -31,11 +31,13 @@ final class ItemScreenPreviewOrderTests: XCTestCase {
     private func ids(_ rows: [MarginsControlCenter.Row]) -> [String] { rows.map(MarginsReadingSections.notebookId(for:)) }
 
     func testPreviewStartsWithTheReadingPagesMarginsAcrossTwoListens() {
-        let own = [
-            margin("three", session: "session-1", percent: 3, madeAfter: 0),
-            margin("ten", session: "session-1", percent: 10, madeAfter: 60),
-            margin("one", session: "session-2", percent: 1, madeAfter: 3_600),
-        ]
+        // The first listen was heard (timed Margins), the second read: the list puts timed Margins first, untimed ones
+        // by their passage after them (#6752), so the second listen's Margin at 1% still sits last there.
+        var three = margin("three", session: "session-1", percent: 3, madeAfter: 0)
+        three.anchor.mediaTimeMs = 30_000
+        var ten = margin("ten", session: "session-1", percent: 10, madeAfter: 60)
+        ten.anchor.mediaTimeMs = 100_000
+        let own = [three, ten, margin("one", session: "session-2", percent: 1, madeAfter: 3_600)]
         let rows = MarginsControlCenter.rows(itemId: "item", localMargins: own, layers: [], importedMargins: [])
         // What the preview showed before: the Margins list's own order, which keeps the second listen's Margin apart.
         XCTAssertNotEqual(ids(Array(rows.prefix(2))), ["one", "three"], "the fixture must disagree with the list's order")

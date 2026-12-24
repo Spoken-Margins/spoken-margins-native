@@ -219,7 +219,8 @@ final class FloatingCardsStayPutTests: XCTestCase {
     private func checkButtonsInView(_ place: String, size: CGSize, textSize: DynamicTypeSize, article: Bool) async throws {
         let model = article ? makeArticleModel() : makePodcastModelWithNearbyMargins(count: 3)
         let scene = NowSceneController()
-        let mounted = try mount(model, size: size, textSize: textSize, scene: scene)
+        let stackFrame = StackFrame()
+        let mounted = try mount(model, size: size, textSize: textSize, scene: scene, stack: stackFrame)
         defer { mounted.close() }
         let tree = MountedTree(window: mounted.window, previousKeyWindow: nil)
         if article { try await pollUntil(timeout: .seconds(20)) { scene.state?.playingSentenceID != nil } }
@@ -233,11 +234,12 @@ final class FloatingCardsStayPutTests: XCTestCase {
                 return steady >= 5
             }
         }
-        let ids = ["playback.floatingCards", "marginCard", "importedCommentary.listen", "importedCommentary.dismiss"]
+        let ids = ["marginCard", "importedCommentary.listen", "importedCommentary.dismiss"]
         let frames = try await steadyFrames(of: ids, in: tree, place: place)
-        let stack = try XCTUnwrap(frames[ids[0]]), card = try XCTUnwrap(frames[ids[1]])
+        let stack = try XCTUnwrap(stackFrame.rect, "\(place): the stack was never laid out")
+        let card = try XCTUnwrap(frames[ids[0]])
         print("Floating in view: \(place): stack \(stack), card \(card)")
-        for id in ids.dropFirst(2) {
+        for id in ids.dropFirst() {
             let button = try XCTUnwrap(frames[id])
             XCTAssertTrue(stack.insetBy(dx: -0.5, dy: -0.5).contains(button),
                           "\(place): \(id) at \(button) is cut off by the stack's visible part \(stack)")
@@ -249,6 +251,9 @@ final class FloatingCardsStayPutTests: XCTestCase {
     // MARK: - Reading frames
 
     private struct ControlMissing: Error {}
+
+    /// The floating stack's frame as SwiftUI laid it out: its accessibility frame was the whole window (837fc3f68).
+    private final class StackFrame { var rect: CGRect? }
 
     private func assertSamePlace(_ before: [String: CGRect], _ after: [String: CGRect], _ when: String, _ place: String,
                                  file: StaticString = #filePath, line: UInt = #line) {
@@ -284,14 +289,15 @@ final class FloatingCardsStayPutTests: XCTestCase {
         return last
     }
 
-    /// Every Nearby Margins row whole in the window, once they hold still.
+    /// Every Nearby Margins row on screen, once they hold still.
     private func steadyRowFrames(in tree: MountedTree, window: CGRect, place: String) async throws -> [String: CGRect] {
         var last: [String: CGRect] = [:]
         var steady = 0
         try await pollUntil(timeout: .seconds(20), pollEvery: .milliseconds(50)) {
             var found: [String: CGRect] = [:]
             for node in tree.nodes() {
-                guard let id = node.identifier, id.hasPrefix(Self.rowPrefix), window.contains(node.frame) else { continue }
+                // Any part on screen: above a card at accessibility3 no row fits whole, and a part shows a move as well.
+                guard let id = node.identifier, id.hasPrefix(Self.rowPrefix), window.intersects(node.frame) else { continue }
                 found[id] = node.frame
             }
             guard !found.isEmpty else { steady = 0; last = [:]; return false }
@@ -412,13 +418,15 @@ final class FloatingCardsStayPutTests: XCTestCase {
     // MARK: - Mounting
 
     private func mount(_ model: Gate1AppModel, size: CGSize, textSize: DynamicTypeSize,
-                       scene nowScene: NowSceneController? = nil) throws -> MountedTree {
+                       scene nowScene: NowSceneController? = nil, stack: StackFrame? = nil) throws -> MountedTree {
         // The host app holds its main thread to an iPhone's 1 MB stack (#5995), as `PlaybackPaneSwitchReachTests` does.
         _ = try XCTUnwrap(IPhoneStackLimit.installedMainThreadGuard, "the iPhone stack limit is not installed in the test host (#5995)")
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+        let sceneController = nowScene ?? NowSceneController()
         let host = UIHostingController(rootView: AnyView(
-            (nowScene.map { PlaybackScreen(nowScene: $0) } ?? PlaybackScreen()).environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))
+            PlaybackScreen(nowScene: sceneController, floatingStackMoved: { stack?.rect = $0 })
+                .environmentObject(model).environmentObject(Build23SharingCoordinator(model: model))
                 .environment(\.dynamicTypeSize, textSize)
                 .environment(\.verticalSizeClass, size.width > size.height ? .compact : .regular)))
         host.traitOverrides.verticalSizeClass = size.width > size.height ? .compact : .regular

@@ -5,14 +5,15 @@ import { useData } from './data.tsx';
 import { useRestoreFocus } from './focus.ts';
 import { NeedsRelayConsent } from './ports.ts';
 import { looksPrivateFeedLink, RELAY_PRIVATE_LINE, relayOnFirstRead, settingsAfterAnswer, whenBlocked } from './logic/relay-consent.ts';
-import { close, expired, pause, remainingMs, resume, start, toastMs } from './logic/toast-timer.ts';
+import { close, pause, resume, schedule, start, toastMs } from './logic/toast-timer.ts';
 
 // The pop-up text for the feed relay (#2977, owner 2026-10-30: "you need to use a route through our
-// server, and we don't collect data"). Settings shows the same words.
+// server, and we don't collect data"). Settings shows the same words. What the server keeps changed on 2026-12-18 (#6458):
+// a public feed for up to half an hour, never a link that looks private, and no record of who asked.
 export const RELAY_TITLE = 'Read this feed through our server?';
 export const RELAY_BODY =
   'Your browser isn’t allowed to read this feed directly. Spoken Margins can read it through its own server instead. ' +
-  'The server passes the feed straight to you and keeps nothing: no record of what you follow or play, and nothing that identifies you.';
+  'We keep a public feed for up to half an hour so we don’t ask the publisher twice. We never keep a link that looks private, and we keep no record of who asked.';
 
 /** A button on an info toast, such as Undo. `run` is called once, and the toast closes. */
 export interface ToastAction {
@@ -161,12 +162,10 @@ function InfoToast({ text, action, onDone }: { text: string; action?: ToastActio
   useEffect(() => {
     timer.current = paused ? pause(timer.current, performance.now()) : resume(timer.current, performance.now());
     if (paused) return;
-    const id = window.setTimeout(() => {
-      const result = expired(timer.current, performance.now());
-      timer.current = result.timer;
-      if (result.fire) done.current();
-    }, remainingMs(timer.current, performance.now()));
-    return () => window.clearTimeout(id);
+    return schedule(timer, () => done.current(), () => performance.now(), (run, ms) => {
+      const id = window.setTimeout(run, ms);
+      return () => window.clearTimeout(id);
+    });
   }, [paused]);
 
   const onAction = () => {

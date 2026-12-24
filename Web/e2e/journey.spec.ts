@@ -175,7 +175,7 @@ test('follow a show, play, write a Margin, find it in Margins, and resume after 
   await expect(page.getByRole('list', { name: 'Episodes, newest first' }).getByText('Episode 3: No link, GUID and audio', { exact: true })).toBeVisible();
 });
 
-test('record a voice Margin with the microphone', async ({ page }, info) => {
+test('record a voice Margin with the microphone', { tag: '@mac' }, async ({ page }, info) => {
   await page.goto('./#following');
   await page.getByRole('button', { name: 'Follow a show' }).first().click();
   await page.getByLabel('Name of a show or episode, or a feed link').fill(FEED);
@@ -254,7 +254,7 @@ test('a feed the browser cannot read asks once before using the server', async (
   await page.getByRole('dialog', { name: 'Find a show or episode' }).getByRole('button', { name: 'Follow' }).click();
   const ask = page.getByRole('dialog', { name: 'Read this feed through our server?' });
   await expect(ask).toBeVisible();
-  await expect(ask).toContainText('keeps nothing');
+  await expect(ask).toContainText('no record of who asked');
   await shot(page, info, '12-relay-question');
   await ask.getByRole('button', { name: 'Not now' }).click();
   await expect(page.getByRole('alert')).toContainText('can only be read through our server');
@@ -315,7 +315,7 @@ function checkControls(page: Page) {
   });
 }
 
-test('every control has a name and a target of at least 44 px, in every state', async ({ page }) => {
+test('every control has a name and a target of at least 44 px, in every state', { tag: '@mac' }, async ({ page }) => {
   await page.goto('./#following');
   await page.getByRole('button', { name: 'Follow a show' }).first().click();
   expect(await checkControls(page), 'Follow sheet').toEqual([]);

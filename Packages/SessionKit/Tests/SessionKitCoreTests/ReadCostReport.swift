@@ -42,6 +42,10 @@ struct ReadCostReport {
             ("storedSourceContextWindow(mapped)", { _ = try store.storedSourceContextWindow(itemId: mapped, anchorMediaTimeMs: 0, windowBeforeMs: 10_000, windowAfterMs: 10_000) }),
             ("sharedPacketSource(mapped)", { _ = try store.sharedPacketSource(itemId: mapped, includesFingerprintSpine: true) }),
             ("loadTranscriptTimelineSummary(mapped)", { _ = try store.loadTranscriptTimelineSummary(itemId: mapped) }),
+            // #6800: a podcast's Now asks what its transcript is, its segment starts, and an untimed transcript's text.
+            ("transcriptFollowKind(mapped)", { _ = try store.transcriptFollowKind(itemId: mapped) }),
+            ("transcriptSegmentStarts(mapped)", { _ = try store.transcriptSegmentStarts(itemId: mapped) }),
+            ("untimedPublishedTranscriptText(mapped)", { _ = try store.untimedPublishedTranscriptText(itemId: mapped) }),
             ("transcriptTimelineStamp(mapped)", { _ = try store.transcriptTimelineStamp(itemId: mapped) }),
             ("sourceTranscriptSizes()", { _ = try store.sourceTranscriptSizes() }),
             ("loadAudioAssets(itemId: mapped)", { _ = try store.loadAudioAssets(itemId: mapped) }),

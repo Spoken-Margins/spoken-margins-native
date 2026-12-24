@@ -36,6 +36,12 @@ public struct FloatingCardsLift: Equatable, Sendable {
         heldBands = cardsFloat ? max(heldBands, bands) : bands
     }
 
+    /// The lane the cards leave Next Margin where it floats over the pane. At accessibility sizes it is the room the pinned
+    /// card leaves the pill (#6490): "A good part next" is two lines there, taller than the 60 pt the lists keep clear.
+    public static func pillLane(isAccessibilitySize: Bool) -> Double {
+        isAccessibilitySize ? max(NextMarginPillClearance.points, PlayerSplitLayout.pinnedCardPillRoom) : NextMarginPillClearance.points
+    }
+
     /// The lift in points.
     /// - `pillLane` is Next Margin's lane, 0 when the pill has no place over the pane.
     /// - `paneRoom` is the pane's visible height, 0 before it is measured.

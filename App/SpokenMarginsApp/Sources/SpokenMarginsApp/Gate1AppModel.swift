@@ -243,6 +243,10 @@ final class Gate1AppModel: ObservableObject {
                 storedSourceFollowSuggestionCandidates = []
                 sourceFollowSuggestionItemId = nil
             }
+            // Every way to an item lines up its untimed transcript, not only an open from its row (#6800 desk: Continue).
+            if oldValue.id != selectedItem.id || oldValue.transcriptKind != selectedItem.transcriptKind {
+                lineUpUntimedTranscriptIfNeeded(itemId: selectedItem.id, kind: selectedItem.transcriptKind)
+            }
             // Every way to an item (Library, Safari import, Continue listening) looks for its feed (#280).
             if oldValue.id != selectedItem.id, let store {
                 discoverFollowOfferIfEligible(itemId: selectedItem.id, store: store)
@@ -498,6 +502,7 @@ final class Gate1AppModel: ObservableObject {
     private let recordingClientOverride: RecordingClient?
     let microphoneAccess: MarginMicrophoneAccess
     let sourceTranscriptionClient: SourceTranscriptionClient
+    let publisherTranscriptHold = PublisherTranscriptHold()
     let interjectionTranscriptionHandler: InterjectionTranscriptionHandler
     let alignedInterjectionTranscriptionHandler: AlignedInterjectionTranscriptionHandler?
     let preparedTextAudioPrewarmHandler: PreparedTextAudioPrewarmHandler?
@@ -559,7 +564,8 @@ final class Gate1AppModel: ObservableObject {
     lazy var streamedPodcastLandmarks = makeStreamedPodcastLandmarks() // friends' Margins placed in a streamed copy (#6017)
     var importedPodcastRecipientLocalURLs: [String: URL] = [:]
     var pendingTermsVoiceSelection: AppTTSVoiceSelection?
-    var pendingPlaybackAfterTerms: PendingPlaybackAfterTerms?
+    var pendingPlaybackAfterTerms: PendingPlaybackAfterTerms? { didSet { termsHeldStart = nil } } // a new or answered sheet drops an older held tap (#6762)
+    var termsHeldStart: TermsHeldStart?
     private let preparedTextAudioStarterDurationMs = 30_000
     static let startupAudioChunkCount = LibraryRowBuilder.startupAudioChunkCount
     var preparationSeams = PreparationPassSeams()
@@ -774,8 +780,7 @@ final class Gate1AppModel: ObservableObject {
             reportFailure(SpokenMarginsTermsError.bundledTermsUnavailable, context: "Terms acceptance failed")
             return
         }
-        let pendingPlayback = pendingPlaybackAfterTerms
-        pendingPlaybackAfterTerms = nil
+        let pendingPlayback = takePendingPlaybackAfterTerms()
         SpokenMarginsTerms.recordAcceptance()
         hasAcceptedCurrentTerms = true
         acceptedTermsVersion = SpokenMarginsTerms.currentVersion
@@ -795,8 +800,7 @@ final class Gate1AppModel: ObservableObject {
     }
 
     func declineCurrentTerms() {
-        let pendingPlayback = pendingPlaybackAfterTerms
-        pendingPlaybackAfterTerms = nil
+        let pendingPlayback = takePendingPlaybackAfterTerms()
         pendingTermsVoiceSelection = nil
         UserDefaults.standard.removeObject(forKey: Self.supertonicVoicePendingTermsKey)
         isTermsOfUsePresented = false
@@ -804,30 +808,6 @@ final class Gate1AppModel: ObservableObject {
         saveSpeechSettings()
         reportSuccess("The iOS system voice remains enabled.")
         continuePlaybackAfterTerms(pendingPlayback)
-    }
-
-    private func continuePlaybackAfterTerms(_ action: PendingPlaybackAfterTerms?) {
-        guard let action else { return }
-        switch action {
-        case .startItem(let itemId): if activeItemId == itemId { start() } else { startNewSession(id: itemId) } // #5547
-        case .resumeSession(let sessionId):
-            guard let session = try? store?.loadSession(id: sessionId) else {
-                reportFailure("The listening session could not be restored after choosing a voice.")
-                return
-            }
-            resumeSession(session)
-        case .jumpToChapter(let chapterId, let fromTimeline):
-            if let chapter = selectedItem.chapters.first(where: { $0.id == chapterId }) {
-                jumpToChapter(chapter, fromTimeline: fromTimeline)
-            } else if let chapter = selectedItem.mediaChapters.first(where: { $0.id == chapterId }) {
-                jumpToMediaChapter(chapter, fromTimeline: fromTimeline)
-            } else {
-                reportFailure("The selected chapter could not be restored after choosing a voice.")
-            }
-        case .playSourceFromBeginning(let fromTimeline):
-            playSourceFromBeginning(fromTimeline: fromTimeline)
-        case .playFootnote(let label, let fromTimeline): playFootnote(label: label, fromTimeline: fromTimeline)
-        }
     }
 
     var aiSummaryExperienceAvailable: Bool {
@@ -1906,6 +1886,7 @@ final class Gate1AppModel: ObservableObject {
         if launchLibraryRead.isReading { bootstrapLibraryIfNeeded() }
         if let marginLink = MarginDeepLink(url: url) { openMargin(marginLink); return }
         if QuoteLink.isQuoteLinkAddress(url) { openQuoteLink(url); return } // `/q`, before clubs and share links: same hosts (#6376)
+        if let tasterLink = TasterLink(url) { openTasterLink(tasterLink); return } // `/t/#pack=`, a friend's web taster (#6514): same hosts
         if clubs.open(url) { return } // a book club invite, before share links: `/c/` is on the share hosts too (#1799)
         if ShareLinkURL.isOnShareHost(url) { openShareLink(url); return }
         if handleOpenedMarginsBackup(url) { return } // the web's "Back up all Margins" .zip: every packet in one step (#4719)
@@ -2194,6 +2175,9 @@ final class Gate1AppModel: ObservableObject {
             }
             if command == .finishInterjection { refreshSelectedItemInBackground() } else { refreshSelectedItemAfterTransport() } // a saved Margin shows a moment later, when the reload lands
             if command == .finishInterjection {
+                // A finish from the Lock Screen or headphones earns a tip too (#6809); read before this save marks it.
+                MarginWayTipController.shared.marginSaved(
+                    hadSavedBefore: isOnboardingStepComplete(.firstInterjection) && !snapshot.isRecording)
                 recordSavedInterjectionForOnboarding()
             }
             if command == .finishInterjection, result.delegatedToCanonicalRuntime { transcribeAndRecordSavedSpokenMargin() }
@@ -2651,7 +2635,9 @@ final class Gate1AppModel: ObservableObject {
             sourceTranscriptStatus = "downloading"
             snapshot.sourceTranscriptStatus = "downloading"
         }
-        Task { [weak self, itemId, sortedLinks, durationMs = item.media?.durationMs] in
+        publisherTranscriptHold.begin(itemId) // no listening for its words while the file is on its way (#6883)
+        Task { [weak self, itemId, sortedLinks, durationMs = item.media?.durationMs, hold = publisherTranscriptHold] in
+            defer { hold.end(itemId) } // after the transcript is saved, or the download failed
             guard let self else { return }
             var lastFailure = ""
             for link in sortedLinks {
@@ -2676,7 +2662,7 @@ final class Gate1AppModel: ObservableObject {
         }
     }
 
-    nonisolated private static func fetchTranscriptLink(_ link: SourceTranscriptLink) async throws -> Data {
+    nonisolated static func fetchTranscriptLink(_ link: SourceTranscriptLink) async throws -> Data {
         guard let url = URL(string: link.url),
               ["http", "https", "file"].contains(url.scheme?.lowercased() ?? "") else {
             throw SessionKitError.persistenceFailed("source_transcript_url_unsupported")

@@ -153,8 +153,8 @@ test('saving a Margin on a friend\u2019s item says what Share does with it, unti
   await playing.getByRole('button', { name: 'Write a Margin' }).click();
   await playing.getByLabel(/Your Margin at/).fill('My answer.');
   await playing.getByRole('button', { name: 'Save Margin' }).click();
-  // The sentence stands alone on the card now; the countdown is the pill's (#4092, #5801).
-  const card = playing.getByTestId('margin-cue');
+  // The sentence is on the status line under Play now (#6682); the countdown is the lane's pill (#4092, #5801).
+  const card = playing.getByTestId('now-status');
   await expect(card).toContainText('Your Margin is saved. Share sends it to Web fixture. You pick which of your Margins go.');
   // Removed with the countdown card (Cole, 2026-12-04, #5801): the countdown clock and Skip inside the card.
   await expect(playing.getByTestId('next-margin')).toContainText(/Next Margin in 0:\d\d/);
@@ -569,7 +569,7 @@ test('a browser that refuses the share sheet: Send goes, Save as a file stays, a
   await playing.getByRole('button', { name: 'Write a Margin' }).click();
   await playing.getByLabel(/Your Margin at/).fill('My answer.');
   await playing.getByRole('button', { name: 'Save Margin' }).click();
-  await expect(playing.getByTestId('margin-cue')).toContainText('Your Margin is saved.');
+  await expect(playing.getByTestId('now-status')).toContainText('Your Margin is saved.');
   const send = playing.getByRole('button', { name: 'Send', exact: true });
   await expect(send).toBeEnabled();
   await send.click();
@@ -627,7 +627,7 @@ test('after the last Margin has been heard, the card stops saying the sender is 
   // The status is in the pill lane, not a card on Now.
   await expect(done).toHaveText('That was Web fixture’s last Margin');
   await expect(done).toHaveAccessibleName('That was Web fixture’s last Margin. Tap to hide.');
-  await expect(playing.getByTestId('margin-cue')).toHaveCount(0);
+  await expect(playing.getByTestId('now-status')).not.toContainText('last Margin');
   await expect(page.getByTestId('margins-done-said')).toHaveText('That was Web fixture’s last Margin.');
   expect(await frames()).toEqual(before);
   // A tap hides it for this episode, and focus goes to Play/Pause.
@@ -771,9 +771,11 @@ test('when the episode can’t load: one problem toast, one sentence, and a butt
   await startFromBeginning(page);
 
   const playing = page.getByRole('dialog', { name: EPISODE });
-  const cue = playing.getByTestId('margin-cue');
+  // The sentence is the status line under Play, its button is in the dock's lane (#6682).
+  const cue = playing.getByTestId('now-status');
+  const lane = playing.getByTestId('np-lane');
   await expect(playing).toBeVisible();
-  // The card is the one sentence: no toast beside it, however the audio element's error and the rejected play() arrive.
+  // The line is the one sentence: no toast beside it, however the audio element's error and the rejected play() arrive.
   await expect(cue).toContainText('This episode can’t play here');
   await expect(cue.getByRole('link', { name: 'Get help' })).toHaveAttribute('href', 'https://spokenmargins.com/friends/#cant-hear');
   await page.waitForTimeout(1500);
@@ -783,12 +785,11 @@ test('when the episode can’t load: one problem toast, one sentence, and a butt
   // The element really is failed, and the card says so in a sentence, with no countdown and no Skip.
   expect(await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => a.error !== null && a.currentTime === 0)).toBe(true);
   await expect(cue).toContainText('This episode can’t play here, but you can still hear Web fixture’s Margins.');
-  await expect(cue.getByTestId('margin-cue-clock')).toHaveCount(0);
-  await expect(cue.getByRole('button', { name: /Skip/ })).toHaveCount(0);
+  await expect(playing.getByRole('button', { name: /Skip/ })).toHaveCount(0);
   await shot(page, info, 'episode-failed-offer');
 
   // One tap plays the Margins in order, with the episode's clock still at 0.
-  await cue.getByRole('button', { name: 'Hear Web fixture’s Margins' }).click();
+  await lane.getByRole('button', { name: 'Hear Web fixture’s Margins' }).click();
   const arrived = playing.getByTestId('arrived-margin');
   await expect(arrived).toContainText('Web fixture wrote this');
   await expect(arrived).toContainText('1 of 2');
@@ -799,7 +800,7 @@ test('when the episode can’t load: one problem toast, one sentence, and a butt
   expect(await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => a.currentTime)).toBe(0);
   // When the last one ends, no countdown comes back.
   await expect(cue).toContainText('That was Web fixture’s last Margin', { timeout: 30_000 });
-  await expect(cue.getByTestId('margin-cue-clock')).toHaveCount(0);
+  await expect(playing.getByTestId('next-margin')).toHaveCount(0);
   expect(await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => a.currentTime)).toBe(0);
   await expect(page.locator('.toast-problem')).toHaveCount(0);
   await context.close();
@@ -826,12 +827,13 @@ test('when the episode can’t load and the browser refuses a clip that starts l
   await page.goto(LINK);
   await startFromBeginning(page);
   const playing = page.getByRole('dialog', { name: EPISODE });
-  await playing.getByTestId('margin-cue').getByRole('button', { name: 'Hear Web fixture’s Margins' }).click();
+  await playing.getByTestId('np-lane').getByRole('button', { name: 'Hear Web fixture’s Margins' }).click();
   const arrived = playing.getByTestId('arrived-margin');
-  // The voice Margin (2 of 2) is not skipped: it stays, with a Play, until the listener taps.
+  // The voice Margin (2 of 2) is not skipped: it stays, with a Play in the lane, until the listener taps (#6682).
   await expect(arrived).toContainText('2 of 2', { timeout: 30_000 });
-  await arrived.getByRole('button', { name: /Play Web fixture’s Margin/ }).click();
-  await expect(playing.getByTestId('margin-cue')).toContainText('That was Web fixture’s last Margin', { timeout: 30_000 });
+  await expect(playing.getByTestId('now-status')).toContainText('Web fixture’s Margin is waiting');
+  await playing.getByTestId('np-lane').getByRole('button', { name: /Play Web fixture’s Margin/ }).click();
+  await expect(playing.getByTestId('now-status')).toContainText('That was Web fixture’s last Margin', { timeout: 30_000 });
   await context.close();
 });
 
@@ -998,6 +1000,36 @@ test('Get the app on the app card opens the join page and closes the card: it st
   await context.close();
 });
 
+test('closing See what it does with Escape puts focus back on the episode’s Play or Pause, not the page (#6582)', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
+  const page = await friendPage(context);
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await playing.getByRole('button', { name: 'Write a Margin' }).click();
+  await playing.getByLabel(/Your Margin at/).fill('My answer.');
+  await playing.getByRole('button', { name: 'Save Margin' }).click();
+  const downloading = page.waitForEvent('download');
+  await playing.getByRole('button', { name: 'Save as a file' }).click();
+  await downloading;
+  const offer = playing.getByRole('region', { name: APP_CARD });
+  await expect(offer).toBeVisible();
+  // A press within half a second of the card arriving does nothing (#6682), so the test waits that out.
+  await expect(playing.locator('.np-dock-swap[data-settling]')).toHaveCount(0);
+  await offer.getByRole('button', { name: 'See what it does' }).focus();
+  await page.keyboard.press('Enter');
+  const pitch = page.getByRole('dialog', { name: 'What Spoken Margins does' });
+  await expect(pitch.getByRole('button', { name: 'Close' })).toBeFocused();
+  // The app card that opened it hid in the same tap, so there is no opener to go back to.
+  await expect(offer).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(pitch).toHaveCount(0);
+  // Escape closed the layer, not Now Playing under it.
+  await expect(playing).toBeVisible();
+  await expect(page.locator(':focus')).toHaveAttribute('aria-label', /^(Play|Pause)$/);
+  await context.close();
+});
+
 test('the sender’s Margin ending offers Answer <sender> in their card for 8 s while the episode plays on; then the app card reaches a friend who never replied (#5802)', async ({ browser }) => {
   // Seconds of real playback: a hosted Mac's media clock has run at 0.38x (#6568).
   test.setTimeout(90_000);
@@ -1035,6 +1067,8 @@ test('the sender’s Margin ending offers Answer <sender> in their card for 8 s 
   await pitch.getByRole('button', { name: 'Close' }).click();
   await expect(pitch).toHaveCount(0);
   await expect(playing).toBeVisible();
+  // The app card that opened it is gone, so focus lands on the episode's Play or Pause, not the page (#6582).
+  await expect(page.locator(':focus')).toHaveAttribute('aria-label', /^(Play|Pause)$/);
   // Once per browser: hearing the Margin again brings the offer (two per browser) but not the app card.
   await page.reload();
   await page.goto(LINK);
@@ -1045,6 +1079,47 @@ test('the sender’s Margin ending offers Answer <sender> in their card for 8 s 
   await runOutAnswerOffer(page);
   await expect(again.getByRole('region', { name: 'Answer Web fixture' })).toHaveCount(0);
   await expect(again.getByRole('region', { name: APP_CARD })).toHaveCount(0);
+  await context.close();
+});
+
+test('#6490: a friend’s episode heard to its end, every Margin heard, offers “A good part next” at the end of the Now page, and not before', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const page = await friendPage(context);
+  await page.clock.install();
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  const tasters = playing.getByRole('region', { name: 'A good part next' });
+  await expect(tasters).toHaveCount(0);
+  // The written Margin at 0:30, heard; its answer row runs out.
+  await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 28; });
+  await expect(playing.getByRole('region', { name: 'Answer Web fixture' })).toBeVisible({ timeout: 40_000 });
+  await runOutAnswerOffer(page);
+  // The spoken one at 2:05 still unheard: the end offers no tasters yet (the friend's Margins come first).
+  await hearSpokenMargin(page);
+  await runOutAnswerOffer(page);
+  await expect(playing.getByRole('region', { name: 'Answer Web fixture' })).toHaveCount(0);
+  await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = Math.max(0, a.duration - 0.3); });
+  await expect(tasters).toBeVisible({ timeout: 15_000 });
+  await expect(tasters.getByRole('listitem')).toHaveCount(2);
+  await expect(tasters.getByRole('link').first()).toHaveAttribute('href', /#:~:text=/);
+  // Some pages open at the top even with the fragment (Safari on iOS, Substack, #6514): each card names the passage's
+  // opening words so the friend can find it.
+  await expect(tasters.getByText(/^It starts: “.+”$/)).toHaveCount(2);
+  if (process.env.SM_CAPTURE_TASTERS) await tasters.screenshot({ path: process.env.SM_CAPTURE_TASTERS });
+  await context.close();
+});
+
+test('#6490: at a friend’s episode’s end with one of their Margins still unheard, no tasters: the Margins come first', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const page = await friendPage(context);
+  await page.goto(LINK);
+  await startFromBeginning(page);
+  const playing = page.getByRole('dialog', { name: EPISODE });
+  await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = Math.max(0, a.duration - 0.3); });
+  await expect.poll(() => page.getByTestId('audio').evaluate((a: HTMLAudioElement) => a.ended || a.duration - a.currentTime < 1)).toBe(true);
+  await expect(playing.getByTestId('elapsed')).not.toHaveText('0:00');
+  await expect(playing.getByRole('region', { name: 'A good part next' })).toHaveCount(0);
   await context.close();
 });
 
@@ -1119,20 +1194,19 @@ test('a copy 33 seconds shorter than the sender\u2019s says so on the countdown 
   const playing = page.getByRole('dialog', { name: EPISODE });
   // A friend's unheard Margins open Now Playing on its Margins tab; the countdown card is on Now.
   await nowTab(page);
-  const cue = playing.getByTestId('margin-cue');
-  // Removed with the countdown card (Cole, 2026-12-04, #5801): the countdown wording; the pill now says it.
+  // The countdown is the lane's pill (Cole, 2026-12-04, #5801); the note is the status line under Play (#6682).
+  const line = playing.getByTestId('now-status');
   await expect(playing.getByTestId('next-margin')).toContainText('Next Margin in');
-  // The note arrives once the audio reports its length, as the card's last line.
-  const note = cue.getByTestId('margin-cue-length-note');
-  await expect(note).toHaveText(NOTE_SHORTER);
-  expect(await cue.locator(':scope > *').last().getAttribute('data-testid')).toBe('margin-cue-length-note');
-  // The Margin at 0:30 plays: the same note sits under its card, outside the status region.
+  // The note arrives once the audio reports its length.
+  await expect(line).toHaveText(NOTE_SHORTER);
+  await expect(line).toHaveAttribute('data-kind', 'length');
+  // The Margin at 0:30 plays: its words take the line, and the note comes back once it ends; it stays out of the status region.
   await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 28; });
   const arrived = playing.getByTestId('arrived-margin');
   await expect(arrived).toContainText('Web fixture wrote this', { timeout: 30_000 });
-  const under = playing.getByTestId('arrived-margin-length-note');
-  await expect(under).toHaveText(NOTE_SHORTER);
-  await expect(arrived.getByTestId('arrived-margin-length-note')).toHaveCount(0);
+  await expect(line).toHaveAttribute('data-kind', 'playing');
+  await expect(arrived).not.toContainText('shorter');
+  await expect(line).toHaveText(NOTE_SHORTER, { timeout: 30_000 });
   await context.close();
 });
 
@@ -1147,9 +1221,9 @@ test('a copy of the sender\u2019s own length shows no note on the countdown or u
   await expect(playing.getByTestId('next-margin')).toContainText('Next Margin in');
   // Wait for the audio to report its length, so "no note" is not just "no length yet".
   await expect.poll(() => page.getByTestId('audio').evaluate((a: HTMLAudioElement) => a.duration)).toBeGreaterThan(100);
-  await expect(playing.getByTestId('margin-cue-length-note')).toHaveCount(0);
+  await expect(playing.getByTestId('now-status')).not.toContainText('Your copy');
   await page.getByTestId('audio').evaluate((a: HTMLAudioElement) => { a.currentTime = 28; });
   await expect(playing.getByTestId('arrived-margin')).toContainText('Web fixture wrote this', { timeout: 30_000 });
-  await expect(playing.getByTestId('arrived-margin-length-note')).toHaveCount(0);
+  await expect(playing.getByTestId('now-status')).not.toContainText('Your copy');
   await context.close();
 });

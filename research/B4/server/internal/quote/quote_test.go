@@ -2,29 +2,82 @@ package quote
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 )
 
-// repoFile walks up from the package directory to the repository root (the
-// folder holding Contracts/) and returns rel inside it.
+// repoFile walks up from the package directory to the repository root and
+// returns rel inside it.
 func repoFile(t *testing.T, rel string) string {
 	t.Helper()
 	dir, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
 	}
+	path, err := findUp(dir, rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// findUp returns start/rel, or the same path in the nearest folder above
+// start, choosing the first folder where that file itself exists. It never
+// stops at a folder because of its name alone: on a case-insensitive disk
+// (a Mac's default APFS) research/B4/contracts answers to "Contracts", and a
+// walk that stopped at the first "Contracts" folder ended there (#6747).
+func findUp(start, rel string) (string, error) {
+	dir := start
 	for {
-		if _, err := os.Stat(filepath.Join(dir, "Contracts")); err == nil {
-			return filepath.Join(dir, rel)
+		path := filepath.Join(dir, rel)
+		if info, err := os.Stat(path); err == nil && !info.IsDir() {
+			return path, nil
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			t.Fatalf("no Contracts/ above the package directory")
+			return "", fmt.Errorf("no %s in %s or any folder above it", rel, start)
 		}
 		dir = parent
+	}
+}
+
+// A folder named like the root's Contracts/ partway up (what a
+// case-insensitive disk makes of research/B4/contracts) must not stop the
+// walk: findUp keeps going until the asked-for file exists.
+func TestFindUpSkipsALookalikeContractsFolder(t *testing.T) {
+	root := t.TempDir()
+	rel := filepath.Join("Contracts", "fixtures", "quote-link", "match-cases.json")
+	write := func(path string) {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("{}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(root, rel))
+	b4 := filepath.Join(root, "research", "B4")
+	// The lower-case research contracts folder, and the same folder as a
+	// case-insensitive disk reports it, holding other files only.
+	write(filepath.Join(b4, "contracts", "schema.json"))
+	write(filepath.Join(b4, "Contracts", "other.json"))
+	start := filepath.Join(b4, "server", "internal", "quote")
+	if err := os.MkdirAll(start, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := findUp(start, rel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(root, rel); got != want {
+		t.Fatalf("findUp = %s, want %s", got, want)
+	}
+	if _, err := findUp(start, filepath.Join("Contracts", "missing.json")); err == nil {
+		t.Fatal("findUp found a file that is nowhere above the start")
 	}
 }
 

@@ -46,7 +46,8 @@ One writer per folder while the first wave runs in parallel.
   - A host that serves the app at `/l/<id>` adds `<base href="<app root>">`, as the stub server does. The arrival page
     reads the packet from the link server (`VITE_RELAY_ORIGIN`), which allows the app's origin through `-link-origins`.
 - **Feeds:** read directly from the browser first. Only when a feed blocks that, ask once and then read
-  it through the Spoken Margins server, which keeps nothing. A Substack post page is read only when the
+  it through the Spoken Margins server, which keeps a public feed for up to half an hour
+  and never a link that looks private (#6458). A Substack post page is read only when the
   listener taps that post (owner, 2026-10-21).
 - **Packets stay importable by Build 32 and Build 34.** Voice Margins are AAC in `.m4a`.
 - **A voice Margin without words shares with placeholder words** (#3025): `Voice Margin at 12:34 in “Title”,

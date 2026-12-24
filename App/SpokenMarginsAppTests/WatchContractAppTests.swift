@@ -105,7 +105,8 @@ final class WatchContractAppTests: XCTestCase {
 
         try deliver(receiver, margin, bytes: "aac-fast")
         reply = await receiver.handle(try overTheWire(envelope(.marginDetails(margin)))).value
-        XCTAssertEqual(reply.answers.first?.outcome, .alreadyFiled)
+        // The filing pass this message ran answers first-hand, and the fast lane now carries that answer (#6552).
+        XCTAssertEqual(reply.answers.map(\.outcome), [.filed])
         XCTAssertEqual(reply.answers.first?.receipt.sha256, try sha("aac-fast"))
         XCTAssertEqual(reply.answers.first?.filedWords, "Filed in a quick session")
     }

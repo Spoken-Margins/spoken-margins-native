@@ -82,6 +82,7 @@ struct Gate1RootView: View {
         }
         .background(AppColors.background.ignoresSafeArea())
         .modifier(AppFeedbackPresentation())
+        .modifier(MarginWayTipLeaves(model: model)) // #6809
         .onAppear {
             LaunchRecorder.shared?.markRootAppeared()
             // The Library read runs off the main thread (#3752); the first-run opening is set up once the Library is in.
@@ -98,7 +99,7 @@ struct Gate1RootView: View {
             navigation.select(root, recordingIsLocked: model.recordingNavigationIsLocked)
             model.requestedExperienceRoot = nil
         }
-        .tracksKeyboard($keyboardIsPresented).liveSessionLinkCover(model).timesLaunchUsable(model).marginDestinationQuestion(model, keyboardShowing: keyboardIsPresented)
+        .tracksKeyboard($keyboardIsPresented).liveSessionLinkCover(model).timesLaunchUsable(model).marginDestinationQuestion(model, keyboardShowing: keyboardIsPresented).assignmentKeepTogether(model)
         .clubSheets(model) // book clubs: Start, Join, Continue and the invite share sheet (#1799)
         .trackedSheet(isPresented: $model.isTermsOfUsePresented) {
             NavigationStack {
@@ -287,6 +288,9 @@ struct InterjectionDetailView: View {
     @EnvironmentObject private var model: Gate1AppModel
     @Environment(\.dismiss) private var dismiss
     let interjection: Interjection
+    /// Called once the Margin is deleted, so the screen that opened this one can close too (#6882).
+    var onDelete: () -> Void = {}
+    @State private var deleted = false
     @State private var pendingDeletion: PendingInterjectionDeletion?
     @State private var copied = false
     @State private var privateSharingNoteDraft = ""
@@ -432,7 +436,8 @@ struct InterjectionDetailView: View {
                 privateSharingNoteDraft = current.privateSharingNote ?? ""
             }
             .onDisappear {
-                if model.selectedItem.interjections.contains(where: { $0.id == current.id }),
+                // The item is read again off the main thread, so it can still list a Margin just deleted.
+                if !deleted, model.selectedItem.interjections.contains(where: { $0.id == current.id }),
                    privateSharingNoteDraft != (current.privateSharingNote ?? "") {
                     model.setInterjectionPrivateSharingNote(current.id, sessionId: current.sessionId, note: privateSharingNoteDraft)
                 }
@@ -460,7 +465,10 @@ struct InterjectionDetailView: View {
                     }
                 } else {
                     Button("Delete Margin", role: .destructive) {
-                        model.deleteInterjection(current)
+                        if model.deleteInterjection(current) {
+                            deleted = true
+                            onDelete()
+                        }
                         pendingDeletion = nil
                         dismiss()
                     }

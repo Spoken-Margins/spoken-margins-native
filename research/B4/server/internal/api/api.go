@@ -48,6 +48,8 @@ import (
 	"spokenmargins.dev/bridge/internal/reports"
 	"spokenmargins.dev/bridge/internal/senders"
 	"spokenmargins.dev/bridge/internal/store"
+	"spokenmargins.dev/bridge/internal/storekit"
+	"spokenmargins.dev/bridge/internal/stories"
 	"spokenmargins.dev/bridge/internal/tokens"
 )
 
@@ -143,6 +145,12 @@ type Server struct {
 	// A club request carries no install identity: the club's proof is its only credential.
 	Clubs *clubs.Store
 
+	// Stories stores private stories (#851, stories.go). Nil answers 503 like the stories switch being off.
+	// StoreKit verifies Apple's signed purchases and app transactions; nil turns unlocks off and lets a story
+	// be made without an app transaction (the test setup).
+	Stories  *stories.Store
+	StoreKit *storekit.Verifier
+
 	// Relay fetches feeds and pages for the web app (#2985). Nil, or no
 	// origins, answers 503 like the switch being off.
 	Relay *relay.Relay
@@ -181,6 +189,22 @@ type Server struct {
 	// network cannot fill the clubs folder in less than a day. Reads are not counted, as link reads are not.
 	ClubWritesPerIPPerHour int
 	ClubBytesPerIPPerHour  int64
+	// StoryWritesPerIPPerHour caps story requests per client network and hour, zero meaning 60.
+	StoryWritesPerIPPerHour int
+
+	// SpoolDir holds packet uploads while they arrive (upload_spool.go, #6537), as files unlinked the moment
+	// they are made. Empty means the system's temporary folder; the service passes a folder in its state
+	// directory, so the bytes go to disk and not to a memory-backed /tmp counted against its limit.
+	SpoolDir string
+	// UploadIdle and UploadCeiling bound a packet upload's reading: cut off after UploadIdle with no new
+	// byte, or UploadCeiling after it began. Zero means 30 s and 3 minutes.
+	UploadIdle    time.Duration
+	UploadCeiling time.Duration
+	// DownloadGrace, DownloadFloor (bytes a second) and DownloadCeiling pace a packet or post download
+	// (download_pace.go). Zero means 30 s, 64 KiB/s and 6 minutes.
+	DownloadGrace   time.Duration
+	DownloadFloor   int64
+	DownloadCeiling time.Duration
 
 	once        sync.Once
 	ipSecret    []byte
@@ -199,11 +223,13 @@ type Server struct {
 	linkReportWindow   window
 	linkOpenedWindow   window
 	clubWindow         window
+	storyWindow        window
 	clubReportWindow   window
 	clubBytes          byteWindow
 	linkSlots          chan struct{}
 	linkReports        map[linkReportKey]int
 	uploadSlots        chan struct{}
+	spoolSlots         chan struct{}
 	keyWindow          window
 	logMu              sync.Mutex
 	tokenQuota         dayQuota
@@ -241,6 +267,7 @@ func (s *Server) init() {
 		}
 		s.uploadSlots = make(chan struct{}, maxConcurrentUploads)
 		s.linkSlots = make(chan struct{}, 1)
+		s.spoolSlots = make(chan struct{}, spoolSlotCount)
 	})
 }
 
@@ -280,6 +307,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /l/share-link-page.mjs", s.getLinkScript)
 	mux.HandleFunc("GET /l/card.png", s.getLinkCard)
 	mux.HandleFunc("POST "+PathLinks, s.uploadLink)
+	mux.HandleFunc("POST "+pathLinkWithdraw, s.withdrawLink)
 	mux.HandleFunc("POST "+PathLinkSender, s.attested(s.linkSender))
 	mux.HandleFunc("GET /l/{id}", s.getLink)
 	mux.HandleFunc("GET /l/{id}/packet", s.linkCORS(s.getLinkPacket))
@@ -300,6 +328,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+PathClubs+"/{id}/close", s.closeReplyBox)
 	mux.HandleFunc("GET /c/club-page.mjs", s.getClubScript)
 	mux.HandleFunc("GET /c/{id}", s.getClubPage)
+	s.storyRoutes(mux)
 	if len(s.LinkOrigins) > 0 {
 		// Registered only with origins listed, so an empty list leaves
 		// OPTIONS answering 405 as it always has.
@@ -325,9 +354,14 @@ func logRoute(path string) string {
 	if route, ok := isClubRoute(path); ok {
 		return route
 	}
+	if route, ok := isStoryRoute(path); ok {
+		return route
+	}
 	switch {
 	case isLinkRoute(path):
 		return routeLinks
+	case isLinkWithdrawRoute(path):
+		return pathLinkWithdraw
 	case loggedRoutes[path]:
 		return path
 	case strings.HasPrefix(path, pathMapsPrefix):
@@ -347,8 +381,8 @@ func (r *statusRecorder) WriteHeader(code int) {
 	r.ResponseWriter.WriteHeader(code)
 }
 
-// Unwrap lets http.ResponseController reach the connection, so the quote
-// route can extend its own write deadline.
+// Unwrap lets http.ResponseController reach the connection, so a packet upload (upload_spool.go), a packet
+// download (download_pace.go) and the quote route can move their deadlines.
 func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 func latencyBucket(d time.Duration) string {

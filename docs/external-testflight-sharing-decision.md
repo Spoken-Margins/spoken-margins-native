@@ -1,5 +1,7 @@
 # External TestFlight sharing decision — accepted September 12, 2026
 
+**2026-12-23: overtaken; kept as a record.** It predates share links and their server, and its excerpt limits and release scope no longer describe the app. See D15 to D22 in [legal/attorney-questions.md](legal/attorney-questions.md), the later entries in [decisions.md](decisions.md), and the published [privacy policy](../Site/privacy/index.html).
+
 Status: bounded direct-sharing policy and sender/recipient wording accepted by the product owner on September 12, 2026, under issue #14. This is a concrete product policy, not an assertion that a warning, a private destination, a fingerprint, or a character limit supplies legal permission. Builds and tests do not approve this policy. The policy decision is complete. Exact-candidate product rechecks and release/distribution requirements remain separate.
 
 ## Candidate and audience

@@ -317,6 +317,12 @@ public final class WatchMarginInbox {
         public var lastError: String?
         /// The Margin made from it, once incorporated.
         public var marginId: String?
+        /// True when the phone wrote it onto the item its player was playing, not into a session (#6552). Kept so a
+        /// repeat and a hello can say "this episode" with the time, as the first answer did. Optional keys: an entry
+        /// written before this build has neither (and keeps the older answer), and the build before reads past them.
+        public var placedOnItem: Bool?
+        /// Where on that item, in milliseconds.
+        public var itemPositionMs: Int?
 
         /// The id the Margin made from this capture must use. It depends only on the capture, so
         /// if the phone stops after saving the Margin but before `markIncorporated`, the retry
@@ -385,6 +391,17 @@ public final class WatchMarginInbox {
             entry.marginId = entry.marginIdToUse
         }
         return true
+    }
+
+    /// The phone wrote this capture onto the item its player was playing, at `positionMs` (#6552). Marks it
+    /// incorporated too, so a repeat is never filed a second time.
+    public func markPlacedOnItem(_ captureId: String, positionMs: Int) throws {
+        guard entries[captureId] != nil else { throw WatchMarginStoreError.unknownCapture(captureId) }
+        try markIncorporated(captureId)
+        try update(captureId) { entry in
+            entry.placedOnItem = true
+            entry.itemPositionMs = positionMs
+        }
     }
 
     /// Transcription failed. The original audio stays for a retry.

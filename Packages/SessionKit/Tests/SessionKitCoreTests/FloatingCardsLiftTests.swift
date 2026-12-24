@@ -116,4 +116,10 @@ final class FloatingCardsLiftTests: XCTestCase {
             XCTAssertEqual(held.heldBands, 0)
         }
     }
+
+    /// #6490 on the floating cards: at accessibility sizes the card leaves the two-line pill its 80 pt.
+    func testAtAccessibilitySizesTheCardsLeaveTheTallerPillItsRoom() {
+        XCTAssertEqual(FloatingCardsLift.pillLane(isAccessibilitySize: false), NextMarginPillClearance.points)
+        XCTAssertEqual(FloatingCardsLift.pillLane(isAccessibilitySize: true), PlayerSplitLayout.pinnedCardPillRoom)
+    }
 }
