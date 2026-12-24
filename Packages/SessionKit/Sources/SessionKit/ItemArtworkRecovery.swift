@@ -110,10 +110,16 @@ public final class ItemArtworkRecovery: @unchecked Sendable {
         if let guid = nonEmpty(episode.episodeGUID), guid == nonEmpty(candidate.episodeGUID) {
             return true
         }
-        if let audio = nonEmpty(episode.audioURL), let other = nonEmpty(candidate.audioURL),
-           PodcastEnclosureIdentity.sameFile(audio, other) {
+        let audio = nonEmpty(episode.audioURL), otherAudio = nonEmpty(candidate.audioURL)
+        if let audio, let otherAudio, PodcastEnclosureIdentity.sameFile(audio, otherAudio) {
             return true
         }
+        // Two GUIDs or two files that disagree name two episodes, whatever their titles: a show's new "Trailer" is not
+        // the old one that left the feed (audit on fdbdf0c). The title decides only when neither can.
+        if let guid = nonEmpty(episode.episodeGUID), let otherGUID = nonEmpty(candidate.episodeGUID), guid != otherGUID {
+            return false
+        }
+        if audio != nil, otherAudio != nil { return false }
         guard let title = folded(episode.title) else { return false }
         return folded(candidate.title) == title
     }

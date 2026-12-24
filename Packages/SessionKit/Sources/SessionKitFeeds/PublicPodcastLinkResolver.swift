@@ -965,7 +965,8 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
                           episode.isSameFile(as: result) else { continue }
                     return result
                 }
-                return playable(request: request, provider: "episode_page", candidate: episode.candidate(pageURL: url))
+                return playable(request: request, provider: "episode_page", candidate: episode.candidate(
+                    pageURL: url, pageImageURL: metaContent(named: "og:image", in: html)))
             }
             return playable(request: request, provider: "rss", candidate: linkedFeedCandidate(
                 item, feedURL: feedURL, collections: resolvedChapterCollections(for: item)))
@@ -1010,7 +1011,8 @@ public struct PublicPodcastLinkResolver: LinkResolutionClient, Sendable {
                           episode.isSameFile(as: result) else { continue }
                     return result
                 }
-                return playable(request: request, provider: "episode_page", candidate: episode.candidate(pageURL: url))
+                return playable(request: request, provider: "episode_page", candidate: episode.candidate(
+                    pageURL: url, pageImageURL: metaContent(named: "og:image", in: html)))
             }
             let collections = await resolvedChapterCollections(for: item, requestTimeoutSeconds: requestTimeoutSeconds)
             return playable(request: request, provider: "rss", candidate: linkedFeedCandidate(

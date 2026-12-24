@@ -290,6 +290,32 @@ final class PodcastImportArtworkTests: XCTestCase {
         XCTAssertEqual(ItemArtworkRecovery.art(for: Self.episode, in: result(otherGUIDSameFile))?.itemImageURL,
                        "https://cdn.example.com/ep1.jpg", "a GUID that differs falls through to the audio file")
     }
+
+    /// Audit on fdbdf0c: a title alone never makes two episodes one when their GUIDs or files disagree. The old
+    /// "Episode 2" left the feed and the show posted a new one with the same title: only the show's picture is taken.
+    func testATitleMatchIsNotTheSameEpisodeWhenGUIDsOrFilesDisagree() {
+        let link = SourceLink(url: Self.feedURL, provider: "rss", title: nil, role: "canonical_feed")
+        func result(_ candidate: LinkResolutionCandidate) -> LinkResolutionResult {
+            LinkResolutionResult(requestId: "r", status: .playable, originalLink: link, selectedCandidate: candidate, candidates: [candidate])
+        }
+        let newer = LinkResolutionCandidate(
+            sourceLink: link, title: "Episode 2", showTitle: "The Example Show", episodeGUID: "ep-2-new",
+            audioURL: "https://cdn.example.com/ep2-new.mp3", confidence: 1, itemImageURL: "https://cdn.example.com/new.jpg",
+            showImageURL: Self.showArt)
+        let showOnly = ItemArtworkStore.ImportedArt(itemImageURL: nil, showImageURL: Self.showArt)
+        XCTAssertEqual(ItemArtworkRecovery.art(for: Self.episode, in: result(newer)), showOnly, "GUIDs and files differ")
+        var noGUID = newer
+        noGUID.episodeGUID = nil
+        XCTAssertEqual(ItemArtworkRecovery.art(for: Self.episode, in: result(noGUID)), showOnly, "the files differ")
+        var noFile = newer
+        noFile.audioURL = nil
+        XCTAssertEqual(ItemArtworkRecovery.art(for: Self.episode, in: result(noFile)), showOnly, "the GUIDs differ")
+        var neither = newer
+        neither.episodeGUID = nil
+        neither.audioURL = nil
+        XCTAssertEqual(ItemArtworkRecovery.art(for: Self.episode, in: result(neither))?.itemImageURL,
+                       "https://cdn.example.com/new.jpg", "nothing disagrees: the title decides, as before")
+    }
 }
 
 private final class Counter: @unchecked Sendable {
