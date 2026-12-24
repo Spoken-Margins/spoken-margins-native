@@ -367,6 +367,7 @@ struct PlayQueueRowLabel: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: row.symbol)
+                .glyphFitsItsSlot()
                 .foregroundStyle(AppColors.ochreText)
                 .frame(width: 28)
                 .accessibilityHidden(true)

@@ -85,6 +85,7 @@ struct TalkWithYourAICard: View {
             HStack(spacing: 12) {
                 Image(systemName: "bubble.left.and.text.bubble.right")
                     .font(.footnote)
+                    .glyphFitsItsSlot()
                     .foregroundStyle(AppColors.text)
                     .frame(width: 30, height: 30)
                     .background(AppColors.panel, in: RoundedRectangle(cornerRadius: 9, style: .continuous))

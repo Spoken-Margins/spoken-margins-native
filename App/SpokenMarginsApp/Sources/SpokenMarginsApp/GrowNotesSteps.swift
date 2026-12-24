@@ -505,6 +505,7 @@ struct GrowNotesPlaceRowLabel: View {
         HStack(spacing: 14) {
             Image(systemName: symbol)
                 .font(.title3)
+                .glyphFitsItsSlot()
                 .foregroundStyle(AppColors.evergreen)
                 .frame(width: 26)
                 .accessibilityHidden(true)

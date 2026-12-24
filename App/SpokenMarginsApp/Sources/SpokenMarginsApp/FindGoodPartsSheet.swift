@@ -352,6 +352,7 @@ private struct GoodPartsStopRow: View {
         case nil:
             Text("\(row.number)")
                 .font(.footnote.weight(.bold))
+                .glyphFitsItsSlot()
                 .foregroundStyle(.white)
                 .frame(width: 26, height: 26)
                 .background(AppColors.plum, in: Circle())
@@ -359,6 +360,7 @@ private struct GoodPartsStopRow: View {
             Image(systemName: "checkmark")
                 .accessibilityHidden(true) // the row's label says "✓ …" in words
                 .font(.footnote.weight(.bold))
+                .glyphFitsItsSlot()
                 .foregroundStyle(.white)
                 .frame(width: 26, height: 26)
                 .background(AppColors.plum, in: Circle())

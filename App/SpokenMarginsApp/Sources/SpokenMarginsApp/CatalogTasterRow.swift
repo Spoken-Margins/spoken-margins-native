@@ -149,6 +149,7 @@ struct CatalogTasterRow: View, Equatable {
             Button(action: play) {
                 Image(systemName: "play.fill")
                     .font(.subheadline.weight(.bold))
+                    .glyphFitsItsSlot()
                     .foregroundStyle(AppColors.evergreen)
                     .frame(width: 34, height: 34)
                     .background(Circle().fill(AppColors.softGreen))

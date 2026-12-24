@@ -195,6 +195,7 @@ struct YourAISettingsScreen: View {
             .frame(width: 40, height: 40)
             .overlay {
                 Image(systemName: tile.symbol)
+                    .glyphFitsItsSlot()
                     .foregroundStyle(tile.isFriendTinted ? AppColors.plum : AppColors.evergreen)
             }
             .opacity(available ? 1 : 0.45)

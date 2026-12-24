@@ -359,6 +359,14 @@ extension View {
     }
 }
 
+extension View {
+    /// For a symbol in a fixed slot (a circle, a tile, a row's icon column): it keeps its default size, since grown with
+    /// the text it spills out of the slot onto the words (#6886, #6899). The words beside it still grow.
+    func glyphFitsItsSlot() -> some View {
+        dynamicTypeSize(...DynamicTypeSize.large)
+    }
+}
+
 /// A text field whose placeholder is drawn in the app's secondary text colour. SwiftUI's default placeholder is a
 /// system grey: 1.73:1 on the input fill in light mode and 2.48:1 in dark (#3738). The call shape is `TextField`'s, so a
 /// field changes by its name alone. Alerts keep the plain `TextField`: the system draws their fields.
