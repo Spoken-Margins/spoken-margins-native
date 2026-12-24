@@ -333,7 +333,8 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
             return problems // splitProblems names the missing switch
         }
         if card.minY < -0.5 { problems.append("the card starts at y \(card.minY), above the window") }
-        let paneContent = switchTop - CGFloat(PlayerSplitLayout.switchToContent) - max(card.minY, 0)
+        // From the pane's own top: the card floats from the bottom now (#6512), so its top is not the pane's.
+        let paneContent = switchTop - CGFloat(PlayerSplitLayout.switchToContent) - CGFloat(PlayerSplitLayout.switchTop(barBottom: 0))
         // The cap never goes under the floor that keeps a headline and two stacked buttons whole.
         let cap = max(paneContent * CGFloat(PlayerSplitLayout.pinnedCardShare),
                       CGFloat(PlayerSplitLayout.pinnedCardFloor + PlayerSplitLayout.pinnedCardPadding))

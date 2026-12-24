@@ -57,6 +57,15 @@ public enum BoundedDockHeight {
     /// iPhone SE in landscape at accessibility3 and 5 (branch-t3 on 408e714 and 4dc23f9: 6 pt of page above it).
     public static let nowPaneReserve: Double = backToPlayingBandMost + tapTarget + 6
 
+    /// The Now pane's reserve in the stacked layout, where cards float over the pane's bottom (#6512): room for a card's
+    /// two stacked buttons. Both limits were measured on an iPhone SE upright at accessibility5, where the pane is the
+    /// reserve and 24 pt. At 116 pt the floating stack rose past the pane's top, under the bar (audit on a3656c9). At 196 pt,
+    /// which also held Next Margin's lift, the dock was so short that Mark complete, Export and Share at three quarters of
+    /// an episode were cut by the pane switch (branch-t3 on 615f228), and more than 175 pt still cuts them. The lift needs
+    /// no room here: it gives way in a short pane (`FloatingCardsLift`). The reserve is fixed for the layout, never tied to
+    /// a card being up, so the dock's buttons stay put when a friend's Margin comes on its own.
+    public static let floatingNowPaneReserve: Double = 160
+
     /// Back to playing's band in landscape at its tallest, as measured on branch-t3 (4dc23f9): a 58 pt button, whose
     /// text stops at accessibility3 there, and 4 pt above and below it (`NowBackToPlayingBand`, #5479).
     public static let backToPlayingBandMost: Double = 66

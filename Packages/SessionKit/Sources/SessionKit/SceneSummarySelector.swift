@@ -31,4 +31,13 @@ public enum SceneSummarySelector {
         if let endMs = span.endMs, positionMs >= endMs { return nil }
         return span.summary
     }
+
+    /// The summaries whose room the Now page keeps whenever the item has any (#6512): the `count` longest, by characters.
+    /// The summary under the playhead comes and goes as scenes pass, and above Nearby Margins it moved their rows; laid
+    /// out in the room of the longest few, it changes words and never the rows' places. Characters stand in for height:
+    /// the room is all of them stacked, so the tallest of them decides it.
+    public static func roomSummaries(in spans: [SceneSummarySpan], count: Int = 3) -> [String] {
+        let summaries = spans.compactMap(\.summary).filter { !$0.isEmpty }
+        return Array(Set(summaries).sorted { ($0.count, $0) > ($1.count, $1) }.prefix(count))
+    }
 }

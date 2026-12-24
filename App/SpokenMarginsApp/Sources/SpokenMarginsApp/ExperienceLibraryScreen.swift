@@ -69,6 +69,13 @@ struct ExperienceLibraryScreen: View {
     @Environment(\.isEdgeSwipePreview) private var isEdgeSwipePreview
     /// A copied link on offer at the top of the Library (#1379).
     @StateObject private var clipboardLink = ClipboardLinkOfferModel()
+    /// How far above the bottom the player's pill reaches, for the floating copied-link card (#6512).
+    @Environment(\.miniPlayerClearance) private var miniPlayerClearance
+    /// The list's end room for the floating copied-link card: the tallest it has been this visit (#6512), so a card that
+    /// goes on its own (Paste's list read out, an import done) never shortens the list under a listener at its end.
+    @State private var clipboardEndRoom = FloatingEndRoom()
+    /// The copied-link card floats over the list's bottom; not while Select's bar holds the bottom, which it would cover.
+    private var clipboardCardFloats: Bool { clipboardLink.showsCard && !isSelecting }
 
     private var continueItem: LibraryItemRow? {
         LibraryPresentation.continueItem(in: model.libraryItems, activeItemId: model.activePlaybackItemId)
@@ -136,12 +143,6 @@ struct ExperienceLibraryScreen: View {
         NavigationStack {
             ScrollViewReader { proxy in
             List {
-                if clipboardLink.showsCard {
-                    ClipboardLinkOfferCard(clipboard: clipboardLink)
-                        .feedbackBannerKeepClear() // an "Added …" banner sits above the card, never on its Paste (#6208)
-                        .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
-                }
-
                 LiveSessionLiveRows() // a running or quick live session, on top (#2487 slice 1a)
                     .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
 
@@ -157,7 +158,12 @@ struct ExperienceLibraryScreen: View {
                 VStack(alignment: .leading, spacing: 8) {
                     controls
 
-                    if model.sourceLinksWaitingForNetwork > 0 {
+                    // The waiting and preparing lines come and go on their own (a connection back, audio prepared in the
+                    // background). Above the items they moved every row, so one arriving while the Library shows waits for
+                    // the listener's next visit, and one leaving keeps its room until then (#6512). A listener's own add
+                    // is answered by its "Added" banner (#6208).
+                    HoldsArrival(key: "library.waitingLinks", isPresent: model.sourceLinksWaitingForNetwork > 0,
+                                 keepsRoomWhenGone: true) {
                         PendingLinksWaitingLine(count: model.sourceLinksWaitingForNetwork)
                     }
 
@@ -171,8 +177,11 @@ struct ExperienceLibraryScreen: View {
                     // Above the items while audio is queued, so a listener sees it without scrolling past the list
                     // (#3215), and gone once nothing is, however much finished recently (#3764). It sits in this
                     // always-present row, so it comes and goes without a new row shifting the items.
-                    if let line = AudioPreparationQueueProjection.libraryStatusLine(queue: model.audioPreparationQueue) {
-                        LibraryPreparationLine(line: line) { isAudioPreparationQueuePresented = true }
+                    let preparation = AudioPreparationQueueProjection.libraryStatusLine(queue: model.audioPreparationQueue)
+                    HoldsArrival(key: "library.preparation", isPresent: preparation != nil, keepsRoomWhenGone: true) {
+                        if let preparation {
+                            LibraryPreparationLine(line: preparation) { isAudioPreparationQueuePresented = true }
+                        }
                     }
                 }
                 // When this row's height changes (the queue entry coming or going), the list's cell and its content
@@ -236,7 +245,35 @@ struct ExperienceLibraryScreen: View {
                     .environmentObject(model)
                     .miniPlayerKeepOut()
             }
+            // Room at the list's end for the floating copied-link card, so the last rows scroll clear of it (#6512). Only
+            // the end grows, and it holds until the next visit: taken live, the card leaving on its own shortened the list
+            // and moved every row under a listener at its end (audit on a3656c9). None while Select's bar holds the bottom.
+            .contentMargins(.bottom, isSelecting || clipboardEndRoom.points <= 0 ? 0 : CGFloat(clipboardEndRoom.points) + 12,
+                            for: .scrollContent)
             .miniPlayerKeepOut()
+            // The copied-link offer floats at the bottom, above the player's pill, with its own dismiss (#6512): it comes a
+            // moment after the app returns, and at the top of the list it pushed the search box, the chips and every row
+            // down under the listener's finger.
+            .overlay(alignment: .bottom) {
+                // Always there, so its height is read as the card goes too.
+                VStack(spacing: 0) {
+                    if clipboardCardFloats {
+                        ClipboardLinkOfferCard(clipboard: clipboardLink)
+                            .padding(14)
+                            .background(AppColors.bone, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .shadow(radius: 12, y: 4) // the system shadow colour: no new tint to audit
+                            .feedbackBannerKeepClear() // an "Added …" banner never sits on its Paste (#6208)
+                            .padding(.horizontal, horizontalSizeClass == .regular ? 28 : 16)
+                            .transition(.opacity)
+                    }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { clipboardEndRoom.measured(Double($0)) }
+                // 12 pt above the player's pill: the pill floats over the screen and the keep-out above is not seen by an
+                // overlay, so the card sat under the pill on the Test Desk (46805af).
+                .padding(.bottom, miniPlayerClearance + 12)
+                .frame(maxWidth: 620)
+            }
+            .arrivalVisit(restartingOn: isEdgeSwipePreview)
             }
         }
         .accessibilityIdentifier("library.screen")
@@ -247,6 +284,7 @@ struct ExperienceLibraryScreen: View {
         .playQueueSheet(isPresented: $isPlayQueuePresented, model: model)
         .onAppear {
             isLibraryAppeared = true
+            clipboardEndRoom.newVisit() // a new visit: room for the card as it is now (#6512)
             model.loadPlayQueue()
             gettingStartedRows = model.gettingStartedRowsForAppearance(allowsAddingContent: screenState.allowsAddingContent)
         }

@@ -178,9 +178,11 @@ class DockDynamicTypeTests(unittest.TestCase):
         self.assertIn("availableHeight: paneAreaHeight", controls)
         self.assertIn("reserve: Double(reserve)", dock)
         self.assertIn("BoundedDockHeight.yieldsToCard(", dock)
-        # The reserve also holds the cards pinned over the panes, so a friend's card keeps Listen and Dismiss in view.
-        self.assertIn("cardShowing: pinnedTopHeight > 0.5, reserve: CGFloat(BoundedDockHeight.nowPaneReserve)", controls)
-        self.assertIn("pinnedTopHeight = $0", playback)
+        # #6512: the cards float over the pane above the dock, so the dock never gives way to one (giving way moved its
+        # buttons when a friend's Margin came on its own); the card's words scroll inside it.
+        # The Now pane keeps room for a floating card's buttons, fixed for the layout (#6512).
+        self.assertIn("cardShowing: false, reserve: CGFloat(BoundedDockHeight.floatingNowPaneReserve),", controls)
+        self.assertIn("{ floatingCards }", playback.split("private var floatingCardsLift")[0])
 
     def test_a_phone_on_its_side_splits_with_the_same_rows(self):
         # #5490: in iPhone landscape the stacked dock left the pane about 130 pt at accessibility-large. The player splits

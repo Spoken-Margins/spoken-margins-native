@@ -12,7 +12,8 @@ struct PlaybackMarginTranscriptionStatusView: View {
         if let text = status.words {
             Label {
                 Text(text)
-                    .lineLimit(singleLine || !dynamicTypeSize.isAccessibilitySize ? 1 : nil)
+                    // One line on its side; two at accessibility sizes, the Now status line's room (#6512).
+                    .lineLimit(singleLine || !dynamicTypeSize.isAccessibilitySize ? 1 : 2)
                     .truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {

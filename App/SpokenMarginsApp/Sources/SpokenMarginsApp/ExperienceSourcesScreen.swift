@@ -184,27 +184,33 @@ struct ExperienceSourcesScreen: View, Equatable {
                         .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
                 }
                 // The change card and the strongest suggestion, under the chips (#4046 PR 7b, 12).
-                if !inputs.showsEmptyState, FollowingListCards.hasCards {
+                // Held as a whole too (#6512), so a row that comes with a redraw of this screen, its cards still waiting inside
+                // it, is never an empty row that moves the rows under it.
+                HoldsArrival(key: "following.cards", isPresent: !inputs.showsEmptyState && FollowingListCards.hasCards) {
                     FollowingListCards(model: model, subscriptions: inputs.subscriptions)
-                        .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
                 }
+                .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
                 // An item's Follow can find several feeds; the choice shows here too, not only on the follow screen.
                 if inputs.hasFollowCandidates {
                     VStack(alignment: .leading, spacing: 10) { FollowCandidateChoices() }
                         .experienceListBlock(horizontalSizeClass: horizontalSizeClass)
                 }
-                if inputs.isOfflineSnapshot {
+                // The offline line and the AI's suggestions come and go on their own: one arriving while Following shows
+                // waits for the next visit, and the offline line keeps its room until then when it leaves (#6512).
+                // The row's insets are outside the hold, so the room it keeps is the row's own height.
+                HoldsArrival(key: "following.offline", isPresent: inputs.isOfflineSnapshot, keepsRoomWhenGone: true) {
                     Label("Showing the last local snapshot", systemImage: "wifi.slash")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(AppColors.secondaryText)
-                        .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
                 }
+                .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
                 // Above the Quick Folder, in the same pinned spot, under any list chip and above the empty state (#4683).
-                if let suggestionsRow = AIFollowSuggestionsRow.make(pending: aiSuggestions.pending(
-                    excluding: Set(inputs.subscriptions.compactMap { FeedURLKey.make($0.source.canonicalURL) }))) {
-                    aiSuggestionsRow(suggestionsRow)
-                        .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
+                let suggestionsRow = AIFollowSuggestionsRow.make(pending: aiSuggestions.pending(
+                    excluding: Set(inputs.subscriptions.compactMap { FeedURLKey.make($0.source.canonicalURL) })))
+                HoldsArrival(key: "following.aiSuggestions", isPresent: suggestionsRow != nil) {
+                    if let suggestionsRow { aiSuggestionsRow(suggestionsRow) }
                 }
+                .experienceListBlock(horizontalSizeClass: horizontalSizeClass, verticalPadding: 4)
                 // One row per collection the listener's AI made, newest first, under the suggestions (#5474, Design 2f).
                 ForEach(aiLists.lists) { list in
                     aiListRow(list)
@@ -317,6 +323,7 @@ struct ExperienceSourcesScreen: View, Equatable {
                 ShareFollowListSheet(model: model, list: list, subscriptions: feed.inputs.subscriptions)
             }
             .accessibilityIdentifier("sources.screen")
+            .arrivalVisit(restartingOn: isEdgeSwipePreview)
             .navigationTitle("Following")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

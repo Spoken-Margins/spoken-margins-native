@@ -27,7 +27,7 @@ final class WatchersOnHiddenContentTests: XCTestCase {
         try await super.tearDown()
     }
 
-    /// The podcast arrival's "Follow <show>?" card: its offer is asked for by the "Finished" line above it, which is
+    /// The podcast arrival's "Follow <show>?" card: its offer is asked for by the zero-height first row above it (the "Finished" line until #6512), which is
     /// always there, so the card comes. On the old `Group` around the hidden card the offer was never asked for.
     func testTheArrivalFollowCardComesWhenTheItemOffersAShow() async throws {
         try await showTheArrivalFollowCard(size: .large)
@@ -38,7 +38,7 @@ final class WatchersOnHiddenContentTests: XCTestCase {
         try await showTheArrivalFollowCard(size: .accessibility5)
     }
 
-    /// Mounts "Finished" alone and with the card offered, waits for the card, and keeps a picture of both
+    /// Mounts the card with nothing offered and with the card offered, waits for the card, and keeps a picture of both
     /// (`arrival-follow-<size>-none` and `-offered`) in the test's result, so the Test Desk can look at the real card's
     /// rows without a share link (#6286): no upload-free path reaches a followable arrival today (see #6255).
     private func showTheArrivalFollowCard(size: DynamicTypeSize) async throws {

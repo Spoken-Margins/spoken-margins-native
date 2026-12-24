@@ -196,4 +196,25 @@ final class BoundedDockHeightTests: XCTestCase {
         XCTAssertEqual(BoundedDockHeight.scrollingHeight(content: 420, container: 852, pinned: 82, floor: floor,
                                                          reserve: BoundedDockHeight.nowPaneReserve, keepClear: 120), 344, accuracy: 0.001)
     }
+
+    // MARK: - #6512: the Now pane keeps room for a floating card's buttons
+
+    func testTheFloatingReserveStaysInsideWhatAnIPhoneSEMeasured() {
+        // The pane is the reserve and 24 pt there. A card's buttons need 170 pt of pane; past a 175 pt reserve the
+        // end line at three quarters of an episode is cut.
+        XCTAssertGreaterThanOrEqual(BoundedDockHeight.floatingNowPaneReserve + 24, 170)
+        XCTAssertLessThanOrEqual(BoundedDockHeight.floatingNowPaneReserve, 175)
+        XCTAssertGreaterThanOrEqual(BoundedDockHeight.floatingNowPaneReserve, BoundedDockHeight.nowPaneReserve,
+                                    "Back to playing's band must still fit")
+    }
+
+    /// Upright on an iPhone SE at accessibility5 (about 600 pt under the bar, a 78 pt pinned switch, 350 pt from the
+    /// transport down): the old 116 pt reserve left the pane less than the floating stack.
+    func testTheDockLeavesTheFloatingCardRoomUprightOnAnIPhoneSEAtAccessibility5() {
+        let container = 600.0, pinned = 78.0
+        let rows = BoundedDockHeight.scrollingHeight(content: 420, container: container, pinned: pinned, floor: 350,
+                                                     reserve: BoundedDockHeight.floatingNowPaneReserve)
+        XCTAssertGreaterThanOrEqual(container - pinned - rows, BoundedDockHeight.floatingNowPaneReserve)
+        XCTAssertGreaterThanOrEqual(rows, BoundedDockHeight.scrollingFloor)
+    }
 }

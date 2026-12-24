@@ -156,6 +156,14 @@ public enum PlayerSplitLayout {
     /// The least height of the card's words and buttons: a headline line and a stacked pair of 44 pt buttons.
     public static let pinnedCardFloor: Double = 120
 
+    /// `pinnedCardFloor` at the text size in use: a headline line, a loud button (Listen) and a quiet one (Dismiss) on rows
+    /// of their own, 8 pt apart, from the line heights of their labels. At accessibility5 the two buttons alone are 130 pt,
+    /// so the fixed 120 pt kept neither the headline nor Dismiss (the look on 53db996, #6512).
+    public static func pinnedCardFloor(headlineLine: Double, loudLine: Double, quietLine: Double) -> Double {
+        let tapTarget = BoundedDockHeight.tapTarget
+        return max(pinnedCardFloor, headlineLine + 8 + max(loudLine, tapTarget) + 8 + max(quietLine, tapTarget))
+    }
+
     /// Upright, the tallest the card's words and buttons may be when `visiblePane` is the height between the top of the
     /// panes and the top of the dock (#5707). The card is pinned in the pane's top safe-area inset, which SwiftUI offers
     /// the pane's whole height, the dock's part included, so the card's own 380 pt cap was the only limit: on an iPhone SE
@@ -169,8 +177,13 @@ public enum PlayerSplitLayout {
     /// card that filled the whole room above the dock covered the pill: at accessibility5 "That was Dee's last Margin" hid "A good
     /// part next", which could not be tapped (#6490, Test Desk on bdacfd6). It is the same whether the pill shows or not,
     /// so the card never changes height when the pill comes and goes.
-    public static func pinnedCardMaxContentHeight(visiblePane: Double, pillRoom: Double = 0) -> Double {
-        max(visiblePane - pillRoom - pinnedCardPadding, pinnedCardFloor)
+    ///
+    /// `textFloor` is what the card's headline and buttons take at the text size in use. The pill's room never squeezes the
+    /// card under it while the pane has it: a floating card that loses its buttons cannot be answered, and it can be put
+    /// away to reach the pill (#6512).
+    public static func pinnedCardMaxContentHeight(visiblePane: Double, pillRoom: Double = 0, textFloor: Double = 0) -> Double {
+        let room = visiblePane - pinnedCardPadding
+        return max(room - pillRoom, min(textFloor, room), pinnedCardFloor)
     }
 
     /// The room a pinned card leaves the floating pill (#6490): the pill's words stop growing at xxxLarge

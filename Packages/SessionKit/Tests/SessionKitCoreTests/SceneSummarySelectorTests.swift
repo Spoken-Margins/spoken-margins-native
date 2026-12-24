@@ -137,4 +137,25 @@ final class SceneSummarySelectorTests: XCTestCase {
         XCTAssertEqual(unplaced, [])
         XCTAssertNil(SceneSummarySelector.summary(at: 5_000, in: unplaced))
     }
+
+    // MARK: - #6512: the room the Now page keeps
+
+    func testTheRoomIsTheLongestFewSummaries() {
+        let spans = [
+            SceneSummarySpan(sceneId: "a", startMs: 0, endMs: nil, summary: "Short."),
+            SceneSummarySpan(sceneId: "b", startMs: 10, endMs: nil, summary: "A much longer summary of the second scene."),
+            SceneSummarySpan(sceneId: "c", startMs: 20, endMs: nil, summary: nil),
+            SceneSummarySpan(sceneId: "d", startMs: 30, endMs: nil, summary: ""),
+            SceneSummarySpan(sceneId: "e", startMs: 40, endMs: nil, summary: "Middling summary here."),
+            SceneSummarySpan(sceneId: "f", startMs: 50, endMs: nil, summary: "A much longer summary of the second scene."),
+        ]
+        XCTAssertEqual(SceneSummarySelector.roomSummaries(in: spans, count: 2),
+                       ["A much longer summary of the second scene.", "Middling summary here."])
+        XCTAssertEqual(SceneSummarySelector.roomSummaries(in: spans).count, 3)
+    }
+
+    func testNoSummariesKeepNoRoom() {
+        XCTAssertEqual(SceneSummarySelector.roomSummaries(in: []), [])
+        XCTAssertEqual(SceneSummarySelector.roomSummaries(in: [SceneSummarySpan(sceneId: "a", startMs: 0, endMs: nil, summary: nil)]), [])
+    }
 }

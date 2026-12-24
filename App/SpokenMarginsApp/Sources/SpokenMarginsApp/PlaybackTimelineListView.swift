@@ -271,14 +271,14 @@ struct TimelineRailRow: View, Equatable {
                     .fixedSize(horizontal: false, vertical: true)
                 if entry.isNew { NewMarginBadge() }
                 if !dynamicTypeSize.isAccessibilitySize { Spacer() }
-                if entry.showsCorner {
-                    Text(entry.cornerLabel)
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(cornerColor)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    playingMark
+                    if entry.showsCorner {
+                        Text(entry.cornerLabel)
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(cornerColor)
+                    }
                 }
-            }
-            if isCurrent {
-                currentLineLabel(currentLine ?? entry.currentLabel)
             }
             // A picture-only figure has no words left once its label is on the kind line (#5624).
             if !entry.title.isEmpty {
@@ -329,12 +329,6 @@ struct TimelineRailRow: View, Equatable {
             switch role {
             case .chapter, .beginning, .turnChapter:
                 headerLine
-                if isCurrent {
-                    currentLineLabel(currentLine ?? entry.currentLabel)
-                } else if hidden?.containsCurrent == true {
-                    // The playing row is folded away under this chapter: say so, so the listener isn't lost.
-                    currentLineLabel("Playing in this chapter")
-                }
                 if role == .beginning, !entry.detail.isEmpty {
                     Text(entry.detail)
                         .font(.subheadline)
@@ -344,9 +338,6 @@ struct TimelineRailRow: View, Equatable {
                 }
             case .sourceElement:
                 kindLine
-                if isCurrent {
-                    currentLineLabel(currentLine ?? entry.currentLabel)
-                }
                 Text(entry.title)
                     .font(.headline)
                     .foregroundStyle(AppColors.text)
@@ -388,6 +379,7 @@ struct TimelineRailRow: View, Equatable {
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     if hidden?.hasNew == true { NewMarginBadge() }
+                    playingMark
                     corner
                 }
             }
@@ -399,6 +391,7 @@ struct TimelineRailRow: View, Equatable {
                     .layoutPriority(1)
                 Spacer(minLength: 8)
                 if hidden?.hasNew == true { NewMarginBadge() }
+                playingMark
                 corner
             }
         }
@@ -415,16 +408,33 @@ struct TimelineRailRow: View, Equatable {
                 .foregroundStyle(provenanceColor)
                 .fixedSize(horizontal: false, vertical: true)
             if !dynamicTypeSize.isAccessibilitySize { Spacer() }
-            Text(entry.cornerLabel)
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(AppColors.secondaryText)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                playingMark
+                Text(entry.cornerLabel)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(AppColors.secondaryText)
+            }
         }
     }
 
-    private func currentLineLabel(_ text: String) -> some View {
-        Label(text, systemImage: "speaker.wave.2.fill")
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(AppColors.dynamicColor(TimelineRowPalette.currentLabelColor))
+    /// The playing row's mark, in a slot every row keeps beside its place (#6512). It was a "Playing · 12:30 · 48%" line
+    /// under the row's first line, added to one row and taken from another as the playhead crossed a boundary, so every
+    /// row below moved; the slot's room is the same on every row, so only the mark moves. A chapter whose playing row is
+    /// folded away under it carries the mark too, so the listener isn't lost. VoiceOver hears the playing words in the
+    /// row's label (`accessibilityText`).
+    private var playingMark: some View {
+        KeepsRoom {
+            Image(systemName: "speaker.wave.2.fill")
+                .font(.caption.weight(.semibold))
+        } content: {
+            if isCurrent || hidden?.containsCurrent == true {
+                Image(systemName: "speaker.wave.2.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(AppColors.dynamicColor(TimelineRowPalette.currentLabelColor))
+                    .accessibilityIdentifier("timeline.row.playing")
+            }
+        }
+        .accessibilityHidden(true)
     }
 
     /// What VoiceOver reads for the row: the compact roles' words from `TimelineRowLines`, today's words on a full card.
