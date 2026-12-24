@@ -583,6 +583,11 @@ struct PlaybackScreen: View {
                 NextMarginPill(offersEndTaster: true) // "A good part next" at a friend's item's end (#6490)
             }
         }
+        // One other way to make a Margin, after a save (#6809). Over the pane like the pill, so it moves nothing.
+        .overlay(alignment: .bottom) {
+            AnyView(MarginWayTipSlot(
+                allowed: selectedPane == .now && !timelineDock.hidesDock && !nowBandShowsBackToPlaying))
+        }
         // Pinned above every pane, not inside the Now pane's scrolling header: a failure about this
         // listen hides the top banner, so the tag must stay in sight on Timeline and Margins too (#430).
         .safeAreaInset(edge: .top, spacing: 0) {
