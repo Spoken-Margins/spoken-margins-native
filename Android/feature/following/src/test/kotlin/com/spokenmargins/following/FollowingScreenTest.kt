@@ -1,5 +1,6 @@
 package com.spokenmargins.following
 
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -37,6 +38,14 @@ class FollowingScreenTest {
         compose.waitForIdle()
         assertTrue("add:episode-1" in following.calls)
         assertEquals(listOf("nowPlaying"), navigator.calls)
+    }
+
+    @Test fun theHeaderShowsAboveTheRowsAndWhenNothingIsFollowed() {
+        compose.setContent { FollowingScreen(services, navigator) { androidx.compose.material3.Text("Your clubs") } }
+        compose.onNodeWithText("Your clubs").assertIsDisplayed()
+        following.sources.value = emptyList()
+        compose.onNodeWithText("You’re not following anything yet").assertExists()
+        compose.onNodeWithText("Your clubs").assertIsDisplayed()
     }
 
     @Test fun aRowOpensTheShow() {

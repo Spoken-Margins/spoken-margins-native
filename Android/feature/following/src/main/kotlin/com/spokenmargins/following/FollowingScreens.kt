@@ -23,10 +23,13 @@ import kotlinx.coroutines.flow.map
 
 private enum class Over { None, Follow, Browse, Rules, Import }
 
-/** The Following tab: one row per show, newest first, with the Quiet ones folded away at the bottom. */
+/**
+ * The Following tab: one row per show, newest first, with the Quiet ones folded away at the bottom. [header] is drawn
+ * above the rows, also when nothing is followed: the app puts book clubs there.
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun FollowingScreen(services: Services, navigator: Navigator) {
+fun FollowingScreen(services: Services, navigator: Navigator, header: @Composable () -> Unit = {}) {
     val following = services.following
     val work = remember(following) { FollowingWork.of(following) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -63,17 +66,25 @@ fun FollowingScreen(services: Services, navigator: Navigator) {
                 when {
                     failure != null -> EmptyState("Following couldn't be read", failure.orEmpty())
                     all == null -> Unit
-                    all.isEmpty() -> EmptyState(
-                        "You’re not following anything yet",
-                        "Follow a podcast or a writer. Each show is one row here, with how many episodes are new.",
-                    ) {
-                        Button({ over = Over.Follow }) { Text("Paste a feed link") }
-                        TextButton({ over = Over.Browse }) { Text("Browse podcasts and writers") }
+                    all.isEmpty() -> LazyColumn(Modifier.fillMaxSize()) {
+                        item("header") { header() }
+                        item("nothing") {
+                            Box(Modifier.fillParentMaxHeight()) {
+                                EmptyState(
+                                    "You’re not following anything yet",
+                                    "Follow a podcast or a writer. Each show is one row here, with how many episodes are new.",
+                                ) {
+                                    Button({ over = Over.Follow }) { Text("Paste a feed link") }
+                                    TextButton({ over = Over.Browse }) { Text("Browse podcasts and writers") }
+                                }
+                            }
+                        }
                     }
                     else -> {
                         val shown = all.filter { collection == null || it.id in collection.sourceIds }
                         val quiet = shown.filter { it.quiet }
                         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
+                            item("header") { header() }
                             if (collections.isNotEmpty()) item("chips") {
                                 Chips(collections, collection?.id, { chosen = it }, { editing = it })
                             }
