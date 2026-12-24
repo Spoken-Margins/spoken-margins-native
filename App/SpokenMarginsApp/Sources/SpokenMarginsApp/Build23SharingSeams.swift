@@ -821,10 +821,10 @@ final class Build23SharingCoordinator: ObservableObject, Build23SharingCoordinat
                     stopSetCountsLine: DecisionAnswers.countsLine(
                         layer: layer, layers: item.importedCommentaryLayers, records: item.importedCommentaryInterjections,
                         margins: item.interjections + item.itemOwnMargins),
-                    stopsByPerson: layer.stopMaker == .person,
                     pointsToCheck: DecisionAnswers.pointsToCheck(
                         layer: layer, layers: item.importedCommentaryLayers, records: item.importedCommentaryInterjections,
-                        margins: item.interjections + item.itemOwnMargins).count
+                        margins: item.interjections + item.itemOwnMargins).count,
+                    stopsByPerson: layer.stopMaker == .person
                 )
             }
     }
