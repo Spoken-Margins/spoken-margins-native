@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.coroutines.test.runTest
@@ -82,6 +83,17 @@ class SwiftFollowingRepositoryTest {
             check(System.nanoTime() < deadline) { "never happened" }
             Thread.sleep(10)
         }
+    }
+
+    @Test fun aRefreshAndAnUnreadableTranscriptSpeakTheCoresShapes() = runTest {
+        repository.refresh(force = true)
+        val before = StoreChanges.version.value
+        val links = JsonArray(listOf(JsonObject(mapOf("url" to JsonPrimitive("file:///nowhere.vtt"), "type" to JsonPrimitive("text/vtt")))))
+        // Throws if the core can't read what Kotlin sends back; a file address is never read, so nothing changes.
+        val reply = SwiftCore.call<PendingTranscript, JsonObject>("following.transcript.fetch", PendingTranscript("item-nowhere", links))
+        assertEquals(JsonPrimitive(false), reply["attached"])
+        PublisherTranscripts.fetch(PendingTranscript("item-nowhere", links))
+        assertEquals(before, StoreChanges.version.value)
     }
 
     @Test fun theRulesAndHiddenShowsRead() = runTest {

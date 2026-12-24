@@ -1,8 +1,14 @@
 import Foundation
 import SessionKit
+import SessionKitFeeds
 import SessionKitPersistence
 import Testing
 @testable import AndroidCore
+
+private actor Asked {
+    var urls: [String] = []
+    func add(_ url: String) { urls.append(url) }
+}
 
 /// Following over a real store. Nothing here reaches the network: shows are seeded as a refresh would have saved them.
 /// Part of CoreDispatchTests so it runs one at a time with them: they all share the one open Library.
@@ -127,6 +133,32 @@ extension CoreDispatchTests {
         // example.com/feed.xml answers no feed (or nothing, offline), so the follow fails.
         await #expect(throws: CoreFailure.self) { _ = try await object("following.restore", undo) }
         #expect(rows(try await object("following.rules")["hidden"]).isEmpty)
+    }
+
+    @Test func thePublishersTranscriptIsSavedFromTheFirstFileThatHasWords() async throws {
+        let store = try await openFollowing()
+        let id = try #require(try await object("library.addText", ["title": "Tides", "text": "The sea."])["id"] as? String)
+        let before = try store.loadItem(id: id).transcriptId
+        try #require(before == nil)
+        let asked = Asked()
+        let fetch: SourceHTTPFetch = { url, _ in
+            await asked.add(url.absoluteString)
+            let cues = "WEBVTT\n\n00:00:00.000 --> 00:00:04.000\nSalt was once money.\n"
+            return url.lastPathComponent == "gone.vtt" ? (404, Data()) : (200, Data(cues.utf8))
+        }
+        let links = [
+            SourceTranscriptLink(url: "file:///etc/hosts.vtt", type: "text/vtt"),
+            SourceTranscriptLink(url: "https://example.com/gone.vtt", type: "text/vtt"),
+            SourceTranscriptLink(url: "https://example.com/words.vtt", type: "text/vtt"),
+        ]
+        let core = FollowingCore(context: try CoreContext.current())
+        #expect(try await core.attachTranscript(itemId: id, links: links, fetch: fetch))
+        #expect(await asked.urls == ["https://example.com/gone.vtt", "https://example.com/words.vtt"])
+        let transcript = try #require(try store.loadItem(id: id).transcriptId)
+        #expect(try store.loadTranscriptTimeline(id: transcript)?.timeline.segments.map(\.text) == ["Salt was once money."])
+        // One that is there is never replaced.
+        #expect(try await core.attachTranscript(itemId: id, links: links, fetch: fetch) == false)
+        #expect(await asked.urls.count == 2)
     }
 
     @Test func aWordChipSkipsThatShowsEpisodesAndASecondTapStops() async throws {

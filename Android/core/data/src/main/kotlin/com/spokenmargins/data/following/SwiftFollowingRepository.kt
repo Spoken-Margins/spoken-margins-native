@@ -114,7 +114,8 @@ class SwiftFollowingRepository(private val context: Context, private val importe
     private suspend fun refreshPapersAndShows(force: Boolean) = refreshing.withLock {
         val saving = context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
         try {
-            call<JsonObject>("following.refresh", "force" to force, "firstScreenOnly" to (saving && !force))
+            call<Refreshed>("following.refresh", "force" to force, "firstScreenOnly" to (saving && !force))
+                .transcripts.forEach { PublisherTranscripts.fetchLater(it) }
             call<JsonObject>("following.papers.refresh", "force" to force, "firstScreenOnly" to false)
         } finally {
             reload()
@@ -125,7 +126,10 @@ class SwiftFollowingRepository(private val context: Context, private val importe
 
     override suspend fun addToLibrary(episodeId: String): String {
         val added = changing<Added>("following.add", "entryId" to episodeId, "listenerStarted" to true)
-        added.itemId?.let { return it }
+        added.itemId?.let {
+            PublisherTranscripts.fetchLater(added.transcript)
+            return it
+        }
         val page = added.needsPage ?: error("This couldn't be added.")
         val itemId = importLink(page)
         changing<JsonObject>("following.addedElsewhere", "entryId" to episodeId, "itemId" to itemId)
@@ -138,8 +142,11 @@ class SwiftFollowingRepository(private val context: Context, private val importe
         else -> error("This couldn't be added.")
     }
 
-    override suspend fun addFoundEpisode(url: String): String =
-        changing<Added>("following.addEpisodeLink", "url" to url).itemId ?: error("This couldn't be added.")
+    override suspend fun addFoundEpisode(url: String): String {
+        val added = changing<Added>("following.addEpisodeLink", "url" to url)
+        PublisherTranscripts.fetchLater(added.transcript)
+        return added.itemId ?: error("This couldn't be added.")
+    }
 
     override suspend fun dismiss(episodeId: String): Undoable {
         val dismissed = changing<Dismissed>("following.dismiss", "entryId" to episodeId)
@@ -286,7 +293,7 @@ class SwiftFollowingRepository(private val context: Context, private val importe
     @Serializable private data class Unfollowed(val feedURL: String, val listIds: List<String>, val message: String)
     @Serializable private data class Dismissed(val entryId: String, val previous: String, val message: String)
     @Serializable private data class Banner(val message: String)
-    @Serializable private data class Added(val itemId: String? = null, val needsPage: String? = null)
+    @Serializable private data class Added(val itemId: String? = null, val needsPage: String? = null, val transcript: PendingTranscript? = null)
     @Serializable private data class ListChange(val listId: String? = null, val problem: String? = null)
     @Serializable private data class Exported(val path: String)
 }

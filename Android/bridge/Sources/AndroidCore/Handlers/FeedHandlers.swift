@@ -69,6 +69,9 @@ enum FeedHandlers {
         "following.papers.show": method { (input: SourceID) in try await core().paperList(input.sourceId) },
         "following.papers.setQuiet": method { (input: Quiet) in try await core().setPaperQuiet(input.sourceId, input.quiet) },
         "following.hasItem": method { (input: ItemID) in try await core().hasItem(input.itemId) },
+        "following.transcript.fetch": method { (input: FollowingWire.Transcript) in
+            Attached(attached: try await attachTranscript(itemId: input.itemId, links: input.links))
+        },
         "following.papers.unfollow": method { (input: SourceID) in try await core().unfollowPapers(input.sourceId) },
         "following.papers.restore": method { (input: SourceID) in try await core().restorePapers(input.sourceId) },
         "following.papers.add": method { (input: PaperID) in try await core().addPaper(input) },
@@ -107,6 +110,14 @@ enum FeedHandlers {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var cached: (CoreContext, FollowingCore)?
 
+    struct Attached: Encodable { let attached: Bool }
+
+    /// Fetches an added episode's publisher transcript and saves it where `library.transcript` reads it. Importing calls
+    /// this too. False when there is none to be had; the episode stays as it was.
+    static func attachTranscript(itemId: String, links: [SourceTranscriptLink]) async throws -> Bool {
+        try await core().attachTranscript(itemId: itemId, links: links, fetch: FollowingCore.fetch)
+    }
+
     private static func core() throws -> FollowingCore {
         let context = try CoreContext.current()
         return lock.withLock {
@@ -136,9 +147,11 @@ enum FollowingWire {
     }
     struct Choice: Encodable { let title: String; let url: String }
     struct Followed: Encodable { let sourceId: String?; let title: String?; let alreadyFollowed: Bool; let choices: [Choice] }
-    struct Refreshed: Encodable { let added: Int; let needsPage: [NeedsPage] }
+    struct Refreshed: Encodable { let added: Int; let needsPage: [NeedsPage]; var transcripts: [Transcript] = [] }
+    /// An added episode whose publisher transcript is still to be fetched (`following.transcript.fetch`).
+    struct Transcript: Codable { let itemId: String; let links: [SourceTranscriptLink] }
     struct NeedsPage: Encodable { let entryId: String; let url: String }
-    struct Added: Encodable { let itemId: String?; let needsPage: String? }
+    struct Added: Encodable { let itemId: String?; let needsPage: String?; var transcript: Transcript? = nil }
 }
 
 /// Holds what must be one per Library: the coordinator, the engine that imports, and the small side files.
@@ -442,13 +455,15 @@ actor FollowingCore {
         let auto = await coordinator.refreshStale(force: force, scope: firstScreenOnly ? .firstScreen : .allFeeds)
         var added = 0
         var needsPage: [FollowingWire.NeedsPage] = []
+        var transcripts: [FollowingWire.Transcript] = []
         for entry in auto {
             // One feed that can't be imported never stops the rest; it stays listed for the listener to add.
             guard let result = try? await add(entryId: entry.id, listenerStarted: false) else { continue }
             if result.itemId != nil { added += 1 }
+            if let transcript = result.transcript { transcripts.append(transcript) }
             if let url = result.needsPage { needsPage.append(.init(entryId: entry.id, url: url)) }
         }
-        return .init(added: added, needsPage: needsPage)
+        return .init(added: added, needsPage: needsPage, transcripts: transcripts)
     }
 
     private func importer() throws -> SessionEngine {
@@ -484,9 +499,10 @@ actor FollowingCore {
         return try await listenerFacing {
             let route = try await coordinator.importRoute(for: entry, subscriptionKind: subscription.source.kind)
             let itemId: String
+            var transcript: FollowingWire.Transcript?
             switch route {
             case .episode(let audioURL, let declaredAudio):
-                itemId = try await importEpisode(
+                (itemId, transcript) = try await importEpisode(
                     audioURL: audioURL, declaredAudio: declaredAudio, entry: entry, subscription: subscription, listenerAdded: listenerStarted)
             case .article:
                 // The iPhone's `FollowedArticleImport`: feed text stands in for the page only for a post with publisher
@@ -502,7 +518,7 @@ actor FollowingCore {
                 }
             }
             try await coordinator.setEntryState(id: entry.id, state: .imported)
-            return .init(itemId: itemId, needsPage: nil)
+            return .init(itemId: itemId, needsPage: nil, transcript: transcript)
         }
     }
 
@@ -519,7 +535,7 @@ actor FollowingCore {
     }
 
     private func importEpisode(audioURL: String, declaredAudio: Bool, entry: FeedEntry, subscription: FeedSubscription,
-                               listenerAdded: Bool) async throws -> String {
+                               listenerAdded: Bool) async throws -> (String, FollowingWire.Transcript?) {
         let (request, result) = try await resolve(audioURL, declaredAudio: declaredAudio, id: "quick-add-\(entry.id)")
         let engine = try importer()
         guard var item = try engine.importResolvedSourceLinkInBackground(
@@ -538,7 +554,29 @@ actor FollowingCore {
            let chapters = entry.descriptionChapters ?? entry.summary.flatMap(TimestampedDescriptionChapterParser.parse) {
             _ = try? engine.attachPublisherChapters(itemId: item.id, collection: chapters)
         }
-        return item.id
+        return (item.id, pendingTranscript(item, result))
+    }
+
+    private func pendingTranscript(_ item: Item, _ result: LinkResolutionResult) -> FollowingWire.Transcript? {
+        let links = result.selectedCandidate?.transcriptLinks ?? result.candidates.flatMap(\.transcriptLinks)
+        return item.transcriptId != nil || links.isEmpty ? nil : .init(itemId: item.id, links: links)
+    }
+
+    /// The iPhone's `scheduleSourceTranscriptImportIfAvailable`: the publisher's files in the order it prefers them, and
+    /// the first that holds words is saved. A feed names these addresses, so only the web is read, never a file.
+    func attachTranscript(itemId: String, links: [SourceTranscriptLink], fetch: SourceHTTPFetch) async throws -> Bool {
+        for link in SourceTranscriptParsing.prioritizedTranscriptLinks(links) {
+            guard let item = try? store.loadItem(id: itemId), item.transcriptId == nil else { return false }
+            guard let url = URL(string: link.url), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+                  let (status, data) = try? await fetch(url, 20_000_000), (200..<300).contains(status),
+                  let timeline = try? SourceTranscriptParsing.transcriptTimeline(
+                    from: data, link: link, itemId: itemId, durationMs: item.media?.durationMs),
+                  !timeline.segments.isEmpty
+            else { continue }
+            _ = try importer().attachTranscriptTimeline(itemId: itemId, timeline: timeline)
+            return true
+        }
+        return false
     }
 
     /// An episode found by search: its Apple Podcasts page, resolved to the feed's own audio.
@@ -548,7 +586,7 @@ actor FollowingCore {
             guard let item = try importer().importResolvedSourceLinkInBackground(request, result: result) else {
                 throw CoreFailure("not_playable", "The shared podcast did not expose playable audio.")
             }
-            return .init(itemId: item.id, needsPage: nil)
+            return .init(itemId: item.id, needsPage: nil, transcript: pendingTranscript(item, result))
         }
     }
 

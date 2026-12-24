@@ -20,8 +20,10 @@ class FollowingRefresh(context: Context, parameters: WorkerParameters) : Corouti
     override suspend fun doWork(): Result = try {
         SwiftCore.open(applicationContext.filesDir, applicationContext.cacheDir)
         val input = JsonObject(mapOf("force" to JsonPrimitive(false), "firstScreenOnly" to JsonPrimitive(false)))
-        SwiftCore.call<JsonObject, JsonObject>("following.refresh", input)
+        val refreshed = SwiftCore.call<JsonObject, Refreshed>("following.refresh", input)
         StoreChanges.changed()
+        // Waited for, not launched: the process can end once this work returns.
+        refreshed.transcripts.forEach { PublisherTranscripts.fetch(it) }
         Result.success()
     } catch (error: SwiftCoreException) {
         Result.retry()
