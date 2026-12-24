@@ -26,7 +26,7 @@ import org.robolectric.annotation.Config
 import java.time.Instant
 
 @RunWith(ParameterizedRobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w411dp-h891dp-xhdpi")
+@Config(qualifiers = "w411dp-h891dp-xhdpi")
 class ScreenshotTest(private val variant: String) {
     companion object {
         @JvmStatic

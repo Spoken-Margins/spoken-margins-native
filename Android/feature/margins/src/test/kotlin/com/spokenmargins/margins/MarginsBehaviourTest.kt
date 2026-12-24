@@ -62,7 +62,6 @@ internal fun withRecorder(base: FakeServices, recorder: MarginRecorder) = object
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
 class CaptureTest {
     @get:Rule val compose = createComposeRule()
     private val services = FakeServices()
@@ -168,7 +167,7 @@ class CaptureTest {
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w411dp-h2000dp")
+@Config(qualifiers = "w411dp-h2000dp")
 class MarginScreensTest {
     @get:Rule val compose = createComposeRule()
     private val services = FakeServices()
