@@ -61,6 +61,7 @@ import com.spokenmargins.contracts.Margin
 import com.spokenmargins.contracts.MarginPlace
 import com.spokenmargins.contracts.Navigator
 import com.spokenmargins.contracts.Services
+import com.spokenmargins.contracts.StoreChanges
 import com.spokenmargins.design.MarginTheme
 import com.spokenmargins.design.clock
 import java.time.ZoneId
@@ -84,8 +85,10 @@ internal fun ItemPage(services: Services, navigator: Navigator, itemId: String) 
     val loaded by remember(itemId) { services.library.item(itemId).map { Loaded(it) } }.collectAsStateWithLifecycle(null)
     val margins by remember(itemId) { services.margins.forItem(itemId) }.collectAsStateWithLifecycle(emptyList())
     val item = loaded?.item
-    val chapters by produceState(emptyList<Chapter>(), itemId) { value = runCatching { services.library.chapters(itemId) }.getOrDefault(emptyList()) }
-    val text by produceState<ItemText?>(null, itemId, item?.textCharacterCount) { value = runCatching { services.library.text(itemId) }.getOrNull() }
+    // Chapters and text are read once, so read them again when anything writes to the Library.
+    val version by StoreChanges.version.collectAsStateWithLifecycle()
+    val chapters by produceState(emptyList<Chapter>(), itemId, version) { value = runCatching { services.library.chapters(itemId) }.getOrDefault(emptyList()) }
+    val text by produceState<ItemText?>(null, itemId, item?.textCharacterCount, version) { value = runCatching { services.library.text(itemId) }.getOrNull() }
     var page by rememberSaveable { mutableStateOf(Page.Details) }
 
     if (item == null) {

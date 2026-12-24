@@ -23,7 +23,7 @@ import org.robolectric.annotation.Config
 
 /** Each page in light, dark and at 200% text, written to build/outputs/roborazzi. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w400dp-h860dp-xhdpi")
+@Config(qualifiers = "w400dp-h860dp-xhdpi")
 class LibraryScreenshotTest {
     @get:Rule val compose = createComposeRule()
 

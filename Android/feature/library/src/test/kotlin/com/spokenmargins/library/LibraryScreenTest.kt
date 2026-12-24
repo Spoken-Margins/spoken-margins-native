@@ -30,7 +30,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w400dp-h900dp")
+@Config(qualifiers = "w400dp-h900dp")
 class LibraryScreenTest {
     @get:Rule val compose = createComposeRule()
     private val services = FakeServices()
