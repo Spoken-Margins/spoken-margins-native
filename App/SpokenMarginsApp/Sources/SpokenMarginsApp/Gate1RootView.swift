@@ -301,8 +301,6 @@ struct InterjectionDetailView: View {
         let current = currentInterjection
         NavigationStack {
             List {
-                // Retry on a typed Margin asks here, where the listener tapped it (#6854).
-                SpeechAskCardInList(surface: .detail)
                 Section("Context") {
                     if let session = model.selectedItem.sessions.first(where: { $0.id == current.sessionId }) {
                         LabeledContent("Listening session", value: sessionDateDescription(session))
@@ -411,6 +409,8 @@ struct InterjectionDetailView: View {
                     Text(anchorContextText(current.anchor.anchorAfter, status: current.captureKind == .written && current.keepsSourceWords != true ? .unavailable : current.anchorContextStatus))
                         .textSelection(.enabled)
                     if current.captureKind != .written || current.keepsSourceWords == true, current.anchorContextStatus == .unavailable {
+                        // Retry on a typed Margin asks here, beside the button the listener tapped (#6854).
+                        SpeechAskCardInList(surface: .detail)
                         Button("Retry Finding Source Words") {
                             model.retryAnchorContext(current)
                         }

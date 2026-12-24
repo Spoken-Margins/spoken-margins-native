@@ -83,6 +83,7 @@ private struct Build23ImportedLayerList: View, Equatable {
     let place: FriendCardsPlace?
     /// The card whose "Hide this sender" was tapped, until the listener confirms or cancels (#2846).
     @State private var pendingHide: Build23ImportedLayerSnapshot?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// The layer and Margin ids of the Margin the listener is being asked to hide (#2846).
     @State private var pendingHideMargin: HideMarginRequest?
 
@@ -137,7 +138,10 @@ private struct Build23ImportedLayerList: View, Equatable {
     private func stopSetCard(_ layer: Build23ImportedLayerSnapshot, title: String) -> some View {
         Button { coordinator.send(.manageStops(layerID: layer.id)) } label: {
             ExperienceSurface(tint: AppColors.plum.opacity(0.08)) {
-                HStack(spacing: 10) {
+                // At the largest sizes the symbols go above the words, which would otherwise break inside a word.
+                let row = dynamicTypeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 10))
+                row {
                     Image(systemName: layer.stopsByPerson ? "person.crop.circle" : "sparkles")
                         .foregroundStyle(AppColors.plum)
                         .accessibilityHidden(true)
@@ -155,11 +159,13 @@ private struct Build23ImportedLayerList: View, Equatable {
                                 .accessibilityIdentifier("build23.imported.layer.\(layer.id).decisionCounts")
                         }
                     }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(AppColors.secondaryText)
-                        .accessibilityHidden(true)
+                    if !dynamicTypeSize.isAccessibilitySize {
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(AppColors.secondaryText)
+                            .accessibilityHidden(true)
+                    }
                 }
             }
         }

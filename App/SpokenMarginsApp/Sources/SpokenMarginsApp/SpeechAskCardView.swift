@@ -76,6 +76,8 @@ struct SpeechAskCardInList: View {
     var body: some View {
         if controller.isCardShowing(on: surface, slotIsFree: true) {
             SpeechAskCard(controller: controller, gutter: 0)
+                // The card is white on the player's dark green; these screens are light, so it brings that green along.
+                .background(AppColors.listeningBackground, in: RoundedRectangle(cornerRadius: 12))
                 .padding(.bottom, 12)
         }
     }
