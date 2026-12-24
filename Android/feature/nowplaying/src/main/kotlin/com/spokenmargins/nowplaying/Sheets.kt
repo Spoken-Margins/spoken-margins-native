@@ -1,0 +1,210 @@
+package com.spokenmargins.nowplaying
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.ArrowUpward
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.spokenmargins.contracts.ItemKind
+import com.spokenmargins.contracts.ItemOutline
+import com.spokenmargins.contracts.MapChapter
+import com.spokenmargins.contracts.MapRejected
+import com.spokenmargins.design.MarginTheme
+import com.spokenmargins.design.clock
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Sheet(close: () -> Unit, content: @Composable () -> Unit) {
+    ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) { content() }
+}
+
+@Composable
+fun SheetColumn(title: String, content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+        content()
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SpeedSheet(speed: Float, pick: (Float) -> Unit) = SheetColumn("Speed") {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (option in Speeds) FilterChip(
+            selected = option == speed,
+            onClick = { pick(option) },
+            label = { Text(speedLabel(option), Modifier.padding(vertical = 8.dp)) },
+            leadingIcon = if (option == speed) ({ Icon(Icons.Outlined.Check, contentDescription = null) }) else null,
+        )
+    }
+}
+
+/** Minutes only; the whole-chapter and whole-item choices wait for the player to offer them. */
+@Composable
+fun SleepSheet(remainingMs: Long?, pick: (Int?) -> Unit) = SheetColumn("Sleep Timer") {
+    remainingMs?.let { Text("Pauses in ${minutesLeft(it)}", color = MarginTheme.colors.secondaryText) }
+    for (minutes in listOf(15, 30, 45, 60)) Line("$minutes minutes") { pick(minutes) }
+    if (remainingMs != null) {
+        Line("Add 15 minutes") { pick(((remainingMs + 59_999) / 60_000).toInt() + 15) }
+        Line("Turn off") { pick(null) }
+    }
+}
+
+@Composable
+private fun Line(words: String, onClick: () -> Unit) {
+    Text(words, Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 48.dp).padding(vertical = 12.dp))
+}
+
+@Composable
+fun ChaptersSheet(chapters: List<MapChapter>, kind: ItemKind, textLength: Int, currentId: String?, pick: (MapChapter) -> Unit) =
+    SheetColumn("Chapters") {
+        if (chapters.isEmpty()) Text("No chapters yet. Listening Map can make them.")
+        for (chapter in chapters) {
+            val now = chapter.id == currentId
+            val place = chapter.startMs?.takeIf { kind == ItemKind.Audio }?.let(::clock)
+                ?: chapter.charStart?.takeIf { textLength > 0 }?.let { "${it.toLong() * 100 / textLength}%" }
+            Row(
+                Modifier.fillMaxWidth().clickable(onClickLabel = "Play from here") { pick(chapter) }.heightIn(min = 48.dp)
+                    .padding(vertical = 8.dp).semantics { selected = now },
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(chapter.title, style = MaterialTheme.typography.titleMedium)
+                    chapter.summary?.let { Text(it, color = MarginTheme.colors.secondaryText) }
+                    Text(listOfNotNull(place, "Playing".takeIf { now }).joinToString(" · "), style = MaterialTheme.typography.labelMedium)
+                }
+                if (now) Icon(Icons.Outlined.Check, contentDescription = null)
+            }
+        }
+    }
+
+/** The items lined up after this one. */
+@Composable
+fun QueueSheet(queue: List<String>, title: (String) -> String, set: (List<String>) -> Unit, playNow: (String) -> Unit) =
+    SheetColumn("Play queue") {
+        if (queue.isEmpty()) {
+            Text("Nothing queued. Choose Play Next or Add to Queue on an episode, article or PDF, and it plays after the one you are listening to.")
+        } else {
+            Text("Plays in this order", color = MarginTheme.colors.secondaryText)
+        }
+        queue.forEachIndexed { index, id ->
+            val name = title(id)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(name, Modifier.weight(1f).clickable(onClickLabel = "Play now") { playNow(id) }.heightIn(min = 48.dp).padding(vertical = 12.dp))
+                IconButton({ set(queue.moved(index, index - 1)) }, enabled = index > 0) {
+                    Icon(Icons.Outlined.ArrowUpward, contentDescription = "Move $name up")
+                }
+                IconButton({ set(queue.moved(index, index + 1)) }, enabled = index < queue.lastIndex) {
+                    Icon(Icons.Outlined.ArrowDownward, contentDescription = "Move $name down")
+                }
+                IconButton({ set(queue - id) }) { Icon(Icons.Outlined.Close, contentDescription = "Remove $name") }
+            }
+        }
+        if (queue.isNotEmpty()) TextButton({ set(emptyList()) }) { Text("Clear queue") }
+    }
+
+fun <T> List<T>.moved(from: Int, to: Int): List<T> =
+    if (from !in indices || to !in indices) this else toMutableList().also { it.add(to, it.removeAt(from)) }
+
+/** What the sheet asks of the Listening Map. */
+interface MapActions {
+    suspend fun build()
+    suspend fun prompt(): String
+
+    /** Throws [MapRejected]. */
+    suspend fun paste(response: String)
+    suspend fun repairPrompt(response: String, error: String): String
+}
+
+/** Build a map on the phone, or take one from the listener's own AI: copy the prompt, paste the answer back. */
+@Composable
+fun MapSheet(outline: ItemOutline, map: MapActions) = SheetColumn("Listening Map") {
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboard.current
+    var response by rememberSaveable { mutableStateOf("") }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
+    var status by rememberSaveable { mutableStateOf<String?>(null) }
+
+    suspend fun copy(text: String) {
+        clipboard.setClipEntry(androidx.compose.ui.platform.ClipEntry(android.content.ClipData.newPlainText("Listening Map prompt", text)))
+        status = "Prompt copied. Paste it into your AI, then bring its answer back here."
+    }
+    fun run(work: suspend () -> Unit) {
+        scope.launch {
+            try {
+                work()
+            } catch (failure: MapRejected) {
+                error = failure.message
+            } catch (failure: Exception) {
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                status = failure.message ?: "That didn't work."
+            }
+        }
+    }
+
+    outline.overview?.let { Text(it) }
+    Text(
+        if (outline.chapters.isEmpty()) "No chapters yet." else "${outline.chapters.size} chapters",
+        color = MarginTheme.colors.secondaryText,
+    )
+    if (outline.canBuild) Button({ run { map.build(); status = "Chapters made on this phone." } }, Modifier.fillMaxWidth()) {
+        Text("Build a map on this phone")
+    }
+    if (outline.canPaste) {
+        OutlinedButton({ run { copy(map.prompt()) } }, Modifier.fillMaxWidth()) { Text("Copy the prompt for your AI") }
+        OutlinedTextField(
+            response, { response = it; error = null }, Modifier.fillMaxWidth(), label = { Text("Paste its answer") },
+            minLines = 4, maxLines = 8, isError = error != null,
+        )
+        Button({ run { map.paste(response); response = ""; error = null; status = "Your map is in place." } },
+            Modifier.fillMaxWidth(), enabled = response.isNotBlank()) { Text("Use this map") }
+        error?.let { code ->
+            Text("That map couldn't be used ($code).", color = MaterialTheme.colorScheme.error)
+            OutlinedButton({ run { copy(map.repairPrompt(response, code)) } }, Modifier.fillMaxWidth()) { Text("Copy a repair prompt") }
+        }
+    } else if (!outline.canBuild && outline.chapters.isEmpty()) {
+        Text("This recording has no words on this phone to map.")
+    }
+    status?.let { Text(it) }
+}

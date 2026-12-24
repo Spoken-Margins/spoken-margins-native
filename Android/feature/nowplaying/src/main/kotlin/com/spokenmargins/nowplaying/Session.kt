@@ -1,0 +1,129 @@
+package com.spokenmargins.nowplaying
+
+import android.content.Context
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalContext
+import com.spokenmargins.contracts.ItemKind
+import com.spokenmargins.contracts.PlayerState
+import com.spokenmargins.contracts.Services
+import com.spokenmargins.contracts.SkimPlan
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+
+/** Reads a short line aloud over the paused source. */
+interface SummarySpeaker {
+    /** Returns when the line has been read, or at once if the phone can't read it. */
+    suspend fun speak(text: String)
+    fun stop()
+    fun close()
+}
+
+class PhoneSpeaker(context: Context) : SummarySpeaker {
+    private val ready = CompletableDeferred<Boolean>()
+    private var done: CompletableDeferred<Unit>? = null
+    private val engine = TextToSpeech(context.applicationContext) { ready.complete(it == TextToSpeech.SUCCESS) }
+
+    init {
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) { done?.complete(Unit) }
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) { done?.complete(Unit) }
+            override fun onStop(utteranceId: String?, interrupted: Boolean) { done?.complete(Unit) }
+        })
+    }
+
+    override suspend fun speak(text: String) {
+        if (!ready.await()) return
+        val finished = CompletableDeferred<Unit>().also { done = it }
+        if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "skim") != TextToSpeech.SUCCESS) return
+        finished.await()
+    }
+
+    override fun stop() {
+        engine.stop()
+        done?.complete(Unit)
+    }
+
+    override fun close() = engine.shutdown()
+}
+
+val LocalSpeaker = staticCompositionLocalOf<SummarySpeaker?> { null }
+
+/** What Skim is reading, and where it left from. */
+data class SkimCard(val plan: SkimPlan, val fromMs: Long, val fromChar: Int?, val reading: Boolean)
+
+/**
+ * Skim: pause, read the scene's summary, go to the next scene (or replay this one after the previous summary) and carry
+ * on if the source was playing. The card stays so the listener can go back to where they were.
+ */
+class SkimState(private val services: Services, private val speaker: () -> SummarySpeaker, private val scope: CoroutineScope) {
+    var card by mutableStateOf<SkimCard?>(null)
+        private set
+    var message by mutableStateOf<String?>(null)
+        private set
+    private var job: Job? = null
+    private var wasPlaying = false
+
+    fun start(backward: Boolean, state: PlayerState, kind: ItemKind) {
+        val itemId = state.itemId ?: return
+        if (job?.isActive == true) return
+        job = scope.launch {
+            message = null
+            val plan = services.maps.skim(
+                itemId, backward,
+                positionMs = state.positionMs.takeIf { kind == ItemKind.Audio },
+                charStart = state.spokenStart.takeIf { kind == ItemKind.Text },
+            )
+            if (plan == null) {
+                message = "No summary to skim here."
+                return@launch
+            }
+            wasPlaying = state.playing
+            services.player.pause()
+            card = SkimCard(plan, state.positionMs, state.spokenStart, reading = true)
+            speaker().speak(plan.summary)
+            plan.destinationMs?.let(services.player::seekTo)
+            plan.destinationChar?.let(services.player::seekToChar)
+            card = card?.copy(reading = false)
+            if (wasPlaying) services.player.resume()
+        }
+    }
+
+    /** Back to the place Skim left, playing only if it was. */
+    fun goBack(kind: ItemKind) {
+        val from = card ?: return
+        cancel()
+        if (kind == ItemKind.Audio) services.player.seekTo(from.fromMs) else from.fromChar?.let(services.player::seekToChar)
+        if (wasPlaying) services.player.resume()
+    }
+
+    fun cancel() {
+        job?.cancel()
+        speaker().stop()
+        card = null
+        message = null
+    }
+}
+
+@Composable
+fun rememberSkim(services: Services, scope: CoroutineScope): SkimState {
+    val context = LocalContext.current
+    val given = LocalSpeaker.current
+    // The engine starts on the first Skim, not when Now Playing opens.
+    val holder = remember { object { var phone: PhoneSpeaker? = null } }
+    DisposableEffect(Unit) { onDispose { holder.phone?.close() } }
+    return remember(services) {
+        SkimState(services, { given ?: holder.phone ?: PhoneSpeaker(context).also { holder.phone = it } }, scope)
+    }
+}

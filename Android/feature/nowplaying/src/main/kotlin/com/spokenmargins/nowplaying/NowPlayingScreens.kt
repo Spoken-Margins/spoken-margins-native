@@ -1,16 +1,432 @@
 package com.spokenmargins.nowplaying
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FastForward
+import androidx.compose.material.icons.outlined.FastRewind
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material.icons.outlined.SkipPrevious
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.spokenmargins.contracts.AppSettings
+import com.spokenmargins.contracts.ItemKind
+import com.spokenmargins.contracts.ItemOutline
+import com.spokenmargins.contracts.ItemText
+import com.spokenmargins.contracts.Margin
+import com.spokenmargins.contracts.MapChapter
 import com.spokenmargins.contracts.Navigator
+import com.spokenmargins.contracts.PlayerState
 import com.spokenmargins.contracts.Services
+import com.spokenmargins.design.MarginTheme
+import com.spokenmargins.design.clock
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+
+enum class Pane(val label: String) { Now("Now"), Timeline("Timeline"), Margins("Margins") }
+
+private enum class Open { Nothing, Speed, Sleep, Chapters, Queue, Map }
 
 @Composable
-fun NowPlayingScreen(services: Services, navigator: Navigator) {
-    Text("NowPlayingScreen")
+fun NowPlayingScreen(services: Services, navigator: Navigator, startPane: Pane = Pane.Now) {
+    val state by services.player.state.collectAsStateWithLifecycle()
+    val itemId = state.itemId
+    if (itemId == null) return NothingPlaying(navigator)
+
+    val scope = rememberCoroutineScope()
+    val settings by services.settings.settings.collectAsStateWithLifecycle(AppSettings())
+    val library by services.library.items.collectAsState(emptyList())
+    val margins by remember(itemId) { services.margins.forItem(itemId) }.collectAsState(emptyList())
+    val item = library.find { it.id == itemId }
+    val kind = item?.kind ?: state.kind
+
+    var outline by remember(itemId) { mutableStateOf(ItemOutline()) }
+    var text by remember(itemId) { mutableStateOf<ItemText?>(null) }
+    // Reads again when the item changes in the store, such as when chapters arrive after it was opened.
+    LaunchedEffect(itemId, item) {
+        outline = runCatching { services.maps.outline(itemId) }.getOrDefault(outline)
+        if (kind == ItemKind.Text) text = services.library.text(itemId)
+    }
+
+    var pane by rememberSaveable { mutableStateOf(startPane) }
+    var sheet by rememberSaveable { mutableStateOf(Open.Nothing) }
+    var folding by remember(itemId) { mutableStateOf(ChapterFolding()) }
+    val skim = rememberSkim(services, scope)
+    LaunchedEffect(itemId) { skim.cancel() }
+
+    val textLength = text?.text?.length ?: item?.textCharacterCount ?: 0
+    val position = state.place(kind)
+    val chapter = currentChapter(outline.chapters, kind, position)
+    val rows = remember(kind, outline, margins) { timelineRows(kind, outline, margins) }
+
+    fun jump(at: Long) = if (kind == ItemKind.Audio) services.player.seekTo(at) else services.player.seekToChar(at.toInt())
+    fun jump(to: MapChapter) = jump(to.startMs ?: (to.charStart ?: 0).toLong())
+
+    val actions = object : TimelineActions {
+        override fun jump(at: Long) = jump(at)
+        override fun playMargin(margin: Margin) {
+            services.player.playMargin(margin.id)
+            if (!margin.heard) scope.launch { services.margins.markHeard(margin.id) }
+        }
+        override fun openMargin(margin: Margin) = navigator.openMargin(margin.id)
+        override fun share(margin: Margin) = navigator.openShare(itemId, listOf(margin.id))
+        override fun star(margin: Margin) { scope.launch { services.margins.setStarred(margin.id, !margin.starred) } }
+        override fun answer(margin: Margin) = navigator.openCapture(replyToId = margin.id)
+    }
+
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        BoxWithConstraints {
+            // At large text sizes the controls scroll inside their own half rather than crowd out what is being read.
+            val dockLimit = maxHeight * 0.55f
+            Column(Modifier.fillMaxSize()) {
+                TopBar(
+                    state, navigator, finished = item?.finished == true, itemId = itemId,
+                    chapters = { sheet = Open.Chapters }, map = { sheet = Open.Map }, queue = { sheet = Open.Queue },
+                    finish = { scope.launch { services.library.setFinished(itemId, it) } },
+                )
+                PrimaryTabRow(selectedTabIndex = pane.ordinal) {
+                    for (each in Pane.entries) Tab(
+                        selected = pane == each,
+                        onClick = { pane = each },
+                        text = { Text(if (each == Pane.Margins && margins.isNotEmpty()) "${each.label} ${margins.size}" else each.label) },
+                    )
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    val words = text
+                    when (pane) {
+                        Pane.Now -> when {
+                            words != null -> ReadingPane(words, state, margins, services.player::seekToChar, actions::openMargin)
+                            outline.transcript.isNotEmpty() -> TranscriptPane(outline.transcript, state.positionMs, services.player::seekTo)
+                            else -> ArtworkPane(state, chapter)
+                        }
+                        Pane.Timeline -> TimelinePane(rows, kind, textLength, position, folding, { folding = it }, actions)
+                        Pane.Margins -> TimelinePane(
+                            rows.filterIsInstance<TimelineRow.Note>(), kind, textLength, position, ChapterFolding(), {}, actions)
+                    }
+                    Floating(services, state, kind, pane, margins, text, skim, actions, Modifier.align(Alignment.BottomCenter))
+                }
+                Surface(color = MarginTheme.colors.panel, shadowElevation = 4.dp) {
+                    Column(Modifier.heightIn(max = dockLimit).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Dock(
+                            services, navigator, state, kind, settings, outline.chapters, chapter,
+                            canSkim = outline.chapters.any { it.summary != null && it.scene },
+                            open = { sheet = it }, jump = ::jump, skim = { backward -> skim.start(backward, state, kind) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (sheet != Open.Nothing) Sheet({ sheet = Open.Nothing }) {
+        when (sheet) {
+            Open.Speed -> SpeedSheet(state.speed) { services.player.setSpeed(it); sheet = Open.Nothing }
+            Open.Sleep -> SleepSheet(sleepRemaining(state)) { services.player.setSleepTimer(it); sheet = Open.Nothing }
+            Open.Chapters -> ChaptersSheet(outline.chapters, kind, textLength, chapter?.id) { jump(it); sheet = Open.Nothing }
+            Open.Queue -> QueueSheet(
+                state.queue, title = { id -> library.find { it.id == id }?.title ?: "An item no longer here" },
+                set = services.player::setQueue,
+                playNow = { id ->
+                    sheet = Open.Nothing
+                    services.player.setQueue(state.queue - id)
+                    scope.launch { services.player.play(id) }
+                },
+            )
+            Open.Map -> MapSheet(outline, object : MapActions {
+                override suspend fun build() { outline = services.maps.build(itemId) }
+                override suspend fun prompt() = services.maps.prompt(itemId)
+                override suspend fun paste(response: String) { outline = services.maps.paste(itemId, response) }
+                override suspend fun repairPrompt(response: String, error: String) = services.maps.repairPrompt(itemId, response, error)
+            })
+            Open.Nothing -> {}
+        }
+    }
 }
 
 @Composable
+private fun NothingPlaying(navigator: Navigator) {
+    Column(
+        Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("Nothing is playing", style = MaterialTheme.typography.headlineSmall)
+        TextButton(navigator::back) { Text("Back") }
+    }
+}
+
+@Composable
+private fun TopBar(state: PlayerState, navigator: Navigator, finished: Boolean, itemId: String, chapters: () -> Unit,
+                   map: () -> Unit, queue: () -> Unit, finish: (Boolean) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(navigator::back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") }
+        Column(Modifier.weight(1f)) {
+            Text(state.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (state.subtitle.isNotEmpty()) Text(state.subtitle, style = MaterialTheme.typography.bodySmall,
+                color = MarginTheme.colors.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Box {
+            IconButton({ menu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "More") }
+            DropdownMenu(menu, { menu = false }) {
+                @Composable
+                fun line(words: String, act: () -> Unit) = DropdownMenuItem({ Text(words) }, { menu = false; act() })
+                line("Chapters", chapters)
+                line("Listening Map", map)
+                line("Play queue", queue)
+                line("Share") { navigator.openShare(itemId) }
+                line("About this item") { navigator.openItem(itemId) }
+                if (state.kind == ItemKind.Text) line("Voices", navigator::openVoices)
+                line(if (finished) "Mark as not finished" else "Mark as finished") { finish(!finished) }
+            }
+        }
+    }
+}
+
+/** Cards that come and go on their own. They sit over what is being read, so no control moves when they do. */
+@Composable
+private fun Floating(services: Services, state: PlayerState, kind: ItemKind, pane: Pane, margins: List<Margin>, text: ItemText?,
+                     skim: SkimState, actions: TimelineActions, modifier: Modifier) {
+    var dismissed by remember(state.itemId) { mutableStateOf(emptySet<String>()) }
+    val playing = margins.find { it.id == state.playingMarginId }
+    val near = nearbyMargins(margins, kind, state, text).firstOrNull { it.id !in dismissed }
+    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 64.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        state.error?.let { FloatCard(it) {} }
+        skim.message?.let { FloatCard(it) { TextButton(skim::cancel) { Text("OK") } } }
+        skim.card?.let { card ->
+            FloatCard(listOfNotNull(card.plan.title, card.plan.summary).joinToString(". ")) {
+                TextButton({ skim.goBack(kind) }) { Text("Go back") }
+                if (!card.reading) TextButton(skim::cancel) { Text("Done") }
+            }
+        }
+        if (state.playingMarginId != null) {
+            val who = playing?.senderName?.let { "$it's Margin" } ?: "Your Margin"
+            FloatCard("Playing $who. ${playing?.text.orEmpty()}".trim()) {
+                TextButton(services.player::stopMargin) { Text("Stop") }
+                playing?.let { TextButton({ actions.answer(it) }) { Text("Answer") } }
+            }
+        } else if (near != null && pane == Pane.Now && skim.card == null) {
+            val who = near.senderName?.let { "Margin from $it" } ?: "Your Margin"
+            FloatCard("$who: ${near.text ?: "Voice Margin"}") {
+                if (near.audioPath != null) TextButton({ actions.playMargin(near) }) { Text("Play") }
+                TextButton({ actions.openMargin(near) }) { Text("Open") }
+                IconButton({ dismissed = dismissed + near.id }) { Icon(Icons.Outlined.Close, contentDescription = "Hide this Margin") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatCard(words: String, buttons: @Composable () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 4.dp)) {
+            Text(words, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) { buttons() }
+        }
+    }
+}
+
+/** Milliseconds until a minute timer pauses, kept current while it shows. */
+@Composable
+private fun sleepRemaining(state: PlayerState): Long? {
+    val ends = state.sleepTimerEndsAtMs ?: return null
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(ends) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(5_000)
+        }
+    }
+    return (ends - now).coerceAtLeast(0)
+}
+
+@Composable
+private fun Dock(services: Services, navigator: Navigator, state: PlayerState, kind: ItemKind, settings: AppSettings,
+                 chapters: List<MapChapter>, chapter: MapChapter?, canSkim: Boolean, open: (Open) -> Unit,
+                 jump: (MapChapter) -> Unit, skim: (backward: Boolean) -> Unit) {
+    val player = services.player
+    // While a finger is on the slider it shows the finger, not the clock.
+    var dragging by remember { mutableStateOf(false) }
+    var drag by remember { mutableFloatStateOf(0f) }
+    val duration = state.durationMs
+    val fraction = if (duration > 0) (state.positionMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    val shownMs = if (dragging) (drag * duration).toLong() else state.positionMs
+    Slider(
+        value = if (dragging) drag else fraction,
+        onValueChange = { dragging = true; drag = it },
+        onValueChangeFinished = { player.seekTo((drag * duration).toLong()); dragging = false },
+        enabled = duration > 0,
+        modifier = Modifier.semantics {
+            contentDescription = "Position"
+            stateDescription = "${clock(shownMs)} of ${clock(duration)}"
+        },
+    )
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(clock(shownMs), style = MaterialTheme.typography.labelMedium)
+        Text(if (duration > 0) "-${clock(duration - shownMs)}" else "", style = MaterialTheme.typography.labelMedium)
+    }
+
+    val index = chapters.indexOf(chapter)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(
+            // A few seconds into a chapter, "previous" restarts it, as a music player does.
+            onClick = {
+                val start = chapter?.startMs
+                val restart = start != null && state.positionMs - start > 3_000
+                chapters.getOrNull(if (restart) index else index - 1)?.let(jump)
+            },
+            enabled = index >= 0,
+        ) { Icon(Icons.Outlined.SkipPrevious, contentDescription = "Previous chapter") }
+        Text(
+            chapter?.title ?: "Chapters",
+            Modifier.weight(1f).clickable(onClickLabel = "Show chapters") { open(Open.Chapters) }.heightIn(min = 48.dp).padding(vertical = 14.dp),
+            style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        IconButton(onClick = { chapters.getOrNull(index + 1)?.let(jump) }, enabled = index + 1 < chapters.size) {
+            Icon(Icons.Outlined.SkipNext, contentDescription = "Next chapter")
+        }
+    }
+
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+        TextButton({ open(Open.Speed) }, Modifier.semantics { contentDescription = "Speed ${speedLabel(state.speed)}" }) {
+            Text(speedLabel(state.speed))
+        }
+        SkipButton(Icons.Outlined.FastRewind, "Back ${settings.skipBackSeconds} seconds", "${settings.skipBackSeconds}") {
+            player.skip(-settings.skipBackSeconds * 1000L)
+        }
+        PlayButton(state, Modifier.size(72.dp)) { if (state.playing) player.pause() else player.resume() }
+        SkipButton(Icons.Outlined.FastForward, "Forward ${settings.skipForwardSeconds} seconds", "${settings.skipForwardSeconds}") {
+            player.skip(settings.skipForwardSeconds * 1000L)
+        }
+        IconButton({ open(Open.Sleep) }) {
+            Icon(Icons.Outlined.Bedtime, contentDescription = if (state.sleepTimerEndsAtMs != null) "Sleep timer, on" else "Sleep timer")
+        }
+    }
+    // Its room is kept whether or not a timer runs, so nothing moves when one starts or ends.
+    Text(
+        sleepRemaining(state)?.let { "Sleep in ${minutesLeft(it)}" } ?: " ",
+        Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelMedium,
+        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+    )
+
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(
+            { navigator.openCapture() }, Modifier.weight(1f).heightIn(min = 56.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = MarginTheme.colors.captureBackground, contentColor = MarginTheme.colors.captureText),
+        ) {
+            Icon(Icons.Outlined.Mic, contentDescription = null)
+            Text("Record a Margin", Modifier.padding(start = 8.dp))
+        }
+        OutlinedButton({ navigator.openCapture(written = true) }, Modifier.heightIn(min = 56.dp)) {
+            Icon(Icons.Outlined.Edit, contentDescription = "Write a Margin")
+        }
+    }
+    if (canSkim) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        TextButton({ skim(true) }) { Text("Skim back") }
+        TextButton({ skim(false) }) { Text("Skim ahead") }
+    }
+}
+
+@Composable
+private fun SkipButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, seconds: String, onClick: () -> Unit) {
+    IconButton(onClick, Modifier.size(56.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, contentDescription = description)
+            Text(seconds, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable
+private fun PlayButton(state: PlayerState, modifier: Modifier, onClick: () -> Unit) {
+    FilledIconButton(onClick, modifier) {
+        if (state.buffering) CircularProgressIndicator(
+            Modifier.size(28.dp).semantics { contentDescription = "Starting" }, color = MaterialTheme.colorScheme.onPrimary,
+        ) else Icon(
+            if (state.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+            contentDescription = if (state.playing) "Pause" else "Play", Modifier.size(36.dp),
+        )
+    }
+}
+
+/** The bar above the tabs while something is loaded. */
+@Composable
 fun MiniPlayer(services: Services, navigator: Navigator) {
-    Text("MiniPlayer")
+    val state by services.player.state.collectAsStateWithLifecycle()
+    val itemId = state.itemId ?: return
+    var chapters by remember(itemId) { mutableStateOf(emptyList<MapChapter>()) }
+    val items by remember(itemId) { services.library.item(itemId) }.collectAsState(null)
+    LaunchedEffect(itemId, items) { chapters = runCatching { services.maps.outline(itemId).chapters }.getOrDefault(chapters) }
+    val kind = items?.kind ?: state.kind
+    val length = if (kind == ItemKind.Audio) state.durationMs else (items?.textCharacterCount ?: 0).toLong()
+    val percent = if (length > 0) (state.place(kind) * 100 / length).coerceIn(0, 100) else null
+    val line = listOfNotNull(currentChapter(chapters, kind, state.place(kind))?.title, percent?.let { "$it%" }).joinToString(" · ")
+
+    Surface(color = MarginTheme.colors.panel, shadowElevation = 4.dp) {
+        Column {
+            if (percent != null) LinearProgressIndicator({ percent / 100f }, Modifier.fillMaxWidth().semantics { contentDescription = "Progress" })
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).clickable(onClickLabel = "Open Now Playing", onClick = navigator::openNowPlaying).heightIn(min = 56.dp).padding(vertical = 8.dp)) {
+                    Text(state.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(line, style = MaterialTheme.typography.bodySmall, color = MarginTheme.colors.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                IconButton({ navigator.openCapture() }) { Icon(Icons.Outlined.Mic, contentDescription = "Record a Margin", tint = MarginTheme.colors.coral) }
+                PlayButton(state, Modifier.size(48.dp)) { if (state.playing) services.player.pause() else services.player.resume() }
+            }
+        }
+    }
 }

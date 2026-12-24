@@ -20,6 +20,7 @@ class FakeServices : Services {
     }
     override val sharing = FakeSharing()
     override val settings = FakeSettings()
+    override val maps = FakeMaps()
 }
 
 object Samples {
