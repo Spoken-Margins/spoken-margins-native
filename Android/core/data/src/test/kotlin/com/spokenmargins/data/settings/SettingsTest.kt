@@ -122,7 +122,10 @@ class SettingsTest {
             val rules = it.rules()
             assertEquals(listOf(10, 15, 30, 45, 60), rules.skipSeconds)
             assertEquals(listOf("whereCited", "chime", "atEnd"), rules.footnoteModes.map { mode -> mode.id })
-            assertEquals("1.0", rules.termsVersion)
+            val terms = File(System.getProperty("repository.root")!!,
+                "Android/feature/settings/src/main/assets/SPOKEN_MARGINS_TERMS_ANDROID.txt").readText()
+            assertTrue("Version ${rules.termsVersion}. Effective ${rules.termsDate}." in terms)
+            for (unfinished in listOf("DRAFT", "NOT YET APPROVED", "APPROVAL-DATE")) assertFalse(unfinished, unfinished in terms)
             assertEquals(10, rules.friendHelp.size)
         }
     }

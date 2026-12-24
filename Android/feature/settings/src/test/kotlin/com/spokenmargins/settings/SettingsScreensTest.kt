@@ -187,7 +187,7 @@ class SettingsScreensTest {
     @Test fun theTermsAndEveryLicenceShipInTheApp() {
         val context = RuntimeEnvironment.getApplication()
         val terms = assetText(context, TERMS_FILE)!!
-        assertTrue(terms.contains("Version 1.0"))
+        assertTrue(terms.contains("Version 1.2"))
         for (iPhoneOnly in listOf("Apple Standard", "EULA", "iOS", "App Store Usage", "Support & Privacy")) {
             assertTrue(iPhoneOnly, iPhoneOnly !in terms)
         }
