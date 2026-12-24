@@ -39,6 +39,9 @@ Run one of these at a time on a small machine: the release Swift build and Gradl
 7. **A module declares its own manifest entries** (services, permissions, intent filters) in its own `src/main/AndroidManifest.xml`. Gradle merges them.
 8. **No tracking, and nothing leaves the phone** beyond what the iPhone app sends.
 
+9. **After a write to the Library database, call `StoreChanges.changed()`**, and re-read when its `version` moves. Other areas add items and Margins too.
+10. **Check a new test really ran.** Look for its method name in `build/test-results`; a green build alone once hid tests that never started.
+
 ## Who changes what
 
 Each piece of work owns its folders. To change a file you don't own, ask its owner, except for two shared files: in `AppServices.kt` replace your own service's line, and in `libs.versions.toml` add your own library. An interface in `core/contracts` belongs to whoever builds the real service. Adding a field with a default or a new method is fine (update the fake in the same commit). Renaming or removing one is not.
