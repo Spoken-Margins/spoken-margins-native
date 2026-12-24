@@ -66,14 +66,39 @@ class LibraryRulesTest {
         assertEquals("4 items · 2 finished", group.detail)
     }
 
+    private val episode = LibraryItem("e", "E", "podcast", mediaURL = "u", durationMs = 1_000_000)
+    private val own = Margin("o", "e", place = MarginPlace(mediaTimeMs = 5), createdAt = "2026-01-01T00:00:00Z", audioDurationMs = 70_000)
+    private val theirs = Margin("f", "e", place = MarginPlace(mediaTimeMs = 600_000), createdAt = "2026-01-02T00:00:00Z", senderName = "Sam", heard = false)
+
     @Test fun pinnedChoicesFollowUnheardThenOwnMargins() {
-        val item = LibraryItem("e", "E", "podcast", mediaURL = "u", durationMs = 1_000_000)
-        val own = Margin("o", "e", place = MarginPlace(mediaTimeMs = 5), createdAt = "2026-01-01T00:00:00Z", audioDurationMs = 70_000)
-        val theirs = Margin("f", "e", place = MarginPlace(mediaTimeMs = 9), createdAt = "2026-01-02T00:00:00Z", senderName = "Sam", heard = false)
-        assertEquals("Skip to Sam's Margins · 1 min", listeningChoices(item, listOf(own, theirs)).secondary?.title)
-        assertEquals("Hear your Margins · 1 min", listeningChoices(item, listOf(own, theirs.copy(heard = true))).secondary?.title)
-        assertNull(listeningChoices(item, emptyList()).secondary)
-        assertEquals("Replay", listeningChoices(item.copy(finished = true), emptyList()).primary)
-        assertEquals("Continue", listeningChoices(item.copy(progress = 0.2f), emptyList()).primary)
+        assertEquals("Skip to Sam's Margins · 1 min", listeningChoices(episode, listOf(own, theirs)).secondary?.title)
+        assertEquals("Hear your Margins · 1 min", listeningChoices(episode, listOf(own, theirs.copy(heard = true))).secondary?.title)
+        assertNull(listeningChoices(episode, emptyList()).secondary)
+        assertEquals("Replay", listeningChoices(episode.copy(finished = true), emptyList()).primary.title)
+        assertEquals("Continue", listeningChoices(episode.copy(progress = 0.2f), emptyList()).primary.title)
+    }
+
+    @Test fun marginsAlreadyPassedAreOfferedFirstOrLeftOut() {
+        val past = listeningChoices(episode.copy(progress = 0.8f), listOf(theirs))
+        assertEquals(Choice("Hear Sam's Margins first · 1 min", Start.Review(listOf("f"), true)), past.primary)
+        assertEquals(Choice("Listen without them", Start.Without(listOf("f"))), past.secondary)
+        assertEquals("Play from the start", listeningChoices(episode.copy(progress = 1f, finished = true), listOf(theirs)).secondary?.title)
+        assertEquals("Continue", listeningChoices(episode.copy(progress = 0.5f), listOf(theirs)).primary.title)
+    }
+
+    @Test fun theAssignmentLeadsItsCollection() {
+        val all = rows(listOf(item("a"), item("b"), item("c")), emptyList())
+        val group = collectionRows(listOf(ItemCollection("k", "K", listOf("a", "b", "c"), assignmentItemId = "c")), all).single()
+        assertEquals(listOf("c", "a", "b"), group.members.map { it.id })
+        assertEquals(listOf("Assignment", "Readings", null), group.members.indices.map(group::caption))
+        val gone = collectionRows(listOf(ItemCollection("k", "K", listOf("a"), assignmentItemId = "zz")), all).single()
+        assertNull(gone.caption(0))
+    }
+
+    @Test fun movingInTheQueue() {
+        val ids = listOf("a", "b", "c")
+        assertEquals(listOf("b", "c", "a"), moved(ids, 0, 9))
+        assertEquals(listOf("c", "a", "b"), moved(ids, 2, -3))
+        assertEquals(ids, moved(ids, 5, 0))
     }
 }

@@ -44,6 +44,18 @@ interface PlayerController {
     fun playMargin(marginId: String)
     fun stopMargin()
 
+    /**
+     * Plays these Margins of one item in order, each after its short lead-in, then carries on from the saved place
+     * ([thenContinue]) or pauses.
+     */
+    suspend fun reviewMargins(itemId: String, marginIds: List<String>, thenContinue: Boolean) {
+        play(itemId)
+        marginIds.firstOrNull()?.let(::playMargin)
+    }
+
+    /** Carries on from the saved place without stopping for these Margins; they stay unheard. */
+    suspend fun playWithout(itemId: String, marginIds: List<String>) = play(itemId)
+
     /** Pauses for a recording and says where the listener was. [endCapture] resumes only if the source was playing. */
     suspend fun beginCapture(): MarginPlace
     suspend fun endCapture()

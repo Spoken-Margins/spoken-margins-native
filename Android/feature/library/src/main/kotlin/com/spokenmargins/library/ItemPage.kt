@@ -51,12 +51,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.spokenmargins.contracts.Chapter
 import com.spokenmargins.contracts.ItemKind
 import com.spokenmargins.contracts.ItemText
+import com.spokenmargins.contracts.ListeningSession
 import com.spokenmargins.contracts.LibraryItem
 import com.spokenmargins.contracts.Margin
 import com.spokenmargins.contracts.MarginPlace
@@ -124,6 +126,11 @@ private fun Details(
     val player by services.player.state.collectAsStateWithLifecycle()
     val collections by services.library.collections.collectAsStateWithLifecycle(emptyList())
     var menu by remember { mutableStateOf(false) }
+    // Past passes through this item, each with its own place; read again when anything writes to the Library.
+    val version by StoreChanges.version.collectAsStateWithLifecycle()
+    val sessions by produceState(emptyList<ListeningSession>(), item.id, version) {
+        value = runCatching { services.places?.sessions(item.id) }.getOrNull().orEmpty()
+    }
     var confirmTrash by remember { mutableStateOf(false) }
     var confirmStartOver by remember { mutableStateOf(false) }
     var nothingToShare by remember { mutableStateOf(false) }
@@ -138,9 +145,17 @@ private fun Details(
     fun share() {
         if (own.isEmpty()) nothingToShare = true else navigator.openShare(item.id, own.map { it.id })
     }
-    fun playFrom(place: MarginPlace?, then: String? = null) = actions.run {
+    fun playFrom(place: MarginPlace?) = actions.run {
         services.player.play(item.id, place)
-        if (then != null) services.player.playMargin(then)
+        navigator.openNowPlaying()
+    }
+    fun begin(choice: Choice) = actions.run {
+        when (val start = choice.start) {
+            Start.Play -> services.player.play(item.id)
+            Start.FromTheStart -> services.player.play(item.id, start(item))
+            is Start.Review -> services.player.reviewMargins(item.id, start.marginIds, start.thenContinue)
+            is Start.Without -> services.player.playWithout(item.id, start.marginIds)
+        }
         navigator.openNowPlaying()
     }
     val web = item.sourceURL?.takeIf { webSite(it) != null }
@@ -148,7 +163,7 @@ private fun Details(
     val secondChoice: @Composable () -> Unit = {
         choices.secondary?.let { second ->
             OutlinedButton(
-                onClick = { second.margin?.let { playFrom(it.place, then = it.id) } },
+                onClick = { begin(second) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
             ) { Text(second.title) }
         }
@@ -163,15 +178,9 @@ private fun Details(
             Surface(shadowElevation = 4.dp) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Button(
-                        onClick = {
-                            when {
-                                playingThis -> services.player.pause()
-                                item.finished -> playFrom(start(item))
-                                else -> playFrom(null)
-                            }
-                        },
+                        onClick = { if (playingThis) services.player.pause() else begin(choices.primary) },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    ) { Text(if (playingThis) "Pause" else choices.primary) }
+                    ) { Text(if (playingThis) "Pause" else choices.primary.title, textAlign = TextAlign.Center) }
                     if (!large) secondChoice()
                 }
             }
@@ -216,6 +225,15 @@ private fun Details(
                         playFrom(if (audio) MarginPlace(mediaTimeMs = chapter.startMs) else MarginPlace(charStart = chapter.charStart))
                     }
                     HorizontalDivider(color = MarginTheme.colors.border)
+                }
+                if (sessions.isNotEmpty()) {
+                    item { Heading("Listening sessions") }
+                    items(sessions, key = { "session:" + it.id }) { session ->
+                        SessionRow(session, audio) {
+                            playFrom(if (audio) MarginPlace(mediaTimeMs = session.mediaTimeMs ?: 0) else MarginPlace(charStart = session.charStart))
+                        }
+                        HorizontalDivider(color = MarginTheme.colors.border)
+                    }
                 }
                 item { Heading("Margins on this ${kindLabel(item).lowercase().let { if (it == "pdf" || it == "epub") it.uppercase() else it }}") }
                 if (margins.isEmpty()) item {
@@ -285,6 +303,27 @@ private fun Hero(row: LibraryRow, chapterCount: Int, marginCount: Int, speed: Fl
 private fun Heading(title: String) {
     Text(title, Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp).semantics { heading() },
         style = MaterialTheme.typography.titleLarge)
+}
+
+@Composable
+private fun SessionRow(session: ListeningSession, audio: Boolean, play: () -> Unit) {
+    val title = dateText(session.updatedAt ?: session.createdAt)?.let { "Listened $it" } ?: "Earlier session"
+    val detail = listOfNotNull(
+        if (session.finished) "Finished" else "${session.percent}%",
+        session.mediaTimeMs?.takeIf { audio }?.let { "at ${clock(it)}" },
+        if (session.marginCount == 1) "1 Margin" else "${session.marginCount} Margins",
+    ).joinToString(" · ")
+    Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(detail, color = MarginTheme.colors.secondaryText, style = MaterialTheme.typography.bodyMedium)
+        }
+        // A text session with no saved place has nowhere to go back to.
+        if (audio || session.charStart != null) IconButton(onClick = play) {
+            Icon(Icons.Outlined.PlayArrow, "Resume this session, $title", tint = MarginTheme.colors.evergreen)
+        }
+    }
 }
 
 @Composable

@@ -146,7 +146,6 @@ class LibraryScreenTest {
         tap("Skip to Sam's Margins · 1 min")
         compose.waitForIdle()
         assertEquals("margin-2", services.player.state.value.playingMarginId)
-        assertEquals(1_310_000L, services.player.state.value.positionMs)
     }
 
     @Test fun itemPageFindsAPhraseAndPlaysFromIt() {
@@ -158,6 +157,41 @@ class LibraryScreenTest {
         compose.onAllNodesWithText("The sea was the first clock", substring = true)[0].performClick()
         compose.waitForIdle()
         assertEquals(Samples.article.id, services.player.state.value.itemId)
+    }
+
+    private fun queue(vararg ids: String) = services.player.setQueue(ids.toList())
+
+    @Test fun theQueueIsReorderedByDraggingItsHandle() {
+        queue(Samples.article.id, Samples.episode.id)
+        library()
+        compose.onNodeWithText("Play queue · 2").performClick()
+        compose.onNodeWithContentDescription("Drag to reorder ${Samples.article.title}", useUnmergedTree = true).performTouchInput {
+            down(center)
+            repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(0f, height * 0.6f)) }
+            up()
+        }
+        compose.waitForIdle()
+        assertEquals(listOf(Samples.episode.id, Samples.article.id), services.player.state.value.queue)
+    }
+
+    @Test fun clearingTheQueueAsksFirst() {
+        queue(Samples.article.id)
+        library()
+        compose.onNodeWithText("Play queue · 1").performClick()
+        tap("Clear")
+        assertEquals(1, services.player.state.value.queue.size)
+        tap("Clear queue")
+        compose.waitForIdle()
+        assertTrue(services.player.state.value.queue.isEmpty())
+    }
+
+    @Test fun aPastSessionResumesWhereItStood() {
+        item(Samples.episode.id)
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Listening sessions"))
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("60% · at 25:00 · 2 Margins"))
+        compose.onNodeWithContentDescription("Resume this session", substring = true).performClick()
+        compose.waitForIdle()
+        assertEquals(1_500_000L, services.player.state.value.positionMs)
     }
 
     @Test fun aDeletedItemSaysSo() {

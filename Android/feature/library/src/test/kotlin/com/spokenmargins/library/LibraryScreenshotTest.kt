@@ -62,6 +62,11 @@ class LibraryScreenshotTest {
         LibraryScreen(s, n)
     }
 
+    @Test fun queue() = shoot("queue", { tap("Play queue · 2") }) { s, n ->
+        androidx.compose.runtime.LaunchedEffect(Unit) { s.player.setQueue(listOf(Samples.article.id, Samples.episode.id)) }
+        LibraryScreen(s, n)
+    }
+
     @Test fun episode() = shoot("item-episode") { s, n -> ItemScreen(s, n, Samples.episode.id) }
 
     @Test fun article() = shoot("item-article") { s, n -> ItemScreen(s, n, Samples.article.id) }

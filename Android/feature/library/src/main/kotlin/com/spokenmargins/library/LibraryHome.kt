@@ -71,6 +71,7 @@ import com.spokenmargins.design.MarginTheme
 internal fun LibraryHome(services: Services, navigator: Navigator) {
     var openCollection by rememberSaveable { mutableStateOf<String?>(null) }
     var showingTrash by rememberSaveable { mutableStateOf(false) }
+    var showingQueue by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val actions = remember(services) { Actions(services, scope, snackbar) }
@@ -93,6 +94,10 @@ internal fun LibraryHome(services: Services, navigator: Navigator) {
         Box(Modifier.padding(padding).fillMaxSize()) {
             val group = groups.find { it.collection.id == openCollection }
             when {
+                showingQueue -> {
+                    BackHandler { showingQueue = false }
+                    QueuePage(navigator, actions, queuedRows(player.queue, rows), base) { showingQueue = false }
+                }
                 showingTrash -> {
                     BackHandler { showingTrash = false }
                     TrashPage(services, actions) { showingTrash = false }
@@ -103,7 +108,7 @@ internal fun LibraryHome(services: Services, navigator: Navigator) {
                 }
                 else -> LibraryList(
                     services.library, navigator, actions, items == null, rows, groups, base, player.queue,
-                    openCollection = { openCollection = it }, openTrash = { showingTrash = true }, addTo = { adding = it },
+                    openCollection = { openCollection = it }, openTrash = { showingTrash = true }, openQueue = { showingQueue = true }, addTo = { adding = it },
                 )
             }
         }
@@ -123,6 +128,7 @@ private fun LibraryList(
     queue: List<String>,
     openCollection: (String) -> Unit,
     openTrash: () -> Unit,
+    openQueue: () -> Unit,
     addTo: (List<String>) -> Unit,
 ) {
     val context = LocalContext.current
@@ -173,6 +179,7 @@ private fun LibraryList(
                 IconButton(onClick = { overflow = true }) { Icon(Icons.Outlined.MoreVert, "Library options") }
                 ActionMenu(overflow, { overflow = false }, listOf(
                     MenuAction("Select items", enabled = selectable.isNotEmpty()) { selecting = true },
+                    MenuAction("Play queue", run = openQueue),
                     MenuAction("Recently Deleted", run = openTrash),
                 ))
             }
@@ -209,6 +216,8 @@ private fun LibraryList(
                     }
                 }
             }
+            val queued = queuedRows(queue, rows)
+            if (queued.isNotEmpty() && !selecting) item(key = "queue") { QueueSummary(queued, openQueue) }
             if (grouped && !selecting) {
                 items(groups, key = { "collection:" + it.collection.id }) { group ->
                     CollectionListRow(group, actions) { openCollection(group.collection.id) }

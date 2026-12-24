@@ -73,5 +73,14 @@ internal class Actions(private val services: Services, private val scope: Corout
     fun download(id: String) = run { services.library.download(id) }
     fun removeDownload(id: String) = run { services.library.removeDownload(id) }
 
+    fun setAssignment(collectionId: String, itemId: String?) = run { services.library.setAssignment(collectionId, itemId) }
+
+    fun playNow(id: String) = run {
+        services.player.setQueue(services.player.state.value.queue.filterNot { it == id })
+        services.player.play(id)
+    }
+
+    fun setQueue(ids: List<String>) = run { services.player.setQueue(ids) }
+
     fun saveCollection(id: String?, name: String, itemIds: List<String>) = run { services.library.saveCollection(id, name, itemIds) }
 }

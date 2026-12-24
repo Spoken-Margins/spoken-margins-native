@@ -3,6 +3,10 @@ package com.spokenmargins.library
 import com.spokenmargins.contracts.LibraryListing
 import com.spokenmargins.contracts.LibraryQuery
 import com.spokenmargins.contracts.LibraryRepository
+import com.spokenmargins.contracts.ListeningPlace
+import com.spokenmargins.contracts.ListeningPlaces
+import com.spokenmargins.contracts.ListeningSession
+import com.spokenmargins.contracts.fakes.Samples
 import com.spokenmargins.contracts.Services
 import com.spokenmargins.contracts.fakes.FakeLibrary
 import com.spokenmargins.contracts.fakes.FakeServices
@@ -31,4 +35,12 @@ class QueryingLibrary(val fake: FakeLibrary) : LibraryRepository by fake {
 
 class QueryingServices(val fakes: FakeServices = FakeServices()) : Services by fakes {
     override val library = QueryingLibrary(fakes.library)
+    override val places = object : ListeningPlaces {
+        override suspend fun place(itemId: String) = ListeningPlace()
+        override suspend fun save(itemId: String, sessionId: String?, mediaTimeMs: Long?, charStart: Int?, durationMs: Long?, speed: Float?, ended: Boolean) =
+            ListeningPlace()
+        override suspend fun sessions(itemId: String) =
+            listOf(ListeningSession("s1", updatedAt = "2026-12-01T10:00:00Z", percent = 60, mediaTimeMs = 1_500_000, marginCount = 2))
+                .takeIf { itemId == Samples.episode.id }.orEmpty()
+    }
 }

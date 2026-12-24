@@ -248,6 +248,17 @@ fun marginsSpoken(row: LibraryRow): String? {
 // ---- Collections ----
 
 data class CollectionRow(val collection: ItemCollection, val members: List<LibraryRow>) {
+    /** Set when the assignment is still in the Library; it is then the first member. */
+    val assignment: LibraryRow? get() = members.firstOrNull { it.id == collection.assignmentItemId }
+
+    /** The words over a row when the assignment leads. */
+    fun caption(index: Int): String? = when {
+        assignment == null -> null
+        index == 0 -> "Assignment"
+        index == 1 -> if (members.size == 2) "Reading" else "Readings"
+        else -> null
+    }
+
     val finished get() = members.count { it.item.finished }
 
     /** The first unfinished member from the top, or the first one when all are finished. */
@@ -275,5 +286,7 @@ data class CollectionRow(val collection: ItemCollection, val members: List<Libra
 /** The collection's items in its own order; ids no longer in the Library are left out. */
 fun collectionRows(collections: List<ItemCollection>, rows: List<LibraryRow>): List<CollectionRow> {
     val byId = rows.associateBy { it.id }
-    return collections.map { CollectionRow(it, it.itemIds.mapNotNull(byId::get)) }.sortedWith { a, b -> naturalCompare(a.collection.name, b.collection.name) }
+    return collections.map { collection ->
+        CollectionRow(collection, collection.itemIds.mapNotNull(byId::get).sortedByDescending { it.id == collection.assignmentItemId })
+    }.sortedWith { a, b -> naturalCompare(a.collection.name, b.collection.name) }
 }

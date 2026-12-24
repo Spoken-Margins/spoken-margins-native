@@ -57,7 +57,13 @@ data class LibraryItem(
 }
 
 @Serializable
-data class ItemCollection(val id: String, val name: String, val itemIds: List<String> = emptyList())
+data class ItemCollection(
+    val id: String,
+    val name: String,
+    val itemIds: List<String> = emptyList(),
+    /** The member that sets the work for the others, shown first. */
+    val assignmentItemId: String? = null,
+)
 
 /** One paragraph, heading or figure of a text item. Offsets are UTF-16, the same as Kotlin's and the packets'. */
 @Serializable
@@ -158,6 +164,8 @@ data class ListeningSession(
     val finished: Boolean = false,
     val mediaTimeMs: Long? = null,
     val marginCount: Int = 0,
+    /** For a text session: where it stands, in [ItemText.text]'s UTF-16 offsets. */
+    val charStart: Int? = null,
 )
 
 /** The listener's saved places, in the iPhone's session records. The player loads one to start and saves as it plays. */
@@ -206,6 +214,9 @@ interface LibraryRepository {
     suspend fun deleteForever(itemIds: List<String>)
     suspend fun saveCollection(id: String?, name: String, itemIds: List<String>): ItemCollection
     suspend fun deleteCollection(id: String)
+
+    /** Names the collection's assignment, or clears it with null. */
+    suspend fun setAssignment(collectionId: String, itemId: String?) {}
     suspend fun download(itemId: String)
     suspend fun removeDownload(itemId: String)
 }

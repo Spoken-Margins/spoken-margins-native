@@ -3,6 +3,9 @@ package com.spokenmargins.contracts
 /** Everything a screen can reach. `:app` builds the real one; tests and previews use [com.spokenmargins.contracts.fakes.FakeServices]. */
 interface Services {
     val library: LibraryRepository
+
+    /** Saved listening places and past sessions. Null where nothing keeps them. */
+    val places: ListeningPlaces? get() = null
     val importer: Importer
     val following: FollowingRepository
     val margins: MarginsRepository
