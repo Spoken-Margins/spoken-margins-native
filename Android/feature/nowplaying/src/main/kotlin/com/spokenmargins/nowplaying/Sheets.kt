@@ -80,15 +80,32 @@ fun SpeedSheet(speed: Float, pick: (Float) -> Unit) = SheetColumn("Speed") {
     }
 }
 
-/** Minutes only; the whole-chapter and whole-item choices wait for the player to offer them. */
+sealed interface SleepChoice {
+    data class Minutes(val minutes: Int) : SleepChoice
+    data class AtEnd(val ofChapter: Boolean) : SleepChoice
+    data object Extend : SleepChoice
+    data object Off : SleepChoice
+}
+
+/** [mode] is "chapter" or "item" while the timer waits for that end. [noun] is what the listener calls the item. */
 @Composable
-fun SleepSheet(remainingMs: Long?, pick: (Int?) -> Unit) = SheetColumn("Sleep Timer") {
-    remainingMs?.let { Text("Pauses in ${minutesLeft(it)}", color = MarginTheme.colors.secondaryText) }
-    for (minutes in listOf(15, 30, 45, 60)) Line("$minutes minutes") { pick(minutes) }
-    if (remainingMs != null) {
-        Line("Add 15 minutes") { pick(((remainingMs + 59_999) / 60_000).toInt() + 15) }
-        Line("Turn off") { pick(null) }
+fun SleepSheet(remainingMs: Long?, mode: String?, noun: String, hasChapters: Boolean, pick: (SleepChoice) -> Unit) =
+    SheetColumn("Sleep Timer") {
+        sleepWords(remainingMs, mode, noun)?.let { Text(it, color = MarginTheme.colors.secondaryText) }
+        for (minutes in listOf(15, 30, 45, 60)) Line("$minutes minutes") { pick(SleepChoice.Minutes(minutes)) }
+        if (hasChapters) Line("End of chapter") { pick(SleepChoice.AtEnd(ofChapter = true)) }
+        Line("End of $noun") { pick(SleepChoice.AtEnd(ofChapter = false)) }
+        if (remainingMs != null || mode != null) {
+            Line("Add 15 minutes") { pick(SleepChoice.Extend) }
+            Line("Turn off") { pick(SleepChoice.Off) }
+        }
     }
+
+fun sleepWords(remainingMs: Long?, mode: String?, noun: String): String? = when {
+    mode == "chapter" -> "Pauses at the end of the chapter"
+    mode == "item" -> "Stops at the end of the $noun"
+    remainingMs != null -> "Sleep in ${minutesLeft(remainingMs)}"
+    else -> null
 }
 
 @Composable

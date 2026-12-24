@@ -1,0 +1,182 @@
+package com.spokenmargins.nowplaying
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
+import com.github.takahirom.roborazzi.captureRoboImage
+import com.spokenmargins.contracts.ItemKind
+import com.spokenmargins.contracts.PlayerState
+import com.spokenmargins.contracts.SkimPlan
+import com.spokenmargins.contracts.fakes.FakeNavigator
+import com.spokenmargins.contracts.fakes.FakeServices
+import com.spokenmargins.contracts.fakes.Samples
+import com.spokenmargins.design.SpokenMarginsTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w411dp-h891dp-xhdpi")
+class NowPlayingScreenTest {
+    @get:Rule val compose = createComposeRule()
+    private val services = FakeServices()
+    private val navigator = FakeNavigator()
+    private val pictures = mutableListOf<String>()
+
+    private fun show(dark: Boolean = false, fontScale: Float = 1f, content: @Composable () -> Unit) {
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density.density, fontScale),
+                LocalPictures provides PictureSource { url, _ ->
+                    pictures += url
+                    Bitmap.createBitmap(320, 180, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF7A8F85.toInt()) }
+                },
+            ) { SpokenMarginsTheme(dark) { Surface(color = MaterialTheme.colorScheme.background) { content() } } }
+        }
+        compose.waitForIdle()
+    }
+
+    private fun screen(pane: Pane = Pane.Now): @Composable () -> Unit = { NowPlayingScreen(services, navigator, pane) }
+
+    private fun reading() {
+        services.player.state.value = PlayerState(Samples.article.id, Samples.article.title, "Harbour Notes", kind = ItemKind.Text,
+            playing = true, positionMs = 3_000, durationMs = 41_000, spokenStart = 23, spokenEnd = 51)
+    }
+
+    private fun bounds(description: String): Rect = compose.onNodeWithContentDescription(description).fetchSemanticsNode().boundsInRoot
+
+    private fun shoot(name: String, dark: Boolean, scale: Float, content: @Composable () -> Unit) {
+        show(dark, scale, content)
+        val suffix = when { scale > 1f -> "large"; dark -> "dark"; else -> "light" }
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name-$suffix.png")
+    }
+
+    @Test fun episodeLight() = shoot("episode", false, 1f, screen())
+    @Test fun episodeDark() = shoot("episode", true, 1f, screen())
+    @Test fun episodeLarge() = shoot("episode", false, 2f, screen())
+    @Test fun readingLight() { reading(); shoot("reading", false, 1f, screen()) }
+    @Test fun readingDark() { reading(); shoot("reading", true, 1f, screen()) }
+    @Test fun readingLarge() { reading(); shoot("reading", false, 2f, screen()) }
+    @Test fun timelineLight() { reading(); shoot("timeline", false, 1f, screen(Pane.Timeline)) }
+    @Test fun timelineDark() { reading(); shoot("timeline", true, 1f, screen(Pane.Timeline)) }
+    @Test fun timelineLarge() { reading(); shoot("timeline", false, 2f, screen(Pane.Timeline)) }
+    @Test fun episodeTimelineLight() = shoot("timeline-episode", false, 1f, screen(Pane.Timeline))
+    @Test fun miniLight() = shoot("mini", false, 1f) { MiniPlayer(services, navigator) }
+    @Test fun miniDark() = shoot("mini", true, 1f) { MiniPlayer(services, navigator) }
+    @Test fun miniLarge() = shoot("mini", false, 2f) { MiniPlayer(services, navigator) }
+
+    private fun sheets(): @Composable () -> Unit = {
+        Column {
+            SpeedSheet(1.25f) {}
+        }
+    }
+    private fun sleep(): @Composable () -> Unit = { SleepSheet(12 * 60_000L, null, "episode", true) {} }
+    private fun map(): @Composable () -> Unit = {
+        MapSheet(services.maps.outlines.getValue(Samples.article.id), object : MapActions {
+            override suspend fun build() {}
+            override suspend fun prompt() = ""
+            override suspend fun paste(response: String) {}
+            override suspend fun repairPrompt(response: String, error: String) = ""
+        })
+    }
+    private fun queue(): @Composable () -> Unit = {
+        QueueSheet(listOf(Samples.article.id, Samples.paper.id),
+            { id -> services.library.items.value.first { it.id == id }.title }, {}, {})
+    }
+    private fun chapters(): @Composable () -> Unit = {
+        ChaptersSheet(services.maps.outlines.getValue(Samples.episode.id).chapters, ItemKind.Audio, 0, "c2") {}
+    }
+
+    @Test fun speedSheetLarge() = shoot("sheet-speed", false, 2f, sheets())
+    @Test fun sleepSheetLight() = shoot("sheet-sleep", false, 1f, sleep())
+    @Test fun sleepSheetDark() = shoot("sheet-sleep", true, 1f, sleep())
+    @Test fun sleepSheetLarge() = shoot("sheet-sleep", false, 2f, sleep())
+    @Test fun mapSheetLight() = shoot("sheet-map", false, 1f, map())
+    @Test fun mapSheetDark() = shoot("sheet-map", true, 1f, map())
+    @Test fun mapSheetLarge() = shoot("sheet-map", false, 2f, map())
+    @Test fun queueSheetLight() = shoot("sheet-queue", false, 1f, queue())
+    @Test fun queueSheetDark() = shoot("sheet-queue", true, 1f, queue())
+    @Test fun queueSheetLarge() = shoot("sheet-queue", false, 2f, queue())
+    @Test fun chaptersSheetLight() = shoot("sheet-chapters", false, 1f, chapters())
+    @Test fun chaptersSheetDark() = shoot("sheet-chapters", true, 1f, chapters())
+    @Test fun chaptersSheetLarge() = shoot("sheet-chapters", false, 2f, chapters())
+
+    @Test fun picturesLoadOnlyWhenTheTimelineOpens() {
+        reading()
+        show(content = screen())
+        assertEquals(emptyList<String>(), pictures)
+        compose.onNodeWithText("Timeline").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("https://example.com/clock.jpg"), pictures)
+    }
+
+    /** A status line, a notice or a playing Margin arrives on its own; no control may move for it (#6478). */
+    @Test fun controlsStayPutWhenThingsArrive() {
+        show(content = screen())
+        val controls = listOf("Back 15 seconds", "Forward 30 seconds", "Write a Margin", "Position")
+        val before = controls.map(::bounds)
+        services.player.state.value = services.player.state.value.copy(
+            sleepTimerEndsAtMs = System.currentTimeMillis() + 600_000, notice = "Paused at the end of the chapter.",
+            playingMarginId = "margin-1", error = "No connection.")
+        compose.waitForIdle()
+        compose.onNodeWithText("Stop").assertExists()
+        assertEquals(before, controls.map(::bounds))
+    }
+
+    @Test fun transportDrivesThePlayer() {
+        show(content = screen())
+        compose.onNodeWithContentDescription("Back 15 seconds").performClick()
+        assertEquals(867_000, services.player.state.value.positionMs)
+        compose.onNodeWithContentDescription("Next chapter").performClick()
+        assertEquals(1_500_000, services.player.state.value.positionMs)
+        compose.onNodeWithContentDescription("Pause").performClick()
+        assertEquals(false, services.player.state.value.playing)
+        compose.onNodeWithText("Record a Margin").performScrollTo().performClick()
+        assertEquals(listOf("capture:false:null"), navigator.calls)
+    }
+
+    @Test fun skimReadsTheSummaryGoesOnAndCanComeBack() {
+        services.maps.outlines[Samples.episode.id] = services.maps.outlines.getValue(Samples.episode.id).let { outline ->
+            outline.copy(chapters = outline.chapters.map { it.copy(scene = true) })
+        }
+        services.maps.skimPlan = SkimPlan("Salt was taxed on the road.", "The salt roads", destinationMs = 1_500_000)
+        val spoken = mutableListOf<String>()
+        show {
+            CompositionLocalProvider(LocalSpeaker provides object : SummarySpeaker {
+                override suspend fun speak(text: String) { spoken += text }
+                override fun stop() {}
+                override fun close() {}
+            }) { NowPlayingScreen(services, navigator) }
+        }
+        compose.onNodeWithText("Skim ahead").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("Salt was taxed on the road."), spoken)
+        assertEquals(1_500_000 to true, services.player.state.value.let { it.positionMs.toInt() to it.playing })
+        compose.onNodeWithText("Go back").performClick()
+        assertEquals(882_000, services.player.state.value.positionMs)
+    }
+
+    @Test fun closingTheMiniPlayerEndsTheSession() {
+        show { MiniPlayer(services, navigator) }
+        compose.onNodeWithContentDescription("Close player").performClick()
+        compose.waitForIdle()
+        assertEquals(null, services.player.state.value.itemId)
+    }
+}

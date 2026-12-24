@@ -121,7 +121,6 @@ fun NowPlayingScreen(services: Services, navigator: Navigator, startPane: Pane =
         override fun jump(at: Long) = jump(at)
         override fun playMargin(margin: Margin) {
             services.player.playMargin(margin.id)
-            if (!margin.heard) scope.launch { services.margins.markHeard(margin.id) }
         }
         override fun openMargin(margin: Margin) = navigator.openMargin(margin.id)
         override fun share(margin: Margin) = navigator.openShare(itemId, listOf(margin.id))
@@ -176,14 +175,21 @@ fun NowPlayingScreen(services: Services, navigator: Navigator, startPane: Pane =
     if (sheet != Open.Nothing) Sheet({ sheet = Open.Nothing }) {
         when (sheet) {
             Open.Speed -> SpeedSheet(state.speed) { services.player.setSpeed(it); sheet = Open.Nothing }
-            Open.Sleep -> SleepSheet(sleepRemaining(state)) { services.player.setSleepTimer(it); sheet = Open.Nothing }
+            Open.Sleep -> SleepSheet(sleepRemaining(state), state.sleepMode, noun(kind), outline.chapters.size > 1) {
+                when (it) {
+                    is SleepChoice.Minutes -> services.player.setSleepTimer(it.minutes)
+                    is SleepChoice.AtEnd -> services.player.sleepAtEnd(it.ofChapter)
+                    SleepChoice.Extend -> services.player.extendSleepTimer()
+                    SleepChoice.Off -> services.player.setSleepTimer(null)
+                }
+                sheet = Open.Nothing
+            }
             Open.Chapters -> ChaptersSheet(outline.chapters, kind, textLength, chapter?.id) { jump(it); sheet = Open.Nothing }
             Open.Queue -> QueueSheet(
                 state.queue, title = { id -> library.find { it.id == id }?.title ?: "An item no longer here" },
                 set = services.player::setQueue,
                 playNow = { id ->
                     sheet = Open.Nothing
-                    services.player.setQueue(state.queue - id)
                     scope.launch { services.player.play(id) }
                 },
             )
@@ -197,6 +203,8 @@ fun NowPlayingScreen(services: Services, navigator: Navigator, startPane: Pane =
         }
     }
 }
+
+private fun noun(kind: ItemKind) = if (kind == ItemKind.Audio) "episode" else "article"
 
 @Composable
 private fun NothingPlaying(navigator: Navigator) {
@@ -242,9 +250,11 @@ private fun Floating(services: Services, state: PlayerState, kind: ItemKind, pan
                      skim: SkimState, actions: TimelineActions, modifier: Modifier) {
     var dismissed by remember(state.itemId) { mutableStateOf(emptySet<String>()) }
     val playing = margins.find { it.id == state.playingMarginId }
+    val arrived = margins.find { it.id == state.arrivedMarginId }
     val near = nearbyMargins(margins, kind, state, text).firstOrNull { it.id !in dismissed }
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 64.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         state.error?.let { FloatCard(it) {} }
+        state.notice?.let { FloatCard(it) { TextButton(services.player::dismissNotice) { Text("OK") } } }
         skim.message?.let { FloatCard(it) { TextButton(skim::cancel) { Text("OK") } } }
         skim.card?.let { card ->
             FloatCard(listOfNotNull(card.plan.title, card.plan.summary).joinToString(". ")) {
@@ -257,6 +267,12 @@ private fun Floating(services: Services, state: PlayerState, kind: ItemKind, pan
             FloatCard("Playing $who. ${playing?.text.orEmpty()}".trim()) {
                 TextButton(services.player::stopMargin) { Text("Stop") }
                 playing?.let { TextButton({ actions.answer(it) }) { Text("Answer") } }
+            }
+        } else if (arrived != null && arrived.id !in dismissed) {
+            // A written Margin of the listener's own that playback has just reached.
+            FloatCard("Your Margin: ${arrived.text.orEmpty()}") {
+                TextButton({ actions.openMargin(arrived) }) { Text("Open") }
+                IconButton({ dismissed = dismissed + arrived.id }) { Icon(Icons.Outlined.Close, contentDescription = "Hide this Margin") }
             }
         } else if (near != null && pane == Pane.Now && skim.card == null) {
             val who = near.senderName?.let { "Margin from $it" } ?: "Your Margin"
@@ -353,12 +369,13 @@ private fun Dock(services: Services, navigator: Navigator, state: PlayerState, k
             player.skip(settings.skipForwardSeconds * 1000L)
         }
         IconButton({ open(Open.Sleep) }) {
-            Icon(Icons.Outlined.Bedtime, contentDescription = if (state.sleepTimerEndsAtMs != null) "Sleep timer, on" else "Sleep timer")
+            val on = state.sleepTimerEndsAtMs != null || state.sleepMode != null
+            Icon(Icons.Outlined.Bedtime, contentDescription = if (on) "Sleep timer, on" else "Sleep timer")
         }
     }
     // Its room is kept whether or not a timer runs, so nothing moves when one starts or ends.
     Text(
-        sleepRemaining(state)?.let { "Sleep in ${minutesLeft(it)}" } ?: " ",
+        sleepWords(sleepRemaining(state), state.sleepMode, noun(kind)) ?: " ",
         Modifier.fillMaxWidth(), style = MaterialTheme.typography.labelMedium,
         textAlign = androidx.compose.ui.text.style.TextAlign.End,
     )
@@ -426,6 +443,7 @@ fun MiniPlayer(services: Services, navigator: Navigator) {
                 }
                 IconButton({ navigator.openCapture() }) { Icon(Icons.Outlined.Mic, contentDescription = "Record a Margin", tint = MarginTheme.colors.coral) }
                 PlayButton(state, Modifier.size(48.dp)) { if (state.playing) services.player.pause() else services.player.resume() }
+                IconButton(services.player::close, Modifier.padding(start = 4.dp)) { Icon(Icons.Outlined.Close, contentDescription = "Close player") }
             }
         }
     }
