@@ -10,7 +10,7 @@
    "version": "1939ad2-q8f16",
    "runtime": {
     "name": "onnxruntime",
-    "version": "1.32.0"
+    "version": "1.28.0"
    },
    "minimumIOSVersion": "26.0",
    "minimumMemoryMegabytes": 4096,

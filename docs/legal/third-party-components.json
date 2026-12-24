@@ -740,6 +740,20 @@
       "note": "Compiled into the Android app only, because Android gives apps no SQLite library. Android/scripts/setup.sh takes the source from the better-sqlite3 13.2.0 npm package and checks its hash."
     },
     {
+      "id": "kokoro-onnx",
+      "name": "Kokoro-82M voice (ONNX, 8-bit weights) and misaki's English dictionaries",
+      "version": "onnx-community/Kokoro-82M-v1.0-ONNX at 1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+      "license": "Apache-2.0",
+      "distribution": "downloaded",
+      "by": "hexgrad; ONNX build by the onnx-community organisation on Hugging Face",
+      "source": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX",
+      "paths": [
+        "Android/core/voices/src/main/assets"
+      ],
+      "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0",
+      "note": "Downloaded by the Android app only, when the listener asks, each file pinned by sha256 in android-voices.json. misaki's us_gold.json and us_silver.json (hexgrad, Apache-2.0) come with it."
+    },
+    {
       "id": "android-libraries",
       "name": "Android app libraries (AndroidX, Kotlin, OkHttp, jsoup, PdfBox-Android, ONNX Runtime)",
       "version": "see Android/gradle/libs.versions.toml",

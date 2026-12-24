@@ -22,7 +22,12 @@ configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configu
     exclude(group = "com.microsoft.onnxruntime", module = "onnxruntime-android")
 }
 
+// The very file the app ships, for OnnxPrivacyTest to look inside.
+val onnxAndroid = libs.onnxruntime.asProvider()
+val shippedOnnx: Configuration = configurations.detachedConfiguration(onnxAndroid.get()).also { it.isTransitive = false }
+
 tasks.withType<Test>().configureEach {
+    systemProperty("sm.onnxAar", shippedOnnx.singleFile.path)
     systemProperty("smcore.path", rootDir.resolve("bridge/.build/debug/libsmcore.so").path)
     systemProperty("sm.resources", appResources.path)
     // The downloaded voices' models, when they have been fetched (see DownloadedVoiceModelsTest).
