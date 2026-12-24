@@ -1,0 +1,6 @@
+# ZIPFoundation asks pkg-config for zlib. On an Android build the answer must not be the host's library folder.
+Name: zlib
+Description: Android's own zlib, from the NDK sysroot
+Version: 1.3
+Libs: -lz
+Cflags:
