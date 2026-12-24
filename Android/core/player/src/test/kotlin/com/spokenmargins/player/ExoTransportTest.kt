@@ -52,6 +52,22 @@ class ExoTransportTest {
         }
     }
 
+    /** Listen Back's episode is a mono 16-bit WAV on disk. */
+    @Test fun aWavFileLoadsAsARecordingWithItsLength() {
+        val scope = CoroutineScope(Dispatchers.Main + Job())
+        val file = File.createTempFile("episode", ".wav").apply { deleteOnExit() }
+        writeWav(file, 24_000, ShortArray(48_000))
+        val transport = ExoTransport(RuntimeEnvironment.getApplication(), scope, FakeNarration())
+        try {
+            transport.load(Source.Recording("listen-back", file.path, 0), 500)
+            await { transport.durationMs == 2_000L }
+            assertEquals(500, transport.positionMs)
+        } finally {
+            transport.release()
+            scope.cancel()
+        }
+    }
+
     @Test fun narrationBecomesAFileOnTheListenersClockAndStopClearsIt() {
         val scope = CoroutineScope(Dispatchers.Main + Job())
         val cache = File.createTempFile("narration", "").apply { delete() }
