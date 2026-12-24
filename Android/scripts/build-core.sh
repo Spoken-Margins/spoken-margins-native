@@ -14,12 +14,14 @@ for abi in "${@:-host}"; do
     *) echo "unknown ABI $abi" >&2; exit 2 ;;
   esac
   triple="$arch-unknown-linux-android28"
-  SM_ANDROID=1 swift build -c release --product smcore --scratch-path .build/android \
-    --swift-sdk "swift-$SM_SWIFT_VERSION-RELEASE_android" --triple "$triple" --static-swift-stdlib
+  # An empty pkg-config path: the host's zlib entry would put this computer's own libraries on the phone's link line.
+  build=(env SM_ANDROID=1 PKG_CONFIG_LIBDIR=/nonexistent swift build -c release --product smcore --scratch-path ".build/android-$abi"
+    --swift-sdk "swift-$SM_SWIFT_VERSION-RELEASE_android" --triple "$triple" --static-swift-stdlib)
+  "${build[@]}"
   out="$ROOT/Android/core/bridge/src/main/jniLibs/$abi"
   mkdir -p "$out"
   bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
-  "$bin/bin/llvm-strip" --strip-unneeded -o "$out/libsmcore.so" ".build/android/$triple/release/libsmcore.so"
+  "$bin/bin/llvm-strip" --strip-unneeded -o "$out/libsmcore.so" "$("${build[@]}" --show-bin-path)/libsmcore.so"
   cp "$bin/sysroot/usr/lib/$arch-linux-android/libc++_shared.so" "$out/"
   ls -lh "$out" | tail -2
 done

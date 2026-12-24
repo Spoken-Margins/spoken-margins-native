@@ -1,6 +1,8 @@
 package com.spokenmargins.bridge
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
@@ -40,10 +42,15 @@ object SwiftCore {
     @Serializable
     private data class Open(val filesDir: String, val cacheDir: String, val caBundle: String?)
 
-    /** Opens the Library. Call once at launch, before anything else. */
-    suspend fun open(filesDir: File, cacheDir: File) {
+    private val opening = Mutex()
+    private var openedFiles: File? = null
+
+    /** Opens the Library. Anything that can start the process (a screen, a service, a worker) calls it first; later calls return at once. */
+    suspend fun open(filesDir: File, cacheDir: File) = opening.withLock {
+        if (openedFiles == filesDir) return@withLock
         val bundle = withContext(Dispatchers.IO) { writeRootCertificates(File(cacheDir, "roots.pem").apply { parentFile?.mkdirs() }) }
         call<Open, JsonObject>("core.open", Open(filesDir.path, cacheDir.path, bundle?.path))
+        openedFiles = filesDir
     }
 
     private fun writeRootCertificates(into: File): File? {

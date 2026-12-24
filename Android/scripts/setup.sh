@@ -46,9 +46,16 @@ sqlite_source() {
   cp "$TMP/package/deps/sqlite3/sqlite3.c" "$into/"
 }
 
+# What Swift on Ubuntu 24.04 needs (swift.org/install/linux), and the SQLite headers of a host build.
+packages=(unzip libsqlite3-dev libstdc++-13-dev libcurl4-openssl-dev libxml2-dev zlib1g-dev libncurses-dev pkg-config)
+if ! dpkg -s "${packages[@]}" >/dev/null 2>&1; then
+  apt-get update -qq || true  # one unreachable extra source must not stop the rest
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${packages[@]}" >/dev/null
+fi
 android & a=$!
 swift_tools & s=$!
 sqlite_source & q=$!
-dpkg -s libsqlite3-dev >/dev/null 2>&1 || apt-get install -y libsqlite3-dev >/dev/null
 wait $a; wait $s; wait $q
+# Points the Swift SDK at the NDK's headers and libraries.
+bash "$(ls -d "$HOME"/.swiftpm/swift-sdks/swift-"$SM_SWIFT_VERSION"-RELEASE_android.artifactbundle/swift-android)/scripts/setup-android-sdk.sh" >/dev/null
 echo "Ready. Run: source Android/scripts/env.sh"

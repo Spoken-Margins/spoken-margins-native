@@ -27,6 +27,6 @@ class AppServices(private val context: Context) : Services {
         (context.applicationContext as? android.app.Application)?.let(notes::startWritingWhileInFront)
     }
 
-    /** Opens the Library. Screens wait for it. */
+    /** Opens the Library once per process. Screens and services wait for it. */
     suspend fun open() = SwiftCore.open(context.filesDir, context.cacheDir)
 }
