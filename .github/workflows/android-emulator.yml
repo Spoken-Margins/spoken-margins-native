@@ -78,10 +78,11 @@ jobs:
           source Android/scripts/env.sh
           image='system-images;android-34;default;x86_64'
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator "$image" >/dev/null
+          # One folder for both tools, which otherwise may not agree on where a virtual phone lives.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n sm -k "$image" -d pixel_6
-          config="$HOME/.android/avd/sm.avd/config.ini"
-          [ -f "$config" ] || config="${XDG_CONFIG_HOME:-$HOME/.config}/.android/avd/sm.avd/config.ini"
-          printf 'hw.ramSize=4096\ndisk.dataPartition.size=8G\n' >> "$config"
+          printf 'hw.ramSize=4096\ndisk.dataPartition.size=8G\n' >> "$ANDROID_AVD_HOME/sm.avd/config.ini"
           # A sound output and a (silent) microphone for the emulator to open.
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=emulator >/dev/null
@@ -90,7 +91,7 @@ jobs:
           mkdir -p artifacts/android-emulator
           QEMU_AUDIO_DRV=pa nohup "$ANDROID_HOME/emulator/emulator" -avd sm -no-window -no-boot-anim -no-snapshot \
             -gpu swiftshader_indirect -allow-host-audio > artifacts/android-emulator/emulator.txt 2>&1 &
-          adb wait-for-device
+          timeout 300 adb wait-for-device || { cat artifacts/android-emulator/emulator.txt; exit 1; }
           for _ in $(seq 300); do
             [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
             sleep 2

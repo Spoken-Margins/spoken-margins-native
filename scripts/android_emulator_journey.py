@@ -97,11 +97,22 @@ class Journey:
         stem.with_suffix(".png").write_bytes(adb("exec-out", "screencap", "-p", binary=True, check=False))
         stem.with_suffix(".xml").write_text(self.last)
 
-    def screen(self):
+    def dump(self):
         shell("rm", "-f", "/sdcard/ui.xml", check=False)
-        shell("uiautomator", "dump", "/sdcard/ui.xml", check=False)  # fails while the screen is moving
+        shell("uiautomator", "dump", "/sdcard/ui.xml", check=False)
         xml = adb("exec-out", "cat", "/sdcard/ui.xml", check=False)
-        if not xml.startswith("<?xml"):
+        return xml if xml.startswith("<?xml") else None
+
+    def screen(self):
+        xml = self.dump()
+        now = None if xml else self.session()
+        if now and now[0] == "PLAYING":
+            # A dump needs a screen that holds still, and the playing position moves it four times a second. No control
+            # changes place on a pause, so what is read here can be tapped once it plays again.
+            shell("input", "keyevent", "KEYCODE_MEDIA_PAUSE")
+            xml = self.dump()
+            shell("input", "keyevent", "KEYCODE_MEDIA_PLAY")
+        if not xml:
             return []
         self.last = xml
         seen = nodes(xml)
@@ -161,10 +172,8 @@ class Journey:
 
         self.say("2. Press Play")
         self.open_app()
-        # A first run offers what was just shared; after the tour it is in the Library.
-        start = self.tap(f"Play {TITLE}.*", re.escape(TITLE))
-        if not start[1].startswith("Play "):
-            self.tap("Start listening")
+        # A first run offers what was just shared.
+        self.tap(re.escape(f"Play {TITLE}"))  # the button: the title above it is not tappable
         self.moves()
         self.wait("Record a Margin")
         self.shot("playing")
@@ -205,7 +214,7 @@ class Journey:
         self.shot("margins")
         self.tap("Library")
         self.tap(re.escape(TITLE))
-        self.tap("Continue", "Play")  # "Start listening" here would mean the place was lost
+        self.tap("Continue")  # "Start listening" here would mean the place was lost
         resumed = self.playing()
         # The narration's clock is estimated up to where it starts, so the two readings differ; the start does not pass.
         if resumed < place * 0.6:
