@@ -1150,6 +1150,20 @@ final class PlaybackPaneSwitchReachTests: XCTestCase {
                                                    ("friends' Margins", { self.makePodcastModelWithMargins() })])
     }
 
+    /// As the desk had it: playing, a friend's card up, their next Margin seconds ahead, so the pill counts down.
+    func testChangingTheTextSizeWhilePlayingUpToAFriendsMarginComesToRest() async throws {
+        try await assertTextSizeChangesComeToRest([("playing up to a friend's Margin", {
+            let model = self.makePodcastModelWithMargins(friendLabel: "Ada", firstFriendMs: 1_225_000)
+            let layer = model.selectedItem.importedCommentaryLayers[0]
+            let record = model.selectedItem.importedCommentaryInterjections[layer.id]![0]
+            model.pendingImportedCommentary = ImportedCommentaryPrompt(layer: layer, interjection: record, index: 1, count: 2)
+            var snapshot = model.snapshot
+            snapshot.status = .playing
+            model.snapshot = snapshot
+            return model
+        })])
+    }
+
     private func assertTextSizeChangesComeToRest(_ builds: [(name: String, build: () -> Gate1AppModel)]) async throws {
         let largest = UIContentSizeCategory.accessibilityExtraExtraExtraLarge
         let steps: [UIContentSizeCategory] = [largest, .large, .accessibilityLarge, largest]
