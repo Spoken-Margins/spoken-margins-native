@@ -24,7 +24,7 @@ extensions.configure<ApplicationExtension> {
 
 dependencies {
     for (name in listOf("bridge", "data", "design", "player", "voices", "recording")) implementation(project(":core:$name"))
-    for (name in listOf("library", "importing", "following", "nowplaying", "margins", "sharing", "settings", "notes", "friends", "firstrun"))
+    for (name in listOf("library", "importing", "following", "nowplaying", "margins", "sharing", "settings", "notes", "friends", "firstrun", "widgets"))
         implementation(project(":feature:$name"))
     implementation(libs.navigation.compose)
     testImplementation(libs.junit)
