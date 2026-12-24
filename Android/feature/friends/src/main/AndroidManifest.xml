@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Merged into the app's activity, which hands the address to Navigator.openPacket. -->
+        <activity android:name="com.spokenmargins.app.MainActivity" android:exported="true">
+            <!-- Verified only once the site serves assetlinks.json for this app; until then Android offers a choice. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="spokenmargins.com" />
+                <data android:host="spokenmargins.proximitytoprogress.com" />
+                <data android:pathPrefix="/l/" />
+            </intent-filter>
+            <!-- A `.spokenmargins` file from Messages, mail or Files, which rarely knows its type. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/vnd.spokenmargins.package+zip" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/zip" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

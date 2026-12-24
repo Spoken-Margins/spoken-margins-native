@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="notes_share" path="notes-share/" />
+    <cache-path name="notes_comments" path="notes-comments/" />
+</paths>

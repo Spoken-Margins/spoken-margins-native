@@ -2,7 +2,12 @@ package com.spokenmargins.app
 
 import android.net.Uri
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Podcasts
 import androidx.compose.material.icons.outlined.Settings
@@ -14,16 +19,20 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.spokenmargins.clubs.ClubFollowingSection
+import com.spokenmargins.clubs.ClubScreen
 import com.spokenmargins.contracts.Navigator
 import com.spokenmargins.contracts.Services
 import com.spokenmargins.firstrun.FirstRunScreen
@@ -42,6 +51,8 @@ import com.spokenmargins.nowplaying.NowPlayingScreen
 import com.spokenmargins.settings.SettingsScreen
 import com.spokenmargins.settings.VoicesScreen
 import com.spokenmargins.sharing.ShareScreen
+import com.spokenmargins.sharing.SharingSettingsScreen
+import com.spokenmargins.widgets.WidgetRequests
 
 private enum class Tab(val route: String, val label: String, val icon: ImageVector) {
     Library("library", "Library", Icons.Outlined.LocalLibrary),
@@ -55,15 +66,32 @@ private val fullScreen = setOf("nowPlaying", "capture/{written}?replyTo={replyTo
 
 /** The four tabs, the mini player above them, and every screen a [Navigator] can open. */
 @Composable
-fun AppRoot(services: Services, openFailure: String? = null) {
+fun AppRoot(services: Services, openFailure: String? = null, request: OpenRequest? = null, onRequestOpened: () -> Unit = {}) {
     if (openFailure != null) return Text("Your Library couldn't be opened. Nothing was changed. $openFailure")
     val controller = rememberNavController()
     val navigator = remember(controller) { AppNavigator(controller) }
+    val settings by services.settings.settings.collectAsStateWithLifecycle(null)
+    // A friend's packet or a shared article comes before the tour: opening it is why the listener is here.
+    LaunchedEffect(settings?.firstRunDone, request) {
+        val done = settings?.firstRunDone ?: return@LaunchedEffect
+        if (request != null) {
+            request.itemId?.let(navigator::openItem)
+            request.packet?.let(navigator::openPacket)
+            onRequestOpened()
+        } else if (!done && controller.previousBackStackEntry == null) controller.navigate("firstRun") { launchSingleTop = true }
+    }
     val route = controller.currentBackStackEntryAsState().value?.destination?.route
+    val captureAsked by WidgetRequests.capture.collectAsStateWithLifecycle()
+    // Only once there is a destination: before that the graph is not set and navigating would crash.
+    LaunchedEffect(captureAsked, route != null) {
+        if (route != null && WidgetRequests.takeCapture() && !route.startsWith("capture/")) navigator.openCapture()
+    }
     Scaffold(bottomBar = {
         Column {
             if (route != null && route !in fullScreen) MiniPlayer(services, navigator)
-            if (Tab.entries.any { it.route == route }) NavigationBar {
+            // Without the tab bar the system buttons still need their room, or they cover a screen's last button.
+            if (Tab.entries.none { it.route == route }) Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+            else NavigationBar {
                 for (tab in Tab.entries) NavigationBarItem(
                     selected = route == tab.route,
                     onClick = {
@@ -79,9 +107,11 @@ fun AppRoot(services: Services, openFailure: String? = null) {
             }
         }
     }) { padding ->
-        NavHost(controller, startDestination = Tab.Library.route, Modifier.padding(padding)) {
+        NavHost(controller, startDestination = Tab.Library.route, Modifier.padding(padding).consumeWindowInsets(padding)) {
             composable("library") { LibraryScreen(services, navigator) }
-            composable("following") { FollowingScreen(services, navigator) }
+            composable("following") {
+                FollowingScreen(services, navigator) { services.clubs?.let { ClubFollowingSection(it, navigator::openClub) } }
+            }
             composable("margins") { MarginsScreen(services, navigator) }
             composable("settings") { SettingsScreen(services, navigator) }
             composable("item/{id}") { ItemScreen(services, navigator, it.text("id")) }
@@ -98,6 +128,8 @@ fun AppRoot(services: Services, openFailure: String? = null) {
             }
             composable("voices") { VoicesScreen(services, navigator) }
             composable("export") { ExportScreen(services, navigator) }
+            composable("sharingSettings") { SharingSettingsScreen(services, onBack = navigator::back) }
+            composable("club/{id}") { ClubScreen(services, navigator, it.text("id")) }
             composable("firstRun") { FirstRunScreen(services, navigator) }
         }
     }
@@ -118,6 +150,8 @@ internal class AppNavigator(private val controller: NavHostController) : Navigat
     override fun openCapture(written: Boolean, replyToId: String?) = go("capture/$written?replyTo=${Uri.encode(replyToId.orEmpty())}")
     override fun openVoices() = go("voices")
     override fun openExport() = go("export")
+    override fun openClub(clubId: String) = go("club/${Uri.encode(clubId)}")
+    override fun openSharingSettings() = go("sharingSettings")
     /** A second tap on the same control must not stack the same screen twice; another item of the same kind still does. */
     private fun go(route: String) {
         val current = controller.currentBackStackEntry

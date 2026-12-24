@@ -1,0 +1,99 @@
+package com.spokenmargins.following
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import com.spokenmargins.contracts.fakes.FakeFollowing
+import com.spokenmargins.contracts.fakes.FakeNavigator
+import com.spokenmargins.contracts.fakes.FakeServices
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.Instant
+import java.time.ZoneId
+
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w400dp-h880dp-xhdpi")
+class FollowingScreenTest {
+    @get:Rule val compose = createComposeRule()
+    private val services = FakeServices()
+    private val navigator = FakeNavigator()
+    private val following get() = services.following as FakeFollowing
+
+    private fun tab() = compose.setContent { FollowingScreen(services, navigator) }
+
+    @Test fun playAddsTheNewestEpisodeAndOpensNowPlaying() {
+        following.sources.value = following.sources.value.map { it.copy(playEpisodeId = "episode-1") }
+        tab()
+        compose.onNodeWithContentDescription("Play the newest from Long Now Radio").performClick()
+        compose.waitForIdle()
+        assertTrue("add:episode-1" in following.calls)
+        assertEquals(listOf("nowPlaying"), navigator.calls)
+    }
+
+    @Test fun theHeaderShowsAboveTheRowsAndWhenNothingIsFollowed() {
+        compose.setContent { FollowingScreen(services, navigator) { androidx.compose.material3.Text("Your clubs") } }
+        compose.onNodeWithText("Your clubs").assertIsDisplayed()
+        following.sources.value = emptyList()
+        compose.onNodeWithText("You’re not following anything yet").assertExists()
+        compose.onNodeWithText("Your clubs").assertIsDisplayed()
+    }
+
+    @Test fun aRowOpensTheShow() {
+        tab()
+        compose.onNodeWithText("Long Now Radio").performClick()
+        assertEquals(listOf("source:source-1"), navigator.calls)
+    }
+
+    @Test fun aPastedLinkIsFollowedAndCanBeUndone() {
+        tab()
+        compose.onNodeWithContentDescription("Follow a show").performClick()
+        compose.onNodeWithText("Paste an RSS feed link").performTextInput("https://example.com/new.xml")
+        compose.onNodeWithText("Follow").performClick()
+        compose.waitForIdle()
+        assertTrue("follow:https://example.com/new.xml" in following.calls)
+        compose.onNodeWithText("Following Long Now Radio.").assertExists()
+        compose.onNodeWithText("Undo").performClick()
+        compose.waitForIdle()
+        assertTrue(following.sources.value.none { it.feedURL == "https://example.com/new.xml" })
+    }
+
+    @Test fun quietShowsStayFoldedAway() {
+        following.sources.value = following.sources.value.map { it.copy(quiet = true) }
+        tab()
+        compose.onNodeWithText("Every show here is Quiet.").assertExists()
+        compose.onNode(hasText("The history of salt")).assertDoesNotExist()
+        compose.onNodeWithText("Quiet (1)").performClick()
+        compose.onNode(hasText("The history of salt")).assertExists()
+    }
+
+    @Test fun unfollowingFromTheShowGoesBackAndUndoRestoresIt() {
+        compose.setContent { SourceScreen(services, navigator, "source-1") }
+        compose.onNodeWithText("Unfollow Long Now Radio").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("back"), navigator.calls)
+        compose.onNodeWithText("Undo").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("source-1"), following.sources.value.map { it.id })
+    }
+
+    @Test fun datesNameTheYearOnlyWhenItIsAnotherOne() {
+        val now = Instant.parse("2026-12-24T12:00:00Z")
+        val zone = ZoneId.of("UTC")
+        assertEquals("Dec 20", shortDate("2026-12-20T09:00:00Z", now, zone))
+        assertEquals("Dec 20, 2025", shortDate("2025-12-20T09:00:00Z", now, zone))
+        assertEquals(null, shortDate("soon", now, zone))
+        assertEquals("1 min", minutes(20_000))
+        assertEquals("1 hr 2 min", minutes(3_720_000))
+        assertEquals(null, minutes(0))
+    }
+}

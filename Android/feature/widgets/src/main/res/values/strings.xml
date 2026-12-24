@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">Spoken Margins</string>
+    <string name="widget_description">Carry on listening, or record a Margin.</string>
+    <string name="widget_nothing">Nothing playing yet</string>
+    <string name="widget_open">Tap to open your Library</string>
+    <string name="widget_playing">Playing</string>
+    <string name="widget_paused">Paused</string>
+    <string name="widget_continue">Continue listening</string>
+    <string name="widget_pause">Pause listening</string>
+    <string name="widget_record">Record a Margin</string>
+    <string name="widget_margin">Margin</string>
+</resources>
