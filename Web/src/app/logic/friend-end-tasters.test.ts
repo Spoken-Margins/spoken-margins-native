@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { TASTERS } from './friend-end-tasters.data.ts';
-import { COUNT, fnv1a, minutesFromStop, passageUrl, pickTasters, type Taster } from './friend-end-tasters.ts';
+import { COUNT, fnv1a, minutesFromStop, openingWords, passageUrl, pickTasters, type Taster } from './friend-end-tasters.ts';
 
 const t = (pack: string, url: string): Taster => ({ pack, url, title: pack, source: pack, quote: 'one two three four five six seven eight nine ten', note: 'n', minutes: 10, startPercent: 50 });
 const four = [
@@ -66,4 +66,12 @@ test('#6490: the link opens at the passage: first and last four words as a text 
 test('#6490: minutes from the passage', () => {
   assert.equal(minutesFromStop({ ...four[0]!, minutes: 20, startPercent: 49 }), 10);
   assert.equal(minutesFromStop({ ...four[0]!, minutes: 1, startPercent: 99 }), 1);
+});
+
+test('#6514: the card shows the passage\'s opening words, for a browser that opens the page at the top', () => {
+  assert.equal(openingWords({ quote: 'one two three four five six seven eight nine ten' }), 'one two three four five six seven eight…');
+  assert.equal(openingWords({ quote: '  Short  quote of six words. ' }), 'Short quote of six words.', 'a short quote whole, no …');
+  assert.equal(openingWords({ quote: 'one two three four five six seven eight, nine' }), 'one two three four five six seven eight…', 'no comma before the …');
+  assert.equal(openingWords(TASTERS[0]!), 'So how does anyone ever develop a value…');
+  for (const taster of TASTERS) assert.ok(taster.quote.normalize('NFC').replace(/\s+/g, ' ').startsWith(openingWords(taster).replace(/…$/, '')), taster.pack);
 });

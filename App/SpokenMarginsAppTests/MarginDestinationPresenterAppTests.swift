@@ -237,7 +237,7 @@ final class MarginDestinationPresenterAppTests: XCTestCase {
         }
         let model = freshModel(heard: true)
         _ = presentAndClose(model, defaults: makeDefaults()) { presenter in
-            _ = presenter.question.answer(.notes, context: presenter.context)
+            _ = presenter.question.answer(.notes, context: presenter.context, notesPlaces: model.marginOutput.notesPlaces)
             UserDefaults.standard.set(true, forKey: "readwiseHighlightsEnabled") // Connect, then Done
         }
         XCTAssertNotEqual(model.feedbackEvent?.message, "Kept in your Margins tab.")
@@ -263,10 +263,47 @@ final class MarginDestinationPresenterAppTests: XCTestCase {
                              in: .standard)
         XCTAssertTrue(model.marginOutput.hasNotesFolder, "Zotero sending counts as a place Margins go")
         _ = presentAndClose(model, defaults: makeDefaults()) { presenter in
-            _ = presenter.question.answer(.notes, context: presenter.context)
+            _ = presenter.question.answer(.notes, context: presenter.context, notesPlaces: model.marginOutput.notesPlaces)
         }
         XCTAssertNotEqual(model.feedbackEvent?.message, "Kept in your Margins tab.")
         XCTAssertNil(HearItLandState.shared.aftermath.kept)
+    }
+
+    /// #6339: A person, Back, a swipe with nothing sent. The presenter's close records no "A person": Notes & Files' More
+    /// Places for Margins reads "In the app", and the close says where the Margins are kept.
+    func testAPersonLeftUnsentIsNotRecorded() {
+        HearItLandState.shared.reset()
+        defer { HearItLandState.shared.reset() }
+        let model = freshModel(heard: true)
+        let defaults = makeDefaults()
+        _ = presentAndClose(model, defaults: defaults) { presenter in
+            var context = presenter.context
+            context.marginOffersShare = true // the sheet's A person row, whatever the fresh model's Margin offers
+            _ = presenter.question.answer(.person, context: context, notesPlaces: model.marginOutput.notesPlaces)
+            presenter.question.settleStep(notesPlaces: model.marginOutput.notesPlaces)
+            presenter.question.backToList() // Back
+        }
+        XCTAssertEqual(MarginDestinationQuestion(defaults: defaults).morePlacesValue(hasNotesFolder: model.marginOutput.hasNotesFolder),
+                       model.marginOutput.hasNotesFolder ? nil : "In the app")
+        XCTAssertNotEqual(defaults.string(forKey: "marginDestinationV1"), "person")
+    }
+
+    /// #6339, Test Desk on 5b2b6fa13 step 4: Settings › More Places for Margins › A person › Send this Margin, then Cancel
+    /// the share. Send this Margin opening the share records "A person", after the sheet has gone; the row must read it
+    /// then, not keep "In the app" until the page is opened again.
+    func testTheSettingsRowReadsAnAnswerTheClosingActionRecords() {
+        let model = freshModel(heard: true)
+        let defaults = makeDefaults()
+        let sheet = MarginDestinationSettingsSheet(defaults: defaults)
+        sheet.open(model: model)
+        sheet.pendingAction = .keepHere
+        sheet.dismissed(model: model, drawer: CatalogDrawerModel(store: nil, subscriptions: { [] }, follow: { _ in "" }), offer: { _ in }) { _ in
+            // What runMarginDestinationAction does for Send this Margin once the share opened.
+            MarginDestinationQuestion(defaults: defaults).record(.person)
+        }
+        let expected = MarginDestinationQuestion(defaults: defaults).morePlacesValue(hasNotesFolder: model.marginOutput.hasNotesFolder)
+        XCTAssertNotNil(expected, "precondition: a person shows on the row when no notes folder takes the Margins")
+        XCTAssertEqual(sheet.value, expected)
     }
 
     /// Audit on bd41be3: the written Margin screen replaces the playback screen, so at the save the playback screen is

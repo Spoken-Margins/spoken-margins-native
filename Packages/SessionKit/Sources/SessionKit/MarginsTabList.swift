@@ -85,8 +85,12 @@ public enum MarginsTabList {
 
     /// Forward when the row's jump target (its lead-in) is ahead of the playhead, back otherwise. An unplaced Margin
     /// has nowhere to go and reads as forward.
-    public static func jumpDirection(_ row: MarginsControlCenter.Row, playheadMs: Int) -> JumpDirection {
-        guard let target = row.startHereMs else { return .forward }
+    /// `playheadMs` is on `clock`, the source's Margin clock: on an article read aloud on the device the row's lead-in
+    /// is found where its passage is read, not by a time it doesn't have (#6775).
+    public static func jumpDirection(
+        _ row: MarginsControlCenter.Row, playheadMs: Int, clock: MarginMomentClock = .media
+    ) -> JumpDirection {
+        guard let target = row.startHereMs(on: clock) else { return .forward }
         return target > playheadMs ? .forward : .backward
     }
 }
