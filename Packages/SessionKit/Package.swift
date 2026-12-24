@@ -233,6 +233,8 @@ if Context.environment["SM_ANDROID"] == "1" {
         .define("SQLITE_THREADSAFE", to: "2"), .define("SQLITE_ENABLE_FTS5"), .define("SQLITE_ENABLE_COLUMN_METADATA"),
         .unsafeFlags(["-O2", "-w"]),
     ]))
+    // That target is the library, so nothing links a system one.
+    for target in package.targets where target.name == "SessionKitPersistence" { target.linkerSettings = [] }
 } else {
     package.targets.append(.systemLibrary(name: "SQLite3", path: "Linux/SQLite3", providers: [.apt(["libsqlite3-dev"])]))
 }

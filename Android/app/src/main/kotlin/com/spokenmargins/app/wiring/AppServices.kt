@@ -23,6 +23,6 @@ class AppServices(private val context: Context) : Services {
     override val sharing = fakes.sharing
     override val settings = fakes.settings
 
-    /** Opens the Library. Screens wait for it. */
+    /** Opens the Library once per process. Screens and services wait for it. */
     suspend fun open() = SwiftCore.open(context.filesDir, context.cacheDir)
 }
