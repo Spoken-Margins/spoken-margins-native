@@ -88,9 +88,10 @@ public enum SharedPacketItemMatcher {
               layer.itemId != nil,
               let item else { return false }
         guard item.deletedAt == nil else { return false }
-        return ImportedItemResolver.canRepresentSameWork(
+        // A layer that names no work was put on this item by the Margins it answers, so it belongs (#6969 audit).
+        return ImportedItemResolver.mayHold(
             layer.itemIdentity,
-            localIdentity(for: item, ownedAudiobookDigest: ownedAudiobookDigest)
+            on: localIdentity(for: item, ownedAudiobookDigest: ownedAudiobookDigest)
         )
     }
 
@@ -106,7 +107,8 @@ public enum SharedPacketItemMatcher {
         let withoutLink = localIdentity(
             for: ImportedFileEpisodeLink.unlink(item), ownedAudiobookDigest: ownedAudiobookDigest
         )
-        return layers.filter { $0.deletedAt == nil && !ImportedItemResolver.canRepresentSameWork($0.itemIdentity, withoutLink) }
+        // A layer that names no work sits there by the Margins it answers, never by the link (#6969 audit).
+        return layers.filter { $0.deletedAt == nil && !ImportedItemResolver.mayHold($0.itemIdentity, on: withoutLink) }
     }
 
     public static func ownedAudiobookDigest(for item: Item, assets: [OwnedOfflineAsset]) -> String? {

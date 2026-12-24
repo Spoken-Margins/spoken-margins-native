@@ -255,6 +255,47 @@ final class ReplyBoxPickupTests: XCTestCase {
         XCTAssertEqual(libraryCount, 0)
     }
 
+    /// #6969: an earlier build dropped browser answers it couldn't place and moved the cursor past them. The posts stay
+    /// on the server until the box ends, so a record from before the fix reads its box from the start once: the
+    /// dropped answer arrives, the one already kept is not fetched again, and later checks read from the cursor.
+    func testARecordFromBeforeTheFixFetchesItsDroppedAnswersOnceAndNotTheKeptOnes() async throws {
+        let server = BoxServer(), store = try SQLiteSessionStore(path: path), importer = Importer(), clock = Clock(start)
+        let box = ReplyBox.random()
+        server.make(box)
+        server.post(TestPacket(item: "item-1", sender: "Dana").data, to: box)   // kept by the earlier build
+        server.post(TestPacket(item: "item-1", sender: "Ana").data, to: box)    // dropped by the earlier build
+        var old = record(box)
+        old.cursor = 2
+        old.answers = [.init(seq: 1, layerId: "layer-earlier")]
+        old.dropsRechecked = 0
+        try store.saveReplyBox(old)
+
+        let first = await pickup(server, store, importer, clock: clock).check()
+
+        XCTAssertEqual(first.arrivals.map(\.seq), [2])
+        XCTAssertEqual(first.banner?.text, "Ana answered you on The Harbour")
+        XCTAssertEqual(server.requests.map(\.path), [
+            "/api/v1/clubs/\(box.id)/posts?after=0", "/api/v1/clubs/\(box.id)/posts/2",
+        ], "from the start once, passing over the answer already kept")
+        let saved = try XCTUnwrap(try store.loadReplyBox(id: box.id))
+        XCTAssertEqual(saved.cursor, 2)
+        XCTAssertEqual(saved.answers, [.init(seq: 1, layerId: "layer-earlier"), .init(seq: 2, layerId: "layer-1")])
+        XCTAssertEqual(saved.dropsRechecked, ReplyBoxRecord.dropRecheck)
+
+        clock.advance(600)
+        _ = await pickup(server, store, importer, clock: clock).check()
+        XCTAssertEqual(server.requests.last?.path, "/api/v1/clubs/\(box.id)/posts?after=2", "once only")
+    }
+
+    func testARecordSavedWithoutTheRecheckFieldReadsAsBeforeTheFix() throws {
+        let box = ReplyBox.random()
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(record(box))) as? [String: Any])
+        XCTAssertEqual(json["dropsRechecked"] as? Int, ReplyBoxRecord.dropRecheck, "a new record needs no recheck")
+        json.removeValue(forKey: "dropsRechecked")
+        let decoded = try JSONDecoder().decode(ReplyBoxRecord.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertEqual(decoded.dropsRechecked, 0)
+    }
+
     func testAPostThatDoesNotOpenIsPassedOverAndTheNextOneArrives() async throws {
         let server = BoxServer(), store = try SQLiteSessionStore(path: path), importer = Importer(), clock = Clock(start)
         let lines = Lines()

@@ -404,7 +404,9 @@ public enum ImportedItemResolver {
         against localItem: SharedItemIdentity,
         itemText: String?
     ) -> ImportedPackageSourceResolution {
-        guard canRepresentSameWork(item, localItem) else {
+        // A packet that names no work is placed by what it answers (`ReplyParentItemMatch`) or by the listener's pick,
+        // never by matching, so the item it was put on is its item (#6969).
+        guard mayHold(item, on: localItem) else {
             return result(status: .wrongSource, interjections: interjections, evidenceClass: .unresolved)
         }
         if item.itemType == .other, item.durationMs != nil {
@@ -450,6 +452,26 @@ public enum ImportedItemResolver {
                 ($0.packageScopedId, ImportedAnchorResolution(evidenceClass: evidenceClass))
             })
         )
+    }
+
+    /// A packet item with nothing that names a work: no address, no file, no GUID, no text digest, no source. The web
+    /// listener writes its answers as `podcast` items (`Web/src/packet/write.ts`), so an answer to a Margin on an item
+    /// with no web address (pasted text, a file, the built-in welcome) carries only a title, and no row could stand
+    /// for it: the reply box dropped it as `item_missing` (#6969). Such a packet can't name another work, so the
+    /// parents it answers decide; one that names anything still has to be the same work as the row.
+    public static func namesNoWork(_ item: SharedItemIdentity) -> Bool {
+        [item.canonicalURL, item.originalURL, item.enclosureURL, item.episodeGUID, item.normalizedContentSHA256,
+         item.exactEditionSHA256].allSatisfy { ($0 ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            && item.source == nil
+    }
+
+    /// Whether a packet's Margins may sit on `localItem`, once it has been chosen (by a match, the Margins it answers,
+    /// or the listener's pick): a packet that names no work goes where it was put, and one that names a work must be
+    /// that work. Every check made after the item is chosen reads this, never `canRepresentSameWork` alone, so the
+    /// preview, Accept, a club post and the duplicate check agree with the import (#6969 audit on 1e28300: Android's
+    /// Accept refused the item its preview offered).
+    public static func mayHold(_ packageItem: SharedItemIdentity, on localItem: SharedItemIdentity) -> Bool {
+        namesNoWork(packageItem) || canRepresentSameWork(packageItem, localItem)
     }
 
     public static func canRepresentSameWork(

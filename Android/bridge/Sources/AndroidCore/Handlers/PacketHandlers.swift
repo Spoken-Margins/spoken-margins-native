@@ -345,7 +345,8 @@ enum PacketHandlers {
         let item = try store.loadItem(id: itemId)
         let ownedAudiobook = ownedDigest(item, store: store)
         let local = SharedPacketItemMatcher.localIdentity(for: item, ownedAudiobookDigest: ownedAudiobook)
-        guard ImportedItemResolver.canRepresentSameWork(manifest.item, local) else {
+        // The rule the preview's match and the import use, so Accept takes the item the preview offered (#6969 audit).
+        guard ImportedItemResolver.mayHold(manifest.item, on: local) else {
             throw failure(PacketOpenFailureSheetContent(row: .fileDoesNotMatchLibrary))
         }
         if let existing = try store.loadImportedCommentaryLayer(packageDigest: digest) {
