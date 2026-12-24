@@ -97,5 +97,7 @@ final class QueueEntryRevealTests: XCTestCase {
         _ = reveal.queueChanged(isQueued: false, topInView: false)
         XCTAssertTrue(reveal.hasOwnRow)
         XCTAssertFalse(reveal.showsEntry(isQueued: false))
+        reveal.reachedTop(isQueued: false)
+        XCTAssertFalse(reveal.hasOwnRow, "back at the top the empty row goes, or the next add grows it in place")
     }
 }

@@ -52,6 +52,12 @@ public struct QueueEntryReveal: Equatable, Sendable {
         isHeld = false
     }
 
+    /// The list's top came back into view: an emptied row of the entry's own, a point tall by now, is dropped, so the
+    /// next first add finds the list as it was.
+    public mutating func reachedTop(isQueued: Bool) {
+        if !isQueued { hasOwnRow = false }
+    }
+
     /// The queue went from empty to holding items (`true`), or back (`false`).
     public mutating func queueChanged(isQueued: Bool, topInView: Bool) -> Step {
         generation += 1

@@ -328,11 +328,15 @@ final class PlayQueueLayoutTests: XCTestCase {
             var furthest: CGFloat = 0
 
             model.queueAppend(itemId: Self.itemIds(1)[0])
-            // Sampled past the entry's arrival and animation; a slow runner only makes this take longer.
-            let arrived = ContinuousClock.now + QueueEntryReveal.settleDelay + .seconds(1)
-            while ContinuousClock.now < arrived {
+            // Sampled until the entry's row is in the list, then for a second more while it animates.
+            let list = empty.view
+            var samplesUntil: ContinuousClock.Instant?
+            let ceiling = ContinuousClock.now + .seconds(30)
+            while ContinuousClock.now < min(samplesUntil ?? ceiling, ceiling) {
                 try await Task.sleep(for: .milliseconds(8))
                 furthest = max(furthest, abs(Self.drawnTop(of: field, in: mounted.window) - start))
+                let rows = (0..<list.numberOfSections).reduce(0) { $0 + list.numberOfItems(inSection: $1) }
+                if samplesUntil == nil, rows > empty.totalItems { samplesUntil = ContinuousClock.now + .seconds(1) }
             }
             let queued = try await settledList(in: mounted) { $0.totalItems > empty.totalItems }
             attachScreenshot(of: mounted, name: "library-first-add-\(size)")
@@ -360,6 +364,10 @@ final class PlayQueueLayoutTests: XCTestCase {
         let after = try offsetFromTop(of: topIndex, in: list)
         XCTAssertEqual(after, before, accuracy: 6,
                        "The row at the top moved \(after - before) pt when the queue emptied (list: \(Self.shape(of: list)))")
+
+        // Back at the top the emptied row is dropped, so the next first add starts from the same list.
+        _ = try await scrollBackToTheTop(in: mounted, from: list)
+        _ = try await settledList(in: mounted) { $0.totalItems == empty.totalItems }
     }
 
     private static func textField(in view: UIView) -> UITextField? {

@@ -48,6 +48,7 @@ struct ExperienceLibraryScreen: View {
     @State private var queueReveal = QueueEntryReveal()
     /// Whether the list's top row is in view; a reference, so scrolling redraws nothing.
     @State private var listTop = LibraryListTop()
+    @Environment(\.defaultMinListRowHeight) private var minListRowHeight
     /// The thumbnail each row shows in place of its icon, when the item's feed or page gave one (#3864).
     @ObservedObject private var itemArtwork = ItemArtworkModel.shared
     /// Following's collections: one holding saved episodes is a collection here too, and its rows follow a rename or a
@@ -252,9 +253,10 @@ struct ExperienceLibraryScreen: View {
             .scrollContentBackground(.hidden)
             .listStyle(.plain)
             // Lets an emptied queue row close up; every other row is taller than the usual minimum.
-            .environment(\.defaultMinListRowHeight, queueReveal.hasOwnRow && queuedRows.isEmpty ? 1 : 44)
+            .environment(\.defaultMinListRowHeight, queueReveal.hasOwnRow && queuedRows.isEmpty ? 1 : minListRowHeight)
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
                 listTop.scrolled = offset
+                if listTop.isInView, queueReveal.hasOwnRow, queuedRows.isEmpty { queueReveal.reachedTop(isQueued: false) }
             }
             .scrollDismissesKeyboard(.interactively) // the search box's keyboard goes down on a drag (#4636)
             .searchKeyboardDoneBar()
