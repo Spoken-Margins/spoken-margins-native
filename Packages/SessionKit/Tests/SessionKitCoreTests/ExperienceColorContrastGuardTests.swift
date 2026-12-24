@@ -348,7 +348,9 @@ final class AppColorUsageGuardTests: XCTestCase {
         "text@0.16": .noText,
         // #6005: the outline of the drawer's round + Follow button (`CatalogFollowCircle`); its glyph is evergreen on
         // softGreen inside the ring, never on the 1 pt stroke.
-        "evergreen@0.35": .noText
+        "evergreen@0.35": .noText,
+        // #6061: the filing chip (0.16) and file-all bar (0.12) on the listening surface (`tintedFillPairs`).
+        "listeningAccent@0.12": .audited, "listeningAccent@0.16": .audited
     ]
 
     func testEveryTintTheAppDrawsIsClassified() throws {
@@ -596,7 +598,9 @@ final class AppColorUsageGuardTests: XCTestCase {
         "ListeningOptionsLayout.swift": 1, "LiveActivityTourPreview.swift": 1, "LiveSessionActivityWidget.swift": 8,
         "LiveSessionDock.swift": 1, "LiveSessionLineUpPicture.swift": 1, "MiniPlayer.swift": 1,
         "PinnedMarginCardView.swift": 4, "PlaybackFeedbackTagView.swift": 3, "PlaybackLivePassageView.swift": 1,
-        "PlaybackMarginRowView.swift": 1, "PlaybackMarginsView.swift": 1, "PlaybackMarginTranscriptionStatusView.swift": 1, "PlaybackPositionSlider.swift": 1,
+        "PlaybackMarginRowView.swift": 1, "PlaybackMarginsView.swift": 1, "PlaybackMarginTranscriptionStatusView.swift": 1, 
+        "PlaybackMarginWayTipCard.swift": 1, // the tip card's lift, white at 8% under white words (#6809)
+        "PlaybackPositionSlider.swift": 1,
         "PlaybackQuoteLinkCard.swift": 3,
         "PlaybackScreen.swift": 5, "PlaybackSpokenNoteAudioVersion.swift": 1, "SafariShareStepsPicture.swift": 1,
         "SpeechAskCardView.swift": 3, "WatchUntetheredView.swift": 28

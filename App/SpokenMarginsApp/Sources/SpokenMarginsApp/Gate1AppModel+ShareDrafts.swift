@@ -110,11 +110,12 @@ extension Gate1AppModel {
         // by session and id, like the drafts, so a replay's "ij-001" doesn't take the first listen's choice (#4688).
         let lastSentReadAloud = (try? requireStore().loadLastSentReadAloud(itemId: selectedItem.id)) ?? [:]
         let lastSentLeadIns = (try? requireStore().loadLastSentLeadIns(itemId: selectedItem.id)) ?? [:]
+        let picked = Set(SharedMarginTextRequirement.initiallyIncluded(candidates).map(\.sessionScopedId))
         sharingState.drafts = candidates.map { interjection in
             ShareInterjectionDraft.initial(
                 for: interjection,
                 isIncluded: replyBack.map { $0.isPreselected(interjection) }
-                    ?? (!hasStarredCandidates || interjection.isStarredForSharing == true),
+                    ?? (isSingleMargin || picked.contains(interjection.sessionScopedId)),
                 hasVoice: interjection.audioPath.flatMap(resolvedInterjectionAudioURL(for:)) != nil,
                 itemTitle: selectedItem.title,
                 lastSentReadAloud: lastSentReadAloud[interjection.sessionScopedId],

@@ -95,9 +95,13 @@ public struct ShareLinkPacketDownloader: Sendable {
         case cutOff
         /// A key is there, but the header check or unsealing fails: a flipped byte, or a part that isn't a sealed packet.
         case damaged
+        /// The sender withdrew the link (#6274): a 410 whose body says `{"error":"withdrawn"}`. A server from before
+        /// #6274 never says so, and its 410 stays `expired`.
+        case withdrawn
 
-        static func forStatus(_ status: Int) -> Failure {
-            switch status {
+        static func forStatus(_ status: Int, body: Data = Data()) -> Failure {
+            if status == 410, ShareLinkWithdrawal.saysWithdrawn(body) { return .withdrawn }
+            return switch status {
             case 404, 410: .expired
             case 503: .switchedOff
             case 429, 500...599: .serverProblem
@@ -179,7 +183,7 @@ public struct ShareLinkPacketDownloader: Sendable {
         let offersOpened: Bool
         do {
             let response = try await fetch(link.packetURL, Self.maximumSealedBytes)
-            guard response.status == 200 else { throw Failure.forStatus(response.status) }
+            guard response.status == 200 else { throw Failure.forStatus(response.status, body: response.body) }
             sealed = response.body
             offersOpened = response.offersOpened
         } catch let failure as Failure {

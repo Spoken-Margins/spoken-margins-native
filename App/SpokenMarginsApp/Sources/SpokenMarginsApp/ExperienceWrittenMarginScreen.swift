@@ -23,7 +23,10 @@ struct ExperienceWrittenMarginScreen: View {
                 text: text,
                 saveTitle: draft.priorWasPlaying ? "Save & resume" : "Save Margin",
                 error: model.lastError,
-                onSave: { model.saveWrittenMargin(text: draft.text) },
+                onSave: {
+                    MarginWayTipController.shared.used(.write) // #6809
+                    model.saveWrittenMargin(text: draft.text)
+                },
                 onCancel: model.cancelWrittenMargin
             )
         }

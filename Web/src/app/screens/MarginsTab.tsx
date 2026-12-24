@@ -14,9 +14,10 @@ import {
   AUTOPLAY_CHOICES, CONSTANTS, LABELS, autoplayTitle, threads, type Autoplay, type NextMargin, type Row,
 } from '../logic/margins-control-center.ts';
 import { plainError } from '../logic/messages.ts';
-import { firesByItself } from '../logic/margin-autoplay.ts';
+import { AFTER_OTHERS_START, AFTER_OTHERS_WORDS, firesByItself } from '../logic/margin-autoplay.ts';
 import { replyMarginName } from '../logic/reply-words.ts';
 import type { SecondListen } from '../logic/quiet-listen.ts';
+import { againParts } from '../logic/now-status.ts';
 import { shownStar, starTapWrites } from '../logic/star.ts';
 import { NotSavedError } from '../logic/storage.ts';
 import { useUi } from '../ui.tsx';
@@ -159,12 +160,13 @@ function MarginRowView({ row, parent, props }: { row: Row; parent: Row | undefin
   const state = playing ? 'playing' : row.hearing;
   const ahead = row.timeMs !== null && row.timeMs > props.playheadMs;
   return (
-    <div className={`mc-row mc-${state}${row.depth > 0 ? ' mc-reply' : ''}`} role="group" aria-label={`${who}’s Margin at ${clock(row.timeMs)}`} data-testid="mc-row" data-margin-id={row.id}>
+    <div className={`mc-row mc-${state}${row.depth > 0 ? ' mc-reply' : ''}`} role="group" aria-label={row.timeMs === null ? `${who}’s Margin, ${AFTER_OTHERS_WORDS.toLowerCase()}` : `${who}’s Margin at ${clock(row.timeMs)}`} data-testid="mc-row" data-margin-id={row.id}>
       <p className="mc-head">
         {state === 'unheard' && <span className="mc-dot" aria-hidden="true" />}
         <span className="mc-who">{who}</span>
-        {row.depth > 1 && parent && <span>to {displaySender(parent.sender)}</span>}
-        <span>{clock(row.timeMs)}</span>
+        {row.depth > 1 && parent && <span className="mc-to">to {displaySender(parent.sender)}</span>}
+        {/* No time in this copy: it plays when the episode ends, after the others (as the app says it). */}
+        <span>{row.timeMs === null ? AFTER_OTHERS_WORDS : clock(row.timeMs)}</span>
         {state === 'playing' && <span className="mc-playtag">Playing</span>}
         {state === 'heard' && (
           <span className="mc-heardtag">
@@ -191,14 +193,22 @@ function MarginRowView({ row, parent, props }: { row: Row; parent: Row | undefin
           </button>
         )}
         {props.onReply && !own && stored && firesByItself(stored) && (
-          <button type="button" className="mc-reply-button" aria-label={replyMarginName(stored)} onClick={() => props.onReply?.(stored)} data-testid="mc-reply">
+          <button type="button" className="mc-reply-button" aria-label={replyMarginName(row.timeMs === null ? { author: stored.author, atSeconds: Number.NaN } : stored)} onClick={() => props.onReply?.(stored)} data-testid="mc-reply">
             Reply
           </button>
         )}
-        {!playing && row.startHereMs !== null && (
-          <button type="button" className="mc-start" onClick={() => props.onStart(row)}>
-            {props.context === 'arrival' ? <PlayIcon size={18} /> : ahead ? <SkipIcon /> : <SkipBackIcon />}
-            {LABELS.rowStart[props.context]}
+        {/* A Margin with no time (after the others) plays where the listener is when tapped, as in the app. While its
+            Margin plays, the start keeps its room, hidden and out of reach, so Reply beside it never moves (#6682). */}
+        {(row.startHereMs !== null || row.timeMs === null) && (
+          <button
+            type="button"
+            className="mc-start"
+            // Hidden this way, it can't be tapped, focused or read, and its room stays.
+            style={playing ? { visibility: 'hidden' } : undefined}
+            onClick={() => props.onStart(row)}
+          >
+            {props.context === 'arrival' || row.timeMs === null ? <PlayIcon size={18} /> : ahead ? <SkipIcon /> : <SkipBackIcon />}
+            {row.timeMs === null ? AFTER_OTHERS_START : LABELS.rowStart[props.context]}
           </button>
         )}
       </div>
@@ -324,11 +334,17 @@ export function NextMarginPill({
     );
   }
   if (again) {
+    const parts = againParts(again.whose, again.minutes);
     return (
       <div className="mc-pill mc-pill-again" data-testid="margins-pill">
-        <button type="button" className="mc-pill-main" onClick={() => onAgain(again)} data-testid="skip-to-margins">
+        <button type="button" className="mc-pill-main" aria-label={again.label} onClick={() => onAgain(again)} data-testid="skip-to-margins">
           <BubbleIcon size={20} />
-          {again.label}
+          {/* One line: a long name alone gives way with "…", in one span with "’s Margins" (#6682). */}
+          <span className="mc-done-words">
+            <span className="mc-done-fixed">{parts.before.replace(/ $/, '\u00a0')}</span>
+            {parts.name !== undefined && <span className="mc-done-who">{parts.name}</span>}
+            <span className="mc-done-fixed">{parts.after}</span>
+          </span>
         </button>
       </div>
     );

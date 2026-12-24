@@ -151,6 +151,27 @@ test('without a public link the item travels as recipient-supplied', async () =>
   assert.equal(read.episode.guid, episode.guid);
 });
 
+test('a packet never carries the show\'s feed link, and a private feed\'s episode sends no audio link (#6555)', async () => {
+  const feeds = { public: 'https://feeds.transistor.fm/the-caffeine-show', private: 'https://subscribers.transistor.fm/db5ca9723b4f91' };
+  const noPage = { ...episode, pageUrl: episode.audioUrl };
+  for (const [name, feedUrl, sent, page, audio] of [
+    ['public feed', feeds.public, episode, episode.pageUrl, episode.audioUrl],
+    ['private feed', feeds.private, episode, episode.pageUrl, undefined],
+    ['public feed, the audio stands in for the page', feeds.public, noPage, episode.audioUrl, episode.audioUrl],
+    ['private feed, the audio stands in for the page', feeds.private, noPage, undefined, undefined],
+  ] as const) {
+    const { bytes } = await writePacket(sent, writtenMargins(), { show: { ...show, feedUrl } });
+    const files = await readZip(bytes, unlimited);
+    for (const [path, data] of files) assert.ok(!new TextDecoder().decode(data).includes('transistor.fm'), `${name}: ${path} names the feed`);
+    const { item } = await readPacket(bytes);
+    assert.deepEqual([item.source, item.canonicalURL, item.enclosureURL], [undefined, page, audio], name);
+    assert.deepEqual([item.episodeGUID, item.showTitle], [episode.guid, show.title], `${name}: the friend still matches the episode`);
+    const manifest = JSON.parse(new TextDecoder().decode(files.get('manifest.json')));
+    assert.equal(manifest.itemTransport.kind, page ? 'reference' : 'recipient_supplied', name);
+    assert.deepEqual(manifest.requiredCapabilities, ['spoken-margins.commentary-layer.v1'], name);
+  }
+});
+
 test('a reply to an imported Margin carries its link, which reads back', async () => {
   const parent = await readPacket(load('web-written.spokenmargins'));
   const parentId = parent.margins[0].id;

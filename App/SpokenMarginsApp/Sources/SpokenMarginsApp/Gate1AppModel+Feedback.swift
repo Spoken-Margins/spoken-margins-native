@@ -1,5 +1,8 @@
 import Foundation
 import SessionKit
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Feedback reporting and banner replacement, moved unchanged from the model (#982).
 extension Gate1AppModel {
@@ -74,7 +77,25 @@ extension Gate1AppModel {
             )
         )
         guard accepted else { return }
+        // A success line with no button would be drawn over the title of an assistant's question on the card (#6345). The
+        // status line has it, VoiceOver says it, and the banner it would have replaced still goes. Warnings always show.
+        if event.kind == .success, event.action == nil, event.retry == nil, questionCardIsOnScreen {
+            feedbackEvent = nil
+            #if canImport(UIKit)
+            UIAccessibility.post(notification: .announcement, argument: event.message)
+            #endif
+            return
+        }
         feedbackEvent = event
+    }
+
+    /// An assistant's question is on the card and the card can be seen: the playback screen's Now pane, or the fresh one
+    /// that opens on Now after a Margin screen (as `savedCardIsOnScreen`).
+    private var questionCardIsOnScreen: Bool {
+        let panes = PlaybackPaneVisibility.shared
+        guard screen == .playback, writtenMarginDraft == nil, !snapshot.isRecording,
+              panes.screenShowing ? panes.nowShowing : true else { return false }
+        return pinnedMarginCard?.decision != nil
     }
 
     /// What the listener has in front of them, for a banner's done test (#6208).
@@ -119,5 +140,25 @@ extension Gate1AppModel {
     func sleepTimerExpired(_ mode: SleepTimerMode) {
         if mode != .endOfItem { AppHaptics.play(.ended) }
         reportConfirmation(SleepTimerPolicy.expiryConfirmation(mode: mode, noun: sleepTimerNoun))
+    }
+}
+
+extension Gate1AppModel {
+    /// Rewords the banner a report just posted and puts `action` on it, before it is drawn, so the listener sees one
+    /// banner whose timer and VoiceOver announcement count the button (#6406). `reword` gets the report's words; the
+    /// status line or last error follows it. Call it in the same main-actor stretch as the report. Returns false, changing
+    /// nothing, when that banner isn't on screen (`FeedbackBannerPolicy.mayTakeButton`).
+    @discardableResult
+    func reworkBannerJustPosted(reword: (String) -> String, action: UserFeedbackEvent.Action?) -> Bool {
+        guard let event = feedbackEvent, FeedbackBannerPolicy.mayTakeButton(
+            kind: event.kind, message: event.message, offersRetry: event.retry != nil, offersAction: event.action != nil,
+            reported: (statusMessage, lastError)) else { return false }
+        let words = reword(event.message)
+        if words != event.message {
+            if event.kind == .error { lastError = words } else { statusMessage = words; diagnostics["lastStatus"] = words }
+            feedbackEvent?.message = words
+        }
+        if let action { feedbackEvent?.action = action }
+        return true
     }
 }

@@ -430,8 +430,17 @@ public enum SpokenMarginsPackageBuilder {
 
     /// Drops links that could grant access to a private feed (#168). Fields are omitted rather
     /// than renamed so the packet still imports into builds that predate this policy.
+    /// An identity that names a private feed as its source loses its audio link too, however ordinary the link looks
+    /// (#5340, #6555). The app's own identities arrive with that done (`SharedItemIdentityBuilder.exportIdentity`).
     private static func removingPrivateLinks(from item: SharedItemIdentity) -> SharedItemIdentity {
-        SharedItemIdentity(
+        let feed = item.source?.canonicalURL
+        let restricted = feed != nil && ShareableLinkPolicy.shareableLink(feed) == nil
+        func shareableLink(_ link: String?) -> String? {
+            guard let link = Self.shareableLink(link) else { return nil }
+            return restricted && AutomaticSourceAccess.isAccessLink(link, audio: item.enclosureURL, feed: feed) ? nil : link
+        }
+        let guid = ShareableLinkPolicy.shareableEpisodeGUID(item.episodeGUID)
+        return SharedItemIdentity(
             itemType: item.itemType,
             canonicalURL: shareableLink(item.canonicalURL),
             originalURL: shareableLink(item.originalURL),
@@ -439,7 +448,7 @@ public enum SpokenMarginsPackageBuilder {
             author: item.author,
             publisher: item.publisher,
             showTitle: item.showTitle,
-            episodeGUID: ShareableLinkPolicy.shareableEpisodeGUID(item.episodeGUID),
+            episodeGUID: guid.flatMap { restricted && AutomaticSourceAccess.isAccessLink($0, audio: item.enclosureURL, feed: feed) ? nil : $0 },
             enclosureURL: shareableLink(item.enclosureURL),
             publishedAt: item.publishedAt,
             durationMs: item.durationMs,

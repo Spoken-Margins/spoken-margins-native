@@ -35,6 +35,11 @@ final class MarginCaptureCoordinator: ObservableObject {
     var pendingReply: MarginReplyDraft? { replyChoice.effective }
     /// The last shared Margin heard, so a Margin recorded over it or just after answers it (#473). Not published.
     private(set) var sharedReplyMemory = SharedMarginReplyMemory()
+    /// The friend's card that was waiting for a tap when this Margin started (#6350); it waits, untimed, until the Margin is done.
+    var cardHeldByCapture: HeldMarginCard?
+    /// A friend's voice Add a Margin held (#1672) when the listener switched to writing (#6777): it stays paused where it
+    /// stopped while they write, and plays on when the written Margin is saved or cancelled, as after a spoken one.
+    var voiceHeldForWriting: HeldMarginVoice?
     /// The compact control's microphone request (#2126): Cancel or a newer request makes a late grant stale.
     private var compactRequest = CurrentRequest()
 
@@ -152,6 +157,11 @@ final class MarginCaptureCoordinator: ObservableObject {
     /// The window ends now: the source jumped away from the friend's Margin, or the listener's own voice started (#5238).
     func forgetSharedReply() {
         sharedReplyMemory.forget()
+    }
+
+    /// The source reached these shared Margins' places in play (#6350): see `SharedMarginReplyMemory.sourceReached`.
+    func sourceReached(_ prompts: [ImportedCommentaryPrompt]) {
+        sharedReplyMemory.sourceReached(prompts)
     }
 
     // MARK: Finishing, and the shield that follows

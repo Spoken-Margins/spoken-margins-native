@@ -67,7 +67,7 @@ Its weakness is context. It compacts, loses the brief, and starts re-deriving th
 
 Use it for a long run: an overnight or away-day queue, or any run expected to outlast the finisher's context (owner's note, #2593).
 
-- **The lead** is an Opus session. It keeps the long view across the finisher's compactions: the queue, what was settled, what was refused. It restates the brief when the finisher compacts, reads the finisher's reports, and does any machine change the owner has approved.
+- **The lead** is a session on the default model, Sonnet 5.6. It keeps the long view across the finisher's compactions: the queue, what was settled, what was refused. It restates the brief when the finisher compacts, reads the finisher's reports, and does any machine change the owner has approved.
 - **The finisher** is one Sonnet session at high effort. It works the queue and delegates reading and fixes to background helpers, so its own context stays small.
 - **Helpers** are sub-agents. They read big files, logs and diffs, and make a fix in their own worktree, returning a short answer. A helper never edits files the finisher is changing (AGENTS.md: "Keep bulk out of your context").
 
@@ -79,7 +79,7 @@ All from #2593 (owner's note) unless marked checked.
 
 | Setting | Value | Why |
 |---|---|---|
-| Model and effort | Lead: Opus. Finisher: Sonnet, high effort | The lead's judgment is the scarce part; the finisher's volume isn't |
+| Model and effort | Lead and finisher: Sonnet 5.6, high effort | The owner's rule (2026-12-22): Opus 5.6 is for systemic design and investigations only |
 | Context | Expect compaction near 240k tokens. The lead restates the brief after each one | A session another session starts (a lead starting the finisher) counts as automatic: asked to stop at 250k, stopped at 300k. One the owner starts directly gets 400k and 500k (checked: owner overlay "How to work") |
 | One finisher per PR | Claim the PR first. The Claude Mac worker leaves a PR alone for 2 hours after another finisher's claim | Checked: `OTHER_FINISHER_HOLD` |
 

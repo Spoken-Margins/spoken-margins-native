@@ -470,6 +470,9 @@ function DismissSheet({ row, onDismiss, onCancel }: { row: LibraryRow; onDismiss
   const dialog = useRef<HTMLDialogElement>(null);
   const first = useRef<HTMLButtonElement>(null);
   const [writing, setWriting] = useState(false);
+  // The show screen puts focus on the row's More, or Bring back, itself; this only catches a close that leaves it on the
+  // page body (#6582).
+  useRestoreFocus('#following-title');
   useEffect(() => {
     const d = dialog.current;
     if (d && !d.open) d.showModal();
