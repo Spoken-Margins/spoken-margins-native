@@ -18,11 +18,10 @@ import com.spokenmargins.contracts.ShareRequest
 import com.spokenmargins.contracts.SharedFile
 import com.spokenmargins.contracts.SharingException
 import com.spokenmargins.contracts.SharingRepository
+import com.spokenmargins.contracts.StoreChanges
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import java.io.File
@@ -43,17 +42,9 @@ class SwiftSharing(
     private val fetch: SealedFetch = OkHttpSealedFetch(),
     private val durationOf: (String) -> Long? = ::mediaDurationMs,
 ) : SharingRepository {
-    private val layerState = MutableStateFlow<List<FriendLayer>>(emptyList())
-    private val hiddenState = MutableStateFlow<List<HiddenSender>>(emptyList())
-
-    // Read again on each new collector: playing a Margin elsewhere changes what's unheard.
-    override val layers: Flow<List<FriendLayer>> = flow { refresh(); emitAll(layerState) }
-    override val hiddenSenders: Flow<List<HiddenSender>> = flow { refresh(); emitAll(hiddenState) }
-
-    private suspend fun refresh() {
-        layerState.value = core { SwiftCore.call("sharing.layers") }
-        hiddenState.value = core { SwiftCore.call("sharing.hidden") }
-    }
+    // Read on each new collector and after any write to the Library, by this class or another.
+    override val layers: Flow<List<FriendLayer>> = StoreChanges.version.map { core { SwiftCore.call("sharing.layers") } }
+    override val hiddenSenders: Flow<List<HiddenSender>> = StoreChanges.version.map { core { SwiftCore.call("sharing.hidden") } }
 
     override suspend fun preview(path: String): PacketPreview {
         val file = localCopy(path)
@@ -88,7 +79,7 @@ class SwiftSharing(
         }
         val link = File("${preview.path}.link").takeIf { it.exists() }?.readText()
         val layer: FriendLayer = core { SwiftCore.call("sharing.accept", Accept(preview.path, item, link)) }
-        refresh()
+        StoreChanges.changed()
         return layer
     }
 
@@ -107,7 +98,7 @@ class SwiftSharing(
 
     private suspend inline fun <reified I> change(method: String, input: I) {
         core { SwiftCore.call<I, Map<String, String>>(method, input) }
-        refresh()
+        StoreChanges.changed()
     }
 
     override suspend fun layerMargins(layerId: String): List<FriendMargin> = core { SwiftCore.call("sharing.margins", Layer(layerId)) }
@@ -123,7 +114,10 @@ class SwiftSharing(
         val choices = withContext(Dispatchers.IO) {
             request.margins.map { Choice(it.id, it.text, it.sendVoice, if (it.sendVoice) paths[it.id]?.let(durationOf) else null) }
         }
-        return core { SwiftCore.call("sharing.export", Export(request.itemId, choices, request.senderName, request.includeText, record)) }
+        val file: SharedFile = core { SwiftCore.call("sharing.export", Export(request.itemId, choices, request.senderName, request.includeText, record)) }
+        // Sending marks the Margins as shared.
+        if (record) StoreChanges.changed()
+        return file
     }
 
     override suspend fun backup(): String? {

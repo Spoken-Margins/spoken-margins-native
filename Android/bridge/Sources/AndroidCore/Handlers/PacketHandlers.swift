@@ -346,7 +346,10 @@ enum PacketHandlers {
 
     private static func layers() throws -> [Layer] {
         let context = try CoreContext.current()
-        let all = try context.store.loadImportedCommentaryLayers().filter { $0.deletedAt == nil && $0.itemId != nil }
+        // A club's Margins show on the club, as on iPhone.
+        let clubOwned = ((try? context.store.loadClubs()) ?? []).reduce(into: Set<String>()) { $0.formUnion($1.ownedLayerIds) }
+        let all = try context.store.loadImportedCommentaryLayers()
+            .filter { $0.deletedAt == nil && $0.itemId != nil && !clubOwned.contains($0.id) }
         return try hiddenSenders(context).current.visible(all)
             .filter { (try? context.store.loadItem(id: $0.itemId!))?.deletedAt == nil && (try? context.store.loadItem(id: $0.itemId!)) != nil }
             .sorted { $0.importedAt > $1.importedAt }

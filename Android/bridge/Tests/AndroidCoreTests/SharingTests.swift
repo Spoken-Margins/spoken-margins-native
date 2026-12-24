@@ -85,6 +85,16 @@ extension CoreDispatchTests {
         _ = try await reply("sharing.unhide", ["senderId": hidden["senderId"] as Any])
         #expect((try await reply("sharing.layers", [:]) as? [Any])?.count == 1)
 
+        // A layer a club owns shows on the club only.
+        let owned = try #require(layer["id"] as? String)
+        let club = ClubRecord(
+            invite: ClubInvite(key: .random()), name: "Book club", creatorLabel: nil, role: .joined, joinedAt: Date(),
+            posts: [.init(seq: 1, packageDigest: "d", layerId: owned, senderId: nil, senderLabel: nil,
+                          itemId: try #require(layer["itemId"] as? String), receivedAt: Date())])
+        try CoreContext.current().store.saveClub(club)
+        #expect((try await reply("sharing.layers", [:]) as? [Any])?.isEmpty == true)
+        try CoreContext.current().store.deleteClub(id: club.clubId)
+
         // Their answer, sent back, lands on the sender's own item.
         let friendStore = try CoreContext.current().store
         let itemId = try #require(layer["itemId"] as? String)
