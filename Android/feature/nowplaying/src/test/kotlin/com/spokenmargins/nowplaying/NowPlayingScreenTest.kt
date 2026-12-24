@@ -306,4 +306,38 @@ class NowPlayingScreenTest {
         compose.onNodeWithText("Lovely opening line.").assertIsDisplayed()
         compose.onNodeWithContentDescription("Pause").assertIsDisplayed()
     }
+
+    private fun mixing() {
+        reading()
+        services.player.state.value = services.player.state.value.copy(mixOffered = true, mixing = true, voiceLevel = 0.6f)
+    }
+
+    private fun mixSheet(): @Composable () -> Unit = {
+        MixSheet(PlayerState(mixOffered = true, mixing = true, voiceLevel = 0.6f), {}, {}) {}
+    }
+
+    @Test fun mixLight() { mixing(); shoot("mix", false, 1f, screen()) }
+    @Test fun mixLarge() { mixing(); shoot("mix", false, 2f, screen()) }
+    @Test fun mixSheetDark() = shoot("sheet-mix", true, 1f, mixSheet())
+    @Test fun mixSheetLarge() = shoot("sheet-mix", false, 2f, mixSheet())
+
+    @Test fun mixIsOfferedOnlyWhenTheListenerTurnedItOn() {
+        reading()
+        show(content = screen())
+        compose.onNodeWithText("Mix with other audio").assertDoesNotExist()
+    }
+
+    @Test fun turningMixOnMovesNoControlBelowIt() {
+        reading()
+        services.player.state.value = services.player.state.value.copy(mixOffered = true)
+        show(content = screen())
+        val before = bounds("Pause")
+        compose.onNodeWithText("Mix with other audio").performClick()
+        compose.waitForIdle()
+        assertEquals(true, services.player.state.value.mixing)
+        compose.onNodeWithContentDescription("Spoken Margins level").assertExists()
+        assertEquals(before, bounds("Pause"))
+        compose.onNodeWithText("Lower other audio").performClick()
+        assertEquals(true, services.player.state.value.loweringOtherAudio)
+    }
 }

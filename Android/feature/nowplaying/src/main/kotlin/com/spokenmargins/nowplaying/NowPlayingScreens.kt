@@ -93,7 +93,7 @@ import kotlinx.coroutines.launch
 
 enum class Pane(val label: String) { Now("Now"), Timeline("Timeline"), Margins("Margins") }
 
-private enum class Open { Nothing, Speed, Sleep, Chapters, Queue, Map }
+private enum class Open { Nothing, Speed, Sleep, Chapters, Queue, Map, Mix }
 
 internal enum class ScreenShape { Upright, Sideways, Wide }
 
@@ -319,6 +319,10 @@ fun NowPlayingScreen(services: Services, navigator: Navigator, startPane: Pane =
                     override suspend fun repairPrompt(response: String, error: String) = services.maps.repairPrompt(target, response, error)
                 }, target)
             }
+            Open.Mix -> MixSheet(state, services.player::setVoiceLevel, services.player::setLowerOtherAudio) {
+                services.player.setMix(false)
+                sheet = Open.Nothing
+            }
             Open.Nothing -> {}
         }
     }
@@ -475,6 +479,11 @@ private fun Dock(services: Services, navigator: Navigator, state: PlayerState, k
     val duration = state.durationMs
     val fraction = if (duration > 0) (state.positionMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
     val shownMs = if (dragging) (drag * duration).toLong() else state.positionMs
+    // One chip, whether on or off, so no button moves; the level and the rest are in its sheet.
+    if (state.mixOffered) MixChip(if (state.mixing) "Mix with other audio: on" else "Mix with other audio", state.mixing) {
+        if (!state.mixing) player.setMix(true)
+        open(Open.Mix)
+    }
     Slider(
         value = if (dragging) drag else fraction,
         onValueChange = { dragging = true; drag = it },
@@ -516,17 +525,22 @@ private fun Dock(services: Services, navigator: Navigator, state: PlayerState, k
         TextButton({ open(Open.Speed) }, Modifier.semantics { contentDescription = "Speed ${speedLabel(state.speed)}" }) {
             Text(speedLabel(state.speed))
         }
-        SkipButton(Icons.Outlined.FastRewind, "Back ${settings.skipBackSeconds} seconds", "${settings.skipBackSeconds}") {
+        // A text skips by sentence or paragraph, so only a recording's button names seconds.
+        SkipButton(Icons.Outlined.FastRewind,
+            if (kind == ItemKind.Audio) "Back ${settings.skipBackSeconds} seconds" else "Skip back",
+            if (kind == ItemKind.Audio) "${settings.skipBackSeconds}" else "Back") {
             abandonSkim()
-            player.skip(-settings.skipBackSeconds * 1000L)
+            player.skipBack()
         }
         PlayButton(state, Modifier.size(72.dp)) {
             abandonSkim()
             if (state.playing) player.pause() else player.resume()
         }
-        SkipButton(Icons.Outlined.FastForward, "Forward ${settings.skipForwardSeconds} seconds", "${settings.skipForwardSeconds}") {
+        SkipButton(Icons.Outlined.FastForward,
+            if (kind == ItemKind.Audio) "Forward ${settings.skipForwardSeconds} seconds" else "Skip forward",
+            if (kind == ItemKind.Audio) "${settings.skipForwardSeconds}" else "Next") {
             abandonSkim()
-            player.skip(settings.skipForwardSeconds * 1000L)
+            player.skipForward()
         }
         IconButton({ open(Open.Sleep) }) {
             val on = state.sleepTimerEndsAtMs != null || state.sleepEnd() != null
@@ -557,6 +571,12 @@ private fun Dock(services: Services, navigator: Navigator, state: PlayerState, k
         TextButton({ skim(false) }) { Text("Skim ahead") }
     }
 }
+
+@Composable
+private fun MixChip(words: String, on: Boolean, toggle: () -> Unit) = FilterChip(
+    selected = on, onClick = toggle, label = { Text(words) },
+    leadingIcon = if (on) ({ Icon(Icons.Outlined.Check, contentDescription = null) }) else null,
+)
 
 @Composable
 private fun SkipButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, seconds: String, onClick: () -> Unit) {

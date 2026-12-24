@@ -1,5 +1,9 @@
 package com.spokenmargins.nowplaying
 
+import kotlin.math.roundToInt
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.material3.Slider
 import com.spokenmargins.contracts.SleepStrip
 import com.spokenmargins.contracts.SleepPreview
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -92,6 +96,31 @@ fun SpeedSheet(speed: Float, pick: (Float) -> Unit) = SheetColumn("Speed") {
         )
     }
 }
+
+/** Mix with Other Audio: other apps keep playing, at the listener's choice for this item only. */
+@Composable
+fun MixSheet(state: PlayerState, setLevel: (Float) -> Unit, setLower: (Boolean) -> Unit, turnOff: () -> Unit) =
+    SheetColumn("Mix with Other Audio") {
+        val percent = "${(state.voiceLevel * 100).roundToInt()}%"
+        Text("Spoken Margins level · $percent")
+        Slider(
+            value = state.voiceLevel, onValueChange = setLevel,
+            modifier = Modifier.semantics {
+                contentDescription = "Spoken Margins level"
+                stateDescription = percent
+            },
+        )
+        FilterChip(
+            selected = state.loweringOtherAudio, onClick = { setLower(!state.loweringOtherAudio) },
+            label = { Text("Lower other audio", Modifier.padding(vertical = 8.dp)) },
+            leadingIcon = if (state.loweringOtherAudio) ({ Icon(Icons.Outlined.Check, contentDescription = null) }) else null,
+        )
+        Text(
+            "Other audio can continue. Control Spoken Margins here; Lock Screen and headphone controls may control the other app.",
+            color = MarginTheme.colors.secondaryText,
+        )
+        Line("Turn mix off", turnOff)
+    }
 
 enum class SleepEnd { Chapter, Item }
 

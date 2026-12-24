@@ -124,6 +124,9 @@ class FakePlayer : PlayerController {
     override fun seekTo(positionMs: Long) = state.update { it.copy(positionMs = positionMs.coerceIn(0, it.durationMs)) }
     override fun seekToChar(charStart: Int) = state.update { it.copy(spokenStart = charStart) }
     override fun skip(deltaMs: Long) = seekTo(state.value.positionMs + deltaMs)
+    override fun setMix(on: Boolean) = state.update { it.copy(mixing = on) }
+    override fun setLowerOtherAudio(on: Boolean) = state.update { it.copy(loweringOtherAudio = on) }
+    override fun setVoiceLevel(level: Float) = state.update { it.copy(voiceLevel = level) }
     override fun nextChapter() {}
     override fun previousChapter() {}
     override fun setSpeed(speed: Float) = state.update { it.copy(speed = speed) }
