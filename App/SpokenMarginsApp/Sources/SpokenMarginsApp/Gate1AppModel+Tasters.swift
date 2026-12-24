@@ -151,7 +151,9 @@ extension Gate1AppModel {
             return nil
         }
         let title = showTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? feed.title : showTitle
-        guard let itemId = try await addUnfollowedEpisode(entry, feedURL: url, showTitle: title, surface: "catalog_listen_unfollowed") else {
+        guard let itemId = try await addUnfollowedEpisode(
+            entry, feedURL: url, showTitle: title, surface: "catalog_listen_unfollowed",
+            artwork: .init(itemImageURL: newest.imageURL, showImageURL: feed.imageURL)) else {
             return nil
         }
         diagnostics["lastUnfollowedListen"] = "added:\(itemId)"
@@ -160,8 +162,10 @@ extension Gate1AppModel {
 
     /// Adds one feed episode to the Library without following its show (#6005, #6491) and seeds the item page's Follow
     /// offer with the feed. Returns the item id, nil when the import found nothing to play. The same episode added twice
-    /// is one item (the episode identity search's play uses, #5449).
-    func addUnfollowedEpisode(_ entry: FeedEntry, feedURL url: URL, showTitle title: String, surface: String) async throws -> String? {
+    /// is one item (the episode identity search's play uses, #5449). `artwork` is the episode's and the show's pictures from
+    /// the feed the caller fetched, so the Library row draws them instead of the headphones (#6784).
+    func addUnfollowedEpisode(_ entry: FeedEntry, feedURL url: URL, showTitle title: String, surface: String,
+                              artwork: ItemArtworkStore.ImportedArt?) async throws -> String? {
         // A show the item names, never saved: no subscription is stored, so nothing is followed.
         let show = FeedSubscription(
             id: SharedEpisodeFeedEntry.subscriptionId,
@@ -176,7 +180,7 @@ extension Gate1AppModel {
         )
         guard let itemId = try await importSourceLinkInBackground(
             handoff, feedEntry: entry, subscription: show, declaredAudio: entry.audioURL != nil,
-            artwork: .init(itemImageURL: newest.imageURL, showImageURL: feed.imageURL)) else { // the show isn't followed (#6025)
+            artwork: artwork) else { // the show isn't followed (#6025)
             return nil
         }
         let store = try requireStore()
