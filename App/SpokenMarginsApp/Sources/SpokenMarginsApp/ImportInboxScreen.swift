@@ -46,6 +46,8 @@ struct ImportInboxRow: View {
 /// redraw it. It calls no refresh of its own; Settings' `onAppear` refresh, Delete and the import drain keep it current.
 struct ImportInboxScreen: View, Equatable {
     let model: Gate1AppModel
+    @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @StateObject private var feed: ScreenInputsFeed<Inputs>
     @State private var pendingDeletion: ImportInboxEntry?
     /// Entries whose retry is queued. Their Retry waits while the import runs, so a second tap can't hit a payload
@@ -71,6 +73,24 @@ struct ImportInboxScreen: View, Equatable {
         }
     }
 
+    /// The way out for a site that can't be opened over https (#6533): the Add sheet's own button and hint.
+    @ViewBuilder
+    private func openInSafari(_ entry: ImportInboxEntry) -> some View {
+        Button {
+            if let url = model.openingInSafari(entry) { openURL(url) }
+        } label: {
+            Label("Open in Safari", systemImage: "safari")
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(.bordered)
+        .tint(AppColors.evergreen)
+        .accessibilityLabel("Open in Safari, \(entry.title)")
+        .accessibilityIdentifier("importInbox.openInSafari.\(entry.id)")
+        Text(OpenInSafariOffer.shareBackHint)
+            .font(.caption)
+            .foregroundStyle(AppColors.secondaryText)
+    }
+
     var body: some View {
         let inputs = feed.inputs
         Form {
@@ -92,23 +112,34 @@ struct ImportInboxScreen: View, Equatable {
                                 Text(entry.source)
                                     .font(.caption)
                                     .foregroundStyle(AppColors.secondaryText)
-                                    .lineLimit(2)
+                                    // All of it at the largest sizes, where two lines hold only the host.
+                                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                             }
                             FailureMessageLabel(entry.reason)
                                 .font(.caption)
-                            HStack {
-                                Button("Retry") {
+                            if entry.safariAddress != nil {
+                                openInSafari(entry)
+                            }
+                            let buttons = dynamicTypeSize.isAccessibilitySize
+                                ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(spacing: 16))
+                            buttons {
+                                Button {
                                     if model.retryImportInboxEntry(entry) { retryingIDs.insert(entry.id) }
+                                } label: {
+                                    Text("Retry").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                                 }
                                 .buttonStyle(.borderless)
                                 .disabled(retryingIDs.contains(entry.id))
                                 .accessibilityIdentifier("importInbox.retry.\(entry.id)")
-                                Button("Delete", role: .destructive) {
+                                Button(role: .destructive) {
                                     pendingDeletion = entry
+                                } label: {
+                                    Text("Delete").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                                 }
                                 .buttonStyle(.borderless)
                                 .accessibilityIdentifier("importInbox.delete.\(entry.id)")
                             }
+                            .font(.subheadline)
                         }
                     }
                 }

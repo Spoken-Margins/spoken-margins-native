@@ -32,6 +32,8 @@ struct ShareHandoffDestination: Sendable {
 /// Foundation-only, so the app's tests compile this same file and run it with real `NSItemProvider`s and real files.
 struct ShareSheetRouting: Sendable {
     var destination: ShareHandoffDestination = .appGroup
+    /// Whether this share's plain `http` and subscription links may still be made https (#6756).
+    var makesSecure: @Sendable () -> Bool = { true }
 
     struct ProviderCandidate: @unchecked Sendable {
         let provider: NSItemProvider
@@ -64,8 +66,9 @@ struct ShareSheetRouting: Sendable {
     }
 
     enum SharedImport: Sendable {
-        case sourceLink(String)
-        case remotePDF(String)
+        /// A web link, as its https address and, for one shared as plain `http`, what to remember of that (#6533).
+        case sourceLink(SecureWebLink)
+        case remotePDF(SecureWebLink)
         /// A PDF copied into the App Group. `sourceAddress` is the https address of the page the share sheet read it in
         /// (#6559), kept as the item's source like the toolbar's (#6520); nil for a file from Files or another app.
         case localPDF(String, sourceAddress: String?)
@@ -133,11 +136,15 @@ struct ShareSheetRouting: Sendable {
         // a text file too large or unreadable, or a copy that failed. A web PDF's link or another representation still
         // wins. Why each attempt failed is kept, and said only when nothing else was found.
         let failures = ShareFailureLog()
+        // Once Safari's own page came back empty, a plain http address for it isn't fetched instead (#6756).
+        var narrowed = self
+        narrowed.makesSecure = { !failures.failures.contains { $0 is EmptySafariPage } }
+        let walk = narrowed
         ShareSheetCandidateWalk.run(
             ordered,
             identifier: \.identifier,
             load: { (candidate: ProviderCandidate, report: @escaping CandidateReport) in
-                self.loadCandidate(candidate, detail: { trace.note(detail: $0, for: candidate.identifier) }) { outcome in
+                walk.loadCandidate(candidate, detail: { trace.note(detail: $0, for: candidate.identifier) }) { outcome in
                     trace.record(outcome, for: candidate.identifier)
                     report(outcome.keepingFailure(failures.carriesOn(after:)))
                 }
@@ -358,7 +365,7 @@ struct ShareSheetRouting: Sendable {
             // The link is kept as the last fallback, after the data and every other attachment.
             let isPDFCandidate = UTType(candidate.identifier)?.conforms(to: .pdf) == true
             let pdfFallbackLink = isPDFCandidate
-                ? SourceLinkShareRepresentation.pdfFallbackLink(from: item).map { SharedImport.remotePDF($0.absoluteString) }
+                ? SourceLinkShareRepresentation.pdfFallbackLink(from: item).flatMap(webURL).flatMap { sharedURLImport($0, forcePDF: true) }
                 : nil
             // A PDF file or bytes are copied here, so a failed copy keeps its reason (#6562). A PDF file under another
             // representation (`public.file-url`) is copied under its own name, as before.
@@ -436,7 +443,7 @@ struct ShareSheetRouting: Sendable {
             let pagePDF = SourceLinkShareRepresentation.pagePDF(fromPageResults: results)
             results.removeValue(forKey: SourceLinkShareRepresentation.pagePDFKey)
             // A Google Doc open in Safari takes the Doc path before its page text (#2998).
-            if let url = firstWebURL(in: results), let doc = GoogleDocLink.parse(url.absoluteString) {
+            if let url = firstHTTPSURL(in: results), let doc = GoogleDocLink.parse(url.absoluteString) {
                 return .googleDoc(doc, link: url.absoluteString)
             }
             if browserResultsDescribePDF(results) {
@@ -449,18 +456,30 @@ struct ShareSheetRouting: Sendable {
                    ) {
                     return persisted
                 }
-                if let url = firstWebURL(in: results) {
-                    return .remotePDF(url.absoluteString)
+                if let url = firstHTTPSURL(in: results), let link = SecureWebLink(url) {
+                    return .remotePDF(link)
                 }
             }
             if let payload = browserPayload(fromResults: results) {
                 return .browserText(payload)
             }
-            if let url = firstWebURL(in: results) {
+            if let url = firstHTTPSURL(in: results) {
                 return sharedURLImport(
                     url,
                     forcePDF: presentsPDF || browserResultsDescribePDF(results)
                 )
+            }
+            // Safari's results arrived and there is nothing in them. Without the results key they never arrived, and the
+            // link beside them is fetched as before (#5338).
+            if deliversPageResults(item) {
+                // A PDF whose bytes didn't come is not an empty page: its http address goes, made secure.
+                if browserResultsDescribePDF(results),
+                   let url = ["url", "documentURL"].lazy.compactMap({ results[$0] as? String })
+                    .compactMap(URL.init(string:)).compactMap({ webURL($0) }).first,
+                   let link = sharedURLImport(url, forcePDF: true) {
+                    return link
+                }
+                throw EmptySafariPage()
             }
         }
         if let url = SourceLinkShareRepresentation.url(from: item) {
@@ -471,7 +490,7 @@ struct ShareSheetRouting: Sendable {
                 // A text file the decoder refuses throws its `PlainTextFileRefusal`, as on the named-file route (#6477).
                 return try browserPayloadFromFile(url, identifier: identifier).map(SharedImport.browserText)
             }
-            return validatedWebURL(url).map { sharedURLImport($0, forcePDF: presentsPDF) }
+            return webURL(url).flatMap { sharedURLImport($0, forcePDF: presentsPDF) }
         }
         if let data = item as? Data, presentsPDF,
            let persisted = persistedPDFImport(from: data, suggestedName: suggestedName) {
@@ -637,11 +656,13 @@ struct ShareSheetRouting: Sendable {
         return .notPDF
     }
 
-    private func sharedURLImport(_ url: URL, forcePDF: Bool = false) -> SharedImport {
-        if !forcePDF, let doc = GoogleDocLink.parse(url.absoluteString) { return .googleDoc(doc, link: url.absoluteString) }
-        return forcePDF || url.pathExtension.lowercased() == "pdf"
-            ? .remotePDF(url.absoluteString)
-            : .sourceLink(url.absoluteString)
+    /// A web link as its hand-off, made https (#6533). Nil for an address that isn't a web link, and for one that isn't
+    /// https once this share's page came back empty (#6756).
+    private func sharedURLImport(_ url: URL, forcePDF: Bool = false) -> SharedImport? {
+        guard let link = SecureWebLink(url), makesSecure() || url.scheme?.lowercased() == "https" else { return nil }
+        let address = link.url.absoluteString
+        if !forcePDF, let doc = GoogleDocLink.parse(address) { return .googleDoc(doc, link: address) }
+        return forcePDF || link.url.pathExtension.lowercased() == "pdf" ? .remotePDF(link) : .sourceLink(link)
     }
 
     /// A shared PDF over `SharedPDFTooLarge.maximumBytes`, as a file address or as bytes (#6446). Nil for anything else.
@@ -825,6 +846,13 @@ struct ShareSheetRouting: Sendable {
         return browserPayload(fromResults: results) == nil ? "no_text" : "text"
     }
 
+    private func deliversPageResults(_ item: Any?) -> Bool {
+        guard let dictionary = item as? [String: Any] ?? item as? NSDictionary as? [String: Any] else { return false }
+        let results = dictionary[NSExtensionJavaScriptPreprocessingResultsKey]
+            ?? dictionary["NSExtensionJavaScriptPreprocessingResultsKey"]
+        return (results as? [String: Any] ?? results as? NSDictionary as? [String: Any]) != nil
+    }
+
     private func browserResultsFromPropertyList(_ item: Any?) -> [String: Any]? {
         guard let dictionary = item as? [String: Any] ?? item as? NSDictionary as? [String: Any] else { return nil }
         let rawResults = dictionary[NSExtensionJavaScriptPreprocessingResultsKey]
@@ -866,12 +894,17 @@ struct ShareSheetRouting: Sendable {
     private func firstURL(in text: String) -> URL? {
         let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
         let range = NSRange(text.startIndex..<text.endIndex, in: text)
-        return detector?.matches(in: text, options: [], range: range).compactMap(\.url).first.flatMap(validatedWebURL)
+        guard let match = detector?.matches(in: text, options: [], range: range).first(where: { $0.url != nil }),
+              let url = match.url, let written = Range(match.range, in: text) else { return nil }
+        // The detector makes a bare "example.com" or "README.md" an http link: only one the text writes out counts.
+        if url.scheme?.lowercased() == "http", !text[written].lowercased().hasPrefix("http://") { return nil }
+        return webURL(url)
     }
 
+    /// The first link anywhere in `value` that is https, or that may be made so.
     private func firstWebURL(in value: Any) -> URL? {
         if let url = value as? URL {
-            return validatedWebURL(url)
+            return webURL(url)
         }
         if let text = value as? String {
             return firstURL(in: text)
@@ -899,9 +932,17 @@ struct ShareSheetRouting: Sendable {
         return nil
     }
 
-    private func validatedWebURL(_ url: URL) -> URL? {
-        guard url.scheme?.lowercased() == "https" else { return nil }
-        return url
+    /// Safari's page results stay https-only: an `http` page's own address isn't fetched in place of what Safari read.
+    private func firstHTTPSURL(in value: Any) -> URL? {
+        var httpsOnly = self
+        httpsOnly.makesSecure = { false }
+        return httpsOnly.firstWebURL(in: value)
+    }
+
+    /// The address as shared, when the app can open it: https, or one `SecureWebLink` makes https.
+    private func webURL(_ url: URL) -> URL? {
+        if url.scheme?.lowercased() == "https" { return url }
+        return makesSecure() && SecureWebLink(url) != nil ? url : nil
     }
 }
 

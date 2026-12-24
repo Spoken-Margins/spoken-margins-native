@@ -334,6 +334,7 @@ final class Gate1AppModel: ObservableObject {
     @Published var sourceImportProgressMessage: String?
     @Published var importInbox: [ImportInboxEntry] = []
     @Published var sourceLinksWaitingForNetwork = 0 // shared links left pending while offline (#1546)
+    var safariOpenedShares = SafariOpenedShares() // Import Inbox rows waiting for Safari's share (#6533)
     @Published var requestedSettingsPage: SettingsPage? // "See why" asks Settings to show the Import Inbox (#4781)
     @Published var selectedProfileId = "phone-tablet-online"
     @Published var importTitle = ""

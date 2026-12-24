@@ -52,8 +52,8 @@ final class ShareSheetRoutingTests: XCTestCase {
             linkProvider("https://example.com/paper.pdf")
         ], into: full)
 
-        guard case .success(.remotePDF(let address)) = result else { return XCTFail("expected the PDF's link, got \(result)") }
-        XCTAssertEqual(address, "https://example.com/paper.pdf")
+        guard case .success(.remotePDF(let link)) = result else { return XCTFail("expected the PDF's link, got \(result)") }
+        XCTAssertEqual(link.url.absoluteString, "https://example.com/paper.pdf")
     }
 
     // MARK: An audiobook whose copy fails
@@ -117,15 +117,101 @@ final class ShareSheetRoutingTests: XCTestCase {
     func testHTTPSLinkIsSent() throws {
         let result = try route([linkProvider("https://example.com/story")], into: try folder("destination"))
 
-        guard case .success(.sourceLink(let address)) = result else { return XCTFail("expected the link, got \(result)") }
-        XCTAssertEqual(address, "https://example.com/story")
+        assertLink(result, "https://example.com/story", safari: nil)
     }
 
-    /// The app fetches only https: an http link is refused in the share, never handed off.
-    func testHTTPLinkIsRefused() throws {
+    /// The app fetches only https: an http link is handed off as its https address (#6533), with the page as shared.
+    func testHTTPLinkIsSentAsHTTPS() throws {
         let result = try route([linkProvider("http://example.com/story")], into: try folder("destination"))
 
-        assertUnsupported(result)
+        assertLink(result, "https://example.com/story", safari: "http://example.com/story")
+    }
+
+    func testFeedLinkIsSentAsHTTPS() throws {
+        let result = try route([linkProvider("feed://example.com/show.rss")], into: try folder("destination"))
+
+        assertLink(result, "https://example.com/show.rss", safari: nil)
+    }
+
+    func testALoneHTTPLinkSharedAsTextIsSentAsHTTPS() throws {
+        let result = try route([textProvider("http://example.com/story")], into: try folder("destination"))
+
+        assertLink(result, "https://example.com/story", safari: "http://example.com/story")
+    }
+
+    func testAnHTTPPDFLinkIsSentAsHTTPS() throws {
+        let result = try route([linkProvider("http://example.com/paper.pdf")], into: try folder("destination"))
+
+        guard case .success(.remotePDF(let link)) = result else { return XCTFail("expected the PDF's link, got \(result)") }
+        XCTAssertEqual(link.url.absoluteString, "https://example.com/paper.pdf")
+    }
+
+    // MARK: A page with no text (#6756)
+
+    func testAnEmptyHTTPPageSaysSoAndItsLinkIsNotFetched() throws {
+        let page = pageProvider(["title": "Blank", "url": "http://127.0.0.1:59999/", "text": ""])
+        let result = try route([page, linkProvider("http://127.0.0.1:59999/")], into: try folder("destination"))
+
+        assertEmptyPage(result)
+    }
+
+    func testABlankTabSaysSo() throws {
+        let result = try route([pageProvider(["title": "", "url": "about:blank", "text": ""])], into: try folder("destination"))
+
+        assertEmptyPage(result)
+    }
+
+    func testAnEmptyHTTPSPageIsSentAsItsLink() throws {
+        let page = pageProvider(["title": "Blank", "url": "https://example.com/blank", "text": ""])
+        let result = try route([page], into: try folder("destination"))
+
+        assertLink(result, "https://example.com/blank", safari: nil)
+    }
+
+    func testAnHTTPPageWithTextIsStillItsText() throws {
+        let page = pageProvider(["title": "Story", "url": "http://example.com/story", "text": "Some words to hear."])
+        let result = try route([page], into: try folder("destination"))
+
+        guard case .success(.browserText(let payload)) = result else { return XCTFail("expected the page, got \(result)") }
+        XCTAssertEqual(payload.text, "Some words to hear.")
+    }
+
+    /// Safari's results never arrived (#5338): that isn't an empty page, so the link beside them is made secure.
+    func testAPageWithNoResultsFallsBackToItsLink() throws {
+        let broken = NSItemProvider(item: ["other": "thing"] as NSDictionary, typeIdentifier: UTType.propertyList.identifier)
+        let result = try route([broken, linkProvider("http://example.com/story")], into: try folder("destination"))
+
+        assertLink(result, "https://example.com/story", safari: "http://example.com/story")
+    }
+
+    func testAnHTTPPDFPageWhoseBytesDidNotComeIsSentAsItsLink() throws {
+        let page = pageProvider(["url": "http://example.com/paper.pdf", "isPDFDocument": true])
+        let result = try route([page], into: try folder("destination"))
+
+        guard case .success(.remotePDF(let link)) = result else { return XCTFail("expected the PDF's link, got \(result)") }
+        XCTAssertEqual(link.url.absoluteString, "https://example.com/paper.pdf")
+    }
+
+    private func textProvider(_ text: String) -> NSItemProvider {
+        NSItemProvider(item: text as NSString, typeIdentifier: UTType.plainText.identifier)
+    }
+
+    private func pageProvider(_ results: [String: Any]) -> NSItemProvider {
+        NSItemProvider(item: [NSExtensionJavaScriptPreprocessingResultsKey: results] as NSDictionary,
+                       typeIdentifier: UTType.propertyList.identifier)
+    }
+
+    private func assertLink(
+        _ result: Result<ShareSheetRouting.SharedImport, Error>, _ address: String, safari: String?, line: UInt = #line
+    ) {
+        guard case .success(.sourceLink(let link)) = result else { return XCTFail("expected the link, got \(result)", line: line) }
+        XCTAssertEqual(link.url.absoluteString, address, line: line)
+        XCTAssertEqual(link.safariAddress, safari, line: line)
+    }
+
+    private func assertEmptyPage(_ result: Result<ShareSheetRouting.SharedImport, Error>, line: UInt = #line) {
+        guard case .failure(let error) = result else { return XCTFail("expected a refusal, got \(result)", line: line) }
+        XCTAssertEqual(error.localizedDescription, PageNothingToHear.shareCard, line: line)
     }
 
     // MARK: Helpers
@@ -144,14 +230,6 @@ final class ShareSheetRoutingTests: XCTestCase {
         return try XCTUnwrap(box.result)
     }
 
-    private func assertUnsupported(_ result: Result<ShareSheetRouting.SharedImport, Error>, line: UInt = #line) {
-        guard case .failure(let error) = result else { return XCTFail("expected nothing sent, got \(result)", line: line) }
-        guard case .unsupportedInput = error as? SourceLinkShareError else {
-            return XCTFail("expected the could-not-read sentence, got \(error)", line: line)
-        }
-    }
-
-    /// A read-only folder fails the copy with a permission error, not a full disk, so the reason is `copyFailed` (#6562).
     private func assertCopyFailed(
         _ result: Result<ShareSheetRouting.SharedImport, Error>, kind: ShareAttemptFailure.Kind, line: UInt = #line
     ) {
