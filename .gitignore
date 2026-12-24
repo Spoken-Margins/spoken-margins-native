@@ -39,3 +39,11 @@ artifacts/
 
 # The signing team for device builds; Config/Local.xcconfig.example says what goes in it (#1841).
 Config/Local.xcconfig
+
+# SQLite source Android/scripts/setup.sh downloads, and what the Android build writes.
+Packages/SessionKit/Android/SQLite3/
+Android/.gradle/
+Android/.kotlin/
+Android/**/build/
+Android/local.properties
+Android/core/bridge/src/main/jniLibs/

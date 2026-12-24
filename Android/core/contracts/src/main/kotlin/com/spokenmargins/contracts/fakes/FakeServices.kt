@@ -1,0 +1,191 @@
+package com.spokenmargins.contracts.fakes
+
+import com.spokenmargins.contracts.*
+import kotlinx.coroutines.flow.*
+
+/** In-memory services with sample content, so a screen can be built, previewed and tested before the real ones exist. */
+class FakeServices : Services {
+    override val library = FakeLibrary()
+    override val importer = object : Importer {
+        override suspend fun import(request: ImportRequest): ImportResult = ImportResult.Added(Samples.article.id)
+    }
+    override val following = FakeFollowing()
+    override val margins = FakeMargins()
+    override val player = FakePlayer()
+    override val narration = FakeNarration()
+    override val recorder = FakeRecorder()
+    override val transcriber = object : Transcriber {
+        override suspend fun available() = true
+        override suspend fun transcribe(audioPath: String) = Transcript("This is the part I keep coming back to.")
+    }
+    override val sharing = FakeSharing()
+    override val settings = FakeSettings()
+}
+
+object Samples {
+    const val articleText = "Tides and timekeeping\n\nThe sea was the first clock. Harbours kept their hours by it.\n\nA pilot who read it well was never late."
+    val episode = LibraryItem("item-episode", "The history of salt", "transcript_backed_media", sourceTitle = "Long Now Radio",
+        createdAt = "2026-12-20T09:00:00Z", mediaURL = "https://example.com/salt.mp3", durationMs = 2_520_000, progress = 0.35f, marginCount = 3)
+    val article = LibraryItem("item-article", "Tides and timekeeping", "text", author = "Mara Ellison", sourceTitle = "Harbour Notes",
+        createdAt = "2026-12-22T09:00:00Z", textCharacterCount = articleText.length, marginCount = 1)
+    val paper = LibraryItem("item-paper", "Attention in noisy rooms", "text", author = "J. Okafor and others",
+        createdAt = "2026-12-18T09:00:00Z", textCharacterCount = 48_000, finished = true)
+    val margins = listOf(
+        Margin("margin-1", episode.id, episode.title, MarginPlace(mediaTimeMs = 754_000), "2026-12-23T18:00:00Z",
+            audioPath = "/fake/margin-1.m4a", audioDurationMs = 14_000, text = "Salt as wages. That's where salary comes from, maybe."),
+        Margin("margin-2", episode.id, episode.title, MarginPlace(mediaTimeMs = 1_310_000), "2026-12-23T19:00:00Z",
+            audioPath = "/fake/margin-2.m4a", audioDurationMs = 9_000, text = "I don't buy this part.", senderName = "Sam", layerId = "layer-1", heard = false),
+        Margin("margin-3", article.id, article.title, MarginPlace(charStart = 23, charEnd = 51, quote = "The sea was the first clock."),
+            "2026-12-22T10:00:00Z", text = "Lovely opening line."),
+    )
+    val source = FollowedSource("source-1", "Long Now Radio", "https://example.com/feed.xml", newCount = 2,
+        newestTitle = "The history of salt", newestAt = "2026-12-20T09:00:00Z")
+}
+
+class FakeLibrary : LibraryRepository {
+    override val items = MutableStateFlow(listOf(Samples.article, Samples.episode, Samples.paper))
+    override val collections = MutableStateFlow(listOf(ItemCollection("collection-1", "Sea things", listOf(Samples.article.id, Samples.episode.id))))
+    override val trash = MutableStateFlow(emptyList<LibraryItem>())
+    override fun item(id: String) = items.map { all -> all.find { it.id == id } }
+    override suspend fun text(itemId: String) = ItemText(itemId, Samples.articleText,
+        listOf(TextBlock(0, 21, TextBlock.Kind.Heading, 1), TextBlock(23, 84), TextBlock(86, Samples.articleText.length)))
+        .takeIf { itemId == Samples.article.id }
+    override suspend fun chapters(itemId: String) = listOf(
+        Chapter("c1", "Before money", startMs = 0), Chapter("c2", "The salt roads", "How salt moved, and who taxed it.", startMs = 640_000),
+        Chapter("c3", "Salt and empire", startMs = 1_500_000)).takeIf { itemId == Samples.episode.id }.orEmpty()
+    override suspend fun search(query: String) = items.value.filter { it.title.contains(query, ignoreCase = true) }
+    override suspend fun setFinished(itemId: String, finished: Boolean) =
+        items.update { all -> all.map { if (it.id == itemId) it.copy(finished = finished) else it } }
+    override suspend fun moveToTrash(itemIds: List<String>) {
+        trash.update { it + items.value.filter { item -> item.id in itemIds } }
+        items.update { all -> all.filterNot { it.id in itemIds } }
+    }
+    override suspend fun restore(itemIds: List<String>) {
+        items.update { it + trash.value.filter { item -> item.id in itemIds } }
+        trash.update { all -> all.filterNot { it.id in itemIds } }
+    }
+    override suspend fun deleteForever(itemIds: List<String>) = trash.update { all -> all.filterNot { it.id in itemIds } }
+    override suspend fun saveCollection(id: String?, name: String, itemIds: List<String>): ItemCollection {
+        val saved = ItemCollection(id ?: "collection-${collections.value.size + 1}", name, itemIds)
+        collections.update { all -> all.filterNot { it.id == saved.id } + saved }
+        return saved
+    }
+    override suspend fun deleteCollection(id: String) = collections.update { all -> all.filterNot { it.id == id } }
+    override suspend fun download(itemId: String) = setDownloaded(itemId, true)
+    override suspend fun removeDownload(itemId: String) = setDownloaded(itemId, false)
+    private fun setDownloaded(itemId: String, value: Boolean) =
+        items.update { all -> all.map { if (it.id == itemId) it.copy(downloaded = value) else it } }
+}
+
+class FakeFollowing : FollowingRepository {
+    override val sources = MutableStateFlow(listOf(Samples.source))
+    override fun episodes(sourceId: String) = flowOf(listOf(
+        FeedEpisode("episode-1", sourceId, "The history of salt", audioURL = "https://example.com/salt.mp3", durationMs = 2_520_000,
+            publishedAt = "2026-12-20T09:00:00Z", isNew = true),
+        FeedEpisode("episode-2", sourceId, "Rope", audioURL = "https://example.com/rope.mp3", durationMs = 1_900_000, publishedAt = "2026-12-13T09:00:00Z")))
+    override suspend fun search(query: String) = listOf(SourceCandidate("Long Now Radio", "https://example.com/feed.xml", "Long Now"))
+    override suspend fun follow(feedURL: String) = Samples.source.copy(id = feedURL, feedURL = feedURL).also { new -> sources.update { it + new } }
+    override suspend fun unfollow(sourceId: String) = sources.update { all -> all.filterNot { it.id == sourceId } }
+    override suspend fun setQuiet(sourceId: String, quiet: Boolean) = sources.update { all -> all.map { if (it.id == sourceId) it.copy(quiet = quiet) else it } }
+    override suspend fun markSeen(sourceId: String) = sources.update { all -> all.map { if (it.id == sourceId) it.copy(newCount = 0) else it } }
+    override suspend fun refresh(force: Boolean) {}
+    override suspend fun addToLibrary(episodeId: String) = Samples.episode.id
+    override suspend fun importOpml(path: String) = 0
+    override suspend fun exportOpml() = "/fake/following.opml"
+}
+
+class FakeMargins : MarginsRepository {
+    override val all = MutableStateFlow(Samples.margins)
+    private var deleted: Margin? = null
+    override fun forItem(itemId: String) = all.map { margins -> margins.filter { it.itemId == itemId } }
+    override suspend fun addWritten(itemId: String, place: MarginPlace, text: String, replyToId: String?) =
+        add(Margin("margin-${all.value.size + 1}", itemId, place = place, createdAt = "2026-12-24T12:00:00Z", text = text, replyToId = replyToId))
+    override suspend fun addSpoken(itemId: String, place: MarginPlace, audioPath: String, replyToId: String?) =
+        add(Margin("margin-${all.value.size + 1}", itemId, place = place, createdAt = "2026-12-24T12:00:00Z", audioPath = audioPath, replyToId = replyToId))
+    private fun add(margin: Margin) = margin.also { new -> all.update { listOf(new) + it } }
+    override suspend fun editText(id: String, text: String) = change(id) { it.copy(text = text) }
+    override suspend fun setStarred(id: String, starred: Boolean) = change(id) { it.copy(starred = starred) }
+    override suspend fun markHeard(id: String) = change(id) { it.copy(heard = true) }
+    override suspend fun delete(id: String) { deleted = all.value.find { it.id == id }; all.update { m -> m.filterNot { it.id == id } } }
+    override suspend fun undoDelete(id: String) { deleted?.takeIf { it.id == id }?.let(::add) }
+    private fun change(id: String, edit: (Margin) -> Margin) = all.update { m -> m.map { if (it.id == id) edit(it) else it } }
+}
+
+class FakePlayer : PlayerController {
+    override val state = MutableStateFlow(PlayerState(Samples.episode.id, Samples.episode.title, "Long Now Radio", playing = true,
+        positionMs = 882_000, durationMs = 2_520_000))
+    override suspend fun play(itemId: String, at: MarginPlace?) =
+        state.update { it.copy(itemId = itemId, playing = true, positionMs = at?.mediaTimeMs ?: it.positionMs) }
+    override fun resume() = state.update { it.copy(playing = true) }
+    override fun pause() = state.update { it.copy(playing = false) }
+    override fun seekTo(positionMs: Long) = state.update { it.copy(positionMs = positionMs.coerceIn(0, it.durationMs)) }
+    override fun seekToChar(charStart: Int) = state.update { it.copy(spokenStart = charStart) }
+    override fun skip(deltaMs: Long) = seekTo(state.value.positionMs + deltaMs)
+    override fun nextChapter() {}
+    override fun previousChapter() {}
+    override fun setSpeed(speed: Float) = state.update { it.copy(speed = speed) }
+    override fun playMargin(marginId: String) = state.update { it.copy(playingMarginId = marginId) }
+    override fun stopMargin() = state.update { it.copy(playingMarginId = null) }
+    private var resumeAfterCapture = false
+    override suspend fun beginCapture(): MarginPlace {
+        resumeAfterCapture = state.value.playing
+        pause()
+        return MarginPlace(mediaTimeMs = state.value.positionMs)
+    }
+    override suspend fun endCapture() { if (resumeAfterCapture) resume() }
+    override fun setQueue(itemIds: List<String>) = state.update { it.copy(queue = itemIds) }
+    override fun setSleepTimer(minutes: Int?) = state.update { it.copy(sleepTimerEndsAtMs = minutes?.let { m -> m * 60_000L }) }
+}
+
+class FakeNarration : NarrationEngine {
+    override val voices = MutableStateFlow(listOf(
+        Voice("kitten", "Kitten", Voice.Engine.Kitten),
+        Voice("james", "James", Voice.Engine.Supertonic, Voice.State.NotDownloaded, 260_000_000),
+        Voice("lily", "Lily", Voice.Engine.Supertonic, Voice.State.Downloading, 260_000_000, 0.4f)))
+    override val selected = MutableStateFlow<Voice?>(voices.value.first())
+    override suspend fun select(voiceId: String) { selected.value = voices.value.find { it.id == voiceId } }
+    override suspend fun download(voiceId: String) = set(voiceId, Voice.State.Ready)
+    override suspend fun remove(voiceId: String) = set(voiceId, Voice.State.NotDownloaded)
+    private fun set(id: String, state: Voice.State) = voices.update { all -> all.map { if (it.id == id) it.copy(state = state, progress = null) else it } }
+    override fun narrate(text: String, charStart: Int, voiceId: String?) =
+        flowOf(NarrationChunk(charStart, text.length, 24_000, ShortArray(24_000)))
+}
+
+class FakeRecorder : MarginRecorder {
+    override val state = MutableStateFlow(RecorderState())
+    override suspend fun start() { state.value = RecorderState(recording = true, elapsedMs = 4_000, level = 0.5f) }
+    override suspend fun stop(): RecordedAudio { state.value = RecorderState(); return RecordedAudio("/fake/new.m4a", 4_000) }
+    override suspend fun discard() { state.value = RecorderState() }
+}
+
+class FakeSharing : SharingRepository {
+    override val layers = MutableStateFlow(listOf(FriendLayer("layer-1", Samples.episode.id, "Sam", "2026-12-23T19:00:00Z", 1, 1)))
+    override suspend fun preview(path: String) = PacketPreview(path, "Sam", Samples.episode.title, "Long Now Radio", 1, 1, playableURL = Samples.episode.mediaURL)
+    override suspend fun openLink(url: String) = "/fake/from-link.spokenmargins"
+    override suspend fun accept(path: String) = layers.value.first()
+    override suspend fun removeLayer(id: String) = layers.update { all -> all.filterNot { it.id == id } }
+    override suspend fun export(itemId: String, marginIds: List<String>, senderName: String?) = "/fake/shared.spokenmargins"
+    override val canCreateLinks = false
+    override suspend fun createLink(itemId: String, marginIds: List<String>, senderName: String?) = error("links are off")
+}
+
+class FakeSettings : SettingsRepository {
+    override val settings = MutableStateFlow(AppSettings(firstRunDone = true))
+    override suspend fun update(change: (AppSettings) -> AppSettings) = settings.update(change)
+}
+
+/** Records where a screen asked to go. */
+class FakeNavigator : Navigator {
+    val calls = mutableListOf<String>()
+    override fun back() { calls += "back" }
+    override fun openItem(itemId: String) { calls += "item:$itemId" }
+    override fun openNowPlaying() { calls += "nowPlaying" }
+    override fun openSource(sourceId: String) { calls += "source:$sourceId" }
+    override fun openMargin(marginId: String) { calls += "margin:$marginId" }
+    override fun openAdd() { calls += "add" }
+    override fun openShare(itemId: String, marginIds: List<String>) { calls += "share:$itemId:${marginIds.joinToString(",")}" }
+    override fun openPacket(path: String) { calls += "packet:$path" }
+    override fun openCapture(written: Boolean, replyToId: String?) { calls += "capture:$written:$replyToId" }
+    override fun openVoices() { calls += "voices" }
+    override fun openExport() { calls += "export" }
+}

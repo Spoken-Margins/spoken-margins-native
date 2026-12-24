@@ -1,3 +1,6 @@
+#if canImport(Android)
+import Android
+#endif
 import Foundation
 
 /// Playing a spoken note start to finish (#3662, part of #3658).
