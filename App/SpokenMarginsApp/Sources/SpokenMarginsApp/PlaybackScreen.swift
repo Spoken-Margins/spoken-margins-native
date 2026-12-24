@@ -577,7 +577,11 @@ struct PlaybackScreen: View {
             return share
         }
         let dock = timelineDock.hidesDock ? 0 : dockHeight
-        return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: Double(paneAreaHeight - dock)))
+        // Below the card at accessibility sizes, the floating pill's room wherever it floats over the pane, shown or not,
+        // so a card at its cap never covers it and never changes height when it comes (#6490). Below them the card stays
+        // well under its cap and nothing changes.
+        let pillRoom = pillFloatsOverPane && dynamicTypeSize.isAccessibilitySize ? PlayerSplitLayout.pinnedCardPillRoom : 0
+        return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: Double(paneAreaHeight - dock), pillRoom: pillRoom))
     }
 
     /// On its side at accessibility sizes while a friend's card holds its slot (#5490 Design ruling, 2026-12-21).
@@ -779,13 +783,20 @@ struct PlaybackScreen: View {
             AnyView(ZStack(alignment: .bottomTrailing) {
                 // The pills' measuring copies on its side: the slot's room (`splitRoomAbovePill`).
                 if activeSplit != nil { pillMeasures }
-                if pillDrawnOverPane { NextMarginPill() }
+                if pillDrawnOverPane {
+                    NextMarginPill(offersEndTaster: true) // "A good part next" at a friend's item's end (#6490)
+                }
             })
         }
         .onChange(of: model.pinnedMarginCard?.phase, initial: true) { chooseCountedPill() }
         #if DEBUG
         .onChange(of: splitRoomProbe, initial: true) { _, line in PlayerSplitRoomProbe.room = line }
         #endif
+        // One other way to make a Margin, after a save (#6809). Over the pane like the pill, so it moves nothing.
+        .overlay(alignment: .bottom) {
+            AnyView(MarginWayTipSlot(
+                allowed: selectedPane == .now && !timelineDock.hidesDock && !nowBandShowsBackToPlaying))
+        }
         // Pinned above every pane, not inside the Now pane's scrolling header: a failure about this
         // listen hides the top banner, so the tag must stay in sight on Timeline and Margins too (#430).
         .safeAreaInset(edge: .top, spacing: 0) {

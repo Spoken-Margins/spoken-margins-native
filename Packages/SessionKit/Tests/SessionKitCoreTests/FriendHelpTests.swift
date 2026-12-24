@@ -47,7 +47,7 @@ final class FriendHelpTests: XCTestCase {
         for row in PacketOpenFailureSheetContent.Row.allCases {
             XCTAssertEqual(FriendHelpTopic.forOpenFailure(PacketOpenFailureSheetContent(row: row)), .wontOpen, "\(row)")
         }
-        XCTAssertEqual(PacketOpenFailureSheetContent.Row.allCases.count, 12)
+        XCTAssertEqual(PacketOpenFailureSheetContent.Row.allCases.count, 13)
     }
 
     /// Every `<h2 id=…>…</h2>` on the page, in order.

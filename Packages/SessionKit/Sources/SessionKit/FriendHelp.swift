@@ -86,7 +86,7 @@ public enum FriendHelpTopic: String, CaseIterable, Identifiable, Sendable {
     public static func forOpenFailure(_ content: PacketOpenFailureSheetContent) -> FriendHelpTopic {
         switch content.row {
         case .expired, .unavailable, .cutOff, .linkDamaged, .switchedOff, .serverProblem, .offline, .notAShareLink,
-             .fileDamaged, .fileNeedsNewerApp, .fileTooBig, .fileDoesNotMatchLibrary:
+             .fileDamaged, .fileNeedsNewerApp, .fileTooBig, .fileDoesNotMatchLibrary, .withdrawn:
             return .wontOpen
         }
     }

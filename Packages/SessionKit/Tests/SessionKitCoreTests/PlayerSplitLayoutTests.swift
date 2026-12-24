@@ -203,6 +203,19 @@ final class PlayerSplitLayoutTests: XCTestCase {
         XCTAssertEqual(PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: 100), PlayerSplitLayout.pinnedCardFloor)
     }
 
+    /// #6490: upright, the card leaves the floating pill its room at the pane's bottom, so at accessibility5 a friend's
+    /// "That was … last Margin" card can't cover "A good part next" (or any shape of the pill) and take its taps.
+    func testUprightAFriendsCardLeavesTheFloatingPillItsRoom() {
+        let pill = PlayerSplitLayout.pinnedCardPillRoom
+        for room in [300.0, 420.0, 600.0] {
+            let card = PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: room, pillRoom: pill) + PlayerSplitLayout.pinnedCardPadding
+            XCTAssertEqual(room - card, pill, accuracy: 0.001, "a \(room) pt room keeps the pill's \(pill) pt")
+        }
+        // Where the pill doesn't float over the pane, the card keeps the whole room, as before.
+        XCTAssertEqual(PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: 420, pillRoom: 0) + PlayerSplitLayout.pinnedCardPadding, 420, accuracy: 0.001)
+        XCTAssertEqual(PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: 150, pillRoom: pill), PlayerSplitLayout.pinnedCardFloor)
+    }
+
     /// #6368: at accessibility5 the pinned first-Margin prompt took about a third of the screen and left a sliver of the
     /// article. It takes at most 35% of the page the listener sees, so at least 65% of the passage stays readable, and a
     /// short page still keeps the floor that shows its tap target and X.

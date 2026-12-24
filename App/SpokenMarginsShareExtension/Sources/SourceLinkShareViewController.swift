@@ -80,15 +80,18 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                 guard let batch, let identifier = SourceLinkShareViewController.fileIdentifier(of: provider, fileExtension: fileExtension) else {
                     fail(fileName, route: "document"); step(index + 1); return
                 }
+                let attachment = attachments[index]
                 provider.loadFileRepresentation(forTypeIdentifier: identifier) { url, _ in
-                    // The provider's file lasts only for this call, so the copy happens here.
-                    let copied = url.map { (try? batch.add(from: $0, fileName: fileName)) != nil } ?? false
+                    // The provider's file lasts only for this call, so the copy happens here, under the file's own name
+                    // when the share gave none (Files does, for several files).
+                    let name = SharedFileShare.documentFileName(planned: fileName, attachment: attachment, loadedFileName: url?.lastPathComponent)
+                    let copied = url.map { (try? batch.add(from: $0, fileName: name)) != nil } ?? false
                     DispatchQueue.main.async {
                         if copied {
-                            self.report.batchedNames.append(fileName)
+                            self.report.batchedNames.append(name)
                             self.sent("document")
                         } else {
-                            self.fail(fileName, route: "document")
+                            self.fail(name, route: "document")
                         }
                         next()
                     }
@@ -320,7 +323,11 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
                 }
                 return .saved("Sent PDF to Spoken Margins.", handoffId: handoffId)
             case .success(.browserText(let payload)), .success(.sharedText(let payload)):
-                try saveBrowserText(payload)
+                do {
+                    try saveBrowserText(payload)
+                } catch {
+                    throw ShareSheetRouting.textHandoffFailure(error, payload: payload)
+                }
                 return .saved("Sent \(payload.source.title) to Spoken Margins.", handoffId: payload.id)
             case .success(.spokenMarginsPackage):
                 return .saved("Sent shared session to Spoken Margins. Open Spoken Margins to import it.", handoffId: nil)

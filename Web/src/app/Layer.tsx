@@ -5,6 +5,7 @@
 // can't forget any of the four. Layer-scan.test.ts fails for a `role="dialog"` drawn anywhere else.
 import { useCallback, useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { useRestoreFocus } from './focus.ts';
+import { FRAME_ESCAPE } from './frame-escape.ts';
 
 /** What can take focus inside a layer, in Tab order (no positive tabindex is used in the app). */
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), iframe, [tabindex]:not([tabindex="-1"])';
@@ -108,10 +109,17 @@ export function Layer({ className, onClose, children, initialFocus, returnTo, te
       if (target instanceof Node && layer.contains(target)) return;
       (controls()[0] ?? layer).focus();
     };
+    // Escape inside one of this layer's frames; a message from anywhere else is not one.
+    const onMessage = (event: MessageEvent) => {
+      if (open[open.length - 1] !== token || event.data !== FRAME_ESCAPE) return;
+      if (Array.from(layer.querySelectorAll('iframe')).some((frame) => frame.contentWindow === event.source)) close.current();
+    };
     window.addEventListener('keydown', onKey, true);
+    window.addEventListener('message', onMessage);
     document.addEventListener('focusin', onFocusIn, true);
     return () => {
       window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('message', onMessage);
       document.removeEventListener('focusin', onFocusIn, true);
       open.splice(open.indexOf(token), 1);
       restoreInert();

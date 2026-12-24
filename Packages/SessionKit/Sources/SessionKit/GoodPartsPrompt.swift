@@ -89,7 +89,7 @@ public enum GoodPartsPrompt {
     public static let quoteCheckLine = "If you can run code, check your quotes before you send them: run \(quoteCheckerURL) on the text you have open with each quote (python3 quote_check.py text.txt \"quote\" ...), and send only quotes it says are found."
 
     /// The paragraph the daily brief's prompt gains while the Labs switch is on (Design "The prompts").
-    public static let briefParagraph = "If something on the list takes more than about 30 minutes to hear and you have read its text, you may add up to \(askedStops.upperBound) \"stops\" to its entry, as \"stops\": [{ \"quote\": \"its opening words, copied exactly\", \"note\": \"one line on why\" }]. Leave stops out for anything you haven't read. Put your own name in \"by\". \(readAloudLine)"
+    public static let briefParagraph = "If something on the list takes more than about 30 minutes to hear and you have read its text, you may add up to \(askedStops.upperBound) \"stops\" to its entry, as \"stops\": [{ \"quote\": \"its opening words, copied exactly\", \"note\": \"one line on why\" }]. Leave stops out for anything you haven't read. If a stop is a choice you need from me, make its note the question, in at most 80 characters, and add \"decision\": { \"id\": \"short-id\", \"options\": [\"two to four short choices\"], \"default\": \"what stands if I say nothing\" }. Put your own name in \"by\". \(readAloudLine)"
 
     private static func jsonEscaped(_ text: String) -> String {
         var out = ""
@@ -192,6 +192,8 @@ public enum GoodPartsSheetWords {
     public static let notNowTitle = "Not now"
     public static let doneTitle = "Done"
     public static let removeTitle = "Remove these stops"
+    /// A set that asks: "Remove these decisions" (#6345 Design, "Sheet").
+    public static func removeTitle(hasDecisions: Bool) -> String { hasDecisions ? "Remove these decisions" : removeTitle }
     public static let notFoundHeader = "Not found in this copy"
     public static let stripAccessibilityLabel = "Your AI marks a few stops along the article"
     public static let readingLine = "Reading your AI's reply…"
@@ -245,11 +247,12 @@ public enum GoodPartsSheetWords {
         return "Asked your AI at \(formatter.string(from: date))"
     }
 
-    /// The file name of the app's text of a brought-in item: "<title>.txt", safe for a file name.
+    /// The file name of the app's text of a brought-in item: "<title> (text).txt", safe for a file name. Never the
+    /// title alone, which for a .txt item is its own file's name, so saving it would offer to replace that file (#6885).
     public static func textFileName(title: String) -> String {
         let cleaned = title.trimmingCharacters(in: .whitespacesAndNewlines).map { "/\\:?*\"<>|\n\r\t".contains($0) ? "-" : $0 }
         let trimmed = String(cleaned)
         let base = trimmed.isEmpty ? "Article" : String(trimmed.prefix(80))
-        return base + ".txt"
+        return base + " (text).txt"
     }
 }

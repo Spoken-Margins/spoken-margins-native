@@ -235,4 +235,19 @@ final class SiriMarginRouteTests: XCTestCase {
             "Margin added to Night read. The picture is kept with it on this phone."
         )
     }
+
+    /// #4814: a note Siri files becomes a Margin in the listener's words, not the title Siri made up.
+    func testANoteBecomesTheWordsThatWereSaid() {
+        let cases: [(title: String, body: String?, words: String?)] = [
+            ("1970s data", "Check the 1970s chart", "Check the 1970s chart"),
+            ("Check the 1970s chart", nil, "Check the 1970s chart"),
+            ("Check the 1970s chart", "  \n", "Check the 1970s chart"),
+            ("", " Check it \n", "Check it"),
+            (" ", nil, nil),
+            ("", "", nil),
+        ]
+        for row in cases {
+            XCTAssertEqual(SiriMarginRoute.noteWords(title: row.title, body: row.body), row.words, "\(row)")
+        }
+    }
 }

@@ -197,6 +197,7 @@ final class WatchMarginReceiver: NSObject {
         send(answers)
         publish(board: await files.watchBoard())
         if changed { announceChange() }
+        if !(pass.filed + placed.filed).isEmpty { MarginWayTipController.shared.used(.watch) } // #6809
         return (pass.filed + placed.filed, answers)
     }
 
