@@ -12,9 +12,9 @@ extension LiveSessionFileWorker {
         var changed: [LiveSession] = []
         switch envelope.message {
         case .hello(let holding):
-            answers = holding.compactMap { answerForHeld(id: $0) }
+            answers = holding.compactMap { answerForHeld(id: $0) ?? standingSpaceRefusal(id: $0) }
         case .marginDetails(let transfer):
-            if let answer = answerForHeld(id: transfer.id) { answers = [answer] }
+            if let answer = answerForHeld(id: transfer.id) ?? standingSpaceRefusal(id: transfer.id) { answers = [answer] }
         case .sessionStart(let info):
             changed = LiveSessionWatchSessions.start(info, clock: envelope.clock, sessions: all, deletions: deletions, now: now)
         case let .sessionEnd(id, endedAt, stoppedAt):
@@ -152,7 +152,7 @@ extension LiveSessionFileWorker {
         // One the phone already put on an item stays: the Watch's Delete lets go of a copy it showed as still waiting,
         // never a Margin the listener can already hear on the item (#6521). It records no deletion either, so a later
         // move of that Margin is not refused.
-        guard !isFiledOnItem(transfer) else { return }
+        guard !isFiledOnItem(transfer) || wasRefusedForSpace(transfer) else { return }
         let all = sessions()
         deletions.marginIds.insert(marginId)
         try? collection?.saveDeletions(deletions)

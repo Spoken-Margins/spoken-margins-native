@@ -49,7 +49,8 @@
           "id" : "m-sent",
           "sha256" : "bb",
           "wallStart" : 1797000010
-        }
+        },
+        "unansweredSends" : 1
       },
       {
         "fileName" : "m-refused.m4a",

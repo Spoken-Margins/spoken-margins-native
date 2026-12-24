@@ -132,7 +132,13 @@ struct WatchMarginFolderStore<Entry: Codable> {
         let descriptor = open(url.path, O_RDONLY)
         guard descriptor >= 0 else { throw CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: url.path]) }
         defer { _ = close(descriptor) }
-        guard fsync(descriptor) == 0 else { throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: url.path]) }
+        guard fsync(descriptor) == 0 else {
+            let failure = errno // read before anything else can change it
+            // With `errno` underneath, a full disk can be told from other write failures (#6551).
+            var info: [String: Any] = [NSFilePathErrorKey: url.path]
+            if let code = POSIXErrorCode(rawValue: failure) { info[NSUnderlyingErrorKey] = NSError(domain: NSPOSIXErrorDomain, code: Int(code.rawValue)) }
+            throw CocoaError(.fileWriteUnknown, userInfo: info)
+        }
     }
 
     func loadAll() throws -> [String: Entry] {
