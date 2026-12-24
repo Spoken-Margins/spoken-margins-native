@@ -200,3 +200,73 @@ extension SilentMarkTests {
         XCTAssertNil(MarkPassage.line(matching: "", in: lines))
     }
 }
+
+extension SilentMarkTests {
+    private var pointLink: MarginReplyLink {
+        MarginReplyLink.replying(
+            to: MarginPacketIdentity(packageDigest: ImportedCommentaryLayer.aiStopsDigestPrefix + "set", packageScopedId: "stop-1"),
+            parentConversationId: nil)
+    }
+
+    func testOnlyExactlyAgreeDisagreeQuestionWithNoDefaultIsAPoint() {
+        let table: [([String], String?, Bool)] = [
+            (["Agree", "Disagree", "Question"], nil, true),
+            (["question", "AGREE", "disagree."], nil, true),
+            (["Agree", "Disagree", "Question"], "Agree", false),
+            (["Agree", "Disagree"], nil, false),
+            (["Agree", "Disagree", "Question", "Unsure"], nil, false),
+            (["Agreed", "Disagree", "Question"], nil, false),
+            ([], nil, false),
+        ]
+        for (options, standing, isPoint) in table {
+            XCTAssertEqual(StopDecision(id: "a", options: options, defaultOption: standing).isPointCheck, isPoint, "\(options)")
+        }
+        let point = StopDecision(id: "a", options: ["Agree", "Disagree", "Question"])
+        XCTAssertEqual(point.pointStance("disagree"), .disagree)
+        XCTAssertNil(point.pointStance("I disagree with all of it"))
+    }
+
+    func testATappedPointIsAMarginWithItsStanceAndIsAskedAboutUntilTheWordsArrive() throws {
+        let store = try makeStore(), clock = Clock()
+        let (engine, _) = try playingEngine(store, clock: clock)
+        try store.saveItem(Item(id: "other", title: "Never opened", mediaType: "article", text: text,
+                                externalReference: nil, status: "ready"))
+        let before = engine.snapshot
+        let saved = try engine.savePointAnswer(
+            itemId: "other", replyTo: pointLink, stance: .disagree, quote: "Data is the hard part of it.",
+            startChar: 37, mediaTimeMs: nil, durationMs: nil)
+        XCTAssertEqual(engine.snapshot.itemId, before.itemId, "what is open stays open")
+        XCTAssertEqual(engine.snapshot.status, before.status)
+        XCTAssertEqual(saved.status, "active")
+        XCTAssertNotNil(saved.answersStop)
+        XCTAssertEqual(saved.mark?.stance, .disagree)
+        XCTAssertEqual(saved.mark?.markedText, "Data is the hard part of it.")
+        XCTAssertEqual(saved.displayText, "Disagree")
+        XCTAssertEqual(try store.loadUnansweredMarks(), [], "it is a Margin, so no mark list shows it too")
+        var waiting = MarkRound.pointsAwaitingWords(try store.loadStopAnswers())
+        XCTAssertEqual(waiting.map(\.id), [saved.id])
+        XCTAssertEqual(MarkRound.waiting(waiting, now: clock.now()).map(\.id), [saved.id])
+
+        clock.time += 60
+        try engine.answerMark(id: saved.id, sessionId: saved.sessionId, text: "Models matter more.")
+        let explained = try XCTUnwrap(try store.loadStopAnswers().first)
+        XCTAssertEqual(explained.displayText, "Models matter more.")
+        XCTAssertEqual(DecisionAnswers.answer(explained).words, "Disagree. Models matter more.")
+        waiting = MarkRound.pointsAwaitingWords(try store.loadStopAnswers())
+        XCTAssertEqual(waiting, [])
+    }
+
+    func testANewerAnswerToTheSamePointEndsTheQuestionAndAgreeNeverAsks() throws {
+        let store = try makeStore(), clock = Clock()
+        let (engine, _) = try playingEngine(store, clock: clock)
+        func tap(_ stance: MarkStance) throws {
+            clock.time += 10
+            try engine.savePointAnswer(itemId: "article", replyTo: pointLink, stance: stance, quote: "",
+                                       startChar: 0, mediaTimeMs: nil, durationMs: nil)
+        }
+        try tap(.question)
+        XCTAssertEqual(MarkRound.pointsAwaitingWords(try store.loadStopAnswers()).count, 1)
+        try tap(.agree)
+        XCTAssertEqual(MarkRound.pointsAwaitingWords(try store.loadStopAnswers()), [])
+    }
+}

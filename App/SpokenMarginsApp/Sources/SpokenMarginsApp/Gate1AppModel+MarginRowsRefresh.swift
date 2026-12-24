@@ -180,6 +180,20 @@ extension Gate1AppModel {
             }
         }
         center.consider(marginRows)
+        feedMarginTags()
+    }
+
+    /// The same Margins go to the vault tags (#6062).
+    private func feedMarginTags() {
+        let center = MarginTagCenter.shared
+        if !center.isConfigured {
+            center.configure(client: localFoundationModelClient, output: marginOutput) { [weak self] line, undo in
+                self?.reportConfirmation(line, action: undo.map { undo in
+                    UserFeedbackEvent.Action(title: "Undo", accessibilityLabel: "Undo", identifier: "marginTags.undo", perform: undo)
+                })
+            }
+        }
+        center.consider(marginRows)
     }
 
     private func applyMarginEntries(_ fresh: MarginCollection.Entries, forItem itemId: String) {

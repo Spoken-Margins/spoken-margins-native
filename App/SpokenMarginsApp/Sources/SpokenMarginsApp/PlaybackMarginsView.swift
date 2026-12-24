@@ -75,10 +75,16 @@ struct PlaybackMarginsView: View {
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)
         // Another item on the same screen is a new visit: the old item's holds go, and they go for the item drawn.
         .task(id: source.itemId) {
-            if let old = drawnItemID, old != source.itemId { MarginFilingCenter.shared.screenLeft(Self.filingScreen(old)) }
+            if let old = drawnItemID, old != source.itemId {
+                MarginFilingCenter.shared.screenLeft(Self.filingScreen(old))
+                MarginTagCenter.shared.screenLeft(Self.filingScreen(old))
+            }
             drawnItemID = source.itemId
         }
-        .onDisappear { MarginFilingCenter.shared.screenLeft(Self.filingScreen(drawnItemID ?? source.itemId)) }
+        .onDisappear {
+            MarginFilingCenter.shared.screenLeft(Self.filingScreen(drawnItemID ?? source.itemId))
+            MarginTagCenter.shared.screenLeft(Self.filingScreen(drawnItemID ?? source.itemId))
+        }
     }
 
     /// The File all bar's hold (#6061) is per item: a newly loaded item decides again.

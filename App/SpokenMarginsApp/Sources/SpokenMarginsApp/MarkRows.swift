@@ -154,7 +154,7 @@ struct MarkRoundHost: ViewModifier {
                 model.refreshMarks()
             }
             .onChange(of: center.loaded) { _, _ in decide() }
-            .onChange(of: center.unanswered) { _, marks in
+            .onChange(of: center.askable) { _, marks in
                 guard decided else { return }
                 offered = offered.compactMap { kept in marks.first { $0.id == kept.id && $0.mark?.leftAt == nil } }
             }

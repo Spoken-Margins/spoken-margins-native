@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { FRAME_ESCAPE_SCRIPT } from '../app/frame-escape.ts';
 import { isHarnessEval, scriptHash, testPolicies, webPolicy } from '../../e2e/csp.ts';
 
 const web = fileURLToPath(new URL('../../', import.meta.url));
@@ -18,6 +19,7 @@ test('the deployed web policy forbids eval, inline script and framing, and lets 
   const ink = readFileSync(`${web}../Design/ink-journeys/index.html`, 'utf8');
   const inline = /<script>([\s\S]*?)<\/script>/.exec(ink)![1]!;
   assert.ok(script.includes(scriptHash(inline)), 'the ink animations run in a srcdoc frame under this policy: their script needs its hash');
+  assert.ok(script.includes(scriptHash(FRAME_ESCAPE_SCRIPT)), 'Escape inside the frame is heard by an inline script too (#6582): it needs its hash');
 });
 
 test('webPolicy refuses a Caddyfile with no policy line or two', () => {

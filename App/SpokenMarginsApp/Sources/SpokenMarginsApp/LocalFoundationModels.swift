@@ -55,6 +55,9 @@ protocol LocalFoundationModelClient: Sendable {
     /// Which of the listener's projects a Margin belongs to (#6061): the reply to `MarginProjectSuggestion.prompt`, read by
     /// `MarginProjectSuggestion.parse`. On the phone only; no client sends it anywhere.
     func suggestMarginProject(prompt: String) async throws -> String
+    /// Which of the vault's tags and notes fit a Margin (#6062): the reply to `MarginTagSuggestion.prompt`, read by
+    /// `MarginTagSuggestion.parse`. On the phone only.
+    func suggestMarginTags(prompt: String) async throws -> String
 }
 
 extension LocalFoundationModelClient {
@@ -75,6 +78,10 @@ extension LocalFoundationModelClient {
     }
 
     func suggestMarginProject(prompt: String) async throws -> String {
+        throw LocalFoundationModelError.unavailable(availability().description)
+    }
+
+    func suggestMarginTags(prompt: String) async throws -> String {
         throw LocalFoundationModelError.unavailable(availability().description)
     }
 }
@@ -247,6 +254,25 @@ struct AppleFoundationModelClient: LocalFoundationModelClient {
             return response.content.trimmingCharacters(in: .whitespacesAndNewlines)
         } catch LanguageModelSession.GenerationError.exceededContextWindowSize {
             // A Margin the model can never take: answered as none, so it isn't asked again (#6061).
+            return "0"
+        } catch where Self.isSafetyRejection(error) {
+            return "0"
+        }
+    }
+
+    func suggestMarginTags(prompt: String) async throws -> String {
+        try requireAvailability()
+        let session = LanguageModelSession(
+            model: SystemLanguageModel(useCase: .general, guardrails: .permissiveContentTransformations),
+            instructions: MarginTagSuggestion.instructions
+        )
+        do {
+            let response = try await session.respond(
+                to: prompt,
+                options: GenerationOptions(sampling: .greedy, maximumResponseTokens: MarginTagSuggestion.maximumResponseTokens)
+            )
+            return response.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        } catch LanguageModelSession.GenerationError.exceededContextWindowSize {
             return "0"
         } catch where Self.isSafetyRejection(error) {
             return "0"

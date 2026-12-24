@@ -19,7 +19,7 @@ import { LIMITS } from '../../packet/format.ts';
 import { TOO_MANY_MARGINS } from '../../packet/write.ts';
 import { senderName, type MarginCue } from './arrival.ts';
 import { canStar, isStarred } from './star.ts';
-import { savedCardWithBox } from './reply-send.ts';
+import { isSent, savedCardWithBox } from './reply-send.ts';
 
 /** The link this item came from carried a reply part (#4675): the saved card says "Send to <sender>". `sender` is the link's sender's name, if any. */
 export interface ReplyBoxSender {
@@ -301,13 +301,15 @@ export function pickedMargins(offer: ReplyBackOffer, picked: ReadonlySet<string>
  * It shows only where there is a reply-back offer (a friend's Margins and one of the listener's), so an item of the
  * listener's own gets nothing. It replaces the "That was X's last Margin" card but never the countdown (`nowCard`), until
  * a friend's Margin plays (the screen clears it then); an episode that can't play keeps its own card. No button: Share is on the screen.
+ * Once all of them went through the link's reply box it is gone (#6851).
  */
 export function savedMarginCard(
   margins: readonly Margin[], cue: MarginCue | undefined, box?: ReplyBoxSender,
 ): { sentence: string } | undefined {
   if (cue && (cue.kind === 'unplayable' || cue.kind === 'unplayable-done')) return undefined;
   const offer = replyBackOffer(margins);
-  if (!offer) return undefined;
+  // Every Margin it offers has already gone back through a link's reply box (#6851): nothing is left to tell them to send.
+  if (!offer || offer.candidates.every(isSent)) return undefined;
   if (offer.intro) return { sentence: 'Your Margin is saved in this browser. It stays here unless you share it.' };
   // The link carried a reply part (#4675): Share's primary button is "Send to <sender>", so the card names that.
   if (box) return { sentence: savedCardWithBox(box.sender) };

@@ -86,7 +86,93 @@ extension SessionEngine {
     }
 
     public func setMarkStance(_ stance: MarkStance?, id: String, sessionId: String) throws {
-        try updateInterjection(id, sessionId: sessionId) { $0.mark?.stance = stance }
+        try updateInterjection(id, sessionId: sessionId) { interjection in
+            // A tapped point's words are its stance, so they follow it until the listener says more.
+            if interjection.isPointAwaitingWords, let stance {
+                interjection.transcript = stance.title
+                interjection.displayText = stance.title
+            }
+            interjection.mark?.stance = stance
+        }
+    }
+
+    /// A choice tapped on an AI's point while its card showed: the answer just saved also keeps the stance and the
+    /// source's words, as a mark does.
+    public func keepPoint(_ stance: MarkStance, quote: String, id: String, sessionId: String) throws {
+        try updateInterjection(id, sessionId: sessionId) { interjection in
+            interjection.mark = Self.pointMark(
+                stance, quote: quote, startChar: interjection.anchor.startChar, mediaTimeMs: interjection.anchor.mediaTimeMs)
+        }
+    }
+
+    static func pointMark(_ stance: MarkStance, quote: String, startChar: Int, mediaTimeMs: Int?) -> MarginMark {
+        var mark = MarginMark(stance: stance, tappedAtMs: mediaTimeMs, tappedAtChar: mediaTimeMs == nil ? startChar : nil)
+        if !quote.isEmpty {
+            mark.lines = [MarkLine(text: quote, startMs: mediaTimeMs, startChar: mediaTimeMs == nil ? startChar : nil)]
+            mark.markedLine = 0
+            mark.listenerChoseLine = true
+        }
+        return mark
+    }
+
+    /// A choice tapped on an AI's point without listening: the listener's own Margin at the point's place, linked to it.
+    /// Nothing plays or moves. An item never opened gets a session to hold it.
+    @discardableResult
+    public func savePointAnswer(
+        itemId: String, replyTo: MarginReplyLink, stance: MarkStance, quote: String,
+        startChar: Int?, mediaTimeMs: Int?, durationMs: Int?
+    ) throws -> Interjection {
+        guard replyTo.namesAStop else { throw SessionKitError.invalidCommandForState("savePointAnswer") }
+        let item = try repository.loadItem(id: itemId)
+        let time = now()
+        let session: Session
+        if let current = currentSession, current.itemId == itemId {
+            session = current
+        } else if let latest = StoredSessionMargin.targetSession(
+            in: try (repository as? any StructuredDocumentRepository)?.loadSessions(itemId: itemId) ?? []) {
+            session = latest
+        } else {
+            let type = Self.targetType(of: item)
+            session = Session(
+                id: nextSessionId(itemId: itemId), itemId: itemId, createdAt: time, updatedAt: time, status: "in_progress",
+                phase: .itemPlayback, currentTargetType: type, currentTargetId: Self.targetId(of: item, targetType: type),
+                position: Position(charOffset: 0, chapterId: nil), completionPercent: 0, playbackRate: 1)
+            try repository.saveSession(session)
+        }
+        let length = item.text?.count ?? 0
+        let percent: Int
+        if let mediaTimeMs, let durationMs, durationMs > 0 {
+            percent = mediaTimeMs * 100 / durationMs
+        } else if let startChar, length > 0 {
+            percent = startChar * 100 / length
+        } else {
+            percent = 0
+        }
+        let answer = Interjection(
+            id: "ij-point-\(UUID().uuidString)",
+            itemId: itemId,
+            sessionId: session.id,
+            targetType: .item,
+            targetId: itemId,
+            createdAt: time,
+            roughPercent: min(100, max(0, percent)),
+            anchor: Anchor(
+                anchorType: mediaTimeMs == nil ? .text : .media, startChar: startChar ?? 0, endChar: startChar ?? 0,
+                anchorBefore: "", anchorAfter: "", mediaTimeMs: mediaTimeMs),
+            audioPath: nil,
+            audioStatus: "discarded",
+            transcriptionStatus: "transcribed",
+            transcript: stance.title,
+            cleanedTranscript: nil,
+            displayText: stance.title,
+            status: "active",
+            anchorContextStatus: .ready,
+            captureKind: .written,
+            replyTo: replyTo,
+            mark: Self.pointMark(stance, quote: quote, startChar: startChar ?? 0, mediaTimeMs: mediaTimeMs)
+        )
+        try repository.saveInterjection(answer)
+        return answer
     }
 
     /// Fills the passage of a mark from words read off the main thread. A line the listener chose stays chosen.
@@ -125,7 +211,7 @@ extension SessionEngine {
         }
         let time = now()
         try updateInterjection(id, sessionId: sessionId) { interjection in
-            guard interjection.isUnansweredMark else { return }
+            guard interjection.isUnansweredMark || interjection.isPointAwaitingWords else { return }
             interjection.status = "active"
             interjection.transcript = text
             interjection.displayText = text
@@ -184,6 +270,10 @@ extension Interjection {
     mutating func takeSpokenAnswer(audioRef: String, at time: Date) {
         status = "active"
         captureKind = .audio
+        // A tapped point's words were its stance; what is said now takes their place.
+        transcript = nil
+        cleanedTranscript = nil
+        displayText = nil
         audioPath = audioRef
         audioStatus = "saved"
         transcriptionStatus = "pending"
@@ -199,7 +289,7 @@ extension SessionEngine {
     public func beginMarkAnswer(id: String, sessionId: String) throws {
         guard answeringMark == nil, pendingWrittenInterjection == nil,
               currentSession?.phase != .recordingInterjection,
-              let mark = try loadInterjection(id, inSession: sessionId), mark.isUnansweredMark else {
+              let mark = try loadInterjection(id, inSession: sessionId), mark.isUnansweredMark || mark.isPointAwaitingWords else {
             throw MarkRefusal.unavailable
         }
         do {

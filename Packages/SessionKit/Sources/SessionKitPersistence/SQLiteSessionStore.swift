@@ -956,6 +956,10 @@ public final class SQLiteSessionStore: SessionRepositoryTransaction, @unchecked 
             if interjection.listenerReadAloud == nil { interjection.listenerReadAloud = stored?.listenerReadAloud }
             // And for the words this phone wrote out from the voice (#6155): a copy loaded before they landed keeps them.
             if interjection.localTranscript == nil { interjection.localTranscript = stored?.localTranscript }
+            // And for the moment the listener reached an assistant's decision (#6345): a placement pass's older copy keeps it.
+            if interjection.decision != nil, interjection.decision?.reachedAt == nil {
+                interjection.decision?.reachedAt = stored?.decision?.reachedAt
+            }
             interjection.keepNewerSenderReadAloud(from: stored)
             interjection.keepNewerSenderLeadIn(from: stored)
             var aliases = stored?.alsoSharedAs ?? []
@@ -2867,6 +2871,14 @@ extension SQLiteSessionStore: InterjectionByIdReading {
 }
 
 extension SQLiteSessionStore: UnansweredMarkListing {
+    /// The listener's Margins that answer a stop, for the points still to be explained (#6854).
+    public func loadStopAnswers() throws -> [Interjection] {
+        let rows: [StoredMarginRow] = try query(
+            "SELECT kind, id, payload FROM records WHERE kind = ? AND json_extract(payload, '$.stopAnswer') IS NOT NULL;",
+            ["interjection"])
+        return StoredMarginRow.margins(in: rows)
+    }
+
     public func loadUnansweredMarks() throws -> [Interjection] {
         let rows: [StoredMarginRow] = try query(
             "SELECT kind, id, payload FROM records WHERE kind = ? AND json_extract(payload, '$.status') = ?;",

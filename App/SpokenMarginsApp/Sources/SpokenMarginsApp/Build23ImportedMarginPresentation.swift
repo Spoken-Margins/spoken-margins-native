@@ -68,6 +68,7 @@ struct Build23ImportedMarginPresentation: View {
             friendIntroShowing: friendIntroShowing, place: place
         )
         .equatable()
+        .modifier(PointCheckCover(center: coordinator.markCenter))
     }
 }
 
@@ -113,7 +114,10 @@ private struct Build23ImportedLayerList: View, Equatable {
                 ForEach(layers) { layer in
                     Group {
                         if let title = layer.stopSetTitle {
-                            stopSetCard(layer, title: title)
+                            VStack(alignment: .leading, spacing: 8) {
+                                stopSetCard(layer, title: title)
+                                if layer.pointsToCheck > 0 { checkPointsButton(layer) }
+                            }
                         } else {
                             layerCard(layer)
                         }
@@ -136,10 +140,20 @@ private struct Build23ImportedLayerList: View, Equatable {
                     Image(systemName: layer.stopsByPerson ? "person.crop.circle" : "sparkles")
                         .foregroundStyle(AppColors.plum)
                         .accessibilityHidden(true)
-                    Text(title)
-                        .font(.headline)
-                        .foregroundStyle(AppColors.text)
-                        .multilineTextAlignment(.leading)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title)
+                            .font(.headline)
+                            .foregroundStyle(AppColors.text)
+                            .multilineTextAlignment(.leading)
+                        // "1 answered · 1 open" for a set that asks (#6345 Design, "Item screen").
+                        if let counts = layer.stopSetCountsLine {
+                            Text(counts)
+                                .font(.subheadline)
+                                .foregroundStyle(AppColors.secondaryText)
+                                .multilineTextAlignment(.leading)
+                                .accessibilityIdentifier("build23.imported.layer.\(layer.id).decisionCounts")
+                        }
+                    }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right")
                         .font(.footnote.weight(.semibold))
@@ -152,6 +166,16 @@ private struct Build23ImportedLayerList: View, Equatable {
         .accessibilityHint("Shows where the stops are, and lets you remove them")
         .accessibilityIdentifier("build23.imported.layer.\(layer.id).stops")
         .friendCardPlace(layer.id, in: place)
+    }
+
+    /// The AI's points still unanswered, one screen at a time, without listening (#6854).
+    private func checkPointsButton(_ layer: Build23ImportedLayerSnapshot) -> some View {
+        Button { coordinator.send(.checkPoints(layerID: layer.id)) } label: {
+            Text(layer.pointsToCheck == 1 ? "Check 1 point" : "Check \(layer.pointsToCheck) points")
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.bordered)
+        .accessibilityIdentifier("build23.imported.layer.\(layer.id).checkPoints")
     }
 
     private func layerCard(_ layer: Build23ImportedLayerSnapshot) -> some View {

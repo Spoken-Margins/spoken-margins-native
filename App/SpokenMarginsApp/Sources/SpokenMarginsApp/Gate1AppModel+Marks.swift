@@ -39,16 +39,17 @@ extension Gate1AppModel {
     func refreshMarks() {
         guard let store else { return }
         Task { [weak self] in
-            let read = try? await StoreReader(store).read { store -> ([Interjection], [String: String]) in
+            let read = try? await StoreReader(store).read { store -> ([Interjection], [Interjection], [String: String]) in
                 let marks = try store.loadUnansweredMarks()
+                let points = MarkRound.pointsAwaitingWords(try store.loadStopAnswers())
                 var titles: [String: String] = [:]
-                for itemId in Set(marks.map(\.itemId)) {
+                for itemId in Set((marks + points).map(\.itemId)) {
                     titles[itemId] = try store.loadItemSummary(id: itemId)?.title
                 }
-                return (marks, titles)
+                return (marks, points, titles)
             }
             guard let self, let read else { return }
-            markCenter.publish(read.0, titles: read.1)
+            markCenter.publish(read.0, points: read.1, titles: read.2)
         }
     }
 
@@ -203,5 +204,35 @@ extension Gate1AppModel {
     /// One soft system sound, mixed over what plays, never speech.
     func playMarkTick() {
         AudioServicesPlaySystemSound(1104)
+    }
+}
+
+extension Gate1AppModel {
+    /// "Check N points": the points of one stop set, one at a time, without playing anything.
+    func openPointCheck(layerId: String) {
+        let item = selectedItem
+        guard let layer = item.importedCommentaryLayers.first(where: { $0.id == layerId }) else { return }
+        let records = DecisionAnswers.pointsToCheck(
+            layer: layer, layers: item.importedCommentaryLayers, records: item.importedCommentaryInterjections,
+            margins: decisionAnswerMargins)
+        guard !records.isEmpty else { return }
+        markCenter.pointCheck = MarkCenter.PointCheck(
+            layer: layer, records: records, itemId: item.id, durationMs: item.mediaDurationMs)
+    }
+
+    func answerPoint(_ record: ImportedCommentaryInterjection, of check: MarkCenter.PointCheck, stance: MarkStance) -> Bool {
+        let saved = run {
+            try $0.savePointAnswer(
+                itemId: check.itemId, replyTo: record.replyLink(in: check.layer), stance: stance,
+                quote: record.anchorEvidence.exactText ?? "", startChar: record.resolution.localStartChar,
+                mediaTimeMs: record.resolution.localMediaTimeMs, durationMs: check.durationMs)
+        }
+        guard saved else { return false }
+        AppHaptics.play(.saved)
+        markDecisionReached(record)
+        refreshSelectedItemInBackground()
+        refreshMarginRowsInBackground(forItem: check.itemId)
+        refreshMarks()
+        return true
     }
 }

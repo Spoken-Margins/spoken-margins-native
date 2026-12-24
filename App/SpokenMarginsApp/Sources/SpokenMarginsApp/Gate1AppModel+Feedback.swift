@@ -1,5 +1,8 @@
 import Foundation
 import SessionKit
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Feedback reporting and banner replacement, moved unchanged from the model (#982).
 extension Gate1AppModel {
@@ -74,7 +77,25 @@ extension Gate1AppModel {
             )
         )
         guard accepted else { return }
+        // A success line with no button would be drawn over the title of an assistant's question on the card (#6345). The
+        // status line has it, VoiceOver says it, and the banner it would have replaced still goes. Warnings always show.
+        if event.kind == .success, event.action == nil, event.retry == nil, questionCardIsOnScreen {
+            feedbackEvent = nil
+            #if canImport(UIKit)
+            UIAccessibility.post(notification: .announcement, argument: event.message)
+            #endif
+            return
+        }
         feedbackEvent = event
+    }
+
+    /// An assistant's question is on the card and the card can be seen: the playback screen's Now pane, or the fresh one
+    /// that opens on Now after a Margin screen (as `savedCardIsOnScreen`).
+    private var questionCardIsOnScreen: Bool {
+        let panes = PlaybackPaneVisibility.shared
+        guard screen == .playback, writtenMarginDraft == nil, !snapshot.isRecording,
+              panes.screenShowing ? panes.nowShowing : true else { return false }
+        return pinnedMarginCard?.decision != nil
     }
 
     /// What the listener has in front of them, for a banner's done test (#6208).

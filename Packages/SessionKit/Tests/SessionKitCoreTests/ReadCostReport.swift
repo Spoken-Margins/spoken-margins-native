@@ -93,6 +93,7 @@ struct ReadCostReport {
             ("hasLiveItem(id:)", { _ = try store.hasLiveItem(id: article) }),
             ("hasActiveInterjection()", { _ = try store.hasActiveInterjection() }),
             ("loadUnansweredMarks()", { _ = try store.loadUnansweredMarks() }),
+            ("loadStopAnswers()", { _ = try store.loadStopAnswers() }),
             ("loadItemSummary(id:)", { _ = try store.loadItemSummary(id: article) }),
             ("listDeletedItemSummaries()", { _ = try store.listDeletedItemSummaries() }),
             ("loadActiveMarginCountsByItem()", { _ = try store.loadActiveMarginCountsByItem() }),

@@ -15,6 +15,13 @@ extension Interjection {
 
     public var isUnansweredMark: Bool { status == Self.markStatus }
 
+    /// A disagreement or question tapped on an AI's point with nothing said yet: already the listener's Margin, and
+    /// still asked about in "What did you mean?".
+    public var isPointAwaitingWords: Bool {
+        guard status == "active", answersStop != nil, let mark, mark.answeredAt == nil else { return false }
+        return mark.stance == .disagree || mark.stance == .question
+    }
+
     /// When this became a Margin, for "this week": the answer for a mark, else when it was made.
     public var countedAt: Date { mark?.answeredAt ?? createdAt }
 }
@@ -104,11 +111,22 @@ public enum MarkRound {
             }
         }
         return marks
-            .filter { $0.isUnansweredMark && $0.mark?.leftAt == nil && now.timeIntervalSince($0.createdAt) <= maxAge }
+            .filter { ($0.isUnansweredMark || $0.isPointAwaitingWords) && $0.mark?.leftAt == nil && now.timeIntervalSince($0.createdAt) <= maxAge }
             .sorted {
                 if rank($0) != rank($1) { return rank($0) < rank($1) }
                 return $0.createdAt == $1.createdAt ? $0.id < $1.id : $0.createdAt > $1.createdAt
             }
+    }
+
+    /// The points of `answers` (the listener's own Margins that answer a stop) still to ask about. The newest answer to a
+    /// stop is the one that counts: saying more, or tapping Agree instead, ends the question.
+    public static func pointsAwaitingWords(_ answers: [Interjection]) -> [Interjection] {
+        let byStop = Dictionary(grouping: answers.filter { $0.status == "active" && $0.answersStop != nil }) {
+            "\($0.itemId)\u{1F}\($0.answersStop!.parentPackageDigest)\u{1F}\($0.answersStop!.parentPackageScopedId)"
+        }
+        return byStop.values.compactMap { $0.max { $0.createdAt < $1.createdAt } }
+            .filter(\.isPointAwaitingWords)
+            .sorted { $0.createdAt < $1.createdAt }
     }
 
     /// The round to offer now: at most five, and none for a week after the last one was finished.

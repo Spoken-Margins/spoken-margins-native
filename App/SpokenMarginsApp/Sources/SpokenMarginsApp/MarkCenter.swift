@@ -13,6 +13,12 @@ final class MarkCenter: ObservableObject {
     /// Every mark nobody has answered, oldest first.
     @Published private(set) var unanswered: [Interjection] = []
     @Published private(set) var titles: [String: String] = [:]
+    /// Disagreements and questions tapped on an AI's points with nothing said yet: Margins already, so in no mark list.
+    @Published private(set) var points: [Interjection] = []
+    /// What "What did you mean?" may ask about.
+    var askable: [Interjection] { unanswered + points }
+    /// The AI's points being checked, when they are.
+    @Published var pointCheck: PointCheck?
     /// False until the first read, so an empty list is not taken to mean no marks.
     @Published private(set) var loaded = false
     /// Something was playing when the questions paused it: it starts again when they close.
@@ -27,6 +33,14 @@ final class MarkCenter: ObservableObject {
         var countsAsRound: Bool
         /// Which screen presents it: the player covers the Margins tab, so only one of them may.
         var fromPlayer: Bool
+    }
+
+    struct PointCheck: Identifiable {
+        let id = UUID()
+        let layer: ImportedCommentaryLayer
+        let records: [ImportedCommentaryInterjection]
+        let itemId: String
+        let durationMs: Int?
     }
 
     var defaults: UserDefaults = .standard
@@ -44,7 +58,8 @@ final class MarkCenter: ObservableObject {
         defaults.set(Date(), forKey: Self.finishedKey)
     }
 
-    func publish(_ marks: [Interjection], titles: [String: String]) {
+    func publish(_ marks: [Interjection], points: [Interjection], titles: [String: String]) {
+        if self.points != points { self.points = points }
         if unanswered != marks { unanswered = marks }
         if self.titles != titles { self.titles = titles }
         if !loaded { loaded = true }
@@ -52,7 +67,7 @@ final class MarkCenter: ObservableObject {
     }
 
     var offeredRound: [Interjection] {
-        MarkRound.offered(unanswered, now: Date(), lastFinished: lastRoundFinished)
+        MarkRound.offered(askable, now: Date(), lastFinished: lastRoundFinished)
     }
 }
 

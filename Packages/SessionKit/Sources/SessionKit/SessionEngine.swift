@@ -2364,7 +2364,7 @@ public final class SessionEngine {
             throw SessionKitError.invalidCommandForState("saveWrittenInterjection")
         }
         let interjection = Interjection(
-            id: "ij-written-\(capture.id)",
+            id: capture.marginId,
             itemId: capture.itemId,
             sessionId: capture.sessionId,
             targetType: capture.targetType,
@@ -4589,7 +4589,7 @@ public final class SessionEngine {
 
     private func playbackTargetType(for item: Item) -> TargetType { Self.targetType(of: item) }
 
-    private static func targetType(of item: Item) -> TargetType {
+    static func targetType(of item: Item) -> TargetType {
         if item.mediaType == TargetType.transcriptBackedMedia.rawValue || item.media?.url != nil {
             return .transcriptBackedMedia
         }
@@ -4682,7 +4682,7 @@ public final class SessionEngine {
         Self.targetId(of: item, targetType: targetType)
     }
 
-    private static func targetId(of item: Item, targetType: TargetType) -> String {
+    static func targetId(of item: Item, targetType: TargetType) -> String {
         guard targetType == .transcriptBackedMedia || targetType == .browserOwnedMedia else {
             return item.id
         }
@@ -5846,7 +5846,7 @@ public final class SessionEngine {
         throw SessionKitError.invalidCommandForState("buildExport")
     }
 
-    private func nextSessionId(itemId: String) -> String {
+    func nextSessionId(itemId: String) -> String {
         if let memory = repository as? InMemorySessionRepository {
             let next = memory.sessions.values.filter { $0.itemId == itemId }.count + 1
             return "session-\(itemId)-gate1-\(String(format: "%03d", next))"

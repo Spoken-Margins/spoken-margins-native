@@ -21,7 +21,7 @@ struct MarkQuestionsScreen: View {
     private var mark: Interjection? {
         guard round.marks.indices.contains(index) else { return nil }
         let id = round.marks[index].id
-        return center.unanswered.first { $0.id == id } ?? round.marks[index]
+        return center.askable.first { $0.id == id } ?? round.marks[index]
     }
 
     var body: some View {
@@ -172,7 +172,7 @@ struct MarkQuestionsScreen: View {
             if answered > 0 { Text(answered == 1 ? "1 new Margin" : "\(answered) new Margins") }
             if round.marks.count > answered { Text("\(round.marks.count - answered) left as marks") }
             Spacer()
-            let more = MarkRound.waiting(center.unanswered, now: Date())
+            let more = MarkRound.waiting(center.askable, now: Date())
                 .filter { waiting in !round.marks.contains { $0.id == waiting.id } }
             if round.countsAsRound, !more.isEmpty {
                 Text("\(more.count) more waiting")
@@ -225,5 +225,95 @@ struct MarkQuestionsScreen: View {
         writing = false
         text = ""
         index += 1
+    }
+}
+
+/// Presents the points to check from the item screen.
+struct PointCheckCover: ViewModifier {
+    @ObservedObject var center: MarkCenter
+
+    func body(content: Content) -> some View {
+        content.trackedFullScreenCover(item: $center.pointCheck) { check in
+            PointCheckScreen(check: check, close: { center.pointCheck = nil })
+        }
+    }
+}
+
+/// An AI's points, one at a time (#6854): the source's own words first, so the AI's words don't steer the answer.
+struct PointCheckScreen: View {
+    @EnvironmentObject private var model: Gate1AppModel
+    let check: MarkCenter.PointCheck
+    let close: () -> Void
+
+    @State private var index = 0
+    @State private var answered = 0
+
+    var body: some View {
+        Group {
+            if check.records.indices.contains(index) {
+                point(check.records[index])
+            } else {
+                end
+            }
+        }
+        .background(AppColors.bone)
+    }
+
+    private func point(_ record: ImportedCommentaryInterjection) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("\(index + 1) of \(check.records.count)").font(.subheadline)
+                Spacer()
+                Button(action: close) {
+                    Text("Later").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                }
+            }
+            .padding(.horizontal, 20)
+            // The buttons scroll with the point, so they never cover it at large text.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Do you agree?").font(.system(.title, design: .serif))
+                    if let quote = record.anchorEvidence.exactText {
+                        Text("\u{201C}\(quote)\u{201D}").font(.system(.title3, design: .serif))
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(DecisionAnswers.askerName(check.layer)) picked this")
+                            .font(.caption).foregroundStyle(AppColors.secondaryText)
+                        Text(record.approvedTranscript).font(.subheadline)
+                    }
+                    ForEach(MarkStance.allCases, id: \.self) { stance in
+                        Button {
+                            if model.answerPoint(record, of: check, stance: stance) {
+                                answered += 1
+                                index += 1
+                            }
+                        } label: {
+                            WholeTitleLabel(stance.title, systemImage: MarkText.glyph(stance))
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("marks.point.\(stance.rawValue)")
+                    }
+                    Button { index += 1 } label: {
+                        Text("Skip").frame(maxWidth: .infinity, minHeight: 44).contentShape(Rectangle())
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .id(index)
+        }
+    }
+
+    private var end: some View {
+        VStack(spacing: 16) {
+            Spacer()
+            Text("That's all \(check.records.count)").font(.system(.title, design: .serif))
+            if answered > 0 { Text("\(answered) answered") }
+            Spacer()
+            Button("Done", action: close).filledActionButton()
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity)
     }
 }
