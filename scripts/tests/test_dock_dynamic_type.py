@@ -128,12 +128,15 @@ class DockDynamicTypeTests(unittest.TestCase):
         body = dock[dock.index("var body: some View"):dock.index("private var progressBand")]
         self.assertIn(".fixedSize(horizontal: false, vertical: true)", body)
 
-    def test_record_stays_one_word_in_the_split_column(self):
-        # Test Desk on eb47bfb (#5803): on its side at accessibility5 the compact column broke "Record" as "Recor / d".
+    def test_record_stays_one_word_on_one_line(self):
+        # "Recor / d" in the split column (#5803); then a second line beside the bookmark, which made the compact dock so
+        # tall that an iPhone SE at accessibility5 lost the list above it (#6928). One line on every dock.
         buttons = _strip((APP / "MarginAddButtons.swift").read_text())
         record = buttons[buttons.index('systemImage: "mic.fill")'):buttons.index(".buttonStyle(InterjectButtonStyle())")]
-        self.assertIn(".lineLimit(inSplitColumn ? 1 : nil)", record)
-        self.assertIn(".minimumScaleFactor(inSplitColumn ? 0.6 : 1)", record)
+        self.assertIn(".lineLimit(1)", record)
+        self.assertIn(".minimumScaleFactor(0.5)", record)
+        # The split column's two squares stop growing at 44 pt, so the word has the room to draw whole.
+        self.assertIn("if inSplitColumn { return min(scaledPencil, 32) }", buttons)
 
     def test_the_text_skip_icon_stops_growing_inside_nows_circle(self):
         # #5979: at accessibility5 on Now the sentence buttons lost their arrowheads to the 62 pt circle.
