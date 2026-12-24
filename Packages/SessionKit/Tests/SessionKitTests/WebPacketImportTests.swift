@@ -108,6 +108,76 @@ final class WebPacketImportTests: XCTestCase {
         XCTAssertNil(ReplyParentItemMatch.itemId(for: naming, holdingParents: holding, among: items))
     }
 
+    /// #6969 audit on 8a33f04: the reply box's decision, as `stageQuietly` makes it, for real browser-made answers that
+    /// name no work. The first is filed on the welcome; fetched again it reads as already in, so nothing is filed twice;
+    /// a second, different answer to the same Margin is still filed beside it.
+    func testTheReplyBoxFilesABrowserAnswerOnceAndStillFilesADifferentOneToTheSameMargin() throws {
+        let store = try SQLiteSessionStore(path: root.appendingPathComponent("box.sqlite").path)
+        let welcome = Item(id: "welcome", title: "Welcome to Spoken Margins", mediaType: "text",
+                           text: "Spoken Margins lets you talk back to what you read.", externalReference: nil, status: "ready")
+        try store.saveItem(welcome)
+        try store.saveSession(Session(
+            id: "session-welcome", itemId: "welcome", createdAt: Date(timeIntervalSince1970: 1),
+            updatedAt: Date(timeIntervalSince1970: 1), status: "in_progress", phase: .itemPlayback,
+            currentTargetType: .itemTextTTS, currentTargetId: "welcome", position: Position(), completionPercent: 0, playbackRate: 1))
+        let answered = MarginPacketIdentity(packageDigest: String(repeating: "6969", count: 16), packageScopedId: "a-1")
+        try store.saveInterjection(Interjection(
+            id: "mine", itemId: "welcome", sessionId: "session-welcome", targetType: .item, targetId: "welcome",
+            createdAt: Date(timeIntervalSince1970: 1), roughPercent: 0,
+            anchor: Anchor(anchorType: .text, startChar: 0, endChar: 13, anchorBefore: "", anchorAfter: ""),
+            audioPath: nil, audioStatus: "none", transcriptionStatus: "complete", transcript: "Mine", cleanedTranscript: nil,
+            displayText: "Mine", status: "active", sharedAs: [answered]))
+        let record = ReplyBoxRecord(
+            box: ReplyBox.random(), linkId: String(repeating: "a", count: 32), itemId: "welcome",
+            sharedPackageDigest: answered.packageDigest, createdAt: Date(timeIntervalSince1970: 1),
+            expiresAt: Date(timeIntervalSince1970: 30 * 86_400))
+
+        /// What `stageQuietly` decides for one fetched answer, and the import when it decides to file it.
+        func fetch(_ name: String) throws -> ReplyBoxQuietImport.Decision {
+            let url = try TestInputs.url(.contracts, "fixtures/web-packets/\(name)")
+            let contents = try SpokenMarginsPackageArchive.read(from: url, extractingAssetsTo: root.appendingPathComponent(UUID().uuidString))
+            let digest = try XCTUnwrap(contents.manifest.contentDigest)
+            let existing = try store.loadImportedCommentaryLayer(packageDigest: digest)
+            var earlier: ReplyBoxQuietImport.EarlierImport?
+            if case .alreadyImported(let itemId) = PackageImportPolicy.duplicateCheck(
+                existing: existing, loadItem: { try? store.loadItem(id: $0) },
+                hasValidItemAssociation: { SharedPacketItemMatcher.layerHasValidItemAssociation($0, item: $1, ownedAudiobookDigest: nil) }
+            ), let existing {
+                earlier = .init(layerId: existing.id, itemId: itemId)
+            }
+            var matching: String?
+            if earlier == nil {
+                let parents = ReplyParentItemMatch.parents(in: contents.conversations)
+                matching = ReplyParentItemMatch.itemId(
+                    for: contents.manifest.item, holdingParents: try store.itemIdsHoldingOwnMargins(sharedAs: parents), among: [welcome])
+            }
+            let decision = ReplyBoxQuietImport.decide(
+                record: record, earlier: earlier, matchingItemId: matching, isListeningMap: false, requiresRecipientItem: false,
+                parentPackageDigests: contents.conversations.flatMap { $0.replies.map(\.parentPackageDigest) })
+            if case .importOnto(let itemId) = decision {
+                let disposition = try SpokenMarginsPackageImporter.importPackage(
+                    contents, itemId: itemId, localItem: SharedPacketItemMatcher.localIdentity(for: welcome, ownedAudiobookDigest: nil),
+                    itemText: welcome.text, repository: store)
+                guard case .imported = disposition else { XCTFail("\(name): \(disposition)"); return decision }
+            }
+            return decision
+        }
+
+        XCTAssertEqual(try fetch("web-answer-no-address.spokenmargins"), .importOnto(itemId: "welcome"))
+        let first = try XCTUnwrap(store.loadImportedCommentaryLayers(itemId: "welcome").first)
+        XCTAssertEqual(try fetch("web-answer-no-address.spokenmargins"), .alreadyIn(layerId: first.id), "fetched again, it is already in")
+        XCTAssertEqual(try fetch("web-answer-no-address-second.spokenmargins"), .importOnto(itemId: "welcome"),
+                       "a different answer to the same Margin is still filed")
+        let layers = try store.loadImportedCommentaryLayers(itemId: "welcome")
+        XCTAssertEqual(layers.count, 2)
+        let margins = try layers.flatMap { try store.loadImportedCommentaryInterjections(layerId: $0.id) }
+        XCTAssertEqual(Set(margins.map(\.approvedTranscript)), [
+            "An answer from the browser to a Margin on text with no address.",
+            "A second answer from the browser to the same Margin.",
+        ])
+        XCTAssertEqual(margins.count, 2, "nothing filed twice")
+    }
+
     /// #6969, Done when 2: the same answer on a web article in the Library. The browser writes it as a podcast item
     /// whose page is the article's address, so it names a work, and it lands on the article only because that address
     /// matches: on the article holding the answered Margin, not as "wrong source", and never on a text at another page.

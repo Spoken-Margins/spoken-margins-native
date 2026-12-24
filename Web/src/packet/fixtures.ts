@@ -151,6 +151,14 @@ export const writeAnswerNoAddress = (): Promise<WrittenPacket> => writePacket(
   { sender: 'Web friend', packageId: 'package-web-fixture-answer-no-address', createdAt: new Date('2026-12-24T12:00:00.000Z') },
 );
 
+/** A second, different browser answer to the same Margin on the item with no address (#6969): another packet. */
+export const writeAnswerNoAddressSecond = (): Promise<WrittenPacket> => writePacket(
+  { id: 'episode-web-fixture-no-address', showId: '', title: 'Welcome to Spoken Margins' },
+  [{ id: 'n2', episodeId: 'episode-web-fixture-no-address', atSeconds: 0, createdAt: '2026-12-24T12:05:00Z',
+     text: 'A second answer from the browser to the same Margin.', replyToId: `packet:${NO_ADDRESS_PARENT_DIGEST}:a-1` }],
+  { sender: 'Web friend', packageId: 'package-web-fixture-answer-no-address-second', createdAt: new Date('2026-12-24T12:05:00.000Z') },
+);
+
 /**
  * The same answer to a Margin on a web article in the Library (#6969, Done when 2): the arrival card carries the
  * article's page as the item's `pageUrl`, so the packet names the work by that address.
@@ -180,5 +188,6 @@ if (import.meta.main) {
   writeFileSync(new URL('web-reply-holder-titled.spokenmargins', fixtures), (await writeReplyHolderTitled()).bytes);
   writeFileSync(new URL('web-answer-no-address.spokenmargins', fixtures), (await writeAnswerNoAddress()).bytes);
   writeFileSync(new URL('web-answer-article.spokenmargins', fixtures), (await writeAnswerArticle()).bytes);
-  console.log('wrote web-written, web-voice, web-voice-placeholder, web-reply, web-reply-unnamed, web-reply-from-shared, web-reply-holder-titled, web-answer-no-address and web-answer-article (.spokenmargins)');
+  writeFileSync(new URL('web-answer-no-address-second.spokenmargins', fixtures), (await writeAnswerNoAddressSecond()).bytes);
+  console.log('wrote web-written, web-voice, web-voice-placeholder, web-reply, web-reply-unnamed, web-reply-from-shared, web-reply-holder-titled, web-answer-no-address, web-answer-article and web-answer-no-address-second (.spokenmargins)');
 }
