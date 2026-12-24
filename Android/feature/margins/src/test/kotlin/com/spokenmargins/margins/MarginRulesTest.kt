@@ -102,6 +102,13 @@ class ListenBackPlannerTest {
         assertNull(plan(week.map { it.copy(createdAt = it.createdAt.replace("2026-12", "2026-11")) }))
     }
 
+    @Test fun aMarkWithNothingWrittenSaysSoAndStaysOutOfTheWeek() {
+        val mark = margin("m", "a", at = 5_000).copy(text = null, mark = true)
+        assertEquals("Marked spot", words(mark))
+        assertEquals(listOf("3", "1", "2"), plan(week + mark)!!.ids)
+        assertEquals("answered", words(mark.copy(text = "answered")))
+    }
+
     @Test fun sourcesInTheOrderFirstMarkedThenSourceOrder() = assertEquals(listOf("3", "1", "2"), plan(week)!!.ids)
 
     @Test fun sortedMarginsStayOutUntilTheWeekIsAllSorted() {

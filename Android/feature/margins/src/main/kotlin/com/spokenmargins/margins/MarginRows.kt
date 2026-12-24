@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FormatQuote
@@ -71,6 +72,7 @@ internal fun MarginRow(
         margin.starred -> Icons.Filled.Star
         margin.replyToId != null -> Icons.AutoMirrored.Outlined.Reply
         margin.isFriends -> Icons.Outlined.Person
+        margin.isBareMark -> Icons.Outlined.BookmarkBorder
         !margin.isSpoken -> Icons.Outlined.EditNote
         else -> Icons.Outlined.FormatQuote
     }

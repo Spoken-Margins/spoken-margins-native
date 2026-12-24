@@ -24,6 +24,8 @@ const val LEAD_IN_MS = 30_000L
 
 val Margin.isFriends: Boolean get() = senderName != null || layerId != null
 val Margin.isSpoken: Boolean get() = audioPath != null
+/** A silent mark nobody has written on yet: a place, with nothing to hear, read or share (#6854). */
+val Margin.isBareMark: Boolean get() = mark && !isSpoken && text.isNullOrBlank()
 val Margin.hasPlace: Boolean get() = place.mediaTimeMs != null || place.charStart != null
 
 fun createdAt(margin: Margin): Instant = runCatching { Instant.parse(margin.createdAt) }.getOrDefault(Instant.EPOCH)
@@ -70,7 +72,7 @@ fun placeLine(margin: Margin, textLength: Int?, chapter: String?, now: Instant, 
 
 /** Words to show for a Margin, and never a blank row. */
 fun words(margin: Margin): String = margin.text?.takeIf { it.isNotBlank() }
-    ?: if (margin.transcribing) "Transcribing…" else if (margin.transcriptFailed) "No words were recognised. The recording is saved."
+    ?: if (margin.isBareMark) "Marked spot" else if (margin.transcribing) "Transcribing…" else if (margin.transcriptFailed) "No words were recognised. The recording is saved."
     else if (margin.isSpoken) "No words yet. The recording is saved." else "Empty Margin"
 
 /** Within an item, Margins read in the order they sit in the source; those with no place come last (#777). */

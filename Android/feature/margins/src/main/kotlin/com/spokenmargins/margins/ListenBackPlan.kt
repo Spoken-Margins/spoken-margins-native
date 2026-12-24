@@ -26,7 +26,7 @@ object ListenBackPlanner {
         margins: List<Margin>, heard: Set<String>, sorted: Set<String>, now: Instant, zone: ZoneId = ZoneId.systemDefault(),
     ): ListenBackPlan? {
         val start = now.atZone(zone).toLocalDate().minusDays(WINDOW_DAYS - 1).atStartOfDay(zone).toInstant()
-        val wholeWeek = margins.filter { !it.isFriends && createdAt(it) >= start && createdAt(it) <= now }
+        val wholeWeek = margins.filter { !it.isFriends && !it.isBareMark && createdAt(it) >= start && createdAt(it) <= now }
         if (wholeWeek.size < MINIMUM_MARGINS) return null
         if (wholeWeek.map { createdAt(it).atZone(zone).toLocalDate() }.distinct().size < MINIMUM_DAYS) return null
         // Margins already sorted don't come round again while the week holds others (#6353).

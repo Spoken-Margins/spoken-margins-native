@@ -127,7 +127,7 @@ fun MarginScreen(services: Services, navigator: Navigator, marginId: String) {
             SelectionContainer {
                 Text(words(margin), style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.Serif))
             }
-            Text("${if (margin.isSpoken) "Voice Margin" else "Written Margin"} · $title", color = MarginTheme.colors.secondaryText)
+            Text("${if (margin.isSpoken) "Voice Margin" else if (margin.isBareMark) "Mark" else "Written Margin"} · $title", color = MarginTheme.colors.secondaryText)
             Text(placeLine(margin, item?.textCharacterCount, chapterAt(chapters, margin), Instant.now()), color = MarginTheme.colors.secondaryText)
 
             if (margin.isSpoken && margin.transcriptFailed && margin.text.isNullOrBlank()) {
@@ -207,7 +207,7 @@ fun MarginScreen(services: Services, navigator: Navigator, marginId: String) {
                     scope.launch { services.margins.setStarred(margin.id, !margin.starred) }
                 }
             }
-            if (margin.hasPlace) {
+            if (margin.hasPlace && !margin.isBareMark) {
                 Action("Reply", Icons.Outlined.Mic) { navigator.openCapture(replyToId = margin.id) }
                 Action("Reply in writing", Icons.Outlined.EditNote) { navigator.openCapture(written = true, replyToId = margin.id) }
             }
@@ -216,8 +216,8 @@ fun MarginScreen(services: Services, navigator: Navigator, marginId: String) {
                 copied = true
             }
             if (!margin.isFriends) {
-                if (margin.hasPlace) Action("Share this Margin", Icons.Outlined.IosShare) { navigator.openShare(margin.itemId, listOf(margin.id)) }
-                if (!margin.transcribing) Action(if (margin.isSpoken) "Correct the words" else "Edit", Icons.Outlined.Edit) {
+                if (margin.hasPlace && !margin.isBareMark) Action("Share this Margin", Icons.Outlined.IosShare) { navigator.openShare(margin.itemId, listOf(margin.id)) }
+                if (!margin.transcribing) Action(if (margin.isSpoken) "Correct the words" else if (margin.isBareMark) "Write on it" else "Edit", Icons.Outlined.Edit) {
                     editing = margin.text.orEmpty()
                 }
             }
@@ -255,7 +255,7 @@ fun MarginScreen(services: Services, navigator: Navigator, marginId: String) {
         editing?.let { text ->
             AlertDialog(
                 onDismissRequest = { editing = null },
-                title = { Text(if (margin.isSpoken) "Correct the words" else "Edit Margin") },
+                title = { Text(if (margin.isSpoken) "Correct the words" else if (margin.isBareMark) "Write on it" else "Edit Margin") },
                 text = { OutlinedTextField(text, { editing = it }, Modifier.fillMaxWidth(), minLines = 3) },
                 confirmButton = {
                     TextButton(enabled = text.isNotBlank(), onClick = {

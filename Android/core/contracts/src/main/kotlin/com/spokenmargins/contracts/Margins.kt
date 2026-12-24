@@ -32,6 +32,8 @@ data class Margin(
     val readAloud: Boolean = true,
     /** The source's words around the place, for showing where it was made. */
     val context: String? = null,
+    /** A marked spot with no words yet; writing on it with [MarginsRepository.editText] answers it. */
+    val mark: Boolean = false,
 )
 
 interface MarginsRepository {
@@ -48,6 +50,9 @@ interface MarginsRepository {
     suspend fun markHeard(id: String)
     suspend fun delete(id: String)
     suspend fun undoDelete(id: String)
+
+    /** Marks a spot without a sound or a screen. Two presses in a moment are one mark. */
+    suspend fun mark(itemId: String, place: MarginPlace) {}
 
     /** Asks for a spoken Margin's words again. */
     suspend fun retryTranscription(id: String) {}
