@@ -1,6 +1,7 @@
 package com.spokenmargins.contracts
 
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
 
 /** Whether audio is really arriving. Say "Recording" only when [Capturing]. */
 enum class MicHealth { Starting, Capturing, NotCapturing }
@@ -25,6 +26,7 @@ data class RecorderState(
 )
 
 /** Where a recording belongs. With it the recorder can save the Margin itself and recover it after the app is killed. */
+@Serializable
 data class MarginDraft(val itemId: String, val place: MarginPlace, val replyToId: String? = null)
 
 data class RecordedAudio(val path: String, val durationMs: Long)

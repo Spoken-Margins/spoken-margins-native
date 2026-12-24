@@ -24,6 +24,7 @@ compose-tooling = { module = "androidx.compose.ui:ui-tooling" }
 compose-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 compose-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
 compose-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
+androidx-annotation = { module = "androidx.annotation:annotation", version = "1.10.0" }
 activity-compose = { module = "androidx.activity:activity-compose", version = "1.13.1" }
 navigation-compose = { module = "androidx.navigation:navigation-compose", version = "2.10.2" }
 lifecycle-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
