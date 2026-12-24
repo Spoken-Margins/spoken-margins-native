@@ -100,7 +100,9 @@ extension Gate1AppModel {
         // Not while the item's own feed transcript is still on its way.
         guard diagnostics["sourceTranscriptDiscovery:\(itemId)"]?.hasPrefix("scheduled") != true,
               SubstackTranscriptLookups.asked.insert(itemId).inserted else { return }
-        Task { [weak self] in
+        publisherTranscriptHold.begin(itemId) // the line-up waits for what the feed has (#6883)
+        Task { [weak self, hold = publisherTranscriptHold] in
+            defer { hold.end(itemId) }
             guard let summary = try? await StoreReader(store).read({ try $0.loadItemSummary(id: itemId) }),
                   let lookup = SubstackPodcastTranscript.lookup(for: summary) else {
                 SubstackTranscriptLookups.asked.remove(itemId) // nothing was sent; a later change may give a page

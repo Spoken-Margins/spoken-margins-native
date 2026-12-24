@@ -46,6 +46,7 @@ extension Gate1AppModel {
                 self?.diagnostics["linkedPageTranscript"] = "\(itemId): \(status)"
                 PodcastTranscriptFollowStore.shared.report(status, itemId: itemId)
             },
+            publisherTranscript: publisherTranscriptHold,
             pageTranscriptText: { await EpisodePageFetch.extras(for: $0)?.transcriptText },
             wordsFixture: UITestingHooks.spotCheckWordsFixture
         )
