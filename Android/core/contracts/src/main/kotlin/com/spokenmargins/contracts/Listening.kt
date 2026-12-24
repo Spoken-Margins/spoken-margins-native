@@ -21,6 +21,7 @@ data class PlayerState(
     /** Set while a Margin plays over the paused source. */
     val playingMarginId: String? = null,
     val sleepTimerEndsAtMs: Long? = null,
+    val sleepsAtEndOfChapter: Boolean = false,
     val queue: List<String> = emptyList(),
     val error: String? = null,
 )
@@ -48,4 +49,5 @@ interface PlayerController {
     suspend fun endCapture()
     fun setQueue(itemIds: List<String>)
     fun setSleepTimer(minutes: Int?)
+    fun sleepAtEndOfChapter()
 }
