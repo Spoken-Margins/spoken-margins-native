@@ -134,9 +134,11 @@ public enum MarkRound {
     /// The round to offer now: at most five, and none for a week after the last one was finished.
     /// `pending` is a round left with "Later": what is still waiting of it is offered again, and nothing else.
     public static func offered(_ marks: [Interjection], now: Date, lastFinished: Date?, pending: [String] = []) -> [Interjection] {
-        if let lastFinished, now.timeIntervalSince(lastFinished) < gap { return [] }
         let waiting = waiting(marks, now: now)
+        // Before the week's gap: "Keep going" starts a round after one was finished, and it can be left for later too.
         let rest = waiting.filter { pending.contains($0.id) }
-        return rest.isEmpty ? Array(waiting.prefix(size)) : rest
+        if !rest.isEmpty { return rest }
+        if let lastFinished, now.timeIntervalSince(lastFinished) < gap { return [] }
+        return Array(waiting.prefix(size))
     }
 }

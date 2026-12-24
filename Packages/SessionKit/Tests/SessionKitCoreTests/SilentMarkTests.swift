@@ -203,6 +203,9 @@ final class SilentMarkTests: XCTestCase {
         XCTAssertEqual(MarkRound.offered(made.filter { !first.prefix(2).contains($0.id) }, now: now, lastFinished: nil,
                                          pending: first).map(\.id), left)
         XCTAssertEqual(MarkRound.offered(made, now: now, lastFinished: nil, pending: ["gone"]).count, MarkRound.size)
+        // Finished, then "Keep going", then "Later": the second round's rest is still offered.
+        XCTAssertEqual(MarkRound.offered(made, now: now, lastFinished: now, pending: left).map(\.id), left)
+        XCTAssertEqual(MarkRound.offered(made, now: now, lastFinished: now, pending: ["gone"]).count, 0)
     }
 
     func testAMarkMadeWhileAMarginPlaysSitsAtThatMarginsPlace() throws {

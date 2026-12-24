@@ -166,8 +166,7 @@ struct MarkRoundHost: ViewModifier {
             }
             .onChange(of: center.round == nil) { _, closed in
                 guard closed, decided else { return }
-                let still = Set(center.offeredRound.map(\.id)) // none, once the round is finished
-                offered = offered.filter { still.contains($0.id) }
+                offered = center.offeredRound // none once finished, or what is left of a round put off
             }
     }
 
