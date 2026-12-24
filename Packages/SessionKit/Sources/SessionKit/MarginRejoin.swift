@@ -4,9 +4,9 @@ import Foundation
 /// again instead of landing mid-word: media steps back a few seconds, and text goes back to the
 /// start of the sentence that was playing. Only the resume position moves; the Margin keeps the
 /// anchor it was made at.
-enum MarginRejoin {
+public enum MarginRejoin {
     /// How far a podcast or other media source steps back when a Margin is saved.
-    static let mediaStepBackMs = 3_000
+    public static let mediaStepBackMs = 3_000
 
     /// The media time to resume at after a Margin made at `pausedAtMs`, never before 0:00.
     static func mediaResumeTimeMs(pausedAtMs: Int) -> Int {
@@ -70,7 +70,7 @@ enum MarginRejoin {
     /// it) followed by whitespace or the end of the text, so the point in "3.14" or "example.com" is not
     /// an end. Nor is the period of a title such as "Dr.", or of a short form such as "Jr." or "e.g." when
     /// a lowercase word follows it. The next sentence starts after the whitespace that follows.
-    static func textResumeOffset(pausedAt offset: Int, in text: String) -> Int {
+    public static func textResumeOffset(pausedAt offset: Int, in text: String) -> Int {
         let chars = Array(text)
         let clamped = max(0, min(offset, chars.count))
         var index = min(clamped, chars.count - 1)

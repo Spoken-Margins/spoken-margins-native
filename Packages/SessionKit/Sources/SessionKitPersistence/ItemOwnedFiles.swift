@@ -34,8 +34,9 @@ public enum ItemOwnedFiles {
     /// and figures that its Timeline shows (#3895).
     public static let pdfClipsRoot = "PDFClips"
 
-    /// The audio file types `LocalSourceImporter.importAudiobook` accepts (and writes, lower-cased).
-    static let audiobookExtensions: Set<String> = ["mp3", "m4a", "m4b", "mp4"]
+    /// The audio file types an importer copies into `Audiobooks/` (lower-cased): iPhone's
+    /// `LocalSourceImporter.importAudiobook` takes the first four, Android's also the rest.
+    static let audiobookExtensions: Set<String> = ["mp3", "m4a", "m4b", "mp4", "aac", "wav", "ogg", "opus", "flac"]
 
     /// The folder name of an item's episode-map files under `SpokenMargins/EpisodeMaps/`. Nil when the id has no folder
     /// of its own: an empty id would name `unknown`, and `.` or `..` would name the folder itself or its parent.
@@ -52,7 +53,7 @@ public enum ItemOwnedFiles {
     }
 
     /// The copied source file a ledger row names, as a target, if the row is the one the importer writes for `itemId`:
-    /// category `sourceDocument` at `SourceDocuments/<id>.epub`, or `audiobook` at `Audiobooks/<id>.<mp3|m4a|m4b|mp4>`.
+    /// category `sourceDocument` at `SourceDocuments/<id>.epub`, or `audiobook` at `Audiobooks/<id>.<an extension in `audiobookExtensions`>`.
     /// Anything else (another item's row, another category, a nested or differently named path) is nil.
     public static func copiedSourceTarget(
         forAsset asset: OwnedOfflineAsset, ofItem itemId: String

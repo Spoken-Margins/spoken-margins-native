@@ -458,6 +458,13 @@ public struct ItemArtworkFile: Sendable {
     public let file: URL?
     public private(set) var store: ItemArtworkStore
     private var isLoaded: Bool
+    /// The file as this instance last read or wrote it, so another instance's write is read before the next change.
+    private var seen: Stamp?
+
+    private struct Stamp: Equatable, Sendable { let modified: Date?; let size: Int?; let number: Int? }
+
+    /// One change at a time across instances: each reads, changes and writes the whole file.
+    private static let lock = NSLock()
 
     public init(file: URL?, deferringRead: Bool = false) {
         self.file = file
@@ -465,24 +472,36 @@ public struct ItemArtworkFile: Sendable {
             store = ItemArtworkStore()
             isLoaded = false
         } else {
+            seen = file.flatMap(Self.stamp)
             store = file.map(ItemArtworkStore.load(from:)) ?? ItemArtworkStore()
             isLoaded = true
         }
     }
 
-    /// Reads the file once, if the read was deferred.
+    /// Reads the file if the read was deferred, or if it has changed since this instance last read or wrote it.
     public mutating func loadIfNeeded() {
-        guard !isLoaded else { return }
+        let now = file.flatMap(Self.stamp)
+        guard !isLoaded || (now != nil && now != seen) else { return }
         isLoaded = true
+        seen = now
         if let file { store = ItemArtworkStore.load(from: file) }
     }
 
+    private static func stamp(_ file: URL) -> Stamp? {
+        guard let found = try? FileManager.default.attributesOfItem(atPath: file.path) else { return nil }
+        return Stamp(modified: found[.modificationDate] as? Date, size: (found[.size] as? NSNumber)?.intValue,
+                     number: (found[.systemFileNumber] as? NSNumber)?.intValue)
+    }
+
     public mutating func update(_ change: (inout ItemArtworkStore) -> Void) {
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
         loadIfNeeded()
         let before = store
         change(&store)
         guard store != before, let file else { return }
         try? store.save(to: file)
+        seen = Self.stamp(file)
     }
 }
 
