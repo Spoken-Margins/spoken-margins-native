@@ -311,12 +311,14 @@ public struct WatchMarginLedger: Codable, Equatable, Sendable {
     /// WatchConnectivity gave up on a transfer. It goes back to "saved" and is sent again on the next turn, until it has
     /// gone unanswered more than `failuresResentAtOnce` times: then it waits out its backoff. With `phoneFull`
     /// (`WCError.insufficientSpace`) it is refused, as when the phone answers that it has no room (#6551).
-    public mutating func transferFailed(_ id: String, error: String, phoneFull: Bool = false) {
+    public mutating func transferFailed(_ id: String, error: String, phoneFull: Bool = false, now: Date = Date()) {
         guard let index = held.firstIndex(where: { $0.id == id }), case .sent = held[index].status else { return }
         if phoneFull {
             refuse(index, reason: WatchMarginAnswer.notStoredWords)
         } else if (held[index].unansweredSends ?? 0) <= Self.failuresResentAtOnce {
             held[index].status = .saved
+        } else {
+            held[index].status = .sent(at: now) // the wait runs from the failure, however long the transfer was held
         }
         held[index].lastError = error
     }

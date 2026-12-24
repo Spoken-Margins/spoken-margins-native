@@ -1019,8 +1019,11 @@ public actor LiveSessionFileWorker {
     }
 
     /// A new copy of a Margin arrived, as after Retry: if it can't be kept either, the Watch is told again.
+    /// The Watch sends it again only once it no longer shows it refused, so the note goes too (#6521's rule returns).
     public func watchMarginArrived(captureId: String) {
         spaceRefused.remove(captureId)
+        let asked = WatchMarginTransfer(id: captureId, wallStart: Date(timeIntervalSince1970: 1), durationMs: 0)
+        if let note = refusalNote(for: asked) { try? FileManager.default.removeItem(at: note) }
     }
 
     /// Where `storeIncoming` puts a Margin, without the extension.

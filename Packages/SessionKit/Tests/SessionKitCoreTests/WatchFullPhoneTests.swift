@@ -254,6 +254,23 @@ final class WatchFullPhoneTests: XCTestCase {
         XCTAssertTrue(keeps)
     }
 
+    func testARetryThatArrivesIsAWaitingMarginAgainSoItStaysOnItsItem() async throws {
+        let margin = spoken("pod")
+        let run = LiveSessionFiling.PlayerRun(itemId: "ep", startedAt: t0, endedAt: t0.addingTimeInterval(800), startPositionMs: 650_000, rate: 1)
+        let worker = makeWorker()
+        try deliver(worker, margin)
+        fault.set(.filing)
+        _ = await worker.fileWatchInbox(playerRuns: [run], now: t0.addingTimeInterval(200))
+        fault.clear()
+
+        try deliver(worker, margin) // the Retry's copy
+        await worker.watchMarginArrived(captureId: margin.captureId)
+        let pass = await worker.fileWatchInbox(playerRuns: [run], now: t0.addingTimeInterval(300))
+        _ = await worker.completePlacement(try XCTUnwrap(pass.placements.first))
+        let keeps = await worker.keepsOnItem(watchMarginId: "pod")
+        XCTAssertTrue(keeps, "the Watch showed it waiting, not refused (#6521)")
+    }
+
     func testALateLandingRefusalLeavesANewerCopyAlone() async throws {
         let worker = makeWorker()
         let margin = spoken("m1")
@@ -326,12 +343,21 @@ final class WatchFullPhoneTests: XCTestCase {
     func testAFourthFailedTransferInARowWaits() {
         var ledger = sent(spoken("m1"))
         for attempt in 1...3 {
-            ledger.transferFailed("m1", error: "lost")
+            ledger.transferFailed("m1", error: "lost", now: t0)
             XCTAssertEqual(ledger.due(now: t0, inFlight: []), ["m1"], "\(attempt)")
             _ = ledger.markSent("m1", now: t0)
         }
-        ledger.transferFailed("m1", error: "lost")
+        ledger.transferFailed("m1", error: "lost", now: t0)
         XCTAssertEqual(ledger.due(now: t0, inFlight: []), [])
+    }
+
+    func testATransferThatFailsLateStillWaitsFromTheFailure() {
+        var ledger = sent(spoken("m1"))
+        for _ in 1...3 { _ = ledger.markSent("m1", now: t0) }
+        let failed = t0.addingTimeInterval(90 * 60) // held by WatchConnectivity past its 80 minute wait
+        ledger.transferFailed("m1", error: "timed out", now: failed)
+        XCTAssertEqual(ledger.due(now: failed.addingTimeInterval(80 * 60 - 1), inFlight: []), [])
+        XCTAssertEqual(ledger.due(now: failed.addingTimeInterval(80 * 60), inFlight: []), ["m1"])
     }
 
     func testADamagedCopyIsSentAgainAtOnceOnlyTheFirstTime() {
