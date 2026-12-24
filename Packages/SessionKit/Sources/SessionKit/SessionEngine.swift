@@ -5032,7 +5032,7 @@ public final class SessionEngine {
     }
 
     static func publisherChapterId(source: PublisherChapterSource, index: Int) -> String {
-        "ch-publisher-\(source.rawValue)-\(String(format: "%03d", index + 1))"
+        "\(TimelineRailSortKey.publisherChapterIdPrefix)\(source.rawValue)-\(String(format: "%03d", index + 1))"
     }
 
     private func sourceImportItem(

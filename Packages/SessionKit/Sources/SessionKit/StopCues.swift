@@ -81,7 +81,7 @@ public enum StopCues {
     public static func textPlace(startChar: Int?, textLength: Int?, chapters: [Chapter] = []) -> String? {
         guard let startChar, startChar >= 0, let textLength, textLength > 0 else { return nil }
         let percent = min(100, max(0, Int((Double(startChar) * 100 / Double(textLength)).rounded(.down))))
-        let chapter = chapters.sorted { $0.startChar < $1.startChar }.last { $0.startChar <= startChar }
+        let chapter = TimelineRailSortKey.placedInText(chapters).sorted { $0.startChar < $1.startChar }.last { $0.startChar <= startChar }
         let title = chapter?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return title.isEmpty ? "\(percent)%" : "\(title) · \(percent)%"
     }

@@ -461,6 +461,7 @@ struct ExperienceTimelineRailScreen: View {
                 TimelineTextPresentation.excerpt($0, characterLimit: TimelineTextPresentation.supportingCharacterLimit)
             } ?? ""
         }
+        let knownDuration = (item.mediaDurationMs ?? playbackDurationMs).flatMap { $0 > 0 ? $0 : nil }
         for chapter in item.chapters {
             // The place shows once, in the corner ("about 65%" when it is rough), so there is no detail line (#4778).
             let label = TimelinePositionLabel.chapterLabel(kind: kind, startMs: exactStartByChapterID[chapter.id], percent: chapter.percent)
@@ -473,13 +474,14 @@ struct ExperienceTimelineRailScreen: View {
                     title: chapter.title,
                     detail: chapterDetail(chapter.id),
                     action: .chapter(chapter),
-                    precisePosition: TimelineRailSortKey.percent(position: chapter.startChar, length: sourceLength),
+                    precisePosition: TimelineRailSortKey.chapterPercent(
+                        id: chapter.id, startChar: chapter.startChar, sourceLength: sourceLength,
+                        exactStartMs: exactStartByChapterID[chapter.id], durationMs: knownDuration, isAudio: item.isNativeAudio),
                     positionLabel: label
                 )
             )
         }
 
-        let knownDuration = (item.mediaDurationMs ?? playbackDurationMs).flatMap { $0 > 0 ? $0 : nil }
         let duration = knownDuration ?? 1
         let sourceChapterIDs = Set(item.chapters.map(\.id))
         for chapter in item.mediaChapters where !sourceChapterIDs.contains(chapter.id) {
