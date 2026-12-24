@@ -151,6 +151,18 @@ export const writeAnswerNoAddress = (): Promise<WrittenPacket> => writePacket(
   { sender: 'Web friend', packageId: 'package-web-fixture-answer-no-address', createdAt: new Date('2026-12-24T12:00:00.000Z') },
 );
 
+/**
+ * The same answer to a Margin on a web article in the Library (#6969, Done when 2): the arrival card carries the
+ * article's page as the item's `pageUrl`, so the packet names the work by that address.
+ */
+export const ARTICLE_PARENT_DIGEST = '6970'.repeat(16);
+export const writeAnswerArticle = (): Promise<WrittenPacket> => writePacket(
+  { id: 'episode-web-fixture-article', showId: '', title: 'Why the river moved', pageUrl: 'https://example.com/essays/why-the-river-moved' },
+  [{ id: 'n1', episodeId: 'episode-web-fixture-article', atSeconds: 0, createdAt: '2026-12-24T12:00:00Z',
+     text: 'An answer from the browser to a Margin on a web article.', replyToId: `packet:${ARTICLE_PARENT_DIGEST}:a-1` }],
+  { sender: 'Web friend', packageId: 'package-web-fixture-answer-article', createdAt: new Date('2026-12-24T12:00:00.000Z') },
+);
+
 export const writeReplyNamed = (): Promise<WrittenPacket> => writeReply('reply', 'Web fixture');
 export const writeReplyUnnamed = (): Promise<WrittenPacket> => writeReply('reply-unnamed');
 
@@ -167,5 +179,6 @@ if (import.meta.main) {
   writeFileSync(new URL('web-reply-from-shared.spokenmargins', fixtures), (await writeReplyFromShared()).bytes);
   writeFileSync(new URL('web-reply-holder-titled.spokenmargins', fixtures), (await writeReplyHolderTitled()).bytes);
   writeFileSync(new URL('web-answer-no-address.spokenmargins', fixtures), (await writeAnswerNoAddress()).bytes);
-  console.log('wrote web-written, web-voice, web-voice-placeholder, web-reply, web-reply-unnamed, web-reply-from-shared, web-reply-holder-titled and web-answer-no-address (.spokenmargins)');
+  writeFileSync(new URL('web-answer-article.spokenmargins', fixtures), (await writeAnswerArticle()).bytes);
+  console.log('wrote web-written, web-voice, web-voice-placeholder, web-reply, web-reply-unnamed, web-reply-from-shared, web-reply-holder-titled, web-answer-no-address and web-answer-article (.spokenmargins)');
 }

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { PacketError } from './errors.ts';
-import { appParent, episode, show, voiceMargins, writeAnswerNoAddress, writePlaceholder, writeReplyFromShared, writeReplyHolderTitled, writeReplyNamed, writeReplyUnnamed, writeVoice, writeWritten, writtenMargins } from './fixtures.ts';
+import { appParent, episode, show, voiceMargins, writeAnswerArticle, writeAnswerNoAddress, writePlaceholder, writeReplyFromShared, writeReplyHolderTitled, writeReplyNamed, writeReplyUnnamed, writeVoice, writeWritten, writtenMargins } from './fixtures.ts';
 import { packetMarginId, readPacket } from './read.ts';
 import { packetTitle } from './title.ts';
 import { conversationId, sharedWords, writePacket } from './write.ts';
@@ -21,6 +21,7 @@ test('the committed web fixtures are what the writer writes now', async () => {
     ['web-reply.spokenmargins', writeReplyNamed], ['web-reply-unnamed.spokenmargins', writeReplyUnnamed],
     ['web-reply-from-shared.spokenmargins', writeReplyFromShared], ['web-reply-holder-titled.spokenmargins', writeReplyHolderTitled],
     ['web-answer-no-address.spokenmargins', writeAnswerNoAddress],
+    ['web-answer-article.spokenmargins', writeAnswerArticle],
   ] as const) {
     const committed = await readPacket(load(name));
     const fresh = await write();
