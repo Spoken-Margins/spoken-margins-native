@@ -6334,6 +6334,49 @@
    "notes": "The same eight tasters as the drawer (#6005), two at a time by a stable hash of the item, never the item's own site or a page already in the Library (SessionKit FriendEndTasters, Web friend-end-tasters.ts). Last after the reply offer (#5802) and the friend's unheard Margins. The web can't read an article aloud, so there a taster opens the writer's page at the passage (text fragment); the web copy is generated from the site catalog (scripts/gen_web_tasters.py).",
    "role": "step",
    "distinct_because": "for a friend who has finished what they were sent, not a newcomer browsing"
+  },
+  {
+   "id": "taster-app-link",
+   "name": "A friend's web taster opens in the app (taster link)",
+   "job": "hear a taster in the app",
+   "use_cases": [
+    "friends"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "fr.friend_heard"
+   ],
+   "before": "fr.friend_heard",
+   "after": "c.first_sound",
+   "entry": {
+    "screen": "OUTSIDE_APP",
+    "taps_from_launch": null,
+    "cite": "Gate1AppModel.swift:1888"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "opens the app on the pack's taster at its passage (catalog drawer's landing); without the app, the writer's page at the passage through Site/t/",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "catalog-drawer"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "quote-link-arrival"
+   ],
+   "origin": {
+    "issue": "#6514",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#6514 Design 2026-12-22"
+   },
+   "status": "armed",
+   "notes": "https://spokenmargins.com/t/#pack=<pack id> (SessionKit TasterLink). The link names a catalog pack, never an address. First PR: the app route (Gate1AppModel+Tasters.swift openTasterLink) and the no-app page Site/t/; nothing points at /t/ yet. Second PR switches #6490's web 'Read from that part' href to it and adds /t/* to the association file, once testers' oldest build carries the route.",
+   "role": "step",
+   "distinct_because": "the friend at the end of a send on the web, who has the app; the drawer is a newcomer browsing in the app"
   }
  ],
  "new_listener_path": {

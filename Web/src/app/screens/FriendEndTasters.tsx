@@ -4,7 +4,7 @@
  * asked of the friend any more: the Margins are heard and no answer row, panel or Sent line is up (#5802).
  */
 import './FriendEndTasters.css';
-import { FRIEND_END_TITLE, OPEN_AT_PART, minutesFromStop, passageUrl, pickTasters } from '../logic/friend-end-tasters.ts';
+import { FRIEND_END_TITLE, OPEN_AT_PART, STARTS_AT, minutesFromStop, openingWords, passageUrl, pickTasters } from '../logic/friend-end-tasters.ts';
 
 export function FriendEndTasters(props: { seed: string; itemUrl?: string | undefined; haveUrls?: readonly string[]; onOpen?: () => void }) {
   const tasters = pickTasters(props.seed, props.itemUrl, props.haveUrls);
@@ -22,6 +22,9 @@ export function FriendEndTasters(props: { seed: string; itemUrl?: string | undef
                 AI
               </span>{' '}
               {taster.note}
+            </p>
+            <p className="friend-taster-starts">
+              {STARTS_AT}: “{openingWords(taster)}”
             </p>
             <p className="friend-taster-go">
               <span>Free · {minutesFromStop(taster)} min from there</span>
