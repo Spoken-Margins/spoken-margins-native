@@ -354,6 +354,8 @@ final class SourceLinkShareFallbackTests: XCTestCase {
                     audioPlaybackClient: NoopAudioPlaybackClient()
                 )
                 model.resetAndSeed()
+                // The resolver swallows a page's fetch errors, so the certificate failure comes from the article read.
+                model.readablePageExtractor = BadCertificatePageExtractor()
                 model.importPendingSourceLinkHandoffs()
                 try await waitFor("the failed share") { model.importInbox.count == 1 && !model.isImportingPendingSourceLinkHandoffs }
                 let entry = try XCTUnwrap(model.importInbox.first)
@@ -466,6 +468,13 @@ private final class RecordedPageExtractor: ReadablePageExtracting {
         lastExtractor = "defuddle"
         return handoff
     }
+}
+
+@MainActor
+private final class BadCertificatePageExtractor: ReadablePageExtracting {
+    let lastExtractor: String? = nil
+    let contactedHosts: [String] = []
+    func extract(url: URL) async throws -> BrowserTextHandoff { throw URLError(.serverCertificateHasBadDate) }
 }
 
 /// WebKit's HTTPS requests bypass URLProtocol. Fetch the fixture through URLProtocol, then run the

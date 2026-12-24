@@ -70,7 +70,7 @@ extension Gate1AppModel {
                     sourceLinkURL = ""
                 }
                 // The review's request holds the https address the link was opened at (#6533).
-                let openedAt = ArxivPaperLink.openingURL(SecureWebLink(parsedURL)?.url ?? parsedURL)
+                let openedAt = ArxivPaperLink.openingURL(for: SecureWebLink(parsedURL)?.url ?? parsedURL)
                 let awaitsCandidateReview = sourceLinkCandidateReview?.request.inputURL == openedAt.absoluteString
                 if awaitsCandidateReview {
                     sourceLinkImportState = "review"

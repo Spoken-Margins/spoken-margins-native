@@ -105,7 +105,7 @@ extension Gate1AppModel {
               let link = SecureWebLink(shared) else {
             throw SessionKitError.persistenceFailed("This share does not contain a valid podcast, RSS, or audio URL.")
         }
-        let url = ArxivPaperLink.openingURL(feedEntry == nil ? link.url : shared) // #5049
+        let url = ArxivPaperLink.openingURL(for: feedEntry == nil ? link.url : shared) // #5049
         if Self.isRemotePDFHandoff(handoff) {
             return try await importRemotePDFInBackground(url: url)
         }

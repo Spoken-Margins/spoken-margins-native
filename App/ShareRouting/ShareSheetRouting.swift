@@ -474,8 +474,8 @@ struct ShareSheetRouting: Sendable {
             if deliversPageResults(item) {
                 // A PDF whose bytes didn't come is not an empty page: its http address goes, made secure.
                 if browserResultsDescribePDF(results),
-                   let url = ["url", "documentURL"].lazy.compactMap({ results[$0] as? String })
-                    .compactMap(URL.init(string:)).compactMap({ webURL($0) }).first,
+                   let url = ["url", "documentURL"].compactMap({ results[$0] as? String })
+                    .compactMap({ URL(string: $0) }).compactMap({ webURL($0) }).first,
                    let link = sharedURLImport(url, forcePDF: true) {
                     return link
                 }

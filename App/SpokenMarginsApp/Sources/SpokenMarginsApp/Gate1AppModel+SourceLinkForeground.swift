@@ -56,7 +56,7 @@ extension Gate1AppModel {
             reportFailure("Enter a valid podcast, RSS, or audio URL.")
             return false
         }
-        let url = ArxivPaperLink.openingURL(link.url) // #5049
+        let url = ArxivPaperLink.openingURL(for: link.url) // #5049
         // A Google Doc is tried once as a Word export on this tap; a private one shows the copy steps (#2998).
         if let doc = GoogleDocLink.parse(link.url.absoluteString) {
             return await importGoogleDocLink(doc, urlString: urlString, sourceSurface: sourceSurface, startSession: startSession)
@@ -123,7 +123,7 @@ extension Gate1AppModel {
             reportFailure("Enter a valid podcast, RSS, or audio URL.")
             return false
         }
-        let url = ArxivPaperLink.openingURL(link.url) // #5049
+        let url = ArxivPaperLink.openingURL(for: link.url) // #5049
         do {
             if !shouldStartSession, let sourceLinkResolver {
                 let request = LinkResolutionRequest(
