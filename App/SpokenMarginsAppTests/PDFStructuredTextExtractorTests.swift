@@ -57,6 +57,24 @@ final class PDFStructuredTextExtractorTests: XCTestCase {
         XCTAssertFalse(PDFStructuredTextExtractor.isDownloadStamp("Downloaded on 25 September 2026 3 times by readers"))
     }
 
+    func testTheSamplePaperHasNoTableMadeOfTheCheckForUpdatesPlaceholder() throws {
+        // #6902: PLOS prints five white "a1111111111" lines over its "Check for updates" badge. They were cut into a
+        // "Table" whose picture was the badge, the third row of the sample paper's first Timeline.
+        let url = try XCTUnwrap(FirstRunSamplePaper.bundledURL)
+        let document = try PDFStructuredTextExtractor.structuredDocument(from: url)
+        let text = document.text as NSString
+        func words(_ segment: StructuredDocument.Segment) -> String {
+            text.substring(with: NSRange(location: segment.range.start, length: segment.range.length))
+        }
+        let placeholders = document.segments.filter { words($0).contains("a1111111111") }
+        // Still in the text, so offsets match what an earlier build imported and no Margin moves.
+        XCTAssertFalse(placeholders.isEmpty)
+        for segment in placeholders {
+            XCTAssertEqual(StructuredDocumentSpeech.treatment(for: segment.role), .skip, "\(segment.role)")
+            XCTAssertNil(segment.floatId)
+        }
+    }
+
     // MARK: Extraction v2 (C1 M3)
 
     func testV2ReadsTheAppendixAfterAnAuthorYearReferenceList() {
