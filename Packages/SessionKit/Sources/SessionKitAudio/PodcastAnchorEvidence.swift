@@ -906,7 +906,7 @@ public enum PodcastTranscriptAnchorResolver {
     /// Both sides sent enough words, and no before-and-after pair lies within `maximumBoundarySpreadMs` (#6398). When
     /// the words on one side match once and the other side's words are simply not on this copy (a different ad, a
     /// re-edit), the Margin is placed where the matched words end (before) or begin (after), marked a guess
-    /// (`oneSidedAlgorithmVersion`). When both match once with words inserted between them, at most
+    /// (`oneSidedAlgorithmVersion`). When both match once, the words after later than a pair allows but at most
     /// `maximumInsertedSpanMs`, it is placed where the words before end: a Margin answers what came before it. A side
     /// that matches more than once, the words after found before the words before, or the two too far apart stays
     /// ambiguous.
@@ -924,12 +924,7 @@ public enum PodcastTranscriptAnchorResolver {
         case (.unique(let before), .unique(let after)):
             let beforeEnd = tokens[before.range.upperBound - 1].endMs
             let afterStart = tokens[after.range.lowerBound].startMs
-            // Something was inserted only when words lie between the two (an ad, a re-edit is speech). A long pause or
-            // music between them on this copy is no insertion: the sender's copy has it too, and the Margin could sit
-            // anywhere in it, so it stays as before (found on real episode text: an intro's music bed, 12.7 s).
-            let insertedWords = after.range.lowerBound - before.range.upperBound
-            guard afterStart >= beforeEnd, afterStart - beforeEnd <= maximumInsertedSpanMs,
-                  insertedWords >= minimumContextTokenCount else {
+            guard afterStart >= beforeEnd, afterStart - beforeEnd <= maximumInsertedSpanMs else {
                 return ambiguousTranscriptResolution()
             }
             return oneSidedPlacement(atMs: beforeEnd, similarity: before.similarity)

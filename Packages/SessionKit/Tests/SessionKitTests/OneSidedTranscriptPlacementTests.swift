@@ -86,18 +86,22 @@ final class OneSidedTranscriptPlacementTests: XCTestCase {
         }
     }
 
-    /// Found on real episode text (Hacker Public Radio 4737, CC BY-SA): the intro's last words end at 27.3 s, a music
-    /// bed plays, and speech starts at 40.0 s, where the sender's Margin sat. Nothing was inserted, so it is no
-    /// one-sided case; placing at the words before would put it 12.7 s early on the sender's own file.
-    func testAPauseBetweenTheTwoSidesIsNoInsertion() {
+    /// The Design's inserted-material row asks only for the gap (more than 10 s, at most 180 s), not for words in it: an
+    /// untranscribed or music-only ad leaves none. A pause on this copy (Hacker Public Radio 4737's intro music bed,
+    /// 12.7 s) reads the same way, so it stays a guess, and audio that places the Margin elsewhere wins over it.
+    func testAGapWithNoWordsBetweenTheTwoSidesPlacesAboutHereAtTheWordsBefore() {
         let paused = TranscriptTimeline(segments: [
             .init(id: "pre", startMs: 10_000, endMs: 11_000, text: prefix),
             .init(id: "show", startMs: 23_700, endMs: 28_000, text: backToShow),
         ], chapters: [])
         let result = resolve(prefix: prefix, suffix: backToShow, in: paused)
-        XCTAssertEqual(result.evidenceClass, .ambiguous)
-        XCTAssertNil(result.localMediaTimeMs)
-        XCTAssertEqual(result.algorithmVersion, "podcast-transcript-anchor.v2", "as before #6398")
+        XCTAssertEqual(result.evidenceClass, .transcriptVerified)
+        XCTAssertEqual(result.localMediaTimeMs, 11_000)
+        XCTAssertEqual(result.algorithmVersion, oneSide)
+        XCTAssertTrue(result.isApproximatePlacement)
+
+        let audio = ImportedAnchorResolution(evidenceClass: .acousticVerified, localMediaTimeMs: 23_700, confidence: 0.92)
+        XCTAssertEqual(PodcastAnchorFusionResolver.fuse(transcript: result, acoustic: audio), audio)
     }
 
     func testAOneSidedPlacementHasLowerConfidenceThanAPair() throws {
