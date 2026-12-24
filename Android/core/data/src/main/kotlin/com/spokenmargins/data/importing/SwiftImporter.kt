@@ -156,8 +156,11 @@ class SwiftImporter internal constructor(
     private suspend fun audio(file: File, displayName: String): ImportResult {
         val tags = withContext(Dispatchers.IO) { AudioTags.read(context, file) }
             ?: return ImportResult.Failed("This file has no audio that can be played.")
+        val chapters = withContext(Dispatchers.IO) { AudioChapters.read(file, tags.durationMs) }
         return finish(
-            SwiftCore.call("import.audio", AudioInput(file.path, displayName, tags.title, tags.author, tags.durationMs)),
+            SwiftCore.call(
+                "import.audio", AudioInput(file.path, displayName, tags.title, tags.author, tags.durationMs, chapters),
+            ),
         )
     }
 }
