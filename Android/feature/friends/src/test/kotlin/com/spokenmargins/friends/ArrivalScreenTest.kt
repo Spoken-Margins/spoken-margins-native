@@ -39,6 +39,26 @@ class ArrivalScreenTest {
             path, "Sam", "The history of salt", "Long Now Radio", 2, 1, needs = "ownCopy")
     }
 
+    private val map = object : SharingRepository by fakes.sharing {
+        override suspend fun preview(path: String) = PacketPreview(
+            path, "Sam", "The history of salt", marginCount = 0, needs = "map", matchingItemId = "article-1", chapterCount = 3)
+    }
+
+    @Test fun aSharedMapWaitsForATapThenSaysWhatWasAdded() {
+        show(services(map))
+        compose.onNodeWithText("3 chapters", substring = true).assertExists()
+        shoot("map-offer-light")
+        compose.onNodeWithText("Add the Listening Map").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Added the Listening Map", substring = true).assertExists()
+        shoot("map-added-light")
+        compose.onNodeWithText("Open the item").performClick()
+        assertEquals(listOf("item:item-article"), navigator.calls)
+    }
+
+    @Test fun mapOfferDark() { show(services(map), dark = true); shoot("map-offer-dark") }
+    @Test fun mapOfferLarge() { show(services(map), scale = 2f); shoot("map-offer-large") }
+
     private val failing = object : SharingRepository by fakes.sharing {
         override suspend fun preview(path: String): PacketPreview =
             throw SharingException("expired", "This link has expired. Ask your friend to share it again.")

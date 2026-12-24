@@ -19,6 +19,7 @@ let package = Package(
             dependencies: [
                 "CJNIShim",
                 .product(name: "SessionKit", package: "SessionKit"),
+                .product(name: "SessionKitAudio", package: "SessionKit"),
                 .product(name: "SessionKitPersistence", package: "SessionKit"),
                 .product(name: "SessionKitFeeds", package: "SessionKit"),
                 .product(name: "SessionKitSharing", package: "SessionKit"),

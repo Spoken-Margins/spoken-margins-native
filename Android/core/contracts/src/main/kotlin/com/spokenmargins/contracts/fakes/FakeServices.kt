@@ -171,6 +171,8 @@ class FakeSharing : SharingRepository {
             PreviewMargin("Ask Dana about the tax records.", mediaTimeMs = 1_500_000)))
     override suspend fun openLink(url: String) = "/fake/from-link.spokenmargins"
     override suspend fun accept(path: String, itemId: String?) = layers.value.first()
+    override suspend fun acceptMap(path: String, itemId: String?) =
+        AddedMap(itemId ?: Samples.article.id, "Added the Listening Map: 3 chapters. Playback has not started.")
     override suspend fun removeLayer(id: String) = layers.update { all -> all.filterNot { it.id == id } }
     override suspend fun layerMargins(layerId: String) = listOf(
         FriendMargin("margin-2", "I don't buy this part.", "/fake/margin-2.m4a", 9_000, 1_310_000, placement = "Placed roughly here"),

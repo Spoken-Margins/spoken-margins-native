@@ -216,6 +216,8 @@ let package = Package(
 let linuxTargets: Set<String> = [
     "SessionKit", "SessionKitPersistence", "SessionKitAI", "SessionKitEPUB", "SessionKitFeeds", "SessionKitSharing",
     "SessionKitSpeechFrontEnd", "SessionKitTestInputs", "SessionKitCoreTests",
+    // Only the two Foundation-only files that place a friend's podcast Margin by transcript (below).
+    "SessionKitAudio",
     // The Substack canary (#2027) runs on the VPS runner; "substack-canary" is its product's name.
     "SubstackCanaryCore", "SubstackCanary", "substack-canary",
     "EpisodeLinkCheck", "episode-link-check",
@@ -238,7 +240,10 @@ if Context.environment["SM_ANDROID"] == "1" {
 } else {
     package.targets.append(.systemLibrary(name: "SQLite3", path: "Linux/SQLite3", providers: [.apt(["libsqlite3-dev"])]))
 }
-for target in package.targets where target.name == "SessionKit" || target.name == "SessionKitFeeds" || target.name == "SessionKitSharing" || target.name == "SessionKitCoreTests" {
+for target in package.targets where target.name == "SessionKitAudio" {
+    target.sources = ["PodcastAnchorEvidence.swift", "ImportedPodcastPlacement.swift"]
+}
+for target in package.targets where target.name == "SessionKitAudio" || target.name == "SessionKit" || target.name == "SessionKitFeeds" || target.name == "SessionKitSharing" || target.name == "SessionKitCoreTests" {
     target.dependencies.append(.product(name: "Crypto", package: "swift-crypto"))
 }
 for target in package.targets where target.name == "SessionKit" {

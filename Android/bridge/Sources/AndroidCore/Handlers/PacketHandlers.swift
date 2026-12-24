@@ -1,5 +1,6 @@
 import Foundation
 import SessionKit
+import SessionKitAudio
 import SessionKitFeeds
 import SessionKitPersistence
 import SessionKitSharing
@@ -16,6 +17,8 @@ enum PacketHandlers {
     }
 
     struct Accept: Decodable { let path: String; let itemId: String?; let shareLinkId: String? }
+    struct MapAccept: Decodable { let path: String; let itemId: String? }
+    struct MapAdded: Encodable { let itemId: String; let message: String }
     struct LayerID: Decodable { let layerId: String }
     struct SenderIDInput: Decodable { let senderId: String }
     struct ItemID: Decodable { let itemId: String }
@@ -35,6 +38,8 @@ enum PacketHandlers {
         /// Set when this packet is already in the Library.
         let alreadyInItemId: String?
         let chapterCount: Int
+        /// Adding a shared map would replace one the listener has.
+        let replacesMap: Bool
         let margins: [PreviewMargin]
     }
     struct PreviewMargin: Encodable { let text: String; let audioPath: String?; let durationMs: Int?; let mediaTimeMs: Int?; let quote: String? }
@@ -67,7 +72,8 @@ enum PacketHandlers {
         let quote: String?
         let included: Bool
     }
-    struct Choice: Decodable { let id: String; let text: String?; let sendVoice: Bool; let durationMs: Int? }
+    /// `sendPath` is a smaller copy of the voice to send in place of the recording.
+    struct Choice: Decodable { let id: String; let text: String?; let sendVoice: Bool; let durationMs: Int?; let sendPath: String? }
     /// `record` is false for a backup, which marks no Margin as shared.
     struct Export: Decodable { let itemId: String; let margins: [Choice]; let senderName: String?; let includeText: Bool; let record: Bool }
     struct Outcome: Decodable { let kind: String; let count: Int?; let title: String?; let reason: String? }
@@ -87,6 +93,7 @@ enum PacketHandlers {
         },
         "sharing.preview": method { (input: Read) in try preview(input) },
         "sharing.accept": method { (input: Accept) in try await accept(input) },
+        "sharing.acceptMap": method { (input: MapAccept) in try acceptMap(input) },
         "sharing.layers": method { (_: Nothing) in try layers() },
         "sharing.margins": method { (input: LayerID) in try margins(layerId: input.layerId) },
         "sharing.remove": method { (input: LayerID) in
@@ -162,7 +169,12 @@ enum PacketHandlers {
         let manifest = contents.manifest
         let item = manifest.item
         let isMap = ListeningMapPacket.isMapPacket(manifest)
-        let matching = try matchingItemId(for: contents, store: store)
+        let proposal = ListeningMapPacket.proposal(in: contents)
+        let matching = try proposal.map { try mapItemId(for: contents, proposal: $0, store: store) }
+            ?? matchingItemId(for: contents, store: store)
+        let replacesMap = try proposal.flatMap { proposal in
+            try matching.map { try SharedTextListeningMapImporter.existing(for: proposal, itemId: $0, repository: store) == .differentMap }
+        } ?? false
         let needs: String
         if isMap {
             needs = "map"
@@ -190,7 +202,7 @@ enum PacketHandlers {
             path: input.path, senderName: SharedPacketArrival.senderName(manifest.senderDisplayLabel), itemTitle: item.title,
             showTitle: item.showTitle, marginCount: previews.count, spokenCount: previews.filter { $0.audioPath != nil }.count,
             matchingItemId: matching, playableURL: item.enclosureURL, canonicalURL: item.canonicalURL, needs: needs,
-            alreadyInItemId: already, chapterCount: ListeningMapPacket.proposal(in: contents)?.scenes.count ?? 0, margins: previews)
+            alreadyInItemId: already, chapterCount: proposal?.scenes.count ?? 0, replacesMap: replacesMap, margins: previews)
     }
 
     private static func alreadyImported(_ contents: VerifiedSpokenMarginsPackage, store: SQLiteSessionStore) throws -> String? {
@@ -233,6 +245,69 @@ enum PacketHandlers {
             ownedAudiobookDigest: { ownedDigest($0, store: store) }, textDigests: { digests[$0.id] })
     }
 
+    // MARK: Shared Listening Maps
+
+    /// A map's item is found by its identity, then, for a PDF or EPUB the listener chose, by where its chapters land.
+    private static func mapItemId(
+        for contents: VerifiedSpokenMarginsPackage, proposal: PortableListeningMapProposalArtifact, store: SQLiteSessionStore
+    ) throws -> String? {
+        let match = ListeningMapPacketItemMatcher.match(
+            packetItem: contents.manifest.item, proposal: proposal, among: try store.listItems())
+        if case .item(let id) = match { return id }
+        return nil
+    }
+
+    private static func acceptMap(_ input: MapAccept) throws -> MapAdded {
+        let context = try CoreContext.current()
+        let store = context.store
+        let folder = context.cache.appendingPathComponent("shared-map-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let contents = try readPacket(input.path, into: folder)
+        guard let proposal = ListeningMapPacket.proposal(in: contents) else {
+            throw CoreFailure("fileDamaged", "This file doesn't carry a Listening Map.")
+        }
+        guard let itemId = try input.itemId ?? mapItemId(for: contents, proposal: proposal, store: store) else {
+            throw CoreFailure("needs_item", "Add your copy to the Library, then choose it here.")
+        }
+        do {
+            let outcome = try SharedTextListeningMapImporter.importMap(
+                contents, into: try store.loadItem(id: itemId),
+                senderLabel: SharedPacketArrival.senderName(contents.manifest.senderDisplayLabel), repository: store)
+            return MapAdded(itemId: itemId, message: outcome.message)
+        } catch SessionKitError.persistenceFailed(let reason) where reason == "shared_map_not_found_in_item" {
+            throw CoreFailure("needs_item", "This Listening Map's chapters weren't found in that item. Choose the copy it was made on.")
+        }
+    }
+
+    // MARK: Placing by transcript
+
+    /// Moves a friend's podcast Margins to where their words are said in the listener's copy, once it has a
+    /// transcript. The iPhone's rules (`ImportedPodcastPlacement`) without acoustic matching, which needs ShazamKit.
+    private static func placeByTranscript(itemId: String, store: SQLiteSessionStore) throws {
+        guard let transcript = try store.loadTranscriptTimeline(itemId: itemId) else { return }
+        let layers = try store.loadImportedCommentaryLayers(itemId: itemId).filter { $0.deletedAt == nil }
+        let work = ImportedPodcastPlacement.podcastLayerRecords(layers: layers) {
+            try? store.loadImportedCommentaryInterjections(layerId: $0.id)
+        }
+        // Stands in for the audio file's digest: placements are redone only for a different transcript.
+        let edition = "transcript:\(transcript.id)"
+        for (stored, records) in work where stored.resolvedRecipientEditionSHA256 != edition {
+            var layer = stored
+            let queries = records.map {
+                PodcastPortableAnchorQuery(
+                    packageScopedId: $0.packageScopedId, senderMediaTimeMs: $0.anchorEvidence.mediaTimeMs, evidence: [],
+                    evidenceWasDeclared: !$0.anchorEvidence.machineEvidenceAssetIds.isEmpty)
+            }
+            let placements = ImportedPodcastPlacement.fuse(
+                queries: queries, records: records, acoustic: [:], recipientTranscript: transcript.timeline)
+            let updated = ImportedPodcastPlacement.apply(
+                placements, to: records, layer: &layer, recipientDigest: edition,
+                recipientDurationMs: try store.loadItem(id: itemId).media?.durationMs)
+            try store.saveImportedCommentaryLayer(layer)
+            for margin in updated { try store.saveImportedCommentaryInterjection(margin) }
+        }
+    }
+
     // MARK: Accepting
 
     private static func accept(_ input: Accept) async throws -> Layer {
@@ -245,7 +320,7 @@ enum PacketHandlers {
         let contents = try readPacket(input.path, into: root.appendingPathComponent("assets"))
         let manifest = contents.manifest
         guard !ListeningMapPacket.isMapPacket(manifest) else {
-            throw CoreFailure("map_packet", "This file carries a Listening Map and no Margins. Android can't add a shared map yet.")
+            throw CoreFailure("map_packet", "This file carries a Listening Map and no Margins.")
         }
         guard let digest = manifest.contentDigest else { throw CoreFailure("fileDamaged", "This file couldn't be opened.") }
         if let link = input.shareLinkId {
@@ -284,6 +359,7 @@ enum PacketHandlers {
                 contents, itemId: itemId, localItem: local, itemText: item.text, shareLinkId: input.shareLinkId,
                 repository: store, mergeScope: ClubImportPlacement.directScope(clubs: (try? store.loadClubs()) ?? []))
         }
+        try placeByTranscript(itemId: itemId, store: store)
         // A sender who shares again adds to their earlier layer, so the layer may not carry this digest.
         let layer = try store.loadImportedCommentaryLayer(packageDigest: digest)
             ?? store.loadImportedCommentaryLayers(itemId: itemId).filter { $0.deletedAt == nil }.max { $0.importedAt < $1.importedAt }
@@ -372,6 +448,10 @@ enum PacketHandlers {
 
     private static func margins(layerId: String) throws -> [LayerMargin] {
         let context = try CoreContext.current()
+        // The transcript may have arrived since the Margins did.
+        if let itemId = try context.store.loadImportedCommentaryLayer(id: layerId)?.itemId {
+            try placeByTranscript(itemId: itemId, store: context.store)
+        }
         guard let layer = try context.store.loadImportedCommentaryLayer(id: layerId) else { return [] }
         let item = try layer.itemId.map { try context.store.loadItem(id: $0) }
         return hiddenSenders(context).current.visible(try context.store.loadImportedCommentaryInterjections(layerId: layerId))
@@ -406,12 +486,18 @@ enum PacketHandlers {
             .sorted { ($0.anchor.mediaTimeMs ?? $0.anchor.startChar, $0.createdAt) < ($1.anchor.mediaTimeMs ?? $1.anchor.startChar, $1.createdAt) }
     }
 
-    private static func voicePath(_ margin: Interjection) -> String? {
-        margin.audioPath.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
+    /// Own voices are stored relative to the files folder, as on iPhone ("SpokenMargins/interjections/..." or the
+    /// older "interjections/..."); an absolute path is used as it is.
+    private static func voicePath(_ margin: Interjection, _ context: CoreContext) -> String? {
+        guard let stored = margin.audioPath, !stored.isEmpty else { return nil }
+        let base = stored.hasPrefix("interjections/") ? context.files.appendingPathComponent("SpokenMargins") : context.files
+        let path = stored.hasPrefix("/") ? stored : base.appendingPathComponent(stored).path
+        return FileManager.default.fileExists(atPath: path) ? path : nil
     }
 
     private static func shareInfo(itemId: String) throws -> ShareInfo {
-        let store = try CoreContext.current().store
+        let context = try CoreContext.current()
+        let store = context.store
         let item = try store.loadItem(id: itemId)
         let margins = try ownMargins(itemId: itemId, store: store)
         let starting = Set(SharedMarginTextRequirement.initiallyIncluded(margins).map(\.id))
@@ -420,7 +506,7 @@ enum PacketHandlers {
             itemTitle: item.title,
             margins: margins.map { margin in
                 Shareable(
-                    id: margin.id, text: SharedMarginTextRequirement.initialReviewedText(for: margin), audioPath: voicePath(margin),
+                    id: margin.id, text: SharedMarginTextRequirement.initialReviewedText(for: margin), audioPath: voicePath(margin, context),
                     mediaTimeMs: margin.anchor.mediaTimeMs, charStart: item.media == nil ? margin.anchor.startChar : nil,
                     quote: margin.anchor.anchorBefore, included: starting.contains(margin.id))
             },
@@ -441,7 +527,7 @@ enum PacketHandlers {
             guard let margin = byId[choice.id] else { continue }
             var text = (choice.text ?? SharedMarginTextRequirement.initialReviewedText(for: margin))
             if !SharedMarginTextRequirement.hasReviewedText(text) {
-                text = SharedMarginPlaceholder.words(for: margin, itemTitle: item.title, hasVoice: choice.sendVoice && voicePath(margin) != nil) ?? ""
+                text = SharedMarginPlaceholder.words(for: margin, itemTitle: item.title, hasVoice: choice.sendVoice && voicePath(margin, context) != nil) ?? ""
             }
             chosen.append((margin, choice, text))
         }
@@ -453,6 +539,7 @@ enum PacketHandlers {
         var selections: [ReviewedInterjectionSelection] = []
         var revisions: [InterjectionShareRevision] = []
         let isRecording = item.media != nil && !SpokenNoteItem.isSpokenNote(mediaType: item.mediaType)
+        let chapters = (try? store.loadTranscriptTimelineChapters(itemId: item.id)) ?? []
         for (index, entry) in sendable.enumerated() {
             let (margin, choice, text) = entry
             let revision = InterjectionShareRevision(
@@ -465,17 +552,18 @@ enum PacketHandlers {
             let representation: ReviewedRepresentationSelection
             if choice.sendVoice, margin.audioPath != nil {
                 // A voice the listener chose that can't be found fails the packet rather than going without it.
-                guard let path = voicePath(margin), let duration = choice.durationMs, duration > 0 else {
+                let smaller = choice.sendPath.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
+                guard let recorded = voicePath(margin, context), let duration = choice.durationMs, duration > 0 else {
                     throw CoreFailure("voice_unavailable", "A Margin's recording couldn't be read, so nothing was made. Send it as words only, or leave it out.")
                 }
-                representation = .originalAudio(sourceURL: URL(fileURLWithPath: path), durationMs: duration)
+                representation = .originalAudio(sourceURL: URL(fileURLWithPath: smaller ?? recorded), durationMs: duration)
             } else {
                 representation = .textOnly
             }
             selections.append(ReviewedInterjectionSelection(
                 packageScopedId: String(format: "margin-%04d", index + 1), revision: revision,
                 anchor: SharedMarginExport.anchor(
-                    for: margin, item: item, isNativeAudio: isRecording, mediaChapters: [], machineEvidenceAssetIds: []),
+                    for: margin, item: item, isNativeAudio: isRecording, mediaChapters: chapters, machineEvidenceAssetIds: []),
                 representation: representation, replyTo: margin.replyTo))
         }
 

@@ -58,6 +58,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.spokenmargins.contracts.AddedMap
 import com.spokenmargins.contracts.FriendLayer
 import com.spokenmargins.contracts.FriendMargin
 import com.spokenmargins.contracts.LibraryItem
@@ -76,6 +77,8 @@ private sealed interface Arrival {
     data class NeedsCopy(val preview: PacketPreview, val why: String) : Arrival
     data class Failed(val message: String, val canRetry: Boolean) : Arrival
     data class Restored(val summary: String) : Arrival
+    data class MapOffer(val preview: PacketPreview, val chosenItem: String?) : Arrival
+    data class MapAdded(val map: AddedMap) : Arrival
 }
 
 /**
@@ -129,6 +132,17 @@ fun ArrivalScreen(services: Services, navigator: Navigator, packetPath: String) 
                     TextButton(onClick = navigator::back) { Text("Close") }
                 }
                 is Arrival.Restored -> Message(now.summary) { Button(onClick = navigator::back) { Text("Done") } }
+                is Arrival.MapOffer -> Message(mapOffer(now.preview)) {
+                    Button(onClick = {
+                        state = Arrival.Opening
+                        scope.launch { state = addMap(services, now) }
+                    }) { Text(if (now.preview.replacesMap && now.chosenItem == null) "Replace my Listening Map" else "Add the Listening Map") }
+                    TextButton(onClick = navigator::back) { Text("Not now") }
+                }
+                is Arrival.MapAdded -> Message(now.map.message) {
+                    Button(onClick = { navigator.openItem(now.map.itemId) }) { Text("Open the item") }
+                    TextButton(onClick = navigator::back) { Text("Done") }
+                }
             }
         }
     }
@@ -137,7 +151,10 @@ fun ArrivalScreen(services: Services, navigator: Navigator, packetPath: String) 
 private suspend fun open(services: Services, path: String, chosenItem: String?): Arrival = try {
     val preview = services.sharing.preview(path)
     when {
-        preview.needs == "map" -> Arrival.Failed("This file carries a Listening Map and no Margins. Android can\u2019t add a shared map yet.", false)
+        // A map changes the listener's chapters, so it waits for their tap. With no copy to find or fetch, they choose.
+        preview.needs == "map" ->
+            if (chosenItem == null && preview.matchingItemId == null && preview.canonicalURL == null) Arrival.NeedsCopy(preview, "")
+            else Arrival.MapOffer(preview, chosenItem)
         preview.needs == "ownCopy" && chosenItem == null && preview.alreadyInItemId == null -> Arrival.NeedsCopy(preview, "")
         else -> try {
             val layer = services.sharing.accept(preview.path, chosenItem)
@@ -153,6 +170,20 @@ private suspend fun open(services: Services, path: String, chosenItem: String?):
     Arrival.Failed(error.message.orEmpty(), error.code == "offline" || error.code == "serverProblem")
 } catch (error: Exception) {
     Arrival.Failed("These Margins couldn\u2019t be opened. Nothing was changed.", true)
+}
+
+private fun mapOffer(preview: PacketPreview): String {
+    val chapters = if (preview.chapterCount == 1) "1 chapter" else "${preview.chapterCount} chapters"
+    return "${preview.senderName ?: "A friend"} shared a Listening Map for \u201C${preview.itemTitle}\u201D: $chapters. There are no Margins in it."
+}
+
+private suspend fun addMap(services: Services, offer: Arrival.MapOffer): Arrival = try {
+    Arrival.MapAdded(services.sharing.acceptMap(offer.preview.path, offer.chosenItem))
+} catch (error: CancellationException) {
+    throw error
+} catch (error: SharingException) {
+    if (error.code == "needs_item") Arrival.NeedsCopy(offer.preview, error.message.orEmpty())
+    else Arrival.Failed(error.message.orEmpty(), false)
 }
 
 private suspend fun restore(services: Services, path: String): Arrival = try {
@@ -299,7 +330,10 @@ private fun NeedsCopy(services: Services, navigator: Navigator, state: Arrival.N
                 Text(from(preview.senderName), style = MaterialTheme.typography.headlineMedium)
                 Text(preview.itemTitle, style = MaterialTheme.typography.titleMedium)
                 preview.showTitle?.let { Text(it, color = MarginTheme.colors.secondaryText) }
-                Text(count(preview.marginCount) + " waiting. This file doesn\u2019t include the source, so add your own copy and choose it here.")
+                Text(
+                    (if (preview.needs == "map") "A Listening Map is waiting." else count(preview.marginCount) + " waiting.") +
+                        " This file doesn\u2019t include the source, so add your own copy and choose it here.",
+                )
                 if (state.why.isNotEmpty()) Text(state.why, color = MarginTheme.colors.dangerText, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 Button(onClick = navigator::openAdd, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Add it to your Library") }
                 if (items.isNotEmpty()) Text("Or choose your copy", style = MaterialTheme.typography.titleMedium)

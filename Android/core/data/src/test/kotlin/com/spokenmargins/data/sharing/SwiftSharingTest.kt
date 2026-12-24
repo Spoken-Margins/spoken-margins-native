@@ -40,7 +40,7 @@ class SwiftSharingTest {
         override suspend fun import(request: ImportRequest): ImportResult = ImportResult.Failed("Offline in this test.")
     }
     private var answer: Pair<Int, String> = 404 to ""
-    private val sharing = SwiftSharing(context, importer, fetch = { _, _, into -> into.writeText(answer.second); answer.first }, durationOf = { 1_500L })
+    private val sharing = SwiftSharing(context, importer, fetch = { _, _, into -> into.writeText(answer.second); answer.first }, durationOf = { 1_500L }, shrinker = { _, _ -> false })
 
     @Before fun open() {
         assumeTrue("run scripts/build-core.sh host", File(System.getProperty("smcore.path")!!).exists())

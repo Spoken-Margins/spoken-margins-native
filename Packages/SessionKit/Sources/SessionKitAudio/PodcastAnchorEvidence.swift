@@ -1,4 +1,8 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 import Foundation
 import SessionKit
 
@@ -8,6 +12,11 @@ import AVFoundation
 
 #if canImport(ShazamKit)
 import ShazamKit
+#endif
+
+#if !canImport(ObjectiveC)
+// Only Apple platforms autorelease; elsewhere the block just runs.
+private func autoreleasepool<T>(_ body: () throws -> T) rethrows -> T { try body() }
 #endif
 
 public struct GeneratedPodcastAnchorEvidence: Equatable, Sendable {

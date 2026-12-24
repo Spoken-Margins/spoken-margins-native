@@ -36,7 +36,7 @@ extension CoreDispatchTests {
         try CoreContext.current().store.saveInterjection(Interjection(
             id: id, itemId: item, sessionId: "session-\(item)", targetType: .item, targetId: item, createdAt: Date(),
             roughPercent: 0, anchor: Anchor(anchorType: .text, startChar: 0, endChar: 28, anchorBefore: "", anchorAfter: ""),
-            audioPath: voice?.path, audioStatus: voice == nil ? "none" : "ready", transcriptionStatus: words == nil ? "failed" : "completed",
+            audioPath: voice.map(Self.stored), audioStatus: voice == nil ? "none" : "ready", transcriptionStatus: words == nil ? "failed" : "completed",
             transcript: words, cleanedTranscript: nil, displayText: words, status: "active", replyTo: replyTo))
     }
 
@@ -46,11 +46,17 @@ extension CoreDispatchTests {
         ]) as? [String: Any])
     }
 
+    /// The way the recording side stores it: relative to the files folder.
+    private static func stored(_ voice: URL) -> String {
+        let files = (try? CoreContext.current().files.path) ?? ""
+        return voice.path.hasPrefix(files + "/") ? String(voice.path.dropFirst(files.count + 1)) : voice.path
+    }
+
     private var sea: String { "The sea was the first clock. Harbours kept their hours by it." }
 
     @Test func whatAndroidSendsOpensOnAnotherPhoneAndRepliesFindTheirWay() async throws {
         let root = try await freshLibrary()
-        let voice = root.appendingPathComponent("voice.m4a")
+        let voice = root.appendingPathComponent("files/voice.m4a")
         try Data("\u{0}\u{0}\u{0}\u{18}ftypM4A not really audio, carried byte for byte".utf8).write(to: voice)
         try addItem("mine", text: sea)
         try addMargin("m1", item: "mine", words: "I don't buy this.", voice: voice)
@@ -151,5 +157,85 @@ extension CoreDispatchTests {
         await #expect(throws: CoreFailure.self) {
             _ = try await reply("sharelinks.unseal", ["url": url, "status": 200, "bodyPath": body.path, "extractTo": root.path])
         }
+    }
+}
+
+extension CoreDispatchTests {
+    private func addEpisode(_ lines: [(Int, String)], chapters: [MediaTimelineChapter] = []) throws {
+        var item = Item(id: "episode", title: "Tide hour", mediaType: "podcast", text: nil,
+                        externalReference: "https://example.com/tides/42", status: "ready")
+        item.media = ItemMedia(sourceType: .remoteStream, url: "https://example.com/tides/42.mp3", durationMs: 600_000)
+        item.createdAt = Date()
+        try CoreContext.current().store.saveItem(item)
+        try CoreContext.current().store.saveTranscriptTimeline(SourceTranscriptTimeline(
+            id: "timeline-\(lines.first?.0 ?? 0)", itemId: "episode", createdAt: Date(),
+            timeline: TranscriptTimeline(
+                segments: lines.enumerated().map { index, line in
+                    MediaTimelineSegment(id: "s\(index)", startMs: line.0, endMs: line.0 + 5_000, text: line.1)
+                },
+                chapters: chapters, durationMs: 600_000)))
+    }
+
+    @Test func aPodcastMarginKeepsItsChapterAndMovesToWhereItsWordsAreSaid() async throws {
+        let before = "the harbour master wrote every tide into a ledger bound in green leather"
+        let after = "and nobody questioned a single entry until the great storm of that winter arrived"
+        _ = try await reply("core.open", ["filesDir": tempPath("a/files"), "cacheDir": tempPath("a/cache")])
+        try addEpisode([(20_000, before), (25_000, after)], chapters: [
+            MediaTimelineChapter(id: "c1", title: "The ledger", description: nil, startMs: 0, transcriptSegmentId: "s0")])
+        try CoreContext.current().store.saveInterjection(Interjection(
+            id: "p1", itemId: "episode", sessionId: "s", targetType: .item, targetId: "episode", createdAt: Date(),
+            roughPercent: 0, anchor: Anchor(anchorType: .transcript, startChar: 0, endChar: 0,
+                                            anchorBefore: before, anchorAfter: after, mediaTimeMs: 25_000),
+            audioPath: nil, audioStatus: "none", transcriptionStatus: "completed", transcript: "Green leather.",
+            cleanedTranscript: nil, displayText: "Green leather.", status: "active"))
+        let sent = try await reply("sharing.export", [
+            "itemId": "episode", "margins": [["id": "p1", "sendVoice": false]], "includeText": false, "record": false,
+        ]) as? [String: Any]
+        let path = try #require(sent?["path"] as? String)
+        let read = try SpokenMarginsPackageArchive.read(
+            from: URL(fileURLWithPath: path), extractingAssetsTo: URL(fileURLWithPath: tempPath("read")))
+        #expect(read.commentaryLayers.first?.interjections.first?.anchor.chapterTitle == "The ledger")
+
+        // The friend's copy has a minute of advertising first.
+        _ = try await reply("core.open", ["filesDir": tempPath("b/files"), "cacheDir": tempPath("b/cache")])
+        try addEpisode([(80_000, before), (85_000, after)])
+        let layer = try #require(try await reply("sharing.accept", ["path": path, "itemId": "episode"]) as? [String: Any])
+        let margins = try #require(try await reply("sharing.margins", ["layerId": layer["id"] as Any]) as? [[String: Any]])
+        let time = try #require(margins.first?["mediaTimeMs"] as? Int)
+        #expect((84_000...86_000).contains(time), "placed at \(time)")
+    }
+
+    @Test func aSharedListeningMapLandsOnTheListenersOwnArticle() async throws {
+        let text = "Harbours once kept their own hours by the water. Ledgers recorded each high tide with care.\n\n"
+            + "Then the railway arrived and demanded a single national clock for every station along the line."
+        let second = text.distance(from: text.startIndex, to: try #require(text.range(of: "Then the railway")).lowerBound)
+        let proposal = try ListeningMapPacketBuilder.proposal(
+            id: "map-1", generator: "test", languageCode: "en", createdAt: Date(),
+            scenes: [.init(title: "Water hours", summary: "Tides set the time.", startChar: 0, endChar: second - 2),
+                     .init(title: "Railway time", summary: "One clock for all.", startChar: second, endChar: text.count)],
+            text: text)
+        let identity = ListeningMapPacketBuilder.identity(
+            itemType: .text, title: "Tides", canonicalURL: "https://example.com/tides", text: text)
+        let prepared = try ListeningMapPacketBuilder.prepare(
+            packageId: "map-package", createdAt: Date(), item: identity, proposal: proposal, senderDisplayLabel: "Dana")
+        let path = tempPath("map.spokenmargins")
+        try SpokenMarginsPackageArchive.write(prepared, to: URL(fileURLWithPath: path))
+
+        _ = try await reply("core.open", ["filesDir": tempPath("c/files"), "cacheDir": tempPath("c/cache")])
+        var item = Item(id: "article", title: "Tides", mediaType: "text", text: text,
+                        externalReference: "https://example.com/tides", status: "ready")
+        item.createdAt = Date()
+        try CoreContext.current().store.saveItem(item)
+        let preview = try #require(try await reply("sharing.preview", ["path": path, "extractTo": tempPath("x")]) as? [String: Any])
+        #expect(preview["needs"] as? String == "map")
+        #expect(preview["matchingItemId"] as? String == "article")
+        let added = try #require(try await reply("sharing.acceptMap", ["path": path]) as? [String: Any])
+        #expect(added["itemId"] as? String == "article")
+        #expect(try CoreContext.current().store.loadListeningMap(itemId: "article")?.chapters.map(\.title)
+            == ["Water hours", "Railway time"])
+    }
+
+    private func tempPath(_ name: String) -> String {
+        FileManager.default.temporaryDirectory.appendingPathComponent("sharing-\(getpid())").appendingPathComponent(name).path
     }
 }

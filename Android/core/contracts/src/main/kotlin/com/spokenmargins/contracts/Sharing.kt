@@ -32,6 +32,8 @@ data class PacketPreview(
     /** Set when these Margins are already in the Library. */
     val alreadyInItemId: String? = null,
     val chapterCount: Int = 0,
+    /** Adding a shared map would replace one the listener has. */
+    val replacesMap: Boolean = false,
     val margins: List<PreviewMargin> = emptyList(),
 )
 
@@ -110,6 +112,10 @@ data class SharedFile(
     val includesText: Boolean = false,
 )
 
+/** A shared Listening Map, added. [message] says how many chapters were found. */
+@Serializable
+data class AddedMap(val itemId: String, val message: String)
+
 /** A failure with a sentence the listener can read. [code] is stable; "needs_item" means they must pick their copy. */
 class SharingException(val code: String, message: String) : Exception(message)
 
@@ -125,6 +131,8 @@ interface SharingRepository {
 
     /** Adds the item if needed, places the Margins and returns the layer. [itemId] is the listener's own copy. */
     suspend fun accept(path: String, itemId: String? = null): FriendLayer
+    /** Puts a shared Listening Map (a preview whose `needs` is "map") on the listener's copy. No Margins are made. */
+    suspend fun acceptMap(path: String, itemId: String? = null): AddedMap
     suspend fun removeLayer(id: String)
     suspend fun layerMargins(layerId: String): List<FriendMargin>
     suspend fun hideSender(layerId: String)

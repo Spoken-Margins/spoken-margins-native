@@ -5,6 +5,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import com.spokenmargins.bridge.SwiftCore
 import com.spokenmargins.bridge.SwiftCoreException
+import com.spokenmargins.contracts.AddedMap
 import com.spokenmargins.contracts.FriendLayer
 import com.spokenmargins.contracts.FriendMargin
 import com.spokenmargins.contracts.HiddenSender
@@ -19,6 +20,7 @@ import com.spokenmargins.contracts.SharedFile
 import com.spokenmargins.contracts.SharingException
 import com.spokenmargins.contracts.SharingRepository
 import com.spokenmargins.contracts.StoreChanges
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -28,9 +30,13 @@ import java.io.File
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.math.abs
 
 /** A new one of these gets its own folder of private copies, cleared of the last run's. */
 private const val INCOMING = "sharing-incoming"
+
+/** An encoder pads by a few frames; more than this means the copy lost or gained audio. */
+private const val SHRUNK_DRIFT_MS = 500L
 
 /**
  * Packets, friends' Margins and backups through the Swift core. [importer] fetches an article a friend's file names.
@@ -41,6 +47,7 @@ class SwiftSharing(
     private val importer: Importer,
     private val fetch: SealedFetch = OkHttpSealedFetch(),
     private val durationOf: (String) -> Long? = ::mediaDurationMs,
+    private val shrinker: VoiceShrinker = defaultShrinker(context),
 ) : SharingRepository {
     // Read on each new collector and after any write to the Library, by this class or another.
     override val layers: Flow<List<FriendLayer>> = StoreChanges.version.map { core { SwiftCore.call("sharing.layers") } }
@@ -83,6 +90,14 @@ class SwiftSharing(
         return layer
     }
 
+    override suspend fun acceptMap(path: String, itemId: String?): AddedMap {
+        val preview = preview(path)
+        val item = itemId ?: preview.matchingItemId ?: preview.canonicalURL?.let { fetchArticle(preview) }
+        val added: AddedMap = core { SwiftCore.call("sharing.acceptMap", AcceptMap(preview.path, item)) }
+        StoreChanges.changed()
+        return added
+    }
+
     private suspend fun fetchArticle(preview: PacketPreview): String {
         val url = preview.canonicalURL ?: throw SharingException("needs_item", "Add your copy to the Library, then choose it here.")
         return when (val result = importer.import(ImportRequest.Link(url))) {
@@ -111,10 +126,15 @@ class SwiftSharing(
 
     private suspend fun export(request: ShareRequest, record: Boolean): SharedFile {
         val paths = shareInfo(request.itemId).margins.associate { it.id to it.audioPath }
-        val choices = withContext(Dispatchers.IO) {
-            request.margins.map { Choice(it.id, it.text, it.sendVoice, if (it.sendVoice) paths[it.id]?.let(durationOf) else null) }
+        val work = File(context.cacheDir, "sharing-voices/${UUID.randomUUID()}")
+        val choices = request.margins.map { choice ->
+            val recording = paths[choice.id]?.takeIf { choice.sendVoice }?.let(::File)
+            val smaller = recording?.let { shrunkCopy(it, File(work, "${UUID.randomUUID()}.m4a"), shrinker, durationOf) }
+            val duration = withContext(Dispatchers.IO) { (smaller ?: recording)?.let { durationOf(it.path) } }
+            Choice(choice.id, choice.text, choice.sendVoice, duration, smaller?.path)
         }
         val file: SharedFile = core { SwiftCore.call("sharing.export", Export(request.itemId, choices, request.senderName, request.includeText, record)) }
+        work.deleteRecursively()
         // Sending marks the Margins as shared.
         if (record) StoreChanges.changed()
         return file
@@ -204,12 +224,34 @@ class SwiftSharing(
     @Serializable private data class Parsed(val linkId: String, val packetURL: String, val maximumBytes: Int)
     @Serializable private data class Unseal(val url: String, val status: Int, val bodyPath: String, val extractTo: String)
     @Serializable private data class Opened(val path: String, val linkId: String)
-    @Serializable private data class Choice(val id: String, val text: String?, val sendVoice: Boolean, val durationMs: Long?)
+    @Serializable private data class Choice(val id: String, val text: String?, val sendVoice: Boolean, val durationMs: Long?, val sendPath: String?)
+    @Serializable private data class AcceptMap(val path: String, val itemId: String?)
     @Serializable private data class Export(val itemId: String, val margins: List<Choice>, val senderName: String?, val includeText: Boolean, val record: Boolean)
     @Serializable private data class Restored(val path: String, val name: String)
     @Serializable private data class Outcome(val kind: String, val count: Int? = null, val title: String? = null, val reason: String? = null)
     @Serializable private data class Outcomes(val outcomes: List<Outcome>)
 }
+
+/** A smaller copy to send, or null to send the recording: sharing never fails because of this step. */
+internal suspend fun shrunkCopy(recording: File, destination: File, shrinker: VoiceShrinker, durationOf: (String) -> Long?): File? {
+    destination.parentFile?.mkdirs()
+    val made = try {
+        shrinker.shrink(recording, destination)
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        false
+    }
+    return withContext(Dispatchers.IO) {
+        if (!made || destination.length() !in 1 until recording.length()) return@withContext null
+        val before = durationOf(recording.path) ?: return@withContext null
+        val after = durationOf(destination.path) ?: return@withContext null
+        destination.takeIf { abs(after - before) <= SHRUNK_DRIFT_MS }
+    }
+}
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+private fun defaultShrinker(context: Context): VoiceShrinker = Media3VoiceShrinker(context)
 
 internal fun mediaDurationMs(path: String): Long? = runCatching {
     MediaMetadataRetriever().use { retriever ->

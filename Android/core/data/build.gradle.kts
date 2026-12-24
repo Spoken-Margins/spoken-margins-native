@@ -6,6 +6,7 @@ dependencies {
     implementation(libs.jsoup)
     implementation(libs.datastore)
     implementation(libs.work)
+    implementation(libs.media3.transformer)
 }
 
 tasks.withType<Test>().configureEach {
