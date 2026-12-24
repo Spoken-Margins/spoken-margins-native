@@ -58,7 +58,9 @@ List waiting runs: `gh api 'repos/Spoken-Margins/spoken-margins-native/actions/w
 2. The steps: open the run link, tap **Review deployments**, tick `smserver-deploy`, tap **Approve and deploy** (or **Reject** if the preview looks wrong).
 3. What it blocks: the merged server change going live (name its PR).
 
-**No agent approves or rejects an smserver-deploy run** (Cole, 2026-11-29). Agents act as his login, so GitHub can't tell. When a newer run queues behind a waiting one, say so in the same Step: approving the older one deploys the older commit.
+**No agent approves or rejects an smserver-deploy run** (Cole, 2026-11-29). Agents act as his login, so GitHub can't tell.
+
+**Cancel a replaced run first (Cole, 2026-12-24: "Yes you should feel free to cancel deploys").** A run waiting for Approve holds its workflow's one place, so a newer run stays `pending` with nothing to approve. For `deploy-web`, `deploy-site` and `smserver-deploy`, list each workflow's runs (`gh api 'repos/Spoken-Margins/spoken-margins-native/actions/workflows/<name>.yml/runs?per_page=10'`). When a `waiting` run has a newer `pending` run behind it that ships everything it would, cancel the waiting one (`gh api -X POST repos/Spoken-Margins/spoken-margins-native/actions/runs/<id>/cancel`), check that the newer one turns `waiting`, and put the new link in the Step. A run started by hand with a switch or a chosen commit is not replaced by a push run. Never cancel the newest run or one already deploying, and never a `testflight-upload` run.
 
 Cost and catch: one read of waiting runs an hour (seconds, no tokens beyond the check), and one chat Step per server merge. It catches a server deploy sitting unapproved, as deploy-web did all day on 2026-11-23 (#5255). Waste signal: Steps posted for runs he had already approved.
 

@@ -202,6 +202,36 @@ Runs the downloadable Kokoro voice's Core ML stages on the Neural Engine and CPU
 
 The publisher's PDF, unchanged, offered as "Try a sample paper" on the first-run document sheet (#5603).
 
+### Swift runtime and Foundation for Android 6.4.4
+
+- Licence: Apache-2.0 WITH Swift-exception
+- From: The Swift project authors
+- Source: <https://github.com/swiftlang/swift>
+- Where: `Android/bridge/Package.swift`
+- Licence text: <https://www.swift.org/LICENSE.txt>
+
+Linked into the Android app with the domain code from Packages/SessionKit. Its Foundation includes parts of ICU, libxml2 and curl under their own licences.
+
+### SQLite 3.54.1
+
+- Licence: blessing (public domain)
+- From: D. Richard Hipp and contributors
+- Source: <https://www.sqlite.org>
+- Where: `Android/scripts/setup.sh`
+- Licence text: <https://www.sqlite.org/copyright.html>
+
+Compiled into the Android app only, because Android gives apps no SQLite library. Android/scripts/setup.sh takes the source from the better-sqlite3 13.2.0 npm package and checks its hash.
+
+### Android app libraries (AndroidX, Kotlin, OkHttp, jsoup, PdfBox-Android, ONNX Runtime) see Android/gradle/libs.versions.toml
+
+- Licence: Apache-2.0 and MIT
+- From: Google, JetBrains, Square, Jonathan Hedley, Tom Roush, Microsoft and their contributors
+- Source: <https://maven.google.com>
+- Where: `Android/gradle`
+- Licence text: <https://www.apache.org/licenses/LICENSE-2.0>
+
+jsoup and ONNX Runtime are MIT; the rest are Apache-2.0. JUnit (EPL-1.0) and Robolectric (MIT) are used in tests and don't ship.
+
 ## Downloaded, not distributed here
 
 Fetched on request. They are not in this repository or in the app. Where the voice catalog (#1818) publishes the current address and licence text, it is the reference.
@@ -254,6 +284,16 @@ Downloaded, not in the app or this repository: Settings › Voices takes 38 file
 - Licence text: [NOTICE.txt](Contracts/voice-models/content/kokoro-82m/licenses/NOTICE.txt), [apache-2-0.txt](Contracts/voice-models/licenses/apache-2-0.txt)
 
 Downloaded from Settings › Voices, each file pinned by SHA-256 (about 402 MB). It includes misaki's us_gold.json and us_silver.json (hexgrad, Apache-2.0, github.com/hexgrad/misaki commit e820629b), pinned by hash. The NOTICE carries the Kokoro card's CC BY training-data credit (Koniwa tnc, CC BY 3.0; SIWIS, CC BY 4.0).
+
+### Kokoro-82M voice (ONNX, 8-bit weights) and misaki's English dictionaries onnx-community/Kokoro-82M-v1.0-ONNX at 1939ad2a8e416c0acfeecc08a694d14ef25f2231
+
+- Licence: Apache-2.0
+- From: hexgrad; ONNX build by the onnx-community organisation on Hugging Face
+- Source: <https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX>
+- Where: `Android/core/voices/src/main/assets`
+- Licence text: <https://www.apache.org/licenses/LICENSE-2.0>
+
+Downloaded by the Android app only, when the listener asks, each file pinned by sha256 in android-voices.json. misaki's us_gold.json and us_silver.json (hexgrad, Apache-2.0) come with it.
 
 ## Build, test and research tools
 

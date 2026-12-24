@@ -190,6 +190,8 @@ public struct ReplyReportForm: Equatable, Sendable {
     }
 
     public let purpose: Purpose
+    /// The reply box's answers were already stopped when the sheet opened (#6146): the toggle would close nothing.
+    public let answersStopped: Bool
 
     public var category: ReplyReportCategory?
     public var reason = ""
@@ -199,10 +201,18 @@ public struct ReplyReportForm: Equatable, Sendable {
     /// "Couldn't send the report…" after a failed send, cleared by the next one.
     public private(set) var failed = false
 
-    public init(purpose: Purpose = .replyBoxAnswer) {
+    public init(purpose: Purpose = .replyBoxAnswer, answersStopped: Bool = false) {
         self.purpose = purpose
-        alsoStop = purpose == .replyBoxAnswer
+        self.answersStopped = answersStopped
+        alsoStop = purpose == .replyBoxAnswer && !answersStopped
     }
+
+    /// The sheet draws the "Also stop answers" toggle: a reply box whose answers still come in. A stopped box shows
+    /// that it is stopped instead.
+    public var offersAlsoStop: Bool { purpose == .replyBoxAnswer && !answersStopped }
+
+    /// What a report sends as `alsoStop`: the toggle, and only where the sheet offers it.
+    public var sendsAlsoStop: Bool { offersAlsoStop && alsoStop }
 
     /// Send Report is enabled once a category is chosen and nothing is in flight. A reason owed needs some words.
     public var canSend: Bool {

@@ -1004,3 +1004,11 @@ These came in the project chat, so most have no comment of his to link. Each cit
 - **An AI may place the same marks** on an essay or a podcast, "so that you can quickly skip through them and verify for yourself whether you do in fact agree or have a question".
 - **Nodding is never the default.** He said it "shouldn't have as a default, but … a mode that we can experiment with and people can enable". It is built only if a test on a real phone passes.
 - **Design:** https://github.com/Spoken-Margins/spoken-margins-native/issues/6854#issuecomment-7998697178.
+
+## An agent may cancel a replaced deploy run (2026-12-24, #5403)
+
+- **The question, in the project chat:** "may we cancel an old deploy ourselves once a newer one replaces it? I'd say yes, because it publishes nothing and you'd still approve every release. If not, you'll keep clearing old ones by hand."
+- **His answer:** "Yes you should feel free to cancel deploys"
+- **What it covers.** A run of `deploy-web`, `deploy-site` or `smserver-deploy` that waits for approval while a newer run of the same workflow is queued behind it, when the newer run ships everything the older one would. A run started by hand with a switch or a chosen commit is not replaced by a push run. Never the newest run, and never one that is already deploying.
+- **What stays his.** Approve and Reject. `testflight-upload` was not part of the question.
+- **Why it matters.** A waiting run holds its workflow's one place, so the newer run stays Pending with nothing to approve until the old one is cleared.

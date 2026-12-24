@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Design/visual-language.md, as core:design has them. -->
+<resources>
+    <color name="widget_background">#FFFFFF</color>
+    <color name="widget_text">#17211C</color>
+    <color name="widget_secondary">#5E6E66</color>
+    <color name="widget_soft">#E8F0E0</color>
+    <color name="widget_accent">#144C36</color>
+    <color name="widget_capture">#FFF0BE</color>
+    <color name="widget_capture_text">#141A14</color>
+</resources>

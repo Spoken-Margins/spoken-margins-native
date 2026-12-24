@@ -81,7 +81,7 @@ struct FollowPapersScreen: View {
             .accessibilityIdentifier("papers.follow.paste")
             Button { follow() } label: {
                 Group {
-                    if isFollowing { ProgressView() } else { Text("Follow") }
+                    if isFollowing { FilledButtonSpinner() } else { Text("Follow") }
                 }
                 .frame(minHeight: 46).contentShape(Rectangle())
             }

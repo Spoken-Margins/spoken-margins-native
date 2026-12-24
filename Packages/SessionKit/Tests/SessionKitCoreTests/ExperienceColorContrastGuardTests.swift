@@ -576,6 +576,8 @@ final class AppColorUsageGuardTests: XCTestCase {
     /// Lower a number, or delete the line, when a use goes. There is no test for slack, so two PRs that each remove or
     /// add a use never turn each other red.
     /// MarginRecordingScreen: the divider, and the end-phrase hint (#3940), white at 75% under the timer.
+    /// PinnedMarginCardView: the card's words (white at 85%) and fill (white at 10%), and on the link note card at large
+    /// text its ✕ plate (white at 12%, as the quote link card's) and its place line (white at 85%) (#6917).
     /// FootnoteCardView: the note's words (white at 85%) and the card's fill (white at 10%), as `PinnedMarginCardView` draws
     /// the friend's card above the same passage (#3777).
     /// PlaybackSpokenNoteAudioVersion: the note's version card in Listening options, white on the control colour as the
@@ -600,7 +602,7 @@ final class AppColorUsageGuardTests: XCTestCase {
         "FloatingCard.swift": 1, "FootnoteCardView.swift": 2, "Gate1RootView.swift": 1, "Gate2LiveActivityWidget.swift": 16, // #6854: white glyphs on the same dark card
         "ListeningOptionsLayout.swift": 1, "LiveActivityTourPreview.swift": 1, "LiveSessionActivityWidget.swift": 8,
         "LiveSessionDock.swift": 1, "LiveSessionLineUpPicture.swift": 1, "MiniPlayer.swift": 1,
-        "PinnedMarginCardView.swift": 4, "PlaybackFeedbackTagView.swift": 3, "PlaybackLivePassageView.swift": 1,
+        "PinnedMarginCardView.swift": 6, "PlaybackFeedbackTagView.swift": 3, "PlaybackLivePassageView.swift": 1,
         "PlaybackMarginRowView.swift": 1, "PlaybackMarginsView.swift": 1, "PlaybackMarginTranscriptionStatusView.swift": 1,
         "PlaybackMarginWayTipCard.swift": 1, // the tip card's lift, white at 8% under white words (#6809)
         "PlaybackPositionSlider.swift": 1,

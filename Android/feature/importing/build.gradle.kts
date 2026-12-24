@@ -1,0 +1,2 @@
+plugins { id("sm.feature") }
+

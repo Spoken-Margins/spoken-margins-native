@@ -552,6 +552,16 @@ struct PlaybackScreen: View {
         pinnedCardCap.map { $0 + CGFloat(PlayerSplitLayout.pinnedCardPadding) }
     }
 
+    /// Where the floating card goes under the pinned slot: whether it is drawn, the tallest it may be, and the cap on its
+    /// words and buttons. At the accessibility sizes it gets only the room the slot leaves (#6917); below them, and
+    /// before the player is measured, the slot's cap as it is.
+    private var floatingCardRoom: (draws: Bool, maxHeight: CGFloat?, cardCap: CGFloat?) {
+        guard dynamicTypeSize.isAccessibilitySize, let slotCap = pinnedSlotCap else { return (true, pinnedSlotCap, pinnedCardCap) }
+        guard let room = PlayerSplitLayout.floatingCardMaxHeight(slotCap: Double(slotCap), slotHeight: Double(pinnedTopHeight))
+        else { return (false, nil, nil) }
+        return (true, CGFloat(room), CGFloat(room - PlayerSplitLayout.pinnedCardPadding))
+    }
+
     /// The Now, Timeline or Margins pane, with Next Margin over it and the cards pinned above it: the same in the stacked
     /// layout and in the landscape split's right-hand pane (#5490).
     private func paneStack(proxy: ScrollViewProxy) -> some View {
@@ -593,8 +603,12 @@ struct PlaybackScreen: View {
         // A link note's card, which play raises and takes away by itself, floats over the top of Now instead of taking the
         // pinned slot's room: in the slot it pushed the quote link card's Keep, ✕ and More and the Nearby Margins rows
         // down and back up (#6653 audit, #6478). Under the pinned stack, so a pinned card or the feedback tag stays whole.
-        .floatingCard(maxHeight: pinnedSlotCap) {
-            if selectedPane == .now { PinnedMarginCardView(placement: .floating) }
+        .floatingCard(maxHeight: floatingCardRoom.maxHeight) {
+            if selectedPane == .now && floatingCardRoom.draws {
+                PinnedMarginCardView(placement: .floating)
+                    // The card caps its own words from this, so ✕ stays whole in a shorter room.
+                    .environment(\.pinnedCardCap, floatingCardRoom.cardCap)
+            }
         }
         // One other way to make a Margin, after a save (#6809). Over the pane like the pill, so it moves nothing. It
         // hides under the mark strip, as the pill does (#6854).

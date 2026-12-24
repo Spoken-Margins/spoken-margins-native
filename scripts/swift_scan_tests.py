@@ -92,6 +92,8 @@ NOT_SCANS = {
     'test_conflict_report': PIPELINE,
     'test_daily_phone_plan': PIPELINE,
     'test_deploy_check': PIPELINE,
+    'test_design_context': PIPELINE,  # both load design_queue, which names App/ only to tell app code in a PR's file list
+    'test_design_queue': PIPELINE,
     'test_diagnostics_hangs': PIPELINE,
     'test_fast_portable': PIPELINE,
     'test_fast_split_plans': PIPELINE,

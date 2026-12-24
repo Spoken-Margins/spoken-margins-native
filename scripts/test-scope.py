@@ -54,6 +54,7 @@ LANE_FILES = {'scripts/xcodebuild-lane', 'scripts/host-test-lane', 'scripts/inst
               'scripts/merge_policy.py', 'scripts/signoff_check.py',  # the merge queue's rules (#4693)
               'scripts/required_checks.py', 'scripts/dispatch_required_check.py',  # merge_policy.py loads the first (#4867)
               'scripts/owner_review_tap.py', 'scripts/real_use_proof.py',  # merge_policy.py's tap and proof rules (#5441)
+              'scripts/design_queue.py',  # merge_policy.py's designed-screen rule (#5676)
               'scripts/parallel_unittest.py', 'scripts/runner_test_seconds.json',  # runner-tests' driver (#4769)
               'scripts/verify-tests.py', 'scripts/ci_step_budgets.json', 'scripts/trunk.py', 'TestPlans/AppBehavior.xctestplan', 'TestPlans/AudioAdapters.xctestplan'}
 LANE_NOTE = ('Lane change: the runner merges it only after a Codex or Claude audit of the head that says "No blocking '
@@ -710,7 +711,7 @@ MAC_APP_READS = (
 MAC_PREFIXES = MAC_READS + ('Packages/', 'Config/', 'TestPlans/', 'SpokenMarginsNative.xcodeproj/',
                             '.github/actions/', 'ops/disk/', 'ops/power/')
 # The workflows that define a job on a Mac: a change to one is a change to a Mac job, so the Mac checks prove it.
-# A workflow whose jobs all run on ubuntu-latest (merge-policy.yml, merge-queue-dequeued.yml, ...) needs no Mac: its
+# A workflow whose jobs all run on ubuntu-latest (merge-policy.yml, merge-queue-label-bridge.yml, ...) needs no Mac: its
 # tests run in the portable Linux job. Until 2026-11-19 every workflow counted, and a Linux-only workflow PR held a
 # hosted Mac for about 30 minutes (#4724). test_mac_checks_scope.py fails when a workflow with any other runner is
 # missing here, so a new Mac workflow can't slip out of the rule.

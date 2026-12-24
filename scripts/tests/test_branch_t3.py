@@ -224,7 +224,7 @@ class YieldToTheMergeQueueTests(unittest.TestCase):
             self.merge_run('.github/workflows/hosted-portable.yml', [
                 mac_queued, {'status': 'in_progress', 'labels': ['xcode-27']},
                 {'status': 'queued', 'labels': ['ubuntu-latest']}]),
-            self.merge_run('.github/workflows/hosted-web.yml@refs/heads/gh-readonly-queue/main/pr-1', [{'status': 'queued', 'labels': ['macos-26']}]),
+            self.merge_run('.github/workflows/hosted-web.yml@refs/heads/gh-readonly-queue/main/pr-1', [{'status': 'queued', 'labels': ['macos-26-intel']}]),
             self.merge_run('.github/workflows/merge-policy.yml', [mac_queued]),
             self.merge_run('.github/workflows/hosted-portable.yml', [mac_queued], status='completed'),
         ]
