@@ -151,6 +151,13 @@ public enum QuoteLinkNotes {
         return heard ? "\(name) · \(clock)" : "\(name) · about \(clock)"
     }
 
+    /// The place on its own line under a note on the large-text card (#6917): "About 31:05" for a guessed place,
+    /// "At 31:05" for a heard one, nil with none.
+    public static func placeLine(timeMs: Int?, heard: Bool) -> String? {
+        guard let timeMs else { return nil }
+        return "\(heard ? "At" : "About") \(QuoteLinkCardState.clock(timeMs))"
+    }
+
     /// VoiceOver's name for a diamond or a row: "Link note, about 31 minutes" (Design "VoiceOver"), to the nearest minute.
     public static func accessibilityLabel(timeMs: Int?) -> String {
         guard let timeMs else { return name }

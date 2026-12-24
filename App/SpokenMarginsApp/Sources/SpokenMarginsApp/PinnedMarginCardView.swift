@@ -1,5 +1,6 @@
 import SwiftUI
 import SessionKit
+import UIKit
 
 /// The card for a friend's Margin (or a review of new Margins) that sits in a fixed slot above the title on the Now
 /// screen (#3220). It is pinned in a safe-area inset, not a child of the scroll view, so it never scrolls away. Every
@@ -168,7 +169,7 @@ struct PinnedMarginCardBody: View {
     @State private var buttonsHeight: CGFloat = 0
 
     /// The parts VoiceOver or Switch Control can focus, so the tone-only card's timer waits while one has focus (#3720).
-    private enum Part: Hashable {
+    fileprivate enum Part: Hashable {
         case headline, detail
         case button(PinnedMarginCard.Action.Job)
     }
@@ -184,7 +185,12 @@ struct PinnedMarginCardBody: View {
 
     var body: some View {
         PinnedCardHeightCap(maxHeight: min(Self.maxContentHeight, playerCap ?? Self.maxContentHeight)) {
-            if let fold, fold.isFolded {
+            if card.subject.floatsOverPane && dynamicTypeSize.isAccessibilitySize {
+                // A link note's card at these sizes: its heading and Dismiss filled the card and left the note no room
+                // (#6917). It never folds, and on its side its words take the pane's type cap (#6917 Design, rule 7).
+                LinkNoteLargeText(card: card, detail: detail, perform: perform, focusedPart: $focusedPart)
+                    .dynamicTypeSize(DynamicTypeSize.paneRange(onItsSide: onItsSide))
+            } else if let fold, fold.isFolded {
                 foldedRow(fold)
                     .dynamicTypeSize(DynamicTypeSize.paneRange(onItsSide: onItsSide))
             } else if isQuestion && dynamicTypeSize.isAccessibilitySize {
@@ -632,3 +638,161 @@ private struct SplitCardButtonLargeContent: ViewModifier {
     }
 }
 
+/// The link note card's words and ✕ at the accessibility sizes (#6917 Design): a one-line "Link note" label with ✕
+/// beside it, the note at full width right under them, and the place ("About 31:05") after it. The note and the place
+/// scroll in whole lines when they don't fit, so the first line shows without a scroll in the smallest card the player
+/// draws. VoiceOver still reads the full headline, then the note, then Dismiss.
+private struct LinkNoteLargeText: View {
+    let card: PinnedMarginCard
+    let detail: String
+    let perform: (PinnedMarginCard.Action.Job) -> Void
+    let focusedPart: AccessibilityFocusState<PinnedMarginCardBody.Part?>.Binding
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                label
+                Spacer(minLength: 0)
+                ForEach(card.actions.filter { $0.job == .dismissSilentMargin }, id: \.job) { dismiss($0) }
+            }
+            .frame(minHeight: 44)
+            .fixedSize(horizontal: false, vertical: true)
+            .layoutPriority(1)
+            ViewThatFits(in: .vertical) {
+                words
+                LinkNoteScroll(line: lineHeight) { words }
+                    .id(detail) // another note starts at its first line
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilitySortPriority(2)
+        }
+    }
+
+    private var label: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "diamond").accessibilityHidden(true)
+            Text(QuoteLinkNotes.name)
+                .lineLimit(1)
+                .accessibilityLabel(card.headline)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityFocused(focusedPart, equals: .headline)
+                .accessibilityIdentifier("marginCard.headline")
+        }
+        .font(.footnote.weight(.semibold))
+        .foregroundStyle(AppColors.listeningEvergreen)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+        .accessibilitySortPriority(3)
+    }
+
+    private func dismiss(_ action: PinnedMarginCard.Action) -> some View {
+        Button { perform(action.job) } label: {
+            Image(systemName: "xmark")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .background(.white.opacity(0.12), in: Circle())
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(action.title)
+        .accessibilityHint(action.hint)
+        .accessibilityFocused(focusedPart, equals: .button(action.job))
+        .accessibilityIdentifier("marginCard.silent.dismiss")
+        .accessibilitySortPriority(1)
+        .accessibilityShowsLargeContentViewer { Label(action.title, systemImage: "xmark") }
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(detail)
+                .foregroundStyle(.white)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityFocused(focusedPart, equals: .detail)
+                .accessibilityIdentifier("marginCard.detail")
+            if let placeLine {
+                Text(placeLine)
+                    .foregroundStyle(.white.opacity(0.85))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHidden(true) // the headline already says the place
+            }
+        }
+        .font(.footnote)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private var placeLine: String? {
+        guard case .linkNote(let atMs) = card.subject, case .silentHere(_, let isApproximate) = card.stage else { return nil }
+        return QuoteLinkNotes.placeLine(timeMs: atMs, heard: !isApproximate)
+    }
+
+    private var lineHeight: CGFloat {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
+        return UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: traits).lineHeight
+    }
+}
+
+/// The note's words when they don't fit: as many whole lines as there is room for, coming to rest on a whole line, with
+/// a small chevron on the card's bottom edge while more lies below.
+private struct LinkNoteScroll<Words: View>: View {
+    let line: CGFloat
+    @ViewBuilder let words: () -> Words
+    @State private var moreBelow = true // only drawn when the words overflow
+
+    var body: some View {
+        WholeLinesHeight(line: line) {
+            ScrollView { words() }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollTargetBehavior(WholeLineScrollTarget(line: line))
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.contentOffset.y + geometry.containerSize.height < geometry.contentSize.height - 1
+                } action: { _, more in moreBelow = more }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("marginCard.noteScroll")
+        }
+        .overlay(alignment: .bottom) {
+            // 9 pt tall, 6 pt above the card's bottom edge, which is 12 pt under these words.
+            Image(systemName: "chevron.compact.down")
+                .resizable()
+                .frame(width: 30, height: 9)
+                .foregroundStyle(.white)
+                .offset(y: 6)
+                .opacity(moreBelow ? 1 : 0)
+                .motionAnimation(.easeInOut(duration: 0.2), value: moreBelow)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// Gives its scroll view a whole number of lines of the room offered (`ScrollLines.height`), with up to 8 pt of what is
+/// left over under the last line, so the chevron clears the letters that hang below it.
+private struct WholeLinesHeight: Layout {
+    let line: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let natural = content.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        guard let room = proposal.height, room.isFinite, natural.height > room else { return natural }
+        let lines = CGFloat(ScrollLines.height(room: Double(room), line: Double(line)))
+        return CGSize(width: natural.width, height: lines + min(8, max(0, room - lines)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let content = subviews.first else { return }
+        let natural = content.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+        let height = natural.height <= bounds.height
+            ? bounds.height : CGFloat(ScrollLines.height(room: Double(bounds.height), line: Double(line)))
+        content.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: height))
+    }
+}
+
+private struct WholeLineScrollTarget: ScrollTargetBehavior {
+    let line: CGFloat
+
+    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+        let end = max(context.contentSize.height - context.containerSize.height, 0)
+        let rest = CGFloat(ScrollLines.rest(offset: Double(target.rect.origin.y), line: Double(line)))
+        target.rect.origin.y = min(max(rest, 0), end)
+    }
+}

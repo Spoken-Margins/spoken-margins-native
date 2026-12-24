@@ -320,4 +320,23 @@ final class PlayerSplitLayoutTests: XCTestCase {
             XCTAssertEqual(PlayerSplitLayout.countedPill(offer: .next(skip), stage: stage), .oneLine, "\(stage)")
         }
     }
+
+    /// #6917: the card floating under the pinned slot takes only the room the slot leaves, and isn't drawn when that is
+    /// less than the smallest card.
+    func testTheFloatingCardTakesTheRoomThePinnedSlotLeaves() {
+        XCTAssertEqual(PlayerSplitLayout.floatingCardMaxHeight(slotCap: 282, slotHeight: 0), 282, "empty slot")
+        XCTAssertNil(PlayerSplitLayout.floatingCardMaxHeight(slotCap: 282, slotHeight: 282), "slot at its cap")
+        XCTAssertEqual(PlayerSplitLayout.floatingCardMaxHeight(slotCap: 282, slotHeight: 122), 160, "exactly 160 pt left")
+        XCTAssertNil(PlayerSplitLayout.floatingCardMaxHeight(slotCap: 282, slotHeight: 124))
+        XCTAssertEqual(PlayerSplitLayout.floatingCardMaxHeight(slotCap: 160, slotHeight: 0), 160, "the smallest slot, empty")
+    }
+
+    /// #6917: a scroll of lines is a whole number of them, never less than one, and rests on a line.
+    func testScrollLinesAreWhole() {
+        XCTAssertEqual(ScrollLines.height(room: 190, line: 52.5), 157.5)
+        XCTAssertEqual(ScrollLines.height(room: 157.5, line: 52.5), 157.5)
+        XCTAssertEqual(ScrollLines.height(room: 20, line: 52.5), 52.5)
+        XCTAssertEqual(ScrollLines.rest(offset: 80, line: 52.5), 105)
+        XCTAssertEqual(ScrollLines.rest(offset: 20, line: 52.5), 0)
+    }
 }

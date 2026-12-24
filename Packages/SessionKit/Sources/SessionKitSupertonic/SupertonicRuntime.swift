@@ -5,14 +5,7 @@
 import Foundation
 import Accelerate
 import OnnxRuntimeBindings
-
-// MARK: - Available Languages
-
-let AVAILABLE_LANGS = ["en", "ko", "ja", "ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "hi", "hr", "hu", "id", "it", "lt", "lv", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "tr", "uk", "vi", "na"]
-
-func isValidLang(_ lang: String) -> Bool {
-    return AVAILABLE_LANGS.contains(lang)
-}
+import SessionKitSpeechFrontEnd
 
 // MARK: - Configuration Structures
 
@@ -55,147 +48,15 @@ class UnicodeProcessor {
     }
 
     func call(_ textList: [String], _ langList: [String]) -> (textIds: [[Int64]], textMask: [[[Float]]]) {
-        var processedTexts = [String]()
-        for (i, text) in textList.enumerated() {
-            processedTexts.append(preprocessText(text, lang: langList[i]))
+        // Preprocessing and the id of each code point live in `SupertonicText`, which the Android app also uses.
+        let rows = textList.enumerated().map { i, text in
+            SupertonicText.ids(for: text, language: langList[i], indexer: indexer)
         }
-
-        // Use unicodeScalars.count for correct length after NFKD decomposition
-        var textIdsLengths = [Int]()
-        for text in processedTexts {
-            textIdsLengths.append(text.unicodeScalars.count)
-        }
-
-        let maxLen = textIdsLengths.max() ?? 0
-
-        var textIds = [[Int64]]()
-        for text in processedTexts {
-            var row = Array(repeating: Int64(0), count: maxLen)
-            let unicodeValues = Array(text.unicodeScalars.map { Int($0.value) })
-            for (j, val) in unicodeValues.enumerated() {
-                if val < indexer.count {
-                    row[j] = indexer[val]
-                } else {
-                    row[j] = -1
-                }
-            }
-            textIds.append(row)
-        }
-
-        let textMask = getTextMask(textIdsLengths)
-        return (textIds, textMask)
+        let lengths = rows.map(\.count)
+        let maxLen = lengths.max() ?? 0
+        let textIds = rows.map { $0 + Array(repeating: Int64(0), count: maxLen - $0.count) }
+        return (textIds, getTextMask(lengths))
     }
-}
-
-func preprocessText(_ text: String, lang: String) -> String {
-    // Use NFKD (decomposed) for proper Hangul Jamo decomposition
-    var text = text.decomposedStringWithCompatibilityMapping
-
-    // Remove emojis (wide Unicode range)
-    // Swift NSRegularExpression doesn't support Unicode escapes above \uFFFF
-    // Use character filtering instead
-    text = text.unicodeScalars.filter { scalar in
-        let value = scalar.value
-        return !((value >= 0x1F600 && value <= 0x1F64F) ||
-                 (value >= 0x1F300 && value <= 0x1F5FF) ||
-                 (value >= 0x1F680 && value <= 0x1F6FF) ||
-                 (value >= 0x1F700 && value <= 0x1F77F) ||
-                 (value >= 0x1F780 && value <= 0x1F7FF) ||
-                 (value >= 0x1F800 && value <= 0x1F8FF) ||
-                 (value >= 0x1F900 && value <= 0x1F9FF) ||
-                 (value >= 0x1FA00 && value <= 0x1FA6F) ||
-                 (value >= 0x1FA70 && value <= 0x1FAFF) ||
-                 (value >= 0x2600 && value <= 0x26FF) ||
-                 (value >= 0x2700 && value <= 0x27BF) ||
-                 (value >= 0x1F1E6 && value <= 0x1F1FF))
-    }.map { String($0) }.joined()
-
-    // Replace various dashes and symbols
-    let replacements: [String: String] = [
-        "–": "-",      // en dash
-        "‑": "-",      // non-breaking hyphen
-        "—": "-",      // em dash
-        "_": " ",      // underscore
-        "\u{201C}": "\"",     // left double quote
-        "\u{201D}": "\"",     // right double quote
-        "\u{2018}": "'",      // left single quote
-        "\u{2019}": "'",      // right single quote
-        "´": "'",      // acute accent
-        "`": "'",      // grave accent
-        "[": " ",      // left bracket
-        "]": " ",      // right bracket
-        "|": " ",      // vertical bar
-        "/": " ",      // slash
-        "#": " ",      // hash
-        "→": " ",      // right arrow
-        "←": " ",      // left arrow
-    ]
-
-    for (old, new) in replacements {
-        text = text.replacingOccurrences(of: old, with: new)
-    }
-
-    // Remove special symbols
-    let specialSymbols = ["♥", "☆", "♡", "©", "\\"]
-    for symbol in specialSymbols {
-        text = text.replacingOccurrences(of: symbol, with: "")
-    }
-
-    // Replace known expressions
-    let exprReplacements: [String: String] = [
-        "@": " at ",
-        "e.g.,": "for example, ",
-        "i.e.,": "that is, ",
-    ]
-
-    for (old, new) in exprReplacements {
-        text = text.replacingOccurrences(of: old, with: new)
-    }
-
-    // Fix spacing around punctuation
-    text = text.replacingOccurrences(of: " ,", with: ",")
-    text = text.replacingOccurrences(of: " .", with: ".")
-    text = text.replacingOccurrences(of: " !", with: "!")
-    text = text.replacingOccurrences(of: " ?", with: "?")
-    text = text.replacingOccurrences(of: " ;", with: ";")
-    text = text.replacingOccurrences(of: " :", with: ":")
-    text = text.replacingOccurrences(of: " '", with: "'")
-
-    // Remove duplicate quotes
-    while text.contains("\"\"") {
-        text = text.replacingOccurrences(of: "\"\"", with: "\"")
-    }
-    while text.contains("''") {
-        text = text.replacingOccurrences(of: "''", with: "'")
-    }
-    while text.contains("``") {
-        text = text.replacingOccurrences(of: "``", with: "`")
-    }
-
-    // Remove extra spaces
-    let whitespacePattern = try! NSRegularExpression(pattern: "\\s+")
-    let whitespaceRange = NSRange(text.startIndex..., in: text)
-    text = whitespacePattern.stringByReplacingMatches(in: text, range: whitespaceRange, withTemplate: " ")
-    text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-
-    // If text doesn't end with punctuation, quotes, or closing brackets, add a period
-    if !text.isEmpty {
-        let punctPattern = try! NSRegularExpression(pattern: "[.!?;:,'\"\\u201C\\u201D\\u2018\\u2019)\\]}…。」』】〉》›»]$")
-        let punctRange = NSRange(text.startIndex..., in: text)
-        if punctPattern.firstMatch(in: text, range: punctRange) == nil {
-            text += "."
-        }
-    }
-
-    // Validate language
-    guard isValidLang(lang) else {
-        fatalError("Invalid language: \(lang). Available: \(AVAILABLE_LANGS.joined(separator: ", "))")
-    }
-
-    // Wrap text with language tags
-    text = "<\(lang)>\(text)</\(lang)>"
-
-    return text
 }
 
 func lengthToMask(_ lengths: [Int], maxLen: Int? = nil) -> [[[Float]]] {

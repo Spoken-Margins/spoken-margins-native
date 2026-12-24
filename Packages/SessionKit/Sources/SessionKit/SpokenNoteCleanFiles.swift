@@ -1,3 +1,6 @@
+#if canImport(Android)
+import Android
+#endif
 import Foundation
 
 /// The files of a note's made versions. Shorter pauses (#4779) sits in the note's `clean/` folder and Without ums

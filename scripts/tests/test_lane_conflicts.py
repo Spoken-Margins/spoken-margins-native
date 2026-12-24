@@ -680,14 +680,14 @@ class WorkflowWiringTests(unittest.TestCase):
             self.assertIn(needle, text)
 
     def test_the_dequeue_dispatch_has_what_it_needs_from_both_workflows(self):
-        # #5302: dispatching needs `actions: write` here; the bridge must take a one-PR dispatch and run it as a
-        # one-PR check (where a handed-off PR is taken out).
+        # #5302: dispatching needs `actions: write` here; the bridge must take a one-PR dispatch, and its sweep is where a
+        # handed-off PR is taken out.
         self.assertIn('actions: write', self.workflow.read_text())
         bridge = (self.workflow.parent / conflicts.BRIDGE).read_text()
         self.assertIn('workflow_dispatch:', bridge)
         self.assertRegex(bridge, r'inputs:\n\s+pr:')
-        self.assertIn('PR: ${{ github.event.pull_request.number || inputs.pr }}', bridge)
-        self.assertIn('--pr "$PR" --action edited', bridge)
+        self.assertIn('PR: ${{ inputs.pr }}', bridge)  # dispatch and schedule only since #6453
+        self.assertIn('--repo "$GH_REPO" --sweep', bridge)
 
 
 if __name__ == '__main__':

@@ -129,6 +129,11 @@ final class QuoteLinkNotesTests: XCTestCase {
         XCTAssertEqual(QuoteLinkNotes.eyebrow(timeMs: 1_865_000, heard: false), "Link note · about 31:05")
         XCTAssertEqual(QuoteLinkNotes.eyebrow(timeMs: 1_865_000, heard: true), "Link note · 31:05")
         XCTAssertEqual(QuoteLinkNotes.eyebrow(timeMs: nil, heard: false), "Link note")
+        // The large-text card's place line (#6917), an hour-long time included.
+        XCTAssertEqual(QuoteLinkNotes.placeLine(timeMs: 1_865_000, heard: false), "About 31:05")
+        XCTAssertEqual(QuoteLinkNotes.placeLine(timeMs: 1_865_000, heard: true), "At 31:05")
+        XCTAssertEqual(QuoteLinkNotes.placeLine(timeMs: 3_725_000, heard: false), "About \(QuoteLinkCardState.clock(3_725_000))")
+        XCTAssertNil(QuoteLinkNotes.placeLine(timeMs: nil, heard: true))
         XCTAssertEqual(QuoteLinkNotes.accessibilityLabel(timeMs: 1_865_000), "Link note, about 31 minutes")
         XCTAssertEqual(QuoteLinkNotes.accessibilityLabel(timeMs: 60_000), "Link note, about 1 minute")
         XCTAssertEqual(QuoteLinkNotes.accessibilityLabel(timeMs: 3_720_000), "Link note, about 1 hour 2 minutes")

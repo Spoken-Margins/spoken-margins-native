@@ -1,4 +1,11 @@
 import Foundation
+#if canImport(Android)
+import Android
+
+// Android's C library has no `Float` overloads of these, only the `f` functions.
+private func exp(_ x: Float) -> Float { expf(x) }
+private func tanh(_ x: Float) -> Float { tanhf(x) }
+#endif
 
 /// Letter-to-sound for words no dictionary has: g2p_en's GRU encoder-decoder (Apache-2.0 weights trained
 /// on CMUdict), as plain matrix math. A port of `research/C2/frontend/neural_g2p.py`. Output is CMUdict

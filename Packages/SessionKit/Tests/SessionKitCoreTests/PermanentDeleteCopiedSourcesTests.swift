@@ -84,7 +84,12 @@ final class PermanentDeleteCopiedSourcesTests: XCTestCase {
             (audiobookAsset(book, ext: "mp3"), book, true, "an mp3"),
             (audiobookAsset(book, ext: "m4a"), book, true, "an m4a"),
             (audiobookAsset(book, ext: "mp4"), book, true, "an mp4"),
-            (audiobookAsset(book, ext: "wav"), book, false, "a type the importer never writes"),
+            (audiobookAsset(book, ext: "aac"), book, true, "an aac, which Android's importer copies"),
+            (audiobookAsset(book, ext: "wav"), book, true, "a wav, which Android's importer copies"),
+            (audiobookAsset(book, ext: "ogg"), book, true, "an ogg, which Android's importer copies"),
+            (audiobookAsset(book, ext: "opus"), book, true, "an opus, which Android's importer copies"),
+            (audiobookAsset(book, ext: "flac"), book, true, "a flac, which Android's importer copies"),
+            (audiobookAsset(book, ext: "aiff"), book, false, "a type no importer writes"),
             (audiobookAsset(book, ext: "M4B"), book, false, "the importer lower-cases the extension"),
             (epubAsset(epub), other, false, "another item's row"),
             (asset(.sourceDocument, item: nil, path: "SourceDocuments/\(epub).epub"), epub, false, "a row with no item"),
@@ -109,6 +114,14 @@ final class PermanentDeleteCopiedSourcesTests: XCTestCase {
                 XCTAssertEqual(target.itemId, row.item, row.note)
                 XCTAssertFalse(target.relativePath.contains("/"), "\(row.note): one name under its root")
             }
+        }
+    }
+
+    func testEveryAudioTypeAnImporterCopiesIsDeletedWithItsItem() {
+        for ext in ["mp3", "m4a", "m4b", "mp4", "aac", "wav", "ogg", "opus", "flac"] {
+            let asset = OwnedOfflineAsset(id: "a", itemId: "book", category: .audiobook,
+                relativePath: "Audiobooks/book.\(ext)", byteCount: 1, isReproducible: false)
+            XCTAssertEqual(ItemOwnedFiles.copiedSourceTarget(forAsset: asset, ofItem: "book")?.relativePath, "book.\(ext)", ext)
         }
     }
 

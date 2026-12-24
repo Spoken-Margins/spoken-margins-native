@@ -1,3 +1,6 @@
+#if canImport(Android)
+import Android
+#endif
 import Foundation
 
 /// The one place live-session disk work runs (#2487, #2256): the session store (`LiveSessionCollection`), the Watch

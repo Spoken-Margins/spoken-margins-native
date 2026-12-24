@@ -274,6 +274,102 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
         XCTAssertFalse(PointSizeCheck.meets(0, atLeast: 44))
     }
 
+    // MARK: - The link note card at large text (#6917)
+
+    private static let linkNoteWords = String(
+        String(repeating: "Storage only pays when prices swing, and here they barely do. ", count: 3).prefix(140))
+
+    private static func linkNoteBody() throws -> PinnedMarginCardBody {
+        let note = QuoteLinkNotes.Note(
+            id: QuoteLinkNotes.arrivingId(2), number: 2, note: linkNoteWords, quote: nil, timeMs: 1_865_000, heard: false)
+        let card = try XCTUnwrap(QuoteLinkNotes.landing(note, itemId: "item-1")).card(noun: .episode)
+        return PinnedMarginCardBody(card: card, detail: card.detail, isReview: false, navigationLocked: false, perform: { _ in })
+    }
+
+    /// The frame of the first scroll view drawn under `view`, in window coordinates.
+    private static func scrollFrame(in view: UIView) -> CGRect? {
+        if view is UIScrollView { return view.convert(view.bounds, to: nil) }
+        return view.subviews.lazy.compactMap { scrollFrame(in: $0) }.first
+    }
+
+    /// At accessibility5 "Link note · about 31:05" and a Dismiss row filled the card, and the note's scroll got nothing.
+    /// The caps are the player's on an iPhone 17 (about 242 pt), an iPhone SE (about 163) and its floor.
+    func testTheLinkNoteCardShowsTheNotesFirstLineAtTheLargestSize() async throws {
+        let body = try Self.linkNoteBody()
+        let line = UIFont.preferredFont(
+            forTextStyle: .footnote,
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge)).lineHeight
+        for width in [CGFloat(375), 402] {
+            for cap in [CGFloat(120), 163, 242] {
+                let context = "cap \(Int(cap)), \(Int(width)) pt"
+                let mounted = try mount(body.environment(\.pinnedCardCap, cap), size: .accessibility5, width: width)
+                defer { mounted.close() }
+                let detail = try await mounted.waitForNode("\(context): the note") { $0.identifier == "marginCard.detail" }
+                let dismiss = try await mounted.waitForNode("\(context): Dismiss") { $0.identifier == "marginCard.silent.dismiss" }
+                // The part of the note on screen: inside the scroll view's own frame. An accessibility frame would
+                // include the words scrolled out of sight.
+                let area = try XCTUnwrap(Self.scrollFrame(in: mounted.window), "\(context): the note has no scroll")
+                let seen = detail.frame.intersection(area)
+                XCTAssertFalse(seen.isNull, "\(context): none of the note shows")
+                XCTAssertAtLeastPoints((seen.isNull ? 0 : seen.height) + 0.5, line, "\(context): less than a line of the note shows")
+                XCTAssertEqual(seen.isNull ? -1 : seen.minY, detail.frame.minY, accuracy: 1, "\(context): the note doesn't start at its first line")
+
+                let height = UIHostingController(rootView: body.environment(\.pinnedCardCap, cap).environment(\.dynamicTypeSize, .accessibility5))
+                    .sizeThatFits(in: CGSize(width: width, height: 4_000)).height
+                XCTAssertLessThanOrEqual(height, cap + 40 + 1, "\(context): the card is \(height) pt tall")
+                XCTAssertAtLeastPoints(dismiss.frame.width, Self.minimumTap, "\(context): Dismiss is narrow")
+                XCTAssertAtLeastPoints(dismiss.frame.height, Self.minimumTap, "\(context): Dismiss is short")
+                XCTAssertLessThanOrEqual(dismiss.frame.maxY, height + 1, "\(context): Dismiss is cut")
+                XCTAssertGreaterThanOrEqual(dismiss.frame.minY, 0, "\(context): Dismiss is cut")
+            }
+        }
+    }
+
+    /// Under a card in the pinned slot the floating card has only what is left, here 200 pt: ✕ stays whole inside it.
+    func testTheFloatingLinkNoteCardKeepsDismissWholeInAShorterRoom() async throws {
+        let body = try Self.linkNoteBody()
+        let floating = Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
+            .floatingCard(maxHeight: 200) { body.environment(\.pinnedCardCap, 160) }
+        let mounted = try mount(floating, size: .accessibility5, width: 375)
+        defer { mounted.close() }
+        let dismiss = try await mounted.waitForNode("Dismiss") { $0.identifier == "marginCard.silent.dismiss" }
+        XCTAssertAtLeastPoints(dismiss.frame.height, Self.minimumTap, "Dismiss is short")
+        XCTAssertLessThanOrEqual(dismiss.frame.maxY, 200, "Dismiss is below the room")
+        let scroll = try XCTUnwrap(Self.scrollFrame(in: mounted.window), "the note has no scroll")
+        XCTAssertLessThanOrEqual(scroll.maxY, 200, "the note runs past the room")
+    }
+
+    /// Below the accessibility sizes the card is as it was: the "Dismiss" button and the full headline.
+    func testTheLinkNoteCardKeepsItsShapeBelowTheAccessibilitySizes() async throws {
+        let body = try Self.linkNoteBody()
+        for size in [DynamicTypeSize.large, .xxxLarge] {
+            let mounted = try mount(body, size: size, width: 375)
+            defer { mounted.close() }
+            _ = try await mounted.waitForNode("Dismiss at \(size)") { $0.label == "Dismiss" && $0.traits.contains(.button) }
+            _ = try await mounted.waitForNode("the headline at \(size)") { $0.label == "Link note · about 31:05" }
+            XCTAssertFalse(mounted.nodes().contains { $0.identifier == "marginCard.noteScroll" }, "the large-text scroll at \(size)")
+            XCTAssertLessThanOrEqual(Self.height(of: body, size: size, width: 375), 430)
+        }
+    }
+
+    /// #6917 Design rule 7 and #6959: on its side the link note card's words take the pane's type cap, as every other card
+    /// there does. At accessibility5 on an iPhone SE on its side the desk saw its label cut to "Link n…" (on #6933's
+    /// 4d8524b75), drawn at the label's own accessibility3 cap in the 302 pt pane.
+    func testOnItsSideTheLinkNoteCardTakesThePanesTypeCapAndKeepsItsLabelWhole() async throws {
+        let body = try Self.linkNoteBody()
+        let capped = UIFont.preferredFont(
+            forTextStyle: .footnote,
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: .extraExtraExtraLarge))
+        let labelWidth = (QuoteLinkNotes.name as NSString)
+            .size(withAttributes: [.font: UIFont.systemFont(ofSize: capped.pointSize, weight: .semibold)]).width
+        let mounted = try mount(body.environment(\.playerSplitPane, true).environment(\.pinnedCardCap, 163), size: .accessibility5, width: 302)
+        defer { mounted.close() }
+        let label = try await mounted.waitForNode("the label") { $0.identifier == "marginCard.headline" }
+        XCTAssertLessThanOrEqual(label.frame.height, capped.lineHeight + 1, "the label is drawn past the pane's cap: \(label.frame)")
+        XCTAssertAtLeastPoints(label.frame.width + 0.5, labelWidth, "the label is cut: \(label.frame)")
+        _ = try await mounted.waitForNode("Dismiss") { $0.identifier == "marginCard.silent.dismiss" }
+    }
+
     // MARK: - Drawing
 
     /// #5490, Test Desk on fb442ee: on an iPhone SE on its side at accessibility2 and accessibility5, Ben (synthetic
@@ -386,7 +482,7 @@ final class PinnedMarginCardLayoutTests: XCTestCase {
         }
     }
 
-    private func mount(_ body: PinnedMarginCardBody, size: DynamicTypeSize, width: CGFloat) throws -> MountedTree {
+    private func mount(_ body: some View, size: DynamicTypeSize, width: CGFloat) throws -> MountedTree {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
         let host = UIHostingController(rootView: AnyView(

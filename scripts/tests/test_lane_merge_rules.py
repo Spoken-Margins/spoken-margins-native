@@ -36,6 +36,18 @@ class ClaudeAuditGateTests(unittest.TestCase):
         self.assertIsNone(lane.audit_blocker([clean], HEAD))
         self.assertEqual(lane.merge_blockers(scope, [clean], HEAD), [])
 
+    def test_a_designed_screen_pr_needs_its_head_audit(self):
+        # #5676: merge_policy.py passes the issues whose Design the PR builds in app code (design_queue).
+        scope = {'files': [{'category': 'app'}], 'lane_paths': []}
+        self.assertEqual(lane.merge_blockers(scope, [], HEAD), [])
+        self.assertEqual(lane.merge_blockers(scope, [], HEAD, designed=[]), [])
+        held = lane.merge_blockers(scope, [], HEAD, designed=[3658, 3659])
+        self.assertEqual(len(held), 1)
+        self.assertIn('app screens built to the Design of #3658, #3659', held[0])
+        self.assertIn(lane.AUDIT_MISSING, held[0])
+        clean = comment('**Claude audit on `aaaaaaa`**\n\nNo blocking findings.')
+        self.assertEqual(lane.merge_blockers(scope, [clean], HEAD, designed=[3658]), [])
+
     def test_pr1654_host_domain_persistence_requires_its_head_audit(self):
         paths = [
             'App/SpokenMarginsApp/Sources/SpokenMarginsApp/Gate1AppModel+RemoteProvider.swift',

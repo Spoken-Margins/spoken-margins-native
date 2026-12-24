@@ -906,6 +906,18 @@ struct ExperienceLibraryCompactRow: View {
     /// "out of this collection" never takes the item out of the whole Library, and a menu item above Move to Recently
     /// Deleted. Nil in the Library.
     var onRemoveFromCollection: (() -> Void)?
+    /// Lines that belong to this row on a collection's screen: the source's stop dots (#5872) and the AI's line on why it
+    /// chose it (#6467). They sit under the row's top line, at the title's inset (under the ▶ line at accessibility sizes),
+    /// above the row's divider, so each reads as its own row's and never as a caption of the next, and no control moves
+    /// when they arrive. Nil draws nothing. Kept out of the open button, so VoiceOver reads them on their own.
+    var footer: AnyView?
+
+    /// The same row with `footer` under its title.
+    func withFooter(_ footer: AnyView?) -> Self {
+        var row = self
+        row.footer = footer
+        return row
+    }
 
     /// At accessibility sizes the title gets its own full-width line, with the icon and the play button together on a line
     /// below it. Beside them the title was left about half the row and broke letter by letter (#2056). The open button
@@ -919,21 +931,36 @@ struct ExperienceLibraryCompactRow: View {
                     Spacer(minLength: 0)
                     playButton
                 }
+                // Last, under the ▶ line: lines that arrive on their own never push a control (#6467, #6478).
+                footer
             }
         } else {
-            HStack(alignment: .center, spacing: 12) {
-                iconTile
-                openButton
-                playButton
+            VStack(alignment: .leading, spacing: 4) {
+                // The top line keeps the row's own height and centring, footer or not, so ▶ and the title stay put while
+                // a footer arrives, grows or goes (#6467, #6478).
+                HStack(alignment: .center, spacing: 12) {
+                    iconTile
+                    openButton
+                    playButton
+                }
+                .frame(minHeight: Self.minimumHeight - 2 * Self.verticalPadding, alignment: .leading)
+                if let footer {
+                    footer.padding(.leading, tileWidth + 12) // at the title's inset
+                }
             }
         }
     }
+
+    private static let minimumHeight: CGFloat = 68
+    private static let verticalPadding: CGFloat = 10
+    /// The icon tile's width, which the title's inset follows.
+    private var tileWidth: CGFloat { min(max(iconWidth, 38), 76) }
 
     /// The tile, with the Margins tag hanging off its bottom edge, the unread dot on its top corner and, where the list
     /// shows finished items on purpose, a check on the other top corner (#4698). Nothing here adds a line to the row.
     /// The tile stays hidden from VoiceOver; the open button reads the count and who the new ones are from.
     private var iconTile: some View {
-        let width = min(max(iconWidth, 38), 76)
+        let width = tileWidth
         let height = min(max(iconHeight, 44), 88)
         let scale = width / 38
         // The artwork is a square centred in the tile; the symbol tile fills it. The badges sit on the picture's corners.
@@ -992,7 +1019,7 @@ struct ExperienceLibraryCompactRow: View {
     private var bookKind: ElsewhereKind? { OutsideBook.kind(referenceType: row.sourceReferenceType) }
 
     @ViewBuilder private var iconTileArtwork: some View {
-        let width = min(max(iconWidth, 38), 76)
+        let width = tileWidth
         let height = min(max(iconHeight, 44), 88)
         if let bookKind {
             // The generated cover, in the same column as other rows' thumbnails, so the titles align.
@@ -1082,8 +1109,8 @@ struct ExperienceLibraryCompactRow: View {
         rowLayout
         .task(id: bookKind != nil) { if bookKind != nil { OutsideBookBridge.model?.loadOutsideBookShelf() } }
         .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
+        .padding(.vertical, Self.verticalPadding)
+        .frame(maxWidth: .infinity, minHeight: Self.minimumHeight, alignment: .leading)
         .contentShape(Rectangle())
         .background(AppColors.bone)
         .overlay(alignment: .bottom) {

@@ -1,3 +1,6 @@
+#if canImport(Android)
+import Android
+#endif
 import Foundation
 
 /// The two places the phone can fail to keep a Watch Margin's file (#6551): moving it into the landing folder as it

@@ -168,6 +168,22 @@ class TableTests(unittest.TestCase):
                 self.assertIn(job, workflows.get(file, {}).get('jobs', {}))
                 self.assertTrue(hosts)
 
+    def test_6453_with_the_vps_down_the_outside_watch_starts_the_bridge(self):
+        # #6453's Design: the bridge starts only from the VPS's dispatch and a schedule, never a PR event. With the VPS
+        # down, the hourly dispatch's outside watch (#6509) starts the sweep itself, so for every arming the PR still
+        # merges with nothing lost or late, and with the VPS up nothing is lost or late either.
+        tree = fresh_tree()
+        for arming in ('person', 'at-open', 'token'):
+            with self.subTest(arming):
+                up = H.case('docs', arming, 'none')
+                self.assertEqual(H.violations(up, H.simulate(up, tree), tree), [])
+                down = H.case('docs', arming, 'backstop-off')
+                result = H.simulate(down, tree)
+                self.assertTrue(result['merged'])
+                self.assertEqual(H.violations(down, result, tree), [])
+                self.assertTrue(any('outside watch: dispatched merge-queue-label-bridge.yml' in line
+                                    for line in result['log']), result['log'][:20])
+
     def test_every_known_entry_gives_its_issue_or_reason(self):
         for pattern, why in H.KNOWN.items():
             with self.subTest(pattern):

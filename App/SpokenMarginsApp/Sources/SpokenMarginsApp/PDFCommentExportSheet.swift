@@ -298,7 +298,7 @@ struct PDFCommentExportSheet: View {
                 export.export()
             } label: {
                 HStack(spacing: 8) {
-                    if export.state.phase == .exporting { ProgressView() }
+                    if export.state.phase == .exporting { FilledButtonSpinner() }
                     Text(purpose == .paperBack && export.state.phase != .exporting && export.state.includedCount > 0 ? PaperBack.title : export.state.buttonTitle)
                         .fontWeight(.semibold)
                 }

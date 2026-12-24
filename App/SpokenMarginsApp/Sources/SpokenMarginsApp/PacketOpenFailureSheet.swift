@@ -62,7 +62,7 @@ struct PacketOpenFailureSheet: View {
         if showsTryAgain {
             Button(action: tryAgain) {
                 HStack(spacing: 8) {
-                    if isRetrying { ProgressView().accessibilityHidden(true) }
+                    if isRetrying { FilledButtonSpinner().accessibilityHidden(true) }
                     Text("Try Again")
                 }
                 .frame(maxWidth: .infinity)
