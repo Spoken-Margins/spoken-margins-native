@@ -535,7 +535,11 @@ struct PlaybackScreen: View {
                 paneContent: Double(paneAreaHeight - splitSwitchRowHeight) - PlayerSplitLayout.switchTop(barBottom: 0)))
         }
         let dock = timelineDock.hidesDock ? 0 : dockHeight
-        return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: Double(paneAreaHeight - dock)))
+        // Below the card at accessibility sizes, the floating pill's room wherever it floats over the pane, shown or not,
+        // so a card at its cap never covers it and never changes height when it comes (#6490). Below them the card stays
+        // well under its cap and nothing changes.
+        let pillRoom = pillFloatsOverPane && dynamicTypeSize.isAccessibilitySize ? PlayerSplitLayout.pinnedCardPillRoom : 0
+        return CGFloat(PlayerSplitLayout.pinnedCardMaxContentHeight(visiblePane: Double(paneAreaHeight - dock), pillRoom: pillRoom))
     }
 
     /// The tallest the whole pinned slot may be: the card cap with the card's padding (#6352). Every card in the slot then
@@ -578,7 +582,8 @@ struct PlaybackScreen: View {
             dockHidden: timelineDock.hidesDock, onNow: selectedPane == .now)) : 0, for: .scrollContent)
         .overlay(alignment: .bottomTrailing) {
             if pillDrawnOverPane {
-                NextMarginPill().hiddenUnderMarkStrip(model.markCenter)
+                NextMarginPill(offersEndTaster: true) // "A good part next" at a friend's item's end (#6490)
+                    .hiddenUnderMarkStrip(model.markCenter)
             }
         }
         // Behind its own `AnyView`, like the pane's other deep subtrees (#5993).
