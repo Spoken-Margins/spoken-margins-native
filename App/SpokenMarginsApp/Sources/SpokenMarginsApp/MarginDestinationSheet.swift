@@ -221,14 +221,22 @@ final class MarginDestinationSettingsSheet: ObservableObject {
         isPresented = true
     }
 
-    /// The sheet went: the row shows the stored answer, and an answer's root-level screen opens.
-    func dismissed(model: Gate1AppModel, drawer: CatalogDrawerModel, offer: (NewMarginsOfferRequest) -> Void) {
+    /// The sheet went: an answer's root-level screen opens, and then the row shows the stored answer.
+    ///
+    /// The action runs first because it can record the answer itself: "A person" is recorded once Send this Margin
+    /// opened the share, "A book club" by an open club (#6339). Read before it, the row kept "In the app" after A person,
+    /// Send this Margin, Cancel until the page was opened again (Test Desk on 5b2b6fa13, step 4). `runAction` is the
+    /// model's, replaced only by a test.
+    func dismissed(model: Gate1AppModel, drawer: CatalogDrawerModel, offer: (NewMarginsOfferRequest) -> Void,
+                   runAction: ((MarginDestinationAction) -> Void)? = nil) {
         // Cancel, a swipe or Back out of a step leaves the answer as it was (#6339).
         question.settleStep(notesPlaces: model.marginOutput.notesPlaces)
-        value = MarginDestinationQuestion(defaults: defaults).morePlacesValue(hasNotesFolder: model.marginOutput.hasNotesFolder)
         // In the app from Settings shows nothing: the row's value is the confirmation (`runMarginDestinationAction`).
-        if let action = pendingAction { model.runMarginDestinationAction(action, drawer: drawer, offer: offer) }
+        if let action = pendingAction {
+            if let runAction { runAction(action) } else { model.runMarginDestinationAction(action, drawer: drawer, offer: offer) }
+        }
         pendingAction = nil
+        value = MarginDestinationQuestion(defaults: defaults).morePlacesValue(hasNotesFolder: model.marginOutput.hasNotesFolder)
     }
 }
 
@@ -254,6 +262,11 @@ struct MarginDestinationSettingsRow: View {
         .accessibilityIdentifier("settings.marginDestination.row")
         .onAppear { sheet.refresh(hasNotesFolder: model.marginOutput.hasNotesFolder) }
         .onReceive(model.marginOutput.$destinations.combineLatest(model.marginOutput.$grownDestinations).dropFirst()) { _ in
+            sheet.refresh(hasNotesFolder: model.marginOutput.hasNotesFolder)
+        }
+        // An answer recorded after the sheet has gone: the club the New book club sheet starts records "A book club"
+        // (`ClubCoordinator`, #6339). `refresh` publishes only a changed value, so other settings writes redraw nothing.
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in
             sheet.refresh(hasNotesFolder: model.marginOutput.hasNotesFolder)
         }
     }
