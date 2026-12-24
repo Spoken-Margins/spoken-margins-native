@@ -178,6 +178,15 @@ public enum PlayerSplitLayout {
     /// padding. Kept only at accessibility sizes, where the card can reach its cap; below them nothing changes.
     public static let pinnedCardPillRoom: Double = 80
 
+    /// At the accessibility sizes, the tallest the card floating under the pinned slot may be, padding included (#6917):
+    /// `slotCap` (the pinned slot's own cap) less what the slot already takes, since the floating card starts below it
+    /// and would otherwise run behind the dock. Nil when that leaves less than the smallest card (the floor and its
+    /// padding): it isn't drawn, and its note is read from its row.
+    public static func floatingCardMaxHeight(slotCap: Double, slotHeight: Double) -> Double? {
+        let room = slotCap - max(slotHeight, 0)
+        // Half a point of measuring noise doesn't hide the card.
+        return room >= pinnedCardFloor + pinnedCardPadding - 0.5 ? min(room, slotCap) : nil
+    }
 
     /// The most of the page the first-Margin prompt ("Say what you're thinking") may take when it is pinned above a text
     /// item's page (#6368): 35%, its padding included, so the passage keeps nearly two thirds. At accessibility5 the
