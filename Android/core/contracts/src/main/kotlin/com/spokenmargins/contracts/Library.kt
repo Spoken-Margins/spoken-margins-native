@@ -28,7 +28,7 @@ data class LibraryItem(
     val marginCount: Int = 0,
     val downloaded: Boolean = false,
 ) {
-    val kind: ItemKind get() = if (mediaURL != null) ItemKind.Audio else ItemKind.Text
+    val kind: ItemKind get() = if (mediaType in setOf("text", "pdf")) ItemKind.Text else ItemKind.Audio
 }
 
 @Serializable
@@ -48,6 +48,9 @@ data class ItemText(val itemId: String, val text: String, val blocks: List<TextB
 @Serializable
 data class Chapter(val id: String, val title: String, val summary: String? = null, val startMs: Long? = null, val charStart: Int? = null)
 
+@Serializable
+data class TranscriptLine(val startMs: Long, val endMs: Long, val text: String, val speaker: String? = null)
+
 interface LibraryRepository {
     val items: Flow<List<LibraryItem>>
     val collections: Flow<List<ItemCollection>>
@@ -55,6 +58,9 @@ interface LibraryRepository {
 
     fun item(id: String): Flow<LibraryItem?>
     suspend fun text(itemId: String): ItemText?
+
+    /** A recording's timed words, when it has a transcript. */
+    suspend fun transcript(itemId: String): List<TranscriptLine>
     suspend fun chapters(itemId: String): List<Chapter>
     suspend fun search(query: String): List<LibraryItem>
     suspend fun setFinished(itemId: String, finished: Boolean)
