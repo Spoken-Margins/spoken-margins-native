@@ -163,11 +163,13 @@ final class WebPacketImportTests: XCTestCase {
             return decision
         }
 
-        XCTAssertEqual(try fetch("web-answer-no-address.spokenmargins"), .importOnto(itemId: "welcome"))
+        let filed = try fetch("web-answer-no-address.spokenmargins")
+        XCTAssertEqual(filed, .importOnto(itemId: "welcome"))
         let first = try XCTUnwrap(store.loadImportedCommentaryLayers(itemId: "welcome").first)
-        XCTAssertEqual(try fetch("web-answer-no-address.spokenmargins"), .alreadyIn(layerId: first.id), "fetched again, it is already in")
-        XCTAssertEqual(try fetch("web-answer-no-address-second.spokenmargins"), .importOnto(itemId: "welcome"),
-                       "a different answer to the same Margin is still filed")
+        let again = try fetch("web-answer-no-address.spokenmargins")
+        XCTAssertEqual(again, .alreadyIn(layerId: first.id), "fetched again, it is already in")
+        let second = try fetch("web-answer-no-address-second.spokenmargins")
+        XCTAssertEqual(second, .importOnto(itemId: "welcome"), "a different answer to the same Margin is still filed")
         let layers = try store.loadImportedCommentaryLayers(itemId: "welcome")
         XCTAssertEqual(layers.count, 2)
         let margins = try layers.flatMap { try store.loadImportedCommentaryInterjections(layerId: $0.id) }
