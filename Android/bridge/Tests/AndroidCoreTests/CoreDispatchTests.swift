@@ -56,7 +56,9 @@ import Testing
         let said = chunks.compactMap { $0["text"] as? String }.joined(separator: " ")
         #expect(said.contains("rises twice") && said.contains("falls again"))
         #expect(!said.contains("Cove") && !said.contains("Journal"))
-        // Positions stay in the item's own text.
+        // Positions stay in the item's own text, and in order: the player places itself by them.
+        let bounds = chunks.flatMap { [$0["charStart"] as? Int ?? -1, $0["charEnd"] as? Int ?? -1] }
+        #expect(bounds == bounds.sorted() && bounds.count >= 2)
         let last = try #require(chunks.last)
         #expect(last["charEnd"] as? Int == text.utf16.count)
         #expect((chunks.first?["charStart"] as? Int ?? -1) >= 0)
