@@ -21,6 +21,7 @@ NOT_REPOSITORY_READS = {
     'references': 'a heading word the Obsidian parser drops',
     'Site': 'a source title in a library-row test; the catalog and tour reads are Site/onboarding/catalog/ and Site/onboarding/v1/, which READS covers',
     'scripts/run.sh': 'a zip entry name in a packet-rejection test',
+    'Android/SQLite3': 'a target path inside Packages/SessionKit, which READS covers; it is not the repository Android folder',
 }
 
 # Package tests that still name the app's or the research folder's files themselves instead of going through
