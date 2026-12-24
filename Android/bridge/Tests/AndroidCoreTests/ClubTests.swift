@@ -45,7 +45,9 @@ final class FakeClubServer: @unchecked Sendable {
                 return (200, posts[id]![number - 1])
             case ("POST", "report", 5):
                 reports.append(String(decoding: body!, as: UTF8.self))
-                return (200, Data(#"{"filed":true,"ref":"R-1"}"#.utf8))
+                return (200, Data(#"{"filed":true,"ref":"R-1","reasonOutstanding":true}"#.utf8))
+            case ("POST", "report", 6):
+                return (200, Data(#"{"ok":true}"#.utf8))
             default:
                 return (404, Data())
             }
@@ -151,7 +153,12 @@ final class ClubTests: XCTestCase {
         let value134 = try await ok("clubs.check", ["appBuild": 1, "clubId": clubId, "pull": true])["newMargins"] as? Int
         XCTAssert(value134 == 0)
 
-        let reported = try await ok("clubs.report", ["clubId": clubId, "marginId": entry["id"]!, "category": "harassment"])
+        var reported = try await ok("clubs.report", ["clubId": clubId, "marginId": entry["id"]!, "category": "harassment"])
+        // A second report from one address owes a written reason, which the sheet then sends with the reference.
+        if let reference = reported["reference"] as? String {
+            reported = try await ok("clubs.report", ["clubId": clubId, "marginId": entry["id"]!, "category": "harassment",
+                                                     "reason": "It names a neighbour.", "reference": reference])
+        }
         XCTAssert((reported["banner"] as? String)?.hasPrefix("Reported. Reference ") == true, "\(reported)")
         if local == nil { XCTAssert(server.reports.count == 1) }
         let after = try await ok("clubs.screen", ["appBuild": 1, "clubId": clubId])
