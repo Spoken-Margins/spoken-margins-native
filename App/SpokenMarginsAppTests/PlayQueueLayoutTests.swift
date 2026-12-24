@@ -312,6 +312,87 @@ final class PlayQueueLayoutTests: XCTestCase {
         XCTAssertGreaterThan(after - before, 40, "A row arriving above should push a plain list's rows down by its height")
     }
 
+    // MARK: - #5360 diagnostic (temporary)
+
+    func testDiagnosticFirstAddMotion() async throws {
+        for size in Self.sizes {
+            let model = try makeModel(itemCount: 6)
+            let mounted = try mount(libraryScreen(model), size: size)
+            defer { mounted.close() }
+            _ = try await settledList(in: mounted) { $0.totalItems >= 6 }
+            let report = try await motion(in: mounted) { model.queueAppend(itemId: Self.itemIds(1)[0]) }
+            XCTFail("REAL \(size == .large ? "L" : "AX5") \(report)")
+            model.clearPlayQueue()
+        }
+        for variant in DiagnosticList.Variant.allCases {
+            let toggle = TopRowToggle()
+            let mounted = try mount(AnyView(DiagnosticList(toggle: toggle, variant: variant)), size: .large)
+            defer { mounted.close() }
+            _ = try await settledList(in: mounted) { $0.totalItems >= 7 }
+            let report = try await motion(in: mounted) {
+                if variant == .noAnimation { toggle.showsTopRow = true } else { withAnimation(.smooth(duration: 0.24)) { toggle.showsTopRow = true } }
+            }
+            XCTFail("VAR \(variant) \(report)")
+        }
+    }
+
+    /// Samples where the search field, the header's hosted view and the rows are drawn while `change` lands.
+    private func motion(in mounted: Mounted, _ change: () -> Void) async throws -> String {
+        let window = mounted.window
+        let list = try XCTUnwrap(Self.collectionView(in: window))
+        func field(_ view: UIView) -> UITextField? {
+            if let field = view as? UITextField { return field }
+            return view.subviews.lazy.compactMap { field($0) }.first
+        }
+        func drawn(_ layer: CALayer) -> CGRect {
+            let shown = layer.presentation() ?? layer
+            return shown.convert(shown.bounds, to: window.layer.presentation() ?? window.layer)
+        }
+        var series: [String: [Int]] = [:]
+        var order: [String] = []
+        func note(_ key: String, _ value: CGFloat) {
+            if series[key] == nil { order.append(key) }
+            let v = Int(value.rounded())
+            if series[key]?.last != v { series[key, default: []].append(v) }
+        }
+        var names: [ObjectIdentifier: String] = [:]
+        var worstOverlap: CGFloat = 0
+        var minOpacity: Float = 1
+        func sample() {
+            if let found = field(window) { note("field", drawn(found.layer).minY) }
+            let cells = list.visibleCells.sorted { drawn($0.layer).minY < drawn($1.layer).minY }
+            for cell in cells {
+                let id = ObjectIdentifier(cell)
+                if names[id] == nil { names[id] = "c\(names.count)" }
+                let name = names[id]!
+                guard names.count <= 12, let index = Int(name.dropFirst()), index < 4 else { continue }
+                let frame = drawn(cell.layer)
+                note("\(name).y", frame.minY)
+                note("\(name).h", frame.height)
+                if let hosted = cell.contentView.subviews.first {
+                    note("\(name).hy", drawn(hosted.layer).minY - frame.minY)
+                    note("\(name).hh", drawn(hosted.layer).height)
+                }
+                minOpacity = min(minOpacity, (cell.layer.presentation() ?? cell.layer).opacity)
+            }
+            for (above, below) in zip(cells, cells.dropFirst()) {
+                worstOverlap = max(worstOverlap, drawn(above.layer).maxY - drawn(below.layer).minY)
+            }
+        }
+        sample()
+        change()
+        let end = ContinuousClock.now + .milliseconds(1_500)
+        while ContinuousClock.now < end {
+            try await Task.sleep(for: .milliseconds(8))
+            sample()
+        }
+        return "overlap=\(Int(worstOverlap)) op=\(minOpacity) " + order.map { key in
+            let values = series[key]!
+            let thin = values.count > 8 ? Array(values.prefix(5)) + Array(values.suffix(3)) : values
+            return "\(key):\(thin.map(String.init).joined(separator: ","))" + "[\(values.min()!)..\(values.max()!)]"
+        }.joined(separator: " ")
+    }
+
     // MARK: - Fixtures
 
     private static func itemIds(_ count: Int) -> [String] {
@@ -669,6 +750,42 @@ private struct PlainListWithTopRow: View {
                 ForEach(0..<60, id: \.self) { Text("Row \($0)") }
             }
             .listStyle(.plain)
+        }
+    }
+}
+
+private struct DiagnosticList: View {
+    enum Variant: CaseIterable { case sameRow, sameRowPinned, ownRow, noAnimation }
+    @ObservedObject var toggle: TopRowToggle
+    let variant: Variant
+    @State private var text = ""
+
+    var body: some View {
+        NavigationStack {
+            List {
+                header
+                if variant == .ownRow, toggle.showsTopRow {
+                    card.experienceListBlock(horizontalSizeClass: .compact, verticalPadding: 4)
+                }
+                ForEach(0..<6, id: \.self) { Text("Row \($0)").frame(height: 60).experienceListBlock(horizontalSizeClass: .compact) }
+            }
+            .listStyle(.plain)
+        }
+    }
+
+    private var card: some View { Color.orange.frame(height: 72).transition(.opacity) }
+
+    @ViewBuilder private var header: some View {
+        let stack = VStack(alignment: .leading, spacing: 8) {
+            TextField("Search", text: $text).frame(height: 44)
+            if variant != .ownRow, toggle.showsTopRow { card }
+        }
+        if variant == .sameRowPinned {
+            stack.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .clipShape(Rectangle().inset(by: -4))
+                .experienceListBlock(horizontalSizeClass: .compact, verticalPadding: 4)
+        } else {
+            stack.experienceListBlock(horizontalSizeClass: .compact, verticalPadding: 4)
         }
     }
 }
