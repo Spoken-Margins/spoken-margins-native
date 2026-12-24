@@ -67,6 +67,14 @@ final class CollectionEntryWhyTests: XCTestCase {
             ("Family 👨\u{200D}👩\u{200D}👧 stays whole", "Family 👨\u{200D}👩\u{200D}👧 stays whole"),
             ("می\u{200C}خواهم", "می\u{200C}خواهم"),
             ("over\u{202E}ride and\rreturn", "override and return"),
+            // A subdivision flag keeps its tags; loose tags (hidden text) and an unclosed flag's tags go (#6794 audit).
+            ("Scotland \u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F} counts", "Scotland \u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F} counts"),
+            ("hid\u{E0068}\u{E0069}den", "hidden"),
+            ("open \u{1F3F4}\u{E0067}\u{E0062} flag", "open \u{1F3F4} flag"),
+            // Direction marks keep a mixed line in order; an isolate goes.
+            ("שלום\u{200F} (hello)", "שלום\u{200F} (hello)"),
+            ("مرحبا\u{061C} and \u{200E}A", "مرحبا\u{061C} and \u{200E}A"),
+            ("iso\u{2066}late\u{2069}d", "isolated"),
         ]
         for (raw, expected) in rows {
             XCTAssertEqual(CollectionEntryWhys.cleaned(raw), expected, "\(String(describing: raw))")

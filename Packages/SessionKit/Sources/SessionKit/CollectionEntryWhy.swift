@@ -44,16 +44,31 @@ public struct CollectionEntryWhys: Codable, Equatable, Sendable, Identifiable {
     }
 
     /// `raw` as one line of AI-written text: NFC; newlines (`\r\n` too) and runs of spaces become one space; control and
-    /// format characters that show nothing (zero-width spaces, direction overrides) are dropped, except the zero-width
-    /// joiner and non-joiner, which hold emoji sequences such as 👨‍👩‍👧 and Persian or Indic words together. The writer's
-    /// name (`StopLayerReply.cleanedBy`) is cleaned the same way. Empty when nothing is left.
+    /// format characters that show nothing (zero-width spaces, direction overrides and isolates) are dropped. Kept: the
+    /// zero-width joiner and non-joiner, which hold emoji sequences such as 👨‍👩‍👧 and Persian or Indic words together;
+    /// the direction marks (U+200E, U+200F, U+061C), which keep a mixed Hebrew or Arabic and English line in order; and
+    /// tag characters inside a flag sequence (🏴 then tags then U+E007F, as in 🏴󠁧󠁢󠁳󠁣󠁴󠁿), never loose ones, which can hide
+    /// text. The writer's name (`StopLayerReply.cleanedBy`) is cleaned the same way. Empty when nothing is left.
     public static func oneLine(_ raw: String) -> String {
-        let visible = raw.precomposedStringWithCanonicalMapping.unicodeScalars.filter {
-            let category = $0.properties.generalCategory
-            guard category == .format || category == .control else { return true }
-            return $0 == "\n" || $0 == "\t" || $0 == "\r" || $0 == "\u{200D}" || $0 == "\u{200C}"
+        let kept: Set<Unicode.Scalar> = ["\n", "\t", "\r", "\u{200D}", "\u{200C}", "\u{200E}", "\u{200F}", "\u{061C}"]
+        var visible = String.UnicodeScalarView()
+        var pendingTags = String.UnicodeScalarView()
+        var inFlag = false
+        for scalar in raw.precomposedStringWithCanonicalMapping.unicodeScalars {
+            if inFlag, (0xE0020...0xE007E).contains(scalar.value) { pendingTags.append(scalar); continue }
+            if inFlag, scalar.value == 0xE007F, !pendingTags.isEmpty {
+                visible.append(contentsOf: pendingTags); visible.append(scalar)
+                pendingTags = String.UnicodeScalarView(); inFlag = false
+                continue
+            }
+            // A flag sequence that never closed keeps none of its tags.
+            pendingTags = String.UnicodeScalarView()
+            inFlag = scalar.value == 0x1F3F4
+            let category = scalar.properties.generalCategory
+            if category == .format || category == .control, !kept.contains(scalar) { continue }
+            visible.append(scalar)
         }
-        return String(String.UnicodeScalarView(visible))
+        return String(visible)
             .split(whereSeparator: { $0.isWhitespace || $0.isNewline })
             .joined(separator: " ")
     }
