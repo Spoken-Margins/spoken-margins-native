@@ -263,7 +263,8 @@ final class LargestTextLeftoverLayoutTests: XCTestCase {
     }
 
     func testAtAX5AJobTilesSymbolStaysInItsCircle() async throws {
-        let mounted = try mount(NavigationStack { YourAISettingsScreen(model: model()) })
+        let model = model()
+        let mounted = try mount(NavigationStack { YourAISettingsScreen(model: model) }.environmentObject(model))
         defer { mounted.close() }
 
         for tile in [AIBriefJob.Tile.newShows, .crashCourse] {

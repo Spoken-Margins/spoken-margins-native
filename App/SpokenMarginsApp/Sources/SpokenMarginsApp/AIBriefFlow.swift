@@ -761,8 +761,7 @@ struct AIBriefFlow: View {
                                 .frame(width: 56, height: 56)
                                 .overlay {
                                     Image(systemName: "square.stack")
-                                        .font(.title3)
-                                        .glyphFitsItsSlot()
+                                        .slotGlyphFont(20)
                                         .foregroundStyle(AppColors.evergreen)
                                 }
                                 .accessibilityHidden(true)

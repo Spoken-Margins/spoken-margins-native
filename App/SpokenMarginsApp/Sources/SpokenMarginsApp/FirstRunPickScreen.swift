@@ -368,8 +368,7 @@ struct FirstRunTile: View {
 
     private func badge(systemName: String, tint: Color) -> some View {
         Image(systemName: systemName)
-            .font(.caption.weight(.semibold))
-            .glyphFitsItsSlot()
+            .slotGlyphFont(12, weight: .semibold)
             .foregroundStyle(tint)
             .frame(width: 28, height: 28)
             .background(AppColors.panel, in: Circle())

@@ -281,7 +281,7 @@ struct ScreenshotMarginsHelp: View {
                         Text(step.text).font(.subheadline)
                     } icon: {
                         Image(systemName: Self.symbol(step.glyph))
-                            .glyphFitsItsSlot()
+                            .slotGlyphFont(17)
                             .foregroundStyle(AppColors.onEvergreen)
                             .frame(width: 26, height: 26)
                             .background(Self.tile(step.glyph), in: RoundedRectangle(cornerRadius: 6))

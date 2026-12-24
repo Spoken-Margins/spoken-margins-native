@@ -351,16 +351,14 @@ private struct GoodPartsStopRow: View {
         switch answer?.state.badge {
         case nil:
             Text("\(row.number)")
-                .font(.footnote.weight(.bold))
-                .glyphFitsItsSlot()
+                .slotGlyphFont(13, weight: .bold)
                 .foregroundStyle(.white)
                 .frame(width: 26, height: 26)
                 .background(AppColors.plum, in: Circle())
         case .filledCheck?:
             Image(systemName: "checkmark")
                 .accessibilityHidden(true) // the row's label says "✓ …" in words
-                .font(.footnote.weight(.bold))
-                .glyphFitsItsSlot()
+                .slotGlyphFont(13, weight: .bold)
                 .foregroundStyle(.white)
                 .frame(width: 26, height: 26)
                 .background(AppColors.plum, in: Circle())
