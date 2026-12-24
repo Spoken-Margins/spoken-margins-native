@@ -6,10 +6,8 @@ import com.spokenmargins.bridge.SwiftCore
 import com.spokenmargins.contracts.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -26,7 +24,8 @@ import java.io.File
  * when the listener asks to add that one thing.
  */
 class SwiftFollowingRepository(private val context: Context, private val importer: Importer) : FollowingRepository {
-    private val revision = MutableStateFlow(0)
+    /** Moves on every write to the Library, ours or another repository's. */
+    private val revision = StoreChanges.version
     private val refreshing = Mutex()
 
     private val state: Flow<State> = revision.map {
@@ -256,7 +255,7 @@ class SwiftFollowingRepository(private val context: Context, private val importe
 
     // The bridge
 
-    private fun reload() = revision.update { it + 1 }
+    private fun reload() = StoreChanges.changed()
 
     private suspend fun isPaperList(id: String) = call<State>("following.state").sources.any { it.id == id && it.isPaperList }
 

@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
 
 /** Every Following screen in light, dark and at 200% font size, into build/outputs/roborazzi. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w400dp-h880dp-xhdpi")
+@Config(qualifiers = "w400dp-h880dp-xhdpi")
 class FollowingScreenshots {
     @get:Rule val compose = createComposeRule()
 

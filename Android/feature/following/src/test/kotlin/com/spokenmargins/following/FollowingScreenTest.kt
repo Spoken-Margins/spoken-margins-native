@@ -21,7 +21,7 @@ import java.time.Instant
 import java.time.ZoneId
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w400dp-h880dp-xhdpi")
+@Config(qualifiers = "w400dp-h880dp-xhdpi")
 class FollowingScreenTest {
     @get:Rule val compose = createComposeRule()
     private val services = FakeServices()

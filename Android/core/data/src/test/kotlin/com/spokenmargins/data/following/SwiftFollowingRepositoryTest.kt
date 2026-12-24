@@ -5,7 +5,13 @@ import com.spokenmargins.bridge.SwiftCore
 import com.spokenmargins.contracts.ImportRequest
 import com.spokenmargins.contracts.ImportResult
 import com.spokenmargins.contracts.Importer
+import com.spokenmargins.contracts.StoreChanges
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -20,7 +26,6 @@ import java.io.File
 
 /** The repository against the real Swift core, so a field renamed on either side fails here. */
 @RunWith(RobolectricTestRunner::class)
-@org.robolectric.annotation.Config(sdk = [36])
 class SwiftFollowingRepositoryTest {
     @get:Rule val folder = TemporaryFolder()
     private val importer = object : Importer {
@@ -59,6 +64,24 @@ class SwiftFollowingRepositoryTest {
         assertEquals(emptyList<Any>(), repository.sources.first())
         val exported = File(repository.exportOpml())
         assertEquals(true, exported.readText().contains("<opml"))
+    }
+
+    @Test fun aWriteAnywhereInTheLibraryIsReadAgain() = runBlocking<Unit> {
+        val seen = java.util.concurrent.CopyOnWriteArrayList<List<String>>()
+        val watching = launch(Dispatchers.Default) { repository.collections.collect { lists -> seen += lists.map { it.name } } }
+        pollFor { seen.size == 1 }
+        SwiftCore.call<JsonObject, JsonObject>("following.lists.create", JsonObject(mapOf("name" to JsonPrimitive("Elsewhere"))))
+        StoreChanges.changed()
+        pollFor { seen.lastOrNull() == listOf("Elsewhere") }
+        watching.cancel()
+    }
+
+    private fun pollFor(done: () -> Boolean) {
+        val deadline = System.nanoTime() + 20_000_000_000
+        while (!done()) {
+            check(System.nanoTime() < deadline) { "never happened" }
+            Thread.sleep(10)
+        }
     }
 
     @Test fun theRulesAndHiddenShowsRead() = runTest {

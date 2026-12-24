@@ -10,6 +10,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.spokenmargins.bridge.SwiftCore
 import com.spokenmargins.bridge.SwiftCoreException
+import com.spokenmargins.contracts.StoreChanges
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.util.concurrent.TimeUnit
@@ -21,6 +22,7 @@ class FollowingRefresh(context: Context, parameters: WorkerParameters) : Corouti
         val input = JsonObject(mapOf("force" to JsonPrimitive(false), "firstScreenOnly" to JsonPrimitive(false)))
         SwiftCore.call<JsonObject, JsonObject>("following.refresh", input)
         SwiftCore.call<JsonObject, JsonObject>("following.papers.refresh", input)
+        StoreChanges.changed()
         Result.success()
     } catch (error: SwiftCoreException) {
         Result.retry()
