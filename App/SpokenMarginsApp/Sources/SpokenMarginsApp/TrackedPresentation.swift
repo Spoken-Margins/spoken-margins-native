@@ -26,7 +26,7 @@ extension View {
     ) -> some View {
         let place = PresentationLedger.place(fileID: fileID, line: line)
         return sheet(isPresented: isPresented, onDismiss: onDismiss) {
-            content().trackedPresentation(place: place)
+            content().presentedScreenStyle().trackedPresentation(place: place)
         }
     }
 
@@ -39,7 +39,7 @@ extension View {
     ) -> some View {
         let place = PresentationLedger.place(fileID: fileID, line: line)
         return sheet(item: item, onDismiss: onDismiss) { presented in
-            content(presented).trackedPresentation(place: place, item: String(describing: presented.id))
+            content(presented).presentedScreenStyle().trackedPresentation(place: place, item: String(describing: presented.id))
         }
     }
 
@@ -52,7 +52,7 @@ extension View {
     ) -> some View {
         let place = PresentationLedger.place(fileID: fileID, line: line)
         return fullScreenCover(isPresented: isPresented, onDismiss: onDismiss) {
-            content().trackedPresentation(place: place)
+            content().presentedScreenStyle().trackedPresentation(place: place)
         }
     }
 
@@ -65,9 +65,20 @@ extension View {
     ) -> some View {
         let place = PresentationLedger.place(fileID: fileID, line: line)
         return fullScreenCover(item: item, onDismiss: onDismiss) { presented in
-            content(presented).trackedPresentation(place: place, item: String(describing: presented.id))
+            content(presented).presentedScreenStyle().trackedPresentation(place: place, item: String(describing: presented.id))
         }
     }
+}
+
+extension View {
+    /// Starts a presented screen from the system's text colour, not its presenter's (#6900).
+    ///
+    /// SwiftUI hands a sheet or cover its presenter's environment, foreground style included. The friend's arrival
+    /// preview is drawn dark with `.foregroundStyle(.white)` on its list, and the Shared Margin sheet a row opens
+    /// inherited the white onto its light background: every line but the title was white on white. Every
+    /// presentation goes through the wrappers above, so resetting the style here covers every screen, including
+    /// ones not written yet. A screen that wants white, or a scheme of its own, still sets it on its own content.
+    func presentedScreenStyle() -> some View { foregroundStyle(.primary) }
 }
 
 extension View {

@@ -60,6 +60,14 @@ class TrackedPresentationTests(unittest.TestCase):
         self.assertEqual(len(re.findall(r"\.trackedPresentation\(place: place", text)), 4, "every form puts the tracking modifier on the content")
         self.assertIn("modifier(PresentationTracking(", text, "and it is the one modifier that reports")
 
+    def test_every_form_resets_the_presenters_text_colour(self):
+        # #6900: the friend's arrival preview sets .foregroundStyle(.white) on its dark list, and the Shared Margin sheet
+        # a row opens inherited it onto a light background (white on white). Each form starts its screen from .primary.
+        text = _code((next(APP.rglob(HOME))).read_text())
+        self.assertEqual(len(re.findall(r"\.presentedScreenStyle\(\)\.trackedPresentation\(place: place", text)), 4,
+                         "every sheet and cover form resets the inherited foreground style (#6900)")
+        self.assertRegex(text, r"func presentedScreenStyle\(\) -> some View \{ foregroundStyle\(\.primary\) \}")
+
     def test_the_app_actually_uses_the_wrapper(self):
         used = sum(len(re.findall(r"\.tracked(?:Sheet|FullScreenCover)\(", _code(text))) for text in app_sources().values())
         self.assertGreaterEqual(used, 40, "the app presents 43 sheets and covers (#4337); a scan that finds none has lost its way")
