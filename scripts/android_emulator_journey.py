@@ -143,21 +143,47 @@ class Journey:
     def session(self):
         return playback(shell("dumpsys", "media_session"))
 
-    def playing(self, at_least=0, seconds=300):
-        """Waits until the player is PLAYING at or past `at_least` ms and returns the position."""
+    def state(self, wanted, seconds=300):
+        """Waits for the player to reach `wanted` and returns the position it published then."""
         end = time.monotonic() + seconds
         now = None
         while time.monotonic() < end:
             now = self.session()
-            if now and now[0] == "PLAYING" and now[1] >= at_least:
+            if now and now[0] == wanted:
                 return now[1]
             time.sleep(1)
-        raise Failed(f"The player never reached PLAYING at {at_least} ms or later; last seen: {now}")
+        raise Failed(f"The player never reached {wanted}; last seen: {now}")
+
+    def pause(self):
+        """Pauses and returns where the player is. A media key, not the button, which would toggle."""
+        shell("input", "keyevent", "KEYCODE_MEDIA_PAUSE")
+        return self.state("PAUSED", seconds=30)
+
+    def play(self):
+        shell("input", "keyevent", "KEYCODE_MEDIA_PLAY")  # does nothing if it is already playing
+        self.state("PLAYING")
+
+    def played_to(self, target, seconds=300):
+        """Plays until the player has got to `target` ms, and leaves it paused there.
+
+        While it plays, the media session keeps repeating the position it last published, so it is read on a pause.
+        """
+        end = time.monotonic() + seconds
+        while True:
+            self.play()
+            time.sleep(10)
+            place = self.pause()
+            if place >= target:
+                return place
+            if time.monotonic() > end:
+                raise Failed(f"Playback stayed at {place} ms and never got to {target} ms")
 
     def moves(self):
-        first = self.playing()
-        later = self.playing(at_least=first + 3_000, seconds=120)
+        self.state("PLAYING")
+        first = self.pause()
+        later = self.played_to(first + 3_000, seconds=120)
         self.say(f"Playing: position moved from {first} ms to {later} ms")
+        self.play()
 
     def open_app(self):
         shell("am", "start", "-W", "-n", MAIN)
@@ -190,15 +216,8 @@ class Journey:
         self.shot("saved")
 
         self.say("4. Close and reopen")
-        if self.session() and self.session()[0] != "PLAYING":
-            self.tap("Play")
-        self.playing(at_least=PLACE_MS)
-        shell("input", "keyevent", "KEYCODE_MEDIA_PAUSE")
+        place = self.played_to(PLACE_MS)
         time.sleep(5)  # the place is written on pause, and nothing on screen says when
-        now = self.session()
-        if not now or now[0] != "PAUSED":
-            raise Failed(f"The player did not pause; last seen: {now}")
-        place = now[1]
         self.say(f"Closing the app at {place} ms")
         shell("input", "keyevent", "KEYCODE_HOME")
         time.sleep(2)
@@ -215,12 +234,14 @@ class Journey:
         self.tap("Library")
         self.tap(re.escape(TITLE))
         self.tap("Continue")  # "Start listening" here would mean the place was lost
-        resumed = self.playing()
+        self.state("PLAYING")
+        resumed = self.pause()
         # The narration's clock is estimated up to where it starts, so the two readings differ; the start does not pass.
         if resumed < place * 0.6:
             raise Failed(f"Playback came back at {resumed} ms, but the app was closed at {place} ms")
         self.say(f"Resumed at {resumed} ms")
         self.shot("resumed")
+        self.play()
         self.moves()
 
 

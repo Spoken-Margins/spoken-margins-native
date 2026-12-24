@@ -1,5 +1,7 @@
 """The emulator journey's two readers: the media session dump and the screen dump (android-emulator.yml)."""
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from scripts import android_emulator_journey as journey
 
@@ -30,6 +32,41 @@ class PlaybackTests(unittest.TestCase):
         # The other app is playing; ours has no state at all.
         self.assertIsNone(self.read("null"))
         self.assertIsNone(journey.playback(""))
+
+
+class MovingTests(unittest.TestCase):
+    """A player that, like the app's, publishes its position only when it starts or pauses."""
+
+    def journey(self, ms_per_wait):
+        player = {"state": "PLAYING", "at": 0, "published": 0}
+        run = journey.Journey(Path("unused"))
+        run.say = lambda words: None
+        run.session = lambda: (player["state"], player["published"])
+
+        def key(*args, **_):
+            state = {"KEYCODE_MEDIA_PAUSE": "PAUSED", "KEYCODE_MEDIA_PLAY": "PLAYING"}[args[-1]]
+            player.update(state=state, published=player["at"])
+
+        def sleep(_):
+            if player["state"] == "PLAYING":
+                player["at"] += ms_per_wait
+
+        clock = iter(range(0, 100_000, 20))
+        for patch in (mock.patch.object(journey, "shell", key), mock.patch.object(journey.time, "sleep", sleep),
+                      mock.patch.object(journey.time, "monotonic", lambda: next(clock))):
+            patch.start()
+            self.addCleanup(patch.stop)
+        return run, player
+
+    def test_a_position_published_only_on_a_pause_still_counts_as_moving(self):
+        run, player = self.journey(ms_per_wait=10_000)
+        run.moves()
+        self.assertEqual(player["state"], "PLAYING")
+
+    def test_sound_that_never_advances_fails(self):
+        run, _ = self.journey(ms_per_wait=0)
+        with self.assertRaisesRegex(journey.Failed, "stayed at 0 ms"):
+            run.moves()
 
 
 class ScreenTests(unittest.TestCase):
