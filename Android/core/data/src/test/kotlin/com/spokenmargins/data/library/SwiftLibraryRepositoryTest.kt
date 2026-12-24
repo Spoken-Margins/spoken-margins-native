@@ -106,6 +106,12 @@ class SwiftLibraryRepositoryTest {
         assertEquals(listOf(second, first), made.itemIds)
         library.saveCollection(made.id, "Harbour", listOf(first))
         assertEquals(listOf("Harbour"), library.collections.first { it.singleOrNull()?.name == "Harbour" }.map { it.name })
+        library.saveCollection(made.id, "Harbour", listOf(first, second))
+        library.setAssignment(made.id, second)
+        val set = library.collections.first { it.singleOrNull()?.assignmentItemId == second }.single()
+        assertEquals(listOf(second, first), set.itemIds)
+        library.saveCollection(made.id, "Harbour", listOf(first))
+        library.collections.first { it.singleOrNull()?.let { c -> c.itemIds == listOf(first) && c.assignmentItemId == null } == true }
         library.deleteCollection(made.id)
         library.collections.first { it.isEmpty() }
         assertEquals(2, items { it.size == 2 }.size)
@@ -121,6 +127,7 @@ class SwiftLibraryRepositoryTest {
         assertEquals(1.5f, place.speed)
         assertEquals(saved.sessionId, place.sessionId)
         assertTrue(places.sessions(id).single().percent > 0)
+        assertEquals(20, places.sessions(id).single().charStart)
         assertTrue(library.item(id).first()!!.progress!! > 0f)
         assertEquals(id, library.text(id)!!.itemId)
     }
