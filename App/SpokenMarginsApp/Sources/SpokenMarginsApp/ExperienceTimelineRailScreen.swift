@@ -108,6 +108,7 @@ struct ExperienceTimelineRailScreen: View {
                 .frame(maxWidth: 760)
                 .frame(maxWidth: .infinity)
             }
+            .closesMarkStripOnScroll()
             .scrollDismissesKeyboard(.interactively)
             .background(onReturnToPlayback == nil ? AppColors.bone : AppColors.listeningBackground)
             .safeAreaInset(edge: .top, spacing: 0) {
@@ -580,7 +581,7 @@ struct ExperienceTimelineRailScreen: View {
             let position = InterjectionPositionPresentation.sortPercent(for: mark, durationMs: item.mediaDurationMs)
             result.append(TimelineRailEntry(
                 id: "mark.\(mark.id)", position: position, rank: 1, provenance: .myMargin,
-                title: mark.mark?.markedText.map { "“\($0)”" } ?? "The words aren't in yet.",
+                title: MarkText.line(mark),
                 detail: "", action: .mark(mark),
                 precisePosition: preciseSourcePosition(mark, in: item, durationMs: knownDuration),
                 positionLabel: TimelinePositionLabel.label(kind: kind, startMs: mark.anchor.mediaTimeMs, percent: position),

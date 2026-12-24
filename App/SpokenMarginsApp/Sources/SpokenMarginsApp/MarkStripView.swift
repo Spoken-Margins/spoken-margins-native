@@ -27,6 +27,7 @@ struct MarkStripSlot: View {
             center.strip = nil
         }
         .onChange(of: model.snapshot.isRecording) { _, recording in if recording { center.strip = nil } }
+        .onChange(of: model.writtenMarginDraft != nil) { _, writing in if writing { center.strip = nil } }
     }
 
     private func strip(_ mark: Interjection) -> some View {
@@ -78,4 +79,29 @@ struct MarkStripSlot: View {
             }
         }
     }
+}
+
+/// Design B: scrolling the pane closes the strip, and what floats under it hides while it is up, keeping its place.
+private struct ClosesMarkStripOnScroll: ViewModifier {
+    @EnvironmentObject private var model: Gate1AppModel
+
+    func body(content: Content) -> some View {
+        content.onScrollPhaseChange { _, phase in
+            if phase == .interacting, model.markCenter.strip != nil { model.markCenter.strip = nil }
+        }
+    }
+}
+
+private struct HiddenUnderMarkStrip: ViewModifier {
+    @ObservedObject var center: MarkCenter
+
+    func body(content: Content) -> some View {
+        content.opacity(center.strip == nil ? 1 : 0).allowsHitTesting(center.strip == nil)
+            .accessibilityHidden(center.strip != nil)
+    }
+}
+
+extension View {
+    func closesMarkStripOnScroll() -> some View { modifier(ClosesMarkStripOnScroll()) }
+    func hiddenUnderMarkStrip(_ center: MarkCenter) -> some View { modifier(HiddenUnderMarkStrip(center: center)) }
 }

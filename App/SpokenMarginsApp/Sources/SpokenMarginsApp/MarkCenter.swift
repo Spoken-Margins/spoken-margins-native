@@ -92,6 +92,12 @@ enum MarkText {
         }
     }
 
+    /// A mark's line in a list, when it has no passage yet or never will.
+    static func line(_ mark: Interjection) -> String {
+        if let text = mark.mark?.markedText { return "“\(text)”" }
+        return mark.anchorContextStatus == .unavailable ? "No words for this one." : "The words aren't in yet."
+    }
+
     static func name(_ stance: MarkStance?) -> String { stance?.title ?? "Marked" }
 
     static func question(_ stance: MarkStance?) -> String {

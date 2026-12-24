@@ -13,7 +13,7 @@ struct MarkRowView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Label("\(MarkText.name(mark.mark?.stance)) · \(MarkText.place(mark))", systemImage: MarkText.glyph(mark.mark?.stance))
                     .font(.caption.weight(.semibold))
-                Text(mark.mark?.markedText.map { "“\($0)”" } ?? "The words aren't in yet.")
+                Text(MarkText.line(mark))
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
             }
@@ -114,13 +114,19 @@ struct MarkRoundCard: View {
     @EnvironmentObject private var model: Gate1AppModel
     let offered: [Interjection]
 
+    private var countLine: String {
+        let weekAgo = Date().addingTimeInterval(-MarkRound.gap)
+        let when = offered.contains { $0.createdAt > weekAgo } ? "from this week" : "from earlier"
+        return "\(offered.count == 1 ? "1 mark" : "\(offered.count) marks") \(when)"
+    }
+
     var body: some View {
         if !offered.isEmpty {
             Button { model.openQuestions(offered, countsAsRound: true, fromPlayer: false) } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("What did you mean?").font(.headline)
-                        Text(offered.count == 1 ? "1 mark" : "\(offered.count) marks").font(.subheadline)
+                        Text(countLine).font(.subheadline)
                     }
                     Spacer()
                     ForEach(Array(Set(offered.map { MarkText.glyph($0.mark?.stance) })).sorted(), id: \.self) {
@@ -153,18 +159,18 @@ struct MarkRoundHost: ViewModifier {
                 decide()
                 model.refreshMarks()
             }
-            .onChange(of: center.loaded) { _, _ in decide() }
             .onChange(of: center.askable) { _, marks in
                 guard decided else { return }
                 offered = offered.compactMap { kept in marks.first { $0.id == kept.id && $0.mark?.leftAt == nil } }
             }
     }
 
-    /// Once per visit, on the first draw when the marks are already read.
+    /// Once per visit, on the first draw: marks not read by then wait for the next visit, so no row arrives late and
+    /// pushes Play (#6478).
     private func decide() {
-        guard !decided, center.loaded else { return }
+        guard !decided else { return }
         decided = true
-        offered = center.offeredRound
+        offered = center.loaded ? center.offeredRound : []
     }
 }
 

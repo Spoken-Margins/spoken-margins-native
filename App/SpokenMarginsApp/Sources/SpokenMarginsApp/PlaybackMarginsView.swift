@@ -70,6 +70,7 @@ struct PlaybackMarginsView: View {
             // The filing chips show for the whole visit or not at all (#6061, #6478).
             .environment(\.marginFilingScreen, Self.filingScreen(source.itemId))
         }
+        .closesMarkStripOnScroll()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("margins.screen")
         .followsPlaybackClock(model.playbackClock, tick: $playbackTick)

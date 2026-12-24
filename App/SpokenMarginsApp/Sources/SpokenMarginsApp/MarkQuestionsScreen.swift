@@ -11,7 +11,8 @@ struct MarkQuestionsScreen: View {
 
     @StateObject private var passage = MarkPassagePlayer()
     @State private var index = 0
-    @State private var answered = 0
+    /// The Margins made this round, as the end screen lists them.
+    @State private var made: [String] = []
     @State private var writing = false
     @State private var text = ""
     @State private var recording = false
@@ -129,7 +130,7 @@ struct MarkQuestionsScreen: View {
                 .accessibilityLabel(chosen ? "Marked line: \(line.text)" : line.text)
             }
         } else {
-            Text(mark.anchorContextStatus == .unavailable ? "No words for this one." : "The words aren't in yet.")
+            Text(MarkText.line(mark))
                 .foregroundStyle(AppColors.secondaryText)
         }
     }
@@ -172,11 +173,18 @@ struct MarkQuestionsScreen: View {
 
     private var end: some View {
         VStack(spacing: 16) {
-            Spacer()
-            Text("That's all \(round.marks.count)").font(.system(.title, design: .serif))
-            if answered > 0 { Text(answered == 1 ? "1 new Margin" : "\(answered) new Margins") }
-            if round.marks.count > answered { Text("\(round.marks.count - answered) left as marks") }
-            Spacer()
+            ScrollView {
+                VStack(spacing: 12) {
+                    Text("That's all \(NumberFormatter.localizedString(from: round.marks.count as NSNumber, number: .spellOut))")
+                        .font(.system(.title, design: .serif))
+                    ForEach(Array(made.enumerated()), id: \.offset) { _, words in
+                        Text(words).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if round.marks.count > made.count { Text("\(round.marks.count - made.count) left as marks") }
+                }
+                .padding(.top, 24)
+                .frame(maxWidth: .infinity)
+            }
             let more = MarkRound.waiting(center.askable, now: Date())
                 .filter { waiting in !round.marks.contains { $0.id == waiting.id } }
             if round.countsAsRound, !more.isEmpty {
@@ -197,7 +205,7 @@ struct MarkQuestionsScreen: View {
         if recording {
             recording = false
             if model.finishSpokenAnswer(to: mark) {
-                answered += 1
+                made.append("Voice Margin · \(MarkText.place(mark))")
                 next()
             }
             return
@@ -221,7 +229,7 @@ struct MarkQuestionsScreen: View {
     private func save(_ mark: Interjection) {
         guard model.answerMark(mark, text: text) else { return }
         AppHaptics.play(.saved)
-        answered += 1
+        made.append(text)
         next()
     }
 

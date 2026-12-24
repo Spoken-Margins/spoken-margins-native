@@ -256,6 +256,20 @@ extension SilentMarkTests {
         XCTAssertEqual(waiting, [])
     }
 
+    func testAMarkOnAnItemInRecentlyDeletedIsNeitherListedNorAskedAbout() throws {
+        let store = try makeStore(), clock = Clock()
+        let (engine, _) = try playingEngine(store, clock: clock)
+        let mark = try engine.markPlace()
+        try engine.savePointAnswer(itemId: "article", replyTo: pointLink, stance: .question, quote: "",
+                                   startChar: 0, mediaTimeMs: nil, durationMs: nil)
+        try store.moveItemToTrash(id: "article")
+        XCTAssertEqual(try store.loadUnansweredMarks(), [])
+        XCTAssertEqual(try store.loadStopAnswers(), [])
+        try store.restoreItem(id: "article")
+        XCTAssertEqual(try store.loadUnansweredMarks().map(\.id), [mark.id])
+        XCTAssertEqual(try store.loadStopAnswers().count, 1)
+    }
+
     func testDeletingThenUndoingATappedPointLeavesItAMargin() throws {
         let store = try makeStore(), clock = Clock()
         let (engine, _) = try playingEngine(store, clock: clock)

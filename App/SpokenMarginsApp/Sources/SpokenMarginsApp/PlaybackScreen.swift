@@ -211,6 +211,7 @@ struct PlaybackScreen: View {
                 .frame(maxWidth: .infinity, alignment: .top)
             }
             .scrollBounceBehavior(.always)
+            .closesMarkStripOnScroll()
             .accessibilityIdentifier("playback.now.transcriptScroll")
         }
         .id("podcast-transcript-\(model.selectedItem.id)")
@@ -404,6 +405,7 @@ struct PlaybackScreen: View {
         .onScrollPhaseChange { _, phase in
             // Only a finger still on the screen can pull past the bottom into Timeline (#4816).
             timelinePull.tracker.dragChanged(isDragging: phase == .interacting)
+            if phase == .interacting, model.markCenter.strip != nil { model.markCenter.strip = nil }
             switch phase {
             case .interacting, .decelerating: nowScene.listenerScrolled()
             case .idle: nowScene.scrollCameToRest()
@@ -576,7 +578,7 @@ struct PlaybackScreen: View {
             dockHidden: timelineDock.hidesDock, onNow: selectedPane == .now)) : 0, for: .scrollContent)
         .overlay(alignment: .bottomTrailing) {
             if pillDrawnOverPane {
-                NextMarginPill()
+                NextMarginPill().hiddenUnderMarkStrip(model.markCenter)
             }
         }
         // Behind its own `AnyView`, like the pane's other deep subtrees (#5993).
