@@ -22,6 +22,8 @@ struct ImportInboxEntry: Identifiable, Hashable {
     let title: String
     let source: String
     let reason: String
+    /// The plain `http` page a link was shared as, for "Open in Safari" (#6533).
+    var safariAddress: String? = nil
 }
 
 enum SourceFileImportError: LocalizedError {

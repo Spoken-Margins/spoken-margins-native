@@ -838,7 +838,9 @@ final class SourceLinkImportTests: XCTestCase {
         // https link. With no file or bytes anywhere, that link must still be handed off.
         XCTAssertEqual(SourceLinkShareRepresentation.pdfFallbackLink(from: Self.pmcPDFURL as NSURL), Self.pmcPDFURL)
         XCTAssertNil(SourceLinkShareRepresentation.pdfFallbackLink(from: URL(fileURLWithPath: "/tmp/shared.pdf")))
-        XCTAssertNil(SourceLinkShareRepresentation.pdfFallbackLink(from: URL(string: "http://example.com/report.pdf")))
+        let plain = URL(string: "http://example.com/report.pdf")!
+        XCTAssertEqual(SourceLinkShareRepresentation.pdfFallbackLink(from: plain as NSURL), plain) // #6533
+        XCTAssertNil(SourceLinkShareRepresentation.pdfFallbackLink(from: URL(string: "ftp://example.com/report.pdf")))
         XCTAssertNil(SourceLinkShareRepresentation.pdfFallbackLink(from: Data("%PDF-1.7".utf8)))
 
         let pdfOnly = NSItemProvider()

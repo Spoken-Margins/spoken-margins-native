@@ -82,6 +82,8 @@ public enum SharedMarginPlacementWording {
         case .recipientConfirmed:
             return confirmed
         case .exactEdition, .articleTextVerified, .transcriptVerified, .acousticVerified, .fused:
+            // A one-sided transcript guess (#6398) is placed, but roughly.
+            if resolution.isApproximatePlacement { return approximate }
             if resolution.localStartChar != nil, let paragraph, paragraph > 0 { return "Near paragraph \(paragraph)" }
             return placed
         }

@@ -59,13 +59,29 @@ public enum QuoteHeardMatch {
         return result
     }
 
+    /// Heard words already split into tokens, so one transcript serves many quotes (a link list's stops) without
+    /// tokenizing it again for each.
+    public struct HeardTokens: Sendable {
+        let tokens: [(token: String, startMs: Int)]
+
+        public init(_ heard: [Word]) {
+            var result: [(token: String, startMs: Int)] = []
+            for word in heard {
+                for token in QuoteHeardMatch.tokens(word.text) { result.append((token, word.startMs)) }
+            }
+            tokens = result
+        }
+    }
+
     public static func find(quote: String, in heard: [Word]) -> Outcome {
+        guard tokens(quote).count >= minQuoteTokens else { return .tooShort }
+        return find(quote: quote, in: HeardTokens(heard))
+    }
+
+    public static func find(quote: String, in heard: HeardTokens) -> Outcome {
         let quoteTokens = tokens(quote)
         guard quoteTokens.count >= minQuoteTokens else { return .tooShort }
-        var heardTokens: [(token: String, startMs: Int)] = []
-        for word in heard {
-            for token in tokens(word.text) { heardTokens.append((token, word.startMs)) }
-        }
+        let heardTokens = heard.tokens
         guard !heardTokens.isEmpty else { return .notHeard }
         let firstMs = heardTokens[0].startMs
         let n = quoteTokens.count

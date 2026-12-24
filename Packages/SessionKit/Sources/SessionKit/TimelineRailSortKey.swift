@@ -30,4 +30,26 @@ public struct TimelineRailSortKey: Comparable, Equatable, Sendable {
         guard let position, position >= 0, let length, length > 0 else { return nil }
         return min(100, Double(position) / Double(length) * 100)
     }
+
+    /// Every publisher chapter id starts with this (`SessionEngine.publisherChapterId`).
+    public static let publisherChapterIdPrefix = "ch-publisher-"
+
+    /// The chapters whose `startChar` is a place in the text. A publisher chapter's is its index (#6892), so a reader that
+    /// asks which chapter a character falls in must leave those out, or every character reads as the last one.
+    public static func placedInText(_ chapters: [Chapter]) -> [Chapter] {
+        chapters.filter { !$0.id.hasPrefix(publisherChapterIdPrefix) }
+    }
+
+    /// Where a chapter header sorts, on the same scale as the Margins around it (#6892). A podcast's Margins sort by their
+    /// time, so its headers must too. A publisher chapter's percent copy has no place in the text at all: its `startChar`
+    /// is only its index, which sorted all 15 headers of an episode ahead of almost every Margin, so they all fell under
+    /// the last chapter. Such a chapter, and any chapter of an audio item, is placed by its exact start; with no exact
+    /// start or no duration it is nil, and the row sorts by its own percent. Every other chapter sorts by its character.
+    public static func chapterPercent(id: String, startChar: Int, sourceLength: Int, exactStartMs: Int?,
+                                      durationMs: Int?, isAudio: Bool) -> Double? {
+        if isAudio || id.hasPrefix(publisherChapterIdPrefix) {
+            return percent(position: exactStartMs, length: durationMs)
+        }
+        return percent(position: startChar, length: sourceLength)
+    }
 }

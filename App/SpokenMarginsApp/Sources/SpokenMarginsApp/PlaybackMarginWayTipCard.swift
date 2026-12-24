@@ -97,7 +97,7 @@ struct MarginWayTipSlot: View {
     private var isCalm: Bool {
         allowed
             && !model.recordingNavigationIsLocked
-            && model.pinnedMarginCard == nil
+            && !model.marginCardHoldsSlot
             && model.footnoteCard == nil
             && model.draftChanges == nil
             && !speechAsk.isCardShowing(slotIsFree: true)
@@ -170,7 +170,7 @@ struct MarginWayTipSlot: View {
         let stored = UserDefaults.standard.string(forKey: HeadphoneDoublePressAction.storageKey)
         return MarginWayTipContext(
             liveActivitiesOn: liveActivitiesOn,
-            doublePressStillSkips: !HeadphoneDoublePressAction(storedValue: stored).addsMargin,
+            doublePressStillSkips: HeadphoneDoublePressAction(storedValue: stored) == .skipForward,
             isPhone: UIDevice.current.userInterfaceIdiom == .phone,
             watchAppReady: watchAppReady)
     }

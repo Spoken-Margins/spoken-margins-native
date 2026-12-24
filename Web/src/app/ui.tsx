@@ -240,7 +240,7 @@ export function useRelay() {
   const { settings, setSetting } = useData();
   const { askRelay } = useUi();
   return useCallback(
-    async <T,>(read: (relayAllowed: boolean) => Promise<T>, options: { link?: string } = {}): Promise<T> => {
+    async <T,>(read: (relayAllowed: boolean) => Promise<T>, options: { link?: string; /** The server was refused: "Not now" to this pop-up, or off already. */ onDeclined?: () => void } = {}): Promise<T> => {
       const privateLink = options.link !== undefined && looksPrivateFeedLink(options.link);
       try {
         return await read(relayOnFirstRead(settings, privateLink));
@@ -250,13 +250,18 @@ export function useRelay() {
         // be the wrong question, and a "Not now" would be remembered for good.
         if (!navigator.onLine) throw new Error('You’re offline. Connect to the internet and try again.');
         if (whenBlocked(settings) === 'off') {
+          // Off in Settings, or a "Not now" kept from before: refused all the same, with no pop-up.
+          options.onDeclined?.();
           throw new Error('This feed needs our server to read it. Reading feeds through the server is off in Settings.');
         }
         const yes = await askRelay(privateLink);
         const changes = settingsAfterAnswer(settings, yes);
         if (changes.relayAsked !== undefined) await setSetting('relayAsked', changes.relayAsked);
         if (changes.relayAllowed !== undefined) await setSetting('relayAllowed', changes.relayAllowed);
-        if (!yes) throw new Error('Not followed. This feed can only be read through our server.');
+        if (!yes) {
+          options.onDeclined?.();
+          throw new Error('Not followed. This feed can only be read through our server.');
+        }
         return read(true);
       }
     },

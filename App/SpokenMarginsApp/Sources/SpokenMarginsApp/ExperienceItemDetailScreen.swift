@@ -158,7 +158,8 @@ struct ExperienceItemDetailScreen: View {
     private func openCommentExport(original: URL?, document: PDFCommentExportState.Document) {
         let id = model.selectedItem.id
         pdfExport = PDFCommentExportModel(
-            itemId: id, itemTitle: model.selectedItem.title, original: original,
+            itemId: id, itemTitle: model.selectedItem.title,
+            sourceReference: model.selectedItem.externalReference, original: original,
             margins: model.ownMargins(itemId: id), store: model.store, originals: try? model.pdfOriginalStore(),
             document: document)
     }

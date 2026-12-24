@@ -307,6 +307,7 @@ targets:
         NSCalendarsFullAccessUsageDescription: Spoken Margins reads your calendar on this phone to offer a live session when a meeting is about to start, filled in with its name, who is there and the invite's notes. A meeting's name, people and notes go into its session. They leave the phone when you share that session, and the name also goes with its Margins if you send Margins to Readwise or a notes folder.
         NSMicrophoneUsageDescription: Spoken Margins records your spoken Margins while you listen. Recordings stay on your phone unless you choose to share them.
         NSSpeechRecognitionUsageDescription: Spoken Margins turns your spoken Margins into text so you can search and copy them.
+        NSMotionUsageDescription: Notices a nod or shake so you can mark a passage without your hands.
         NSSupportsLiveActivities: true
         UIBackgroundModes:
           - audio
@@ -485,6 +486,9 @@ targets:
       - path: Packages/SessionKit/Sources/SessionKit/ListenerErrorText.swift
       - path: Packages/SessionKit/Sources/SessionKit/ClipboardIntakeClassifier.swift
       - path: Packages/SessionKit/Sources/SessionKit/SharedTextIntake.swift
+      # An http or feed link is handed over as its https address (#6533), and a Safari page with no text says so (#6756).
+      - path: Packages/SessionKit/Sources/SessionKit/SecureWebLink.swift
+      - path: Packages/SessionKit/Sources/SessionKit/PageNothingToHear.swift
       # A meeting transcript file is copied into the App Group unread (#2997): the folder layout and the size sentence,
       # Foundation-only and host-tested in SessionKit, where the app's drain reads the same folder.
       - path: Packages/SessionKit/Sources/SessionKit/TranscriptHandoffFolder.swift

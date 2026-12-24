@@ -58,7 +58,7 @@ private struct SpeechAskCardSlotContent: View {
     /// One slot rule: a friend's Margin card, a footnote card, a locked recording and the guide's done line all keep the slot.
     private var slotIsFree: Bool {
         NowPinnedSlot(
-            friendsMarginCardShowing: model.pinnedMarginCard != nil,
+            friendsMarginCardShowing: model.marginCardHoldsSlot,
             footnoteCardShowing: model.footnoteCard != nil,
             recordingIsLocked: model.recordingNavigationIsLocked,
             guidedStartEnding: guidedStartEnding,
@@ -76,6 +76,8 @@ struct SpeechAskCardInList: View {
     var body: some View {
         if controller.isCardShowing(on: surface, slotIsFree: true) {
             SpeechAskCard(controller: controller, gutter: 0)
+                // The card is white on the player's dark green; these screens are light, so it brings that green along.
+                .background(AppColors.listeningBackground, in: RoundedRectangle(cornerRadius: 12))
                 .padding(.bottom, 12)
         }
     }

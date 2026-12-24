@@ -249,8 +249,9 @@ struct SpokenMarginsApp: App {
         if LiveSessionLinkRouter.shared.handle(url) { return }
         // A list of shows opened from Files or Mail (#4046 PR 5): its import preview, never the Library.
         if OPMLOpenRouter.opens(url), catalogDrawer.openFileImport(url) { return }
-        // A friend's file comes before the first-run drawer (#3291).
-        if ShareLinkURL.isOnShareHost(url)
+        // A friend's file comes before the first-run drawer (#3291). A taster link is on the same hosts but is no
+        // friend's file: it never reports opening or failing to the drawer, so it must not hold the first run back (#6514).
+        if (ShareLinkURL.isOnShareHost(url) && TasterLink(url) == nil)
             || (url.isFileURL && url.pathExtension.lowercased() == SpokenMarginsPackageArchive.fileExtension) {
             catalogDrawer.friendFileArrived()
         }
@@ -279,6 +280,8 @@ struct SpokenMarginsApp: App {
                 .onCompatibleChange(of: scenePhase) { phase in
                     if phase == .active {
                         MainThreadOperationLabels.shared.scoped("scene.active") { model.handleAppBecameActive() }
+                        // Opening the app takes the mark's choices off the Lock Screen card (#6854).
+                        if MarkLockScreenCard.mark != nil { model.showOnMarkCard(nil) }
                         // #4342: Margins to Zotero, a singleton beside the model (never an environment object). It reads
                         // its kept key off the main thread. PaperSourcesState isn't touched here: the quiet check of a key
                         // kept from before #4342 runs when the Zotero page opens, the only place sending can be turned on.

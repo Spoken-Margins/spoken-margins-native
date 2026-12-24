@@ -3167,7 +3167,7 @@
     "design_ref": "#5689 Design 2026-12-02; #5637 Design 2026-12-02"
    },
    "status": "shipped",
-   "notes": "NextMarginPill.swift:4-7. Same job as Skip to your Margins on the item screen; the two sit on different screens. #5803: over the compact dock on Timeline and Margins the pill has a lane of its own, so the list ends above it; it still floats over Now. #5623: on its side, on Timeline and Margins, the pill has a lane in the controls column when it fits whole; it floats over Now, and over the pane when the column has no room. On its side, on Timeline and Margins, the pill outranks the title for the column's room (#5623). Web (#5857): after the last of a sender's Margins, once every one was heard, the pill says 'That was X's last Margin'; a tap hides it, and it waits for the answer row and the app card. Web (#6682): the pill no longer floats; it sits in a lane at the top of the bottom dock whose room is always kept, on Now and Margins, taking turns with the answer row and Sent.",
+   "notes": "NextMarginPill.swift:4-7. Same job as Skip to your Margins on the item screen; the two sit on different screens. #5803: over the compact dock on Timeline and Margins the pill has a lane of its own, so the list ends above it; it still floats over Now. #5623: on its side, on Timeline and Margins, the pill has a lane in the controls column when it fits whole; it floats over Now, and over the pane when the column has no room. On its side, on Timeline and Margins, the pill outranks the title for the column's room (#5623). Web (#5857): after the last of a sender's Margins, once every one was heard, the pill says 'That was X's last Margin'; a tap hides it, and it waits for the answer row and the app card. Web (#6682): the pill no longer floats; it sits in a lane at the top of the bottom dock whose room is always kept, on Now and Margins, taking turns with the answer row and Sent. #6775: counts narration time at 1x on text read aloud on the device, to Margins placed in the text with no time.",
    "role": "step"
   },
   {
@@ -3317,7 +3317,7 @@
     "design_ref": "#4727 Design 2026-11-29"
    },
    "status": "merged-unproven",
-   "notes": "Closed issue. #5552: the source note has no back link into the app, so pkm.linked (back into the app) is not reached. #5553: switches hidden behind a status-looking row.",
+   "notes": "Closed issue. #5552: the source note has no back link into the app, so pkm.linked (back into the app) is not reached. #5553: switches hidden behind a status-looking row. #6356: a folder set up through Grow your notes shows the same switch, last on its page (GrowNotesSteps.swift, GrownNotesDestinationSections.obsidianSection), with no person-notes switch; its row says Obsidian links on or off.",
    "role": "step",
    "distinct_because": "a different destination: an Obsidian vault with links"
   },
@@ -6334,6 +6334,49 @@
    "notes": "The same eight tasters as the drawer (#6005), two at a time by a stable hash of the item, never the item's own site or a page already in the Library (SessionKit FriendEndTasters, Web friend-end-tasters.ts). Last after the reply offer (#5802) and the friend's unheard Margins. The web can't read an article aloud, so there a taster opens the writer's page at the passage (text fragment); the web copy is generated from the site catalog (scripts/gen_web_tasters.py).",
    "role": "step",
    "distinct_because": "for a friend who has finished what they were sent, not a newcomer browsing"
+  },
+  {
+   "id": "taster-app-link",
+   "name": "A friend's web taster opens in the app (taster link)",
+   "job": "hear a taster in the app",
+   "use_cases": [
+    "friends"
+   ],
+   "stage": "new",
+   "shown_from": "new",
+   "needs": [
+    "fr.friend_heard"
+   ],
+   "before": "fr.friend_heard",
+   "after": "c.first_sound",
+   "entry": {
+    "screen": "OUTSIDE_APP",
+    "taps_from_launch": null,
+    "cite": "Gate1AppModel.swift:1888"
+   },
+   "output": {
+    "kind": "in_app",
+    "what": "opens the app on the pack's taster at its passage (catalog drawer's landing); without the app, the writer's page at the passage through Site/t/",
+    "returns_via": null,
+    "terminal": null
+   },
+   "feeds": [
+    "catalog-drawer"
+   ],
+   "fed_by": [],
+   "siblings": [
+    "quote-link-arrival"
+   ],
+   "origin": {
+    "issue": "#6514",
+    "kind": "product",
+    "designed": true,
+    "design_ref": "#6514 Design 2026-12-22"
+   },
+   "status": "armed",
+   "notes": "https://spokenmargins.com/t/#pack=<pack id> (SessionKit TasterLink). The link names a catalog pack, never an address. First PR: the app route (Gate1AppModel+Tasters.swift openTasterLink) and the no-app page Site/t/; nothing points at /t/ yet. Second PR switches #6490's web 'Read from that part' href to it and adds /t/* to the association file, once testers' oldest build carries the route.",
+   "role": "step",
+   "distinct_because": "the friend at the end of a send on the web, who has the app; the drawer is a newcomer browsing in the app"
   }
  ],
  "new_listener_path": {

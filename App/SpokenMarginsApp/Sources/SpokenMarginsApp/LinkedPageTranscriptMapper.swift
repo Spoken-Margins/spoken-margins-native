@@ -36,6 +36,8 @@ enum LinkedPageTranscriptMapper {
         /// Saves the timeline as the item's transcript, on the main actor.
         var attach: @MainActor (TranscriptTimeline, String) async -> Void
         var report: @MainActor (String) -> Void
+        /// The item's publisher transcript on its way: the run waits for it (#6883).
+        var publisherTranscript: PublisherTranscriptHold
         /// A page's own published transcript, when it carries one (#6304): its words without the show notes and pulled
         /// quotes around them, which could line up with the wrong stretch of audio. Nil reads the page as before.
         var pageTranscriptText: @MainActor (URL) async -> String? = { _ in nil }
@@ -50,8 +52,12 @@ enum LinkedPageTranscriptMapper {
     static func resume(itemId: String, services: Services) {
         guard !running.contains(itemId), !settled.contains(itemId) else { return }
         running.insert(itemId)
-        services.report(PodcastTranscriptFollow.liningUpStatus) // a run is going from here until its outcome is reported
         Task {
+            // The run starts after this main-actor turn, so a download or look-up scheduled in the same turn as the open
+            // is seen; while one is on its way nothing is heard and no status says "lining up" (#6883).
+            await services.publisherTranscript.wait(itemId)
+            rerunAfterRun.remove(itemId) // the run below reads whatever changed while it waited
+            services.report(PodcastTranscriptFollow.liningUpStatus) // a run is going from here until its outcome is reported
             let outcome = await run(itemId: itemId, services: services)
             running.remove(itemId)
             if outcome.isVerdict { settled.insert(itemId) }
@@ -154,6 +160,14 @@ enum LinkedPageTranscriptMapper {
                 stopsTheRun: { OfflineFailure.isConnectivity($0) },
                 attempted: { windowCaches.willTranscribe(start: $0) }
             ) { start, lengthMs in
+                // A look-up or download can start under a run already going (a restored episode asks its feed only once
+                // it plays): nothing more is heard until it ends, and nothing at all if it brought the words (#6883).
+                if services.publisherTranscript.isHeld(itemId) {
+                    await services.publisherTranscript.wait(itemId)
+                    if await arrivedMeanwhile(reader, itemId: itemId, publishedText: publishedText) != nil {
+                        throw CancellationError()
+                    }
+                }
                 if let wordsFixture { return wordsFixture.timeline(startMs: start, lengthMs: lengthMs, durationMs: durationMs) }
                 return try await transcriber.transcribeSourceAudioWindow(
                     url: audioURL, itemId: itemId, anchorMediaTimeMs: start, durationMs: durationMs,
@@ -186,6 +200,7 @@ enum LinkedPageTranscriptMapper {
             let probed = Set(probeStarts)
             windows += try await collect(firstPassStarts.filter { !probed.contains($0) })
         } catch {
+            if let arrived = await arrivedMeanwhile(reader, itemId: itemId, publishedText: publishedText) { return arrived }
             if OfflineFailure.isConnectivity(error) { return Outcome(status: "waiting_for_network", isVerdict: false) }
             return Outcome(status: "failed: \(SafeErrorText.describe(error))", isVerdict: false)
         }
@@ -236,19 +251,21 @@ enum LinkedPageTranscriptMapper {
             return Outcome(status: result.alignment.status, isVerdict: true)
         }
 
-        // A feed transcript or a full transcription may have landed meanwhile; it wins. A published transcript lined up
-        // here is replaced only while it is still the untimed one this run read.
-        if let latest = try? await reader.read({ try $0.loadItem(id: itemId) }), latest.transcriptId != nil {
-            let stillUntimed = (try? await reader.read({ try $0.untimedPublishedTranscriptText(itemId: itemId) })) ?? nil
-            guard let publishedText, stillUntimed == publishedText else {
-                // An untimed published transcript that landed meanwhile is lined up on the next open, not settled.
-                let untimedArrived = publishedText == nil && stillUntimed != nil
-                return Outcome(status: PodcastTranscriptFollow.arrivedMeanwhileStatus, isVerdict: !untimedArrived)
-            }
-        }
+        if let arrived = await arrivedMeanwhile(reader, itemId: itemId, publishedText: publishedText) { return arrived }
         await services.attach(timeline, itemId)
         let source = publishedText == nil ? "" : "published transcript "
         return Outcome(status: "attached: \(source)\(result.alignment.status)", isVerdict: true)
+    }
+
+    /// A feed transcript or a full transcription that landed while a run was going; it wins. A published transcript lined
+    /// up by the run is replaced only while it is still the untimed one the run read. Nil when nothing landed.
+    private static func arrivedMeanwhile(_ reader: StoreReader, itemId: String, publishedText: String?) async -> Outcome? {
+        guard let latest = try? await reader.read({ try $0.loadItem(id: itemId) }), latest.transcriptId != nil else { return nil }
+        let stillUntimed = (try? await reader.read({ try $0.untimedPublishedTranscriptText(itemId: itemId) })) ?? nil
+        if let publishedText, stillUntimed == publishedText { return nil }
+        // An untimed published transcript that landed meanwhile is lined up by the next run, not settled.
+        let untimedArrived = publishedText == nil && stillUntimed != nil
+        return Outcome(status: PodcastTranscriptFollow.arrivedMeanwhileStatus, isVerdict: !untimedArrived)
     }
 
     /// No page lined up. That settles the item for this launch whatever the windows heard, so music or a failed read

@@ -4,8 +4,7 @@
 import { PacketError } from '../../packet/errors.ts';
 import { NotAacError } from '../../packet/m4a.ts';
 import { RecordingUnavailableError } from '../../packet/record.ts';
-import { FeedParseError } from '../../sources/feed.ts';
-import { PaidPostNoVoice, PostPageReadRefused, ReadHttpError, ReadTooLarge, RelayNotConfigured, RelayUnreachable } from '../../sources/read.ts';
+import { FeedParseError, PaidPostNoVoice, PostPageReadRefused, ReadHttpError, ReadTooLarge, RelayNotConfigured, RelayUnreachable } from '../../sources/errors.ts';
 import { SearchError } from '../../sources/search-error.ts';
 
 export const MESSAGES = Object.freeze({

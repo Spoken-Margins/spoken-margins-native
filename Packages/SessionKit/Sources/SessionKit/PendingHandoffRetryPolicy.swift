@@ -56,24 +56,58 @@ public enum PendingHandoffRetryPolicy {
 
     /// The transient URL loading code in `error` or an error it wraps, or nil when it isn't a connection failure.
     static func transientCode(_ error: any Error, depth: Int) -> URLError.Code? {
+        urlCode(error, in: transientURLErrorCodes, depth: depth)
+    }
+
+    /// True when `error`, or an error it wraps, says the site can't be opened over https (#6533).
+    public static func isNotSecure(_ error: any Error) -> Bool {
+        if urlCode(error, in: SecureWebLink.notSecureURLErrorCodes, depth: 0) != nil { return true }
+        // An https address that redirects to http: the article read stops it before any load, with its own error.
+        let read = (error as? LinkArticleFallbackError)?.extractorError ?? error
+        return (read as? any SiteNotSecureReporting)?.isSiteNotSecure == true
+    }
+
+    /// The Add sheet's Safari offer for a site that can't be opened over https (#6533), for an address as the listener
+    /// gave it. A feed or an audio file gets none. A certificate or TLS failure offers for any page; a site that doesn't
+    /// answer only when the page was given as plain `http`, which Safari can still open.
+    public static func notSecureOffer(for error: any Error, sharedAs address: String) -> OpenInSafariOffer? {
+        guard !SecureWebLink.isSubscription(address),
+              let link = SecureWebLink(address), !SecureWebLink.isFeedOrAudio(link.url) else { return nil }
+        let safari = link.safariAddress.flatMap { URL(string: $0) }
+        let opens: URL? = if isNotSecure(error) {
+            safari ?? link.url
+        } else if urlCode(error, in: siteDidNotAnswerURLErrorCodes) != nil {
+            safari
+        } else {
+            nil
+        }
+        return opens.map { OpenInSafariOffer(url: $0, reason: SecureWebLink.notSecureOfferReason) }
+    }
+
+    /// The one of `codes` in `error` or an error it wraps.
+    public static func urlCode(_ error: any Error, in codes: Set<URLError.Code>) -> URLError.Code? {
+        urlCode(error, in: codes, depth: 0)
+    }
+
+    private static func urlCode(_ error: any Error, in codes: Set<URLError.Code>, depth: Int) -> URLError.Code? {
         guard depth < 6 else { return nil }
         if let urlError = error as? URLError {
-            return transientURLErrorCodes.contains(urlError.code) ? urlError.code : nil
+            return codes.contains(urlError.code) ? urlError.code : nil
         }
         if let wrapped = error as? LinkArticleFallbackError, let inner = wrapped.extractorError {
-            return transientCode(inner, depth: depth + 1)
+            return urlCode(inner, in: codes, depth: depth + 1)
         }
         let nsError = error as NSError
         if nsError.domain == NSURLErrorDomain {
-            return transientURLErrorCodes.first { $0.rawValue == nsError.code }
+            return codes.first { $0.rawValue == nsError.code }
         }
         if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? any Error,
-           let code = transientCode(underlying, depth: depth + 1) {
+           let code = urlCode(underlying, in: codes, depth: depth + 1) {
             return code
         }
         if let many = nsError.userInfo[multipleUnderlyingErrorsKey] as? [any Error] {
             for inner in many {
-                if let code = transientCode(inner, depth: depth + 1) { return code }
+                if let code = urlCode(inner, in: codes, depth: depth + 1) { return code }
             }
         }
         return nil
@@ -98,6 +132,8 @@ public enum PendingHandoffRetryPolicy {
         storeOutcome: (any Error) -> PendingHandoffOutcome? = { _ in nil }
     ) -> PendingHandoffOutcome {
         if let mapped = storeOutcome(error) { return mapped }
+        // No retry changes a site that can't be opened over https (#6533): fail at once, with words for it.
+        if isNotSecure(error) { return .quarantined(reason: SecureWebLink.notSecureReason) }
         if let code = transientCode(error, depth: 0) {
             guard network == .online else { return .waitingForNetwork }
             if hostNotFoundURLErrorCodes.contains(code) { return .quarantined(reason: hostNotFoundReason) }
@@ -122,6 +158,11 @@ public enum PendingHandoffRetryPolicy {
         guard count > 0 else { return nil }
         return "\(count) link\(count == 1 ? "" : "s") waiting for a connection"
     }
+}
+
+/// An error from outside this module that can say the site can't be opened over https (#6533).
+public protocol SiteNotSecureReporting: Error {
+    var isSiteNotSecure: Bool { get }
 }
 
 /// The link resolved, but to something Spoken Margins can't play (a Spotify-only episode, a page with no audio).

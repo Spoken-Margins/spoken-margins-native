@@ -50,6 +50,11 @@
   letter-spacing: 0.05em;
   vertical-align: 1px;
 }
+.friend-taster-starts {
+  margin-top: 6px !important;
+  font: italic 400 0.95rem/1.4 var(--display);
+  color: var(--ink);
+}
 .friend-taster-go {
   display: flex;
   flex-wrap: wrap;

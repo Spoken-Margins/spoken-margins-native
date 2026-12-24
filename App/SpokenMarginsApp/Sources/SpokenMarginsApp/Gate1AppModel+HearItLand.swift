@@ -83,7 +83,7 @@ extension Gate1AppModel {
     /// The main-thread half of `hearItLandAfterSpokenSave`, once the Margins are read. The listener may have moved on while
     /// the read ran (a new recording, another item), which is the same as the playback not being able to start.
     private func startHearItLandPlayback(savedId: String, itemId: String, among interjections: [Interjection]?) {
-        let clock: MarginMomentClock = snapshot.targetType == TargetType.itemTextTTS.rawValue ? .liveNarration : .media
+        let clock = reviewSourceClock // the one Margin clock choice (#6775)
         guard !snapshot.isRecording, snapshot.itemId == itemId, let interjections,
               let playback = HearItLand.savedPlayback(
                 savedId: savedId, among: interjections, now: Date(), clock: clock, targetMediaTimeMs: snapshot.currentMediaTimeMs,
@@ -113,10 +113,11 @@ extension Gate1AppModel {
     }
 
     /// Called when a written Margin is saved: the card shows, and the event "first Margin heard" fires (#4711, rule 2).
-    func hearItLandAfterWrittenSave(itemId: String, atMs: Int?) {
+    /// `overHeldVoice`: a hands-free save over a friend's held voice (#6414), told to the plan as the spoken save tells it.
+    func hearItLandAfterWrittenSave(itemId: String, atMs: Int?, overHeldVoice: Bool) {
         let plan = HearItLand.plan(
             kind: .written, heardFirstMargin: isOnboardingStepComplete(.heardFirstMargin),
-            hadSavedMarginBefore: isOnboardingStepComplete(.firstInterjection), savedOverHeldVoice: false, sourcePlaysAfterSave: false)
+            hadSavedMarginBefore: isOnboardingStepComplete(.firstInterjection), savedOverHeldVoice: overHeldVoice, sourcePlaysAfterSave: false)
         guard plan == .showWritten else { return }
         HearItLandState.shared.aftermath.wrote(itemId: itemId, atMs: atMs, at: Date())
         noteMarginHeard(MarginHearing(isListenersOwn: true, kind: .written, outcome: .savedAndShown))

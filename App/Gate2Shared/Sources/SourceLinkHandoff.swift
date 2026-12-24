@@ -7,10 +7,10 @@ public enum SourceLinkShareRepresentation {
         return nil
     }
 
-    /// The https link a PDF representation loaded as, instead of a file or bytes. The share
+    /// The web link a PDF representation loaded as, instead of a file or bytes. The share
     /// keeps it only as the last fallback, after every file, PDF and page result (#271).
     public static func pdfFallbackLink(from item: Any?) -> URL? {
-        guard let url = url(from: item), !url.isFileURL, url.scheme?.lowercased() == "https" else { return nil }
+        guard let url = url(from: item), !url.isFileURL, ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { return nil }
         return url
     }
 
@@ -52,6 +52,12 @@ public struct SourceLinkHandoff: Codable, Equatable, Sendable {
     /// its source, as the link route did. Optional and left out when nil, so a build that doesn't know it ignores it and
     /// still imports the file.
     public var sourceAddress: String?
+    /// For a link shared as plain `http` and opened over https (#6533): the page as shared, which the Import Inbox's
+    /// "Open in Safari" opens. Optional and left out when nil.
+    public var safariAddress: String?
+    /// The link was shared as plain `http` (#6533), so the app asks before adding a direct audio file it never fetches
+    /// otherwise. Optional and left out when nil.
+    public var sharedAsPlainHTTP: Bool?
 
     public init(
         id: String,
@@ -59,7 +65,9 @@ public struct SourceLinkHandoff: Codable, Equatable, Sendable {
         inputURL: String,
         sourceSurface: String,
         startSession: Bool = true,
-        sourceAddress: String? = nil
+        sourceAddress: String? = nil,
+        safariAddress: String? = nil,
+        sharedAsPlainHTTP: Bool? = nil
     ) {
         self.id = id
         self.schemaVersion = schemaVersion
@@ -67,6 +75,8 @@ public struct SourceLinkHandoff: Codable, Equatable, Sendable {
         self.sourceSurface = sourceSurface
         self.startSession = startSession
         self.sourceAddress = sourceAddress
+        self.safariAddress = safariAddress
+        self.sharedAsPlainHTTP = sharedAsPlainHTTP
     }
 
     /// A web PDF for the app's remote-PDF import: sent as a PDF by the share
@@ -377,7 +387,9 @@ public struct SourceLinkHandoffStore: @unchecked Sendable {
             inputURL: inputURL,
             sourceSurface: sourceSurface,
             startSession: handoff.startSession,
-            sourceAddress: handoff.sourceAddress
+            sourceAddress: handoff.sourceAddress,
+            safariAddress: handoff.safariAddress,
+            sharedAsPlainHTTP: handoff.sharedAsPlainHTTP
         )
     }
 }

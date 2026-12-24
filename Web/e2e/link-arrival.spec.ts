@@ -1103,6 +1103,10 @@ test('#6490: a friend’s episode heard to its end, every Margin heard, offers �
   await expect(tasters).toBeVisible({ timeout: 15_000 });
   await expect(tasters.getByRole('listitem')).toHaveCount(2);
   await expect(tasters.getByRole('link').first()).toHaveAttribute('href', /#:~:text=/);
+  // Some pages open at the top even with the fragment (Safari on iOS, Substack, #6514): each card names the passage's
+  // opening words so the friend can find it.
+  await expect(tasters.getByText(/^It starts: “.+”$/)).toHaveCount(2);
+  if (process.env.SM_CAPTURE_TASTERS) await tasters.screenshot({ path: process.env.SM_CAPTURE_TASTERS });
   await context.close();
 });
 

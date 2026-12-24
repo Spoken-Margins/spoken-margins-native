@@ -2,15 +2,11 @@
 // (posts whose voice is found later, from the post page, only when the listener taps that post).
 
 import type { Episode, Show } from '../shared/model.ts';
+import { FeedParseError } from './errors.ts';
 import { child, childText, childrenNamed, parseXml } from './xml.ts';
 import type { XmlElement } from './xml.ts';
 
-export class FeedParseError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'FeedParseError';
-  }
-}
+export { FeedParseError };
 
 export interface ParseFeedOptions {
   /** Where the feed was read from. Required for `Show.feedUrl`, and relative links resolve against it. */
@@ -31,7 +27,10 @@ export interface ParseFeedOptions {
 export interface ParsedFeed {
   show: Show;
   episodes: Episode[];
-  /** True when the feed had more items than `maxItems` and the rest were left unread. */
+  /**
+   * True when items may be missing: the feed had more items than `maxItems` and the rest were left unread, or the document
+   * ended before its `</channel>` (a read cut short). A caller that concludes "not in the feed" must check this first (#6545).
+   */
   truncated: boolean;
 }
 
@@ -155,7 +154,8 @@ export function parseFeed(xml: string, options: ParseFeedOptions): ParsedFeed {
   const kind: Show['kind'] = isSubstackFeed(channel, feedUrl) ? 'substack' : 'podcast';
   const id = `feed:${feedUrl}`;
   const itemElements = childrenNamed(channel, 'item');
-  const truncated = itemElements.length > maxItems;
+  // A document that stops before `</channel>` was cut short: what it would have listed next is unknown (#6545).
+  const truncated = itemElements.length > maxItems || !/<\/channel\s*>/i.test(xml);
 
   const siteUrl = resolveWebUrl(childText(channel, 'link'), base);
   const show: Show = {

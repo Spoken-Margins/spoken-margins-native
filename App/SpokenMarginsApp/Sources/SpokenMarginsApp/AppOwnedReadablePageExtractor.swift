@@ -34,6 +34,11 @@ enum ReadablePageExtractionError: Error, LocalizedError, Equatable {
     }
 }
 
+extension ReadablePageExtractionError: SiteNotSecureReporting {
+    /// The https page redirected to http, which the read stops before any load (#6533).
+    var isSiteNotSecure: Bool { self == .pageLeftHTTPS }
+}
+
 /// Loads an article in an ephemeral WebKit data store. Remote scripts and
 /// subresources are blocked; only the app-bundled, pinned Defuddle capture
 /// script executes after the top-level document finishes loading.
@@ -357,7 +362,8 @@ final class AppOwnedReadablePageExtractor: NSObject, WKNavigationDelegate, Reada
     }
 
     private static let semanticFallbackJavaScript = #"""
-    const root = document.querySelector("article") || document.querySelector("main") || document.body;
+    const marked = document.querySelector("article") || document.querySelector("main");
+    const root = marked || document.body;
     if (!root) { return null; }
     const normalize = value => String(value || "").replace(/\s+/g, " ").trim();
     const selector = "h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,table";
@@ -478,7 +484,22 @@ final class AppOwnedReadablePageExtractor: NSObject, WKNavigationDelegate, Reada
     };
     const blocks = Array.from(root.querySelectorAll(selector))
         .filter(element => isBlock(element) && !insideBlock(element));
-    const text = blocks.map(element => {
+    // A page that marks no article: leave out its menus, sidebars and footers (#6901). Same rule as
+    // withoutPageChrome in Tools/BrowserExtraction/browserExtractionCore.mjs.
+    const chrome = 'nav, aside, footer, [role="navigation"], [role="complementary"], [role="contentinfo"], #sidebar, .sidebar';
+    const outside = blocks.filter(element => {
+        for (let node = element; node && node !== root; node = node.parentElement) {
+            if (node.matches(chrome)) { return false; }
+        }
+        return true;
+    });
+    const wordCount = list => list.reduce((sum, element) => sum + readable(element).split(" ").length, 0);
+    const outsideWords = wordCount(outside);
+    const pageTitle = normalize(document.querySelector("meta[property='og:title']")?.getAttribute("content") || document.title);
+    const holdsTitle = outside.some(element => /^h[12]$/i.test(element.tagName)
+        && readable(element) && pageTitle.includes(readable(element)));
+    const kept = !marked && outsideWords >= 150 && (holdsTitle || outsideWords * 2 >= wordCount(blocks)) ? outside : blocks;
+    const text = kept.map(element => {
         const tag = element.tagName.toLowerCase();
         if (tag === "table") { return tableMarkdown(element); }
         const value = readable(element);

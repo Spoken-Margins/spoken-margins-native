@@ -36,7 +36,8 @@ extension Gate1AppModel {
     private func addArticleTaster(_ listing: CatalogTasterListing) async throws -> String {
         let taster = listing.taster
         let itemId: String
-        if let existing = libraryItems.first(where: { Self.sameAddress($0.sourceURL, taster.url) }) {
+        // Text only: an episode's page can have the article's address.
+        if let existing = libraryItems.first(where: { $0.mediaType == "text" && $0.addresses.isPage(taster.url) }) {
             itemId = existing.id
         } else {
             guard let added = try await importSourceLinkInBackground(SourceLinkHandoff(
@@ -52,7 +53,7 @@ extension Gate1AppModel {
         _ = await attachArrivalStops(StopLayerReply(
             by: Self.tasterStopsBy, madeBy: .ai,
             entries: [.init(url: taster.url, title: taster.title, stops: [.init(quote: taster.quote.precomposedStringWithCanonicalMapping, note: taster.note)])]
-        ))
+        ), onItem: itemId)
         if let source = listing.source {
             await seedFollowOffer(itemId: itemId, feedURL: source.feedURL, title: taster.source, kind: source.kind.identityKind ?? .articleFeed)
         }
@@ -151,7 +152,9 @@ extension Gate1AppModel {
             return nil
         }
         let title = showTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? feed.title : showTitle
-        guard let itemId = try await addUnfollowedEpisode(entry, feedURL: url, showTitle: title, surface: "catalog_listen_unfollowed") else {
+        guard let itemId = try await addUnfollowedEpisode(
+            entry, feedURL: url, showTitle: title, surface: "catalog_listen_unfollowed",
+            artwork: .init(itemImageURL: newest.imageURL, showImageURL: feed.imageURL)) else {
             return nil
         }
         diagnostics["lastUnfollowedListen"] = "added:\(itemId)"
@@ -160,8 +163,10 @@ extension Gate1AppModel {
 
     /// Adds one feed episode to the Library without following its show (#6005, #6491) and seeds the item page's Follow
     /// offer with the feed. Returns the item id, nil when the import found nothing to play. The same episode added twice
-    /// is one item (the episode identity search's play uses, #5449).
-    func addUnfollowedEpisode(_ entry: FeedEntry, feedURL url: URL, showTitle title: String, surface: String) async throws -> String? {
+    /// is one item (the episode identity search's play uses, #5449). `artwork` is the episode's and the show's pictures from
+    /// the feed the caller fetched, so the Library row draws them instead of the headphones (#6784).
+    func addUnfollowedEpisode(_ entry: FeedEntry, feedURL url: URL, showTitle title: String, surface: String,
+                              artwork: ItemArtworkStore.ImportedArt?) async throws -> String? {
         // A show the item names, never saved: no subscription is stored, so nothing is followed.
         let show = FeedSubscription(
             id: SharedEpisodeFeedEntry.subscriptionId,
@@ -174,7 +179,9 @@ extension Gate1AppModel {
             sourceSurface: surface,
             startSession: false
         )
-        guard let itemId = try await importSourceLinkInBackground(handoff, feedEntry: entry, subscription: show, declaredAudio: entry.audioURL != nil) else {
+        guard let itemId = try await importSourceLinkInBackground(
+            handoff, feedEntry: entry, subscription: show, declaredAudio: entry.audioURL != nil,
+            artwork: artwork) else { // the show isn't followed (#6025)
             return nil
         }
         let store = try requireStore()
@@ -210,9 +217,70 @@ extension Gate1AppModel {
     var libraryHasOwnItems: Bool {
         libraryItems.contains { $0.id != Self.welcomeSampleItemId && $0.id != Self.guidedOnboardingItemId }
     }
+}
 
-    private static func sameAddress(_ lhs: String?, _ rhs: String) -> Bool {
-        guard let lhs, let left = FeedURLKey.make(lhs), let right = FeedURLKey.make(rhs) else { return false }
-        return left == right
+extension LibraryItemRow {
+    var addresses: FriendEndTasters.ItemAddresses { .init(reference: sourceReference, sourceURL: sourceURL) }
+}
+
+/// A taster link from a friend's web arrival (#6514, `TasterLink`): `spokenmargins.com/t/#pack=<id>`. The app plays the
+/// pack's taster exactly as the catalog drawer's ▶ does (`addTaster`, then `startTaster`), so a taster heard from a
+/// friend's link and one picked in the drawer are the same item with the same stop and Follow offer.
+extension Gate1AppModel {
+    /// The catalog the drawer reads (the bundled snapshot or a newer cached copy), held for taster links. A second
+    /// `SourceCatalogStore` on the same cache file: its refresh writes atomically, like the drawer's.
+    private static let tasterLinkCatalog = CatalogDrawerModel.makeStore()
+    /// Pack ids whose link is being opened, so a double tap adds one item.
+    private static var openingTasterLinks: Set<String> = []
+
+    /// Routed from `handleIncomingURL` for a taster link that names a pack (the Design: anything else is not a taster
+    /// link). Waits behind the Terms on a first launch as `startTaster` does.
+    func openTasterLink(_ link: TasterLink) {
+        guard Self.openingTasterLinks.insert(link.packId).inserted else { return }
+        Task { @MainActor [weak self] in
+            defer { Self.openingTasterLinks.remove(link.packId) }
+            guard let self else { return }
+            let resolution = await self.resolveTasterLink(link)
+            guard case .listing(let listing) = resolution else {
+                // Each look on the main actor is labelled for the hang probe (#2255).
+                self.hangTelemetry.labels.scoped("tasterLink.refused") {
+                    let hidden = resolution == .hidden
+                    self.diagnostics["lastTasterLink"] = (hidden ? "hidden:" : "unknown:") + link.packId
+                    self.reportFailure(hidden ? TasterLink.hiddenWords : TasterLink.unknownWords)
+                }
+                return
+            }
+            do {
+                let itemId = try await self.addTaster(listing)
+                self.hangTelemetry.labels.scoped("tasterLink.start") {
+                    self.diagnostics["lastTasterLink"] = "opened:\(link.packId)"
+                    self.startTaster(itemId: itemId, listing: listing)
+                }
+            } catch {
+                self.hangTelemetry.labels.scoped("tasterLink.failed") {
+                    self.diagnostics["lastTasterLink"] = "failed:\(link.packId)"
+                    self.reportFailure(ListenerErrorText.message(for: error))
+                }
+            }
+        }
+    }
+
+    /// The pack's taster in the drawer's catalog; when the pack isn't there, one refresh first (a newer catalog may
+    /// carry it). Not for me is read first, so a hidden taster never plays.
+    private func resolveTasterLink(_ link: TasterLink) async -> TasterLink.Resolution {
+        guard let store = Self.tasterLinkCatalog else { return .unknown }
+        await loadNotForMe()
+        let hidden = notForMeSnapshot
+        // The drawer's own catalog first when it has loaded one: this store keeps the copy it first read, and the
+        // drawer's may be newer.
+        var catalogs: [SourceCatalog] = []
+        if let drawer = notForMe.catalog?() { catalogs.append(drawer) }
+        if let held = try? await store.current() { catalogs.append(held) }
+        for catalog in catalogs {
+            let found = TasterLink.resolve(packId: link.packId, in: catalog, notForMe: hidden)
+            if found != .unknown { return found }
+        }
+        guard case .updated = await store.refresh(), let refreshed = try? await store.current() else { return .unknown }
+        return TasterLink.resolve(packId: link.packId, in: refreshed, notForMe: hidden)
     }
 }

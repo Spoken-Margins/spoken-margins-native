@@ -178,11 +178,14 @@ struct PlaybackCompactProgressLine: View {
 /// The Next Margin pill's lane above the compact dock (#5803): the pill at its own size on the right, so the list ends
 /// above it and it never covers a row's Play or star (#5775).
 struct NextMarginPillLane: View {
+    @EnvironmentObject private var model: Gate1AppModel
+
     var body: some View {
         HStack(spacing: 0) {
             Spacer(minLength: 0)
             // Keeps its last shape while the lane fades out, so the pill fades with it.
             NextMarginPill(holdsLastShapeWhileHidden: true)
+                .hiddenUnderMarkStrip(model.markCenter)
         }
         .padding(.top, 6)
         // Opaque, so a row scrolling under the lane never shows behind the pill (#5775).
@@ -197,11 +200,14 @@ struct NextMarginPillLane: View {
 /// middle stood empty while the pill floated over the pane's last rows. Here it sits right above the progress line, 12 pt
 /// clear of it (its own 6 pt and 6 more), its right edge flush with the column's. No background: nothing scrolls under it.
 struct NextMarginPillColumnLane: View {
+    @EnvironmentObject private var model: Gate1AppModel
+
     var body: some View {
         HStack(spacing: 0) {
             Spacer(minLength: 0)
             // Keeps its last shape while the lane fades out, so the pill fades with it.
             NextMarginPill(holdsLastShapeWhileHidden: true, trailingMargin: 0)
+                .hiddenUnderMarkStrip(model.markCenter)
         }
         .padding(.bottom, 6)
         .motionTransition(.opacity)

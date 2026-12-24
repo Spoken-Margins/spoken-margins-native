@@ -79,4 +79,9 @@ public enum Gate2CompactApplicationCommand {
     public static let jumpToSharedMargin = "jumpToSharedMargin"
     /// A tap on a playing Live Activity: show the playback screen of the item that is sounding (#1337).
     public static let openPlayback = "openPlayback"
+    /// Silent marks (#6854). The card's forms put what was asked on the card; the Shortcut's do not.
+    public static let markPlace = "markPlace"
+    public static let markFromShortcut = "markPlaceFromShortcut"
+    public static let markStancePrefix = "markStance."
+    public static let closeMarkChoices = "markChoicesClose"
 }

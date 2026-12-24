@@ -428,6 +428,7 @@ struct SettingsScreen: View, Equatable {
                     Picker("Headphone double-press", selection: $headphoneDoublePress) {
                         Text("Skip forward").tag(HeadphoneDoublePressAction.skipForward.rawValue)
                         Text("Add a Margin").tag(HeadphoneDoublePressAction.addMargin.rawValue)
+                        Text("Mark this place").tag(HeadphoneDoublePressAction.markPlace.rawValue)
                     }
                     .accessibilityIdentifier("settings.headphoneDoublePress.picker")
                 }
@@ -801,6 +802,11 @@ struct SettingsScreen: View, Equatable {
                 )
             }
             #endif
+            // The phone test the nod mode waits on (#6854).
+            NavigationLink("AirPods Head Motion Test") {
+                HeadMotionTestScreen().miniPlayerKeepOut()
+            }
+            .accessibilityIdentifier("settings.help.headMotionTest.link")
             Button(action: model.openHelp) {
                 Label("How Spoken Margins Works", systemImage: "questionmark.circle")
             }

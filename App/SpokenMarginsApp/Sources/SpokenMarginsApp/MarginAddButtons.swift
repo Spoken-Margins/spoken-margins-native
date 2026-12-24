@@ -28,6 +28,9 @@ struct MarginAddButtons: View {
     var isDisabled = false
     /// The first-Margin prompt's ring on the record button (#5602).
     var ringsRecord = false
+    /// The silent mark beside the pencil (#6854). The live session has its own Mark and passes nothing.
+    var mark: (() -> Void)? = nil
+    var markDisabled = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -55,6 +58,21 @@ struct MarginAddButtons: View {
             .buttonStyle(InterjectButtonStyle())
             .accessibilityLabel("Write a Margin")
             .accessibilityIdentifier(writeIdentifier)
+            if let mark {
+                // Always the outline: a filled one reads as a switch a second tap undoes, and a second tap marks again.
+                Button(action: mark) {
+                    Image(systemName: "bookmark")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: pencilSide, height: pencilSide)
+                        .frame(width: max(rowHeight, pencilSide + 12), height: max(rowHeight, pencilSide + 12))
+                }
+                .buttonStyle(InterjectButtonStyle())
+                .accessibilityLabel("Mark this place")
+                .accessibilityHint("Saves this moment and keeps playing.")
+                .accessibilityIdentifier("playback.mark.button")
+                .disabled(markDisabled)
+            }
         }
         .disabled(isDisabled)
     }
