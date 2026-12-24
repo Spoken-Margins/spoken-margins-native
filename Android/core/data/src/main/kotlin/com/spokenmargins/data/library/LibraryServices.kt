@@ -23,5 +23,5 @@ fun libraryRepository(context: Context, settings: Flow<AppSettings>): LibraryRep
             downloads.resume()
         }.onFailure { android.util.Log.w("Library", "Launch clean-up failed", it) }
     }
-    return SwiftLibraryRepository(app.filesDir, downloads, scope)
+    return SwiftLibraryRepository(downloads, scope)
 }

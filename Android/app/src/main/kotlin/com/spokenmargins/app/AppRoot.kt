@@ -50,6 +50,9 @@ private enum class Tab(val route: String, val label: String, val icon: ImageVect
     Settings("settings", "Settings", Icons.Outlined.Settings),
 }
 
+/** Routes that own the whole screen, so no mini player. */
+private val fullScreen = setOf("nowPlaying", "capture/{written}?replyTo={replyTo}", "firstRun")
+
 /** The four tabs, the mini player above them, and every screen a [Navigator] can open. */
 @Composable
 fun AppRoot(services: Services, openFailure: String? = null) {
@@ -58,9 +61,9 @@ fun AppRoot(services: Services, openFailure: String? = null) {
     val navigator = remember(controller) { AppNavigator(controller) }
     val route = controller.currentBackStackEntryAsState().value?.destination?.route
     Scaffold(bottomBar = {
-        if (Tab.entries.any { it.route == route }) Column {
-            MiniPlayer(services, navigator)
-            NavigationBar {
+        Column {
+            if (route != null && route !in fullScreen) MiniPlayer(services, navigator)
+            if (Tab.entries.any { it.route == route }) NavigationBar {
                 for (tab in Tab.entries) NavigationBarItem(
                     selected = route == tab.route,
                     onClick = {
@@ -115,5 +118,11 @@ internal class AppNavigator(private val controller: NavHostController) : Navigat
     override fun openCapture(written: Boolean, replyToId: String?) = go("capture/$written?replyTo=${Uri.encode(replyToId.orEmpty())}")
     override fun openVoices() = go("voices")
     override fun openExport() = go("export")
-    private fun go(route: String) = controller.navigate(route) { launchSingleTop = true }
+    /** A second tap on the same control must not stack the same screen twice; another item of the same kind still does. */
+    private fun go(route: String) {
+        val current = controller.currentBackStackEntry
+        if (current?.savedStateHandle?.get<String>("opened") == route) return
+        controller.navigate(route)
+        controller.currentBackStackEntry?.savedStateHandle?.set("opened", route)
+    }
 }

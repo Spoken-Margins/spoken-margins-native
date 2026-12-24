@@ -1,6 +1,7 @@
 package com.spokenmargins.data.library
 
 import com.spokenmargins.bridge.SwiftCore
+import com.spokenmargins.contracts.StoreChanges
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -24,7 +25,7 @@ class EpisodeDownloader(private val fetch: EpisodeFetch) {
 
     /** Records what was asked for and says what to do about it now. */
     suspend fun plan(itemId: String, userInitiated: Boolean, transport: Transport, wifiOnly: Boolean): Plan =
-        SwiftCore.call<Start, Plan>("library.downloadStart", Start(itemId, userInitiated, transport.name, wifiOnly))
+        SwiftCore.call<Start, Plan>("library.downloadStart", Start(itemId, userInitiated, transport.name, wifiOnly)).also { StoreChanges.changed() }
 
     suspend fun run(
         itemId: String, userInitiated: Boolean, transport: Transport, wifiOnly: Boolean, lastAttempt: Boolean,
@@ -34,9 +35,9 @@ class EpisodeDownloader(private val fetch: EpisodeFetch) {
         if (plan.action != "download" || url == null) return if (plan.action == "none") Outcome.Done else Outcome.Waiting
         return try {
             val result = fetch.fetch(itemId, url) { bytes, total ->
-                SwiftCore.call<Progress, JsonObject>("library.downloadProgress", Progress(itemId, bytes, total))
+                SwiftCore.call<Progress, JsonObject>("library.downloadProgress", Progress(itemId, bytes, total)).also { StoreChanges.changed() }
             }
-            SwiftCore.call<Finished, JsonObject>("library.downloadFinished", Finished(itemId, result.file.path, result.ok))
+            SwiftCore.call<Finished, JsonObject>("library.downloadFinished", Finished(itemId, result.file.path, result.ok)).also { StoreChanges.changed() }
             Outcome.Done
         } catch (error: IOException) {
             if (!lastAttempt) return Outcome.Retry
@@ -51,6 +52,6 @@ class EpisodeDownloader(private val fetch: EpisodeFetch) {
     }
 
     private suspend fun fail(itemId: String, reason: String) {
-        SwiftCore.call<Failed, JsonObject>("library.downloadFailed", Failed(itemId, reason))
+        SwiftCore.call<Failed, JsonObject>("library.downloadFailed", Failed(itemId, reason)).also { StoreChanges.changed() }
     }
 }

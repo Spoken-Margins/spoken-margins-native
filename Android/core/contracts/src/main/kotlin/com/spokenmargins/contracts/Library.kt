@@ -28,6 +28,8 @@ data class LibraryItem(
     val progress: Float? = null,
     val marginCount: Int = 0,
     val downloaded: Boolean = false,
+    /** The publisher's own description, set on [LibraryRepository.item] only. */
+    val description: String? = null,
     /** The iPhone row's status words, such as "Ready to listen" or "Audio ready". */
     val statusLabel: String = "",
     /** A [DownloadState] name, or null when no download was ever asked for. */
@@ -51,7 +53,7 @@ data class LibraryItem(
     /** Finished by hand, so "Mark unfinished" can clear it. */
     val canMarkUnfinished: Boolean = false,
 ) {
-    val kind: ItemKind get() = if (mediaURL != null) ItemKind.Audio else ItemKind.Text
+    val kind: ItemKind get() = if (mediaType in setOf("text", "pdf")) ItemKind.Text else ItemKind.Audio
 }
 
 @Serializable
@@ -179,6 +181,9 @@ interface ListeningPlaces {
     suspend fun sessions(itemId: String): List<ListeningSession>
 }
 
+@Serializable
+data class TranscriptLine(val startMs: Long, val endMs: Long, val text: String, val speaker: String? = null)
+
 interface LibraryRepository {
     val items: Flow<List<LibraryItem>>
     val collections: Flow<List<ItemCollection>>
@@ -186,6 +191,9 @@ interface LibraryRepository {
 
     fun item(id: String): Flow<LibraryItem?>
     suspend fun text(itemId: String): ItemText?
+
+    /** A recording's timed words, when it has a transcript. */
+    suspend fun transcript(itemId: String): List<TranscriptLine>
     suspend fun chapters(itemId: String): List<Chapter>
     suspend fun search(query: String): List<LibraryItem>
 

@@ -4,6 +4,7 @@ import com.spokenmargins.bridge.SwiftCore
 import com.spokenmargins.contracts.ListeningPlace
 import com.spokenmargins.contracts.ListeningPlaces
 import com.spokenmargins.contracts.ListeningSession
+import com.spokenmargins.contracts.StoreChanges
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
@@ -26,7 +27,8 @@ class SwiftListeningPlaces : ListeningPlaces {
     override suspend fun save(
         itemId: String, sessionId: String?, mediaTimeMs: Long?, charStart: Int?, durationMs: Long?, speed: Float?, ended: Boolean,
     ): ListeningPlace = SwiftCore.call<Save, ListeningPlace>(
-        "listening.save", Save(itemId, sessionId, mediaTimeMs, charStart, durationMs, speed, ended))
+        "listening.save", Save(itemId, sessionId, mediaTimeMs, charStart, durationMs, speed, ended),
+    ).also { StoreChanges.changed() }
 
     override suspend fun sessions(itemId: String): List<ListeningSession> =
         SwiftCore.call<JsonObject, List<ListeningSession>>("listening.sessions", obj("itemId" to itemId))

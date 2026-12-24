@@ -15,6 +15,7 @@ enum LibraryHandlers {
         var friendMarginCount = 0, newFriendMarginCount = 0, friendLine: String?
         var addedAt: Date?, lastListenedAt: Date?, deletedAt: Date?
         var draftNumber: Int?, olderDraft = false, canMarkUnfinished = false, draftAsked = false
+        var description: String?
     }
 
     struct AddText: Decodable { let title: String; let text: String }
@@ -41,6 +42,7 @@ enum LibraryHandlers {
         var imageURL: String?
         var startMs: Int?
     }
+    struct Line: Encodable { let startMs: Int, endMs: Int; let text: String }
     struct Text: Encodable { let itemId: String; let text: String; let blocks: [Block] }
     struct Done: Encodable { let ok = true }
     struct Removed: Encodable { let ids: [String] }
@@ -53,7 +55,10 @@ enum LibraryHandlers {
             listing(try rows(CoreContext.current()), query: libraryQuery(input))
         },
         "library.row": method { (input: ID) in
-            try rows(CoreContext.current()).first { $0.row.id == input.id }?.row
+            let context = try CoreContext.current()
+            guard var row = try rows(context).first(where: { $0.row.id == input.id })?.row else { return Row?.none }
+            row.description = try context.store.loadItem(id: input.id).descriptionText // not in the list's summaries
+            return row
         },
         "library.item": method { (input: ID) in try CoreContext.current().store.loadItem(id: input.id) },
         "library.addText": method { (input: AddText) in
@@ -62,6 +67,10 @@ enum LibraryHandlers {
             item.createdAt = Date()
             try CoreContext.current().store.saveItem(item)
             return ID(id: id)
+        },
+        "library.transcript": method { (input: ItemID) in
+            let segments = try CoreContext.current().store.loadTranscriptTimeline(itemId: input.itemId)?.timeline.segments ?? []
+            return segments.sorted { $0.startMs < $1.startMs }.map { Line(startMs: $0.startMs, endMs: $0.endMs, text: $0.text) }
         },
         "library.text": method { (input: ItemID) in try text(itemId: input.itemId, store: CoreContext.current().store) },
         "library.setFinished": method { (input: Finished) in

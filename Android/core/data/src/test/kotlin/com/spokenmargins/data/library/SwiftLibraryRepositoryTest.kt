@@ -3,6 +3,7 @@ package com.spokenmargins.data.library
 import com.spokenmargins.bridge.SwiftCore
 import com.spokenmargins.contracts.LibraryItem
 import com.spokenmargins.contracts.LibraryQuery
+import com.spokenmargins.contracts.StoreChanges
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -42,7 +43,7 @@ class SwiftLibraryRepositoryTest {
         assumeTrue("run scripts/build-core.sh host", File(System.getProperty("smcore.path")!!).exists())
         val files = folder.newFolder("files")
         runBlocking { SwiftCore.open(files, folder.newFolder("cache")) }
-        library = SwiftLibraryRepository(files, noDownloads, scope, pollMillis = 20)
+        library = SwiftLibraryRepository(noDownloads, scope)
     }
 
     @After fun stop() = scope.cancel()
@@ -50,6 +51,7 @@ class SwiftLibraryRepositoryTest {
     private suspend fun add(title: String, text: String = "The sea was the first clock."): String =
         SwiftCore.call<JsonObject, JsonObject>("library.addText", obj("title" to title, "text" to text))
             .getValue("id").jsonPrimitive.content
+        .also { StoreChanges.changed() }
 
     /** Waits for the list to say what [wanted] says, however many reads that takes. */
     private suspend fun items(wanted: (List<LibraryItem>) -> Boolean) = withTimeout(20_000) { library.items.first(wanted) }
@@ -57,6 +59,7 @@ class SwiftLibraryRepositoryTest {
     @Test fun whatAnotherPieceWritesShowsUpByItself() = runBlocking {
         assertEquals(emptyList<LibraryItem>(), items { true })
         val watching = async(Dispatchers.Default) { items { list -> list.any { it.title == "Tides" } } }
+        // What importing and following do after they write.
         add("Tides")
         assertEquals("Ready to listen", watching.await().single().statusLabel)
     }
