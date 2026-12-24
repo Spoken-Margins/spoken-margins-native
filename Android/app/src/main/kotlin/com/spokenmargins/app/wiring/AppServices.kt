@@ -4,6 +4,7 @@ import android.content.Context
 import com.spokenmargins.bridge.SwiftCore
 import com.spokenmargins.contracts.Services
 import com.spokenmargins.contracts.fakes.FakeServices
+import com.spokenmargins.data.library.libraryRepository
 
 /**
  * The app's services. A line that still says `fakes` shows sample content: the thread that builds the real service
@@ -12,7 +13,7 @@ import com.spokenmargins.contracts.fakes.FakeServices
 class AppServices(private val context: Context) : Services {
     private val fakes = FakeServices()
 
-    override val library = fakes.library
+    override val library by lazy { libraryRepository(context, settings.settings) }
     override val importer = fakes.importer
     override val following = fakes.following
     override val margins = fakes.margins

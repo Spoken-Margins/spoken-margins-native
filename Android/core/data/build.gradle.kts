@@ -6,6 +6,7 @@ dependencies {
     implementation(libs.jsoup)
     implementation(libs.datastore)
     implementation(libs.work)
+    testImplementation(libs.mockwebserver)
 }
 
 tasks.withType<Test>().configureEach {
