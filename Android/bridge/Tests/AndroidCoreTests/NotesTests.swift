@@ -60,6 +60,29 @@ extension CoreDispatchTests {
         #expect((all["text"] as? String)?.contains("Clocks came from water.") == true)
     }
 
+    @Test func oneMarginIsExportedAsItsNoteAndItsRecording() async throws {
+        let made = try await library()
+        let written = try await dictionary("notes.export.margin", ["marginId": made.marginId])
+        #expect(written["audioPath"] == nil)
+        let note = try #require(written["markdownPath"] as? String)
+        #expect(try String(contentsOfFile: note, encoding: .utf8).contains("Clocks came from water."))
+
+        // The same Margin as a recording kept by a path under the app's files.
+        let store = try CoreContext.current().store
+        var margin = try #require(try store.loadInterjections(sessionId: made.sessionId).first)
+        margin.captureKind = .audio
+        margin.audioPath = "recorded.m4a"
+        try store.saveInterjection(margin)
+        try Data("sound".utf8).write(to: try CoreContext.current().files.appendingPathComponent("recorded.m4a"))
+        let spoken = try await dictionary("notes.export.margin", ["marginId": made.marginId])
+        let audio = try #require(spoken["audioPath"] as? String)
+        #expect(audio.hasSuffix(".m4a") && audio.contains("/notes-share/"))
+        #expect(try String(contentsOfFile: audio, encoding: .utf8) == "sound")
+
+        let missing = await CoreDispatch.call("notes.export.margin", try JSONSerialization.data(withJSONObject: ["marginId": "gone"]))
+        #expect(String(decoding: missing, as: UTF8.self).contains("isn't in your Library"))
+    }
+
     @Test func aFolderGetsTheNoteOnceAndKeepsTheListenersEdit() async throws {
         let made = try await library()
         _ = try await ok("notes.folder.save", [

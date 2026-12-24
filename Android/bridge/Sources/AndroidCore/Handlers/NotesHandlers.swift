@@ -26,6 +26,8 @@ enum NotesHandlers {
 
 extension NotesHandlers {
     struct ItemID: Decodable { let itemId: String }
+    struct MarginID: Decodable { let marginId: String }
+    struct MarginFiles: Encodable { let audioPath: String?; let markdownPath: String? }
     struct SessionRow: Encodable { let id: String; let date: Date?; let percent: Int; let marginCount: Int; let label: String }
     struct ExportChoices: Encodable {
         let title: String, sourceTextAvailable: Bool
@@ -81,6 +83,31 @@ extension NotesHandlers {
             let name = url.lastPathComponent
             try FileManager.default.removeItem(at: folder)
             return TextFile(fileName: json ? (name as NSString).deletingPathExtension + ".json" : name, text: text)
+        },
+        "notes.export.margin": method { (input: MarginID) in
+            let store = try CoreContext.current().store
+            let context = try CoreContext.current()
+            var found: Interjection?
+            for session in try store.loadSessions() where found == nil {
+                found = try store.loadInterjections(sessionId: session.id).first { $0.id == input.marginId && $0.status == "active" }
+            }
+            guard let margin = found else { throw CoreFailure("not_found", "That Margin isn't in your Library any more.") }
+            // A recording is kept by full path, or by a path under the app's files.
+            var recording: URL?
+            if margin.captureKind != .written, let path = margin.audioPath, !path.isEmpty {
+                let url = path.hasPrefix("/") ? URL(fileURLWithPath: path) : context.files.appendingPathComponent(path)
+                if FileManager.default.fileExists(atPath: url.path) { recording = url }
+            }
+            let title = try store.loadItem(id: margin.itemId).title
+            do {
+                let files = try MarginExport.prepare(
+                    markdown: try MarginMarkdownShare.file(for: margin, engine: engine(store)), recording: recording,
+                    audioBaseName: MarginExport.audioBaseName(itemTitle: title, margin: margin),
+                    into: context.cache.appendingPathComponent("notes-share", isDirectory: true))
+                return MarginFiles(audioPath: files.audioURL?.path, markdownPath: files.markdownURL?.path)
+            } catch MarginExportError.nothingToExport {
+                throw CoreFailure("nothing_to_export", "This Margin has no words or recording on this phone to export yet.")
+            }
         },
         "notes.export.all": method { (_: Nothing) in
             let store = try CoreContext.current().store

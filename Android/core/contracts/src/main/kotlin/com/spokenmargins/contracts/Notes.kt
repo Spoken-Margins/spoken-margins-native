@@ -136,6 +136,9 @@ interface NotesRepository {
     suspend fun export(options: ExportOptions): ExportedText
     suspend fun exportAll(): ExportedText
 
+    /** One Margin as files to share: its recording when it has one, then its Markdown note when it has words. */
+    suspend fun exportMargin(marginId: String): List<WrittenFile>
+
     /** Puts [text] in a file another app can read, and returns its path. */
     suspend fun shareableFile(file: ExportedText): WrittenFile
 
@@ -175,6 +178,7 @@ interface NotesRepository {
         override suspend fun exportChoices(itemId: String) = none()
         override suspend fun export(options: ExportOptions) = none()
         override suspend fun exportAll() = none()
+        override suspend fun exportMargin(marginId: String) = none()
         override suspend fun shareableFile(file: ExportedText) = none()
         override suspend fun saveFolder(folder: NotesFolder) = none()
         override suspend fun removeFolder(id: String) = none()

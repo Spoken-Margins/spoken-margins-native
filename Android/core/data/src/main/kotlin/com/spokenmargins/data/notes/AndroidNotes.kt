@@ -48,6 +48,8 @@ class AndroidNotes(
     @Serializable private data class Empty(val unused: String = "")
     @Serializable private data class ItemId(val itemId: String)
     @Serializable private data class Id(val id: String)
+    @Serializable private data class MarginId(val marginId: String)
+    @Serializable private data class MarginFiles(val audioPath: String? = null, val markdownPath: String? = null)
     @Serializable private data class Text(val text: String)
     @Serializable private data class Token(val token: String)
     @Serializable private data class Words(val includeMarginWords: Boolean)
@@ -69,6 +71,14 @@ class AndroidNotes(
     override suspend fun exportChoices(itemId: String): ExportChoices = SwiftCore.call("notes.export.choices", ItemId(itemId))
     override suspend fun export(options: ExportOptions): ExportedText = SwiftCore.call("notes.export.session", options)
     override suspend fun exportAll(): ExportedText = SwiftCore.call("notes.export.all", Empty())
+
+    override suspend fun exportMargin(marginId: String): List<WrittenFile> {
+        val files: MarginFiles = SwiftCore.call("notes.export.margin", MarginId(marginId))
+        return listOfNotNull(
+            files.audioPath?.let { written(File(it), "audio/*") },
+            files.markdownPath?.let { written(File(it), "text/markdown") },
+        )
+    }
 
     override suspend fun shareableFile(file: ExportedText): WrittenFile = withContext(Dispatchers.IO) {
         val target = File(freshFolder("share"), file.fileName.replace('/', '-'))

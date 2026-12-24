@@ -16,6 +16,7 @@ internal class FakeNotes : NotesRepository {
         ExportSessionChoice("s1", "22 December, 68% heard, 2 Margins", 68, 2), ExportSessionChoice("s2", "18 December, 20% heard", 20, 0)))
     override suspend fun export(options: ExportOptions) = ExportedText("Tides.md", "# Tides and timekeeping\n\n> The sea was the first clock.\n\nLovely opening line.")
     override suspend fun exportAll() = ExportedText("All Margins.md", "# All Margins")
+    override suspend fun exportMargin(marginId: String) = emptyList<WrittenFile>()
     override suspend fun shareableFile(file: ExportedText) = WrittenFile("/fake", "text/markdown", uri = "content://fake")
 
     override suspend fun saveFolder(folder: NotesFolder) { calls += "save:${folder.id}" }
