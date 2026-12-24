@@ -20,8 +20,8 @@ extensions.configure<LibraryExtension> {
 }
 
 tasks.withType<Test>().configureEach {
-    // Robolectric runs the newest Android it has a build for, which trails compileSdk.
-    systemProperty("robolectric.enabledSdks", "36")
+    // A JVM loads the Swift library once, for one classloader, and Robolectric makes a new one.
+    if (path.startsWith(":core:")) setForkEvery(1)
     systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
     systemProperty("robolectric.graphicsMode", "NATIVE")
 }
@@ -33,4 +33,5 @@ dependencies {
     add("testImplementation", catalog.findLibrary("junit").get())
     add("testImplementation", catalog.findLibrary("coroutines-test").get())
     add("testImplementation", catalog.findLibrary("robolectric").get())
+    add("testRuntimeOnly", files(rootDir.resolve("gradle/robolectric")))
 }

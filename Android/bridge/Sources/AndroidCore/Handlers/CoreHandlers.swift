@@ -14,6 +14,10 @@ enum CoreHandlers {
             // Foundation's URLSession is libcurl here, and Android keeps its root certificates where libcurl doesn't look.
             // Kotlin writes them to one PEM file.
             if let bundle = input.caBundle { setenv("URLSessionCertificateAuthorityInfoFile", bundle, 1) }
+            #if canImport(Android)
+            // Android sets no TMPDIR for apps, and Foundation's fallback there is a folder apps can't write.
+            setenv("TMPDIR", input.cacheDir, 1)
+            #endif
             try CoreContext.open(files: URL(fileURLWithPath: input.filesDir), cache: URL(fileURLWithPath: input.cacheDir))
             return Opened(schemaVersion: SQLiteSessionStore.currentSchemaVersion)
         },

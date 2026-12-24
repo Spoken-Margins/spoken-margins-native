@@ -29,12 +29,12 @@ dependencies {
     implementation(libs.navigation.compose)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
+    testRuntimeOnly(files(rootDir.resolve("gradle/robolectric")))
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.test.junit4)
     debugImplementation(libs.compose.test.manifest)
 }
 
 tasks.withType<Test>().configureEach {
-    systemProperty("robolectric.enabledSdks", "36")
     systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
 }
