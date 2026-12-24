@@ -117,19 +117,23 @@ class LeaveOutTests(unittest.TestCase):
 
     def test_the_merge_queue_mac_job_builds_and_runs_no_tests(self):
         # #5281: in a merge group the Mac job builds only; the test plans run on PRs and dispatches, and on main.
-        workflow = (ROOT / '.github/workflows/hosted-portable.yml').read_text()
-        workflow = workflow[workflow.index('\n  mac-rest:\n'):workflow.index('\n  stop-macs-on-red:\n')]
+        # #6486: the merge group's build runs in `mac-group`, which runs only in a merge group.
+        text = (ROOT / '.github/workflows/hosted-portable.yml').read_text()
+        workflow = text[text.index('\n  mac-rest:\n'):text.index('\n  mac-group:\n')]
+        group = text[text.index('\n  mac-group:\n'):text.index('\n  stop-macs-on-red:\n')]
 
-        def step_if(name):
-            block = workflow[workflow.index(f'- name: {name}\n'):]
+        def step_if(name, block=workflow):
+            block = block[block.index(f'- name: {name}\n'):]
             return block[:block.index('run:')]
-        self.assertIn("if: github.event_name == 'merge_group'", step_if('Mac build (merge queue, no tests)'))
-        self.assertIn('--plan mac-build $CHANGED_ARGS', workflow)
+        self.assertIn("github.event_name == 'merge_group'", group[:group.index('\n    steps:\n')])
+        self.assertIn('--plan mac-build $CHANGED_ARGS', group)
+        self.assertNotIn('verify-tests.py --plan fast', group)
+        self.assertNotIn('verify-tests.py --plan mac-build', workflow)
         for name in ('SessionKit build and SessionKitCoreTests', 'Install BlackHole (virtual audio output)',
                      'Mac rest of the fast plan'):
             self.assertIn("github.event_name != 'merge_group'", step_if(name), name)
         # The Changed files step comes first: the build's shipped-build checks read the diff.
-        self.assertLess(workflow.index('- name: Changed files'), workflow.index('- name: Mac build (merge queue'))
+        self.assertLess(group.index('- name: Changed files'), group.index('- name: Mac build (merge queue'))
 
     def test_main_mac_holds_every_mac_test_and_the_slow_tier(self):
         source = (SCRIPTS / 'verify-tests.py').read_text()

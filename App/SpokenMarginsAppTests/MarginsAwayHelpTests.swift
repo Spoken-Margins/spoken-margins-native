@@ -33,7 +33,7 @@ final class MarginsAwayHelpTests: XCTestCase {
 
     func testBothPagesLayOutWithoutAWatchAndAtTheLargestText() {
         for size in [DynamicTypeSize.large, .accessibility5] {
-            for page in [AnyView(MarginsAwayHelp(watchPaired: false)), AnyView(MarginsShortcutHelp())] {
+            for page in [AnyView(MarginsAwayHelp(watchPaired: false)), AnyView(MarginsShortcutHelp()), AnyView(MarginsButtonSetupHelp())] {
                 let host = UIHostingController(rootView: NavigationStack { page }.dynamicTypeSize(size))
                 let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 375, height: 667))
                 window.rootViewController = host

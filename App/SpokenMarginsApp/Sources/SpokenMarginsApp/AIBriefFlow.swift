@@ -939,7 +939,7 @@ private struct RoundTripStrip: View {
             Circle().fill(done ? AppColors.evergreen : AppColors.panel)
             Circle().stroke(done || ringed ? AppColors.evergreen : AppColors.border, lineWidth: 2)
             Image(systemName: done ? "checkmark" : ["doc.on.doc", "text.bubble", "doc.on.clipboard"][index])
-                .font(.subheadline.weight(.semibold))
+                .font(.system(size: 15, weight: .semibold)) // fixed, to stay inside the circle at large sizes (#6886)
                 .foregroundStyle(done ? AppColors.onEvergreen : AppColors.evergreen)
         }
         .frame(width: 40, height: 40)

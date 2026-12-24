@@ -170,6 +170,20 @@ final class QuoteLinkTests: XCTestCase {
         XCTAssertTrue(QuoteSearchPlan(estimateMs: 600_000, durationMs: nil, network: .constrained).windows.isEmpty)
     }
 
+    func testAForwardOnlyPlanReachesAsFarAheadAndNeverGoesBack() {
+        let plan = QuoteSearchPlan(estimateMs: 600_000, durationMs: nil, network: .wifi, forwardOnly: true)
+        XCTAssertEqual(plan.windows.first, QuoteSearchPlan.Window(startMs: 585_000, lengthMs: 30_000))
+        XCTAssertEqual(plan.windows.map(\.startMs), plan.windows.map(\.startMs).sorted())
+        XCTAssertEqual(plan.windows.last?.endMs, 600_000 + QuoteSearchPlan.wifiReachMs)
+        for (earlier, later) in zip(plan.windows, plan.windows.dropFirst()) {
+            XCTAssertEqual(earlier.endMs, later.startMs, "no gap a passage could fall into")
+        }
+        XCTAssertEqual(QuoteSearchPlan(estimateMs: 600_000, durationMs: nil, network: .cellular, forwardOnly: true).windows.last?.endMs,
+                       600_000 + QuoteSearchPlan.cellularReachMs)
+        XCTAssertTrue(QuoteSearchPlan(estimateMs: 600_000, durationMs: nil, network: .constrained, forwardOnly: true).windows.isEmpty)
+        XCTAssertEqual(QuoteSearchPlan(estimateMs: 5_000, durationMs: nil, network: .wifi, forwardOnly: true).windows.first?.startMs, 0)
+    }
+
     func testTheEdgesOfTheEpisodeClipTheWindows() {
         let start = QuoteSearchPlan(estimateMs: 5_000, durationMs: 100_000, network: .wifi)
         XCTAssertEqual(start.windows.first, .init(startMs: 0, lengthMs: 30_000))

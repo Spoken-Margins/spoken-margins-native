@@ -387,6 +387,145 @@ class AppStoreConnect(unittest.TestCase):
                 tu.asc_session()
 
 
+ALL_REACHED = lambda build: True  # noqa: E731
+
+
+class PickCommit(unittest.TestCase):
+    """2026-12-12: testers get the commit the owner tested, not whatever main is when he taps."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Repo(Path(self.tmp.name))
+        self.git = lambda *args: self.repo.run(*args)
+        self.write_build(41)
+        self.repo.commit('start')
+        self.repo.run('tag', 'testflight/0.1-build-38')
+        self.tested = self.repo.merge_pr(10, 'Tested change')
+        self.repo.run('tag', '-a', 'owner-testflight/0.1-build-38.1', '-m', 'old', self.repo.run('rev-parse', 'HEAD~1').strip())
+        self.repo.run('tag', '-a', 'owner-testflight/0.1-build-38.2', '-m', 'newest', self.tested)
+        self.repo.run('tag', '-a', 'owner-testflight/0.1-build-38.10', '-m', 'numeric order', self.tested)
+        self.head = self.repo.merge_pr(11, 'Later change that sneaks in an issue')
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write_build(self, build):
+        folder = self.repo.folder
+        (folder / 'SpokenMarginsNative.xcodeproj').mkdir(exist_ok=True)
+        (folder / 'project.yml').write_text(f'    CURRENT_PROJECT_VERSION: "{build}"\n    MARKETING_VERSION: "0.1"\n')
+        (folder / 'SpokenMarginsNative.xcodeproj/project.pbxproj').write_text(
+            f'CURRENT_PROJECT_VERSION = {build};\nMARKETING_VERSION = 0.1;\n')
+        self.repo.run('add', '-A')
+
+    def test_a_commit_only_a_merged_branch_had_is_refused(self):
+        # #6205 audit: an ancestor test admits every commit of every merged PR branch, including states reverted
+        # before the merge that no review saw as a whole tree. Only commits main itself pointed at are allowed.
+        branch_commit = self.repo.run('rev-parse', f'{self.tested}^2').strip()
+        self.assertEqual(self.repo.run('log', '-1', '--format=%s', branch_commit).strip(), 'more work for 10')
+        with self.assertRaisesRegex(tu.Failure, 'never main'):
+            tu.pick_commit(branch_commit, self.head, self.git)
+        with self.assertRaisesRegex(tu.Failure, 'never main'):
+            tu.pick_commit(f'{branch_commit}'[:12], self.head, self.git)
+        self.assertEqual(tu.pick_commit(self.tested, self.head, self.git)[0], self.tested)
+
+    def test_an_owner_build_older_than_the_last_uploads_bump_is_refused_with_the_real_fix(self):
+        # #6205 audit: owner build cut from a commit that still says the number just uploaded.
+        self.repo.run('tag', 'testflight/0.1-build-41', self.head)
+        with self.assertRaisesRegex(tu.Failure, r'still says Build 41.*testflight/0\.1-build-41.*`main`') as caught:
+            tu.pick_commit('', self.head, self.git, ALL_REACHED)
+        self.assertNotIn('Land a PR', str(caught.exception))
+        self.assertEqual(tu.pick_commit('main', self.head, self.git)[0], self.head)  # main still goes to `plan`
+
+    def test_plan_reads_the_picked_commits_build_number_without_checking_it_out(self):
+        # #6205 audit: `check` holds the App Store Connect key, so it runs main's scripts and only reads the picked
+        # commit's project files. The working tree here says 42; the picked commit says 41 (and this repository's own, 39).
+        self.write_build(42)
+        self.repo.commit('Bump to 42')
+        args = SimpleNamespace(sha=self.tested, share_links='on', started_by='spoken-margins-agent[bot]')
+        output = io.StringIO()
+        with unittest.mock.patch.dict('os.environ', {'GITHUB_OUTPUT': '', 'GITHUB_STEP_SUMMARY': ''}), \
+                contextlib.redirect_stdout(output):
+            tu.plan(args, run=self.git)
+        self.assertIn('build=41\n', output.getvalue())
+
+    def test_by_default_it_is_the_commit_of_the_newest_owner_build_not_mains_head(self):
+        sha, why = tu.pick_commit('', self.head, self.git, ALL_REACHED)
+        self.assertEqual(sha, self.tested)
+        self.assertNotEqual(sha, self.head)
+        self.assertIn('owner build, 0.1-build-38.10', why)
+        self.assertIn('commit(s) ahead of it', why)
+
+    def test_a_newer_owner_build_that_never_reached_the_phone_is_passed_over(self):
+        # #6805 audit: testflight-owner.yml tags a build before Apple processes it (39.1 was tagged, then refused,
+        # 2026-12-21, #6701). The default pick is the newest build App Store Connect delivered to his group.
+        older = self.repo.run('rev-parse', 'owner-testflight/0.1-build-38.1^{commit}').strip()
+        self.repo.run('tag', '-d', 'owner-testflight/0.1-build-38.10')
+        asked = []
+        reached = lambda build: asked.append(build) or build == '38.1'  # noqa: E731
+        sha, why = tu.pick_commit('', self.head, self.git, reached)
+        self.assertEqual(asked, ['38.2', '38.1'])
+        self.assertEqual(sha, older)
+        self.assertIn('newest owner build, 0.1-build-38.1 (newer tags 0.1-build-38.2 never reached your phone)', why)
+        with self.assertRaisesRegex(tu.Failure, r'no owner build that reached your phone.*0\.1-build-38\.2, 0\.1-build-38\.1'):
+            tu.pick_commit('', self.head, self.git, lambda build: False)
+        with self.assertRaises(TypeError):
+            tu.pick_commit('', self.head, self.git)
+
+    def test_reached_means_processed_and_in_the_owner_group(self):
+        def fake(valid, in_group):
+            def get(path):
+                if 'betaGroups' in path:
+                    return {'data': [{'attributes': {'version': '39.1'}}] if in_group else []}
+                return {'data': [{'attributes': {'version': '39.1', 'processingState': valid}}]}
+            return get
+        self.assertTrue(tu.owner_build_reached(fake('VALID', True), 'app', 'g', '39.1'))
+        self.assertFalse(tu.owner_build_reached(fake('INVALID', True), 'app', 'g', '39.1'))
+        self.assertFalse(tu.owner_build_reached(fake('PROCESSING', True), 'app', 'g', '39.1'))
+        self.assertFalse(tu.owner_build_reached(fake('VALID', False), 'app', 'g', '39.1'))
+        groups = lambda path: {'data': [{'id': '1', 'attributes': {'name': 'Owner builds'}},  # noqa: E731
+                                        {'id': '2', 'attributes': {'name': 'Friends'}}]}
+        self.assertEqual(tu.owner_group_id(groups, 'app'), '1')
+
+    def test_the_group_name_is_testflight_owners(self):
+        # Read as text: importing testflight_owner would make this suite depend on a script that reads the Swift tree.
+        source = (ROOT / 'scripts/testflight_owner.py').read_text()
+        self.assertIn(f"\nGROUP_NAME = '{tu.OWNER_GROUP_NAME}'\n", source)
+
+    def test_owner_builds_sort_by_number_not_by_text(self):
+        self.assertEqual(tu.newest_owner_build(self.git)[0], 'owner-testflight/0.1-build-38.10')
+
+    def test_main_means_the_head_and_a_hash_means_that_commit(self):
+        self.assertEqual(tu.pick_commit('main', self.head, self.git)[0], self.head)
+        self.assertEqual(tu.pick_commit(self.tested[:10], self.head, self.git)[0], self.tested)
+
+    def test_a_tag_named_like_a_hash_is_not_taken_for_one(self):
+        # git rev-parse prefers a ref of that name over a commit hash prefix; only a real hash may be named.
+        self.repo.run('tag', 'deadbeef', self.tested)
+        with self.assertRaisesRegex(tu.Failure, 'names a tag or branch'):
+            tu.pick_commit('deadbeef', self.head, self.git)
+
+    def test_a_commit_outside_mains_history_is_refused(self):
+        self.repo.run('checkout', '-q', '-b', 'side', 'HEAD~2')
+        stray = self.repo.commit('not on main')
+        self.repo.run('checkout', '-q', 'main')
+        with self.assertRaisesRegex(tu.Failure, 'never main'):
+            tu.pick_commit(stray, self.head, self.git)
+
+    def test_junk_input_is_refused_and_no_owner_build_means_a_clear_refusal(self):
+        for junk in ('--upload-pack=x', 'HEAD~1', 'main; rm -rf', 'refs/heads/side'):
+            with self.subTest(junk=junk), self.assertRaises(tu.Failure):
+                tu.pick_commit(junk, self.head, self.git)
+        for name in self.git('tag', '--list', 'owner-testflight/*').split():
+            self.git('tag', '-d', name)
+        with self.assertRaisesRegex(tu.Failure, 'no owner build'):
+            tu.pick_commit('', self.head, self.git, ALL_REACHED)
+
+    def test_the_notice_says_which_commit_and_why(self):
+        body = tu.notice_body(39, '0.1', self.tested, 'on', None, ['#10 Tested change'], 1, 'https://run.example/1',
+                              'the commit of your newest owner build, 0.1-build-38.2; main is 1 commit(s) ahead of it')
+        self.assertIn(f'Commit: {self.tested[:9]}, the commit of your newest owner build', body)
+
+
 class Workflow(unittest.TestCase):
     """The signing key reaches only main, only after the owner's tap, and the upload stays a plain Release build."""
 
@@ -433,8 +572,10 @@ class Workflow(unittest.TestCase):
                 # Before the tap only GET requests to App Store Connect may hold the key.
                 self.assertEqual(name, 'check')
                 runs = [s.get('run', '') for s in job['steps'] if 'secrets.' in str(s)]
-                self.assertEqual(len(runs), 1)
-                self.assertIn('testflight_upload.py asc-check', runs[0])
+                # The pick (which owner build reached his phone, #6805 audit) and the number check, both GET only.
+                self.assertEqual(len(runs), 2)
+                self.assertIn('testflight_upload.py pick', runs[0])
+                self.assertIn('testflight_upload.py asc-check', runs[1])
 
     def test_the_upload_is_the_macs_upload_and_is_checked_before_and_after(self):
         steps = self.jobs['upload']['steps']
@@ -476,11 +617,37 @@ class Workflow(unittest.TestCase):
         self.assertIs(options['testFlightInternalTestingOnly'], False)
         self.assertIs(options['manageAppVersionAndBuildNumber'], False)
 
-    def test_the_share_link_input_defaults_off(self):
+    def test_the_share_link_input_defaults_on_as_in_builds_35_36_and_38(self):
         triggers = next(self.doc[key] for key in ('on', True, 'true') if key in self.doc)
         share = triggers['workflow_dispatch']['inputs']['share_link_creation']
-        self.assertEqual(share['default'], 'off')
+        self.assertEqual(share['default'], 'on')
         self.assertEqual(share['options'], ['off', 'on'])
+
+    def test_the_commit_is_picked_once_and_every_later_job_uses_that_one(self):
+        triggers = next(self.doc[key] for key in ('on', True, 'true') if key in self.doc)
+        self.assertEqual(triggers['workflow_dispatch']['inputs']['commit']['default'], '')
+        self.assertEqual(self.jobs['check']['outputs']['sha'], '${{ steps.pick.outputs.sha }}')
+        # main's own head appears only as the value `pick` checks the choice against.
+        self.assertEqual(self.text.count('github.sha'), 1)
+        self.assertNotIn('GITHUB_SHA', self.text)
+        checkout = next(s for s in self.jobs['upload']['steps'] if 'checkout' in s.get('uses', ''))
+        self.assertEqual(checkout['with']['ref'], '${{ needs.check.outputs.sha }}')
+        self.assertIn('PICKED_SHA', next(s for s in self.jobs['upload']['steps']
+                                         if s.get('id') == 'archive')['run'])
+        pick = next(s for s in self.jobs['check']['steps'] if s.get('id') == 'pick')
+        self.assertEqual(pick['env']['CHOICE'], '${{ inputs.commit }}')
+        self.assertNotIn('${{', pick['run'], 'the input reaches the shell only through env')
+        # The default pick asks App Store Connect which owner build reached his phone (#6805 audit).
+        self.assertEqual(pick['env']['ASC_KEY_P8'], '${{ secrets.ASC_KEY_P8 }}')
+
+    def test_check_holds_the_key_so_it_runs_mains_scripts_and_never_the_picked_commits(self):
+        # #6205 audit: a checkout of the picked commit in `check` ran that commit's scripts with the key before the tap.
+        steps = self.jobs['check']['steps']
+        checkouts = [s for s in steps if 'checkout' in s.get('uses', '')]
+        self.assertEqual(len(checkouts), 1)
+        self.assertNotIn('ref', checkouts[0]['with'])
+        for step in steps:
+            self.assertNotRegex(step.get('run', ''), r'git\s+(checkout|switch|reset|worktree)')
 
     def test_check_refuses_a_run_started_by_the_owners_login(self):
         plan = next(s for s in self.jobs['check']['steps'] if s.get('id') == 'plan')
@@ -526,8 +693,11 @@ class RequestWorkflow(unittest.TestCase):
         self.assertEqual(last['env']['GH_TOKEN'], '${{ steps.app-token.outputs.token }}')
         self.assertIn('actions/workflows/testflight-upload.yml/dispatches"', last['run'])
         self.assertIn('-f ref=main', last['run'])
-        # `upload` leaves share links off; only the owner's `upload-links` label turns them on.
-        self.assertIn('links=off\n[ "$LABEL" = "upload-links" ] && links=on', last['run'])
+        # Both of the owner's labels start the run with share links on (his call, 2026-12-12, #6204), and neither
+        # passes `commit`, so the run takes the commit of his newest owner build.
+        self.assertIn('links=on\ngh api', last['run'])
+        self.assertNotIn('links=off', last['run'])
+        self.assertNotIn('inputs[commit]', last['run'])
         self.assertIn('inputs[share_link_creation]=$links', last['run'])
         self.assertEqual(last['env']['LABEL'], '${{ github.event.label.name }}')
         self.assertIn('[ "$SENDER" = "uncomposed" ]', last['run'])

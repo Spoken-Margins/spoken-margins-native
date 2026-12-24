@@ -72,7 +72,8 @@ def is_apple_url(url: str) -> bool:
 # query checks; its opaque-path check is left out because it flags public
 # Amperwave feeds, whose paths end in 32 hex digits.
 PRIVATE_HOST_SUFFIXES = ("patreon.com", "patreonusercontent.com", "supercast.com", "supercast.tech",
-                         "supportingcast.fm", "memberful.com", "memberfulcontent.com")
+                         "supportingcast.fm", "memberful.com", "memberfulcontent.com",
+                         "subscribers.transistor.fm", "subscribe.transistor.fm")
 CREDENTIAL_QUERY_FRAGMENTS = ("token", "auth", "key", "secret", "sig", "hash", "pass", "pwd",
                               "session", "credential", "jwt", "expire", "policy", "hmac", "access")
 
@@ -420,6 +421,10 @@ def main(argv: list[str] | None = None) -> int:
         # A taster (#6005) is copied as packs.json gives it; scripts/check_tasters.py checks its quote is on its page.
         if pack.get("taster"):
             row["taster"] = pack["taster"]
+        # An episode taster (#6491) too: check_tasters.py checks its episode is still in the feed and its quote in the
+        # episode's own transcript.
+        if pack.get("podcastTaster"):
+            row["podcastTaster"] = pack["podcastTaster"]
         packs.append(row)
 
     # The "All" list is the entries in this order, so interleave the subjects (first show of each, then the

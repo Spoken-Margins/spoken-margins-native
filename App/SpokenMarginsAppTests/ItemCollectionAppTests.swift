@@ -1,3 +1,5 @@
+import SwiftUI
+import UIKit
 import XCTest
 @testable import SessionKit
 import SessionKitPersistence
@@ -151,5 +153,76 @@ final class ItemCollectionAppTests: XCTestCase {
         XCTAssertNil(model.marginCollectionQuery.collection, "a scope on the deleted collection falls back to all items")
         XCTAssertEqual(Set(model.visiblePrivateMarginRows.map(\.interjection.sessionId)), [first.sessionID, second.sessionID],
                        "with the scope gone, every Margin is listed again")
+    }
+}
+
+/// #6886: at the largest text size the "Keep these together?" tick grew with its check, from 24 pt to about 45 pt, and
+/// sat against the file's name. The row is one accessibility element, so the tick and the letters are read from pixels.
+@MainActor
+final class KeepTogetherSheetLayoutTests: XCTestCase {
+    func testAtAX5TheTickKeepsItsSizeAndStaysClearOfTheName() async throws {
+        let was = AccessibilityAutomation.enable()
+        defer { if let was { AccessibilityAutomation.set(was) } }
+        let model = Gate1AppModel(
+            audioPlaybackClient: NoopAudioPlaybackClient(),
+            databaseURLOverride: FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).sqlite"))
+        let request = AssignmentKeepTogetherState.Request(
+            files: [.init(id: "a", title: "Essay 2 prompt", kind: "Word"), .init(id: "b", title: "Sunday opening", kind: "Word")],
+            firstPicked: "a", assignmentID: "a", name: "Essay 2 prompt", play: nil)
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: scene.screen.bounds.width, height: 2_000)
+        window.overrideUserInterfaceStyle = .light
+        window.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
+        window.rootViewController = UIHostingController(rootView: AssignmentKeepTogetherSheet(request: request)
+            .environmentObject(model)
+            .environment(\.sizeCategory, .accessibilityExtraExtraExtraLarge))
+        window.makeKeyAndVisible()
+        let mounted = MountedTree(window: window, previousKeyWindow: previousKeyWindow)
+        defer { mounted.close() }
+
+        let ticked = try await mounted.waitForNode("the assignment's row") { $0.label == "Essay 2 prompt, Word, assignment" }
+        let other = try await mounted.waitForNode("the reading's row") { $0.label == "Sunday opening, Word" }
+        let circle = try XCTUnwrap(
+            columns(in: window, ticked.frame) { abs($0.r - 20) <= 8 && abs($0.g - 77) <= 8 && abs($0.b - 54) <= 8 },
+            "no tick was drawn")
+        XCTAssertEqual(circle.upperBound - circle.lowerBound, 24, accuracy: 1.5, "the tick is \(circle) in \(ticked.frame)")
+        // Only the name's near-black letters are this dark. At least 8 pt of air from the tick to the first letter; the
+        // unticked row's ring is pale, so it is measured from where the 24 pt circle ends, 16 pt into the row.
+        for (row, tickEnd) in [(ticked, circle.upperBound), (other, other.frame.minX + 16 + 24)] {
+            let letters = try XCTUnwrap(columns(in: window, row.frame) { max($0.r, $0.g, $0.b) < 60 }, "no name was drawn")
+            XCTAssertGreaterThanOrEqual(letters.lowerBound - tickEnd, 8, "\(row.label ?? ""): letters at \(letters)")
+        }
+    }
+
+    private struct Pixel { let r, g, b: Int }
+
+    /// The first and last x, in points, of the pixels in `rect` that match.
+    private func columns(in window: UIWindow, _ rect: CGRect, matching: (Pixel) -> Bool) -> ClosedRange<CGFloat>? {
+        let scale = 2
+        let width = Int(rect.width) * scale, height = Int(rect.height) * scale
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = CGFloat(scale)
+        format.preferredRange = .standard
+        let image = UIGraphicsImageRenderer(bounds: rect, format: format).image { _ in
+            _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        guard let cgImage = image.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var found: ClosedRange<Int>?
+        for x in 0..<width where (0..<height).contains(where: { y in
+            let i = (y * width + x) * 4
+            return matching(Pixel(r: Int(bytes[i]), g: Int(bytes[i + 1]), b: Int(bytes[i + 2])))
+        }) {
+            found = (found?.lowerBound ?? x)...x
+        }
+        return found.map { (rect.minX + CGFloat($0.lowerBound) / CGFloat(scale))...(rect.minX + CGFloat($0.upperBound + 1) / CGFloat(scale)) }
     }
 }

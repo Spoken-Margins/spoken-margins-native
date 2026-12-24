@@ -352,6 +352,60 @@ class ReachedByNameTests(unittest.TestCase):
         result = self.classify(APP + 'Unrelated.swift')
         self.assertEqual(result['app_tests'], ['UnrelatedTests'])
 
+    def count_strips(self):
+        """Count strip_comments calls for the rest of the test."""
+        calls = []
+        real = scope.strip_comments
+
+        def counted(text):
+            calls.append(text)
+            return real(text)
+        scope.strip_comments = counted
+        self.addCleanup(setattr, scope, 'strip_comments', real)
+        return calls
+
+    def test_classifying_a_second_pr_strips_no_swift_file_again(self):
+        # #6444: sm_status classifies every open PR in one process. Each classify rescanned every Swift source (and the
+        # budget sum rescanned the tests once per reached class), so a sweep with 25 open PRs took about 8 minutes.
+        self.tree()
+        calls = self.count_strips()
+        first = self.classify(APP + 'Gate1AppModel+Stops.swift')
+        files = len(list(self.root.glob('**/*.swift')))
+        self.assertEqual(len(calls), files, 'the first classify strips each Swift file once')
+        second = self.classify(APP + 'StopBridgeController.swift', APP + 'Unrelated.swift')
+        self.assertEqual(len(calls), files, 'a second PR reuses the stripped files')
+        self.assertEqual(first['app_tests'], ['ListeningTests'])
+        self.assertEqual(second['app_tests'], ['UnrelatedTests', 'ListeningTests'])
+
+    def test_one_classify_lists_the_tests_once_however_many_classes_it_reaches(self):
+        # #6444: the test budget was summed with a generator that listed every app test file once per reached class.
+        self.tree({f'More{n}Tests.swift': (
+            f'final class More{n}Tests: XCTestCase {{\n    func testTitle() {{ _ = model.stopForwardTitle }}\n}}\n')
+            for n in range(4)})
+        calls = []
+        real = scope.swift_sources
+
+        def counted(root, prefix):
+            calls.append(prefix)
+            return real(root, prefix)
+        scope.swift_sources = counted
+        self.addCleanup(setattr, scope, 'swift_sources', real)
+        result = self.classify(APP + 'Gate1AppModel+Stops.swift')
+        self.assertEqual(len(result['app_tests']), 5)
+        self.assertEqual(calls.count(scope.APP_TESTS), 2, calls)  # one for the reach, one for the budget
+
+    def test_a_file_whose_text_changed_is_stripped_again(self):
+        self.tree()
+        calls = self.count_strips()
+        self.assertEqual(self.classify(APP + 'Gate1AppModel+Stops.swift')['app_tests'], ['ListeningTests'])
+        before = len(calls)
+        # The same length, likely in the same clock tick: only the text says the test no longer reads the title.
+        self.write(self.tests + 'ListeningTests.swift', (
+            'import XCTest\nfinal class ListeningTests: XCTestCase {\n'
+            '    func testTitle() { XCTAssertEqual(model.someOtherFields1, "Skip to 1") }\n}\n'))
+        self.assertEqual(self.classify(APP + 'Gate1AppModel+Stops.swift')['app_tests'], [])
+        self.assertEqual(len(calls), before + 1)
+
     def test_a_local_name_and_a_comment_do_not_reach_a_test(self):
         # `eligible` is a local inside stopChoice, and a comment mentioning stopChoice is not a call.
         self.tree({'LocalNameTests.swift': (

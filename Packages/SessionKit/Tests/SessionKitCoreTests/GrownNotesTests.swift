@@ -304,13 +304,14 @@ final class GrownNotesTests: XCTestCase {
         XCTAssertEqual(files(), ["The Quiet Engine – Idle time.md", "The Quiet Engine.md"])
         let source = try read("The Quiet Engine.md")
         XCTAssertTrue(source.contains("From [[Harbor Review]]"))
-        XCTAssertFalse(source.contains("Idle time"))
+        XCTAssertFalse(source.contains("\nIdle time\n"))
+        XCTAssertTrue(source.contains("- [[The Quiet Engine – Idle time|Idle time]] · 12:34"))
         // Switching to a note per item: m1 stays in its note; the source note is filled in, not copied.
         try await deliver(item([m1, margin("m2", "Later", ms: 900_000)]), destination(shape: .item))
         XCTAssertEqual(files(), ["The Quiet Engine – Idle time.md", "The Quiet Engine.md"])
         let filled = try read("The Quiet Engine.md")
         XCTAssertTrue(filled.contains("Later"))
-        XCTAssertFalse(filled.contains("Idle time"))
+        XCTAssertFalse(filled.contains("\nIdle time\n"))
     }
 
     func testNotePerMarginWithLinksOffWritesNoSourceNote() async throws {
@@ -332,7 +333,9 @@ final class GrownNotesTests: XCTestCase {
         try await writer.applyFirstChoice(.margin, destination: destination(shape: .margin), access: root, notesFolder: folder)
         try await deliver(item([m1]), destination(shape: .margin), writer: writer)
         XCTAssertEqual(files(), ["The Quiet Engine – Idle time.md", "The Quiet Engine.md"])
-        XCTAssertFalse(try read("The Quiet Engine.md").contains("Idle time"))
+        // The item note no longer holds the Margin's words as a paragraph, only its line in the list (#5552).
+        XCTAssertTrue(try read("The Quiet Engine.md").contains("- [[The Quiet Engine – Idle time|Idle time]] · 12:34"))
+        XCTAssertFalse(try read("The Quiet Engine.md").contains("\nIdle time\n"))
     }
 
     func testFirstChoiceWithLinksOffRemovesTheUnchangedItemNote() async throws {
@@ -359,6 +362,23 @@ final class GrownNotesTests: XCTestCase {
         let before = try read("The Quiet Engine.md")
         try await deliver(item([]))
         XCTAssertEqual(try read("The Quiet Engine.md"), before)
+    }
+
+    /// A project (#6061, Design rule 8): a Margin moved out of an open note is taken out of it, and when the item has no
+    /// filed Margin left (the composer then returns nothing for it) the note is left as it was, edited or not.
+    func testAProjectsNoteIsLeftAsItWasWhenItsLastMarginMovesAway() async throws {
+        var project = destination()
+        project.filedOnly = true
+        try await deliver(item([margin("m1", "One"), margin("m2", "Two", ms: 800_000)]), project)
+        try await deliver(item([margin("m2", "Two", ms: 800_000)]), project)
+        let before = try read("The Quiet Engine.md")
+        XCTAssertFalse(before.contains("One"), "a moved Margin leaves the open note")
+        XCTAssertTrue(before.contains("Two"))
+
+        let writer = GrownNotesWriter(journalURL: journal)
+        try await writer.deliver(items: [], destination: project, access: root, notesFolder: folder, recreateFolder: false)
+        XCTAssertEqual(files(), ["The Quiet Engine.md"])
+        XCTAssertEqual(try read("The Quiet Engine.md"), before, "the note whose only Margin moved away is left as it was")
     }
 
     func testForgetStartsAfresh() async throws {

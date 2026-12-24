@@ -233,8 +233,10 @@ final class FollowDiscoveryGuardTests: XCTestCase {
             ("five hops", (1...5).map { "\(https)\($0)" }, [true, true, true, true, true]),
             ("six hops", (1...6).map { "\(https)\($0)" }, [true, true, true, true, true, false]),
             ("fifty hops", (1...50).map { "\(https)\($0)" }, Array(repeating: true, count: 5) + Array(repeating: false, count: 45)),
-            ("a downgrade to http", ["http://redirects.example/feed.xml"], [false]),
-            ("a downgrade after two https hops", ["\(https)1", "\(https)2", "http://redirects.example/feed.xml"], [true, true, false]),
+            // #6442: an http Location is followed to its https form, never over http.
+            ("a redirect to http", ["http://redirects.example/feed.xml"], [true]),
+            ("an http redirect after two https hops", ["\(https)1", "\(https)2", "http://redirects.example/feed.xml"], [true, true, true]),
+            ("an http redirect past the limit", (1...5).map { "\(https)\($0)" } + ["http://redirects.example/feed.xml"], [true, true, true, true, true, false]),
             ("a redirect to another host", ["https://other.example/feed.xml"], [true]),
             ("a relative Location", ["/hop/1"], [true]),
             ("a relative Location with a query", ["hop/1?a=b"], [true]),
@@ -246,6 +248,21 @@ final class FollowDiscoveryGuardTests: XCTestCase {
             let results = answers(BoundedRedirectDelegate(maximumRedirects: 5), task: task(), to: locations)
             XCTAssertEqual(results.map { $0 != nil }, expected, label)
         }
+    }
+
+    func testAnHttpRedirectIsFollowedOverHttpsOnly() {
+        // Blogger sends a blog's feed to FeedBurner over http (#6442).
+        let results = answers(BoundedRedirectDelegate(maximumRedirects: 5), task: task(), to: [
+            "http://feeds.feedburner.com/FixtureBlog",
+            "HTTP://Upper.example:80/feed",
+            "http://port.example:8080/feed",
+        ])
+
+        XCTAssertEqual(results, [
+            "https://feeds.feedburner.com/FixtureBlog",
+            "https://Upper.example/feed",
+            "https://port.example:8080/feed",
+        ])
     }
 
     // MARK: Several feeds
