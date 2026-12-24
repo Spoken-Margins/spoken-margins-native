@@ -111,13 +111,13 @@ extension Gate1AppModel {
 
     /// The Link field's article fallback (#144, #223) for a page with no audio. When the page can't be read,
     /// offers Safari and returns nil, so the caller still shows the resolver's own "no audio" result.
-    func readLinkAsArticleOrOfferSafari(_ url: URL, after result: LinkResolutionResult, startSession: Bool) async -> BrowserTextHandoff? {
+    func readLinkAsArticleOrOfferSafari(_ url: URL, sharedAs shared: String, after result: LinkResolutionResult, startSession: Bool) async -> BrowserTextHandoff? {
         do {
             return try await LinkArticleFallback.article(for: url, after: result, startSession: startSession, using: listenerReadablePageExtractor) {
                 diagnostics["lastSourceLinkArticleFallback"] = $0
             }
         } catch {
-            offerSafariIfUnreadable(url, error: (error as? LinkArticleFallbackError)?.extractorError ?? error)
+            offerSafariIfUnreadable(url, sharedAs: shared, error: (error as? LinkArticleFallbackError)?.extractorError ?? error)
             return nil
         }
     }
@@ -130,7 +130,11 @@ extension Gate1AppModel {
             importState: sourceLinkImportState, offerShown: true, sharedItemsAdded: addedItemCount
         ) else { return }
         let typed = sourceLinkURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        if PasteIntake.webLink(in: typed) == offer.url || URL(string: typed) == offer.url { sourceLinkURL = "" }
+        // A link typed as http was opened, and may be offered, as https (#6533).
+        let secure = SecureWebLink(typed)?.url
+        if PasteIntake.webLink(in: typed) == offer.url || URL(string: typed) == offer.url || secure == offer.url {
+            sourceLinkURL = ""
+        }
         sourceLinkSafariOffer = nil
         sourceLinkImportMessage = "Source added."
         sourceLinkImportState = "success"
@@ -139,10 +143,17 @@ extension Gate1AppModel {
 
     /// Offers Safari when an https page refused the app or couldn't be read as an article. Offline and
     /// timeout failures don't get the offer: Safari wouldn't do better, and the retry banner covers them.
-    func offerSafariIfUnreadable(_ url: URL, error: Error) {
+    func offerSafariIfUnreadable(_ url: URL, sharedAs shared: String? = nil, error: Error) {
         // A collection import reports the link as not added instead; an offer left behind would name one link of many (#3769).
         guard libraryCollections.importCapture == nil else { return }
-        guard url.scheme?.lowercased() == "https", let reason = Self.safariOfferReason(for: error) else { return }
+        guard url.scheme?.lowercased() == "https" else { return }
+        // A site that can't be opened over https (#6533): Safari opens the address as it was given.
+        if let offer = PendingHandoffRetryPolicy.notSecureOffer(for: error, sharedAs: shared ?? url.absoluteString) {
+            sourceLinkSafariOffer = offer
+            return
+        }
+        // A feed or an audio file that can't be opened securely gets no offer: Safari can't hand one back.
+        guard !PendingHandoffRetryPolicy.isNotSecure(error), let reason = Self.safariOfferReason(for: error) else { return }
         sourceLinkSafariOffer = OpenInSafariOffer(url: url, reason: reason)
     }
 

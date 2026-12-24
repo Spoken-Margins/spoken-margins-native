@@ -289,21 +289,24 @@ final class SourceLinkShareViewController: UIViewController, @unchecked Sendable
     nonisolated private static func writeHandoff(_ result: Result<SharedImport, Error>) -> HandoffOutcome {
         do {
             switch result {
-            case .success(.sourceLink(let inputURL)):
+            case .success(.sourceLink(let link)):
                 let handoff = SourceLinkHandoff(
                     id: "source-link-\(UUID().uuidString)",
-                    inputURL: inputURL,
+                    inputURL: link.url.absoluteString,
                     sourceSurface: "share_sheet",
-                    startSession: false
+                    startSession: false,
+                    safariAddress: link.safariAddress,
+                    sharedAsPlainHTTP: link.wasPlainHTTP ? true : nil
                 )
                 let handoffId = try SourceLinkHandoffStore.appGroup().save(handoff)
                 return .saved("Sent link to Spoken Margins.", handoffId: handoffId)
-            case .success(.remotePDF(let inputURL)):
+            case .success(.remotePDF(let link)):
                 let handoff = SourceLinkHandoff(
                     id: "source-link-\(UUID().uuidString)",
-                    inputURL: inputURL,
+                    inputURL: link.url.absoluteString,
                     sourceSurface: "share_sheet_pdf",
-                    startSession: false
+                    startSession: false,
+                    safariAddress: link.safariAddress
                 )
                 let handoffId = try SourceLinkHandoffStore.appGroup().save(handoff)
                 return .saved("Sent PDF to Spoken Margins.", handoffId: handoffId)

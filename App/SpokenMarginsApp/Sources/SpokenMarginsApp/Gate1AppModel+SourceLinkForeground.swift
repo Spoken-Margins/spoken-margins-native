@@ -48,14 +48,17 @@ extension Gate1AppModel {
         statusMessage = "Resolving source link..."
         defer { sourceLinkGate.end() }
         let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: trimmed).map(ArxivPaperLink.openingURL), // #5049
-              let scheme = url.scheme?.lowercased(),
-              ["http", "https"].contains(scheme) else {
+        // Plain http is fetched over https (#6533).
+        guard let shared = URL(string: trimmed),
+              let scheme = shared.scheme?.lowercased(),
+              ["http", "https"].contains(scheme),
+              let link = SecureWebLink(shared) else {
             reportFailure("Enter a valid podcast, RSS, or audio URL.")
             return false
         }
+        let url = ArxivPaperLink.openingURL(for: link.url) // #5049
         // A Google Doc is tried once as a Word export on this tap; a private one shows the copy steps (#2998).
-        if let doc = GoogleDocLink.parse(trimmed) {
+        if let doc = GoogleDocLink.parse(link.url.absoluteString) {
             return await importGoogleDocLink(doc, urlString: urlString, sourceSurface: sourceSurface, startSession: startSession)
         }
         let request = LinkResolutionRequest(
@@ -65,6 +68,7 @@ extension Gate1AppModel {
             createdAt: Date()
         )
         do {
+            try await SecureAudioProbe.check(link, sharedAsPlainHTTP: false)
             let fetched = FetchedPageMemo() // the voiceover lookup reads the post page from here (#810)
             let result = try await PublicPodcastLinkResolver().remembering(fetched).resolveAsync(request)
             // Resolving took seconds: a start that began meanwhile keeps the audio, and this item is only added (#2135).
@@ -73,15 +77,17 @@ extension Gate1AppModel {
             // One route table for a copied link, host-tested in CopiedLinkRouteTests (#5876).
             let route = CopiedLinkRoute.of(copiedURL: request.inputURL, result: result)
             if route == .pdf { try await importPDFFromLinkField(url); return true }
-            if route == .article, let article = await readLinkAsArticleOrOfferSafari(url, after: result, startSession: startNow) {
+            if route == .article, let article = await readLinkAsArticleOrOfferSafari(url, sharedAs: trimmed, after: result, startSession: startNow) {
                 guard let itemId = importBrowserTextItem(article, opensItem: false) else { return false }
                 rememberSharedLinkVoiceover(sharedURL: url, article: article, itemId: itemId, fetched: fetched)
                 return true
             }
             return importResolvedSourceLink(request: request, result: result, startSession: startNow)
         } catch {
-            offerSafariIfUnreadable(url, error: error)
-            reportFailure(error, context: "Source link import failed", retry: .init(key: "sourceLink") { [weak self] in
+            offerSafariIfUnreadable(url, sharedAs: trimmed, error: error)
+            // The system's TLS sentence never reaches the listener (#6533).
+            let shown: Error = PendingHandoffRetryPolicy.isNotSecure(error) ? SecureWebLinkFailure() : error
+            reportFailure(shown, context: "Source link import failed", retry: .init(key: "sourceLink") { [weak self] in
                 self?.sourceLinkURL = urlString
                 _ = self?.beginSourceLinkImportFromForm(startSession: startSession)
             })
@@ -93,7 +99,10 @@ extension Gate1AppModel {
     func importSourceLink(urlString: String, sourceSurface: String, startSession: Bool = true) -> Bool {
         let shouldStartSession = startSession && !hasActiveSession
         // A Google Doc needs a fetch, so it always takes the async path (#2998).
-        if (hasActiveSession || GoogleDocLink.parse(urlString) != nil), sourceLinkResolver == nil {
+        let needsFetch = SecureWebLink(urlString).map {
+            GoogleDocLink.parse($0.url.absoluteString) != nil || ($0.wasPlainHTTP && SecureWebLink.isDirectAudio($0.url))
+        } ?? false
+        if (hasActiveSession || needsFetch), sourceLinkResolver == nil {
             Task { @MainActor in
                 _ = await importSourceLinkAsync(
                     urlString: urlString,
@@ -106,12 +115,15 @@ extension Gate1AppModel {
         sourceLinkGate.begin()
         defer { sourceLinkGate.end() }
         let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: trimmed).map(ArxivPaperLink.openingURL), // #5049
-              let scheme = url.scheme?.lowercased(),
-              ["http", "https"].contains(scheme) else {
+        // Plain http is fetched over https (#6533).
+        guard let shared = URL(string: trimmed),
+              let scheme = shared.scheme?.lowercased(),
+              ["http", "https"].contains(scheme),
+              let link = SecureWebLink(shared) else {
             reportFailure("Enter a valid podcast, RSS, or audio URL.")
             return false
         }
+        let url = ArxivPaperLink.openingURL(for: link.url) // #5049
         do {
             if !shouldStartSession, let sourceLinkResolver {
                 let request = LinkResolutionRequest(

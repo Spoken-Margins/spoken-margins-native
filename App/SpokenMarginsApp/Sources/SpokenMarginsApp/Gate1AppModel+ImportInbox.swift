@@ -36,7 +36,8 @@ extension Gate1AppModel {
                     kind: .sourceLink,
                     title: label.title,
                     source: label.source,
-                    reason: ImportInboxReason.plain(failed.reason)
+                    reason: ImportInboxReason.plain(failed.reason),
+                    safariAddress: failed.handoff.safariAddress
                 ))
             }
         } catch {
@@ -100,6 +101,21 @@ extension Gate1AppModel {
             reportFailure(error, context: "Import retry failed")
             return false
         }
+    }
+
+    /// The page "Open in Safari" opens for a failed link, remembering that this row is waiting for Safari's share (#6533).
+    func openingInSafari(_ entry: ImportInboxEntry) -> URL? {
+        guard let address = entry.safariAddress, let url = URL(string: address) else { return nil }
+        safariOpenedShares.opened(payloadID: entry.payloadID, address: address)
+        return url
+    }
+
+    /// A page's text arrived: the failed link it answers leaves the Inbox (#6533).
+    func removeFailedSharesAnswered(byPageAt address: String) async {
+        let answered = safariOpenedShares.answered(byPageAt: address)
+        guard !answered.isEmpty, let store = try? resolvedSourceLinkHandoffStore() else { return }
+        try? await Self.offMain { for id in answered { try store.deleteFailed(payloadID: id) } }
+        refreshImportInbox()
     }
 
     func deleteImportInboxEntry(_ entry: ImportInboxEntry) {
@@ -173,6 +189,7 @@ extension Gate1AppModel {
                     firstRunArrivalSink?.isClaiming == true ? importClippedPageForArrival(handoff, payloadID: payloadID) : importClippedPage(handoff)
                 }
                 if imported {
+                    await removeFailedSharesAnswered(byPageAt: handoff.source.url)
                     // An open coach names the page it saved; this path's item id stays inside the import (#5837).
                     if ShareSetupWatch.shared.isCoachOpen {
                         // A share-extension page keeps its address in the source reference, not the source URL (Test Desk, #5626).
@@ -378,6 +395,7 @@ extension Gate1AppModel {
                         if imported.outcome != .added, !addedItemIds.contains(addedId) { importOutcomes[addedId] = imported.outcome }
                         addedItemIds.append(addedId)
                         firstRunArrivalSink?.arrivalAdded(arrivalId, itemId: addedId)
+                        await removeFailedSharesAnswered(byPageAt: handoff.source.url)
                     }
                     try await Self.offMain { try handoffStore.deletePayload(payloadID: payloadID) }
                     diagnostics["pendingBrowserTextPayload:\(payloadID)"] = "imported"

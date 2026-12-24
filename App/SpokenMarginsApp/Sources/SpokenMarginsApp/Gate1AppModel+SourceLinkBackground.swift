@@ -98,17 +98,23 @@ extension Gate1AppModel {
             await Task.detached(priority: .utility) { handoffStore.deleteManagedPDF(at: fileURL) }.value
             return itemId
         }
-        guard let url = URL(string: trimmed).map(ArxivPaperLink.openingURL), // #5049
-              let scheme = url.scheme?.lowercased(),
-              ["http", "https"].contains(scheme) else {
+        // Plain http is fetched over https (#6533); a feed's own entry keeps the address the feed gave.
+        guard let shared = URL(string: trimmed),
+              let scheme = shared.scheme?.lowercased(),
+              ["http", "https"].contains(scheme),
+              let link = SecureWebLink(shared) else {
             throw SessionKitError.persistenceFailed("This share does not contain a valid podcast, RSS, or audio URL.")
         }
+        let url = ArxivPaperLink.openingURL(for: feedEntry == nil ? link.url : shared) // #5049
         if Self.isRemotePDFHandoff(handoff) {
             return try await importRemotePDFInBackground(url: url)
         }
         // A Google Doc is tried once as a Word export (#2998). Never for a feed item or a search result.
-        if feedEntry == nil, !episodeOnly, let doc = GoogleDocLink.parse(trimmed) {
+        if feedEntry == nil, !episodeOnly, let doc = GoogleDocLink.parse(link.url.absoluteString) {
             return try await importGoogleDocInBackground(doc)
+        }
+        if feedEntry == nil {
+            try await SecureAudioProbe.check(link, sharedAsPlainHTTP: handoff.sharedAsPlainHTTP == true)
         }
         let request = LinkResolutionRequest(
             id: handoff.id,

@@ -486,6 +486,9 @@ targets:
       - path: Packages/SessionKit/Sources/SessionKit/ListenerErrorText.swift
       - path: Packages/SessionKit/Sources/SessionKit/ClipboardIntakeClassifier.swift
       - path: Packages/SessionKit/Sources/SessionKit/SharedTextIntake.swift
+      # An http or feed link is handed over as its https address (#6533), and a Safari page with no text says so (#6756).
+      - path: Packages/SessionKit/Sources/SessionKit/SecureWebLink.swift
+      - path: Packages/SessionKit/Sources/SessionKit/PageNothingToHear.swift
       # A meeting transcript file is copied into the App Group unread (#2997): the folder layout and the size sentence,
       # Foundation-only and host-tested in SessionKit, where the app's drain reads the same folder.
       - path: Packages/SessionKit/Sources/SessionKit/TranscriptHandoffFolder.swift

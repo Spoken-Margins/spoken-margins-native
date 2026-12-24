@@ -93,24 +93,30 @@ final class SharedTextIntakeTests: XCTestCase {
         }
     }
 
-    /// The extension hands off https links only: a lone http link imports nothing, as before, and text with one around it
-    /// stays the listener's text instead of vanishing.
-    func testAnHTTPLinkWithTextAroundItStaysTextAndALoneOneIsNil() {
-        XCTAssertNil(SharedTextIntake.route("http://example.com/a"))
-        XCTAssertNil(SharedTextIntake.route("  http://example.com/a\n"))
-        for wrapped in ["http://example.com/a.", "<http://example.com/a>", "(http://example.com/a)", "\"http://example.com/a\","] {
-            XCTAssertNil(SharedTextIntake.route(wrapped), "a lone http link with punctuation around it imports nothing: \(wrapped)")
+    /// An http link is a link like any other (#6533); the app opens it over https.
+    func testAnHTTPLinkIsALinkAloneTitledOrWrapped() {
+        let link = SharedTextIntake.Route.link(URL(string: "http://example.com/a")!)
+        for shared in [
+            "http://example.com/a", "  http://example.com/a\n", "http://example.com/a.", "<http://example.com/a>",
+            "(http://example.com/a)", "\"http://example.com/a\",", "Title\nhttp://example.com/a",
+        ] {
+            XCTAssertEqual(SharedTextIntake.route(shared), link, shared)
         }
-        XCTAssertEqual(
-            SharedTextIntake.route("Title\nhttp://example.com/a"),
-            .text(title: "Title", body: "Title\nhttp://example.com/a")
-        )
+    }
+
+    func testAnHTTPLinkInALongNoteOrBesideAnotherStaysText() {
+        let note = String(repeating: "A sentence about things. ", count: 12)
+        for shared in [
+            "\(note)\nhttp://example.com/a", "See http://a.example/a and http://a.example/b",
+            "See example.com", "Read README.md", "Listen: feed://example.com/f.rss",
+        ] {
+            guard case .text(_, let body) = SharedTextIntake.route(shared) else { return XCTFail(shared) }
+            XCTAssertEqual(body, shared.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
     }
 
     func testNothingUsableIsNil() {
         XCTAssertNil(SharedTextIntake.route("  \n "))
-        // The extension hands off https links only, as before.
-        XCTAssertNil(SharedTextIntake.route("http://example.com/post"))
         XCTAssertNil(SharedTextIntake.route("mailto:someone@example.com"))
     }
 
