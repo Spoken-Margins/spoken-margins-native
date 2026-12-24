@@ -17,19 +17,21 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.util.UUID
 
 /**
- * [NotesRepository] over the iPhone app's Swift rules. While the app is in front it writes new notes every minute, as the
- * iPhone does, and [NotesWorker] does it from time to time when it isn't.
+ * [NotesRepository] over the iPhone app's Swift rules. While the app is in front it writes new notes when the Library
+ * changes and every minute, and [NotesWorker] does it from time to time when it isn't.
  */
 class AndroidNotes(
     private val context: Context,
@@ -229,7 +231,8 @@ class AndroidNotes(
     override suspend fun importTranscript(uri: String): ImportedTranscriptResult {
         val (file, name) = copyIn(uri)
         return try {
-            SwiftCore.call("notes.transcript.import", Transcript(file.path, name))
+            SwiftCore.call<Transcript, ImportedTranscriptResult>("notes.transcript.import", Transcript(file.path, name))
+                .also { if (it.itemId != null) StoreChanges.changed() }
         } finally {
             file.parentFile?.deleteRecursively()
         }
@@ -240,7 +243,8 @@ class AndroidNotes(
     override suspend fun listeningFile(includeMarginWords: Boolean): ListeningFile = SwiftCore.call("notes.ai.review", Words(includeMarginWords))
     override suspend fun pasteRules(text: String): AIRules = SwiftCore.call("notes.ai.paste", Text(text))
     override suspend fun waitingRules(): AIRules = SwiftCore.call("notes.ai.waiting", Empty())
-    override suspend fun turnOnRule(id: String): AIRules = SwiftCore.call("notes.ai.turnOn", Id(id))
+    override suspend fun turnOnRule(id: String): AIRules =
+        SwiftCore.call<Id, AIRules>("notes.ai.turnOn", Id(id)).also { StoreChanges.changed() }
     override suspend fun dismissRule(id: String): AIRules = SwiftCore.call("notes.ai.dismiss", Id(id))
     override suspend fun brief(brief: AIBrief): String = SwiftCore.call<AIBrief, Prompt>("notes.ai.brief", brief).text
     override suspend fun readReply(text: String): AIReply = SwiftCore.call("notes.ai.reply", Text(text))
@@ -275,6 +279,7 @@ class AndroidNotes(
                 loop = scope.launch {
                     while (true) {
                         delay(5_000)
+                        val seen = StoreChanges.version.value
                         try {
                             automaticPass()
                         } catch (error: CancellationException) {
@@ -282,7 +287,8 @@ class AndroidNotes(
                         } catch (_: Exception) {
                             // The Library isn't open yet, or a send failed. The next minute tries again.
                         }
-                        delay(55_000)
+                        // Sooner when the Library changes, so a new Margin reaches its folder without the wait.
+                        withTimeoutOrNull(55_000) { StoreChanges.version.first { it != seen } }
                     }
                 }
             }

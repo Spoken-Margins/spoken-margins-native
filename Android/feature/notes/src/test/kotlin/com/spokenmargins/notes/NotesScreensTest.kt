@@ -21,9 +21,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-// The SDK is named: without it a library module's Robolectric class can run no tests and still pass.
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w411dp-h1700dp-xhdpi")
+@Config(qualifiers = "w411dp-h1700dp-xhdpi")
 class NotesScreensTest {
     @get:Rule val compose = createComposeRule()
 

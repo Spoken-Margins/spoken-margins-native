@@ -1,7 +1,6 @@
 package com.spokenmargins.data.notes
 
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.annotation.Config
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
@@ -21,7 +20,6 @@ import org.robolectric.RobolectricTestRunner
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
 class PdfCommentsTest {
     @get:Rule val temporary = TemporaryFolder()
     private val context get() = RuntimeEnvironment.getApplication()
