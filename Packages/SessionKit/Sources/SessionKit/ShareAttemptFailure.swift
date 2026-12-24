@@ -15,6 +15,8 @@ public struct ShareAttemptFailure: Error, LocalizedError, CustomNSError, Equatab
         case pdf
         case audio
         case transcript
+        /// Added last, so the other kinds keep their diagnostics codes.
+        case textFile
     }
 
     public enum Reason: String, CaseIterable, Equatable, Sendable {
@@ -52,6 +54,17 @@ public struct ShareAttemptFailure: Error, LocalizedError, CustomNSError, Equatab
     /// A failed copy, with its reason read from the error the file system gave.
     public static func copy(_ error: Error, kind: Kind, fileName: String?) -> ShareAttemptFailure {
         ShareAttemptFailure(kind: kind, reason: isOutOfSpace(error) ? .noSpace : .copyFailed, fileName: fileName)
+    }
+
+    /// The sharing app handed over no file for this representation, and nothing else came of it either. A full disk is
+    /// read from the app's own error; otherwise only a file the share named is said to be unreadable. Nil for an unnamed
+    /// representation, which keeps the line naming what can be shared.
+    public static func handOver(_ error: Error?, kind: Kind, fileName: String?) -> ShareAttemptFailure? {
+        if let error, isOutOfSpace(error) {
+            return ShareAttemptFailure(kind: kind, reason: .noSpace, fileName: fileName)
+        }
+        guard let fileName, !fileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return ShareAttemptFailure(kind: kind, reason: .providerGaveNothing, fileName: fileName)
     }
 
     /// Whether an error, or an error under it, says the disk is full.

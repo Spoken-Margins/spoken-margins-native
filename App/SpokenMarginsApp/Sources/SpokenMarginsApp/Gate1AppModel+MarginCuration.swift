@@ -115,8 +115,10 @@ extension Gate1AppModel {
         refreshMarginRow(sessionId: interjection.sessionId, interjectionId: interjection.id)
     }
 
-    func deleteInterjection(_ interjection: Interjection) {
-        run { engine in
+    /// True when the Margin was deleted, so a screen showing it can close (#6882).
+    @discardableResult
+    func deleteInterjection(_ interjection: Interjection) -> Bool {
+        let deleted = run { engine in
             snapshot = try engine.deleteInterjection(interjectionId: interjection.id, sessionId: interjection.sessionId)
             refreshSelectedItemInBackground()
             cutShortMarks().clear(sessionId: interjection.sessionId, interjectionId: interjection.id)
@@ -128,6 +130,7 @@ extension Gate1AppModel {
         refreshMarginRow(sessionId: interjection.sessionId, interjectionId: interjection.id)
         // If it had been shared, a copy of it that came back in a packet is a friend's row again (#4910).
         refreshMarginRowsInBackground(forItem: interjection.itemId)
+        return deleted
     }
 
     /// Puts the sharing star on or off for a Margin of any session of any item (#4173). One setter for every place a Margin

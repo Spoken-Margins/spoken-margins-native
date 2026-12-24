@@ -812,9 +812,9 @@ final class GoodPartsSheetWordsTests: XCTestCase {
         XCTAssertEqual(
             GoodPartsSheetWords.askedLine(at: date, locale: Locale(identifier: "en_GB"), timeZone: TimeZone(identifier: "UTC")!),
             "Asked your AI at 00:00")
-        XCTAssertEqual(GoodPartsSheetWords.textFileName(title: "A/B: \"C\"\n"), "A-B- -C-.txt")
-        XCTAssertEqual(GoodPartsSheetWords.textFileName(title: "  "), "Article.txt")
-        XCTAssertEqual(GoodPartsSheetWords.textFileName(title: String(repeating: "x", count: 200)).count, 84)
+        XCTAssertEqual(GoodPartsSheetWords.textFileName(title: "A/B: \"C\"\n"), "A-B- -C- (text).txt")
+        XCTAssertEqual(GoodPartsSheetWords.textFileName(title: "  "), "Article (text).txt")
+        XCTAssertEqual(GoodPartsSheetWords.textFileName(title: String(repeating: "x", count: 200)).count, 91)
     }
 
     func testTheRowReadsTheStoredLengthNotTheText() {
