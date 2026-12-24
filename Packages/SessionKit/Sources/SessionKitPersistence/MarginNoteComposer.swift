@@ -182,6 +182,8 @@ public struct MarginNotePassPlanner: Sendable {
         fileprivate var transcriptSizes: [String: Int]
         /// The completions this pass covers (#587), forgotten once the pass is committed.
         fileprivate var completedItemIDs: Set<String> = []
+        /// The filing changes this pass covers (#6061), forgotten once the pass is committed.
+        fileprivate var changedSessionIDs: Set<String> = []
     }
 
     public static let repairInterval: TimeInterval = 30 * 60
@@ -194,6 +196,8 @@ public struct MarginNotePassPlanner: Sendable {
     private var keptEditIDs: Set<String> = []
     /// Items marked complete (or marked unfinished and complete again) since the last committed pass (#587).
     private var completedItemIDs: Set<String> = []
+    /// Sessions whose Margins were filed, moved or un-filed since the last committed pass (#6061).
+    private var changedSessionIDs: Set<String> = []
 
     /// The whole folder as of the last committed pass, for the status line: a pass that covers a few notes still
     /// reports every Margin saved.
@@ -211,6 +215,12 @@ public struct MarginNotePassPlanner: Sendable {
         completedItemIDs.insert(itemId)
     }
 
+    /// A Margin in these sessions was filed in a project, moved or un-filed (#6061). Filing writes no Margin row, so the
+    /// change check can't see it: the next pass rebuilds these sessions.
+    public mutating func noteChanges(inSessions sessionIds: Set<String>) {
+        changedSessionIDs.formUnion(sessionIds)
+    }
+
     public func plan(store: SQLiteSessionStore, targetKey: String, now: Date = Date()) throws -> Pass {
         let transcripts = try store.sourceTranscriptSizes()
         if let settledThrough, let lastFullAt, self.targetKey == targetKey, now >= lastFullAt,
@@ -223,16 +233,17 @@ public struct MarginNotePassPlanner: Sendable {
             for itemId in completedItemIDs {
                 sessionIds.formUnion(try store.loadSessions(itemId: itemId).map(\.id))
             }
+            sessionIds.formUnion(changedSessionIDs)
             return Pass(
                 scope: sessionIds.isEmpty ? .nothing : .sessions(sessionIds),
                 targetKey: targetKey, settledThrough: changes.settledThrough, plannedAt: now, transcriptSizes: transcripts,
-                completedItemIDs: completedItemIDs
+                completedItemIDs: completedItemIDs, changedSessionIDs: changedSessionIDs
             )
         }
         let changes = try store.marginNoteChanges(after: nil)
         return Pass(
             scope: .everything, targetKey: targetKey, settledThrough: changes.settledThrough, plannedAt: now,
-            transcriptSizes: transcripts, completedItemIDs: completedItemIDs
+            transcriptSizes: transcripts, completedItemIDs: completedItemIDs, changedSessionIDs: changedSessionIDs
         )
     }
 
@@ -243,6 +254,7 @@ public struct MarginNotePassPlanner: Sendable {
         settledThrough = pass.settledThrough
         transcriptSizes = pass.transcriptSizes
         completedItemIDs.subtract(pass.completedItemIDs)
+        changedSessionIDs.subtract(pass.changedSessionIDs)
         switch pass.scope {
         case .everything:
             lastFullAt = pass.plannedAt

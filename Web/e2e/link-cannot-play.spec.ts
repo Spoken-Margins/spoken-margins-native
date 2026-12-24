@@ -81,6 +81,43 @@ for (const kind of kinds) {
   });
 }
 
+test('#6490: once every Margin is heard and nothing is asked, “A good part next” offers two free articles, each opening the writer’s page at its passage', async ({ page }, info) => {
+  const card = await open(page, 'vectorarticle1');
+  const tasters = card.getByRole('region', { name: 'A good part next' });
+  await expect(tasters).toHaveCount(0);
+  await hearAll(page);
+  await expect(tasters).toBeVisible();
+  const items = tasters.getByRole('listitem');
+  await expect(items).toHaveCount(2);
+  for (const link of await tasters.getByRole('link').all()) {
+    await expect(link).toHaveAttribute('href', /^https:\/\/[^#]+#:~:text=.+/);
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link).toHaveAccessibleName(/^Read from that part: /);
+  }
+  // It sits above the app card, which comes at the same moment, so the card never pushes it.
+  const offer = card.getByRole('region', { name: 'Leave Margins on your own podcasts and articles' });
+  await expect(offer).toBeVisible();
+  const [tasterBox, offerBox] = [await tasters.boundingBox(), await offer.boundingBox()];
+  expect(tasterBox!.y).toBeLessThan(offerBox!.y);
+  await tasters.scrollIntoViewIfNeeded();
+  await shot(page, info, 'cannot-play-6490-tasters');
+  // Hear them again, then the run ends on its own: the section comes back in the room it kept, so the app card under
+  // it never moves (#6478, audit on c822c92). Measured from the bottom of the step card just above the section, so the
+  // status line's own wording (taller while it says how to answer) doesn't count.
+  const above = card.locator('.listen-next');
+  const offerFromRow = async () => {
+    const box = (await above.boundingBox())!;
+    return (await offer.boundingBox())!.y - (box.y + box.height);
+  };
+  const settled = await offerFromRow();
+  await card.getByRole('button', { name: 'Hear them again' }).click();
+  await expect(tasters).toHaveCount(0);
+  expect(await offerFromRow()).toBeCloseTo(settled, 0);
+  await expect(card.getByTestId('listen-status')).toContainText('That was Web fixture’s last Margin.', { timeout: 40_000 });
+  await expect(tasters).toBeVisible();
+  expect(await offerFromRow()).toBeCloseTo(settled, 0);
+});
+
 test('the voice reads the source’s words before each Margin, then the Margin', async ({ page }) => {
   await open(page, 'vectorbook01');
   await hearAll(page);
@@ -216,6 +253,38 @@ async function offerAfterFirst(page: Page) {
   await expect(first.getByTestId('answer-row')).toContainText('Answer Web fixture');
   return first;
 }
+
+// #6490 with #6478: the app card can come before the whole run is heard (one row's Hear, then an answer sent). The
+// section's room arrives with the card, so when Hear all later ends on its own and the section shows for the first
+// time, the card under it never moves (audit on b83eda6).
+test('#6490: “A good part next” arriving after the app card never pushes it down', async ({ page }) => {
+  const card = await open(page, 'replyessay01');
+  const first = card.getByTestId('listen-row').first();
+  await first.locator('.mc-start').click();
+  await expect(first.getByTestId('answer-row')).toBeVisible({ timeout: 30_000 });
+  await first.getByRole('button', { name: 'Type an answer to Web fixture' }).click();
+  const panel = card.getByTestId('card-answer');
+  await panel.getByLabel('Answering Web fixture').fill('Typed back before hearing them all.');
+  await panel.getByRole('button', { name: 'Send to Web fixture' }).click();
+  const sent = first.getByRole('region', { name: 'Sent to Web fixture' });
+  await expect(sent).toBeVisible();
+  await expect(sent).toHaveCount(0, { timeout: 8_000 });
+  const offer = card.getByRole('region', { name: 'Leave Margins on your own podcasts and articles' });
+  await expect(offer).toBeVisible();
+  const tasters = card.getByRole('region', { name: 'A good part next' });
+  await expect(tasters).toHaveCount(0);
+  const above = card.locator('.listen-next');
+  const offerFromRow = async () => {
+    const box = (await above.boundingBox())!;
+    return (await offer.boundingBox())!.y - (box.y + box.height);
+  };
+  const settled = await offerFromRow();
+  await card.getByRole('button', { name: HEAR }).click();
+  await expect(card.getByTestId('listen-status')).toContainText('That was Web fixture’s last Margin.', { timeout: 40_000 });
+  await expect(tasters).toBeVisible();
+  await expect(offer).toBeVisible();
+  expect(await offerFromRow()).toBeCloseTo(settled, 0);
+});
 
 test('an article link with a reply box: Aa under the ended Margin, one tap on Send to the sender, Sent in its row, the run goes on, then the app card (#6054)', async ({ page }, info) => {
   const before = (await postsIn(page, 'replyessay01')).length;

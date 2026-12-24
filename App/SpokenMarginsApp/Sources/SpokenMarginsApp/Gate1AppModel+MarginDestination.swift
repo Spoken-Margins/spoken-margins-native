@@ -66,6 +66,8 @@ extension Gate1AppModel {
         HearItLandState.shared.aftermath.keptInApp(itemId: itemId, atMs: atMs, at: Date())
         objectWillChange.send()
         if savedCardIsOnScreen, case .savedHere(_, .keptInApp)? = pinnedMarginCard?.stage { return }
+        // An assistant's question is on the card and the banner would cover its title: the kept card says it later (#6345).
+        if pinnedMarginCard?.decision != nil { return }
         let banner = UserFeedbackEvent(
             kind: .success, message: PinnedMarginCard.keptInAppDetail,
             action: .init(title: "Change", accessibilityLabel: "Change where your Margins go",
@@ -145,9 +147,10 @@ final class MarginDestinationReopen: ObservableObject {
 extension MarginOutputCoordinator {
     /// A notes app takes the listener's Margins: a delivery destination, a grown-notes folder (#5554 Design, Screen 5), or
     /// Readwise, which My notes also connects (#5554 audit on bd41be3: Readwise then read "Kept in your Margins tab."), or
-    /// Zotero sending notes (#4342 audit on e10e4ac: Settings read "In the app" under a Zotero row).
+    /// Zotero sending notes (#4342 audit on e10e4ac: Settings read "In the app" under a Zotero row). A project is not one:
+    /// unfiled Margins stay in the app, so the kept news still shows (#6061).
     var hasNotesFolder: Bool {
-        !destinations.isEmpty || !grownDestinations.isEmpty || ReadwiseHighlightSync.isEnabledStored
+        !destinations.isEmpty || !everyMarginFolders.isEmpty || ReadwiseHighlightSync.isEnabledStored
             || ZoteroNoteSync.isSendingStored()
     }
 }

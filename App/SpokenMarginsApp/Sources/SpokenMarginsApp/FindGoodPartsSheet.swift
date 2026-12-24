@@ -21,6 +21,7 @@ struct FindGoodPartsSheet: View {
         let remove: @MainActor () -> Void
         let startOver: @MainActor () -> Void
         let close: @MainActor () -> Void
+        let sendAnswers: @MainActor () -> Void
     }
 
     var body: some View {
@@ -115,10 +116,14 @@ struct FindGoodPartsSheet: View {
         case .preview(let preview):
             stopList(rows: preview.rows, unplaced: preview.unplaced)
         case .manage(let managed):
-            stopList(rows: managed.rows, unplaced: managed.unplaced)
+            // One list in reading order: a decision's row shows where it stands (#6345 Design, "Sheet").
+            stopList(rows: managed.rows, unplaced: managed.unplaced, answers: currentAnswers(managed))
             Button(GoodPartsSheetWords.askAgainTitle, systemImage: "arrow.clockwise") { actions.startOver() }
                 .font(.subheadline.weight(.semibold))
                 .accessibilityIdentifier("goodParts.askAgain")
+            // With decisions, Send answers takes the bar and Remove waits at the end of the list (#6345). Decided from the
+            // set itself when the sheet opens, never from the answers loading after it (audit 1 on b687538).
+            if managed.hasDecisions { removeButton }
         }
     }
 
@@ -132,11 +137,13 @@ struct FindGoodPartsSheet: View {
     }
 
     @ViewBuilder
-    private func stopList(rows: [StopLayerPlan.Row], unplaced: [StopLayerPlan.Unplaced]) -> some View {
+    private func stopList(
+        rows: [StopLayerPlan.Row], unplaced: [StopLayerPlan.Unplaced], answers: GoodPartsModel.Answers? = nil
+    ) -> some View {
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(rows) { row in
-                    GoodPartsStopRow(row: row)
+                    GoodPartsStopRow(row: row, answer: row.decision.flatMap { decision in answers?.rows.first { $0.id == decision.id } })
                     if row.id != rows.last?.id { Divider().padding(.leading, 38) }
                 }
             }
@@ -177,6 +184,12 @@ struct FindGoodPartsSheet: View {
                 if let line = preview.replacingLine {
                     Text(line).font(.footnote).foregroundStyle(AppColors.secondaryText)
                 }
+                // What the listener told their AI about hearing the notes (#6476): it arrives with the preview, never later.
+                if let line = preview.readingLine {
+                    Label(line, systemImage: preview.reply.readAloud == true ? "speaker.wave.2" : "bell")
+                        .font(.footnote).foregroundStyle(AppColors.secondaryText)
+                        .accessibilityIdentifier("goodParts.readingLine")
+                }
                 if preview.nothingFound {
                     primary(GoodPartsSheetWords.askAgainTitle, symbol: "arrow.clockwise", id: "goodParts.askAgain", action: actions.startOver)
                     notNow
@@ -187,20 +200,35 @@ struct FindGoodPartsSheet: View {
                         .disabled(goodParts.isAdding)
                     notNow
                 }
-            case .manage:
-                Button(GoodPartsSheetWords.doneTitle) { actions.close() }
-                    .buttonStyle(SecondaryButtonStyle())
-                    .accessibilityIdentifier("goodParts.done")
-                Button(GoodPartsSheetWords.removeTitle) { actions.remove() }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(AppColors.dangerText)
-                    .accessibilityIdentifier("goodParts.remove")
+            case .manage(let managed):
+                GoodPartsManageBar(
+                    hasDecisions: managed.hasDecisions, asker: managed.asker, answersReady: currentAnswers(managed) != nil,
+                    sendAnswers: actions.sendAnswers, close: actions.close, remove: actions.remove)
             }
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity)
         .background(.bar)
+    }
+
+    private var removeButton: some View {
+        Button(GoodPartsSheetWords.removeTitle(hasDecisions: hasDecisions)) { actions.remove() }
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(AppColors.dangerText)
+            .accessibilityIdentifier("goodParts.remove")
+    }
+
+    /// Whether the managed set asks anything: its Remove names decisions.
+    private var hasDecisions: Bool {
+        guard case .manage(let managed)? = goodParts.sheet?.phase else { return false }
+        return managed.hasDecisions
+    }
+
+    /// The decisions of the set the sheet manages, once read; nil for a set with none.
+    private func currentAnswers(_ managed: StopLayerPlan.Managed) -> GoodPartsModel.Answers? {
+        guard let answers = goodParts.answers, answers.layerId == managed.layerId, !answers.rows.isEmpty else { return nil }
+        return answers
     }
 
     private var notNow: some View {
@@ -254,32 +282,101 @@ struct FindGoodPartsSheet: View {
     }
 }
 
-/// One placed stop: its number, its note, and where it is.
+/// The Manage sheet's pinned bar (#6345). Laid out from what the set is when the sheet opens: a set that asks has Send
+/// answers on top (waiting, not hidden, until its answers are read) and Done under it, with Remove at the end of the list;
+/// any other set has Done and Remove. The answers loading in the background only enable Send answers: no button moves
+/// (AGENTS.md, #6478; audit 1 on b687538). `ButtonsStayPutTests` mounts it before and after.
+struct GoodPartsManageBar: View {
+    let hasDecisions: Bool
+    let asker: String
+    let answersReady: Bool
+    let sendAnswers: @MainActor () -> Void
+    let close: @MainActor () -> Void
+    let remove: @MainActor () -> Void
+
+    var body: some View {
+        if hasDecisions {
+            Button(action: { sendAnswers() }) {
+                Label("Send answers to \(asker)", systemImage: "square.and.arrow.up")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .disabled(!answersReady)
+            .accessibilityIdentifier("goodParts.sendAnswers")
+            Button(GoodPartsSheetWords.doneTitle) { close() }
+                .font(.subheadline.weight(.semibold))
+                .accessibilityIdentifier("goodParts.done")
+        } else {
+            Button(GoodPartsSheetWords.doneTitle) { close() }
+                .buttonStyle(SecondaryButtonStyle())
+                .accessibilityIdentifier("goodParts.done")
+            Button(GoodPartsSheetWords.removeTitle(hasDecisions: false)) { remove() }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(AppColors.dangerText)
+                .accessibilityIdentifier("goodParts.remove")
+        }
+    }
+}
+
+/// One placed stop: its number, its note, and where it is. A decision's row (#6345 Design, "Sheet") shows what stands for
+/// it instead of where it is, and its badge's shape says the state: filled ✓ answered, ring default, heavy ring open,
+/// dashed ring not reached.
 private struct GoodPartsStopRow: View {
     let row: StopLayerPlan.Row
+    var answer: DecisionAnswers.Row? = nil
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text("\(row.number)")
-                .font(.footnote.weight(.bold))
-                .foregroundStyle(.white)
-                .frame(width: 26, height: 26)
-                .background(AppColors.plum, in: Circle())
+            badge
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.note)
                     .font(.headline.weight(.medium))
                     .foregroundStyle(AppColors.text)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(row.footnote)
-                    .font(.footnote)
+                Text(answer?.statusLine ?? row.footnote)
+                    .font(.footnote.weight(answer?.state == .answered ? .semibold : .regular))
                     .foregroundStyle(AppColors.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
         .padding(.vertical, 9)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(row.accessibilityLabel)
-        .accessibilityIdentifier("goodParts.stop.\(row.number)")
+        .accessibilityLabel(answer.map { "\(row.accessibilityLabel). \($0.statusLine)" } ?? row.accessibilityLabel)
+        .accessibilityIdentifier(answer == nil ? "goodParts.stop.\(row.number)" : "goodParts.decision.\(row.number)")
+    }
+
+    @ViewBuilder
+    private var badge: some View {
+        switch answer?.state.badge {
+        case nil:
+            Text("\(row.number)")
+                .font(.footnote.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(width: 26, height: 26)
+                .background(AppColors.plum, in: Circle())
+        case .filledCheck?:
+            Image(systemName: "checkmark")
+                .accessibilityHidden(true) // the row's label says "✓ …" in words
+                .font(.footnote.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(width: 26, height: 26)
+                .background(AppColors.plum, in: Circle())
+        case .ring?:
+            ringed(StrokeStyle(lineWidth: 1.5))
+        case .heavyRing?:
+            ringed(StrokeStyle(lineWidth: 3), color: AppColors.dangerText) // the Design's red ring; its weight says it too
+        case .dashedRing?:
+            ringed(StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+        }
+    }
+
+    private func ringed(_ style: StrokeStyle, color: Color = AppColors.plum) -> some View {
+        Text("\(row.number)")
+            .font(.footnote.weight(.bold))
+            .foregroundStyle(AppColors.plum)
+            .frame(width: 26, height: 26)
+            .overlay(Circle().inset(by: style.lineWidth / 2).stroke(color, style: style))
     }
 }
 
@@ -386,7 +483,8 @@ struct FindGoodPartsPresentation: ViewModifier {
                 notNow: { model.goodPartsNotNow() },
                 remove: { model.goodPartsRemove() },
                 startOver: { model.goodPartsStartOver() },
-                close: { model.goodParts.close() }))
+                close: { model.goodParts.close() },
+                sendAnswers: { model.sendDecisionAnswers() }))
         }
     }
 }

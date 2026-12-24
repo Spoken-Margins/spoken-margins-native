@@ -37,7 +37,9 @@ struct CatalogTasterRow: View, Equatable {
                 Text(taster.title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(AppColors.text)
-                    .lineLimit(isAccessibilitySize ? 4 : 2)
+                    // Whole at accessibility sizes: four lines cut "How Do Building Codes Affect the…" on the friend's
+                    // taster sheet at accessibility5 (#6490, Test Desk on bdacfd6).
+                    .lineLimit(isAccessibilitySize ? nil : 2)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     CatalogAITag()
                     Text(taster.note)
@@ -45,18 +47,40 @@ struct CatalogTasterRow: View, Equatable {
                         .foregroundStyle(AppColors.secondaryText)
                         .lineLimit(isAccessibilitySize ? nil : 2)
                 }
-                HStack(spacing: 0) {
-                    // The duration never wraps; the source's name gives way first.
-                    Text(CatalogTasterWords.minutes(listing.minutesFromStop)).fixedSize()
-                    Text(" · \(taster.source)").lineLimit(1).truncationMode(.tail)
-                }
-                .font(.caption)
-                .foregroundStyle(AppColors.secondaryText)
-                if let line = statusLine {
+                // A failure or the offline line takes the meta line's place rather than adding a line, so nothing
+                // under the row moves when it arrives (#6478, #6491).
+                if isAccessibilitySize {
+                    // At accessibility sizes the meta line wraps whole (the source was cut to "Co…", #6490). It stays as
+                    // the sizer and the status line is laid over its room, shrinking to fit, so the row's height is the
+                    // meta line's whether a status shows or not (#6478).
+                    accessibilityMetaLine
+                        .opacity(statusLine == nil ? 1 : 0)
+                        .overlay(alignment: .topLeading) {
+                            if let line = statusLine {
+                                Text(line)
+                                    .font(.caption)
+                                    .foregroundStyle(AppColors.warningText)
+                                    .minimumScaleFactor(0.5)
+                                    .truncationMode(.tail)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            }
+                        }
+                } else if let line = statusLine {
                     Text(line)
                         .font(.caption)
                         .foregroundStyle(AppColors.warningText)
-                        .lineLimit(2)
+                        // One line, as the meta line it replaces, so the row keeps its height (#6478).
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                } else {
+                    HStack(spacing: 0) {
+                        kindMark
+                        // The duration never wraps; the source's name gives way first.
+                        Text(CatalogTasterWords.minutes(listing.minutesFromStop)).fixedSize()
+                        Text(" · \(taster.source)").lineLimit(1).truncationMode(.tail)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(AppColors.secondaryText)
                 }
                 if isAccessibilitySize {
                     listenCapsule.padding(.top, 4)
@@ -76,6 +100,34 @@ struct CatalogTasterRow: View, Equatable {
         .accessibilityAction { if !isDisabled, state != .starting { play() } }
         .accessibilityAction(named: "Listen") { if !isDisabled, state != .starting { play() } }
         .accessibilityIdentifier(identifier)
+    }
+
+    /// The kind reads by shape (#6491): a waveform and "Episode" for an episode, a page for an article.
+    @ViewBuilder
+    private var kindMark: some View {
+        if listing.isEpisode {
+            Label(CatalogTasterWords.episode, systemImage: "waveform")
+                .labelStyle(CatalogTasterKindLabelStyle())
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(AppColors.evergreen)
+                .fixedSize()
+        } else {
+            Image(systemName: "doc.plaintext").padding(.trailing, 4)
+        }
+    }
+
+    /// The meta line at accessibility sizes: the kind and the minutes, then the source's whole name under them.
+    private var accessibilityMetaLine: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 0) {
+                kindMark
+                Text(CatalogTasterWords.minutes(listing.minutesFromStop)).fixedSize()
+            }
+            Text(taster.source)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.caption)
+        .foregroundStyle(AppColors.secondaryText)
     }
 
     private var statusLine: String? {
@@ -124,6 +176,17 @@ struct CatalogTasterRow: View, Equatable {
     }
 }
 
+/// "〰 Episode " before an episode taster's minutes: the glyph, then the word, then a space before the minutes.
+private struct CatalogTasterKindLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 3) {
+            configuration.icon
+            configuration.title
+        }
+        .padding(.trailing, 4)
+    }
+}
+
 /// The small "AI" tag before a note an AI wrote: `ochreText` on an outline, never a fill.
 struct CatalogAITag: View {
     var body: some View {
@@ -140,16 +203,19 @@ struct CatalogAITag: View {
 /// The taster row's words (#6005).
 enum CatalogTasterWords {
     static let sectionTitle = "Or hear a good part"
+    static let episode = "Episode"
 
     /// "10 min", with a no-break space so it never wraps.
     static func minutes(_ count: Int) -> String { "\(count)\u{00A0}min" }
 
-    /// "Incentives are for losers, Experimental History. AI note: …. 10 minutes from the good part."
+    /// "Incentives are for losers, Experimental History. AI note: …. 10 minutes from the good part."; an episode reads
+    /// "<title>, episode of <show>. …" (#6491).
     static func accessibilityLabel(_ listing: CatalogTasterListing) -> String {
         let taster = listing.taster
         let minutes = listing.minutesFromStop
         let note = taster.note.trimmingCharacters(in: .whitespacesAndNewlines)
         let noteSentence = note.hasSuffix(".") || note.hasSuffix("?") || note.hasSuffix("!") ? note : note + "."
-        return "\(taster.title), \(taster.source). AI note: \(noteSentence) \(minutes) \(minutes == 1 ? "minute" : "minutes") from the good part."
+        let from = listing.isEpisode ? "\(taster.title), episode of \(taster.source)" : "\(taster.title), \(taster.source)"
+        return "\(from). AI note: \(noteSentence) \(minutes) \(minutes == 1 ? "minute" : "minutes") from the good part."
     }
 }

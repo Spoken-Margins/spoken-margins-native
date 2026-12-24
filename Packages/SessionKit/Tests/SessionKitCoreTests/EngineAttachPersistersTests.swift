@@ -297,6 +297,19 @@ final class EngineAttachPersistersTests: XCTestCase {
         XCTAssertEqual(snapshot.currentTranscriptSegmentId, expected.currentTranscriptSegmentId)
     }
 
+    /// Lining up an untimed published transcript replaces the item's transcript (#5712): an item that already has its
+    /// map stays "ready", and one with none still waits for a map.
+    func testReplacingATranscriptKeepsAReadyItemWithAMapReady() throws {
+        let withMap = try rig(seed: [podcast(status: "ready")])
+        try withMap.store.saveListeningMap(ListeningMap(id: "map-item-1", itemId: "item-1", overview: "Overview", chapters: []))
+        try withMap.engine.attachTranscriptTimeline(itemId: "item-1", timeline: rawTimeline())
+        XCTAssertEqual(try withMap.store.loadItem(id: "item-1").status, "ready")
+
+        let noMap = try rig(seed: [podcast(status: "ready")])
+        try noMap.engine.attachTranscriptTimeline(itemId: "item-1", timeline: rawTimeline())
+        XCTAssertEqual(try noMap.store.loadItem(id: "item-1").status, "needs_listening_map")
+    }
+
     func testTranscriptTimelineApplyReadsAndWritesNothing() throws {
         let rig = try rig(seed: [podcast(status: "needs_transcript")])
         try rig.engine.prepareSpeechText(itemId: "item-1", targetType: .itemTextTTS)

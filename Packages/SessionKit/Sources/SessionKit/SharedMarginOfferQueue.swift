@@ -10,6 +10,9 @@ public struct SharedMarginOfferQueue: Equatable {
     /// it, so a card with no timer (assistive technology, #3720) can't hide every later Margin.
     public var toneOnlyCardID: String?
 
+    /// The style the card up now came with (#6350), so a card a Margin held gets its own timer back afterwards.
+    public var pendingCardStyle: SharedMarginPromptStyle?
+
     public init() {}
 
     public var isEmpty: Bool { waitingIDs.isEmpty }

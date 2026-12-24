@@ -641,6 +641,53 @@ public actor LiveSessionFileWorker {
         return pass
     }
 
+    /// Files a Mark tapped on the Watch (#6527): a blind Margin with no words and no recording, by the rule for a Watch
+    /// Margin aimed at the session (its id, its session, the clock correction, never the playing item), and answers it as
+    /// a Margin is answered. Safe to repeat: the message travels on both lanes, and a hello asks again.
+    func fileWatchMark(_ transfer: WatchMarginTransfer, now: Date) -> WatchMarginAnswer {
+        sessions() // loads the deletions too
+        let receipt = WatchMarginReceipt(captureId: transfer.captureId, sha256: "", status: .stored)
+        // Deleted on the phone, or already in a session: the one rule every answer goes through (#6532).
+        switch watchVerdict(for: transfer, expected: "", status: .stored) {
+        case let .answer(answer), let .differentCopy(answer):
+            return answer
+        case .wait, .notHeld:
+            break
+        }
+        let corrected = LiveSessionWatchSessions.phoneTime(transfer.wallStart, clock: transfer.clock)
+        let offset = transfer.clock.flatMap { $0.isFresh(at: transfer.wallStart) ? $0.offset : nil }
+        let incoming = LiveSessionFiling.Incoming(
+            marginId: transfer.marginId, markedAt: transfer.wallStart, clockOffset: offset, sessionId: transfer.sessionId,
+            allowsPlayerItem: false
+        )
+        let decision = LiveSessionFiling.decide(incoming, sessions: candidates(), deletions: deletions, playerRuns: [], now: now)
+        if case let .rejected(reason) = decision {
+            return WatchMarginAnswer(receipt: receipt, outcome: .rejected, reason: reason.words)
+        }
+        if case let .alreadyFiled(sessionId) = decision, let session = sessions()[sessionId] {
+            return WatchMarginAnswer(
+                receipt: receipt, outcome: .alreadyFiled, sessionId: session.id, filedIn: Self.name(of: session),
+                positionMs: session.margins.first { $0.id == transfer.marginId }?.sessionOffsetMs
+            )
+        }
+        var margin = LiveSessionMargin(id: transfer.marginId, text: "", markedAt: corrected.time, isBlindMark: true)
+        margin.deviceMarkedAt = transfer.wallStart
+        margin.clockNote = corrected.note
+        margin.spokenOn = "watch"
+        guard let session = (try? place(margin, by: decision)) ?? nil else {
+            // Nothing filed it (the session it named went meanwhile): no answer the Watch would keep, so it waits and
+            // asks again; a refusal would be final.
+            return WatchMarginAnswer(receipt: WatchMarginReceipt(captureId: transfer.captureId, sha256: "", status: .incomplete), outcome: .rejected)
+        }
+        var pass = Pass()
+        tidy(now: now, pass: &pass)
+        let saved = sessions()[session.id] ?? session
+        return WatchMarginAnswer(
+            receipt: receipt, outcome: .filed, sessionId: saved.id, filedIn: Self.name(of: saved),
+            positionMs: saved.margins.first { $0.id == transfer.marginId }?.sessionOffsetMs
+        )
+    }
+
     /// A Margin the player's item couldn't take files into a session instead, by the rest of the rule.
     @discardableResult
     public func fileAsQuick(_ placement: PlayerPlacement, now: Date = Date()) -> Bool {
@@ -924,6 +971,12 @@ public actor LiveSessionFileWorker {
     /// The screen's copy with anything this worker filed that it hasn't taken in yet.
     private func keepingUnseen(in session: LiveSession) -> LiveSession {
         var merged = session
+        // "Your place" set on the Watch after this screen loaded (#6527): its clock stays, unless the screen set a newer one.
+        if let stored = sessions()[session.id], let storedSet = stored.sourceClockSetAt,
+           storedSet > (session.sourceClockSetAt ?? .distantPast) {
+            merged.startPositionMs = stored.startPositionMs
+            merged.sourceClockSetAt = storedSet
+        }
         if let lifecycle = unseenLifecycle[session.id] {
             if Lifecycle(session) == lifecycle {
                 unseenLifecycle[session.id] = nil // the screen has it

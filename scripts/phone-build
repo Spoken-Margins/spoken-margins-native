@@ -7,6 +7,7 @@ Usage:
   scripts/phone-build --if-changed    coalesce changed tips to hourly (was the launchd poll's flag; that job was retired 2026-12-12, #6203)
   scripts/phone-build --plan-only     rewrite latest's test-plan.md against the build installed now
   scripts/phone-build --source hosted take the GitHub-hosted build instead of building here (#2357)
+  scripts/phone-build --siri-test     --no-tests, plus the Siri AI test (#4814); needs Xcode 27.3 on this Mac
   scripts/phone-build --no-tests      build here now, running no tests; still only a commit main-t3 and release-launch passed
 
 --no-tests is the owner's "just build it" button (scripts/phone-build-now.command, his Desktop shortcut, 2026-11-25).
@@ -2218,7 +2219,10 @@ def worktree_of_root(src: Path) -> bool:
 NO_TESTS_CHECKS = 'NO TESTS RUN: the owner asked for a build of this commit with no tests (--no-tests)'
 
 
-def build(sha: str, no_tests: bool = False) -> int:
+SIRI_TEST = ['SM_SIRI_TOOLS=YES']  # project.yml; in no other build, since it takes the App Shortcut phrases from Siri
+
+
+def build(sha: str, no_tests: bool = False, siri_test: bool = False) -> int:
     stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
     work = phone_dir() / '.work' / f'{stamp}-{sha[:7]}'
     cache = phone_dir() / '.cache'
@@ -2250,6 +2254,8 @@ def build(sha: str, no_tests: bool = False) -> int:
         lane = [sys.executable, str(PUBLIC / 'scripts' / 'xcodebuild-lane')]
         project = ['-project', 'SpokenMarginsNative.xcodeproj', '-scheme', 'SpokenMarginsApp']
         checks = NO_TESTS_CHECKS if no_tests else runner_tested(sha)
+        if siri_test:
+            checks = f'SIRI TEST BUILD (#4814). {checks}'
         if no_tests:
             say('no tests: building without host tests, the simulator build or the slow tier (--no-tests)')
         elif not checks:
@@ -2299,6 +2305,7 @@ def build(sha: str, no_tests: bool = False) -> int:
         started = datetime.datetime.now()
         if run_logged([*lane, *project, '-configuration', 'Release', '-destination', 'generic/platform=iOS',
                        '-derivedDataPath', str(derived), '-allowProvisioningUpdates', '-xcconfig', str(xcconfig),
+                       *(SIRI_TEST if siri_test else []),
                        f'SM_BUILD_COMMIT={sha}', 'build'], src, log) != 0:
             advice = signing_advice(log.read_text(errors='replace'))
             raise BuildFailed('the iPhone build failed' + (f'. Signing needs the owner: {advice}' if advice else ''))
@@ -2322,7 +2329,7 @@ def build(sha: str, no_tests: bool = False) -> int:
         if 'Signing needs the owner' in str(failure):
             # Only signing waits on the owner; other failures clear with the next change on next.
             notify('Spoken Margins: phone build needs you', str(failure).split('Signing needs the owner: ', 1)[-1])
-        elif release == 'started':  # signing already told the owner; any other Release failure is filed (#1465)
+        elif release == 'started' and not siri_test:  # signing already told the owner; any other Release failure is filed (#1465)
             try:
                 report_release_failure(sha, str(failure), tail(log))
             except Exception as reporting:  # noqa: BLE001 - reporting never fails a build
@@ -2404,11 +2411,15 @@ def main(argv) -> int:
     parser.add_argument('--if-changed', action='store_true', help='coalesce changed tips to hourly, or after integration PASS')
     parser.add_argument('--no-tests', action='store_true',
                         help='build here now with no tests; still gated on main-t3 and release-launch (the owner\'s Desktop shortcut)')
+    parser.add_argument('--siri-test', action='store_true',
+                        help='--no-tests with the Siri AI test on (#4814): "add a Margin" may work without the app\'s name, '
+                             'and the App Shortcut phrases stop working by voice')
     parser.add_argument('--plan-only', action='store_true', help="rewrite latest's test-plan.md and stop")
     parser.add_argument('--source', choices=SOURCES,
                         help='mac builds here; hosted downloads the GitHub-hosted build (default: SM_PHONE_SOURCE, '
                              'then ~/SpokenMargins-phone/source, then mac)')
     args = parser.parse_args(argv)
+    args.no_tests = args.no_tests or args.siri_test
     ops_checkout.pin_from_env(notify, reexec=True)  # a scheduled job runs from the pinned ops checkout (#2372)
     phone_dir().mkdir(parents=True, exist_ok=True)
     if args.plan_only:
@@ -2513,7 +2524,8 @@ def take_or_build(args, sha: str, tip: str) -> int:
         clear_work()
         (phone_dir() / 'last-start.json').write_text(json.dumps({
             'sha': sha, 'at': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')}) + '\n')
-        return build(sha, no_tests=True)
+        siri_test = getattr(args, 'siri_test', False) is True
+        return build(sha, no_tests=True, **({'siri_test': True} if siri_test else {}))
     if (args.source or source()) == 'hosted':
         return take_hosted(sha if args.commit else None, args.if_changed, tip)
     if args.if_changed:

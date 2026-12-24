@@ -129,6 +129,9 @@ test('after a file opens, Now Playing offers to start at the first Margin until 
   const landing = { episodeId: 'e1', at: 83.6 };
   const waiting = { episodeId: 'e1', playing: false, played: false, marginArrived: false, loading: false };
   assert.equal(landingOffer(landing, waiting), 'Play from the first Margin, at 1:23');
+  // Past the end of this copy there is no such time to name (#6556).
+  assert.equal(landingOffer(landing, { ...waiting, length: 60 }), 'Play to the first Margin');
+  assert.equal(landingOffer(landing, { ...waiting, length: 600 }), 'Play from the first Margin, at 1:23');
   assert.equal(landingOffer(landing, { ...waiting, playing: true }), undefined);
   // Paused again after playing (by the listener, or by a friend's clip the browser blocked): no second Play (#3254).
   assert.equal(landingOffer(landing, { ...waiting, played: true }), undefined);

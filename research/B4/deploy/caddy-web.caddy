@@ -35,11 +35,13 @@ app.spokenmargins.com {
 	# already runs here, so it opens nothing to a page injection. The one hash
 	# is the inline script of the ink animations ("See what it does",
 	# Design/ink-journeys/index.html), which runs in a sandboxed srcdoc frame
-	# that inherits this policy. Styles may be
+	# that inherits this policy. The second hash is the few characters added to
+	# that frame so Escape inside it closes it (Web/src/app/frame-escape.ts).
+	# Styles may be
 	# inline: React sets style attributes and that page carries a <style>.
 	# Web/e2e runs every journey under this exact line (Web/e2e/csp.ts), and
 	# test-edit-caddyfile.sh fails if the ink script changes without its hash.
-	header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob: 'sha256-1aXScHOH6qeG968YG3wtDiXv2ZmCEG2P4G9C+nmscJc='; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: data: blob:; connect-src 'self' https:; worker-src 'self'; font-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+	header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob: 'sha256-1aXScHOH6qeG968YG3wtDiXv2ZmCEG2P4G9C+nmscJc=' 'sha256-JRzy0eLVyxjg+tbZoQAfvzWNwxRZ0usA4vBv6D1wW/Y='; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: data: blob:; connect-src 'self' https:; worker-src 'self'; font-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
 	# A share link's page (#2168): /l/<id> is the app again, as link.html (the same page with a base tag, since the
 	# build's URLs are relative). The key is in the address's # part and never reaches this server. The id is not

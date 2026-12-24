@@ -197,6 +197,7 @@ final class WatchMarginReceiver: NSObject {
         send(answers)
         publish(board: await files.watchBoard())
         if changed { announceChange() }
+        if !(pass.filed + placed.filed).isEmpty { MarginWayTipController.shared.used(.watch) } // #6809
         return (pass.filed + placed.filed, answers)
     }
 
@@ -293,7 +294,7 @@ final class WatchMarginReceiver: NSObject {
             // A reminder set for "it's still going" must not arrive for a session the Watch has ended (#2709).
             if case .sessionEnd = envelope.message { LiveSessionStillGoingReminder.cancel() }
             switch envelope.message {
-            case .sessionStart, .sessionEnd, .sessionResume, .withdraw:
+            case .sessionStart, .sessionEnd, .sessionResume, .withdraw, .mark, .sessionClock:
                 self.announceChange()
                 LiveSessionBoard.shared.refresh()
             case .hello, .marginDetails, .transport, .diagnostics:

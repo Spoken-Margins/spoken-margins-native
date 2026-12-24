@@ -76,8 +76,8 @@ public struct PublicSourceVerifier: Sendable {
 
     private func verifyWithoutDeadline(_ item: Item, address: String, now: Date) async -> Outcome {
         let matched: Bool?
-        if let media = item.media, media.sourceType == .remoteStream, let enclosure = media.url {
-            matched = await enclosureAnswers(enclosure)
+        if let media = item.media, media.sourceType == .remoteStream, media.url != nil {
+            matched = await enclosureAnswers(AutomaticSourceAccess.sendableAudioLink(of: item))
         } else if let text = item.text {
             matched = await pageHolds(text, at: address)
         } else {
@@ -91,8 +91,8 @@ public struct PublicSourceVerifier: Sendable {
     }
 
     /// Audio: the enclosure link carries no secret and answers anonymously with audio, so anyone can fetch the episode.
-    private func enclosureAnswers(_ enclosure: String) async -> Bool? {
-        guard let link = ShareableLinkPolicy.shareableLink(enclosure), let url = URL(string: link),
+    private func enclosureAnswers(_ enclosure: String?) async -> Bool? {
+        guard let link = enclosure, let url = URL(string: link),
               Self.isPlainHTTPS(url) else { return false }
         switch await follow(url, purpose: .audioStart, checksHops: false) {
         case .answer(let response):
