@@ -597,8 +597,10 @@ function ListenRow({ card, sender, playing, heard, failed, onHear, extra }: {
       <p className="mc-head">
         <span className="mc-who">{name}</span>
         {place && <span>{place}</span>}
-        {playing && <span className="mc-playtag">Playing</span>}
-        {!playing && heard && <span className="mc-heardtag">Heard</span>}
+        <span className="mc-state">
+          {playing && <span className="mc-playtag">Playing</span>}
+          {!playing && heard && <span className="mc-heardtag">Heard</span>}
+        </span>
       </p>
       {card.context && <LeadInLine text={card.context} />}
       {words === null ? (
